@@ -87,7 +87,7 @@ import type { McpCallToolName, McpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
-import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { contextForMode } from "@/api/tests/helpers/authorized-mcp-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -262,7 +262,7 @@ const createContext = ({
   toolConfirmation?: AuthorizedMcpRequestContext["toolConfirmation"];
 } = {}): AuthorizedMcpRequestContext => {
   const accessibleWorkspaceIdSet = new Set(workspaceIds);
-  return authorizedMcpContextForTest({
+  return contextForMode("advanced")({
     ...(credential === undefined ? {} : { credential }),
     testDependencies: {
       loadOrgSettingsForAuth: loadOrgSettingsMock,
@@ -2720,6 +2720,63 @@ describe("capability executor workspace resolution", () => {
 });
 
 describe("handlerCtx capability authorization lifetime", () => {
+  test.each([
+    "templates.fills.create",
+    "templates.fills.download",
+    "templates.fills.preview",
+    "templates.condition-decisions.get",
+  ] as const)(
+    "passes session skill access through %s without a skills grant",
+    async (capability) => {
+      const matterId = "a1111111-1111-4111-8111-111111111111";
+      const templateId = "a2222222-2222-4222-8222-222222222222";
+      const endpoint =
+        (await loadCapabilityEndpoint(capability)) ??
+        panic("Missing template capability");
+      const context = createContext({
+        workspaceIds: [matterId],
+        grantedScopes: [
+          "stella:read",
+          "stella:templates",
+          "stella:documents_write",
+        ],
+      });
+      const seen: string[] = [];
+      context.testDependencies = {
+        ...context.testDependencies,
+        loadCapabilityEndpoint: async () => ({
+          ...endpoint,
+          handler: async ({ templateSkills }) => {
+            if (templateSkills.type !== "session") {
+              return panic("Expected session skill reader");
+            }
+            const skills = (
+              await templateSkills.reader(new Set(["review"]))
+            ).unwrap();
+            for (const skill of skills) {
+              seen.push(skill.name);
+            }
+            return { handled: true };
+          },
+        }),
+      };
+      const result = await handleCapabilityCall({
+        context,
+        args: {
+          capability,
+          input: {
+            params:
+              capability === "templates.fills.create"
+                ? { matterId, templateId }
+                : { templateId },
+            body: { values: {} },
+          },
+        },
+      });
+      expect(parseToolPayload(result)).toEqual({ handled: true });
+      expect(seen).toEqual([]);
+    },
+  );
   test("non-replay capabilities discard submission keys after the RPC body is consumed", async () => {
     const request = new Request("http://localhost/mcp", {
       method: "POST",

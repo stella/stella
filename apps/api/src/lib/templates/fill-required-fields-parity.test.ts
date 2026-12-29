@@ -181,6 +181,7 @@ describe("required-fields rejection is identical at every enforcing fill boundar
     const { safeDb, scopedDb } = stubDb();
 
     const response = await fillHandler({
+      templateSkills: { type: "member" },
       budget: testRequestBudget(),
       safeDb,
       scopedDb,
@@ -219,6 +220,7 @@ describe("required-fields rejection is identical at every enforcing fill boundar
       async () =>
         await Result.gen(() =>
           fillByIdLogic({
+            templateSkills: { type: "member" },
             budget: testRequestBudget(),
             safeDb,
             scopedDb,
@@ -250,6 +252,7 @@ describe("required-fields rejection is identical at every enforcing fill boundar
       file,
       async () =>
         await fillPreviewLogic({
+          templateSkills: { type: "member" },
           safeDb,
           scopedDb,
           organizationId,
@@ -283,6 +286,7 @@ describe("required-fields rejection is identical at every enforcing fill boundar
       file,
       async () =>
         await fillPreviewLogic({
+          templateSkills: { type: "member" },
           safeDb,
           scopedDb,
           organizationId,

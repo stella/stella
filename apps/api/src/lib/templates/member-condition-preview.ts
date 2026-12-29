@@ -23,6 +23,7 @@ import {
   CONDITION_DECISION_ID,
   conditionPlace,
 } from "@/api/lib/docx/ai-condition-question";
+import type { TemplateSkillAccess } from "@/api/lib/docx/ai-skill-tools";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createModelActionAdmitter,
@@ -48,6 +49,7 @@ export type MemberConditionPreviewSeams = {
 type MemberConditionPreviewOptions = MemberConditionPreviewSeams & {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
+  templateSkills: TemplateSkillAccess;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   templateId: SafeId<"template">;
@@ -77,6 +79,7 @@ export const previewMemberConditions = async ({
   organizationId,
   safeDb,
   scopedDb,
+  templateSkills,
   templateId,
   userId,
   values,
@@ -153,7 +156,7 @@ export const previewMemberConditions = async ({
             fields,
             values,
             orgAIConfig,
-            skillContext: { organizationId, userId, safeDb },
+            skillContext: { ...templateSkills, organizationId, userId, safeDb },
             timeoutMs: PREVIEW_TIMEOUT_MS,
             abortSignal: previewSignal,
             generation: {
