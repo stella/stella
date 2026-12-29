@@ -1071,11 +1071,7 @@ describe("a producing run's sender", () => {
     });
     const { signal } = run.control.abortController;
     return {
-      cutBy: async () => {
-        await run.settled;
-        await response.body?.cancel();
-        return signal.reason;
-      },
+      signal,
       setAccessReads: (next: "answer" | "fail") => {
         accessReads = next;
       },
@@ -1117,9 +1113,14 @@ describe("a producing run's sender", () => {
     },
   ])("ends the run as their own stop once it $change", async ({ make }) => {
     const watched = await watchedRun();
-    expect(await watched.staysAfterTwoLooks()).toBe(true);
-    await make();
-    expect(await watched.cutBy()).toBe(RUN_CANCEL_REASON);
+    try {
+      expect(await watched.staysAfterTwoLooks()).toBe(true);
+      await make();
+      expect(await watched.staysAfterTwoLooks()).toBe(false);
+      expect(watched.signal.reason).toBe(RUN_CANCEL_REASON);
+    } finally {
+      await watched.stop();
+    }
   });
 
   test.each([
@@ -1149,11 +1150,16 @@ describe("a producing run's sender", () => {
 
   test("ends the run on an answer only, not on a look that failed", async () => {
     const watched = await watchedRun();
-    watched.setAccessReads("fail");
-    await testDb.delete(member).where(ofSender());
-    expect(await watched.staysAfterTwoLooks()).toBe(true);
-    watched.setAccessReads("answer");
-    expect(await watched.cutBy()).toBe(RUN_CANCEL_REASON);
+    try {
+      watched.setAccessReads("fail");
+      await testDb.delete(member).where(ofSender());
+      expect(await watched.staysAfterTwoLooks()).toBe(true);
+      watched.setAccessReads("answer");
+      expect(await watched.staysAfterTwoLooks()).toBe(false);
+      expect(watched.signal.reason).toBe(RUN_CANCEL_REASON);
+    } finally {
+      await watched.stop();
+    }
   });
 });
 
