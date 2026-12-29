@@ -56,6 +56,7 @@ import {
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   chatLocalRunReroutedModel,
 } from "@stll/api-contract/chat-run-target";
+import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
@@ -4232,12 +4233,102 @@ describe("outgoing chat stream message ids", () => {
     expect(persistedToolCalls).toEqual(clientToolCalls);
   });
 
+  const openCallIn = (step: string): StreamChunk[] => [
+    { type: EventType.RUN_STARTED, runId: step, threadId: "thread-1" },
+    {
+      metadata: {
+        [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server",
+        [TOOL_CALL_STEP_METADATA_KEY]: step,
+      },
+      type: EventType.TOOL_CALL_START,
+      parentMessageId: `message-${step}`,
+      toolCallId: `call-${step}`,
+      toolCallName: "list_templates",
+    },
+    {
+      type: EventType.TOOL_CALL_ARGS,
+      delta: '{"category":"contract"}',
+      toolCallId: `call-${step}`,
+    },
+    { type: EventType.TOOL_CALL_END, toolCallId: `call-${step}` },
+  ];
+  const finishOf = (
+    step: string,
+    finishReason: "content_filter" | "stop" | "tool_calls",
+  ): StreamChunk => ({
+    type: EventType.RUN_FINISHED,
+    finishReason,
+    runId: step,
+    threadId: "thread-1",
+  });
+
   test.each([
-    { finishReason: "content_filter", reports: 0 },
-    { finishReason: "tool_calls", reports: 1 },
-  ] as const)(
-    "closes a call left open by a $finishReason finish before the finish and reports it $reports times",
-    async ({ finishReason, reports }) => {
+    {
+      calls: ["call-1"],
+      chunks: [...openCallIn("1"), finishOf("1", "content_filter")],
+      ending: "in a filtered response",
+      reports: 0,
+    },
+    {
+      calls: ["call-1"],
+      chunks: [...openCallIn("1"), finishOf("1", "tool_calls")],
+      ending: "by its tool step",
+      reports: 1,
+    },
+    {
+      calls: ["call-1"],
+      chunks: [
+        ...openCallIn("1"),
+        finishOf("1", "tool_calls"),
+        { type: EventType.RUN_STARTED, runId: "2", threadId: "thread-1" },
+        {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "message-2",
+          delta: "Done.",
+        },
+        finishOf("2", "stop"),
+      ],
+      ending: "by a step before the answer",
+      reports: 1,
+    },
+    {
+      calls: ["call-1", "call-2"],
+      chunks: [
+        ...openCallIn("1"),
+        finishOf("1", "tool_calls"),
+        ...openCallIn("2"),
+        finishOf("2", "content_filter"),
+      ],
+      ending: "by a step before a filtered response",
+      reports: 1,
+    },
+    {
+      calls: ["call-1"],
+      chunks: [
+        ...openCallIn("1"),
+        {
+          type: EventType.CUSTOM,
+          name: "approval-requested",
+          value: {
+            approval: { id: engineApprovalId("call-1"), needsApproval: true },
+            input: { category: "contract" },
+            toolCallId: "call-1",
+            toolName: "list_templates",
+          },
+        },
+        finishOf("1", "stop"),
+      ],
+      ending: "on an approval no interrupt handed out",
+      reports: 1,
+    },
+  ] satisfies {
+    calls: string[];
+    chunks: StreamChunk[];
+    ending: string;
+    reports: number;
+  }[])(
+    "closes a call left open $ending before the finish and reports it $reports times",
+    async ({ calls, chunks: source, reports }) => {
       const messageId = toSafeId<"chatMessage">(
         "11111111-1111-4111-8111-111111111111",
       );
@@ -4262,48 +4353,53 @@ describe("outgoing chat stream message ids", () => {
                 },
               },
             }),
-            source: streamChunks([
-              {
-                type: EventType.RUN_STARTED,
-                runId: "run-1",
-                threadId: "thread-1",
-              },
-              {
-                metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
-                type: EventType.TOOL_CALL_START,
-                parentMessageId: "provider-message",
-                toolCallId: "call-1",
-                toolCallName: "list_templates",
-              },
-              {
-                type: EventType.TOOL_CALL_ARGS,
-                delta: '{"category":"contract"}',
-                toolCallId: "call-1",
-              },
-              { type: EventType.TOOL_CALL_END, toolCallId: "call-1" },
-              {
-                type: EventType.RUN_FINISHED,
-                finishReason,
-                runId: "run-1",
-                threadId: "thread-1",
-              },
-            ]),
+            source: streamChunks(source),
           }),
         );
 
-        expect(chunks.slice(-2)).toMatchObject([
-          {
+        expect(chunks.slice(-1 - calls.length)).toMatchObject([
+          ...calls.map((toolCallId) => ({
             messageId,
             metadata: { tanstack: { state: "output-error" } },
-            toolCallId: "call-1",
+            toolCallId,
             type: EventType.TOOL_CALL_RESULT,
-          },
+          })),
           { type: EventType.RUN_FINISHED },
         ]);
-        expect(stored).toMatchObject([
-          { id: "call-1", state: "error", type: "tool-call" },
-          { state: "error", toolCallId: "call-1", type: "tool-result" },
-        ]);
+        expect(
+          stored.flatMap((part) =>
+            part.type === "tool-call" ? [[part.id, part.state]] : [],
+          ),
+        ).toEqual(calls.map((id) => [id, "error"]));
+        // A page that read the events shows each call as a reload does.
+        const live = createStreamMessageCapture({
+          initialMessages: [],
+          capture: (message) => message,
+        });
+        for (const chunk of chunks) {
+          live.processor.processChunk(chunk);
+        }
+        const callsOf = (parts: UIMessage["parts"]) =>
+          parts.flatMap((part) =>
+            part.type === "tool-call"
+              ? [
+                  {
+                    approval: part.approval,
+                    id: part.id,
+                    output: part.output,
+                    state: part.state,
+                  },
+                ]
+              : [],
+          );
+        expect(
+          callsOf(live.processor.getMessages().flatMap(({ parts }) => parts)),
+        ).toEqual(callsOf(stored));
+        expect(
+          stored.flatMap((part) =>
+            part.type === "tool-result" ? [[part.toolCallId, part.state]] : [],
+          ),
+        ).toEqual(calls.map((id) => [id, "error"]));
         expect(
           analytics
             .exceptions()

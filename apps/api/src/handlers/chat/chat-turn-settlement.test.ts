@@ -221,7 +221,6 @@ describe("settling the calls a turn left open", () => {
           output: { error: UNRESOLVED_CALL_ERROR },
           state: "error",
         });
-        expect(part).not.toHaveProperty("approval");
       }
       expect(settled.slice(settled.indexOf(said) + 1)).toEqual(
         closed.map((id) => errorToolResult(id, UNRESOLVED_CALL_ERROR)),

@@ -538,11 +538,18 @@ test(
         });
         const { emitted, outcome, persisted, reload } =
           await collectTurn(chunks);
-        // A client call whose input never ended fails the turn, and storing a
-        // failed turn closes its calls. One that completed closed them itself.
-        expect(outcome).toBeOneOf(["completed", "failed"]);
-        const expected =
-          outcome === "completed" ? settledWithout(call, produced) : produced;
+        // The first client call the page would resolve decides the turn: it
+        // completes if the call's input ended, and fails otherwise. Storing a
+        // failed turn closes its calls; a completed one closed them itself.
+        const inputEnded =
+          callOrder.find(
+            (id) =>
+              id === call.id || (id === requested.id && scenario.approved),
+          ) === call.id
+            ? scenario.callDelta
+            : scenario.approvalDelta;
+        expect(outcome).toBe(inputEnded ? "completed" : "failed");
+        const expected = inputEnded ? settledWithout(call, produced) : produced;
         expect(
           persisted.parts.flatMap((part) =>
             part.type === "tool-call" ? [part.id] : [],

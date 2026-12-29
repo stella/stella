@@ -257,12 +257,12 @@ const approvedCallStart = (
     ? "not-started"
     : "may-have-started";
 
-/** The call as stored once its run ended: how it stands
- *  (`EndedApprovedCallOutput`). Each tool types its own output, so the part
- *  is checked, not asserted. */
+/** The call as stored once its run ended: how it stands, which for an
+ *  approved call is an `EndedApprovedCallOutput`. Each tool types its own
+ *  output, so the part is checked, not asserted. */
 const unfinishedCall = (
   part: ToolCallPart,
-  output: EndedApprovedCallOutput,
+  output: EndedApprovedCallOutput | { error: string },
 ): ChatPart => {
   const candidate: unknown = {
     ...part,
@@ -272,21 +272,6 @@ const unfinishedCall = (
   return isChatPart(candidate)
     ? candidate
     : panic("An unfinished tool call must remain a valid chat part");
-};
-
-/** A call nobody answered, closed as an error. It keeps its arguments and
- *  input, and no approval anyone could still decide. */
-const unansweredCall = (part: ToolCallPart): ChatPart => {
-  const candidate: unknown = {
-    ...Object.fromEntries(
-      Object.entries(part).filter(([field]) => field !== "approval"),
-    ),
-    output: { error: UNRESOLVED_CALL_ERROR },
-    state: "error",
-  };
-  return isChatPart(candidate)
-    ? candidate
-    : panic("A closed tool call must remain a valid chat part");
 };
 
 /** The stored result that closes a call with an error. */
@@ -402,7 +387,10 @@ export const closeCallsLeftOpen = ({
   return [
     ...parts.map((part) =>
       part.type === "tool-call" && left.has(part.id)
-        ? continueStoredChatPart(part, unansweredCall(part))
+        ? continueStoredChatPart(
+            part,
+            unfinishedCall(part, { error: UNRESOLVED_CALL_ERROR }),
+          )
         : part,
     ),
     ...[...left].map((id) => errorToolResult(id, UNRESOLVED_CALL_ERROR)),

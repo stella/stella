@@ -65,6 +65,7 @@ import {
   type ChatLocalRunModel,
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
+import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
@@ -3633,11 +3634,20 @@ type CloseAnswerCallsOptions = {
   outcome: ChatTurnOutcome;
 };
 
+/** The step of the last call `parts` hold, as its metadata names it. */
+const lastCallStepOf = (parts: readonly ChatPart[]): string | undefined => {
+  const last = parts.findLast((part) => part.type === "tool-call");
+  return last === undefined || !("metadata" in last)
+    ? undefined
+    : toolCallStepOf(last.metadata);
+};
+
 /**
  * The answer with the calls its turn left open closed, and the events that
- * tell the page the same before the run's finish reaches it. A response that
- * finished on its tool calls hands them to the engine, so one it left open
- * lost its result and is reported.
+ * tell the page the same before the run's finish reaches it. Every response
+ * hands its calls to the engine except one the provider's filter ended, so
+ * any other call left open lost its result and is reported. The filtered
+ * response's own calls are those of the message's last step.
  */
 const closeAnswerCalls = ({
   finished,
@@ -3653,10 +3663,18 @@ const closeAnswerCalls = ({
     return { message, results: [] };
   }
   const lastFinish = finished.at(-1);
-  if (
+  const filteredStep =
     lastFinish?.type === EventType.RUN_FINISHED &&
-    finishReasonOf(lastFinish) === "tool_calls"
-  ) {
+    finishReasonOf(lastFinish) === "content_filter"
+      ? { id: lastCallStepOf(parts) }
+      : null;
+  const lost = left.filter(
+    (part) =>
+      filteredStep === null ||
+      ("metadata" in part ? toolCallStepOf(part.metadata) : undefined) !==
+        filteredStep.id,
+  );
+  if (lost.length > 0) {
     observeFailure(
       new ChatTurnUnsettledToolCallError({
         message: "The engine finished a tool step without a call's result",
