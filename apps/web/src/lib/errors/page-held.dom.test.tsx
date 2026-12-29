@@ -267,7 +267,9 @@ const openForm = ({
   return { queryClient, readSession, save };
 };
 
-const switchBack = () => fireEvent.click(screen.getByText(texts.switchBack));
+// The notice appears before its actions and organization names load.
+const switchBack = async () =>
+  fireEvent.click(await screen.findByText(texts.switchBack));
 
 const expectTypedText = () =>
   expect(screen.getByLabelText("Name")).toHaveProperty("value", TYPED);
@@ -327,10 +329,10 @@ test.each(["button", "other tab"])(
     await screen.findByText("First part");
     server.open = OTHER.id;
     await readSession();
-    expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+    await screen.findByText(STILL_SHOWN);
     expect(threadReads).toEqual([SHOWN.id]);
     if (via === "button") {
-      switchBack();
+      await switchBack();
     } else {
       server.open = SHOWN.id;
       await readSession();
@@ -346,7 +348,7 @@ test("switching back saves nothing by itself, and the next save takes the same t
   server.open = OTHER.id;
   await save();
 
-  switchBack();
+  await switchBack();
   await expectNoNotice();
 
   expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
@@ -361,12 +363,13 @@ test("a notice the person closed comes back with the next refused save", async (
   const { save } = openForm();
   server.open = OTHER.id;
   await save();
+  await screen.findByText(WAY_BACK);
   await act(async () => stellaToast.dismiss());
   await expectNoNotice();
 
   await save();
 
-  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  await screen.findByText(WAY_BACK);
 });
 
 test("a refused way back is no longer offered, and what was typed stays", async () => {
@@ -375,7 +378,7 @@ test("a refused way back is no longer offered, and what was typed stays", async 
   server.switchAnswer = "not-a-member";
   await save();
 
-  switchBack();
+  await switchBack();
   await screen.findByText(texts.unsaved);
 
   const expectNoWayBack = () => {
@@ -396,14 +399,14 @@ test("a session that ended meanwhile asks to sign in first", async () => {
   server.switchAnswer = "session-ended";
   await save();
 
-  switchBack();
+  await switchBack();
   await screen.findByText(messages.session.expired);
   await expectNoNotice();
   expectTypedText();
 
   // Signed in again, the page offers the way back with its next refused save.
   await save();
-  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  await screen.findByText(WAY_BACK);
 });
 
 test("a way back that got no answer can be tried again", async () => {
@@ -412,13 +415,13 @@ test("a way back that got no answer can be tried again", async () => {
   server.switchAnswer = "lost";
   await save();
 
-  switchBack();
+  await switchBack();
   await waitFor(() => expect(server.switches).toHaveLength(1));
   await screen.findByText(texts.switchBackFailed);
-  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  await screen.findByText(WAY_BACK);
 
   server.switchAnswer = "opened";
-  switchBack();
+  await switchBack();
   await expectNoNotice();
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
@@ -430,7 +433,7 @@ test("a page that does not know its organization's name still offers the way bac
   await save();
 
   expect(screen.getByText(texts.unsaved)).toBeDefined();
-  switchBack();
+  await switchBack();
   await expectNoNotice();
   await save();
   expect(server.saved).toEqual([SHOWN.id]);
@@ -457,7 +460,7 @@ test("ways on that could not be loaded come when the person is back on the page"
     window.dispatchEvent(new Event("focus"));
   });
   await screen.findByText(WAY_BACK);
-  switchBack();
+  await switchBack();
   await expectNoNotice();
   expect(server.switches).toEqual([{ organizationId: SHOWN.id }]);
   expectTypedText();
@@ -478,12 +481,12 @@ test("a page nothing was saved on says whose it still is", async () => {
   server.open = OTHER.id;
   await readSession();
 
-  expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+  await screen.findByText(STILL_SHOWN);
   expect(screen.queryByText(WAY_BACK)).toBeNull();
   expectTypedText();
 
   await save();
-  expect(screen.getByText(WAY_BACK)).toBeDefined();
+  await screen.findByText(WAY_BACK);
   expect(screen.queryByText(STILL_SHOWN)).toBeNull();
   expectTypedText();
 });
@@ -493,7 +496,7 @@ test("continuing in the other organization opens a new document", async () => {
   server.open = OTHER.id;
   await readSession();
 
-  fireEvent.click(screen.getByText(CONTINUE));
+  fireEvent.click(await screen.findByText(CONTINUE));
 
   await waitFor(() => expect(opened).toEqual([WEB_ROOT_SIGNED_IN_PATH]));
   expect(server.switches).toEqual([]);
@@ -513,11 +516,11 @@ test("whoever stays with open work keeps the page and its notice", async () => {
   server.open = OTHER.id;
   await readSession();
 
-  fireEvent.click(screen.getByText(CONTINUE));
+  fireEvent.click(await screen.findByText(CONTINUE));
   await act(async () => await Promise.resolve());
 
   expect(opened).toEqual([]);
-  expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+  await screen.findByText(STILL_SHOWN);
   expect(screen.getByText(CONTINUE)).toBeDefined();
   expectTypedText();
 });
