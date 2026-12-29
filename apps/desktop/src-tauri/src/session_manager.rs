@@ -2087,10 +2087,9 @@ impl SessionManager {
   }
 
   pub fn copy_diagnostics(&self) -> bool {
-    if let Some(ref handle) = self.app_handle {
-      use tauri_plugin_clipboard_manager::ClipboardExt;
+    if self.app_handle.is_some() {
       let text = self.get_diagnostics_text();
-      if handle.clipboard().write_text(text).is_ok() {
+      if crate::clipboard::write_plain_text(text).is_ok() {
         self.show_notification(
           NotifType::SyncIssues,
           crate::i18n::t("notification.diagnosticsCopiedTitle"),
@@ -3573,7 +3572,8 @@ pub async fn download_file_standalone(
 
 #[cfg(not(test))]
 fn open_path_native(path: &str) -> Result<(), String> {
-  opener::open(path).map_err(|e| format!("stella desktop could not open the file: {e}"))
+  tauri_plugin_opener::open_path(path, None::<&str>)
+    .map_err(|e| format!("stella desktop could not open the file: {e}"))
 }
 
 #[cfg(test)]
@@ -3623,7 +3623,7 @@ fn reveal_in_folder(path: &str) {
 }
 
 fn open_url(url: &str) -> bool {
-  opener::open(url).is_ok()
+  tauri_plugin_opener::open_url(url, None::<&str>).is_ok()
 }
 
 /// Percent-encode a string for use in URL query/hash parameters.

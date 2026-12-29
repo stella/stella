@@ -17,11 +17,13 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createCorrespondence } from "@/api/lib/email/correspondence/create";
 import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
+import { deliveredCorrespondenceKey } from "@/api/lib/email/correspondence/uploaded-content";
 import type { InboundFiler } from "@/api/lib/email/inbound/acceptance";
 import {
   type InboundDeliveryStore,
   InboundPersistenceError,
 } from "@/api/lib/email/inbound/ingest";
+import { inboundRefusalNotices } from "@/api/lib/email/inbound/refusal-notice";
 import { createInboundMailStore } from "@/api/lib/email/inbound/store";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
@@ -431,7 +433,8 @@ export const createInboundMailPersistence =
             });
             if (scanned.isErr()) {
               observeScanFailures(scanned.error);
-              if (!FileScanRejectedError.is(scanned.error)) {
+              const isRejected = FileScanRejectedError.is(scanned.error);
+              if (!isRejected && options.attempt === "retryable") {
                 return Result.err(
                   new InboundPersistenceError({
                     message: "Inbound attachment scan could not complete",
@@ -443,12 +446,19 @@ export const createInboundMailPersistence =
                 database,
                 fileCandidate: () =>
                   panic("Rejected attachment reached filing"),
+                notices: inboundRefusalNotices,
               })({
                 ...options,
                 delivery: {
-                  status: "drop",
+                  ...(isRejected
+                    ? { status: "refused", reason: "attachment_rejected" }
+                    : { status: "unchecked" }),
                   sender: options.delivery.sender,
-                  reason: "attachment_rejected",
+                  attachmentName: attachment.fileName,
+                  authentication: options.delivery.authentication,
+                  recordKey: deliveredCorrespondenceKey(
+                    options.delivery.message,
+                  ),
                 },
               });
             }
@@ -462,6 +472,7 @@ export const createInboundMailPersistence =
         };
         const persistRecord = createInboundMailStore({
           database,
+          notices: inboundRefusalNotices,
           fileCandidate: async (candidate) => {
             const created = await createCorrespondence({
               safeDb: async (work) =>

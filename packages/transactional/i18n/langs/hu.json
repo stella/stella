@@ -95,6 +95,7 @@
     "chatComment": "Új megjegyzés érkezett egy csevegésben",
     "chatShared": "Megosztottak Önnel egy csevegést",
     "comment": "Új megjegyzés érkezett egy feladathoz",
+    "inboundEmailRefused": "Egy ügynek küldött e-mail nem került iktatásra",
     "inboxItemPassedOn": "Továbbadtak Önnek egy elemet",
     "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
     "mention": "Megemlítették Önt egy hozzászólásban",

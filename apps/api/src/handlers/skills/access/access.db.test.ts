@@ -47,6 +47,7 @@ import {
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
 import { skillCapacity } from "@/api/lib/skills/install";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import {
   handlerFailure,
   insertTestSkill,
@@ -1523,6 +1524,39 @@ test("first sharing rechecks draft files when an inherited group can edit", asyn
       .from(agentSkills)
       .where(eq(agentSkills.id, id)),
   ).toEqual([{ scope: "private" }]);
+});
+
+test("listing proposals reports a skill deleted just before the revision read", async () => {
+  const raced = actBeforeStatement(db, {
+    matches: (statement) => statement.includes('"agent_skill_revisions"'),
+    act: async (connection) =>
+      await connection.delete(agentSkills).where(eq(agentSkills.id, skillId)),
+  });
+  const result = await listProposals.handler(
+    createTestHandlerContext<Parameters<typeof listProposals.handler>[0]>({
+      ...context(owner),
+      safeDb: createSafeDb(raced.database, [], organizationId, owner.userId),
+      params: { skillId },
+    }),
+  );
+  expect(raced.acted()).toBe(true);
+  expect(handlerFailure(result)).toMatchObject({
+    code: 404,
+    message: "Skill not found",
+  });
+});
+
+test("listing proposals still fails for a visible skill without a revision", async () => {
+  await db
+    .delete(agentSkillRevisions)
+    .where(eq(agentSkillRevisions.skillId, skillId));
+  const result = await listProposals.handler(
+    createTestHandlerContext<Parameters<typeof listProposals.handler>[0]>({
+      ...context(owner),
+      params: { skillId },
+    }),
+  );
+  expect(handlerFailure(result)?.code).toBe(500);
 });
 
 test.each(["get", "list"] as const)(

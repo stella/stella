@@ -19,6 +19,7 @@ import { createCorrespondence } from "@/api/lib/email/correspondence/create";
 import { generateInboundAddressToken } from "@/api/lib/email/inbound/address";
 import type { MailAuthentication } from "@/api/lib/email/inbound/authentication";
 import type { PersistInboundDeliveryOptions } from "@/api/lib/email/inbound/ingest";
+import { inboundRefusalNotices } from "@/api/lib/email/inbound/refusal-notice";
 import {
   createInboundMailStore,
   type FileInboundCandidateOptions,
@@ -244,6 +245,7 @@ if (!databaseUrl || !runPostgresTests) {
                   return await work(tx);
                 }),
             },
+            notices: inboundRefusalNotices,
             fileCandidate: async (
               candidate: FileInboundCandidateOptions<Transaction>,
             ) => {
@@ -267,6 +269,7 @@ if (!databaseUrl || !runPostgresTests) {
                   return await work(tx);
                 }),
             },
+            notices: inboundRefusalNotices,
             fileCandidate: async (
               candidate: FileInboundCandidateOptions<Transaction>,
             ) => {
@@ -278,6 +281,7 @@ if (!databaseUrl || !runPostgresTests) {
 
           const first = firstStore({
             token: firstToken,
+            attempt: "retryable",
             deliveryKey: Bun.randomUUIDv7(),
             receivedAt,
             delivery,
@@ -286,6 +290,7 @@ if (!databaseUrl || !runPostgresTests) {
           await firstAtCandidate.promise;
           const second = secondStore({
             token: secondToken,
+            attempt: "retryable",
             deliveryKey: Bun.randomUUIDv7(),
             receivedAt,
             delivery,

@@ -343,6 +343,8 @@ const READERS: Readonly<Record<string, string>> = {
   "handlers/skills/get.ts": "Names who last edited it.",
   "handlers/skills/list.ts": "Says whether it is published.",
   "handlers/skills/managed-skill.ts": "Checks who may edit it.",
+  "handlers/skills/proposals/list.ts":
+    "Reads the caller's tier and latest revision ID to select proposal summaries.",
   "lib/account-export/pages.ts": "A member's own data.",
   "lib/agent-skills/access.ts": "Checks who may read or edit it.",
   "lib/agent-skills/citation-backfill.ts": "Indexes the law it cites.",

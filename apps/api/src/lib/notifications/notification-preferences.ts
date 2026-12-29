@@ -42,7 +42,8 @@ const channels = (
  * mails them its outcome, since they asked for both. A comment that names
  * nobody reaches the phone but sends no email unless they ask for it, and
  * neither does a chat shared with them. What moves through the Inbox stays in
- * the app unless they ask for more.
+ * the app unless they ask for more. An email of theirs that was refused also
+ * reaches their phone: they still have it and can send it again.
  */
 export const NOTIFICATION_CHANNEL_DEFAULTS = {
   [NOTIFICATION_KIND.MENTION]: channels(true, true, true),
@@ -55,6 +56,7 @@ export const NOTIFICATION_CHANNEL_DEFAULTS = {
   [NOTIFICATION_KIND.REQUEST_DECLINED]: channels(true, false, false),
   [NOTIFICATION_KIND.REQUEST_REOPENED]: channels(true, false, false),
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channels(true, true, false),
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: channels(true, true, false),
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channels(true, false, true),
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channels(true, false, true),
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channels(true, false, false),
@@ -127,6 +129,9 @@ export const resolveNotificationPreferences = (
     ),
     [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: entry(
       NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
+    ),
+    [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: entry(
+      NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED,
     ),
     [NOTIFICATION_KIND.ANNOUNCEMENT]: entry(NOTIFICATION_KIND.ANNOUNCEMENT),
   };

@@ -208,6 +208,7 @@ test("verifies only a complete DKIM signature over the exact attached original b
 
   const deliveries: PersistInboundDeliveryOptions[] = [];
   const ingested = await ingestInboundMail({
+    attempt: "retryable",
     raw: attachOriginal(signed),
     envelope: {
       mailFrom: "member@example.test",

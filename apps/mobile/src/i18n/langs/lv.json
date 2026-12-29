@@ -727,6 +727,7 @@
     "customer": "Pircējs",
     "documentTitle": "{documentType, select, invoice {Rēķins} creditNote {Kredītrēķins} debitNote {Debetrēķins} advance {Avansa rēķins} other {Cits dokuments}}",
     "documentTitleNumbered": "{documentType, select, invoice {Rēķins {number}} creditNote {Kredītrēķins {number}} debitNote {Debetrēķins {number}} advance {Avansa rēķins {number}} other {Dokuments {number}}}",
+    "dueOn": "Apmaksas termiņš {date}",
     "exemptionReason": "Atbrīvojuma iemesls",
     "formatVersion": "{format}, versija {version}",
     "grossTotal": "Kopā ar PVN",
@@ -1135,6 +1136,7 @@
       "chatComment": "<bdi>{actorName}</bdi> komentēja tērzēšanā",
       "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
       "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-pasts netika saglabāts lietā",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
       "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
       "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
@@ -1176,6 +1178,10 @@
         "comment": {
           "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
           "title": "Uzdevumu komentāri"
+        },
+        "inboundEmailRefused": {
+          "description": "Kad uz lietu nosūtīts e-pasts netiek saglabāts.",
+          "title": "Nesaglabātie e-pasti"
         },
         "inboxItemPassedOn": {
           "description": "Kad kāds jums nodod vienumu.",

@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Pielikums noraidīts",
         "authenticationFailed": "Piegādes autentifikācija neizdevās",
+        "checkUnavailable": "Vēl neizdevās pārbaudīt",
         "malformedMessage": "Ziņojumu neizdevās nolasīt",
         "messageTooLarge": "Ziņojums ir pārāk liels",
         "revokedAddress": "E-pasta adrese ir atsaukta",
         "unauthorizedSender": "Sūtītājam nav atļaujas",
         "unknownRecipient": "Nezināms saņēmējs"
-      },
-      "title": "Noraidītās piegādes"
+      }
     },
     "emptyDescription": "Uz šo lietu sūtītie e-pasti ar pielikumiem glabājas šeit, tāpēc nevienam nav jāmeklē pastkastē.",
     "filers": "Iesniedzēji",

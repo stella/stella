@@ -114,7 +114,7 @@ test(
       const message = page.getByRole("link", { name: SUBJECT });
       const refused = page.getByRole("row").filter({ hasText: stranger });
       await page
-        .getByRole("button", { name: "Rejected deliveries", exact: true })
+        .getByRole("button", { name: "Emails not filed", exact: true })
         .click(ready);
       const [first] = await deliver(member, `Fwd: ${SUBJECT}`);
       const correspondenceId =

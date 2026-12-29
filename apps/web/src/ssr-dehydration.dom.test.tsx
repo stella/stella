@@ -30,7 +30,7 @@ const { setupRouterSsrQueryIntegration } =
   await import("@tanstack/react-router-ssr-query");
 const { attachRouterServerSsrUtils, bindSsrResponseToRequest } =
   await import("@tanstack/react-router/ssr/server");
-const { hydrate } = await import("@tanstack/router-core/ssr/client");
+const { hydrate } = await import("@tanstack/react-router/ssr/client");
 const { renderSsrResponse } = await import("./ssr-renderer");
 const { createAppQueryClient, ensureRouteQueryData } =
   await import("@/lib/react-query");

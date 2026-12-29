@@ -26,7 +26,7 @@ use cpal::{
   FromSample, SizedSample,
   traits::{DeviceTrait, HostTrait, StreamTrait},
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::{
   clipboard,
@@ -683,7 +683,7 @@ struct Capture {
   /// The phrases that finish the dictation once it is hands-free.
   stop_phrases: Vec<String>,
   /// The account the dictation started for, and its custom words.
-  account: Option<String>,
+  account: Option<crate::dictation_ai::Binding>,
   custom_words: Vec<crate::dictation_words::CustomWord>,
 }
 
@@ -768,10 +768,14 @@ fn begin(
   // The account the dictation starts for: every pass after it uses that
   // account's words, forms and fixes, even if another account is linked
   // while it runs.
-  let account = crate::dictation_words::dictation_namespace(app);
+  let account = app
+    .try_state::<crate::feature_gate::FeatureGates>()
+    .and_then(|gates| {
+      gates.account_binding(crate::feature_gate::DesktopFeature::Dictation)
+    });
   let custom_words = account
-    .as_deref()
-    .map(crate::dictation_words::custom_words_for)
+    .as_ref()
+    .map(|(_, namespace)| crate::dictation_words::custom_words_for(namespace))
     .unwrap_or_default();
   let words = words_of(&custom_words);
   let vocabulary = crate::dictation_words::local_vocabulary(&words);
@@ -949,9 +953,9 @@ fn finish(
   };
   // The speaker's learned fixes go first, whether cleanup is on or off, so
   // cleanup and the custom words see the words as the speaker writes them.
-  let learned = account.as_deref().map_or_else(
+  let learned = account.as_ref().map_or_else(
     || text.to_string(),
-    |account| crate::dictation_learned::apply_for(account, text),
+    |(_, namespace)| crate::dictation_learned::apply_for(namespace, text),
   );
   // The forms the speaker says a custom word is misheard as are their own
   // rewrite too, written as the word whether cleanup is on or off.
@@ -994,7 +998,7 @@ fn finish(
         &language.speaker,
         &words,
         context,
-        dictation::cleanup_form(app),
+        account.as_ref(),
         &asked,
       )
     } else {

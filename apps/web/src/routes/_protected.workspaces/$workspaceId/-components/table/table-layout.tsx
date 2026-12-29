@@ -1,4 +1,4 @@
-import { lazy, Suspense, useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 
 import {
   useSuspenseInfiniteQuery,
@@ -49,18 +49,6 @@ import { includesListItems } from "@/routes/_protected.workspaces/$workspaceId/-
 import { useSyncSelectedEntities } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-sync-selected-entities";
 import { useViewColumnLayout } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-view-column-layout";
 import { useViewTableState } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-view-table-state";
-
-const loadTableDevtoolsGate = async () => {
-  const tableDevtoolsModule =
-    await import("@/routes/_protected.workspaces/$workspaceId/-components/table/table-devtools-gate");
-
-  return tableDevtoolsModule;
-};
-
-// Keeps the devtools package out of production bundles.
-const TableDevtoolsGate = import.meta.env.DEV
-  ? lazy(loadTableDevtoolsGate)
-  : null;
 
 type TableLayoutProps = {
   workspaceId: string;
@@ -266,12 +254,6 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
             contentMode={tableState.contentMode}
           />
         </TableWithUploadFooter>
-
-        {TableDevtoolsGate ? (
-          <Suspense fallback={null}>
-            <TableDevtoolsGate table={table} />
-          </Suspense>
-        ) : null}
       </TablePhoneList>
     </FindHighlightScope>
   );

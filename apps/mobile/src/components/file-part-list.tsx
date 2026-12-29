@@ -28,6 +28,7 @@ import {
   fileTypeLabel,
 } from "@/components/file-part-list.logic";
 import { keyedBy } from "@/components/keyed";
+import { useTextStart } from "@/components/use-text-start";
 import {
   ArchiveIcon,
   FileCodeIcon,
@@ -124,6 +125,29 @@ export type FilePartRowItem = FilePartDescriptor & {
   readonly detail?: string | null | undefined;
 };
 
+/** A filename or type may start in Latin script even in a right-to-left list.
+ * Align the line to the icon without changing the text's reading direction. */
+const PartText = ({
+  children,
+  title = false,
+  lines = 1,
+}: {
+  children: string;
+  title?: boolean;
+  lines?: number;
+}) => {
+  const textAlign = useTextStart();
+  return (
+    <Text
+      numberOfLines={lines}
+      variant={title ? "rowTitle" : "caption"}
+      style={{ textAlign }}
+    >
+      {children}
+    </Text>
+  );
+};
+
 /**
  * One part as a row, the same in every container: its type's icon, its name,
  * its format and size, and any line the container states about it. The whole
@@ -175,12 +199,16 @@ export const FilePartRow = ({
     </View>
   );
   const text = (
-    <ListItemContent title={name} description={type} trailing={size}>
-      {detail ? (
-        <Text numberOfLines={3} variant="caption">
-          {detail}
-        </Text>
-      ) : null}
+    <ListItemContent
+      title={
+        <PartText title lines={2}>
+          {name}
+        </PartText>
+      }
+      description={type ? <PartText>{type}</PartText> : null}
+      trailing={size}
+    >
+      {detail ? <PartText lines={3}>{detail}</PartText> : null}
     </ListItemContent>
   );
   const separator = divided ? (
@@ -277,15 +305,17 @@ export const FilePartSummary = ({
   title: string;
 }) => (
   <ListItemContent
-    title={title}
+    title={
+      <PartText title lines={2}>
+        {title}
+      </PartText>
+    }
     trailing={size}
     description={
       details.length === 0 ? null : (
         <View className="gap-0.5">
           {keyedBy(details, (line) => line).map(({ item, key }) => (
-            <Text key={key} numberOfLines={1} variant="caption">
-              {item}
-            </Text>
+            <PartText key={key}>{item}</PartText>
           ))}
         </View>
       )

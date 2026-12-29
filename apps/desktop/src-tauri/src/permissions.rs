@@ -343,9 +343,9 @@ pub const ACCESSIBILITY_SETTINGS_URL: &str =
 pub fn open_first_page(pages: &[&str]) -> Result<(), String> {
   let mut last = Err("no system settings address".to_string());
   for page in pages {
-    last = opener::open(page).map_err(crate::logging::with_cause_logged(
-      "system settings could not be opened",
-    ));
+    last = tauri_plugin_opener::open_url(page, None::<&str>).map_err(
+      crate::logging::with_cause_logged("system settings could not be opened"),
+    );
     if last.is_ok() {
       break;
     }
@@ -356,7 +356,7 @@ pub fn open_first_page(pages: &[&str]) -> Result<(), String> {
 pub fn open_settings(app: &AppHandle, permission: Permission) -> Result<(), String> {
   let url = settings_url(app, permission)
     .ok_or_else(|| "this permission has no settings page here".to_string())?;
-  opener::open(url)
+  tauri_plugin_opener::open_url(url, None::<&str>)
     .map_err(crate::logging::with_cause_logged(
       "system settings could not be opened",
     ))

@@ -28,6 +28,7 @@ import {
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
+  correspondenceDropLogs,
   flowRunSteps,
   legislationAmendments,
   legislationIndexJobs,
@@ -2698,6 +2699,19 @@ const SEEDS = {
     "case_law_sources",
     "case_law_sources_reported_total_unreadable_pair",
     `INSERT INTO case_law_sources (id, adapter_key, name, reported_total_read_at, reported_total_unreadable_since, reported_total_error_tag) VALUES ('${ID}', 'cz-regional', 'Source', now(), now(), 'SourceTotalReadError')`,
+  ),
+  correspondence_drop_logs_reason_check: typedNoRowSeed(
+    correspondenceDropLogs,
+    "correspondence_drop_logs_reason_check",
+    {
+      id: toSafeId(ID),
+      organizationId: toSafeId("org"),
+      workspaceId: toSafeId(WORKSPACE_ID),
+      senderAddress: "sender@example.test",
+      reason: "attachment_rejected",
+      receivedAt: new Date("2026-12-01T09:00:00.000Z"),
+    },
+    { scoped: true },
   ),
   correspondence_direction_check: correspondenceSeed(
     "correspondence_direction_check",
