@@ -4,16 +4,12 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { LandingEmpty, LandingItemText } from "@stll/ui/landing";
 
+import { SkillAuthorAvatar } from "@/components/chat/skill-author";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { StellaMark } from "@/components/stella-mark";
-import Tooltip from "@/components/tooltip";
-import { UserIdentityAvatar } from "@/components/user-avatar";
-import { getDisplayName } from "@/lib/get-display-name";
 import type {
   SuggestedSkill,
   SuggestedSkills,
 } from "@/lib/prompts/use-suggested-skills";
-import { formatRelativeTime } from "@/lib/relative-time";
 import { LandingQueryFeedback } from "@/routes/_protected.chat/-components/landing-query-feedback";
 
 type ChatLandingSkillRowsProps = {
@@ -84,50 +80,3 @@ const SuggestedSkillRow = ({ onSelect, skill }: SuggestedSkillRowProps) => (
     </span>
   </Button>
 );
-
-const AVATAR_TRIGGER_CLASS = "inline-flex shrink-0 rounded-full";
-
-const SkillAuthorAvatar = ({
-  author,
-}: {
-  author: SuggestedSkill["lastChange"];
-}) => {
-  const t = useTranslations();
-  switch (author.type) {
-    case "member": {
-      const name = getDisplayName(author.user.name) ?? t("common.unknownUser");
-      return (
-        <Tooltip
-          content={t("chat.landing.skillEditedBy", {
-            name,
-            time: formatRelativeTime(author.at),
-          })}
-          render={<span className={AVATAR_TRIGGER_CLASS} />}
-        >
-          <UserIdentityAvatar
-            className="size-6"
-            image={author.user.image}
-            name={name}
-          />
-        </Tooltip>
-      );
-    }
-    case "stella":
-      return (
-        <Tooltip
-          content={t("catalogue.firstParty")}
-          render={<span className={AVATAR_TRIGGER_CLASS} />}
-        >
-          <span className="bg-muted text-foreground flex size-6 items-center justify-center rounded-full">
-            <StellaMark className="size-3.5" />
-          </span>
-        </Tooltip>
-      );
-    case "unknown":
-      return null;
-    default: {
-      author satisfies never;
-      return panic(`Unhandled skill author: ${String(author)}`);
-    }
-  }
-};

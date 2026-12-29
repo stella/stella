@@ -1,0 +1,187 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import type { SkillIconName } from "@stll/ui/skill-icon";
+
+import type { SkillLastChange } from "@/components/chat-editor-slash-items";
+import messages from "@/i18n/langs/en.json";
+import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
+
+GlobalRegistrator.register({ url: "http://localhost:3000" });
+
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { IntlProvider } = await import("use-intl");
+const { Button } = await import("@stll/ui/button");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { SkillPreviewCard } =
+  await import("@/components/chat/skill-preview-card");
+
+afterEach(cleanup);
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const ACTIVE_USAGE: LibraryUsage = {
+  uses: 14,
+  people: 4,
+  weekly: [0, 1, 2, 0, 3, 2, 1, 0, 2, 1, 1, 1],
+  allTime: { uses: 28, lastUsedAt: "2026-12-20T10:00:00.000Z" },
+};
+
+const ZERO_USAGE: LibraryUsage = {
+  uses: 0,
+  people: 0,
+  weekly: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  allTime: { uses: 0, lastUsedAt: null },
+};
+
+const MEMBER_CHANGE: SkillLastChange = {
+  type: "member",
+  user: {
+    id: "user-petra",
+    name: "Petra Novotná",
+    image: null,
+  },
+  at: "2026-12-28T10:00:00.000Z",
+};
+
+type RenderCardOptions = {
+  description?: string;
+  icon?: SkillIconName;
+  lastChange?: SkillLastChange;
+  name?: string;
+  onSelect?: () => void;
+  usage?: LibraryUsage | undefined;
+};
+
+const renderCard = (options: RenderCardOptions = {}) => {
+  const {
+    description = "Use when reviewing commercial lease break clauses and notice periods.",
+    icon = "lease",
+    lastChange = MEMBER_CHANGE,
+    name = "Commercial lease review",
+    onSelect = () => undefined,
+  } = options;
+  const usage = "usage" in options ? options.usage : ACTIVE_USAGE;
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <SkillPreviewCard
+          description={description}
+          icon={icon}
+          lastChange={lastChange}
+          name={name}
+          usage={usage}
+        >
+          <Button onClick={onSelect} variant="plain">
+            <span>{name}</span>
+          </Button>
+        </SkillPreviewCard>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  const trigger = view.getByRole("button", { name });
+  return { trigger, view };
+};
+
+const hover = (element: HTMLElement) => {
+  fireEvent.pointerEnter(element, { pointerType: "mouse" });
+  fireEvent.mouseEnter(element);
+  fireEvent.mouseMove(element);
+};
+
+const popup = () =>
+  document.querySelector<HTMLElement>('[data-slot="skill-preview-card"]');
+
+describe("SkillPreviewCard", () => {
+  test("open card shows icon, name, description, member author and usage", async () => {
+    const { trigger } = renderCard();
+
+    expect(popup()).toBeNull();
+    hover(trigger);
+
+    await waitFor(() => {
+      expect(popup()).not.toBeNull();
+    });
+
+    const card = popup();
+    expect(card).not.toBeNull();
+    expect(card?.querySelector('[data-slot="skill-mark"]')).not.toBeNull();
+    expect(card?.textContent).toContain("Commercial lease review");
+    expect(card?.textContent).toContain(
+      "Use when reviewing commercial lease break clauses and notice periods.",
+    );
+    expect(
+      card?.querySelector('[data-slot="skill-author-byline"]'),
+    ).not.toBeNull();
+    expect(card?.textContent).toContain("Petra Novotná");
+    expect(card?.querySelector('[data-slot="library-usage"]')).not.toBeNull();
+    expect(card?.textContent).toContain("14");
+  });
+
+  test("stella-authored skill shows the stella mark and label", async () => {
+    const { trigger } = renderCard({
+      lastChange: { type: "stella" },
+      usage: undefined,
+    });
+
+    hover(trigger);
+    await waitFor(() => {
+      expect(popup()).not.toBeNull();
+    });
+
+    const card = popup();
+    const byline = card?.querySelector('[data-slot="skill-author-byline"]');
+    expect(byline).not.toBeNull();
+    expect(byline?.textContent).toContain(messages.catalogue.firstParty);
+    expect(byline?.querySelector("svg")).not.toBeNull();
+    expect(card?.querySelector('[data-slot="library-usage"]')).toBeNull();
+  });
+
+  test("unknown author, zero usage and empty description omit their sections", async () => {
+    const { trigger } = renderCard({
+      description: "   ",
+      lastChange: { type: "unknown" },
+      usage: ZERO_USAGE,
+    });
+
+    hover(trigger);
+    await waitFor(() => {
+      expect(popup()).not.toBeNull();
+    });
+
+    const card = popup();
+    expect(card?.textContent).toContain("Commercial lease review");
+    expect(card?.querySelector("p")).toBeNull();
+    expect(card?.querySelector('[data-slot="skill-author-byline"]')).toBeNull();
+    expect(card?.querySelector('[data-slot="library-usage"]')).toBeNull();
+    expect(
+      card?.querySelector('[data-slot="skill-preview-card-footer"]'),
+    ).toBeNull();
+  });
+
+  test("trigger stays a single button without an anchor and fires click once", async () => {
+    const onSelect = mock(() => undefined);
+    const { trigger, view } = renderCard({ onSelect });
+
+    expect(view.container.querySelectorAll("button")).toHaveLength(1);
+    expect(view.container.querySelectorAll("a")).toHaveLength(0);
+    expect(trigger.tagName).toBe("BUTTON");
+
+    fireEvent.click(trigger);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    hover(trigger);
+    await waitFor(() => {
+      expect(popup()).not.toBeNull();
+    });
+
+    fireEvent.click(trigger);
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(popup()).toBeNull();
+    });
+  });
+});
