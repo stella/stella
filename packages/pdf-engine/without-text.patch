@@ -1,3 +1,12 @@
+--- a/upstream/crates/core/src/document.rs
++++ b/upstream/crates/core/src/document.rs
+@@ -923,5 +923,5 @@ impl Document {
+     }
+ 
+-    pub(crate) fn backend(&self) -> &dyn Backend {
++    pub fn backend(&self) -> &dyn Backend {
+         self.inner.backend.as_ref()
+     }
 --- a/upstream/crates/core/src/hayro/raster.rs
 +++ b/upstream/crates/core/src/hayro/raster.rs
 @@ -1036,4 +1036,7 @@ fn render_once(b: &HayroBackend, req: &RenderRequest, cancel: &CancelToken, mut

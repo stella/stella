@@ -299,6 +299,54 @@ test("a hidden glyph that stands for a space and a word is hidden", async () => 
   expect(scan.texts).toEqual([SHOWN]);
 });
 
+describe("a glyph that stands for a whole word", () => {
+  // The letter X reads as the word.
+  const wordGlyph = (word: string, commands: (glyph: string) => string) => {
+    const font = (toUnicode: string) =>
+      `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding ${toUnicode} >>`;
+    const unicode = Buffer.from(word, "utf16le").swap16().toString("hex");
+    return pdfObjects([
+      "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [8 0 R] /D << /OFF [8 0 R] /Order [8 0 R] >> >> >>",
+      "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F 4 0 R /G 5 0 R >> /Properties << /L 8 0 R >> >> /Contents 6 0 R >>",
+      font(""),
+      font("/ToUnicode 7 0 R"),
+      pdfStream(
+        `BT /F 11 Tf 72 700 Td (${SHOWN}) Tj ET ${commands("BT /G 11 Tf 72 500 Td (X) Tj ET")}`,
+      ),
+      pdfStream(
+        `/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <58> <${unicode}> endbfchar endcmap end`,
+      ),
+      "<< /Type /OCG /Name (Notes) >>",
+    ]);
+  };
+  const HIDE = {
+    clipped: (glyph: string) => `q 0 0 10 10 re W n ${glyph} Q`,
+    layerOff: (glyph: string) => `/OC /L BDC ${glyph} EMC`,
+  };
+
+  for (const word of ["secret", "SECRET", "CLAUSE-12", "\ufb01nal"]) {
+    for (const [reason, hide] of Object.entries(HIDE)) {
+      test(`${word} is held back: ${reason}`, async () => {
+        const document = (
+          await openDarklineDocument(wordGlyph(word, hide))
+        ).unwrap();
+        const held: string[] = [];
+        document
+          .glyphGroups(0, (glyph) => {
+            if (glyph.state !== "shown") {
+              held.push(`${glyph.state} ${glyph.text}`);
+            }
+            return null;
+          })
+          .unwrap();
+        document.close();
+        expect(held).toEqual([`${reason} ${word}`]);
+      });
+    }
+  }
+});
+
 test("a longer document than asked for is refused", async () => {
   const source = fixture(() => undefined, 0);
   const scan = await scanVisiblePdf(source, { maxPages: 1 });

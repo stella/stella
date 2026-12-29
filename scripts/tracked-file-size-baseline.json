@@ -47,7 +47,7 @@
   {
     "path": "packages/pdf-engine/generated/darkline_bg.wasm",
     "maxBytes": 9632000,
-    "reason": "Darkline 1.8.4 reader with supplementary font support, offline fonts, CMaps, styled glyphs with their corners and a render without text. The 9,631,480-byte module is shared by web, mobile and Bun."
+    "reason": "Darkline 1.8.4 reader with supplementary font support, offline fonts, CMaps, styled glyphs with their corners and a render without text. The 9,630,720-byte module is shared by web, mobile and Bun."
   },
   {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",

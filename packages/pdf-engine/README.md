@@ -47,9 +47,12 @@ On the original file a unique quote can move with the text. Ambiguous
 references remain unplaced. Verification ranges use the stored page text
 for the same check.
 
-The clipped and switched-off text a page holds comes from
-`Document::hidden_text`. `without-text.patch` adds a render without text, which
-the check for letters a page does not show compares with the full one.
+The clipped and switched-off text a page holds comes from the engine's
+`hidden_glyphs`, which `without-text.patch` makes reachable.
+`Document::hidden_text` lays the same glyphs out and leaves some of them out,
+so do not use it to decide what a page hides. The patch also adds a render
+without text, which the check for letters a page does not show compares with
+the full one, and measures the ink of every glyph with a letter or digit.
 
 Court readers use Darkline's styled page API. Each Unicode scalar has six
 numbers giving font, size and PDF box (x, y, width,
