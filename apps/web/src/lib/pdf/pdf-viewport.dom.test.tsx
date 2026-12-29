@@ -119,6 +119,7 @@ const { destroyPDFDocument } = await import("@/lib/pdf/pdf-cleanup");
 const { loadPDF } = await import("@/lib/pdf/pdf-loader");
 const { PDFLayout } = await import("@/lib/pdf/pdf-layout.logic");
 const { PDFPage } = await import("@/lib/pdf/pdf-page");
+const { renderPage } = await import("@/lib/pdf/pdf-renderer");
 const { PDFViewport } = await import("@/lib/pdf/pdf-viewport");
 const { getPageId } = await import("@/lib/pdf/utils");
 
@@ -153,6 +154,7 @@ afterAll(async () => {
 });
 
 type Store = ReturnType<typeof usePDFStoreApi>;
+type PDFStore = ReturnType<Store["getState"]>;
 
 const ExposeStore = ({ ref }: { ref: Ref<Store> }) => {
   const store = usePDFStoreApi();
@@ -406,6 +408,93 @@ test("scrolling keeps selected text layers mounted until the range clears", asyn
       });
     },
   });
+});
+
+test("a page drawn at another size keeps its text layer, and lets it go with the page", async () => {
+  await measureOpen({
+    numPages: 100,
+    onReady: async (container, store) => {
+      const first = `[data-page-id="${getPageId(FILE_ID, 1)}"]`;
+      const layerOf = () =>
+        container.querySelector(`${first} [data-text-layer]`);
+      const layer = layerOf() ?? panic("Missing text layer");
+      const redrawnAfter = async (change: (state: PDFStore) => void) => {
+        const canvas = container.querySelector(`${first} canvas`);
+        await act(async () => change(store.getState()));
+        await waitFor(() => {
+          const next = container.querySelector(`${first} canvas`);
+          expect(next !== null && next !== canvas).toBe(true);
+        });
+      };
+
+      await redrawnAfter((state) => state.updateContainerWidth(500));
+      expect(layerOf() === layer).toBe(true);
+      await redrawnAfter((state) => state.setScaleOffset(1));
+      expect(layerOf() === layer).toBe(true);
+
+      const viewport =
+        container.querySelector<HTMLElement>(SCROLL_AREA_VIEWPORT_SELECTOR) ??
+        panic("Missing PDF viewport");
+      const scrollTo = (top: number) => {
+        viewport.scrollTop = top;
+        fireEvent.scroll(viewport);
+      };
+      // The buffer keeps the latest pages, so page 1 leaves it only after
+      // enough others were shown.
+      for (const page of [20, 30, 40, 50, 60, 70, 80, 90]) {
+        const pageId = getPageId(FILE_ID, page);
+        const { effectiveScale, layout } = store.getState();
+        scrollTo(
+          layout?.geometry(effectiveScale).top(page) ?? panic("Missing layout"),
+        );
+        await waitFor(() => {
+          expect(store.getState().pages.has(pageId)).toBe(true);
+        });
+      }
+      expect(store.getState().pages.has(getPageId(FILE_ID, 1))).toBe(false);
+      scrollTo(0);
+      await waitFor(() => {
+        expect(layerOf() !== null).toBe(true);
+      });
+      expect(layerOf() === layer).toBe(false);
+    },
+  });
+});
+
+test("a text layer that failed half way is made anew by the next drawing", async () => {
+  documents.push(fakeDocument(1));
+  const pdf = (
+    await loadPDF({
+      buffer: new ArrayBuffer(8),
+      fileId: FILE_ID,
+      pageSource: "document",
+    })
+  ).unwrap();
+  try {
+    const { proxy, viewport } =
+      [...pdf.pages.values()].at(0) ?? panic("Missing first page");
+    const line = { text: "Whole", x: 1, y: 1, width: 1, height: 1, angle: 0 };
+    const broken = {
+      ...line,
+      get angle(): number {
+        return panic("Unreadable line");
+      },
+    };
+    const lines = spyOn(proxy, "lines")
+      .mockResolvedValueOnce([line, broken])
+      .mockResolvedValue([line, line]);
+    const shown = { proxy, text: { layer: null }, viewport };
+    const { signal } = new AbortController();
+
+    expect((await renderPage(shown, signal)).isErr()).toBe(true);
+    const drawn = (await renderPage(shown, signal)).unwrap();
+    expect(drawn.textLayerDiv.textContent).toBe("WholeWhole");
+    const again = (await renderPage(shown, signal)).unwrap();
+    expect(again.textLayerDiv === drawn.textLayerDiv).toBe(true);
+    expect(lines).toHaveBeenCalledTimes(2);
+  } finally {
+    await destroyPDFDocument(pdf);
+  }
 });
 
 test("materialization returns logical order after loading the last page first", async () => {
