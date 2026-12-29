@@ -1055,6 +1055,11 @@ const CONTRACT_CORPUS = {
               kind: "document",
               name: "NDA draft",
               extractedContent: {
+                extractedAt: new Date("2026-01-02"),
+                ocrRunId: null,
+                unreadPages: null,
+                unreadPagesExtractedAt: null,
+                unreadPagesReaderVersion: null,
                 sourceEntityVersionId: uid(60),
                 sourceFieldId: uid(61),
                 sourceFileId: uid(63),
