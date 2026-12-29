@@ -944,6 +944,43 @@ test.concurrent(
   60_000,
 );
 
+test.each(["untracked", "staged", "committed"])(
+  "the changed-files check sees a new %s source",
+  async (state) => {
+    await withClone(async (root) => {
+      const relative = "apps/desktop/src/mainview/SwitchAccountDialog.tsx";
+      write({
+        root,
+        relative,
+        contents: 'export const days = Number(read("days"));\n',
+      });
+      if (state === "staged") {
+        await git(root, "add", relative);
+      } else if (state === "committed") {
+        await commit(root, "add a dialog");
+      }
+      const result = await check(root, "--changed");
+      expect(result.code, result.output).toBe(1);
+      expect(result.output).toContain("raw-numeric-coercions");
+      expect(result.output).toContain(relative);
+    });
+  },
+);
+
+test("the changed-files check names skipped untracked entries without following links", async () => {
+  await withClone(async (root) => {
+    const hidden = "apps/api/src/.hidden.ts";
+    const link = "apps/api/src/linked.ts";
+    write({ root, relative: hidden, contents: casts(10) });
+    symlinkSync(".hidden.ts", path.join(root, link));
+    const result = await check(root, "--changed");
+    expect(result.code, result.output).toBe(0);
+    for (const file of [hidden, link]) {
+      expect(result.output).toContain(`skipped untracked path "${file}"`);
+    }
+  });
+});
+
 test("a changed-files check refuses what it cannot compare", async () => {
   for (const args of [
     ["--changed"],

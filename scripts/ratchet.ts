@@ -21,6 +21,7 @@
 import { panic, Result } from "better-result";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -51,7 +52,10 @@ import {
   readBlobs,
   readRevisionFiles,
 } from "../packages/scripts/src/git-objects";
-import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import {
+  trackedPaths,
+  untrackedPaths,
+} from "../packages/scripts/src/git-tracked-paths";
 import {
   type CallExpression,
   type EcmaScriptModule,
@@ -6067,9 +6071,29 @@ type ScanChangedFilesOptions = {
  */
 const scanChangedFiles = ({ base, metrics }: ScanChangedFilesOptions) => {
   const renamedFrom = renamedFiles(base, undefined);
-  const changed = readGit(["diff", "--no-renames", "--name-only", "-z", base])
+  const tracked = readGit(["diff", "--no-renames", "--name-only", "-z", base])
     .split("\0")
     .filter(Boolean);
+  // A staged deletion can reappear as an untracked path in the same diff.
+  const untracked = untrackedPaths(REPO_ROOT);
+  const skipped = new Set<string>();
+  for (const file of untracked) {
+    if (
+      HIDDEN_PATH.test(file) ||
+      file.endsWith("/") ||
+      !lstatSync(path.join(REPO_ROOT, file), {
+        throwIfNoEntry: false,
+      })?.isFile()
+    ) {
+      skipped.add(file);
+      console.warn(
+        `ratchet --changed: skipped untracked path ${JSON.stringify(file)} (hidden, missing or not a regular file)`,
+      );
+    }
+  }
+  const changed = [
+    ...new Set([...tracked, ...untracked.filter((file) => !skipped.has(file))]),
+  ];
   const before = readRevisionFiles({
     repository: REPO_ROOT,
     revision: base,
@@ -6092,7 +6116,9 @@ const scanChangedFiles = ({ base, metrics }: ScanChangedFilesOptions) => {
   };
   const headTree: SourceTree = {
     ...openSourceTree(REPO_ROOT),
-    onlyFiles: changed.filter((file) => existsSync(path.join(REPO_ROOT, file))),
+    onlyFiles: changed.filter(
+      (file) => !skipped.has(file) && existsSync(path.join(REPO_ROOT, file)),
+    ),
   };
   return {
     changed,
