@@ -921,7 +921,7 @@ const serveArtifact = async ({
   let signed = 0;
   let refused = 0;
   let answered = 0;
-  const storage = Bun.listen<undefined>({
+  const storage = Bun.listen({
     hostname: "127.0.0.1",
     port: 0,
     socket: {
