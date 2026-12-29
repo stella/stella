@@ -4,7 +4,7 @@ import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { Heading } from "@stll/ui/heading";
-import { PlusIcon } from "@stll/ui/icons";
+import { PlayIcon, PlusIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { WeekNavigatorFace } from "@/components/billing/week-navigator.pending";
@@ -78,10 +78,16 @@ export const MyWeekPending = framePendingView(() => {
       <ScrollArea className="min-h-0 flex-1">
         <MyWeekDaySkeleton
           action={
-            <ButtonFace size="sm" variant="default">
-              <PlusIcon />
-              <PendingText id="common.logTime" />
-            </ButtonFace>
+            <>
+              <ButtonFace size="sm" variant="outline">
+                <PlayIcon />
+                <PendingText id="billing.startTimer" />
+              </ButtonFace>
+              <ButtonFace size="sm" variant="default">
+                <PlusIcon />
+                <PendingText id="common.logTime" />
+              </ButtonFace>
+            </>
           }
           date={pendingDate}
         />

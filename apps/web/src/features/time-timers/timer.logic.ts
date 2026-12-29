@@ -39,14 +39,19 @@ export const elapsedTimerSeconds = (timer: TimeTimer, now: number) => {
 type FormatTimerSecondsOptions = {
   seconds: number;
   formatNumber: (value: number) => string;
+  /** The hours alone, where the space is too narrow to pad them. */
+  formatHours?: (value: number) => string;
 };
 export const formatTimerSeconds = ({
   seconds,
   formatNumber,
+  formatHours = formatNumber,
 }: FormatTimerSecondsOptions) =>
-  [Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60), seconds % 60]
-    .map(formatNumber)
-    .join(":");
+  [
+    formatHours(Math.floor(seconds / 3600)),
+    formatNumber(Math.floor((seconds % 3600) / 60)),
+    formatNumber(seconds % 60),
+  ].join(":");
 
 export const runningTimer = (timers: TimeTimer[]) => {
   const running = timers.filter((timer) => timer.state === "running");
@@ -62,6 +67,18 @@ export const runningTimer = (timers: TimeTimer[]) => {
     )
     .at(0)?.timer;
 };
+
+/**
+ * The one timer the shell shows: the running one, or else the paused one that
+ * changed last, which is the work a person most likely returns to.
+ */
+export const shownTimer = (timers: TimeTimer[]) =>
+  runningTimer(timers) ??
+  timers
+    .toSorted((left, right) =>
+      Temporal.Instant.compare(right.updatedAt, left.updatedAt),
+    )
+    .at(0);
 
 /** Every refusal the API names after a timer. */
 type TimerRefusalCode = Extract<

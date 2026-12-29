@@ -1,4 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { panic } from "better-result";
 
@@ -117,15 +121,32 @@ const timerWrites = (queryClient: QueryClient, timezoneId: string) => ({
   }),
 });
 
+const timerCommandsKey = (organizationId: string, userId: string) => [
+  "time-timers",
+  organizationId,
+  userId,
+];
+
+/** Whether a timer command of this person, from any control, is under way. */
+export const useTimerCommandPending = () => {
+  const { activeOrganizationId, id } = useAuthenticatedUser();
+  return (
+    useIsMutating({ mutationKey: timerCommandsKey(activeOrganizationId, id) }) >
+    0
+  );
+};
+
 export const useTimerMutation = () => {
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const writes = timerWrites(queryClient, user.timezoneId);
+  const mutationKey = timerCommandsKey(user.activeOrganizationId, user.id);
   return useMutation({
+    mutationKey,
     // Starting or resuming one timer pauses another, so a person's commands
     // reach the server in the order they were given.
-    scope: { id: `time-timers:${user.activeOrganizationId}:${user.id}` },
+    scope: { id: mutationKey.join(":") },
     mutationFn: async (command: TimerCommand) => {
       switch (command.type) {
         case "start":

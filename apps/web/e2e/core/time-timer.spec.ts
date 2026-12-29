@@ -61,8 +61,7 @@ test(
           has: page.getByRole("button", { name: "Confirm time", exact: true }),
         })
         .last();
-    const start = async (matterName: string, description: string) => {
-      await inPanel("Start timer").click(ready);
+    const fillAndStart = async (matterName: string, description: string) => {
       await panel
         .getByRole("combobox", { name: "Matter", exact: true })
         .fill(matterName, ready);
@@ -79,11 +78,23 @@ test(
       ).toBeVisible(ready);
     };
 
+    const start = async (matterName: string, description: string) => {
+      await inPanel("Start timer").click(ready);
+      await fillAndStart(matterName, description);
+    };
+
     await page.goto(`/workspaces/${lease.id}/timesheets`, {
       waitUntil: "commit",
     });
-    await openTimers();
-    await start(lease.name, DRAFTING);
+    // With no timer, the sidebar row opens the panel at its start form.
+    const startInSidebar = page.getByRole("button", {
+      name: "Start timer",
+      exact: true,
+    });
+    await startInSidebar.focus(ready);
+    await startInSidebar.click(ready);
+    await expect(panel).toBeVisible(ready);
+    await fillAndStart(lease.name, DRAFTING);
     const started = await timerFor(lease.id);
     expect(started).toMatchObject({ state: "running", description: DRAFTING });
 

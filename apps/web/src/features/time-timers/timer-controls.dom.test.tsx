@@ -24,7 +24,7 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
 const { Profiler } = await import("react");
 const { InfiniteQueryObserver, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -34,8 +34,9 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { GlobalTimerContent } =
-  await import("@/features/time-timers/global-timer-content");
+const { SidebarProvider } = await import("@/components/sidebar");
+const { TimerHeaderChip, TimerNavControls } =
+  await import("@/features/time-timers/timer-controls");
 
 const { useTimerMutation } = await import("@/features/time-timers/mutations");
 const { myTimeEntriesInfiniteOptions } =
@@ -90,7 +91,8 @@ const serveNoTimers = (start?: Promise<Response>) => {
 
 const mountTimer = (
   onRender: () => void,
-  children: ReactNode = <GlobalTimerContent />,
+  children: ReactNode = <TimerNavControls />,
+  { sidebarOpen = true }: { sidebarOpen?: boolean } = {},
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -122,7 +124,9 @@ const mountTimer = (
             }}
           >
             <Profiler id="global-timer" onRender={onRender}>
-              {children}
+              <SidebarProvider defaultOpen={sidebarOpen}>
+                {children}
+              </SidebarProvider>
             </Profiler>
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -136,18 +140,17 @@ test("a pending timer keeps its narrative through dismissal and refusal", async 
   const start = Promise.withResolvers<Response>();
   const paths = serveNoTimers(start.promise);
   const { view } = mountTimer(() => undefined);
-  const toggle = view.getByRole("button", {
-    name: messages.billing.globalTimer.title,
+  const toggle = await view.findByRole("button", {
+    name: messages.billing.startTimer,
   });
   fireEvent.click(toggle);
-  fireEvent.click(
-    await view.findByRole("button", { name: messages.billing.startTimer }),
-  );
   const description = await view.findByLabelText(messages.billing.narrative);
   fireEvent.change(description, { target: { value: "Prepare hearing" } });
   try {
     fireEvent.click(
-      view.getByRole("button", { name: messages.billing.startTimer }),
+      within(view.getByRole("dialog")).getByRole("button", {
+        name: messages.billing.startTimer,
+      }),
     );
     await waitFor(() => expect(paths).toContain("/v1/time-timers/start"));
     fireEvent.click(toggle);
@@ -168,7 +171,7 @@ test("a pending timer keeps its narrative through dismissal and refusal", async 
   expect(view.queryByDisplayValue("Prepare hearing")).toBeNull();
 });
 
-test("the header timer does not re-render while no timer runs", async () => {
+test("the sidebar timer does not re-render while no timer runs", async () => {
   const paths = serveNoTimers();
   let commits = 0;
   using _timers = useFakeTimers();
@@ -315,7 +318,9 @@ test("a confirmed timer whose reply is lost still appears once on the open times
   try {
     await waitFor(() => expect(entries()).toEqual([]));
     fireEvent.click(
-      view.getByRole("button", { name: messages.billing.globalTimer.title }),
+      await view.findByRole("button", {
+        name: messages.billing.globalTimer.title,
+      }),
     );
     await view.findByText(matter.name);
     const confirm = () =>
@@ -336,7 +341,9 @@ test("a confirmed timer whose reply is lost still appears once on the open times
     };
     expect(writes).toEqual([prepare, submit]);
     fireEvent.click(confirm());
-    await view.findByRole("button", { name: messages.billing.startTimer });
+    await within(view.getByRole("dialog")).findByRole("button", {
+      name: messages.billing.startTimer,
+    });
     expect(writes).toEqual([prepare, submit, submit]);
     expect(view.queryByText(timer.description)).toBeNull();
     expect(view.queryByRole("alert")).toBeNull();
@@ -404,9 +411,11 @@ test.each([{ outcome: "saved" }, { outcome: "lost" }, { outcome: "refused" }])(
     queryClient.getQueryCache().build(queryClient, { queryKey, meta });
     queryClient.setQueryData(queryKey, { pages: [], pageParams: [] });
     fireEvent.click(
-      view.getByRole("button", { name: messages.billing.globalTimer.title }),
+      await view.findByRole("button", {
+        name: messages.billing.globalTimer.title,
+      }),
     );
-    // The header and the panel both offer it; press the panel's.
+    // The row and the panel both offer it; press the panel's.
     const pressable = (name: string) => view.queryAllByRole("button", { name });
     const { pause: pauseLabel, resume } = messages.billing.globalTimer;
     await waitFor(() => expect(pressable(pauseLabel)).toHaveLength(2));
@@ -525,21 +534,185 @@ test.each([
   );
   const { view } = mountTimer(() => undefined);
   fireEvent.click(
-    view.getByRole("button", { name: messages.billing.globalTimer.title }),
+    await view.findByRole("button", {
+      name: messages.billing.globalTimer.title,
+    }),
   );
   const discard = { name: messages.billing.globalTimer.discard };
   fireEvent.click(await view.findByRole("button", discard));
-  await act(async () => {
-    fireEvent.click(await view.findByRole("button", discard));
-  });
+  fireEvent.click(await view.findByRole("button", discard));
   if (code === undefined) {
     await view.findByRole("alert");
     expect(view.queryByText(timer.description) === null).toBe(false);
     return;
   }
-  await view.findByRole("button", { name: messages.billing.startTimer });
+  await within(view.getByRole("dialog")).findByRole("button", {
+    name: messages.billing.startTimer,
+  });
   await waitFor(() =>
     expect(view.queryByText(timer.description) === null).toBe(true),
   );
   expect(view.queryByRole("alert")).toBeNull();
+});
+
+/** Ahead of any clock, so a running timer shows exactly what it has kept. */
+const RESUMED_AT = "2099-01-01T00:00:00Z";
+
+const timerAt = (
+  id: string,
+  state: TimeTimer["state"],
+  updatedAt: string,
+): TimeTimer => ({
+  id: toSafeId<"timeTimer">(id),
+  matterId: null,
+  description: id,
+  state,
+  accumulatedSeconds: 3725,
+  lastResumedAt: state === "running" ? updatedAt : null,
+  startedAt: "2026-09-29T08:00:00Z",
+  createdAt: "2026-09-29T08:00:00Z",
+  updatedAt,
+});
+
+/** Serves timers that pause and resume, and records each command. */
+const serveTimers = (initial: TimeTimer[], refusal?: { message: string }) => {
+  serveNoTimers();
+  const fallback = globalThis.fetch;
+  const commands: string[] = [];
+  let timers = initial;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname === TIME_TIMERS_PATH) {
+        return Response.json({ items: timers, nextCursor: null });
+      }
+      const [, id, action] =
+        /\/time-timers\/([^/]+)\/(pause|resume)$/u.exec(pathname) ?? [];
+      if (id === undefined || action === undefined) {
+        return await fallback(request);
+      }
+      commands.push(`${action} ${id}`);
+      if (refusal) {
+        return Response.json(refusal, { status: 409 });
+      }
+      timers = timers.map((timer) =>
+        timer.id === id
+          ? timerAt(id, action === "pause" ? "paused" : "running", RESUMED_AT)
+          : timer,
+      );
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  return commands;
+};
+
+const { title, pause, resume } = messages.billing.globalTimer;
+const { startTimer } = messages.billing;
+
+test("the open sidebar pauses and resumes in one press, without the panel", async () => {
+  const commands = serveTimers([timerAt("one", "running", RESUMED_AT)]);
+  const { view } = mountTimer(() => undefined);
+  const elapsed = await view.findByRole("button", { name: title });
+  expect(elapsed.textContent).toBe("01:02:05");
+  expect(view.queryByRole("button", { name: startTimer })).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: pause }));
+  });
+  await pressWhenEnabled(() => view.getByRole("button", { name: resume }));
+  await view.findByRole("button", { name: pause });
+  expect(commands).toEqual(["pause one", "resume one"]);
+  expect(view.queryByRole("dialog")).toBeNull();
+});
+
+test("a refused pause leaves the timer running", async () => {
+  const commands = serveTimers([timerAt("one", "running", RESUMED_AT)], {
+    message: "Timer changed elsewhere",
+  });
+  const { view, queryClient } = mountTimer(() => undefined);
+  fireEvent.click(await view.findByRole("button", { name: pause }));
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(commands).toEqual(["pause one"]);
+  expect(view.queryByRole("button", { name: pause }) === null).toBe(false);
+});
+
+test("the most recently changed paused timer is the one resumed", async () => {
+  const commands = serveTimers([
+    timerAt("newer", "paused", "2026-09-29T12:00:00Z"),
+    timerAt("older", "paused", "2026-09-29T09:00:00Z"),
+  ]);
+  const { view } = mountTimer(() => undefined);
+  fireEvent.click(await view.findByRole("button", { name: resume }));
+  await waitFor(() => expect(commands).toEqual(["resume newer"]));
+});
+
+test("the rail offers nothing while idle", async () => {
+  const paths = serveNoTimers();
+  const { view, queryClient } = mountTimer(
+    () => undefined,
+    <TimerNavControls />,
+    { sidebarOpen: false },
+  );
+  await waitFor(() => expect(paths).toContain(TIME_TIMERS_PATH));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(view.queryAllByRole("button")).toHaveLength(0);
+});
+
+test.each([
+  { state: "running", action: pause },
+  { state: "paused", action: resume },
+] as const)(
+  "the rail shows a $state timer as one control that opens the panel",
+  async ({ state, action }) => {
+    serveTimers([timerAt("one", state, RESUMED_AT)]);
+    const { view } = mountTimer(() => undefined, <TimerNavControls />, {
+      sidebarOpen: false,
+    });
+    const elapsed = await view.findByRole("button", { name: title });
+    expect(elapsed.textContent).toBe("1:02:05");
+    expect(view.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(elapsed);
+    const panel = within(await view.findByRole("dialog"));
+    await panel.findByRole("button", { name: action });
+  },
+);
+
+test("timers that could not be read are not shown as none", async () => {
+  serveNoTimers();
+  const fallback = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      return new URL(request.url).pathname === TIME_TIMERS_PATH
+        ? Response.json({ message: "Unavailable" }, { status: 400 })
+        : await fallback(request);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { view } = mountTimer(() => undefined);
+  fireEvent.click(await view.findByRole("button", { name: title }));
+  await view.findByRole("button", { name: messages.common.retry });
+  expect(view.queryByRole("button", { name: startTimer }) === null).toBe(false);
+});
+
+test("the header shows a chip only while a timer is active", async () => {
+  const paths = serveNoTimers();
+  const idle = mountTimer(() => undefined, <TimerHeaderChip mode="chip" />);
+  await waitFor(() => expect(paths).toContain(TIME_TIMERS_PATH));
+  await waitFor(() => expect(idle.queryClient.isFetching()).toBe(0));
+  expect(idle.view.queryAllByRole("button")).toHaveLength(0);
+  cleanup();
+
+  serveTimers([timerAt("one", "running", RESUMED_AT)]);
+  const active = mountTimer(() => undefined, <TimerHeaderChip mode="chip" />);
+  await active.view.findByRole("button", { name: title });
+  cleanup();
+
+  const reporting = mountTimer(
+    () => undefined,
+    <TimerHeaderChip mode="reporting" />,
+  );
+  await waitFor(() => expect(reporting.queryClient.isFetching()).toBe(0));
+  expect(reporting.view.queryAllByRole("button")).toHaveLength(0);
 });
