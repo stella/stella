@@ -660,12 +660,27 @@ describe("an item's row", () => {
     );
   });
 
-  test("a modified click leaves task navigation to the browser", async () => {
-    const { onRead } = await showMention(TASK);
+  test("a modified click reads the task notification and leaves navigation to the browser", async () => {
+    const { mention, onRead } = await showMention(TASK);
     const link = await screen.findByRole("link", { name: /Radek Hovorka/u });
     expect(fireEvent.click(link, { metaKey: true })).toBe(true);
     expect(useInspectorTabsStore.getState().tabs).toEqual([]);
+    expect(onRead.mock.calls).toEqual([[mention]]);
+  });
+
+  test("middle click reads the task notification, right click leaves it unread", async () => {
+    const { mention, onRead } = await showMention(TASK);
+    const link = await screen.findByRole("link", { name: /Radek Hovorka/u });
+    const click = (button: number) =>
+      fireEvent(
+        link,
+        new MouseEvent("auxclick", { bubbles: true, cancelable: true, button }),
+      );
+    click(2);
     expect(onRead).not.toHaveBeenCalled();
+    expect(click(1)).toBe(true);
+    expect(onRead.mock.calls).toEqual([[mention]]);
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
   });
 
   test("on a task opens it at the comment, and reads what the row showed", async () => {

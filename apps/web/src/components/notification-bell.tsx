@@ -836,23 +836,34 @@ const NotificationLink = ({
     // A task opens in the inspector over its matter, as it does from the agenda.
     case NOTIFICATION_ENTITY_TYPE.TASK: {
       const task = { workspaceId, taskId: entityId, commentId };
+      const location = taskLink(task, () => {
+        openTaskTarget(task);
+        detached(
+          navigate({
+            to: "/workspaces/$workspaceId",
+            params: { workspaceId },
+          }),
+          "notifications.open-task",
+        );
+      });
       return (
         <PopoverClose
           nativeButton={false}
           render={
             <TaskNotificationLink
               className={className}
-              {...taskLink(task, () => {
-                onRead();
-                openTaskTarget(task);
-                detached(
-                  navigate({
-                    to: "/workspaces/$workspaceId",
-                    params: { workspaceId },
-                  }),
-                  "notifications.open-task",
-                );
-              })}
+              {...location}
+              onClick={(event) => {
+                if (!event.defaultPrevented) {
+                  onRead();
+                  location.onClick(event);
+                }
+              }}
+              onAuxClick={(event) => {
+                if (event.button === 1 && !event.defaultPrevented) {
+                  onRead();
+                }
+              }}
             />
           }
         >

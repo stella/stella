@@ -19,17 +19,16 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId/")({
     comment: optionalSearchStringSchema(),
   }),
   loaderDeps: ({ search }) => ({ task: search.task, comment: search.comment }),
-  loader: {
-    // A cached task may no longer be accessible. Wait before opening the inspector.
-    staleReloadMode: "blocking",
-    handler: async ({ context, params: { workspaceId }, deps }) =>
-      await loadTaskTarget({
-        workspaceId,
-        queryClient: context.queryClient,
-        organizationId: context.user.activeOrganizationId,
-        ...deps,
-      }),
-  },
+  // Check access before every visit, even when the previous match is cached.
+  beforeLoad: async ({ context, params: { workspaceId }, search }) => ({
+    taskTarget: await loadTaskTarget({
+      workspaceId,
+      queryClient: context.queryClient,
+      organizationId: context.user.activeOrganizationId,
+      task: search.task,
+      comment: search.comment,
+    }),
+  }),
   remountDeps: ({ params, loaderDeps }) => [
     params.workspaceId,
     loaderDeps.task,
@@ -48,7 +47,9 @@ function WorkspaceIndexNavigator() {
   const workspaceId = Route.useParams({
     select: (params) => params.workspaceId,
   });
-  const task = Route.useLoaderData();
+  const task = Route.useRouteContext({
+    select: (context) => context.taskTarget,
+  });
   useDefaultWorkspaceViewRedirect({ queryClient, workspaceId, task });
 
   return null;
