@@ -916,6 +916,7 @@
         "notOffered": "Claude Code non è disponibile per il tuo account.",
         "notPermitted": "Il tuo ruolo nell’organizzazione non include l’AI, quindi le dettature vengono inserite così come sono riconosciute.",
         "notReady": "Claude Code non era pronto in tempo.",
+        "serverUpdate": "Per la pulizia del testo, il tuo studio deve aggiornare il server di stella. Fino ad allora, le dettature vengono inserite così come sono riconosciute.",
         "slower": "Il cloud ha risposto per primo.",
         "usageLimit": "Il tuo piano Claude ha raggiunto il limite di utilizzo."
       },
@@ -1026,6 +1027,7 @@
     "downloading": "Download del modello vocale: {percent}%",
     "failure": {
       "accessibility": "Consenti l’accesso Accessibilità perché stella possa digitare in altre app.",
+      "aiNotPermitted": "Il tuo ruolo non consente di dettare nel cloud.",
       "cloudTranscription": "stella AI non è riuscita a trascrivere questa dettatura e il modello vocale non è su questo computer. Riprova, oppure imposta «Trascrivi con» su «Questo computer» e scarica il modello.",
       "focusChanged": "Hai passato a un’altra app prima che il testo fosse pronto, quindi non è stato digitato nulla. Riprova.",
       "focusUnconfirmed": "stella non è riuscita a confermare quale app è attiva, quindi non è stato digitato nulla. Riprova.",
@@ -1034,6 +1036,7 @@
       "modelMissing": "Scarica prima il modello vocale.",
       "nothingHeard": "stella non ha sentito alcun parlato. Controlla il dispositivo di input nelle impostazioni Suono.",
       "passwordField": "È attivo un campo password, quindi la dettatura non è stata conservata né digitata.",
+      "serverUpdate": "Per dettare nel cloud, il tuo studio deve aggiornare il server di stella.",
       "shortcutHeld": "Rilascia i tasti della scorciatoia per digitare. Non è stato digitato nulla; riprova.",
       "transcription": "Trascrizione non riuscita. Riprova."
     },

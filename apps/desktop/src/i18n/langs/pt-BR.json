@@ -916,6 +916,7 @@
         "notOffered": "O Claude Code não está disponível para a sua conta.",
         "notPermitted": "Sua função na organização não inclui IA, por isso os ditados são digitados como foram reconhecidos.",
         "notReady": "O Claude Code não ficou pronto a tempo.",
+        "serverUpdate": "Para usar a revisão, seu escritório precisa atualizar o servidor da stella. Até lá, os ditados são digitados como foram reconhecidos.",
         "slower": "A nuvem respondeu primeiro.",
         "usageLimit": "Seu plano do Claude atingiu o limite de uso."
       },
@@ -1026,6 +1027,7 @@
     "downloading": "Baixando o modelo de voz: {percent}%",
     "failure": {
       "accessibility": "Permita o acesso à Acessibilidade para que a stella possa digitar em outros aplicativos.",
+      "aiNotPermitted": "Sua função não permite ditar na nuvem.",
       "cloudTranscription": "A stella IA não conseguiu transcrever este ditado e o modelo de voz não está neste computador. Tente novamente ou, em “Transcrever com”, escolha “Este computador” e baixe o modelo.",
       "focusChanged": "Você mudou para outro aplicativo antes de o texto ficar pronto, então nada foi digitado. Tente novamente.",
       "focusUnconfirmed": "A stella não conseguiu confirmar qual aplicativo está em foco, então nada foi digitado. Tente novamente.",
@@ -1034,6 +1036,7 @@
       "modelMissing": "Baixe primeiro o modelo de voz.",
       "nothingHeard": "A stella não ouviu nenhuma fala. Verifique o dispositivo de entrada nos ajustes de Som.",
       "passwordField": "Um campo de senha está selecionado, então o ditado não foi guardado nem digitado.",
+      "serverUpdate": "Para ditar na nuvem, seu escritório precisa atualizar o servidor da stella.",
       "shortcutHeld": "Solte as teclas do atalho para digitar. Nada foi digitado; tente novamente.",
       "transcription": "A transcrição falhou. Tente novamente."
     },

@@ -460,7 +460,7 @@ test("explains a dictation that focus moved away from", async () => {
   );
 });
 
-test.each(["focusUnconfirmed", "shortcutHeld"] as const)(
+test.each(["focusUnconfirmed", "shortcutHeld", "aiNotPermitted"] as const)(
   "explains a dictation that typed nothing because of %s",
   async (failure) => {
     const { getByRole } = await renderSetting({
@@ -2898,6 +2898,24 @@ test("where cleanup runs is not offered without local agents, unless this comput
   expect(chosen.getByRole("note").textContent).toBe(
     `${cleanupPlace.nowInCloud} ${cleanupPlace.reason.notOffered}`,
   );
+});
+
+test("an older server names the feature that needs an update", async () => {
+  const snapshot = { ...ENABLED_SNAPSHOT, cleanupComputerMiss: "serverUpdate" };
+  const failed = await renderSetting({ ...snapshot, failure: "serverUpdate" });
+  expect(failed.getByRole("status").textContent).toBe(
+    defaultMessages.dictation.failure.serverUpdate,
+  );
+  cleanup();
+  for (const cleanupPlaceChoice of ["automatic", "cloud", "computer"]) {
+    const view = await renderTab("cleanup", {
+      ...snapshot,
+      cleanupPlace: cleanupPlaceChoice,
+    });
+    expect(view.getByText(cleanupPlace.reason.serverUpdate)).toBeTruthy();
+    expect(view.queryByText(cleanupPlace.nowInCloud)).toBeNull();
+    cleanup();
+  }
 });
 
 test("a role without AI is told that no cleanup runs, not that the cloud does it", async () => {

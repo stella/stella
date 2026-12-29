@@ -916,6 +916,7 @@
         "notOffered": "Claude Code nie jest dostępny dla Twojego konta.",
         "notPermitted": "Twoja rola w organizacji nie obejmuje AI, dlatego podyktowany tekst jest wpisywany tak, jak został rozpoznany.",
         "notReady": "Claude Code nie był gotowy na czas.",
+        "serverUpdate": "Poprawianie wymaga aktualizacji serwera stella w Twojej kancelarii. Do tego czasu podyktowany tekst jest wpisywany tak, jak został rozpoznany.",
         "slower": "Chmura odpowiedziała pierwsza.",
         "usageLimit": "Twój plan Claude osiągnął limit użycia."
       },
@@ -1026,6 +1027,7 @@
     "downloading": "Pobieranie modelu mowy: {percent}%",
     "failure": {
       "accessibility": "Zezwól na dostęp do funkcji Dostępność, aby stella mogła pisać w innych aplikacjach.",
+      "aiNotPermitted": "Twoja rola nie pozwala na dyktowanie w chmurze.",
       "cloudTranscription": "stella AI nie przetworzyła tego dyktowania, a modelu mowy nie ma na tym komputerze. Spróbuj ponownie albo w „Przetwarzaj za pomocą” wybierz „Ten komputer” i pobierz model.",
       "focusChanged": "Przełączono na inną aplikację, zanim tekst był gotowy, więc nic nie zostało wpisane. Spróbuj ponownie.",
       "focusUnconfirmed": "stella nie mogła potwierdzić, która aplikacja jest aktywna, więc nic nie zostało wpisane. Spróbuj ponownie.",
@@ -1034,6 +1036,7 @@
       "modelMissing": "Najpierw pobierz model mowy.",
       "nothingHeard": "stella nie usłyszała mowy. Sprawdź urządzenie wejściowe w ustawieniach Dźwięku.",
       "passwordField": "Aktywne jest pole hasła, więc dyktowany tekst nie został zachowany ani wpisany.",
+      "serverUpdate": "Dyktowanie w chmurze wymaga aktualizacji serwera stella w Twojej kancelarii.",
       "shortcutHeld": "Puść klawisze skrótu, aby można było wpisać tekst. Nic nie zostało wpisane; spróbuj ponownie.",
       "transcription": "Transkrypcja nie powiodła się. Spróbuj ponownie."
     },

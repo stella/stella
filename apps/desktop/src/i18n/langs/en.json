@@ -916,6 +916,7 @@
         "notOffered": "Claude Code is not available for your account.",
         "notPermitted": "Your role in the organization does not include AI, so dictations are typed as heard.",
         "notReady": "Claude Code was not ready in time.",
+        "serverUpdate": "Clean up needs an update of your firm’s stella server. Until then, dictation is typed as heard.",
         "slower": "The cloud answered first.",
         "usageLimit": "Your Claude plan has reached its usage limit."
       },
@@ -1026,6 +1027,7 @@
     "downloading": "Downloading the speech model: {percent}%",
     "failure": {
       "accessibility": "Allow Accessibility access so stella can type into other apps.",
+      "aiNotPermitted": "Your role does not allow cloud dictation.",
       "cloudTranscription": "stella AI could not transcribe this dictation, and the speech model is not on this computer. Try again, or set “Transcribe with” to “This computer” and download the model.",
       "focusChanged": "You switched to another app before the text was ready, so nothing was typed. Try again.",
       "focusUnconfirmed": "stella could not confirm which app has focus, so nothing was typed. Try again.",
@@ -1034,6 +1036,7 @@
       "modelMissing": "Download the speech model first.",
       "nothingHeard": "stella did not hear any speech. Check the input device in Sound settings.",
       "passwordField": "A password field has focus, so the dictation was not kept or typed.",
+      "serverUpdate": "Your firm’s stella server needs an update for cloud dictation.",
       "shortcutHeld": "Release the shortcut keys to type. Nothing was typed; try again.",
       "transcription": "Transcription failed. Try again."
     },

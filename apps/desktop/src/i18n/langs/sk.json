@@ -916,6 +916,7 @@
         "notOffered": "Claude Code nie je pre váš účet dostupný.",
         "notPermitted": "Vaša rola v organizácii nezahŕňa AI, diktát sa preto vkladá tak, ako bol rozpoznaný.",
         "notReady": "Claude Code nebol včas pripravený.",
+        "serverUpdate": "Na úpravu diktátu treba aktualizovať server stella vašej kancelárie. Dovtedy sa diktát vkladá tak, ako bol rozpoznaný.",
         "slower": "Cloud odpovedal skôr.",
         "usageLimit": "Váš plán Claude vyčerpal limit využitia."
       },
@@ -1026,6 +1027,7 @@
     "downloading": "Sťahovanie rečového modelu: {percent} %",
     "failure": {
       "accessibility": "Povoľte prístup Prístupnosť, aby stella mohla písať do iných aplikácií.",
+      "aiNotPermitted": "Vaša rola neumožňuje diktovanie v cloude.",
       "cloudTranscription": "stella AI tento diktát nepreviedla a rečový model v tomto počítači nie je. Skúste to znova alebo pri „Prevádzať pomocou“ zvoľte „Tento počítač“ a model stiahnite.",
       "focusChanged": "Kým bol text pripravený, prepli ste do inej aplikácie, takže sa nič nenapísalo. Skúste to znova.",
       "focusUnconfirmed": "stella nemohla overiť, ktorá aplikácia je aktívna, takže sa nič nenapísalo. Skúste to znova.",
@@ -1034,6 +1036,7 @@
       "modelMissing": "Najprv stiahnite rečový model.",
       "nothingHeard": "stella nepočula žiadnu reč. Skontrolujte vstupné zariadenie v nastaveniach Zvuku.",
       "passwordField": "Je vybrané pole na heslo, preto sa diktát neuložil ani nenapísal.",
+      "serverUpdate": "Na diktovanie v cloude treba aktualizovať server stella vašej kancelárie.",
       "shortcutHeld": "Pustite klávesy skratky, aby sa text mohol napísať. Nič sa nenapísalo, skúste to znova.",
       "transcription": "Prevod zlyhal. Skúste to znova."
     },
