@@ -29,6 +29,7 @@ import {
 } from "@stll/ui/accordion";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { SelectTriggerFace } from "@stll/ui/control-face";
 import { MultipleCourtFilter } from "@stll/ui/court-filter";
 import { DateRangeFilter } from "@stll/ui/date-range-filter";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
@@ -782,15 +783,16 @@ const ResultSortMenu = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="ms-auto grid">
+    <div className="ms-auto grid shrink-0">
+      {/* Hidden faces keep the menu as wide as its longest choice. */}
       {[t("relevance"), t("court"), t("newest")].map((label) => (
-        <span
+        <SelectTriggerFace
           key={label}
-          aria-hidden="true"
-          className="invisible col-start-1 row-start-1 px-9 text-xs whitespace-nowrap"
+          className="invisible col-start-1 row-start-1 w-auto min-w-0"
+          size="sm"
         >
           {label}
-        </span>
+        </SelectTriggerFace>
       ))}
       <Select
         value={sort}
