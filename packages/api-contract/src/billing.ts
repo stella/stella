@@ -395,8 +395,9 @@ export type InvoiceRemovalBlocker = (typeof INVOICE_REMOVAL_BLOCKERS)[number];
 /**
  * What deleting an issued invoice does to its number:
  * - `next_reuses`: the next invoice gets it.
- * - `later_reuses`: it is free again, and the series reaches it later: a free
- *   number comes before it, or its period is not the current one.
+ * - `later_reuses`: it is free again, and the series may give it later: a free
+ *   number comes before it, another seller of a shared series steps over it, or
+ *   its period is not the current one.
  * - `still_used`: another invoice of the seller has it too, so the series
  *   steps over it.
  * - `gap`: a later number was already issued, so the series does not go back.

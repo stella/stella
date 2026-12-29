@@ -40,7 +40,7 @@ import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
-export const numberSeriesExhausted = () =>
+const numberSeriesExhausted = () =>
   new HandlerError({
     status: 409,
     code: "conflict",
