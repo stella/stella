@@ -170,6 +170,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-clause-body-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-client-invoice-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -291,6 +296,11 @@
   },
   {
     "id": "constraints-file-object-reconciliation-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-firm-tool-services-constraints",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -1707,6 +1717,25 @@
     ]
   },
   {
+    "id": "indexes-clause-body-authors",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "clauses_body_updated_by_idx",
+        "tableName": "clauses",
+        "isUnique": false,
+        "definitionBody": "ON public.clauses USING btree (body_updated_by) WHERE (body_updated_by IS NOT NULL)"
+      },
+      {
+        "name": "clause_versions_body_updated_by_idx",
+        "tableName": "clause_versions",
+        "isUnique": false,
+        "definitionBody": "ON public.clause_versions USING btree (body_updated_by) WHERE (body_updated_by IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-client-invoice-unique-indexes",
     "lifecycle": "finalized",
     "type": "indexes",
@@ -2256,6 +2285,19 @@
         "tableName": "invoices",
         "isUnique": false,
         "definitionBody": "ON public.invoices USING btree (original_invoice_id, organization_id) WHERE (original_invoice_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-seller-number-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_seller_number_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (organization_id, seller_profile_id, document_type, stella_invoice_number_key((invoice_number)::text) COLLATE \"C\") WHERE ((invoice_number IS NOT NULL) AND (seller_profile_id IS NOT NULL) AND ((status <> 'draft'::text) OR (finalized_at IS NOT NULL)))"
       }
     ]
   },
@@ -3443,6 +3485,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-clause-body-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-client-invoice-backfill",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3603,6 +3650,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-firm-tool-services-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-folio-collab-checkpoint-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3640,6 +3692,11 @@
   {
     "id": "repairs-invoice-legacy-payment-backfill",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-invoice-number-duplicates",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

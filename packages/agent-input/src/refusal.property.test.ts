@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -89,8 +89,8 @@ const matchesJsonSchema = (
 };
 
 describe("wordSchemaRefusal properties", () => {
-  test("every enum value listed in a hint passes normalizeAgentInput and the schema", () => {
-    assertProperty(
+  test("every enum value listed in a hint passes normalizeAgentInput and the schema", async () => {
+    await assertProperty(
       "every enum value listed in a hint passes normalizeAgentInput and the schema",
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z][a-z0-9_-]{0,12}$/u), {
@@ -140,8 +140,8 @@ describe("wordSchemaRefusal properties", () => {
     );
   });
 
-  test("every admitted country and example in a hint passes normalizeAgentInput and the schema", () => {
-    assertProperty(
+  test("every admitted country and example in a hint passes normalizeAgentInput and the schema", async () => {
+    await assertProperty(
       "every admitted country and example in a hint passes normalizeAgentInput and the schema",
       fc.property(
         fc.uniqueArray(fc.constantFrom(...ADMITTED_COUNTRY_POOL), {
@@ -228,8 +228,8 @@ describe("wordSchemaRefusal properties", () => {
     );
   });
 
-  test("every numeric bound listed in a hint passes normalizeAgentInput and the schema", () => {
-    assertProperty(
+  test("every numeric bound listed in a hint passes normalizeAgentInput and the schema", async () => {
+    await assertProperty(
       "every numeric bound listed in a hint passes normalizeAgentInput and the schema",
       fc.property(
         fc
@@ -278,8 +278,8 @@ describe("wordSchemaRefusal properties", () => {
     );
   });
 
-  test("unknown parameter names a clear nearest declared key, lists declared keys, and preserves dotted keys whole", () => {
-    assertProperty(
+  test("unknown parameter names a clear nearest declared key, lists declared keys, and preserves dotted keys whole", async () => {
+    await assertProperty(
       "unknown parameter names a clear nearest declared key, lists declared keys, and preserves dotted keys whole",
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z]{6,12}$/u), {

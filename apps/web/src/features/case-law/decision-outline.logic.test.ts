@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { AnalysisHeading } from "@stll/legal-ast/analysis";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -284,9 +284,9 @@ describe("the contents of a decision with AI notes", () => {
     ]);
   });
 
-  test("every printed heading stays unmarked, every other entry is marked", () => {
+  test("every printed heading stays unmarked, every other entry is marked", async () => {
     const anchors = Array.from({ length: 12 }, (_, index) => `b-${index}`);
-    assertProperty(
+    await assertProperty(
       "every printed heading stays unmarked, every other entry is marked",
       fc.property(
         fc.array(fc.boolean(), {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -81,8 +81,8 @@ const CITATION_MARKERS = {
 >;
 
 describe("EU provision citation language, act-kind and numbering-era matrix", () => {
-  test("eu-provision-matrix-preserves-language-kind-era-identities", () => {
-    assertProperty(
+  test("eu-provision-matrix-preserves-language-kind-era-identities", async () => {
+    await assertProperty(
       "eu-provision-matrix-preserves-language-kind-era-identities",
       fc.property(
         fc.record({

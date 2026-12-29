@@ -150,6 +150,7 @@ const drainCompactionQueue = async ({
   let anonymized = 0;
   let memberComputer = 0;
   let ownerAccessLost = 0;
+  let gaveWay = 0;
   let failed = 0;
 
   // Sequential recursion rather than a loop: one thread in flight at a time
@@ -224,6 +225,10 @@ const drainCompactionQueue = async ({
         memberComputer += 1;
         break;
       }
+      case "gave-way": {
+        gaveWay += 1;
+        break;
+      }
       case "owner-access-lost": {
         ownerAccessLost += 1;
         logger.warn("scheduler.chat_compactor_owner_access_lost", {
@@ -263,6 +268,7 @@ const drainCompactionQueue = async ({
     "thread.anonymized": anonymized,
     "thread.claimed": claim.threads.length,
     "thread.failed": failed,
+    "thread.gave_way": gaveWay,
     "thread.member_computer": memberComputer,
     "thread.no_summary": noSummary,
     "thread.owner_access_lost": ownerAccessLost,
@@ -297,6 +303,9 @@ const drainCompactionQueue = async ({
  *    to the cloud marks it due again.
  *  - `owner-access-lost` drains: nothing changes until the owner can read the
  *    thread again, and only the owner's next send marks it due again.
+ *  - `gave-way` reschedules: nothing failed, and the delta still waits. If what
+ *    it made way for removed the owner, the next run ends as
+ *    `owner-access-lost`.
  */
 export const settlementForOutcome = (
   outcome: ChatCompactorOutcome,
@@ -324,6 +333,9 @@ export const settlementForOutcome = (
     }
     case "owner-access-lost": {
       return CHAT_COMPACTION_SETTLEMENT.DRAINED;
+    }
+    case "gave-way": {
+      return CHAT_COMPACTION_SETTLEMENT.REQUEUED;
     }
     default: {
       outcome satisfies never;

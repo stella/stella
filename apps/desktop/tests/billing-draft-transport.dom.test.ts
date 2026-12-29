@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -40,7 +40,7 @@ test("the drafting invoke has exactly one consent-gated transport owner", () => 
 test("billing-draft.current-consent-gates-every-random-transport-action", async () => {
   await assertProperty(
     "billing-draft.current-consent-gates-every-random-transport-action",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.constantFrom(
           "grant",

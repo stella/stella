@@ -21,6 +21,7 @@
           "request": {
             "threadId": "00000000-0000-7000-8000-000000000002",
             "runId": "run-recorded-1",
+            "protocolVersion": "1.0",
             "state": {},
             "messages": [
               {
@@ -268,6 +269,7 @@
           "request": {
             "threadId": "00000000-0000-7000-8000-000000000002",
             "runId": "run-recorded-2",
+            "protocolVersion": "1.0",
             "state": {},
             "messages": [
               {
@@ -526,6 +528,7 @@
           "request": {
             "threadId": "00000000-0000-7000-8000-000000000002",
             "runId": "run-recorded-2",
+            "protocolVersion": "1.0",
             "state": {},
             "messages": [
               {
@@ -799,6 +802,7 @@
           "request": {
             "threadId": "00000000-0000-7000-8000-000000000002",
             "runId": "run-recorded-3",
+            "protocolVersion": "1.0",
             "state": {},
             "messages": [
               {

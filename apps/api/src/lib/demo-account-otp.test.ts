@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
 import { assertProperty } from "@stll/property-testing";
@@ -17,8 +17,8 @@ const CONFIGURED = {
 };
 
 describe("configured sign-in codes", () => {
-  it("returns the fixed code only for an address equal to the configured one", () => {
-    assertProperty(
+  it("returns the fixed code only for an address equal to the configured one", async () => {
+    await assertProperty(
       "returns the fixed code only for an address equal to the configured one",
       fc.property(
         fc.string({ minLength: 1, maxLength: 12 }),

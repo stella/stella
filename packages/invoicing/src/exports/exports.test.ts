@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -26,6 +26,7 @@ import {
 import {
   buildEso9Table,
   buildInvoiceLinesTable,
+  buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   type InvoiceTableCell,
 } from "./tables";
@@ -158,6 +159,126 @@ describe("ABRA Flexi XML", () => {
 });
 
 describe("ISDOC", () => {
+  test("preserves every minor unit across currency scales in both XML formats", () => {
+    const maximum = Number.MAX_SAFE_INTEGER;
+    for (const [currency, value, text] of [
+      ["JPY", maximum, "9007199254740991"],
+      ["CZK", maximum - 1, "90071992547409.90"],
+      ["KWD", maximum - 1, "9007199254740.990"],
+    ] as const) {
+      for (const documentType of ["invoice", "credit_note"] as const) {
+        const credit = documentType === "credit_note";
+        const record = exportRecord({
+          currency,
+          documentType,
+          number: "1001",
+          seller: { ...DOMESTIC_INVOICE.seller, homeCurrency: currency },
+          lines: [
+            {
+              description: "Consultation",
+              netAmountMinor: cents(credit ? -value : value),
+              vatRateBps: 0,
+            },
+          ],
+        });
+        const [isdoc] = buildIsdocFiles([record]).unwrap();
+        const [ubl] = buildUblFiles([record]).unwrap();
+        expect(between(isdoc?.content ?? "", "PayableAmount")).toEqual([
+          credit ? `-${text}` : text,
+        ]);
+        expect(between(ubl?.content ?? "", "cbc:PayableAmount")).toEqual([
+          text,
+        ]);
+      }
+    }
+  });
+
+  test("the gross price of one unit matches the issued amount on both sides of a credit", async () => {
+    await assertProperty(
+      "the gross price of one unit matches the issued amount on both sides of a credit",
+      fc.property(
+        fc.oneof(fc.constant(50), fc.integer({ min: 1, max: 1_000_000 })),
+        fc.constantFrom(0, 1200, 1500, 2100, 2300),
+        (net, vatRateBps) => {
+          for (const documentType of ["invoice", "credit_note"] as const) {
+            const record = exportRecord({
+              documentType,
+              number: "1002",
+              lines: [
+                {
+                  description: "Consultation",
+                  unitPriceMinor: null,
+                  netAmountMinor: cents(
+                    documentType === "invoice" ? net : -net,
+                  ),
+                  vatRateBps,
+                },
+              ],
+            });
+            const [file] = buildIsdocFiles([record]).unwrap();
+            const xml = file?.content ?? "";
+            const prices = between(xml, "UnitPriceTaxInclusive");
+            expect(prices).toHaveLength(1);
+            expect(prices).toEqual(between(xml, "PayableAmount"));
+          }
+        },
+      ),
+    );
+  });
+
+  test("rounds a measured unit separately and refuses an unrepresentable price", () => {
+    const measured = exportRecord({
+      number: "1003",
+      lines: [
+        {
+          description: "Consultation",
+          quantity: "3.0000",
+          unit: "h",
+          unitPriceMinor: cents(50),
+          netAmountMinor: cents(150),
+          vatRateBps: 1500,
+        },
+      ],
+    });
+    const credit = exportRecord({
+      number: "1005",
+      documentType: "credit_note",
+      originalNumber: "1001",
+      lines: [
+        {
+          description: "Consultation",
+          unitPriceMinor: null,
+          netAmountMinor: cents(-50),
+          vatRateBps: 2100,
+        },
+      ],
+    });
+    const [file, reversal] = buildIsdocFiles([measured, credit]).unwrap();
+    expect(between(reversal?.content ?? "", "UnitPriceTaxInclusive")).toEqual([
+      "-0.61",
+    ]);
+    expect(between(file?.content ?? "", "UnitPriceTaxInclusive")).toEqual([
+      "0.58",
+    ]);
+    expect(
+      between(file?.content ?? "", "LineExtensionAmountTaxInclusive"),
+    ).toEqual(["1.73"]);
+    const fractional = exportRecord({
+      number: "1004",
+      lines: [
+        {
+          description: "Consultation",
+          quantity: "0.1000",
+          unit: "h",
+          unitPriceMinor: cents(Number.MAX_SAFE_INTEGER),
+          netAmountMinor: cents(900_719_925_474_099),
+          vatRateBps: 2100,
+        },
+      ],
+    });
+    expect(buildIsdocFiles([measured, fractional]).isErr()).toBe(true);
+  });
+
   test("writes one document per invoice with matching totals", () => {
     const files = buildIsdocFiles([DOMESTIC_INVOICE, CREDIT_NOTE]).unwrap();
     expect(files.map((file) => file.fileName)).toEqual([
@@ -301,12 +422,142 @@ describe("LEDES 1998B", () => {
 });
 
 describe("invoice summary settlement", () => {
-  const amount = (amountMinor: number): InvoiceTableCell => ({
+  const amount = (amountMinor: number, currency = "CZK"): InvoiceTableCell => ({
     type: "amount",
-    currency: "CZK",
+    currency,
     amountMinor,
   });
   const text = (value: string): InvoiceTableCell => ({ type: "text", value });
+
+  const receipt = {
+    origin: "recorded",
+    method: "bank_transfer",
+    amount: 1250,
+    paidOn: "2026-10-04",
+    voidedAt: null,
+  } as const;
+
+  test("keeps payment evidence distinct from paid marks, credits and legacy settlements", () => {
+    const marked = {
+      ...CREDIT_NOTE,
+      status: "paid" as const,
+      paidDate: "2026-11-20",
+    };
+    const ledger = new Map([
+      [
+        DOMESTIC_INVOICE.id,
+        { payments: [receipt, receipt], creditedAmount: 0 },
+      ],
+      [
+        EURO_INVOICE.id,
+        {
+          payments: [{ ...receipt, origin: "legacy" as const }],
+          creditedAmount: 0,
+        },
+      ],
+      [marked.id, { payments: [], creditedAmount: 0 }],
+      [
+        ADVANCE_INVOICE.id,
+        {
+          payments: [],
+          creditedAmount: ADVANCE_INVOICE.totals.grossAmountMinor,
+        },
+      ],
+    ]);
+    const records = [DOMESTIC_INVOICE, EURO_INVOICE, marked, ADVANCE_INVOICE];
+    const { rows } = buildInvoicePaymentsTable({ records, ledger }, "en");
+    const recorded = [
+      text("Recorded"),
+      text(receipt.paidOn),
+      text("Bank transfer"),
+      amount(receipt.amount),
+    ];
+    expect(rows.map((row) => row.slice(-4))).toEqual([
+      recorded,
+      recorded,
+      [
+        text("Legacy settlement"),
+        text(""),
+        text(""),
+        amount(receipt.amount, "EUR"),
+      ],
+      [text("Unverified"), text(""), text(""), text("")],
+    ]);
+    expect(
+      buildInvoicePaymentsTable(
+        { records: [{ ...DOMESTIC_INVOICE, status: "void" }], ledger },
+        "cs",
+      ).rows,
+    ).toEqual([]);
+    expect(
+      buildInvoicePaymentsTable(
+        { records: [DOMESTIC_INVOICE], ledger: new Map() },
+        "cs",
+      ).rows[0]?.slice(-4),
+    ).toEqual([text("Neověřeno"), text(""), text(""), text("")]);
+  });
+
+  test("only a witnessed Other payment supplies a day and method", () => {
+    const other = { ...receipt, method: "other" as const };
+    const ledger = new Map([
+      [
+        DOMESTIC_INVOICE.id,
+        {
+          payments: [other, { ...other, origin: "legacy" as const }],
+          creditedAmount: 0,
+        },
+      ],
+    ]);
+    const { rows } = buildInvoicePaymentsTable(
+      { records: [DOMESTIC_INVOICE], ledger },
+      "en",
+    );
+    expect(rows.map((row) => row.slice(-4))).toEqual([
+      [
+        text("Recorded"),
+        text(receipt.paidOn),
+        text("Other"),
+        amount(receipt.amount),
+      ],
+      [text("Legacy settlement"), text(""), text(""), amount(receipt.amount)],
+    ]);
+  });
+
+  test("invoice payment rows conserve signed cash by document", async () => {
+    await assertProperty(
+      "invoice payment rows conserve signed cash by document",
+      fc.property(
+        fc.constantFrom(DOMESTIC_INVOICE, CREDIT_NOTE, ADVANCE_INVOICE),
+        fc.array(
+          fc.record({
+            amount: fc.integer({ min: 1, max: 100_000 }),
+            voidedAt: fc.constantFrom(null, new Date(0)),
+          }),
+          { maxLength: 30 },
+        ),
+        (record, entries) => {
+          const payments = entries.map((entry) => ({ ...receipt, ...entry }));
+          const ledger = new Map([
+            [record.id, { payments, creditedAmount: 0 }],
+          ]);
+          const input = { records: [record], ledger };
+          const { rows } = buildInvoicePaymentsTable(input, "cs");
+          const active = entries.filter((entry) => entry.voidedAt === null);
+          const sign = record.documentType === "credit_note" ? -1 : 1;
+          expect(rows.map((row) => row.at(-1))).toEqual(
+            active.map((entry) => amount(sign * entry.amount)),
+          );
+          const total = active.reduce(
+            (sum, entry) => sum + sign * entry.amount,
+            0,
+          );
+          expect(buildInvoiceSummaryTable(input, "cs").rows[0]?.at(24)).toEqual(
+            amount(total),
+          );
+        },
+      ),
+    );
+  });
 
   test("matches payments by document, excludes voids and keeps refunds out of receivables", () => {
     const records = [DOMESTIC_INVOICE, CREDIT_NOTE];
@@ -329,15 +580,15 @@ describe("invoice summary settlement", () => {
     ]);
     const plain = buildInvoiceSummaryTable(records, "cs");
     const table = buildInvoiceSummaryTable({ records, ledger }, "cs");
-    expect(table.headers.slice(plain.headers.length)).toEqual([
+    expect(table.headers.slice(23, 28)).toEqual([
       "Aktuální vypořádání",
       "Úhrady (+) / vratky (−)",
       "Uplatněné dobropisy",
       "Pohledávka za klientem",
       "Přeplatek na dokladu",
     ]);
-    expect(table.rows.map((row) => row.slice(0, -5))).toEqual(plain.rows);
-    expect(table.rows.map((row) => row.slice(-5))).toEqual([
+    expect(table.rows.map((row) => row.toSpliced(23, 5))).toEqual(plain.rows);
+    expect(table.rows.map((row) => row.slice(23, 28))).toEqual([
       [
         text("Otevřeno"),
         amount(40_000),
@@ -359,7 +610,7 @@ describe("invoice summary settlement", () => {
       { records, ledger },
       "en",
     );
-    expect(headers.at(-5)).toBe("Current settlement");
+    expect(headers.at(23)).toBe("Current settlement");
     const unverified = [
       text("Unverified"),
       text(""),
@@ -367,7 +618,7 @@ describe("invoice summary settlement", () => {
       text(""),
       text(""),
     ];
-    expect(rows.map((row) => row.slice(-5))).toEqual([
+    expect(rows.map((row) => row.slice(23, 28))).toEqual([
       [text("Credited"), amount(0), amount(1_833_500), amount(0), amount(0)],
       unverified,
       unverified,
@@ -391,7 +642,7 @@ describe("invoice summary settlement", () => {
       ],
     ]);
     const { rows } = buildInvoiceSummaryTable({ records, ledger }, "en");
-    expect(rows.map((row) => row.slice(-5))).toEqual([
+    expect(rows.map((row) => row.slice(23, 28))).toEqual([
       [
         text("Overpaid"),
         amount(gross),
@@ -403,9 +654,9 @@ describe("invoice summary settlement", () => {
     ]);
   });
 
-  test("receivables and overpayments reconcile to the issued total", () => {
+  test("receivables and overpayments reconcile to the issued total", async () => {
     const gross = DOMESTIC_INVOICE.totals.grossAmountMinor;
-    assertProperty(
+    await assertProperty(
       "receivables and overpayments reconcile to the issued total",
       fc.property(
         fc.integer({ min: 0, max: gross }),
@@ -420,7 +671,7 @@ describe("invoice summary settlement", () => {
             "en",
           );
           const remaining = gross - paid - creditedAmount;
-          expect(rows[0]?.slice(-4)).toEqual([
+          expect(rows[0]?.slice(24, 28)).toEqual([
             amount(paid),
             amount(creditedAmount),
             amount(Math.max(0, remaining)),
@@ -433,6 +684,65 @@ describe("invoice summary settlement", () => {
 });
 
 describe("spreadsheets", () => {
+  test.each([
+    ["en", "Seller", "Seller company ID", "Invoice", "Credit note"],
+    ["cs", "Dodavatel", "IČO dodavatele", "Faktura", "Dobropis"],
+  ] as const)(
+    "keeps repeated numbers and seller names separate in %s",
+    (lang, seller, registration, invoice, credit) => {
+      const { number } = DOMESTIC_INVOICE;
+      const records = [
+        DOMESTIC_INVOICE,
+        { ...CREDIT_NOTE, number, originalNumber: "20260015" },
+        {
+          ...EURO_INVOICE,
+          number,
+          seller: {
+            ...DOMESTIC_INVOICE.seller,
+            registrationNumber: "00001234",
+          },
+        },
+        {
+          ...MIXED_RATES_INVOICE,
+          number,
+          seller: { name: "Office", homeCurrency: "CZK" },
+        },
+      ];
+      const summary = buildInvoiceSummaryTable(records, lang);
+      const lines = buildInvoiceLinesTable(records, lang);
+      const payments = buildInvoicePaymentsTable(
+        { records, ledger: new Map() },
+        lang,
+      );
+      expect(summary.headers.slice(23)).toEqual([seller, registration]);
+      expect(lines.headers.slice(16)).toEqual([
+        ...payments.headers.slice(1, 4),
+        registration,
+      ]);
+      const name = DOMESTIC_INVOICE.seller.name;
+      const expected = [
+        [invoice, DOMESTIC_INVOICE.issueDate, name, "12345678"],
+        [credit, CREDIT_NOTE.issueDate, name, "12345678"],
+        [invoice, EURO_INVOICE.issueDate, name, "00001234"],
+        [invoice, MIXED_RATES_INVOICE.issueDate, "Office", ""],
+      ].map((cells) =>
+        cells.map((value) => ({ type: "text" as const, value })),
+      );
+      expect(
+        summary.rows.map((row) => [row[1], row[8], ...row.slice(23)]),
+      ).toEqual(expected);
+      expect(lines.rows.map((row) => row.slice(16))).toEqual(
+        records.flatMap((record, i) => {
+          const cells = expected[i];
+          if (!cells) {
+            throw new TypeError("Missing expected invoice columns");
+          }
+          return record.lines.map(() => cells);
+        }),
+      );
+    },
+  );
+
   test("summarises one row per invoice in the chosen language", () => {
     const table = buildInvoiceSummaryTable([DOMESTIC_INVOICE], "cs");
     expect(table.headers[0]).toBe("Číslo faktury");
@@ -503,8 +813,8 @@ describe("spreadsheets", () => {
 });
 
 describe("client invoice export attribution", () => {
-  test("every exported line retains its own matter and the complete invoice total", () => {
-    assertProperty(
+  test("every exported line retains its own matter and the complete invoice total", async () => {
+    await assertProperty(
       "every exported line retains its own matter and the complete invoice total",
       fc.property(
         fc.array(
@@ -722,14 +1032,14 @@ describe("final invoices after paid advances", () => {
         [FINAL, CREDIT_NOTE, EURO_INVOICE],
         lang,
       );
-      expect(summary.headers.slice(19)).toEqual([...labels]);
-      expect(summary.rows.map((row) => row.length)).toEqual([23, 23, 23]);
+      expect(summary.headers.slice(19, 23)).toEqual([...labels]);
+      expect(summary.rows.map((row) => row.length)).toEqual([25, 25, 25]);
       const [final, credit, foreign] = summary.rows;
       expect(final?.at(15)).toMatchObject({
         type: "amount",
         amountMinor: 7_260_000,
       });
-      expect(final?.slice(19)).toEqual([
+      expect(final?.slice(19, 23)).toEqual([
         { type: "text", value: "ZF-2026-0007 (2026-08-31)" },
         { type: "amount", amountMinor: 4_000_000, currency: "CZK" },
         { type: "amount", amountMinor: 840_000, currency: "CZK" },
@@ -753,8 +1063,8 @@ describe("final invoices after paid advances", () => {
     },
   );
 
-  test("deducted amounts reconcile the summary to work lines across VAT bands", () => {
-    assertProperty(
+  test("deducted amounts reconcile the summary to work lines across VAT bands", async () => {
+    await assertProperty(
       "deducted amounts reconcile the summary to work lines across VAT bands",
       fc.property(
         fc.tuple(

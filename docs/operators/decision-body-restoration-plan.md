@@ -75,3 +75,5 @@ and holder SELECT into `supplement-holder-discovery.ts`. Erasure calls the
 lease, erasure or withdrawal. Review the erasure caller's unchanged semantics
 specifically; its existing tests remain, with an additional fixture comparing
 the snapshot holder set and the erasure result.
+
+After a checked reread or restore changes the decision text, law links update automatically and are outside the restore receipt.

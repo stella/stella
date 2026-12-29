@@ -7,7 +7,6 @@ import {
   gte,
   inArray,
   isNotNull,
-  isNull,
   lte,
   not,
   sql,
@@ -19,7 +18,9 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextReadableSql } from "@/api/lib/case-law/decision-text-availability";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import { storedInlineTextIsPresentFor } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { recordCorpusWithdrawalAuditEvent } from "@/api/lib/legal-search/corpus-index-job-audit";
@@ -65,8 +66,8 @@ const storedAstHasNoBlocks = sql`coalesce(
 /** A decision settled as having no document, by a fetch at or after `since`. */
 const emptiedDocumentPredicate = (since: Date) =>
   and(
-    isNull(caseLawDecisions.redactedAt),
-    isNull(caseLawDecisions.textWithdrawnAt),
+    decisionTextReadableSql(caseLawDecisions),
+    loadableDecisionSql(),
     isNotNull(caseLawDecisions.documentUrl),
     isNotNull(caseLawDecisions.fulltext),
     not(storedInlineTextIsPresentFor(caseLawDecisions.fulltext)),

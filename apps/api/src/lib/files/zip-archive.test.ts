@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { encodeText } from "@stll/mojibake/charsets";
 import { encodeDosCodePage } from "@stll/mojibake/dos-code-pages";
@@ -367,7 +367,7 @@ describe("a ZIP archive's files", () => {
       .filter((name) => !/(?:^|[/\\])[._]/u.test(name));
     await assertProperty(
       "any archive of files reads back each file whole, under a shown name",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             name: nameArbitrary,

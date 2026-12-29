@@ -65,6 +65,6 @@ export const aiFaqs = [
   {
     question: "Does stella work with AI agents?",
     answer:
-      "Yes. stella supports the Model Context Protocol (MCP) and a CLI, plus anonymization so agents can work with material without exposing names or identifying details. AI outputs are grounded by citations traceable back to the source text.",
+      "Yes. stella supports the Model Context Protocol (MCP) and a CLI. An anonymized endpoint replaces the names and other details it finds before an agent sees them. AI outputs are grounded by citations traceable back to the source text.",
   },
 ] as const;

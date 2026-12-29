@@ -591,7 +591,9 @@
     "hardDeadline": "Termine perentorio",
     "hardDeadlineOverdue": "Termine perentorio scaduto",
     "linkEntity": "Collega elemento",
+    "linkFailed": "Impossibile collegare l’elemento",
     "linkedEntities": "Elementi collegati",
+    "links": "Collegamenti",
     "markDone": "Segna come completata",
     "myTasksTitle": "Le mie attività",
     "myWorkTitle": "Il mio lavoro",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# attività} many {# attività} other {# attività}}",
         "sources": {
-          "chat": "Conversazione in chat",
           "mcp": "Strumento connesso"
         },
         "targetDeleted": "eliminato",

@@ -103,7 +103,6 @@ test("rendering a page answers in place too, never as a render failure", async (
   // Only the loader runs before the error; the page is never touched.
   const result = await renderPage(
     Object.create(null),
-    Object.create(null),
     new AbortController().signal,
   );
   expect(result.isErr() ? result.error.code : "ok").toBe("BROWSER_UNSUPPORTED");

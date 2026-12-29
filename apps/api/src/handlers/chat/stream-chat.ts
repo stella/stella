@@ -32,6 +32,7 @@ import {
 } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
+import { aiRunFailure } from "@stll/api-contract/ai-errors";
 import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
@@ -64,6 +65,7 @@ import {
   type ChatLocalRunModel,
   chatLocalRunModelSchema,
 } from "@stll/api-contract/chat-run-target";
+import { toolCallStepOf } from "@stll/api-contract/chat-tool-call-step";
 import { MAX_RUN_ATTACHMENTS } from "@stll/api-contract/desktop-runner";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import {
@@ -151,10 +153,14 @@ import {
   isCutByStopOrOwnerLoss,
 } from "@/api/handlers/chat/chat-turn-run-cut";
 import {
+  ChatTurnUnsettledToolCallError,
+  closeCallsLeftOpen,
   CUT_SHORT_OUTCOME,
+  findCallsLeftOpen,
   findHandedOutInteraction,
   isFailedCall,
   isStoppedOutcome,
+  UNRESOLVED_CALL_ERROR,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { CutShortOutcome } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
@@ -3499,8 +3505,7 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
   return {
     type: EventType.RUN_ERROR,
     ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
-    message: kind,
-    code: kind,
+    ...aiRunFailure(kind),
     ...(usage === undefined ? {} : { usage }),
     ...(providerDiagnostic === undefined && limit === undefined
       ? {}
@@ -3614,6 +3619,83 @@ const restoreInterruptedToolCallInputs = (
       }
       return candidate;
     }),
+  };
+};
+
+const TOOL_STEP_WITHOUT_RESULT = failureSink({
+  event: "chat.turn.tool_step_without_result",
+  expected: [],
+});
+
+type CloseAnswerCallsOptions = {
+  /** The run's final finish events; none when it was cut before them. */
+  finished: readonly PublicStreamChunk[];
+  message: ChatMessage | null;
+  outcome: ChatTurnOutcome;
+};
+
+/** The step of the last call `parts` hold, as its metadata names it. */
+const lastCallStepOf = (parts: readonly ChatPart[]): string | undefined => {
+  const last = parts.findLast((part) => part.type === "tool-call");
+  return last === undefined || !("metadata" in last)
+    ? undefined
+    : toolCallStepOf(last.metadata);
+};
+
+/**
+ * The answer with the calls its turn left open closed, and the events that
+ * tell the page the same before the run's finish reaches it. Every response
+ * hands its calls to the engine except one the provider's filter ended, so
+ * any other call left open lost its result and is reported. The filtered
+ * response's own calls are those of the message's last step.
+ */
+const closeAnswerCalls = ({
+  finished,
+  message,
+  outcome,
+}: CloseAnswerCallsOptions): {
+  message: ChatMessage | null;
+  results: PublicStreamChunk[];
+} => {
+  const parts = message === null ? [] : message.parts;
+  const left = findCallsLeftOpen({ outcome: outcome.type, parts });
+  if (message === null || left.length === 0) {
+    return { message, results: [] };
+  }
+  const lastFinish = finished.at(-1);
+  const filteredStep =
+    lastFinish?.type === EventType.RUN_FINISHED &&
+    finishReasonOf(lastFinish) === "content_filter"
+      ? { id: lastCallStepOf(parts) }
+      : null;
+  const lost = left.filter(
+    (part) =>
+      filteredStep === null ||
+      ("metadata" in part ? toolCallStepOf(part.metadata) : undefined) !==
+        filteredStep.id,
+  );
+  if (lost.length > 0) {
+    observeFailure(
+      new ChatTurnUnsettledToolCallError({
+        message: "The engine finished a tool step without a call's result",
+      }),
+      { sink: TOOL_STEP_WITHOUT_RESULT },
+    );
+  }
+  return {
+    message: {
+      ...message,
+      parts: closeCallsLeftOpen({ outcome: outcome.type, parts }),
+    },
+    results: left.map(({ id }) => ({
+      type: EventType.TOOL_CALL_RESULT,
+      timestamp: Temporal.Now.instant().epochMilliseconds,
+      messageId: message.id,
+      toolCallId: id,
+      content: JSON.stringify({ error: UNRESOLVED_CALL_ERROR }),
+      role: "tool",
+      metadata: { tanstack: { state: "output-error" } },
+    })),
   };
 };
 
@@ -3881,12 +3963,14 @@ const createStreamSettlement = ({
    *  the source is. */
   const heldChunks = (): PublicStreamChunk[] =>
     arrayOrEmpty(flushPendingSource?.()).map(remapChunk);
-  /** Stores how the turn ended. What comes back is stored text that viewers
-   *  have not been sent yet. */
+  /** Stores how the turn ended. What comes back is stored text, and the
+   *  results of calls it closed, that viewers have not been sent yet. */
   const terminalize = async ({
+    finished = [],
     flushProcessor = false,
     outcome,
   }: {
+    finished?: CloseAnswerCallsOptions["finished"];
     flushProcessor?: boolean;
     outcome: ChatTurnOutcome;
   }): Promise<PublicStreamChunk[]> => {
@@ -3918,12 +4002,16 @@ const createStreamSettlement = ({
         "Persistence processor dropped an assistant turn that streamed an answer",
       );
     }
-    const responseMessage = isStoppedOutcome(outcome)
-      ? restoreInterruptedToolCallInputs(
-          getResponseMessage(),
-          rawArgumentsByIncompleteToolCallId,
-        )
-      : getResponseMessage();
+    const { message: responseMessage, results } = closeAnswerCalls({
+      finished,
+      message: isStoppedOutcome(outcome)
+        ? restoreInterruptedToolCallInputs(
+            getResponseMessage(),
+            rawArgumentsByIncompleteToolCallId,
+          )
+        : getResponseMessage(),
+      outcome,
+    });
     const checkpoint = admissionLost()
       ? getRestorableCheckpoint?.()
       : undefined;
@@ -3945,7 +4033,7 @@ const createStreamSettlement = ({
           });
     terminal.state = "settled";
     await onFinish({ outcome, responseMessage: terminalResponseMessage });
-    return checkpoint === undefined ? held : [];
+    return checkpoint === undefined ? [...held, ...results] : [];
   };
   const admissionFailureChunks = function* (
     outcome: ChatTurnOutcome,
@@ -4920,7 +5008,7 @@ export const processServerChatStream = async function* ({
       runCancelled: runState.cancelled,
       toolCallsWithCompleteInput,
     });
-    yield* await terminalize({ outcome });
+    yield* await terminalize({ finished: finalRunFinishedChunks, outcome });
     yield* closingChunks(outcome, responseMessageId, finalRunFinishedChunks);
   } catch (error) {
     if (admissionLost()) {
@@ -4949,7 +5037,7 @@ export const processServerChatStream = async function* ({
       outcome: { type: "failed", error: kind },
     });
     yield* clientAssistantOwner.announceBeforeFailure();
-    yield runErrorNow({ code: kind, message: kind });
+    yield runErrorNow(aiRunFailure(kind));
   } finally {
     // Stop, budgets, ownership loss or transport failure can return the
     // generator before natural completion. Preserve its accumulated message.

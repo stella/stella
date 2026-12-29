@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -375,7 +375,7 @@ describe("matter document citation occurrences", () => {
     expect(readings).toEqual(new Set(["EU:C:2022:97", docket]));
   });
 
-  test("document citations beyond the window context read the same in any window", () => {
+  test("document citations beyond the window context read the same in any window", async () => {
     const snippetArb = fc.constantFrom(
       "§ 1, § 2, § 3 a 5 zákona č. 89/2012 Sb.",
       "sp. zn. 21 Cdo 1234/2020",
@@ -400,7 +400,7 @@ describe("matter document citation occurrences", () => {
         jurisdiction: row.jurisdiction,
         target: row.kind === "decision" ? row.identifier : row.anchor,
       }));
-    assertProperty(
+    await assertProperty(
       "document citations beyond the window context read the same in any window",
       fc.property(
         fc.array(fc.tuple(fillerArb, snippetArb), {
@@ -442,7 +442,7 @@ describe("matter document citation occurrences", () => {
     ).toEqual([]);
   });
 
-  test("document citation extraction is invariant to window size", () => {
+  test("document citation extraction is invariant to window size", async () => {
     const snippetArb = fc.constantFrom(
       "§ 1, § 2, § 3 a 5 zákona č. 89/2012 Sb.",
       "Podle § 10 OZ a § 52 ZP.",
@@ -451,7 +451,7 @@ describe("matter document citation occurrences", () => {
       "čl. 6 odst. 1 nařízení (EU) 2016/679",
       "běžný text dokumentu ",
     );
-    assertProperty(
+    await assertProperty(
       "document citation extraction is invariant to window size",
       fc.property(
         fc.array(snippetArb, { minLength: 2, maxLength: 6 }),
@@ -550,7 +550,7 @@ describe("matter document citation occurrences", () => {
     expect(read(text.length)).toEqual({ count: 0, truncated: true });
   });
 
-  test("a cut text cites what the whole text cites there", () => {
+  test("a cut text cites what the whole text cites there", async () => {
     const pieceArb = fc.constantFrom(
       "rozsudek sp. zn. 21 Cdo 1234/2019, ",
       "č. j. 1 Afs 23/2015-123, ",
@@ -572,7 +572,7 @@ describe("matter document citation occurrences", () => {
       "[2024] EWCA Civ 1234 ",
       "běžný text dokumentu ",
     );
-    assertProperty(
+    await assertProperty(
       "a cut text cites what the whole text cites there",
       fc.property(
         fc.array(pieceArb, { minLength: 40, maxLength: 60 }),
@@ -599,7 +599,7 @@ describe("matter document citation occurrences", () => {
     );
   });
 
-  test("document citations offsets match stored text across Unicode, NUL bytes, and window borders", () => {
+  test("document citations offsets match stored text across Unicode, NUL bytes, and window borders", async () => {
     const snippetArb = fc.constantFrom(
       "Podle § 10 OZ",
       "§ 52 ZP",
@@ -618,7 +618,7 @@ describe("matter document citation occurrences", () => {
       ["CZ", "SK"],
     );
 
-    assertProperty(
+    await assertProperty(
       "document citations offsets match stored text across Unicode, NUL bytes, and window borders",
       fc.property(
         fc.array(snippetArb, { minLength: 1, maxLength: 8 }),

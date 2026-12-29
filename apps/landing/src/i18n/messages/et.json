@@ -95,10 +95,10 @@
         "title": "Tehisintellekti agent, mis töötab su toimikute, failide ja tööriistadega."
       },
       "anonymization": {
-        "blurb": "Eemalda nimed, organisatsioonid ja tuvastavad andmed enne, kui materjal jõuab tehisintellektini, otse vestlusest ja dokumentide ülevaatusest, ning kontrolli anonüümitud tulemust, enne kui miski edasi liigub.",
+        "blurb": "Asendab leitud nimed, organisatsioonid ja tuvastavad andmed. Tulemuse saad enne saatmist ise üle vaadata.",
         "discover": "Avasta Anonüümimine",
         "eyebrow": "Anonüümimine",
-        "title": "Valmista materjal tehisintellekti jaoks ette, tuvastavaid andmeid paljastamata."
+        "title": "Asenda nimed ja muud andmed, enne kui tehisintellekt neid näeb."
       },
       "cli-mcp": {
         "blurb": "Otsi, loe ja tööta rakendusega stella käsurealt või ükskõik millisest MCP-ga ühilduvast kliendist. Mõlemad pinnad jagavad sama võimekusregistrit, samu õigusi ja samu tööruumi andmeid.",
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Eemaldab nimed, organisatsioonid ja tuvastavad andmed enne, kui materjal jõuab tehisintellekti sammuni.",
-          "title": "Tuvastavad andmed jäävad välja"
+          "body": "Asendab leitud nimed, organisatsioonid ja tuvastavad andmed.",
+          "title": "Asendab nimed ja muud andmed"
         },
         "1": {
           "body": "Töötab otse vestluses ja dokumentide ülevaatuses, mitte eraldi tööriistas.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Hoia tuvastavad andmed oma tehisintellekti töövoogudest eemal."
+        "heading": "Esmalt anonüümimine, siis tehisintellekt."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Kas anonüümimine on juba saadaval?"
         },
         "1": {
-          "answer": "Materjali ettevalmistamisel tehisintellekti töövoogude jaoks, nimesid, organisatsioone või tuvastavaid andmeid paljastamata, nii et anonüümitud tulemus jääb ülevaatamiseks alles.",
+          "answer": "Materjali ettevalmistamisel tehisintellekti jaoks. See asendab leitud nimed ja muud andmed ning tulemuse saad enne saatmist ise üle vaadata.",
           "question": "Millega see aitab?"
         }
       },
-      "metaDescription": "Eemalda nimed, organisatsioonid ja tuvastavad andmed enne, kui materjal jõuab tehisintellektini, otse vestlusest ja ülevaatusest, ning kontrolli tulemust.",
+      "metaDescription": "Asendab leitud nimed, organisatsioonid ja tuvastavad andmed. Otse vestluses ja dokumentide ülevaatuses. Tulemuse saad enne saatmist ise üle vaadata.",
       "metaTitle": "Dokumentide anonüümimine tehisintellekti jaoks | stella",
       "quickAnswer": {
-        "answer": "See eemaldab nimed, organisatsioonid ja tuvastavad andmed enne, kui materjal siseneb tehisintellekti töövoogu, ja näitab sulle anonüümitud tulemust, et saaksid kinnitada, mis toimikust välja läheb. See on lõimitud otse vestlusesse ja dokumentide ülevaatusesse.",
+        "answer": "Enne kui materjal jõuab tehisintellektini, asendab stella sealt leitud nimed, organisatsioonid ja tuvastavad andmed ning näitab sulle tulemust ülevaatamiseks. See töötab otse vestluses ja dokumentide ülevaatuses.",
         "question": "Mis on anonüümimine rakenduses stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Hoiab nimed, organisatsioonid ja tuvastavad andmed tehisintellekti sammudest eemal",
+            "0": "Asendab leitud nimed, organisatsioonid ja tuvastavad andmed",
             "1": "Loodud õigusvaldkonna tehisintellekti töövoogudele, mitte üldiseks dokumentide maskimiseks",
             "2": "Jätab enne järgmist sammu alles ülevaadatava anonüümitud dokumendi"
           },
@@ -511,7 +511,7 @@
           "body": "Vestle toimikute, failide ja allikatega, kinnituste ja allikaviidete toel."
         },
         "product:anonymization": {
-          "body": "Valmista tundlik materjal tehisintellekti jaoks ette, tuvastavaid andmeid paljastamata."
+          "body": "Asenda tundlikus materjalis nimed ja muud andmed, enne kui tehisintellekt seda näeb."
         },
         "product:tabular-review": {
           "body": "Muuda dokumendikogum toimikupõhiseks ülevaatustabeliks."
@@ -602,7 +602,7 @@
           "body": "Vestle toimikute, failide ja ühendatud allikatega, kinnituste ja allika eelvaadete toel."
         },
         "product:anonymization": {
-          "body": "Valmista tundlik materjal tehisintellekti jaoks ette, tuvastavaid andmeid paljastamata."
+          "body": "Asenda tundlikus materjalis nimed ja muud andmed, enne kui tehisintellekt seda näeb."
         },
         "product:public-data": {
           "body": "Ametlik kohtupraktika ja ettevõtete registrid, tõmmatud otse toimikusse."

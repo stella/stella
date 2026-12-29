@@ -22,7 +22,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -1149,7 +1149,7 @@ test(
     }
     await assertProperty(
       "flip.applied-census-fetches-equal-one-statement",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...CENSUS_STATE_KINDS), { maxLength: 9 }),
         fc.integer({ min: 1, max: 4 }),
         async (kinds, rows) => {

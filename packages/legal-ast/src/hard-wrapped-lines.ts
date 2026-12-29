@@ -919,6 +919,55 @@ export const continuesSentence = (
   /^[\p{Ll}\d]/u.test(line.text.trimStart());
 
 /**
+ * A line ending inside a sentence that lists points by their labels: on a
+ * label followed by a comma or a joining word (`písm. e), i), l),`,
+ * `písm. a), c) a`). The label is captured.
+ */
+const ENDS_ON_POINT_REFERENCE =
+  /(?:^|[\s(,])(\d{1,3}|\p{Ll})\)(?:,|\s+(?:a|i|aj|nebo|anebo|či|až|alebo|lub|albo|oraz|and|or))$/u;
+/** A line opening on a point label of the kind such a list cites: `m)`, `3)`. */
+const OPENS_ON_POINT_REFERENCE = /^(\d{1,3}|\p{Ll})\)\s/u;
+
+const isNumberLabel = (label: string): boolean => /^\d/u.test(label);
+
+/**
+ * Whether `line` goes on with a list of point labels the full line above
+ * broke off (`… písm. e), i), l),` / `m) a n) a loterií …`), so its label is
+ * a cited point and not a point of its own.
+ *
+ * The list goes on in the same kind of label: letters after a letter,
+ * numbers after a number. The line above has to have run out of room, and
+ * it must not itself open on a list point: a point of a printed list ends
+ * its paragraph on a ragged last line, and a one-line point that happens to
+ * fill the measure (`a) podle písm. b),` / `c) …`) still stands as a point,
+ * so the next label opens the next point. Nor may the line step back left
+ * of the line above: in a hanging list a point's wrapped lines sit right of
+ * the markers, so a label back at the marker margin opens the next point.
+ */
+const continuesPointEnumeration = ({
+  previous,
+  line,
+  rightEdge,
+  markers,
+}: {
+  previous: PositionedLine;
+  line: PositionedLine;
+  rightEdge: number;
+  markers: PointMarkers;
+}): boolean => {
+  const cited = ENDS_ON_POINT_REFERENCE.exec(previous.text.trimEnd())?.[1];
+  const opening = OPENS_ON_POINT_REFERENCE.exec(line.text.trimStart())?.[1];
+  return (
+    cited !== undefined &&
+    opening !== undefined &&
+    isNumberLabel(cited) === isNumberLabel(opening) &&
+    !markers.list.test(previous.text.trimStart()) &&
+    previous.x - line.x < INDENT_THRESHOLD_PT &&
+    ranOutOfRoom({ previous, line, rightEdge, markers })
+  );
+};
+
+/**
  * Whether `line` opens a paragraph, where the indent alone misreads blocks
  * and lists.
  *
@@ -954,7 +1003,8 @@ export const opensBlockParagraph = ({
   // sentences, so only the full-line test reads those.
   if (
     (markers.numbered.test(line.text.trimStart()) &&
-      !runsIntoNumber(previous, line)) ||
+      !runsIntoNumber(previous, line) &&
+      !continuesPointEnumeration({ previous, line, rightEdge, markers })) ||
     (markers.paragraphNumber?.test(line.text.trimStart()) === true &&
       next !== undefined &&
       next.text.length > 0 &&

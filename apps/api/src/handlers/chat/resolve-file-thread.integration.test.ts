@@ -212,7 +212,7 @@ const materialize = async (
         // logic under test never branches on them.
       },
       orgAIConfig: null,
-      webSearchAvailable: false,
+      webResearch: "none",
       requestedThreadId,
     }),
   );
@@ -253,7 +253,7 @@ test("a file thread's page reports an anonymized turn stored after the thread wa
         userId: ids.userA1,
         organizationId: ids.orgA,
         orgAIConfig: null,
-        webSearchAvailable: false,
+        webResearch: "none",
         thread: {
           id: threadId,
           chatModel: null,

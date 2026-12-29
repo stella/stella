@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -36,7 +36,7 @@ const acceptsInDatabase = async (value: unknown) => {
 test("citation evidence window validity agrees with database constraints", async () => {
   await assertProperty(
     "citation evidence window validity agrees with database constraints",
-    fc.asyncProperty(
+    fc.property(
       fc.oneof(
         fc.jsonValue(),
         fc.array(

@@ -3,11 +3,11 @@ import { useTranslations } from "use-intl";
 
 import { ClaudeLogoIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
-import { ListItemMedia } from "@stll/ui/list";
-import { SettingsRow } from "@stll/ui/settings";
 
 import type { ClaudeCodeFailure, ClaudeCodeStatus } from "./claude-code-status";
-import { SignedInLine } from "./SignedInLine";
+import type { InstallLine } from "./HarnessInstallLine";
+import { AccountEmail } from "./SignedInLine";
+import { SubscriptionRow } from "./SubscriptionRow";
 
 /** The managed Claude Code sign-in: its state, and what the user can do next. */
 export const ClaudeCodeCard = ({
@@ -23,30 +23,30 @@ export const ClaudeCodeCard = ({
 }: ClaudeCodeCardProps) => {
   const t = useTranslations("agentSubscriptions");
   // The install line already says the CLI is missing, with its action.
-  const showStatus = status.state !== "not_installed" || install === null;
-  const footer =
-    install === null && !actionFailed ? null : (
-      <div className="flex flex-col gap-3">
-        {install}
-        {actionFailed ? (
-          <p className="text-destructive-foreground text-sm" role="alert">
-            {t("notice.actionFailed")}
-          </p>
-        ) : null}
-      </div>
-    );
+  const hideStatus =
+    status.state === "signed_out" ||
+    (status.state === "not_installed" && install?.message !== undefined);
+  const footer = actionFailed ? (
+    <p className="text-destructive-foreground text-sm" role="alert">
+      {t("notice.actionFailed")}
+    </p>
+  ) : null;
   return (
-    <SettingsRow
-      description={showStatus ? <ClaudeCodeStatusLine status={status} /> : null}
+    <SubscriptionRow
+      description={hideStatus ? null : <ClaudeCodeStatusLine status={status} />}
       footer={footer}
-      media={
-        <ListItemMedia>
-          <ClaudeLogoIcon />
-        </ListItemMedia>
-      }
+      signedIn={status.state === "signed_in"}
+      onSignOut={status.state === "signed_in" ? onSignOut : undefined}
+      icon={<ClaudeLogoIcon />}
+      install={install}
       target={target}
       title={t("claudeCode.title")}
     >
+      {status.state === "api_key" ? (
+        <Button onClick={onSignOut} variant="outline">
+          {t("signOut")}
+        </Button>
+      ) : null}
       {status.state === "signing_in" && status.signInPage ? (
         <Button onClick={onOpenSignInPage} variant="link">
           {t("claudeCode.openSignInPage")}
@@ -57,11 +57,6 @@ export const ClaudeCodeCard = ({
           {t("cancel")}
         </Button>
       ) : null}
-      {status.state === "signed_in" || status.state === "api_key" ? (
-        <Button onClick={onSignOut} variant="outline">
-          {t("signOut")}
-        </Button>
-      ) : null}
       {status.state === "signed_out" || status.state === "failed" ? (
         <Button onClick={onSignIn}>{t("signIn")}</Button>
       ) : null}
@@ -70,7 +65,7 @@ export const ClaudeCodeCard = ({
           {t("claudeCode.checkAgain")}
         </Button>
       ) : null}
-    </SettingsRow>
+    </SubscriptionRow>
   );
 };
 
@@ -79,11 +74,12 @@ const ClaudeCodeStatusLine = ({ status }: { status: ClaudeCodeStatus }) => {
   const t = useTranslations("agentSubscriptions");
   switch (status.state) {
     case "signed_in":
-      return <SignedInLine email={status.email} />;
+      return <AccountEmail email={status.email} />;
     case "failed":
       return t(FAILURE_MESSAGES[status.reason]);
-    case "not_installed":
     case "signed_out":
+      return null;
+    case "not_installed":
     case "signing_in":
     case "api_key":
     case "unknown":
@@ -97,7 +93,7 @@ const ClaudeCodeStatusLine = ({ status }: { status: ClaudeCodeStatus }) => {
 type ClaudeCodeCardProps = {
   status: ClaudeCodeStatus;
   /** The managed CLI's install line; `null` while its status is unknown. */
-  install: React.JSX.Element | null;
+  install: InstallLine;
   actionFailed: boolean;
   /** The name a settings link brings this row into view by. */
   target: string;
@@ -117,11 +113,10 @@ const FAILURE_MESSAGES = {
 
 const STATE_MESSAGES = {
   not_installed: "claudeCode.notInstalled",
-  signed_out: "notSignedIn",
   signing_in: "signingIn",
   api_key: "claudeCode.apiKey",
   unknown: "claudeCode.unknown",
 } as const satisfies Record<
-  Exclude<ClaudeCodeStatus["state"], "failed" | "signed_in">,
+  Exclude<ClaudeCodeStatus["state"], "failed" | "signed_in" | "signed_out">,
   string
 >;

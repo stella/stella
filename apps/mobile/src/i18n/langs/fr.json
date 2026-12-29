@@ -38,6 +38,12 @@
     "statedInFile": "Tel qu’indiqué dans le fichier"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} signale un problème de facturation. Vérifiez vos crédits et vos informations de paiement auprès du fournisseur, puis réessayez.",
+      "key": "{provider} n’accepte pas la clé API. Remplacez-la dans les paramètres IA.",
+      "openAICompatible": "Serveur compatible OpenAI",
+      "whereToChange": "Vous pouvez modifier les paramètres IA dans stella sur le Web."
+    },
     "alreadyAnswered": "Une réponse a déjà été donnée.",
     "answerAwaitingInput": "Cette réponse attend votre intervention.",
     "answerFailed": "La réponse n’a pas pu être terminée.",
@@ -300,7 +306,7 @@
     "noMatchesDescription": "Aucun titre de conversation ni dossier ne contient « {search} ».",
     "noMatchesTitle": "Aucune conversation correspondante",
     "openChatWeb": "Ouvrir la conversation sur le Web",
-    "pickDescription": "Choisissez un fil dans la liste ou démarrez-en un avec +.",
+    "pickDescription": "Choisissez une conversation dans la liste ou démarrez-en une avec +.",
     "pickFailed": "Impossible d’ouvrir le sélecteur de fichiers. Réessayez.",
     "pickTitle": "Choisissez une conversation",
     "pin": "Épingler",
@@ -319,15 +325,20 @@
       "searchedWeb": "Web consulté",
       "sourcesChecked": "{count, plural, one {# source vérifiée} other {# sources vérifiées} many {# sources vérifiées}}"
     },
+    "questionChooseOrWrite": "Choisissez une réponse ou rédigez la vôtre.",
     "questionChooseSeveral": "Choisissez toutes les réponses qui s’appliquent",
+    "questionContinue": "Continuer",
     "questionDismiss": "Ignorer et arrêter",
+    "questionMyAnswer": "Ma propre réponse",
     "questionOwnWords": "Écrire la vôtre",
+    "questionPickFirst": "Choisissez une réponse.",
     "questionPlaceholder": "Votre réponse",
     "questionReplyPlaceholder": "Répondez ou choisissez une option ci-dessus",
     "questionSecretPlaceholder": "Votre réponse reste masquée",
     "questionSelectAll": "Tout sélectionner",
     "questionShowOptions": "Afficher les options",
     "questionTitle": "Demande de précision",
+    "questionWriteFirst": "Écrivez d’abord votre réponse.",
     "queue": {
       "actions": "Actions du message en file d’attente",
       "attachments": "{count, plural, one {# pièce jointe} many {# pièces jointes} other {# pièces jointes}}",
@@ -403,9 +414,15 @@
     "sendLocalRunNotAnonymizable": "Cette conversation est anonymisée et l’agent de code de votre ordinateur lit vos documents tels quels, donc rien ne lui a été envoyé.",
     "sendWithoutAnonymization": "Envoyer sans anonymisation",
     "share": {
+      "addPeople": "Ajouter des personnes",
       "addPerson": "Ajouter une personne",
       "answering": "réponse pour {name}",
+      "confirmAllMatters": "Toute personne ayant accès, maintenant ou plus tard, à tous les dossiers utilisés dans cette conversation pourra lire tous les messages, y compris les précédents.",
+      "confirmAllMattersCowork": "Toute personne ayant accès, maintenant ou plus tard, à tous les dossiers utilisés dans cette conversation pourra lire tous les messages, y compris les précédents, et écrire dans la conversation.",
       "confirmMatter": "Toutes les personnes de ce dossier, maintenant et à l’avenir, pourront lire chaque message de cette conversation, y compris les précédents.",
+      "confirmMatterCowork": "Toutes les personnes de ce dossier, maintenant et à l’avenir, pourront lire chaque message de cette conversation, y compris les précédents, et écrire dans la conversation.",
+      "confirmMatters": "Toute personne ayant accès à tous ces dossiers, maintenant ou plus tard, pourra lire tous les messages, même les précédents.",
+      "confirmMattersCowork": "Toute personne ayant accès à tous ces dossiers, maintenant ou plus tard, pourra lire tous les messages, même les précédents, et écrire dans la conversation.",
       "confirmMember": "{name} pourra lire chaque message de cette conversation, y compris les précédents.",
       "confirmTitle": "Partager toute la conversation ?",
       "continueFailed": "Votre propre copie de cette conversation n’a pas pu être créée. Réessayez.",
@@ -413,11 +430,14 @@
       "coworkPlaceholder": "Saisissez votre message ici",
       "description": "Choisissez ce que chaque personne peut faire : lire la conversation, ou y collaborer et envoyer des messages en son propre nom. Vous seul pouvez modifier ses paramètres ou la partager à votre tour.",
       "everyoneInMatter": "Toutes les personnes de ce dossier",
+      "everyoneInMatters": "Tout le monde dans ces dossiers",
       "leave": "Quitter",
       "leaveDescription": "Vous ne verrez plus cette conversation, sauf si elle est de nouveau partagée avec vous.",
       "leaveFailed": "Impossible de quitter la conversation. Réessayez.",
       "leaveTitle": "Quitter cette conversation ?",
       "loadFailed": "Impossible de charger qui a accès à cette conversation.",
+      "mattersChanged": "Les dossiers ont changé. Vérifiez qui y a accès.",
+      "mattersFailed": "Impossible de charger les dossiers.",
       "newShareRole": "Accès pour le prochain partage",
       "onlyYou": "Cette conversation n’est visible que par vous.",
       "personalContextDetails": "Ce qu'une conversation partagée laisse de côté",
@@ -426,6 +446,7 @@
       "readerFooter": "Vous pouvez lire cette conversation. Seule la personne à qui elle appartient, {name}, peut y envoyer des messages.",
       "readerFooterFormerOwner": "Vous pouvez lire cette conversation. Seule la personne à qui elle appartient peut y envoyer des messages.",
       "refusalLacksMatterAccess": "{name} ne peut pas ouvrir tous les dossiers sur lesquels s’appuie cette conversation ({matters}). Donnez-lui d’abord accès, puis partagez la conversation.",
+      "removeAccess": "Retirer l’accès",
       "removeAccessFor": "Retirer l’accès de {name}",
       "roleCowork": "Collaboration",
       "roleCoworkDescription": "Y envoie aussi des messages, en son propre nom.",
@@ -441,6 +462,7 @@
       "sharedByFormerMember": "Partagée par un ancien membre",
       "stopSharingWithMatter": "Ne plus partager avec toutes les personnes de ce dossier",
       "title": "Partager cette conversation",
+      "unavailableMatters": "{count, plural, one {Un autre dossier que vous ne pouvez pas ouvrir} many {# autres dossiers que vous ne pouvez pas ouvrir} other {# autres dossiers que vous ne pouvez pas ouvrir}}",
       "whoHasAccess": "Qui a accès"
     },
     "shareRefusal": {
@@ -482,7 +504,6 @@
     "submitAnswers": "Envoyer les réponses",
     "takePhoto": "Prendre une photo",
     "threadLoadFailed": "Cette conversation n’a pas pu être chargée.",
-    "threadTitle": "Conversation",
     "tool": {
       "add_comment": "Ajout d’un commentaire",
       "add_matter_member": "Ajouter un membre au dossier",
@@ -655,6 +676,7 @@
       "read": "Lecture seule",
       "releaseRequest": "Une autre personne souhaite modifier ce document. Voulez-vous terminer pour qu’elle puisse commencer ?",
       "resumed": "Vous avez une modification inachevée de ce document : elle reprend là où vous l’aviez laissée. Ce que vous venez de saisir n’a pas été conservé.",
+      "resumedBehind": "Vous avez une modification inachevée de ce document : elle reprend là où vous l’aviez laissée. Elle part de la version {baseVersion} ; la version actuelle est désormais la {currentVersion}. Ce que vous venez de saisir n’a pas été conservé.",
       "saved": "Enregistré",
       "saving": "Enregistrement…",
       "start": "Modifier directement",
@@ -850,7 +872,9 @@
     "androidSetupEnable": "Appuyez sur Ouvrir les paramètres du clavier et activez stella.",
     "androidSetupMic": "Autorisez l’accès au microphone afin que le clavier puisse enregistrer directement.",
     "androidSetupSwitch": "Appuyez sur Changer de clavier ou sur l’icône de clavier dans n’importe quelle app et choisissez stella.",
-    "fullAccessBody": "L’accès complet permet au clavier de transmettre vos commandes de minuteur à stella, d’utiliser les épingles que vous autorisez et de communiquer avec l’app pendant la dictée. Si le micro reste actif ou si vous dictez dans l’app, le son est envoyé au serveur pour transcription. Si le micro est désactivé, choisissez « Dicter dans stella » pour commencer dans l’app. Le clavier ne conserve pas ce que vous tapez.",
+    "fullAccessAudio": "Si le micro reste actif ou si vous dictez dans l’app, le son est envoyé au serveur pour transcription. Le clavier ne conserve pas ce que vous tapez.",
+    "fullAccessBody": "L’accès complet permet au clavier de transmettre vos commandes de minuteur à stella, d’utiliser les épingles que vous autorisez et de communiquer avec l’app pendant la dictée.",
+    "fullAccessMicOff": "Si le micro est désactivé, choisissez « Dicter dans stella » pour commencer dans l’app.",
     "fullAccessNotSeen": "Le clavier n’a pas encore fonctionné avec l’accès complet.",
     "fullAccessOn": "Le clavier fonctionne avec l’accès complet.",
     "fullAccessTitle": "Pourquoi l’accès complet",
@@ -875,7 +899,7 @@
     "setupAdd": "Touchez Ouvrir Réglages, puis Claviers, et activez stella.",
     "setupFullAccess": "Sur le même écran, activez Autoriser l’accès complet.",
     "setupSwitch": "Dans n’importe quelle app, maintenez la touche globe et choisissez stella.",
-    "setupTitle": "Activation",
+    "setupTitle": "Configuration",
     "switchKeyboard": "Changer de clavier",
     "title": "Clavier stella",
     "warmActive": "Le micro reste prêt jusqu’à {time}.",
@@ -1200,8 +1224,11 @@
     "unreadLabel": "{count, plural, one {# notification non lue} other {# notifications non lues} many {# notifications non lues}}"
   },
   "palette": {
+    "chatSearchAlias": "Nouvelle conversation",
+    "goTo": "Aller à",
     "noResults": "Aucun résultat pour « {query} »",
-    "placeholder": "Rechercher des dossiers et des conversations, ou lancer une commande"
+    "placeholder": "Rechercher des dossiers et des conversations, ou lancer une commande",
+    "recentChats": "Conversations récentes"
   },
   "pane": {
     "hideList": "Masquer la liste",

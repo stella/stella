@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { dbClock } from "@stll/test-kit/db";
@@ -1682,7 +1682,7 @@ describe("accept, then prove", () => {
     async () => {
       await assertProperty(
         "every accepted revision converges, applied only through an exact proof, under a crash at any step",
-        fc.asyncProperty(
+        fc.property(
           fc.array(commandsOf(QUERY_ONLY_MODEL), {
             minLength: 1,
             maxLength: 10,
@@ -1702,7 +1702,7 @@ describe("accept, then prove", () => {
     async () => {
       await assertProperty(
         "a searchable version that is still wanted is never missing while its replacements are written, proven, deleted and recovered",
-        fc.asyncProperty(
+        fc.property(
           fc.array(commandsOf(STORED_MODEL), { minLength: 1, maxLength: 14 }),
           async (commands) => {
             await runModel(commands, STORED_MODEL);

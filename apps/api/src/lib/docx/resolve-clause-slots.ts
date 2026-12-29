@@ -6,7 +6,7 @@
  */
 
 import { panic } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import type { ClauseSlot } from "@stll/docx-engine/clause-slots";
 import type { ClauseProvenance } from "@stll/docx-engine/types";
@@ -348,6 +348,7 @@ export const resolveClauseSlotSources = async (
         .where(
           and(
             eq(clauseVersions.organizationId, organizationId),
+            isNull(clauseVersions.kind),
             anyOf(versionPredicates),
           ),
         )

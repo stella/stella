@@ -591,7 +591,9 @@
     "hardDeadline": "Échéance ferme",
     "hardDeadlineOverdue": "Échéance ferme dépassée",
     "linkEntity": "Lier un élément",
+    "linkFailed": "Impossible de lier l’élément",
     "linkedEntities": "Éléments liés",
+    "links": "Liens",
     "markDone": "Marquer comme terminée",
     "myTasksTitle": "Mes tâches",
     "myWorkTitle": "Mon travail",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# activité} other {# activités} many {# activités}}",
         "sources": {
-          "chat": "Conversation IA",
           "mcp": "Outil connecté"
         },
         "targetDeleted": "supprimé",

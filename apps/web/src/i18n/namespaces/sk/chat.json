@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Asistent si vyžiada túto adresu",
     "copy": "Skopírujte mu pokyny",
-    "description": "Pýtajte sa Claude alebo ChatGPT na svoje spisy a dokumenty. Vyberte svojho asistenta a otvorí sa krátky návod; zaberie asi minútu.",
     "instructions": "Pripoj ma k aplikácii stella, môjmu právnemu pracovnému priestoru. Postupuj podľa časti „Instructions for AI agents“ na {guideUrl} a použi túto adresu servera: {mcpUrl}",
     "openGuide": "Otvoriť návod pre {assistant}",
     "pasteHint": "Vložte ich do chatu so svojím asistentom.",
-    "selfSetupHint": "Používate Claude Code alebo Codex?",
     "title": "Používajte aplikáciu stella vo svojom AI asistentovi"
   },
   "ai": {
@@ -71,16 +69,12 @@
   },
   "chat": {
     "acceptAllCount": "Prijať všetko ({count})",
-    "actionExpand": {
-      "toastDescription": "Zobrazenie chatu na celú stránku s uloženými vláknami už čoskoro.",
-      "toastTitle": "Plné zobrazenie zatiaľ nie je dostupné"
-    },
     "activity": {
       "newerVersion": "Tento obsah sa zobrazí v novšej verzii.",
       "review": "Informácie o revízii"
     },
     "aiPrompt": "Pole správy pre AI",
-    "aiThread": "Konverzácia s AI",
+    "aiThread": "Chat s AI",
     "alreadyInNewChat": "Už ste v novom chate.",
     "analyzingSources": "Analýza zdrojov",
     "anonymizationPreview": {
@@ -163,7 +157,7 @@
       "tracked": "Áno, so sledovaním"
     },
     "approval": {
-      "allowInConversation": "Povoliť v tejto konverzácii",
+      "allowInConversation": "Povoliť v tomto chate",
       "allowOnce": "Povoliť raz",
       "allowed": "Povolené",
       "alwaysAllow": "Vždy povoliť",
@@ -215,7 +209,7 @@
       "answerRequired": "Vyplňte požadované odpovede.",
       "custom": "Napísať vlastnú",
       "edit": "Upraviť odpovede",
-      "editWarning": "Opätovné spustenie zahodí nadväzujúce odpovede v tejto konverzácii.",
+      "editWarning": "Opätovné spustenie zahodí nadväzujúce odpovede v tomto chate.",
       "noAnswer": "Bez odpovede",
       "noOptionsSelected": "Nie sú vybraté žiadne možnosti, ktorých výber možno zrušiť.",
       "placeholder": "Vaša odpoveď",
@@ -294,6 +288,7 @@
     "composerMenu": {
       "context": "Kontext",
       "editMode": "Režim úprav",
+      "mattersLoadFailed": "Spisy sa nepodarilo načítať",
       "mcpServers": "MCP servery",
       "models": "Modely",
       "noFiles": "V tomto spise nie sú žiadne súbory",
@@ -322,7 +317,7 @@
     "connectConnector": {
       "checkAction": "Overiť pripojenie",
       "continuing": "Pokračuje sa v chate…",
-      "description": "Asistent žiada o pripojenie konektora {connector}, aby v tejto konverzácii mohol používať jeho nástroje.",
+      "description": "Asistent žiada o pripojenie konektora {connector}, aby v tomto chate mohol používať jeho nástroje.",
       "error": "Pripojenie sa nepodarilo spustiť. Skúste to znova.",
       "notConnected": "Zatiaľ nepripojené. Dokončite prihlásenie a potom pripojenie overte znova.",
       "openTools": "Otvoriť nástroje",
@@ -358,9 +353,9 @@
     "contextMeter": {
       "attachments": "Pripojené dokumenty",
       "autoCompact": "Pri 100 % stella automaticky zhrnie staršie správy, aby uvoľnila miesto.",
-      "cache": "Rýchle pokračovanie využíva doterajšiu konverzáciu z vyrovnávacej pamäte. Pevná časť (systémové pokyny, nástroje) je vo vyrovnávacej pamäti vždy.",
+      "cache": "Rýchle pokračovanie využíva doterajší chat z vyrovnávacej pamäte. Pevná časť (systémové pokyny, nástroje) je vo vyrovnávacej pamäti vždy.",
       "cached": "vo vyrovnávacej pamäti",
-      "conversation": "Konverzácia",
+      "conversation": "Správy v chate",
       "full": "{percent} % zaplnené",
       "instructions": "Systémové pokyny",
       "percent": "{percent} %",
@@ -368,10 +363,10 @@
       "reportedTokens": "{used} / {total} tokenov",
       "summary": "Zhrnutie starších správ",
       "summaryWithCount": "Zhrnutie {count, plural, one {# staršej správy} few {# starších správ} many {# starších správ} other {# starších správ}}",
-      "title": "Kontext konverzácie",
+      "title": "Kontext chatu",
       "tokens": "~{used} / {total} tokenov",
       "tools": "Nástroje",
-      "triggerLabel": "Kontext konverzácie: {percent} % zaplnené"
+      "triggerLabel": "Kontext chatu: {percent} % zaplnené"
     },
     "contextPlaceholder": "Chat o {context}, / pre zručnosti, @ na pridanie kontextu",
     "createDocument": {
@@ -397,9 +392,9 @@
     "credentialPasteRequest": "Požiadajte o tento prístupový údaj pomocou súkromnej karty.",
     "credentialPasteTitle": "Vloženie prístupového údaja pozastavené",
     "credentialSendAction": "Napriek tomu odoslať",
-    "credentialSendDescription": "Odošlite ju iba vtedy, ak chcete túto hodnotu zdieľať v konverzácii.",
+    "credentialSendDescription": "Odošlite ju iba vtedy, ak chcete túto hodnotu zdieľať v chate.",
     "credentialSendTitle": "Táto správa môže obsahovať prístupový údaj",
-    "deleteThread": "Zmazať konverzáciu",
+    "deleteThread": "Zmazať chat",
     "describeWork": "Opíšte prácu",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop vo vašom počítači sa pýta na každom webe, aj na tých, ktoré máte vždy povolené. Po aktualizácii sa pýtať prestane."
@@ -436,7 +431,7 @@
     "editableFilePlaceholderAction": "Chatovať alebo upraviť",
     "editorLoading": "Načítava sa editor…",
     "emptyThreadDescription": "Opýtajte sa na tento spis, pripravte text alebo požiadajte o krátku rešeršnú poznámku.",
-    "emptyThreadTitle": "Začať konverzáciu",
+    "emptyThreadTitle": "Začať chat",
     "enterAuthorName": "Zadajte meno pre sledované zmeny.",
     "extractingContent": "Extrahovanie obsahu…",
     "fileThreadRebound": "Chat k tomuto súboru už bol spustený v inej relácii. Vaša správa zostala zachovaná; odošlite ju znova.",
@@ -475,7 +470,7 @@
     "generatedViewDrill": "Vyhľadaj rozhodnutia s filtrom súdu {court} a rokom {year}.",
     "greeting": "Na čom chcete pracovať?",
     "greetingSubtitle": "Začnite spisom, dokumentom alebo obyčajnou otázkou.",
-    "hideThread": "Skryť konverzáciu",
+    "hideThread": "Skryť chat",
     "history": {
       "matterUnavailable": "Tento spis nie je dostupný",
       "older": "Staršie",
@@ -486,7 +481,7 @@
       "overflow": "+{count, number}",
       "unnamed": "{count, plural, one {# ďalší} few {# ďalšie} other {# ďalších} many {# ďalšieho}}"
     },
-    "historyTrimmed": "Staršie správy sa nepodarilo zhrnúť, preto táto odpoveď vychádza len z poslednej časti konverzácie.",
+    "historyTrimmed": "Staršie správy sa nepodarilo zhrnúť, preto táto odpoveď vychádza len z poslednej časti chatu.",
     "improvePrompt": "Vylepšiť zadanie",
     "improvePromptDraftChanged": "Zadanie sa zmenilo, preto vylepšenie nebolo použité.",
     "improvePromptEmpty": "Napíšte zadanie, ktoré chcete vylepšiť.",
@@ -541,7 +536,7 @@
     "localRun": {
       "approvalAgentRemembers": "Čo si z tejto odpovede zapamätá, určuje agent vo vašom počítači.",
       "approvalAlsoAllows": "Povolením zároveň povolíte:",
-      "approvalAlsoAllowsInConversation": "Povolením v tejto konverzácii zároveň bez ďalšej otázky povolíte:",
+      "approvalAlsoAllowsInConversation": "Povolením v tomto chate zároveň bez ďalšej otázky povolíte:",
       "approvalChangeAdd": "Vytvoriť súbor",
       "approvalChangeMove": "Presunúť súbor",
       "approvalChangeUpdate": "Upraviť súbor",
@@ -627,7 +622,7 @@
       "refusalPermissionAboveLimit": "Vaša organizácia tieto oprávnenia nepovoľuje. Vyberte inú možnosť v ponuke Oprávnenia.",
       "refusalPermissionUnavailable": "Programovací agent vo vašom počítači s týmito oprávneniami bežať nemôže. Vyberte inú možnosť v ponuke Oprávnenia.",
       "refusalReasoningEffortUnavailable": "Programovací agent vo vašom počítači túto úroveň uvažovania pre daný model neponúka. Vyberte inú v ponuke Úroveň uvažovania.",
-      "refusalTooLarge": "Táto konverzácia je príliš dlhá na odovzdanie do vášho počítača. Na spustenie tam začnite nový chat.",
+      "refusalTooLarge": "Tento chat je príliš dlhý na odovzdanie do vášho počítača. Na spustenie tam začnite nový chat.",
       "refusalUnavailable": "Spúšťanie chatov vo vašom počítači nie je pre váš účet dostupné.",
       "request": {
         "cancelled": "Bez odpovede: táto odpoveď bola zastavená.",
@@ -657,11 +652,11 @@
       "secretPlaceholder": "Vaša odpoveď zostane skrytá"
     },
     "makeSkill": {
-      "command": "Vytvoriť zručnosť z tejto konverzácie",
+      "command": "Vytvoriť zručnosť z tohto chatu",
       "drafted": "Návrh zručnosti je pripravený. Skontrolujte ho a potom ho zverejnite.",
-      "drafting": "Pripravuje sa návrh zručnosti z tejto konverzácie…",
-      "emptyThread": "Najprv odošlite správu, potom bude možné z konverzácie vytvoriť zručnosť.",
-      "failed": "Z tejto konverzácie sa nepodarilo vytvoriť zručnosť",
+      "drafting": "Pripravuje sa návrh zručnosti z tohto chatu…",
+      "emptyThread": "Najprv odošlite správu, potom bude možné z chatu vytvoriť zručnosť.",
+      "failed": "Z tohto chatu sa nepodarilo vytvoriť zručnosť",
       "review": {
         "description": "Návrh zručnosti obsahuje tieto mená. Môže ich vidieť ktokoľvek, kto má k tejto zručnosti prístup.",
         "replaceHint": "Zrušte označenie mena a nahradí sa všeobecným zástupným textom.",
@@ -747,10 +742,9 @@
     "newChatRequiresMessage": "Najprv v tomto chate odošlite správu.",
     "nextSteps": "Ďalšie kroky",
     "noPromptPresetOnly": "Bez správy, iba predvoľba",
-    "noThreads": "Zatiaľ žiadne konverzácie",
+    "noThreads": "Zatiaľ žiadne chaty",
     "officeCitationUnavailable": "Táto citácia už nie je dostupná.",
     "openCitation": "Otvoriť citáciu {label}",
-    "openThread": "Otvoriť konverzáciu",
     "openingChat": "Otvára sa chat…",
     "overlayLoadFailed": "Chat k dokumentu sa nepodarilo načítať.",
     "overlayUpdated": "stella bola aktualizovaná. Ak chcete používať chat k dokumentu, načítajte stránku znova.",
@@ -824,12 +818,12 @@
     "ranOnModel": "Bežalo na modeli {model}",
     "reasoning": "Uvažovanie",
     "reasoningTokens": "{count, plural, one {# token uvažovania} few {# tokeny uvažovania} other {# tokenov uvažovania} many {# tokenu uvažovania}}",
-    "recapLoading": "Zhrnutie konverzácie…",
+    "recapLoading": "Zhrnutie chatu…",
     "removeSuggestion": "(odstrániť)",
-    "renameThread": "Premenovať konverzáciu",
-    "renameUnavailableEmptyThread": "Najprv odošlite správu, potom bude možné konverzáciu premenovať.",
+    "renameThread": "Premenovať chat",
+    "renameUnavailableEmptyThread": "Najprv odošlite správu, potom bude možné chat premenovať.",
     "replyKept": {
-      "answerUnconfirmed": "Odpoveď možno dorazila. Skôr než ju pošlete znova, pozrite si konverzáciu.",
+      "answerUnconfirmed": "Odpoveď možno dorazila. Skôr než ju pošlete znova, pozrite si chat.",
       "messageRefused": "Vaše voľby sa odoslali, správa však nie",
       "messageUnconfirmed": "Agent možno vašu správu nedostal. Skôr než ju pošlete znova, pozrite si jeho odpoveď.",
       "notSent": "Odpoveď sa neodoslala. Skúste to znova.",
@@ -866,7 +860,7 @@
       "valueLabel": "Prístupový údaj"
     },
     "resend": "Odoslať znova",
-    "resizeThread": "Zmeniť veľkosť konverzácie",
+    "resizeThread": "Zmeniť veľkosť chatu",
     "richContentLoading": "Načítava sa interaktívny obsah…",
     "richContentTitle": "Interaktívny obsah",
     "richContentUnavailable": "Tento obsah nemožno bezpečne zobraziť.",
@@ -933,7 +927,7 @@
     "sendErrorLoopDetected": "Odpoveď AI sa príliš opakovala. Skúste to znova s užšou požiadavkou.",
     "sendErrorMessageEmpty": "Správa neobsahuje žiadny text na odoslanie. Napíšte otázku alebo priložte súbor a potom ju odošlite.",
     "sendErrorModelUnavailable": "Nastavený AI model už nie je dostupný. Požiadajte správcu pracovného priestoru, aby model aktualizoval v nastaveniach organizácie.",
-    "sendErrorNotStarted": "Konverzácia je stále zaneprázdnená. Chvíľu počkajte a skúste to znova.",
+    "sendErrorNotStarted": "Chat ešte spracúva správu. Chvíľu počkajte a skúste to znova.",
     "sendErrorPdfHiddenText": "PDF obsahuje text, ktorý nie je vidieť, a stella ho nedokázala vynechať. Vyžiadajte si čistú kópiu alebo správu odošlite bez súboru.",
     "sendErrorPreparationFailed": "Správu sa nepodarilo pripraviť. Znova otvorte chat a skúste to znova.",
     "sendErrorProviderBilling": "Poskytovateľ AI nahlásil problém s fakturáciou. Obráťte sa na správcu pracovného priestoru.",
@@ -951,28 +945,36 @@
     "share": {
       "accessRemoved": "Prístup odobratý",
       "action": "Zdieľať",
-      "addPerson": "Pridať kolegu",
+      "addPeople": "Pridať ľudí",
       "alreadyHasAccess": "Už má prístup",
       "answeredAgainBy": "Novú odpoveď vyžiadal(a): {name}",
       "answering": "odpoveď pre používateľa {name}",
       "answeringEdit": "odpoveď na úpravu, ktorú urobil(a) {name}",
+      "confirmAllMatters": "Každý, kto má alebo neskôr získa prístup ku všetkým spisom použitým v tomto chate, môže čítať všetky správy vrátane tých skorších.",
+      "confirmAllMattersCowork": "Každý, kto má alebo neskôr získa prístup ku všetkým spisom použitým v tomto chate, môže čítať všetky správy vrátane tých skorších a písať do chatu.",
       "confirmMatter": "Všetci v tomto spise, teraz aj neskôr, si budú môcť prečítať každú správu v tomto chate vrátane starších.",
+      "confirmMatterCowork": "Všetci v tomto spise, teraz aj neskôr, si budú môcť prečítať každú správu v tomto chate vrátane starších a písať do chatu.",
+      "confirmMatters": "Každý, kto má alebo neskôr získa prístup ku všetkým týmto spisom, môže čítať všetky správy vrátane starších.",
+      "confirmMattersCowork": "Každý, kto má alebo neskôr získa prístup ku všetkým týmto spisom, môže čítať všetky správy vrátane starších a písať do chatu.",
       "confirmMember": "{name} si bude môcť prečítať každú správu v tomto chate vrátane starších.",
+      "confirmMemberCowork": "{name} si bude môcť prečítať každú správu v tomto chate vrátane starších a písať do chatu.",
       "confirmTitle": "Zdieľať celý chat?",
       "continueInOwnChat": "Pokračovať vo vlastnom chate",
       "coworkPlaceholder": "Napíšte sem správu, @ pridá kontext",
-      "description": "Vyberte, čo môže každý robiť: čítať chat, alebo v ňom spolupracovať a písať správy pod svojím menom. Meniť jeho nastavenia a zdieľať ho ďalej môžete len vy.",
       "earlierVersion": "Zobraziť staršiu verziu",
       "earlierVersions": "Staršie verzie",
       "editOthersMessage": "Upraviť správu od: {name}",
       "editOthersMessageNotice": "Upravujete správu od: {name}. Odoslaním ju nahradíte aj so všetkými správami po nej a budete pri nej uvedení ako ten, kto ju upravil.",
       "editedBy": "Upravil(a): {name}",
       "everyoneInMatter": "Všetci v tomto spise",
+      "everyoneInMatters": "Všetci v týchto spisoch",
       "leave": "Opustiť",
       "leaveDescription": "Tento chat už neuvidíte, kým vám ho niekto znova nezdieľa.",
       "leaveTitle": "Opustiť tento chat?",
       "leaving": "Opúšťa sa…",
       "left": "Chat ste opustili",
+      "mattersChanged": "Spisy sa zmenili. Skontrolujte, kto má prístup.",
+      "mattersFailed": "Spisy sa nepodarilo načítať.",
       "newShareRole": "Prístup pre ďalšie zdieľanie",
       "noLongerShared": "Tento chat už s vami nie je zdieľaný.",
       "onlyYou": "Tento chat vidíte len vy.",
@@ -982,7 +984,6 @@
       "readerFooter": "Tento chat si môžete prečítať. Správy doň môže písať len používateľ {name}.",
       "readerFooterFormerOwner": "Tento chat si môžete prečítať. Správy doň môže písať len jeho vlastník.",
       "refusalLacksMatterAccess": "{name} nemôže otvoriť všetky spisy, z ktorých tento chat čerpá ({matters}). Najprv prístup udeľte a potom chat zdieľajte.",
-      "removeAccessFor": "Odobrať prístup používateľovi {name}",
       "roleCowork": "Spolupráca",
       "roleCoworkDescription": "Aj doň píše správy pod svojím menom.",
       "roleFor": "Prístup pre používateľa {name}",
@@ -991,9 +992,7 @@
       "roleViewDescription": "Číta chat a sleduje jeho priebeh.",
       "seeEarlierAnswer": "Zobraziť predchádzajúcu odpoveď",
       "seeOriginalMessage": "Zobraziť pôvodnú správu",
-      "selectPerson": "Vyberte kolegu, s ktorým chcete chat zdieľať.",
       "sendsAs": "Správy sem píšete ako {name}.",
-      "shareWithMatter": "Zdieľať so všetkými v tomto spise",
       "shared": "Zdieľané",
       "sharedBy": "Zdieľa používateľ {name}",
       "sharedByFormerMember": "Zdieľa bývalý člen",
@@ -1001,9 +1000,8 @@
       "sharedWithMe": "Zdieľané so mnou",
       "sharedWithPerson": "Zdieľané s používateľom {name}",
       "sharing": "Zdieľa sa…",
-      "stopSharingWithMatter": "Prestať zdieľať so všetkými v tomto spise",
       "title": "Zdieľať tento chat",
-      "whoHasAccess": "Kto má prístup"
+      "unavailableMatters": "{count, plural, one {Ešte jeden spis, ktorý nemôžete otvoriť} few {Ešte # spisy, ktoré nemôžete otvoriť} many {Ešte # spisu, ktorý nemôžete otvoriť} other {Ešte # spisov, ktoré nemôžete otvoriť}}"
     },
     "signInToChat": "Prihláste sa a chatujte o tomto dokumente",
     "signInToChatAbout": "Prihláste sa a chatujte o",
@@ -1068,7 +1066,7 @@
       }
     },
     "suggestTitle": "Navrhnúť názov",
-    "suggestTitleUnavailableAnonymized": "Návrhy názvu nie sú dostupné pre anonymizované konverzácie.",
+    "suggestTitleUnavailableAnonymized": "Pre anonymizované chaty nemožno navrhovať názvy.",
     "suggestingTitle": "Navrhujem názov…",
     "suggestionSeverity": {
       "style": "Štýl",
@@ -1205,7 +1203,6 @@
       "spawn_subagents": "Delegovanie na čiastkových agentov",
       "suggestChangesApplied": "{applied, plural, one {Použitá # úprava} few {Použité # úpravy} many {Použitých # úprav} other {Použitých # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použitá # úprava} few {Použité # úpravy} many {Použitých # úprav} other {Použitých # úpravy}} ({skipped, plural, one {preskočená # úprava} few {preskočené # úpravy} many {preskočených # úprav} other {preskočených # úpravy}})",
-      "suggestChangesAuthorNameDialogDescription": "Automatické úpravy dokumentu sa pripisujú vám ako autorovi sledovaných zmien. Ak chcete pokračovať, nastavte si preferované meno.",
       "suggestChangesAuthorNameDialogTitle": "Nastavte svoje meno pre sledované zmeny",
       "suggestChangesRepresentationDirect": "Prepísať",
       "suggestChangesRepresentationTrackedChanges": "Sledovať zmeny",
@@ -1238,7 +1235,7 @@
       "interrupted": "Prerušené pred dokončením",
       "localOutput": {
         "arriving": "Stále sa prenáša z počítača, na ktorom krok bežal",
-        "conversation": "Konverzácia čiastkového agenta",
+        "conversation": "Chat čiastkového agenta",
         "conversationPrompt": "Zadanie",
         "conversationReport": "Správa",
         "cut": "Zobrazuje sa prvých {kept} z {total}",
@@ -1297,7 +1294,7 @@
       "answerDisclaimer": "Zostavené z verejných výsledkov z webu uvedených nižšie. Overte si to oproti prepojeným zdrojom.",
       "fetchedFrom": "z {source}",
       "sources": "Zdroje",
-      "toggleDescription": "Umožniť modelu v tejto konverzácii vyhľadávať na verejnom webe a čítať stránky.",
+      "toggleDescription": "Umožniť modelu v tomto chate vyhľadávať na verejnom webe a čítať stránky.",
       "toggleOff": "Vypnúť vyhľadávanie na webe",
       "toggleOn": "Zapnúť vyhľadávanie na webe"
     },
@@ -1323,6 +1320,11 @@
       "doneToast": "Informácia teraz platí vo všetkých vašich spisoch",
       "title": "Používať túto informáciu vo všetkých vašich spisoch?"
     },
+    "exampleDate": "Dátumy píš v tvare 28. decembra 2026.",
+    "exampleEmail": "E-maily klientom začínaj odpoveďou.",
+    "examples": "Príklady",
+    "firmInstruction": "Pokyny kancelárie platia aj pri vypnutej pamäti.",
+    "intro": "Čo si stella pamätá o vašej práci",
     "kinds": {
       "decision": "Rozhodnutie",
       "instruction": "Pokyn",
@@ -1332,9 +1334,13 @@
     "matterPicker": {
       "empty": "Vyberte spis, aby ste zobrazili jeho pamäť."
     },
+    "off": "Platia len pokyny kancelárie. Chat nebude nič ukladať do pamäte ani navrhovať na uloženie.",
     "pageTitle": "Pamäť",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Platí len pre: {matters}",
+    "readOnly": "Len na čítanie",
+    "remember": "Zapamätať si",
+    "remove": "Odstrániť z pamäte",
     "restoredToast": "Pamäť bola obnovená",
     "searchEmpty": "V pamäti nič nezodpovedá „{query}“.",
     "searchPlaceholder": "Hľadať v pamäti…",
@@ -1346,13 +1352,8 @@
     "suggestions": {
       "reviewing": "Ukladá sa vaše rozhodnutie…"
     },
-    "suggestionsDescription": "Asistent navrhol zapamätať si tieto položky. Prijmite ich, ak ich chcete zachovať, alebo ich odmietnite, ak ich chcete zahodiť.",
-    "suggestionsTitle": "Návrhy",
-    "tabs": {
-      "firm": "Knižnica tímu",
-      "matter": "Tento spis"
-    },
-    "useInAnswers": "Používať pamäť v odpovediach",
+    "suggestionsTitle": "Zapamätať si to?",
+    "useInAnswers": "Používať v odpovediach",
     "useInAnswersDescription": "Asistent vychádza z uloženej pamäte a môže ukladať alebo navrhovať nové položky. Po vypnutí nerobí ani jedno, pokyny vašej kancelárie však dodržiava ďalej.",
     "views": {
       "archived": "Archivované"

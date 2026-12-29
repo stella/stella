@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -7,8 +7,8 @@ import { heicFixture, withHeifRotation } from "../image-fixture.ts";
 import type { HeaderReadableImageMimeType } from "../image-header.ts";
 import { readImageHeader, readImageTag } from "../image-header.ts";
 
-test("image tags require four exact bytes at a nonnegative integer offset", () => {
-  assertProperty(
+test("image tags require four exact bytes at a nonnegative integer offset", async () => {
+  await assertProperty(
     "image tags require four exact bytes at a nonnegative integer offset",
     fc.property(fc.uint8Array({ minLength: 4, maxLength: 32 }), (bytes) => {
       for (let offset = 0; offset <= bytes.length - 4; offset += 1) {
@@ -462,8 +462,8 @@ describe("malformed image headers", () => {
     "image/webp",
   ] as const satisfies readonly HeaderReadableImageMimeType[];
 
-  test("image header readers never throw on arbitrary bytes", () => {
-    assertProperty(
+  test("image header readers never throw on arbitrary bytes", async () => {
+    await assertProperty(
       "image header readers never throw on arbitrary bytes",
       fc.property(
         fc.constantFrom(...MIME_TYPES),
@@ -475,8 +475,8 @@ describe("malformed image headers", () => {
     );
   });
 
-  test("image header readers never throw on corrupted valid headers", () => {
-    assertProperty(
+  test("image header readers never throw on corrupted valid headers", async () => {
+    await assertProperty(
       "image header readers never throw on corrupted valid headers",
       fc.property(
         fc.constantFrom(...CASES),

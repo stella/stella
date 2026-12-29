@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -70,8 +70,8 @@ const entity = fc
 
 test(
   "entity and search preserve identifiers, names and physical address precedence",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "entity and search preserve identifiers, names and physical address precedence",
       fc.property(
         entity,
@@ -127,8 +127,8 @@ test(
 
 test(
   "address atoms remain available even with sparse address lines",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "address atoms remain available even with sparse address lines",
       fc.property(address, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };
@@ -153,7 +153,7 @@ test(
   async () => {
     await assertProperty(
       "lookup and search response fields accept domain values or registry errors",
-      fc.asyncProperty(entity, async (raw) => {
+      fc.property(entity, async (raw) => {
         const baseline = await expectRegistryResponse(raw, async () =>
           lookupByOrgnr("923609016", {
             observer: "unobserved",

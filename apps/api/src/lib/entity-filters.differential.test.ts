@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ENTITY_KINDS } from "@stll/api-contract";
 import type { ConditionNode } from "@stll/conditions";
@@ -490,7 +490,7 @@ test(
   async () => {
     await assertProperty(
       "in-memory and SQL filter evaluation agree",
-      fc.asyncProperty(rowsArb, conditionArb, async (rows, condition) => {
+      fc.property(rowsArb, conditionArb, async (rows, condition) => {
         const ids = await seedRows(rows);
         try {
           const sqlIds = await sqlMatchIds(condition);

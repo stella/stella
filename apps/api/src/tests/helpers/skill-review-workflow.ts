@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  agentSkillGrants,
   agentSkillProposals,
   agentSkillRevisions,
   agentSkills,
@@ -194,6 +195,16 @@ export const teamSkill = async (actors: Actors) => {
   return {
     skillId,
     revisionId,
+    grantLawyerEdit: async () => {
+      await testDb.insert(agentSkillGrants).values({
+        organizationId,
+        skillId,
+        granteeType: "user",
+        granteeUserId: people.lawyer.userId,
+        tier: "edit",
+        createdBy: ownerId,
+      });
+    },
     propose,
     proposal,
     editSkill,

@@ -22,6 +22,7 @@ import {
   type FinishAfterDrain,
   prepareSnapshot,
 } from "./checkpoint-protocol";
+import { createSaveRetry } from "./checkpoint-retry.logic";
 import { captureDraft, useDocxDraftStore } from "./docx-draft-suggestions";
 import type { DocxDraft, DraftCapture } from "./docx-draft-suggestions";
 import {
@@ -71,7 +72,12 @@ const useCheckpointConnection = (
     if (draft === null) {
       return undefined;
     }
-    connectionRef.current = { generation: 0, retryAfter: null };
+    connectionRef.current = {
+      generation: 0,
+      retryAfter: null,
+      failures: 0,
+      askedWaitMs: null,
+    };
     return () => {
       connectionRef.current = null;
     };
@@ -83,7 +89,8 @@ const useCheckpointConnection = (
   );
   const onReconnect = useLatestCallback(() => {
     const owner = connectionRef.current;
-    if (!owner) {
+    // A server that wants a pause gets it, whatever the connection does.
+    if (!owner || owner.askedWaitMs !== null) {
       return false;
     }
     owner.generation += 1;
@@ -170,59 +177,37 @@ const useSessionLeave = ({
   };
 };
 
-const useCheckpointWriter = ({
-  draft,
-  editorRef,
-  hasSessionChangesRef,
-  isCollaborativeEditing,
-  isUnlocked,
-  keepUnwritten,
-  record,
-  saveCheckpoint,
-  setAutosaveStatus,
-  timingSurface,
-}: UseDocxCheckpointAutosaveOptions) => {
-  // The debounced autosave, the awaitable flush, and the Cmd/Ctrl+S
-  // handler all serialize the live editor and persist the buffer.
-  // Firing two concurrently raced two `ref.save()` round-trips whose
-  // `setAutosaveStatus` writes landed in nondeterministic order (and
-  // `flushPendingChanges` cancelled only the queued timer, not an
-  // in-flight save). Route every path through one single-flight
-  // coordinator: concurrent triggers coalesce into one in-flight
-  // save plus one trailing save. `ref.save()` re-snapshots the live
-  // document when it runs, so the trailing save captures edits made
-  // during the in-flight save (latest wins).
-  const changeRevision = useRef(0);
-  const connection = useRef<CheckpointConnection | null>(null);
-  const { onReconnect, needsRetry } = useCheckpointConnection(
-    connection,
-    isUnlocked && !isCollaborativeEditing ? draft : null,
-  );
-
-  const markUnsaved = () => {
-    hasSessionChangesRef.current = true;
-    record.markUnsaved();
-  };
-
-  const beginCheckpoint = (
+type UseCheckpointQueueOptions = Pick<
+  UseDocxCheckpointAutosaveOptions,
+  "editorRef" | "setAutosaveStatus" | "timingSurface"
+> & {
+  beginCheckpoint: (
     owner: CheckpointConnection,
     mode: "autosave" | "final",
-  ) =>
-    prepareSnapshot({
-      owner,
-      mode,
-      connection,
-      changeRevision,
-      record: { ...record, markUnsaved },
-      captureContent: () =>
-        draft === null ? EMPTY_CAPTURE : captureDraft(draft),
-      keepUnwritten,
-      saveCheckpoint,
-      setAutosaveStatus,
-    });
+  ) => ReturnType<typeof prepareSnapshot>;
+  changeRevision: RefObject<number>;
+  connectionRef: RefObject<CheckpointConnection | null>;
+};
 
+/**
+ * The debounced autosave, the awaitable flush, and the Cmd/Ctrl+S handler all
+ * serialize the live editor and persist the buffer. Two at once would race
+ * their round trips and their `setAutosaveStatus` writes, so every path goes
+ * through one single-flight coordinator: concurrent triggers coalesce into
+ * one in-flight save plus one trailing save. `ref.save()` re-snapshots the
+ * live document when it runs, so the trailing save captures edits made during
+ * the in-flight save (latest wins).
+ */
+const useCheckpointQueue = ({
+  beginCheckpoint,
+  changeRevision,
+  connectionRef,
+  editorRef,
+  setAutosaveStatus,
+  timingSurface,
+}: UseCheckpointQueueOptions) => {
   const runCheckpointSave = useLatestCallback(async () => {
-    const owner = connection.current;
+    const owner = connectionRef.current;
     // Moving to full view can flush while the session already has credentials
     // but the editor still displays the preview, before a resumed draft loads.
     if (!owner) {
@@ -256,7 +241,7 @@ const useCheckpointWriter = ({
       timer.cancel();
     }
     if (
-      owner !== connection.current ||
+      owner !== connectionRef.current ||
       revision !== changeRevision.current ||
       result.type === "superseded" ||
       result.type === "outdated"
@@ -293,19 +278,74 @@ const useCheckpointWriter = ({
       onError: reportCheckpointSaveError,
     }),
   );
+  return enqueueCheckpoint;
+};
+
+const useCheckpointWriter = ({
+  draft,
+  editorRef,
+  hasSessionChangesRef,
+  isCollaborativeEditing,
+  isUnlocked,
+  keepUnwritten,
+  record,
+  saveCheckpoint,
+  setAutosaveStatus,
+  timingSurface,
+}: UseDocxCheckpointAutosaveOptions) => {
+  const changeRevision = useRef(0);
+  const connection = useRef<CheckpointConnection | null>(null);
+  const { onReconnect, needsRetry } = useCheckpointConnection(
+    connection,
+    isUnlocked && !isCollaborativeEditing ? draft : null,
+  );
+
+  const markUnsaved = () => {
+    hasSessionChangesRef.current = true;
+    record.markUnsaved();
+  };
+
+  const beginCheckpoint = (
+    owner: CheckpointConnection,
+    mode: "autosave" | "final",
+  ) =>
+    prepareSnapshot({
+      owner,
+      mode,
+      connection,
+      changeRevision,
+      record: { ...record, markUnsaved },
+      captureContent: () =>
+        draft === null ? EMPTY_CAPTURE : captureDraft(draft),
+      keepUnwritten,
+      saveCheckpoint,
+      setAutosaveStatus,
+    });
+
+  const enqueueCheckpoint = useCheckpointQueue({
+    beginCheckpoint,
+    changeRevision,
+    connectionRef: connection,
+    editorRef,
+    setAutosaveStatus,
+    timingSurface,
+  });
   const lastCheckpoint = useRef<Promise<void> | null>(null);
   const closing = useRef<{
     owner: CheckpointConnection | null;
     result: Promise<boolean>;
     waitingForCheckpoint: boolean;
   } | null>(null);
-  const triggerCheckpointSave = useLatestCallback(async () => {
-    if (
-      closing.current &&
-      !isReplaced(closing.current.owner, connection.current)
-    ) {
-      closing.current.waitingForCheckpoint = true;
-      if (await closing.current.result) {
+  /** The close of the open session itself, not of the one it replaced. */
+  const ownClose = () =>
+    closing.current && !isReplaced(closing.current.owner, connection.current)
+      ? closing.current
+      : null;
+  const saveLatest = useLatestCallback(async () => {
+    const close = ownClose();
+    if (close) {
+      close.waitingForCheckpoint = true;
+      if (await close.result) {
         return;
       }
     }
@@ -329,6 +369,19 @@ const useCheckpointWriter = ({
       }
     }
   });
+  // A close takes the last snapshot itself.
+  const waitingSave = useLatestCallback(() =>
+    needsRetry() && !ownClose() ? connection.current : null,
+  );
+  const [retry] = useState(() =>
+    createSaveRetry({
+      waitingSave,
+      random: Math.random,
+      save: saveLatest,
+    }),
+  );
+  useMountEffect(() => retry.cancel);
+  const triggerCheckpointSave = retry.run;
 
   const [isClosing, setIsClosing] = useState(false);
   // The session queue sees a checkpoint only after the editor has serialized
@@ -339,6 +392,7 @@ const useCheckpointWriter = ({
     { clearQueuedChangeCheckpoint, finish }: FinishOwnedOptions,
   ) => {
     clearQueuedChangeCheckpoint();
+    retry.cancel();
     const pending = lastCheckpoint.current ?? Promise.resolve();
     const result = pending
       .then(async () => {
@@ -382,6 +436,8 @@ const useCheckpointWriter = ({
         triggerCheckpointSave(),
         "docx-browser-editor.trigger-checkpoint-save",
       );
+    } else if (!finished) {
+      retry.schedule();
     }
     return finished;
   };
@@ -558,6 +614,23 @@ export const useDocxCheckpointAutosave = (
       saveNames();
     }
   }, [draftRevision, saveNames]);
+
+  // The save that names text for the first time does not wait for the typing to
+  // stop. It follows the effect above, which has marked the change.
+  const namedLate = useDocxDraftStore((state) =>
+    draft === null ? 0 : (state.drafts.get(draft)?.namedLate ?? 0),
+  );
+  const saveLateNames = useLatestCallback(() => {
+    if (isUnlocked && !isCollaborativeEditing) {
+      clearQueuedChangeCheckpoint();
+      saveChangeCheckpoint();
+    }
+  });
+  useExternalSyncEffect(() => {
+    if (namedLate > 0) {
+      saveLateNames();
+    }
+  }, [namedLate, saveLateNames]);
 
   return {
     finishAfterCheckpoints: async (

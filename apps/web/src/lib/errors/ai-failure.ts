@@ -1,5 +1,5 @@
-import { AI_ERROR_KINDS, AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
-import type { AIErrorKind, AIFailureCode } from "@stll/api-contract/ai-errors";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import type { AIFailureCode } from "@stll/api-contract/ai-errors";
 
 import type { TranslationKey } from "@/i18n/types";
 
@@ -73,8 +73,3 @@ export const AI_FAILURE_ERROR_KEYS = {
 
 export type AIFailureTranslationKey =
   (typeof AI_FAILURE_ERROR_KEYS)[AIFailureCode];
-
-/** The chat stream ends a failed turn with the AI error kind as its message. */
-export const aiErrorKindFromMessage = (
-  message: string,
-): AIErrorKind | undefined => AI_ERROR_KINDS.find((kind) => kind === message);

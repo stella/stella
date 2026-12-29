@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
@@ -72,8 +72,8 @@ describe("SOAP XML well-formedness", () => {
     }
   });
 
-  test("keeps the captured acceptance boundary over randomized corpus picks", () => {
-    assertProperty(
+  test("keeps the captured acceptance boundary over randomized corpus picks", async () => {
+    await assertProperty(
       "keeps the captured acceptance boundary over randomized corpus picks",
       fc.property(
         fc.integer({ min: 0, max: oracleCases.length - 1 }),

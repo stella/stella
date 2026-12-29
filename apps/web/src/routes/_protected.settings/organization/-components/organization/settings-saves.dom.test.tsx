@@ -285,6 +285,11 @@ const mount = async (card: React.ReactNode) => {
 
 test("instructions retain the refused draft and refresh once saved", async () => {
   const { view, settled } = await mount(<OrganizationInstructionsCard />);
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: new RegExp(`${messages.organization.aiInstructions.title} .+`, "u"),
+    }),
+  );
   const input = await view.findByRole("checkbox");
   fireEvent.click(input);
   const save = () =>

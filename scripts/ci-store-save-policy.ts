@@ -4,6 +4,7 @@ import path from "node:path";
 
 import {
   completeInstallStoreKey,
+  installStoreArchive,
   parseGlobalStoreMode,
 } from "./ci-install-store";
 import { evaluate } from "./github-expression";
@@ -169,7 +170,10 @@ const isDynamicMatrix = (matrix: unknown) =>
       (axis) => typeof axis === "string" && axis.includes("needs."),
     ));
 
-/** Every declared platform/mode/ordered-flags key has exactly one writer. */
+/**
+ * Every declared platform/mode/ordered-flags key has exactly one writer, or
+ * none when its store is not archived.
+ */
 export const storeSaverCensus = ({
   workflows,
   root,
@@ -183,7 +187,12 @@ export const storeSaverCensus = ({
   const revision = manifest["packageManager"];
   const groups = new Map<
     string,
-    { scope: string; callers: string[]; savers: string[] }
+    {
+      scope: string;
+      archive: ReturnType<typeof installStoreArchive>;
+      callers: string[];
+      savers: string[];
+    }
   >();
   for (const [file, workflow] of Object.entries(workflows)) {
     if (!isRecord(workflow) || !isRecord(workflow["jobs"])) {
@@ -252,6 +261,7 @@ export const storeSaverCensus = ({
           if (group === undefined) {
             group = {
               scope: `${platform}/${arch}/${globalStoreMode} ${JSON.stringify(flags)}`,
+              archive: installStoreArchive({ flags, platform }),
               callers: [],
               savers: [],
             };

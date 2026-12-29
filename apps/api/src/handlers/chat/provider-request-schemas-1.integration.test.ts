@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -17,7 +17,7 @@ for (const provider of suite.providers) {
       async () => {
         await assertProperty(
           "a turn with any user text holds to the provider's rules",
-          fc.asyncProperty(suite.userText, async (text) => {
+          fc.property(suite.userText, async (text) => {
             expect(await suite.turnViolations(provider, text)).toEqual([]);
           }),
           { numRuns: 2 },

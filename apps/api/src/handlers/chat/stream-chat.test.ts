@@ -21,7 +21,7 @@ import type {
 import { createOpenaiChat } from "@tanstack/ai-openai";
 import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
@@ -33,11 +33,17 @@ import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 import {
   AI_FAILURE_CODES,
   CHAT_DECISION_PASSAGE_HREF_PREFIX,
+  HARNESS_FAILURE_KINDS,
 } from "@stll/api-contract";
 import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
+import {
+  AI_ERROR_KINDS,
+  aiErrorKindFromMessage,
+  aiRunFailure,
+} from "@stll/api-contract/ai-errors";
 import {
   BROWSER_CONTROL_CONTENT_TRUST,
   BROWSER_CONTROL_PROTOCOL_VERSION,
@@ -50,6 +56,7 @@ import {
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   chatLocalRunReroutedModel,
 } from "@stll/api-contract/chat-run-target";
+import { TOOL_CALL_STEP_METADATA_KEY } from "@stll/api-contract/chat-tool-call-step";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
@@ -131,7 +138,10 @@ import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-captur
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
-import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
+import {
+  ModelOutputModeratedError,
+  ProviderCallError,
+} from "@/api/lib/errors/provider-call-error";
 import {
   ChatEmptyCompletionError,
   ChatLoopDetectedError,
@@ -151,6 +161,7 @@ import {
 } from "@/api/tests/helpers/chat-fixtures";
 import { diffLiveAgainstReload } from "@/api/tests/helpers/chat-live-reload-invariants";
 import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-access";
+import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -4222,6 +4233,187 @@ describe("outgoing chat stream message ids", () => {
     expect(persistedToolCalls).toEqual(clientToolCalls);
   });
 
+  const openCallIn = (step: string): StreamChunk[] => [
+    { type: EventType.RUN_STARTED, runId: step, threadId: "thread-1" },
+    {
+      metadata: {
+        [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server",
+        [TOOL_CALL_STEP_METADATA_KEY]: step,
+      },
+      type: EventType.TOOL_CALL_START,
+      parentMessageId: `message-${step}`,
+      toolCallId: `call-${step}`,
+      toolCallName: "list_templates",
+    },
+    {
+      type: EventType.TOOL_CALL_ARGS,
+      delta: '{"category":"contract"}',
+      toolCallId: `call-${step}`,
+    },
+    { type: EventType.TOOL_CALL_END, toolCallId: `call-${step}` },
+  ];
+  const finishOf = (
+    step: string,
+    finishReason: "content_filter" | "stop" | "tool_calls",
+  ): StreamChunk => ({
+    type: EventType.RUN_FINISHED,
+    finishReason,
+    runId: step,
+    threadId: "thread-1",
+  });
+
+  test.each([
+    {
+      calls: ["call-1"],
+      chunks: [...openCallIn("1"), finishOf("1", "content_filter")],
+      ending: "in a filtered response",
+      reports: 0,
+    },
+    {
+      calls: ["call-1"],
+      chunks: [...openCallIn("1"), finishOf("1", "tool_calls")],
+      ending: "by its tool step",
+      reports: 1,
+    },
+    {
+      calls: ["call-1"],
+      chunks: [
+        ...openCallIn("1"),
+        finishOf("1", "tool_calls"),
+        { type: EventType.RUN_STARTED, runId: "2", threadId: "thread-1" },
+        {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "message-2",
+          delta: "Done.",
+        },
+        finishOf("2", "stop"),
+      ],
+      ending: "by a step before the answer",
+      reports: 1,
+    },
+    {
+      calls: ["call-1", "call-2"],
+      chunks: [
+        ...openCallIn("1"),
+        finishOf("1", "tool_calls"),
+        ...openCallIn("2"),
+        finishOf("2", "content_filter"),
+      ],
+      ending: "by a step before a filtered response",
+      reports: 1,
+    },
+    {
+      calls: ["call-1"],
+      chunks: [
+        ...openCallIn("1"),
+        {
+          type: EventType.CUSTOM,
+          name: "approval-requested",
+          value: {
+            approval: { id: engineApprovalId("call-1"), needsApproval: true },
+            input: { category: "contract" },
+            toolCallId: "call-1",
+            toolName: "list_templates",
+          },
+        },
+        finishOf("1", "stop"),
+      ],
+      ending: "on an approval no interrupt handed out",
+      reports: 1,
+    },
+  ] satisfies {
+    calls: string[];
+    chunks: StreamChunk[];
+    ending: string;
+    reports: number;
+  }[])(
+    "closes a call left open $ending before the finish and reports it $reports times",
+    async ({ calls, chunks: source, reports }) => {
+      const messageId = toSafeId<"chatMessage">(
+        "11111111-1111-4111-8111-111111111111",
+      );
+      let responseMessage: ChatMessage | null = null;
+      let stored: ChatMessage["parts"] = [];
+      const analytics = installRecordingAnalytics();
+      try {
+        const chunks = await collectChunks(
+          processServerChatStream({
+            abortSignal: new AbortController().signal,
+            deadlineSignal: new AbortController().signal,
+            getResponseMessage: () => responseMessage,
+            initialMessages: [],
+            mapMessageId: createChatMessageIdMapper(() => messageId),
+            onFinish: ({ responseMessage: finished }) => {
+              stored = finished.parts;
+            },
+            processor: new StreamProcessor({
+              events: {
+                onStreamEnd: (message) => {
+                  responseMessage = toChatMessage(message);
+                },
+              },
+            }),
+            source: streamChunks(source),
+          }),
+        );
+
+        expect(chunks.slice(-1 - calls.length)).toMatchObject([
+          ...calls.map((toolCallId) => ({
+            messageId,
+            metadata: { tanstack: { state: "output-error" } },
+            toolCallId,
+            type: EventType.TOOL_CALL_RESULT,
+          })),
+          { type: EventType.RUN_FINISHED },
+        ]);
+        expect(
+          stored.flatMap((part) =>
+            part.type === "tool-call" ? [[part.id, part.state]] : [],
+          ),
+        ).toEqual(calls.map((id) => [id, "error"]));
+        // A page that read the events shows each call as a reload does.
+        const live = createStreamMessageCapture({
+          initialMessages: [],
+          capture: (message) => message,
+        });
+        for (const chunk of chunks) {
+          live.processor.processChunk(chunk);
+        }
+        const callsOf = (parts: UIMessage["parts"]) =>
+          parts.flatMap((part) =>
+            part.type === "tool-call"
+              ? [
+                  {
+                    approval: part.approval,
+                    id: part.id,
+                    output: part.output,
+                    state: part.state,
+                  },
+                ]
+              : [],
+          );
+        expect(
+          callsOf(live.processor.getMessages().flatMap(({ parts }) => parts)),
+        ).toEqual(callsOf(stored));
+        expect(
+          stored.flatMap((part) =>
+            part.type === "tool-result" ? [[part.toolCallId, part.state]] : [],
+          ),
+        ).toEqual(calls.map((id) => [id, "error"]));
+        expect(
+          analytics
+            .exceptions()
+            .filter(
+              ({ properties }) =>
+                properties.$exception_type === "ChatTurnUnsettledToolCallError",
+            ),
+        ).toHaveLength(reports);
+      } finally {
+        analytics.restore();
+      }
+    },
+  );
+
   test("persists approval requests emitted after a model run finishes", async () => {
     const messageId = toSafeId<"chatMessage">(
       "11111111-1111-4111-8111-111111111111",
@@ -4777,6 +4969,67 @@ describe("outgoing chat stream message ids", () => {
     });
     expect(outcomes).toEqual(["failed"]);
   });
+
+  // Clients read the failure from this event alone until the thread is read
+  // again, so both ways a run ends must send what the shared reader reads.
+  const RUN_FAILURES = [
+    ...AI_ERROR_KINDS.map((kind) => ({
+      ends: "throws",
+      kind,
+      async *source(): AsyncIterable<StreamChunk> {
+        yield await Promise.resolve({
+          type: EventType.RUN_STARTED,
+          runId: "run-1",
+          threadId: "thread-1",
+        } as const);
+        throw new ProviderCallError({
+          model: { provider: "google", keySource: "byok" },
+          status: 502,
+          kind,
+          facts: { status: 503 },
+        });
+      },
+    })),
+    ...HARNESS_FAILURE_KINDS.map((kind) => ({
+      ends: "reports",
+      kind,
+      source: () =>
+        streamChunks([
+          { type: EventType.RUN_STARTED, runId: "run-1", threadId: "thread-1" },
+          {
+            type: EventType.RUN_ERROR,
+            message: "The computer stopped the turn",
+            code: AI_FAILURE_CODES[kind],
+          },
+        ]),
+    })),
+  ];
+
+  test.each(RUN_FAILURES)(
+    "a run that $ends $kind names it to the client",
+    async ({ kind, source }) => {
+      const messageId = toSafeId<"chatMessage">(
+        "11111111-1111-4111-8111-111111111111",
+      );
+      const stream = processServerChatStream({
+        abortSignal: new AbortController().signal,
+        deadlineSignal: new AbortController().signal,
+        getResponseMessage: () => null,
+        initialMessages: [],
+        mapMessageId: createChatMessageIdMapper(() => messageId),
+        onFinish: () => undefined,
+        processor: new StreamProcessor(),
+        source: source(),
+      });
+
+      const failure = (await collectChunks(stream)).at(-1);
+      if (failure?.type !== EventType.RUN_ERROR) {
+        panic("A failed run must end with a run error");
+      }
+      expect(failure).toMatchObject(aiRunFailure(kind));
+      expect(aiErrorKindFromMessage(failure.message)).toBe(kind);
+    },
+  );
 
   test("leaves a plain-text run error unclassified", async () => {
     const messageId = toSafeId<"chatMessage">(
@@ -8170,7 +8423,7 @@ describe("decision passage court numbers", () => {
     });
     await assertProperty(
       "a call's arguments in pieces are the JSON of its input",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.array(word, { minLength: 1, maxLength: 5 }), {
           minLength: 1,
           maxLength: 4,
@@ -8233,7 +8486,7 @@ describe("decision passage court numbers", () => {
     );
     await assertProperty(
       "an answer in pieces reads as the same answer in one",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom(
             "[PERSON_1]",

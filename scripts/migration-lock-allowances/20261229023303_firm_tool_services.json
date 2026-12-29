@@ -1,0 +1,7 @@
+{
+  "create-table-references": "Both foreign keys on the empty organization_tool_credentials table reference organization and user. Catalog work only, no row scan or rewrite. A 1 s lock timeout rolls back the full migration.",
+  "row-level-security": "Enable and force RLS on the new empty organization_tool_credentials table. Catalog work only, no row scan or rewrite. A 1 s lock timeout rolls back the full migration.",
+  "create-policy": "Create the organization_select policy on the new empty organization_tool_credentials table. Catalog work only, no row scan or rewrite. A 1 s lock timeout rolls back the full migration.",
+  "add-column": "Add nullable translate_service, search_service and read_service without defaults to organization_settings. Catalog work only, no row scan or rewrite. A 1 s lock timeout rolls back the full migration.",
+  "add-constraint": "Add organization_settings_tool_services_check NOT VALID to organization_settings. The organization_settings_tool_services_check online repair runs validateOnlineConstraints separately in this release. Catalog work only, no row scan or rewrite. A 1 s lock timeout rolls back the full migration."
+}

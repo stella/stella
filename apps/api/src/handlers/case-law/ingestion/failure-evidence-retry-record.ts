@@ -12,6 +12,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { EVIDENCE_RETRY_HOLD_REASON } from "@/api/lib/case-law/failure-evidence-retry-values";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawFailureEvidenceRetryBudget } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -22,7 +23,6 @@ import {
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import type { FailureEvidenceIdentity } from "./failure-evidence-retry-types";
-import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
 
 const MAX_PAYLOAD_RESETS = 1;
 export const MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS =

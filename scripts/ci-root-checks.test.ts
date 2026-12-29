@@ -343,7 +343,6 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-store-save.ts",
     "scripts/guard-rollout-policy.ts",
     "scripts/guard-rollouts.ts",
-    "scripts/main-heavy-plan.ts",
     "scripts/stella-shared-ref.ts",
     "scripts/workflow-cache-policy.test.ts",
     "scripts/workflow-concurrency.test.ts",
@@ -388,6 +387,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ownership-loader.ts",
     "scripts/ownership.ts",
     "scripts/published-packages.ts",
+    "scripts/ratchet-base-cache.ts",
     "scripts/ratchet.ts",
     "scripts/result-boundary-globs.ts",
     "scripts/schema-introspection.test.ts",
@@ -583,6 +583,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-check-pool-registry.ts",
   ],
   "ci-checks-rest/Test local workflow verification": [
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/generated-files.ts",

@@ -9,13 +9,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
+use crate::remote_refusal::{RemoteEnd, RemoteRefusal, read_status_refusal};
 use crate::session_manager::{RemoteClose, SessionManager};
 use crate::types::ErrorResponse;
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const STATUS_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_SSE_FRAME_BYTES: usize = 1024 * 1024;
-const TAKEN_OVER_CODE: &str = "desktop_edit_session_taken_over";
 
 #[derive(Debug, serde::Deserialize)]
 struct SseEvent {
@@ -25,7 +25,10 @@ struct SseEvent {
 }
 
 enum RemoteSessionStatus {
-  Closed(String),
+  Closed {
+    end: RemoteEnd,
+    probed_token: String,
+  },
   Open,
   Retry,
   TakenOver {
@@ -34,157 +37,128 @@ enum RemoteSessionStatus {
   },
 }
 
-/// Spawn an SSE listener for a session. Reconnects automatically
+/// Listens to a session's events. Reconnects automatically
 /// on disconnect. Returns when the session is removed.
-pub fn spawn_sse_listener(
-  manager: Arc<Mutex<SessionManager>>,
-  session_id: String,
-  _api_base_url: String,
-) -> tokio::task::JoinHandle<()> {
-  tokio::spawn(async move {
-    loop {
-      let Some((client, current_api_base_url, session_token)) = ({
-        let mgr = manager.lock().await;
-        mgr.remote_status_probe_details(&session_id)
-      }) else {
-        return;
-      };
+pub async fn follow_events(manager: Arc<Mutex<SessionManager>>, session_id: String) {
+  loop {
+    let Some((client, current_api_base_url, session_token)) = ({
+      let mgr = manager.lock().await;
+      mgr.remote_status_probe_details(&session_id)
+    }) else {
+      return;
+    };
 
-      // Replace localhost with 127.0.0.1 to avoid IPv6 resolution
-      // issues with reqwest on macOS.
-      let base = current_api_base_url.replace("localhost", "127.0.0.1");
-      let url = format!(
-        "{base}/v1/desktop-edit-sessions/\
+    // Replace localhost with 127.0.0.1 to avoid IPv6 resolution
+    // issues with reqwest on macOS.
+    let base = current_api_base_url.replace("localhost", "127.0.0.1");
+    let url = format!(
+      "{base}/v1/desktop-edit-sessions/\
          {session_id}/events"
-      );
+    );
 
-      tracing::info!(session_id = %session_id, "SSE connecting");
+    tracing::info!(session_id = %session_id, "SSE connecting");
 
-      tracing::debug!(session_id = %session_id, "SSE sending request");
-      let response = match client
-        .get(&url)
-        .bearer_auth(&session_token)
-        .header("Accept", "text/event-stream")
-        .send()
-        .await
-      {
-        Ok(r) => {
-          tracing::info!(
-            session_id = %session_id,
-            status = r.status().as_u16(),
-            "SSE got response"
-          );
-          if !r.status().is_success() {
-            let status = r.status().as_u16();
-            tracing::warn!(session_id = %session_id, status, "SSE rejected");
+    tracing::debug!(session_id = %session_id, "SSE sending request");
+    let response = match client
+      .get(&url)
+      .bearer_auth(&session_token)
+      .header("Accept", "text/event-stream")
+      .send()
+      .await
+    {
+      Ok(r) => {
+        tracing::info!(
+          session_id = %session_id,
+          status = r.status().as_u16(),
+          "SSE got response"
+        );
+        if !r.status().is_success() {
+          let status = r.status().as_u16();
+          tracing::warn!(session_id = %session_id, status, "SSE rejected");
 
-            match classify_sse_rejection(status) {
-              SseRejection::ProbeStatus => {
-                match probe_remote_session_status(&manager, &session_id).await {
-                  RemoteSessionStatus::Open | RemoteSessionStatus::Retry => {}
-                  RemoteSessionStatus::Closed(message) => {
-                    let close = manager
-                      .lock()
-                      .await
-                      .close_remote_session_public(&session_id, &message)
-                      .await;
-                    match close {
-                      RemoteClose::Closed => return,
-                      RemoteClose::AwaitingFinalize => {}
-                    }
-                  }
-                  RemoteSessionStatus::TakenOver {
-                    message,
-                    probed_token,
-                  } => {
-                    let given_up = manager
-                      .lock()
-                      .await
-                      .accept_probed_takeover(&session_id, &probed_token, &message)
-                      .await;
-                    if given_up {
-                      return;
-                    }
-                  }
-                }
+          match classify_sse_rejection(status) {
+            SseRejection::ProbeStatus => {
+              if follow_remote_status(&manager, &session_id).await {
+                return;
               }
-              SseRejection::Retry => {}
             }
-
-            tokio::time::sleep(RECONNECT_DELAY).await;
-            if !manager.lock().await.session_exists(&session_id) {
-              return;
-            }
-            continue;
+            SseRejection::Retry => {}
           }
-          r
-        }
-        Err(e) => {
-          tracing::debug!(
-            session_id = %session_id,
-            error = %e,
-            "SSE connection failed, retrying"
-          );
+
           tokio::time::sleep(RECONNECT_DELAY).await;
           if !manager.lock().await.session_exists(&session_id) {
             return;
           }
           continue;
         }
-      };
+        r
+      }
+      Err(e) => {
+        tracing::debug!(
+          session_id = %session_id,
+          error = %e,
+          "SSE connection failed, retrying"
+        );
+        tokio::time::sleep(RECONNECT_DELAY).await;
+        if !manager.lock().await.session_exists(&session_id) {
+          return;
+        }
+        continue;
+      }
+    };
 
-      tracing::info!(session_id = %session_id, "SSE connected");
+    tracing::info!(session_id = %session_id, "SSE connected");
 
-      let mut stream = response.bytes_stream();
-      let mut byte_buf: Vec<u8> = Vec::new();
+    let mut stream = response.bytes_stream();
+    let mut byte_buf: Vec<u8> = Vec::new();
 
-      while let Some(chunk) = stream.next().await {
-        let chunk = match chunk {
-          Ok(c) => c,
-          Err(e) => {
-            tracing::debug!(
-              session_id = %session_id,
-              error = %e,
-              "SSE stream error"
-            );
-            break;
-          }
-        };
-
-        let Some(frames) = drain_sse_frames(&mut byte_buf, &chunk) else {
-          tracing::warn!(
+    while let Some(chunk) = stream.next().await {
+      let chunk = match chunk {
+        Ok(c) => c,
+        Err(e) => {
+          tracing::debug!(
             session_id = %session_id,
-            max_frame_bytes = MAX_SSE_FRAME_BYTES,
-            "SSE frame exceeded the byte limit"
+            error = %e,
+            "SSE stream error"
           );
           break;
+        }
+      };
+
+      let Some(frames) = drain_sse_frames(&mut byte_buf, &chunk) else {
+        tracing::warn!(
+          session_id = %session_id,
+          max_frame_bytes = MAX_SSE_FRAME_BYTES,
+          "SSE frame exceeded the byte limit"
+        );
+        break;
+      };
+
+      // Only decode UTF-8 on frame boundaries to avoid corrupting
+      // multi-byte characters split across chunks.
+      for frame_bytes in frames {
+        let Ok(frame) = String::from_utf8(frame_bytes) else {
+          continue;
         };
 
-        // Only decode UTF-8 on frame boundaries to avoid corrupting
-        // multi-byte characters split across chunks.
-        for frame_bytes in frames {
-          let Ok(frame) = String::from_utf8(frame_bytes) else {
-            continue;
-          };
-
-          for line in frame.lines() {
-            if let Some(json_str) = line.strip_prefix("data: ")
-              && let Ok(event) = serde_json::from_str::<SseEvent>(json_str)
-            {
-              handle_sse_event(&manager, &session_id, &event).await;
-            }
+        for line in frame.lines() {
+          if let Some(json_str) = line.strip_prefix("data: ")
+            && let Ok(event) = serde_json::from_str::<SseEvent>(json_str)
+            && handle_sse_event(&manager, &session_id, &event).await
+          {
+            return;
           }
         }
       }
-
-      tracing::info!(session_id = %session_id, "SSE disconnected, reconnecting");
-
-      if !manager.lock().await.session_exists(&session_id) {
-        return;
-      }
-      tokio::time::sleep(RECONNECT_DELAY).await;
     }
-  })
+
+    tracing::info!(session_id = %session_id, "SSE disconnected, reconnecting");
+
+    if !manager.lock().await.session_exists(&session_id) {
+      return;
+    }
+    tokio::time::sleep(RECONNECT_DELAY).await;
+  }
 }
 
 /// Appends `chunk` and returns the SSE frames (terminated by `\n\n`) it
@@ -216,6 +190,38 @@ fn classify_sse_rejection(status: u16) -> SseRejection {
   match status {
     401 | 403 | 404 | 409 => SseRejection::ProbeStatus,
     _ => SseRejection::Retry,
+  }
+}
+
+/// Asks stella once whether the edit goes on, and ends it here if not. Returns
+/// whether it is over on this computer.
+pub async fn follow_remote_status(
+  manager: &Arc<Mutex<SessionManager>>,
+  session_id: &str,
+) -> bool {
+  match probe_remote_session_status(manager, session_id).await {
+    RemoteSessionStatus::Open | RemoteSessionStatus::Retry => false,
+    RemoteSessionStatus::Closed { end, probed_token } => {
+      let close = manager
+        .lock()
+        .await
+        .accept_probed_end(session_id, &probed_token, end)
+        .await;
+      match close {
+        RemoteClose::Closed => true,
+        RemoteClose::AwaitingFinalize | RemoteClose::Outdated => false,
+      }
+    }
+    RemoteSessionStatus::TakenOver {
+      message,
+      probed_token,
+    } => {
+      manager
+        .lock()
+        .await
+        .accept_probed_takeover(session_id, &probed_token, &message)
+        .await
+    }
   }
 }
 
@@ -258,10 +264,8 @@ async fn probe_remote_session_status(
 
   let error_body: Option<ErrorResponse> = response.json().await.ok();
 
-  if status.as_u16() == 409 {
-    if error_body.as_ref().and_then(|error| error.code.as_deref())
-      == Some(TAKEN_OVER_CODE)
-    {
+  match read_status_refusal(status.as_u16(), error_body.as_ref()) {
+    RemoteRefusal::TakenOver => {
       return RemoteSessionStatus::TakenOver {
         message: error_body
           .and_then(|error| error.message)
@@ -269,20 +273,13 @@ async fn probe_remote_session_status(
         probed_token: session_token,
       };
     }
-
-    return RemoteSessionStatus::Closed(
-      error_body
-        .and_then(|error| error.message)
-        .unwrap_or_else(|| "Desktop edit session was closed.".to_string()),
-    );
-  }
-
-  if status.as_u16() == 404 {
-    return RemoteSessionStatus::Closed(
-      error_body
-        .and_then(|error| error.message)
-        .unwrap_or_else(|| "Desktop edit session was closed.".to_string()),
-    );
+    RemoteRefusal::Ended(end) => {
+      return RemoteSessionStatus::Closed {
+        end,
+        probed_token: session_token,
+      };
+    }
+    RemoteRefusal::Unexplained | RemoteRefusal::Other => {}
   }
 
   if matches!(status.as_u16(), 401 | 403) {
@@ -296,11 +293,13 @@ async fn probe_remote_session_status(
   RemoteSessionStatus::Retry
 }
 
+/// Returns whether the edit is over on this computer, and with it the listener:
+/// opening the document again starts one of its own.
 async fn handle_sse_event(
   manager: &Arc<Mutex<SessionManager>>,
   session_id: &str,
   event: &SseEvent,
-) {
+) -> bool {
   tracing::info!(session_id, event_type = %event.event_type, "SSE event");
 
   match event.event_type.as_str() {
@@ -308,6 +307,7 @@ async fn handle_sse_event(
       let requested_by = event.data["requestedBy"].as_str().unwrap_or("Another user");
       let mgr = manager.lock().await;
       mgr.show_takeover_request(session_id, requested_by);
+      false
     }
     "session-taken-over" => {
       let message = event.data["message"]
@@ -318,19 +318,22 @@ async fn handle_sse_event(
         .await
         .mark_session_taken_over_public(session_id, message)
         .await;
+      true
     }
     "session-closed" => {
       let close = manager
         .lock()
         .await
-        .close_remote_session_public(session_id, "Desktop edit session was closed.")
+        .close_remote_session_public(session_id, RemoteEnd::Closed)
         .await;
       if close == RemoteClose::AwaitingFinalize {
         tracing::debug!(session_id, "remote close waits for the finalize answer");
       }
+      close == RemoteClose::Closed
     }
     _ => {
       tracing::debug!(event_type = %event.event_type, "unknown SSE event");
+      false
     }
   }
 }

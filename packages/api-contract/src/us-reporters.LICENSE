@@ -1,6 +1,6 @@
 The reporter edition table in us-reporter-editions.generated.ts is derived
 from reporters-db (https://github.com/freelawproject/reporters-db),
-commit 1bc9d4671743163a051618c4f70e89526568cfb8, which is distributed under the following
+commit 2bf7fe58540cfc450a65218c8170261f82522cb0, which is distributed under the following
 license:
 
 Copyright (c) 2014, Free Law Project

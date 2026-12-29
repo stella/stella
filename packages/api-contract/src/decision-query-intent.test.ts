@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -88,8 +88,8 @@ const spellingOf = (identifier: string) =>
     });
 
 describe("reading a case-law box entry", () => {
-  test("every docket spelling the courts and typists produce is an identifier", () => {
-    assertProperty(
+  test("every docket spelling the courts and typists produce is an identifier", async () => {
+    await assertProperty(
       "every docket spelling the courts and typists produce is an identifier",
       fc.property(
         fc.constantFrom(...canonicalDockets).chain(spellingOf),
@@ -106,8 +106,8 @@ describe("reading a case-law box entry", () => {
     );
   });
 
-  test("an ECLI in any spacing or case is an ECLI", () => {
-    assertProperty(
+  test("an ECLI in any spacing or case is an ECLI", async () => {
+    await assertProperty(
       "an ECLI in any spacing or case is an ECLI",
       fc.property(fc.constantFrom(...eclis).chain(spellingOf), (entry) => {
         const intent = parseDecisionQuery(entry);
@@ -181,9 +181,9 @@ describe("reading a case-law box entry", () => {
     }
   });
 
-  test("prose is text, verbatim", () => {
+  test("prose is text, verbatim", async () => {
     const word = fc.stringMatching(/^[a-záčďéěíňóřšťúůýž]{2,12}$/u);
-    assertProperty(
+    await assertProperty(
       "prose is text, verbatim",
       fc.property(fc.array(word, { minLength: 2, maxLength: 6 }), (words) => {
         const text = words.join(" ");
@@ -278,8 +278,8 @@ describe("reading a reporter citation entry", () => {
     }
   });
 
-  test("no docket the corpus's grammars read is taken for a reporter citation", () => {
-    assertProperty(
+  test("no docket the corpus's grammars read is taken for a reporter citation", async () => {
+    await assertProperty(
       "no docket the corpus's grammars read is taken for a reporter citation",
       fc.property(
         fc.constantFrom(...canonicalDockets).chain(spellingOf),
@@ -295,7 +295,11 @@ describe("reading a reporter citation entry", () => {
 });
 
 const reporterRef = (value: string) =>
-  ({ type: "identifier", kind: "reporter", value }) as const;
+  ({
+    type: "identifier",
+    kind: "reporter",
+    value,
+  }) as const;
 
 const hit = (caseNumber: string, ecli: string | null = null) => ({
   caseNumber,
@@ -391,8 +395,8 @@ describe("the hits that are the named decision", () => {
     ).toMatchObject({ status: "unique" });
   });
 
-  test("spacing, case, dash style and the sheet number do not change identity", () => {
-    assertProperty(
+  test("spacing, case, dash style and the sheet number do not change identity", async () => {
+    await assertProperty(
       "spacing, case, dash style and the sheet number do not change identity",
       fc.property(
         fc
@@ -414,8 +418,8 @@ describe("the hits that are the named decision", () => {
     ).toHaveLength(1);
   });
 
-  test("an ECLI names its decision in any letter case", () => {
-    assertProperty(
+  test("an ECLI names its decision in any letter case", async () => {
+    await assertProperty(
       "an ECLI names its decision in any letter case",
       fc.property(
         fc
@@ -792,8 +796,8 @@ describe("an entry finds its decision within its own jurisdiction", () => {
       );
 
     describe(jurisdiction, () => {
-      test("every accepted spelling matches itself and every stored spelling of it", () => {
-        assertProperty(
+      test("every accepted spelling matches itself and every stored spelling of it", async () => {
+        await assertProperty(
           "every accepted spelling matches itself and every stored spelling of it",
           fc.property(
             fc.oneof(constitutionalPair, ordinaryPair),

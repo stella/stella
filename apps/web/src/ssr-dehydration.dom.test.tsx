@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { windowDocumentText } from "@stll/legal-ast/document-window";
@@ -330,8 +330,8 @@ describe("boundedJsonBytes", () => {
     ),
   })).value;
 
-  test("never counts less than the JSON a value serializes to", () => {
-    assertProperty(
+  test("never counts less than the JSON a value serializes to", async () => {
+    await assertProperty(
       "never counts less than the JSON a value serializes to",
       fc.property(plainJson, (value) => {
         const exact = new TextEncoder().encode(
@@ -345,8 +345,8 @@ describe("boundedJsonBytes", () => {
     );
   });
 
-  test("answers null exactly when the count passes the limit", () => {
-    assertProperty(
+  test("answers null exactly when the count passes the limit", async () => {
+    await assertProperty(
       "answers null exactly when the count passes the limit",
       fc.property(plainJson, fc.nat(400), (value, limit) => {
         const total = boundedJsonBytes(value, Number.MAX_SAFE_INTEGER) ?? 0;

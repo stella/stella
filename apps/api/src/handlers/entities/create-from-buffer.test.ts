@@ -7,7 +7,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
@@ -350,6 +350,25 @@ describe.each(CREATORS)("a document created for the %s", (creator) => {
     },
   );
 
+  test("a matter archived before the file is claimed is refused and stores nothing", async () => {
+    await database
+      .update(workspaces)
+      .set({ status: WORKSPACE_STATUS.archived })
+      .where(eq(workspaces.id, ids.wsA1));
+
+    const { changes, result } = await changedRows(database, {
+      act: async () => await createAs(creator),
+    });
+
+    expect(result).toMatchObject({
+      status: "error",
+      error: { code: "workspace-not-active" },
+    });
+    expect(changes).toEqual({});
+    expect(fake.requests).toEqual([]);
+    expect(started).toEqual([]);
+  });
+
   test("a matter archived while the file is uploaded receives nothing", async () => {
     const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
     const { changes, result } = await changedRows(database, {
@@ -419,6 +438,103 @@ describe.each(CREATORS)("a document created for the %s", (creator) => {
       creator === "member" ? "scanning" : "orphaned",
     ]);
     expect(storedKeys()).toEqual([`${envBase.S3_BUCKET}/${uploadedKey()}`]);
+  });
+
+  /**
+   * The creator's database, which ends the first transaction that wrote a
+   * document as a deadlock's victim, after its last write.
+   */
+  const losingOneDeadlock = (afterLoss?: () => Promise<void>) => {
+    const scopedDb = scopedDbOf(creator);
+    const attempts: SafeId<"entity">[] = [];
+    let lost = false;
+    return {
+      attempts,
+      input: {
+        afterCreate: async (_tx, { entityId }) => {
+          attempts.push(entityId);
+          await Promise.resolve();
+        },
+        scopedDb: async (run) => {
+          try {
+            return await scopedDb(async (tx) => {
+              const value = await run(tx);
+              if (attempts.length === 1 && !lost) {
+                lost = true;
+                await tx.execute(
+                  sql`DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$`,
+                );
+              }
+              return value;
+            });
+          } catch (error) {
+            await afterLoss?.();
+            throw error;
+          }
+        },
+      } satisfies Partial<CreateEntityFromBufferInput>,
+    };
+  };
+
+  test("a creation that loses a deadlock is repeated with the file it already stored", async () => {
+    const { attempts, input } = losingOneDeadlock();
+
+    const { entityId, fileName } = (await createAs(creator, input)).unwrap();
+
+    expect(attempts).toEqual([entityId, entityId]);
+    expect(fileName).toBe("Agreement.txt");
+    expect(requestedKeys("PUT")).toHaveLength(1);
+    expect(requestedKeys("DELETE")).toEqual([]);
+    expect(storedKeys()).toEqual([`${envBase.S3_BUCKET}/${uploadedKey()}`]);
+    expect(await reservations()).toEqual(
+      creator === "member" ? ["finalized"] : [],
+    );
+    const documents = await database
+      .select({ id: entities.id })
+      .from(entities)
+      .where(eq(entities.workspaceId, ids.wsA1));
+    expect(new Set(documents.map(({ id }) => id))).toEqual(
+      new Set([ids.entityA1, entityId]),
+    );
+    expect(documents).toHaveLength(2);
+    expect(
+      await database.$count(auditLogs, eq(auditLogs.resourceId, entityId)),
+    ).toBe(1);
+    expect(
+      await database.$count(
+        documentProcessingRuns,
+        eq(documentProcessingRuns.entityId, entityId),
+      ),
+    ).toBe(1);
+    expect(started.map(({ work }) => work)).toEqual([
+      "extraction",
+      "search",
+      "pdf",
+      "thumbnail",
+      "announce",
+    ]);
+  });
+
+  test("a repeat the matter refuses leaves neither the document nor its file", async () => {
+    const { attempts, input } = losingOneDeadlock(async () => {
+      await database
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.archived })
+        .where(eq(workspaces.id, ids.wsA1));
+    });
+
+    expect(await createAs(creator, input)).toMatchObject({
+      status: "error",
+      error: { code: "workspace-not-active" },
+    });
+
+    expect(attempts).toHaveLength(1);
+    expect(requestedKeys("DELETE")).toEqual([uploadedKey()]);
+    expect(storedKeys()).toEqual([]);
+    expect(await reservations()).toEqual(
+      creator === "member" ? ["rejected"] : [],
+    );
+    expect(started).toEqual([]);
   });
 
   test("a lost answer to the commit keeps the document and its file", async () => {

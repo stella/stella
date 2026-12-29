@@ -231,6 +231,26 @@ describe("classifyAIError", () => {
     ).toBe("unknown");
   });
 
+  test.each([
+    "openrouter_guardrail_budget",
+    "openrouter_workspace_budget",
+    "openrouter_key_limit",
+  ])("a 403 naming the spent limit %s is the account's billing", (source) => {
+    const body = { code: 403, metadata: { limit_source: source } };
+    expect(classifyAIError({ status: 403, error: body })).toBe(
+      "provider_billing",
+    );
+    expect(classifyAIError({ ...body, status: 403 })).toBe("provider_billing");
+  });
+
+  test("a 403 naming no spent limit is not the account's billing", () => {
+    for (const metadata of [undefined, { limit_source: "other" }]) {
+      expect(
+        classifyAIError({ status: 403, error: { code: 403, metadata } }),
+      ).toBe("unknown");
+    }
+  });
+
   test("finds a model-not-found 404 through wrapped causes", () => {
     const error = new Error("generation failed", {
       cause: apiCallError(404),
@@ -385,6 +405,7 @@ describe("classifyAIError", () => {
     { code: "insufficient_quota" },
     { type: "insufficient_quota" },
     { error: { code: "credit_balance_exhausted" } },
+    { code: "api_key_spend_limit_exceeded" },
   ])(
     "a statusless body naming an account out of credit (%j) is its billing",
     (body) => {

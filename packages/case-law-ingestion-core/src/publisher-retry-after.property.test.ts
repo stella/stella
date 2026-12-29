@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -10,8 +10,8 @@ import {
 
 const NOW = new Date("2026-10-02T00:00:00Z").getTime();
 
-test("a refusal holds the publisher at least its minimum and within the jitter window", () => {
-  assertProperty(
+test("a refusal holds the publisher at least its minimum and within the jitter window", async () => {
+  await assertProperty(
     "a refusal holds the publisher at least its minimum and within the jitter window",
     fc.property(
       fc.integer({ min: 0, max: 40 }),

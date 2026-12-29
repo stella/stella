@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -44,8 +44,8 @@ describe("RFC 3986 component encoding", () => {
     );
   });
 
-  test("round-trips Unicode components and emits only unreserved characters or escapes", () => {
-    assertProperty(
+  test("round-trips Unicode components and emits only unreserved characters or escapes", async () => {
+    await assertProperty(
       "round-trips Unicode components and emits only unreserved characters or escapes",
       fc.property(componentWithExtraCharacter, (component) => {
         const encoded = encodeRfc3986Component(component);
@@ -57,8 +57,8 @@ describe("RFC 3986 component encoding", () => {
     );
   });
 
-  test("leaves arbitrary unreserved components unchanged", () => {
-    assertProperty(
+  test("leaves arbitrary unreserved components unchanged", async () => {
+    await assertProperty(
       "leaves arbitrary unreserved components unchanged",
       fc.property(unreservedComponent, (component) => {
         expect(encodeRfc3986Component(component)).toBe(component);

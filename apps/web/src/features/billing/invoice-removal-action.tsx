@@ -7,9 +7,11 @@ import { useTranslations } from "use-intl";
 
 import {
   type ConfirmedInvoiceRemovalType,
+  type CreditNoteReplacement,
   INVOICE_REMOVAL_REASON_MAX_CHARS,
   type InvoiceNumberRelease,
   type InvoiceRemoval,
+  type InvoiceReplacementIssue,
   type InvoiceWorkOnRemoval,
 } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
@@ -45,7 +47,10 @@ import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { readOrganizationToday } from "@/lib/organization/organization-today";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
+import {
+  invoicesKeys,
+  type InvoiceStatus,
+} from "@/lib/workspaces/queries/invoices";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
 const NUMBER_RELEASE_LABELS = {
@@ -170,6 +175,150 @@ export const CorrectedInvoiceLink = ({
     </Link>
   );
 };
+
+type CorrectionInvoice = {
+  removal: InvoiceRemoval;
+  replacementIssue: InvoiceReplacementIssue | null;
+  creditNoteReplacement: CreditNoteReplacement | null;
+  creditNotes: ListedCreditNotes;
+  status: InvoiceStatus;
+};
+
+type ListedCreditNotes =
+  | {
+      type: "complete";
+      rows: readonly {
+        invoiceNumber: string | null;
+        status: InvoiceStatus;
+        final: boolean;
+        refundedAmount: number;
+      }[];
+    }
+  | { type: "overflow" };
+
+/** The number of the only issued credit note that can still be voided. */
+const onlyVoidableCreditNote = (creditNotes: ListedCreditNotes) => {
+  if (creditNotes.type === "overflow") {
+    return null;
+  }
+  const [note, ...others] = creditNotes.rows.filter(
+    ({ status, final }) => status !== "draft" && status !== "void" && !final,
+  );
+  // A refunded note cannot be voided yet, but it may be the one that keeps the
+  // work: it is counted, so that no other note is named in its place.
+  return note === undefined || others.length > 0 || note.refundedAmount > 0
+    ? null
+    : note.invoiceNumber;
+};
+
+/** What a correction's documents wait for, leading to the one that is next. */
+export const CorrectionNextStep = ({
+  invoice,
+  workspaceId,
+}: {
+  invoice: CorrectionInvoice;
+  workspaceId: string;
+}) => {
+  const t = useTranslations("billing.invoices.removal");
+  const { creditNoteReplacement, removal, replacementIssue, status } = invoice;
+  if (removal.type === "blocked") {
+    if (removal.reason === "voided_replacement") {
+      return <CorrectionNote>{t("replacementVoided")}</CorrectionNote>;
+    }
+    if (removal.reason === "credit_note_keeps_work") {
+      const number = onlyVoidableCreditNote(invoice.creditNotes);
+      return (
+        <CorrectionNote>
+          {number === null
+            ? t("replacementVoidedCreditNote")
+            : t("replacementVoidedCreditNoteNumber", { number })}
+        </CorrectionNote>
+      );
+    }
+    if (removal.reason === "credited_work_kept") {
+      return <CorrectionNote>{t("creditedWorkKept")}</CorrectionNote>;
+    }
+  }
+  if (replacementIssue?.type === "issue_credit_note") {
+    return (
+      <CorrectionStepLink
+        invoiceId={replacementIssue.creditNoteId}
+        workspaceId={workspaceId}
+      >
+        {t("replacementAfterCreditNote")}
+      </CorrectionStepLink>
+    );
+  }
+  if (replacementIssue?.type === "credit_the_rest") {
+    return (
+      <CorrectionStepLink
+        invoiceId={replacementIssue.invoiceId}
+        workspaceId={workspaceId}
+      >
+        {t("replacementAfterRest")}
+      </CorrectionStepLink>
+    );
+  }
+  if (replacementIssue?.type === "correct_the_vat") {
+    return (
+      <CorrectionStepLink
+        invoiceId={replacementIssue.invoiceId}
+        workspaceId={workspaceId}
+      >
+        {t("replacementAfterVat")}
+      </CorrectionStepLink>
+    );
+  }
+  // A credit note that is a draft or voided credits nothing yet.
+  if (
+    creditNoteReplacement === null ||
+    status === "draft" ||
+    status === "void"
+  ) {
+    return null;
+  }
+  if (creditNoteReplacement.type === "waiting") {
+    return <CorrectionNote>{t("replacementAfterRest")}</CorrectionNote>;
+  }
+  if (creditNoteReplacement.type === "waiting_for_vat") {
+    return <CorrectionNote>{t("replacementAfterVat")}</CorrectionNote>;
+  }
+  return (
+    <CorrectionStepLink
+      invoiceId={creditNoteReplacement.invoiceId}
+      workspaceId={workspaceId}
+    >
+      {creditNoteReplacement.type === "ready" ||
+      creditNoteReplacement.invoiceNumber === null
+        ? t("replacementNext")
+        : t("replacementNumber", {
+            number: creditNoteReplacement.invoiceNumber,
+          })}
+    </CorrectionStepLink>
+  );
+};
+
+const CorrectionNote = ({ children }: { children: string }) => (
+  <p className="text-muted-foreground max-w-prose text-sm">{children}</p>
+);
+
+const CorrectionStepLink = ({
+  children,
+  invoiceId,
+  workspaceId,
+}: {
+  children: string;
+  invoiceId: string;
+  workspaceId: string;
+}) => (
+  <Link
+    className="text-muted-foreground text-sm underline-offset-4 hover:underline"
+    params={{ workspaceId, invoiceId }}
+    to="/workspaces/$workspaceId/invoices/$invoiceId"
+  >
+    {children}
+  </Link>
+);
 
 /** Where the recorded time and expenses are once the invoice is gone. */
 export const WorkOnRemoval = ({ work }: { work: InvoiceWorkOnRemoval }) => {

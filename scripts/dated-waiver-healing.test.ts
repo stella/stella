@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -1869,7 +1869,7 @@ const RED_FAILURE_PROPERTY =
 test(RED_FAILURE_PROPERTY, async () => {
   await assertProperty(
     RED_FAILURE_PROPERTY,
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.subarray(["openFixTask", "retireRemoval", "alertExpiry"] as const),
         { minLength: 1, maxLength: 8 },
@@ -2020,7 +2020,7 @@ const GREEN_FAILURE_PROPERTY =
 test(GREEN_FAILURE_PROPERTY, async () => {
   await assertProperty(
     GREEN_FAILURE_PROPERTY,
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           stage: fc.constantFrom(
@@ -2181,7 +2181,7 @@ const PROBE_FAILURE_PROPERTY =
 test(PROBE_FAILURE_PROPERTY, async () => {
   await assertProperty(
     PROBE_FAILURE_PROPERTY,
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }),
       async (cases) => {
         const owners = cases.map((_, index) => ({

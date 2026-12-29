@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -99,8 +99,8 @@ const collectLeaves = (
   isLeafNode(node) ? [node] : node.children.flatMap(collectLeaves);
 
 describe("isEffectiveLeaf + foldCondition (property-based)", () => {
-  test("leaves surviving the fold equal the leaves isEffectiveLeaf accepts, and an emptied group never reaches group", () => {
-    assertProperty(
+  test("leaves surviving the fold equal the leaves isEffectiveLeaf accepts, and an emptied group never reaches group", async () => {
+    await assertProperty(
       "leaves surviving the fold equal the leaves isEffectiveLeaf accepts, and an emptied group never reaches group",
       fc.property(nodeArb, (node) => {
         const expected = new Set(

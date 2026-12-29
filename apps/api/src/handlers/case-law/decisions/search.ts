@@ -4235,7 +4235,7 @@ const readCaseLawSearchFacets = async ({
       part: CaseLawAnswerPart;
     }
   | { status: "skipped" }
-  | { status: "unavailable" }
+  | { status: "unavailable"; error: unknown }
 > => {
   if (
     queryFor === null ||
@@ -4259,7 +4259,7 @@ const readCaseLawSearchFacets = async ({
       reason: "facets_unavailable",
       count: 1,
     });
-    return { status: "unavailable" };
+    return { status: "unavailable", error: registry.error };
   }
 
   // The year buckets run to one year past this one, so a decision a
@@ -4304,7 +4304,7 @@ const readCaseLawSearchFacets = async ({
       reason: "facets_unavailable",
       count: 1,
     });
-    return { status: "unavailable" };
+    return { status: "unavailable", error: read.error };
   }
 
   const { court, decisionType, language, source, year } = read.value.facets;
@@ -5816,9 +5816,7 @@ const answerCorpusIndexSearch = async (
     if (outcome.status === "unavailable") {
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
-        answer: searchIndexUnavailableResponse(
-          new Error("Case-law search description unavailable"),
-        ),
+        answer: searchIndexUnavailableResponse(outcome.error),
       };
     }
     report(0, emptyCorpusIndexScan());

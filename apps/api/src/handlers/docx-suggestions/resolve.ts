@@ -8,13 +8,17 @@ import { syncReviewFindingsForSuggestions } from "@/api/lib/document-review/sugg
 import {
   holdOwnBrowserEditSession,
   lockSuggestionStates,
+  readOwnDraftText,
 } from "@/api/lib/docx/suggestion-draft";
 import {
   moveSuggestion,
   refuseDecision,
   SUGGESTION_REFUSAL,
 } from "@/api/lib/docx/suggestion-state";
-import type { SuggestionDecision } from "@/api/lib/docx/suggestion-state";
+import type {
+  SuggestionDecision,
+  SuggestionRejection,
+} from "@/api/lib/docx/suggestion-state";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import { tResolveDocxSuggestionBody } from "./schemas";
@@ -51,7 +55,10 @@ const resolveDocxSuggestion = createSafeHandler(
       "it is answers { updated: false } with the reason: not_found, decided " +
       "(no longer pending), applied_by_other (someone else is applying it), " +
       "held_in_draft (its change is saved in the caller's unfinished edit; " +
-      "continue that edit to take it out) or session_ended. A linked " +
+      "continue that edit to take it out) or session_ended. A rejection " +
+      "also answers ownDraftText: possible when the caller's own unfinished " +
+      "edit of the document may still contain the rejected clause, so check " +
+      "it there; none; or unknown when it could not be read. A linked " +
       "document-review finding takes the same decision.",
     permissions: { entity: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -169,7 +176,20 @@ const resolveDocxSuggestion = createSafeHandler(
       }),
     );
 
-    return Result.ok(decision);
+    const answer: SuggestionDecision | SuggestionRejection =
+      decision.updated && body.status === "rejected"
+        ? {
+            updated: true,
+            ownDraftText: await readOwnDraftText({
+              safeDb,
+              workspaceId,
+              entityId: params.entityId,
+              userId: user.id,
+              rejectedIds: [params.suggestionId],
+            }),
+          }
+        : decision;
+    return Result.ok(answer);
   },
 );
 

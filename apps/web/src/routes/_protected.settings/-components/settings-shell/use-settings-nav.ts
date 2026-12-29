@@ -22,6 +22,7 @@ import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
+import { featureEnrolmentsOptions } from "@/queries/feature-enrolments";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
   DELETE_ORGANIZATION,
@@ -45,6 +46,15 @@ const unanswered = (query: UseQueryResult): boolean =>
 const useKnownSettings = () => {
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const caller = { activeOrganizationId, userId };
+  const previews = queryView(
+    useQuery({
+      ...featureEnrolmentsOptions({
+        organizationId: activeOrganizationId,
+        userId,
+      }),
+      enabled: false,
+    }),
+  );
   const runners = useQuery({
     ...localRunnersOptions(activeOrganizationId),
     enabled: false,
@@ -61,12 +71,17 @@ const useKnownSettings = () => {
     enabled: false,
   });
   return {
+    previews:
+      previews.type === "items" && previews.refetchError === undefined
+        ? previews.items.features.map((feature) => feature.featureId)
+        : [],
     browserExtension: useBrowserExtensionStoreUrl() !== null,
     browserSites:
       browserSites({
         grants: queryView(grants),
         notes: queryView(notes),
       }).length > 0,
+    addService: usePermissions({ organizationSettings: ["update"] }),
     deleteOrganization: usePermissions(DELETE_ORGANIZATION),
     memberColumns: useMemberColumnsShown(),
     localRuns: offersLocalRuns(queryView(runners)),

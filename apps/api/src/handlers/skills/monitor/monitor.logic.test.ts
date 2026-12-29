@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -71,9 +71,9 @@ describe("aggregateSkillMonitor", () => {
     ]);
   });
 
-  test("reports usage as counts without identifying any user", () => {
+  test("reports usage as counts without identifying any user", async () => {
     const now = new Date("2026-11-24T15:00:00.000Z");
-    assertProperty(
+    await assertProperty(
       "reports usage as counts without identifying any user",
       fc.property(
         fc

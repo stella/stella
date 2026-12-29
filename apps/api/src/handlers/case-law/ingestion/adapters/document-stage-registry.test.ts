@@ -84,6 +84,8 @@ test("publisher drift is retained and counted through live page and reconciliati
           adapterKey: plKioAdapter.key,
           recordCount: 1,
           unmappedFieldCount: 1,
+          sourceDocumentId: decision.sourceDocumentId,
+          unmappedFields: ["<label:21>"],
           retainedRaw: true,
         },
       ]),

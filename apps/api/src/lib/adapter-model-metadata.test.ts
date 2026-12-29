@@ -7,14 +7,17 @@ import {
 } from "@tanstack/ai-anthropic";
 import { createGeminiChat, GEMINI_MODELS } from "@tanstack/ai-gemini";
 import { createOpenaiChat, OPENAI_CHAT_MODELS } from "@tanstack/ai-openai";
-import { createOpenRouterText } from "@tanstack/ai-openrouter";
+import {
+  createOpenRouterText,
+  OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS,
+} from "@tanstack/ai-openrouter";
 import {
   OPENROUTER_CHAT_MODELS,
   OPENROUTER_JSON_OBJECT_ONLY_MODELS,
   OPENROUTER_MODEL_REASONING,
 } from "@tanstack/ai-openrouter/model-meta";
 import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -65,6 +68,17 @@ const testState = createTestState({ file: import.meta.path, config: {} });
 const listed = (list: readonly string[], modelId: string) =>
   list.includes(modelId);
 
+/**
+ * Offered models the adapter lists without `mid_conversation_channels`. For
+ * them the catalog follows pi's model table (`@earendil-works/pi-ai` 1.12.0:
+ * `compat.supportsAdditionalTools` and `compat.supportsMidConvoSystemMessages`).
+ * Remove an entry when the adapter gains the flag.
+ */
+const LISTED_WITHOUT_CHANNELS = [
+  "gpt-6.2-astra",
+  "gpt-6.3-astra",
+] as const satisfies readonly (typeof BYOK_MODEL_OPTIONS.openai)[number][];
+
 describe("OpenAI mid-conversation channels", () => {
   /** The adapter's own table entry, the gate forced open as stella's is;
    *  built the way the adapter admits an id it does not list. */
@@ -102,7 +116,23 @@ describe("OpenAI mid-conversation channels", () => {
             upstream(modelId),
           ),
       );
-    expect(disagreements).toEqual([]);
+    expect(disagreements.toSorted()).toEqual([...LISTED_WITHOUT_CHANNELS]);
+  });
+
+  test("the adapter lists no channels for the models recorded without them", () => {
+    expect(
+      LISTED_WITHOUT_CHANNELS.map((modelId) => ({
+        modelId,
+        listed: listed(OPENAI_CHAT_MODELS, modelId),
+        upstream: upstream(modelId),
+      })),
+    ).toEqual(
+      LISTED_WITHOUT_CHANNELS.map((modelId) => ({
+        modelId,
+        listed: true,
+        upstream: null,
+      })),
+    );
   });
 
   test("a model the catalog does not offer keeps the adapter's table", () => {
@@ -238,9 +268,7 @@ describe("OpenRouter tools and schema in one request", () => {
   });
 
   test("a model only the catalog offers combines with a fallback the adapter's table names", () => {
-    const catalogOnly = BYOK_MODEL_OPTIONS.openrouter.find(
-      (modelId) => !listed(OPENROUTER_CHAT_MODELS, modelId),
-    );
+    const [offered] = BYOK_MODEL_OPTIONS.openrouter;
     const listedJsonOnly = OPENROUTER_CHAT_MODELS.find((modelId) =>
       OPENROUTER_JSON_OBJECT_ONLY_MODELS.has(modelId),
     );
@@ -250,20 +278,31 @@ describe("OpenRouter tools and schema in one request", () => {
           undefined &&
         createOpenRouterText(modelId, KEY).supportsCombinedToolsAndSchema({}),
     );
-    if (
-      catalogOnly === undefined ||
-      combinedFallback === undefined ||
-      listedJsonOnly === undefined
-    ) {
-      throw new Error("No model only the catalog offers, or no fallback");
+    if (combinedFallback === undefined || listedJsonOnly === undefined) {
+      throw new Error("The adapter's table names no fallback");
     }
-    const adapter = createStellaOpenRouterText(catalogOnly, KEY);
-    expect(
-      adapter.supportsCombinedToolsAndSchema({ models: [combinedFallback] }),
-    ).toBe(true);
-    expect(
-      adapter.supportsCombinedToolsAndSchema({ models: [listedJsonOnly] }),
-    ).toBe(false);
+    // The adapter may list every offered model. Without its row, the model is
+    // the catalog's alone, as a new one is until the adapter's next release.
+    const table = new Set(OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS);
+    table.delete(offered);
+    const lookup = spyOn(
+      OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS,
+      "has",
+    ).mockImplementation((modelId) => table.has(modelId));
+    try {
+      const adapter = createStellaOpenRouterText(offered, KEY);
+      expect(
+        createOpenRouterText(offered, KEY).supportsCombinedToolsAndSchema({}),
+      ).toBe(false);
+      expect(
+        adapter.supportsCombinedToolsAndSchema({ models: [combinedFallback] }),
+      ).toBe(true);
+      expect(
+        adapter.supportsCombinedToolsAndSchema({ models: [listedJsonOnly] }),
+      ).toBe(false);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   test("every model the adapter lists gets the adapter's answer for every option shape", () => {

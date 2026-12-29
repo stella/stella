@@ -253,3 +253,49 @@ test("the year is visible while typing and the resolved day must fit both bounds
   fireEvent.blur(input);
   expect(picked).toEqual(["2025-12-29"]);
 });
+
+test.each([
+  ["cs", "15.1.", "2027-01-15"],
+  ["en-GB", "15/1", "2027-01-15"],
+  ["en-US", "1/15", "2027-01-15"],
+  ["en-GB", "15/10", "2027-10-15"],
+  ["en-US", "2025-01-15", "2025-01-15"],
+  ["en-GB", "15/01/2025", "2025-01-15"],
+  ["en-GB", "nonsense", null],
+] as const)(
+  "calendar input reads %s %s with the caller's year rule",
+  async (locale, typed, expected) => {
+    setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    const picked: (string | null)[] = [];
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale={locale} timeZone="UTC">
+          <DatePickerPopover
+            day="personal"
+            defaultOpen
+            dateInputLabel={messages.tasks.dueDate}
+            yearlessDate="next"
+            value={null}
+            onChange={(next) => {
+              picked.push(next);
+            }}
+          />
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+    const field = await screen.findByLabelText(messages.tasks.dueDate, {
+      selector: "input",
+    });
+    fireEvent.change(field, { target: { value: typed } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    if (expected === null) {
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(
+        await screen.findByText(messages.common.datePicker.invalid),
+      ).toBeDefined();
+      expect(picked).toEqual([]);
+    } else {
+      expect(picked).toEqual([expected]);
+    }
+  },
+);

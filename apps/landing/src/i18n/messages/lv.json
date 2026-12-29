@@ -95,10 +95,10 @@
         "title": "AI aģents, kas strādā ar jūsu lietām, failiem un rīkiem."
       },
       "anonymization": {
-        "blurb": "Noņemiet vārdus, organizācijas un identificējošu informāciju, pirms materiāls nonāk pie AI, tieši no tērzēšanas un dokumentu pārskatīšanas, ar aizklātu rezultātu, ko pārbaudāt, pirms turpināt.",
+        "blurb": "Aizstāj atrastos vārdus, organizācijas un identificējošo informāciju. Rezultātu varat pārbaudīt pirms nosūtīšanas.",
         "discover": "Atklājiet Anonimizāciju",
         "eyebrow": "Anonimizācija",
-        "title": "Sagatavojiet materiālu AI, neatklājot identificējošu informāciju."
+        "title": "Aizstājiet vārdus un citus datus, pirms tos redz AI."
       },
       "cli-mcp": {
         "blurb": "Meklējiet, lasiet un strādājiet ar lietotni stella no komandrindas vai no jebkura ar MCP saderīga klienta. Abas saskarnes izmanto to pašu iespēju reģistru, tās pašas atļaujas un tos pašus darbvietas datus.",
@@ -165,7 +165,7 @@
           "title": "Lasa jūsu failus"
         },
         "2": {
-          "body": "Piekļūstiet uzņēmumu reģistriem un citiem pievienotajiem avotiem, nepametot sarunu.",
+          "body": "Piekļūstiet uzņēmumu reģistriem un citiem pievienotajiem avotiem, nepametot tērzēšanu.",
           "title": "Pievienotie rīki"
         },
         "3": {
@@ -190,7 +190,7 @@
           "question": "Vai AI aģents rīkojas patstāvīgi?"
         },
         "1": {
-          "answer": "Ar prasmēm (atkārtoti izmantojamām instrukcijām un rīkiem) un ar MCP saderīgiem ārējiem savienotājiem. Abi paplašina to, ko AI aģents var sasniegt, nemainot pašu sarunu.",
+          "answer": "Ar prasmēm (atkārtoti izmantojamām instrukcijām un rīkiem) un ar MCP saderīgiem ārējiem savienotājiem. Abi paplašina to, ko AI aģents var sasniegt, nemainot pašu tērzēšanu.",
           "question": "Kā pievienot jaunas iespējas?"
         },
         "2": {
@@ -207,7 +207,7 @@
       "sections": {
         "0": {
           "bullets": {
-            "0": "Sarunājieties par lietām, dokumentiem un kontaktiem vienā sarunā",
+            "0": "Lietas, dokumenti un kontakti vienā tērzēšanā",
             "1": "Ienesiet uzņēmumu un reģistru datus tajā pašā pavedienā",
             "2": "Nododiet tabulāro pārskatīšanu AI aģentam papildu jautājumiem"
           },
@@ -225,7 +225,7 @@
           "bullets": {
             "0": "Prasmes ir instrukcijas un rīki, ko izmantot dažādās lietās",
             "1": "Ārējie savienotāji ir saderīgi ar MCP, tāpēc AI aģents sasniedz vairāk rīku",
-            "2": "Pievienojiet iespējas, nemainot sarunas darbību"
+            "2": "Pievienojiet iespējas, nemainot tērzēšanas darbību"
           },
           "heading": "Paplašiniet to ar prasmēm un savienotājiem"
         }
@@ -248,11 +248,11 @@
       },
       "capabilities": {
         "0": {
-          "body": "Noņem vārdus, organizācijas un identificējošu informāciju, pirms materiāls nonāk AI solī.",
-          "title": "Identificējošā informācija paliek ārpusē"
+          "body": "Aizstāj atrastos vārdus, organizācijas un identificējošo informāciju.",
+          "title": "Aizstāj vārdus un citus datus"
         },
         "1": {
-          "body": "Darbojas tieši sarunā un dokumentu pārskatīšanā, nevis atsevišķā rīkā.",
+          "body": "Darbojas tieši tērzēšanā un dokumentu pārskatīšanā, nevis atsevišķā rīkā.",
           "title": "Darbojas tērzēšanā un pārskatīšanā"
         },
         "2": {
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Neļaujiet identificējošai informācijai nonākt AI darbplūsmās."
+        "heading": "Vispirms anonimizācija, tad AI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Vai anonimizācija jau ir pieejama?"
         },
         "1": {
-          "answer": "Tā palīdz sagatavot materiālu AI darbplūsmām, neatklājot vārdus, organizācijas vai identificējošu informāciju; aizklātais rezultāts paliek pieejams pārbaudei.",
+          "answer": "Materiālu sagatavošanai darbam ar AI. Tā aizstāj atrastos vārdus un citus datus, un rezultātu varat pārbaudīt pirms nosūtīšanas.",
           "question": "Kam tā noder?"
         }
       },
-      "metaDescription": "Noņemiet vārdus, organizācijas un identificējošu informāciju, pirms materiāls nonāk pie AI, tieši no tērzēšanas un pārskatīšanas, ar pārbaudāmu rezultātu.",
+      "metaDescription": "Aizstāj atrastos vārdus, organizācijas un identificējošo informāciju. Tieši tērzēšanā un dokumentu pārskatīšanā. Rezultātu varat pārbaudīt pirms nosūtīšanas.",
       "metaTitle": "Dokumentu anonimizācija juridiskajam AI | stella",
       "quickAnswer": {
-        "answer": "Tā noņem vārdus, organizācijas un identificējošu informāciju, pirms materiāls nonāk AI darbplūsmā, un parāda aizklāto rezultātu, lai apstiprinātu, kas atstāj lietu. Tā ir iekļauta tieši tērzēšanā un dokumentu pārskatīšanā.",
+        "answer": "Pirms materiāls nonāk pie AI, stella aizstāj tajā atrastos vārdus, organizācijas un identificējošo informāciju un parāda rezultātu pārbaudei. Tas darbojas tieši tērzēšanā un dokumentu pārskatīšanā.",
         "question": "Kas ir anonimizācija lietotnē stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Vārdi, organizācijas un identificējoša informācija nenonāk AI soļos",
+            "0": "Aizstāj atrastos vārdus, organizācijas un identificējošo informāciju",
             "1": "Veidota juridiskām AI darbplūsmām, nevis vispārīgai dokumentu aizklāšanai",
             "2": "Pirms nākamā soļa atstāj aizklātu dokumentu pārbaudei"
           },
@@ -511,7 +511,7 @@
           "body": "Sarunājieties par lietām, failiem un avotiem, ar apstiprinājumiem un citātiem."
         },
         "product:anonymization": {
-          "body": "Sagatavojiet sensitīvu materiālu AI, neatklājot identificējošu informāciju."
+          "body": "Aizstājiet vārdus un citus datus sensitīvos materiālos, pirms tos redz AI."
         },
         "product:tabular-review": {
           "body": "Pārvērtiet dokumentu kopu pārskatīšanas tabulā tieši lietā."
@@ -602,7 +602,7 @@
           "body": "Sarunājieties par lietām, failiem un pievienotajiem avotiem, ar apstiprinājumiem un avotu priekšskatījumiem."
         },
         "product:anonymization": {
-          "body": "Sagatavojiet sensitīvu materiālu AI, neatklājot identificējošu informāciju."
+          "body": "Aizstājiet vārdus un citus datus sensitīvos materiālos, pirms tos redz AI."
         },
         "product:public-data": {
           "body": "Oficiāla tiesu prakse un uzņēmumu reģistri, ienesti tieši lietā."
@@ -877,10 +877,10 @@
     "controlBody": "stella ir <gh>atvērtā pirmkoda</gh> juridiskā programmatūra, ko varat izvietot savā infrastruktūrā: pārbaudiet kodu, darbiniet to pēc saviem noteikumiem un eksportējiet visu standarta formātos.",
     "controlTitle": "Tehnoloģija paliek jūsu rokās.",
     "dataBody": "Lasiet Čehijas tiesu praksi ar AI piezīmēm par tiesību jautājumiem, izcēlumiem, pasvītrojumiem, jurista komentāriem un atbildēm ar atsaucēm uz avotiem. Meklējiet uzņēmumus pievienotajos oficiālajos reģistros un atsaucieties uz avotiem no lietas.",
-    "dataConstitutionalAlt": "Čehijas Konstitucionālās tiesas nolēmums IV.ÚS 1394/24 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un sarunu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
+    "dataConstitutionalAlt": "Čehijas Konstitucionālās tiesas nolēmums IV.ÚS 1394/24 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un tērzēšanu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
     "dataEyebrow": "Juridiskie dati",
-    "dataMainAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 59/2022 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un sarunu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
-    "dataSupremeAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 1525/2025 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un sarunu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
+    "dataMainAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 59/2022 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un tērzēšanu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
+    "dataSupremeAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 1525/2025 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un tērzēšanu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
     "dataTitle": "Tiesu prakse un reģistri pa rokai.",
     "exploreAgent": "Iepazīt AI aģentu",
     "exploreAnonymization": "Iepazīt anonimizāciju",

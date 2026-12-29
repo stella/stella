@@ -52,7 +52,7 @@ import { AZURE_FOUNDRY_FAMILY_RUNTIME } from "@/api/lib/tanstack-ai-models";
 
 const DEFAULT_VALIDATION_TIMEOUT_MS = 5000;
 const PROBE_MAX_BYTES = 1_000_000;
-type ProbeFetch = (
+export type ProbeFetch = (
   opts: {
     body?: SafeOutboundFetchBody;
     headers?: SafeOutboundHeaders;
@@ -222,7 +222,15 @@ type ProviderProbeFailureOptions = {
   response: SafeOutboundFetchResponse;
 };
 
-const providerProbeFailure = ({
+/** The error a provider's reply carries, at `error` or as the body itself. */
+export const providerReplyError = (
+  response: SafeOutboundFetchResponse,
+): Record<string, unknown> | undefined => {
+  const body = parseJsonBody(response);
+  return isRecord(body?.["error"]) ? body["error"] : body;
+};
+
+export const providerProbeFailure = ({
   secrets,
   provider,
   response,
@@ -232,9 +240,10 @@ const providerProbeFailure = ({
     "provider.status_code": response.status,
   });
   const label = PROVIDER_LABELS[provider];
-  const parsed = parseJsonBody(response);
-  const error = isRecord(parsed?.["error"]) ? parsed["error"] : parsed;
-  const code = identifyProviderSetupError({ provider, error });
+  const code = identifyProviderSetupError({
+    provider,
+    error: providerReplyError(response),
+  });
   // An explicit setup error (e.g. exhausted credit on a 429) is actionable.
   if (code === undefined && isRetryLaterStatus(response.status)) {
     return unavailable();
@@ -286,7 +295,7 @@ export type ProbeProviderOptions = {
     }
 );
 
-const probeFetchFailure = (
+export const probeFetchFailure = (
   provider: ProviderProbeValue,
   cause: unknown,
 ): ProviderProbeFailure => {

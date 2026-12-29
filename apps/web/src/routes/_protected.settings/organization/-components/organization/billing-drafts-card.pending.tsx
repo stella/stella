@@ -4,7 +4,6 @@ import { SwitchFace } from "@stll/ui/control-face";
 import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
-import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
  * Billing drafts (`BillingDraftsCard`), beside their pending phase: the
@@ -15,24 +14,6 @@ import { SettingsSectionPending } from "@/routes/_protected.settings/-components
 
 /** Names the switch's row (`settingsRowIds`). */
 export const BILLING_DRAFTS_ROW_ID = "ai-billing-drafts";
-
-/** The billing drafts section in both phases. */
-export const BillingDraftsCardFrame = ({
-  action,
-  children,
-}: {
-  /** The way to the skills that hold the files. */
-  action?: ReactNode;
-  /** The section's rows. */
-  children: ReactNode;
-}) => (
-  <SettingsSectionPending
-    action={action}
-    title="settings.organization.billingDrafts.title"
-  >
-    {children}
-  </SettingsSectionPending>
-);
 
 /** The switch's row in both phases. */
 export const BillingDraftsSwitchFrame = ({

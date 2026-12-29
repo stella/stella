@@ -591,7 +591,9 @@
     "hardDeadline": "Verbindliche Frist",
     "hardDeadlineOverdue": "Verbindliche Frist überschritten",
     "linkEntity": "Element verknüpfen",
+    "linkFailed": "Der Eintrag konnte nicht verknüpft werden",
     "linkedEntities": "Verknüpfte Elemente",
+    "links": "Verknüpfungen",
     "markDone": "Als erledigt markieren",
     "myTasksTitle": "Meine Aufgaben",
     "myWorkTitle": "Meine Arbeit",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# Aktivität} other {# Aktivitäten}}",
         "sources": {
-          "chat": "Chat-Unterhaltung",
           "mcp": "Verbundenes Werkzeug"
         },
         "targetDeleted": "gelöscht",

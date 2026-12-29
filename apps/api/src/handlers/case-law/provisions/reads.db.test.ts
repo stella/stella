@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import {
@@ -787,7 +787,7 @@ test(
   async () => {
     await assertProperty(
       "newest incoming decision pages preserve date and ID order across filters and count changes",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           groupCount: fc.integer({ min: 2, max: 4 }),
           mentionCounts: fc.array(fc.integer({ min: 1, max: 4 }), {

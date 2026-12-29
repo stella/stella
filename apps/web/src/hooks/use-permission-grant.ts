@@ -51,31 +51,3 @@ export const usePermissionGrant = <const P extends PermissionInput>(
       return panic("Unhandled member standing");
   }
 };
-
-/**
- * The grant a whole page depends on. A role change denies it at once; a role
- * that merely failed to refresh keeps the last answer, since taking the page
- * away would drop what the person typed. The API checks every read either way.
- */
-export const usePageGrant = <const P extends PermissionInput>(
-  permissions: P,
-): PermissionGrantState<P> => {
-  const standing = useMemberStanding(permissions);
-  switch (standing.type) {
-    case "pending":
-      return { type: "pending" };
-    case "unreadable":
-      return standing.lastKnown === null
-        ? { type: "denied" }
-        : grantStateFor({ ...standing.lastKnown, permissions });
-    case "known":
-      return grantStateFor({
-        role: standing.role,
-        billingAccess: standing.billingAccess,
-        permissions,
-      });
-    default:
-      standing satisfies never;
-      return panic("Unhandled member standing");
-  }
-};

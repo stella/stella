@@ -39,6 +39,7 @@ import {
   recountDueLibraryUsage,
   recountLibraryUsageItems,
 } from "@/api/lib/templates/library-usage/recount";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -197,12 +198,26 @@ const refusalOf = async (run: Promise<unknown>): Promise<string> =>
       return messages.join(" | ");
     });
 
+const joinOrganization = async (
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+) => {
+  await db.insert(organizationMembers).values({
+    id: `member-${userId}`,
+    organizationId,
+    userId,
+    role: "member",
+    createdAt: NOW,
+  });
+};
+
 /** A private skill of `owner` in `org`, written past row security. */
 const insertPrivateSkill = async (
   id: SafeId<"agentSkill">,
   org: SafeId<"organization">,
   owner: SafeId<"user">,
-) =>
+) => {
+  await joinOrganization(org, owner);
   await db.insert(agentSkills).values({
     id,
     organizationId: org,
@@ -217,6 +232,7 @@ const insertPrivateSkill = async (
     body: "Review.",
     enabled: true,
   });
+};
 
 /** A raw usage row of the request role, in the columns it may insert. */
 const insertUsageRow = async (
@@ -249,6 +265,10 @@ describe.skipIf(!enabled)("library usage", () => {
         createdAt: NOW,
       })),
     );
+    await recordNewOrganizationAccessState(db, {
+      organizationId: orgA,
+      now: NOW,
+    });
     await db.insert(user).values(
       [alice, bob, carol].map((id) => ({
         id,
@@ -389,6 +409,7 @@ describe.skipIf(!enabled)("library usage", () => {
 
     test("a use counts only against an item the person can still read", async () => {
       await insertPrivateSkill(PRIVATE_SKILL, orgA, alice);
+      await joinOrganization(orgA, bob);
       await record(alice, orgA, [skillUse(PRIVATE_SKILL, "alice-1")]);
       // Her use is counted, so nothing is due for the item any more.
       await db
@@ -407,13 +428,7 @@ describe.skipIf(!enabled)("library usage", () => {
     });
 
     test("a use recorded after its operation commits needs the person's membership", async () => {
-      await db.insert(organizationMembers).values({
-        id: `member-${alice}`,
-        organizationId: orgA,
-        userId: alice,
-        role: "member",
-        createdAt: NOW,
-      });
+      await joinOrganization(orgA, alice);
       const recordAfterCommit = async (
         person: SafeId<"user">,
         entity: string,

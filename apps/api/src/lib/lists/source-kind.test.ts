@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { LIST_SOURCE_KINDS } from "@stll/api-contract/list-source-kinds";
 import { assertProperty } from "@stll/property-testing";
@@ -16,8 +16,8 @@ const kindsArbitrary = fc.array(fc.constantFrom(...LIST_SOURCE_KINDS), {
 });
 
 describe("factTier", () => {
-  test("a fact's tier is the best kind among its sources, unsourced without one", () => {
-    assertProperty(
+  test("a fact's tier is the best kind among its sources, unsourced without one", async () => {
+    await assertProperty(
       "a fact's tier is the best kind among its sources, unsourced without one",
       fc.property(kindsArbitrary, (kinds) => {
         const tier = factTier(kinds);
@@ -37,8 +37,8 @@ describe("factTier", () => {
     );
   });
 
-  test("the sources count as a set: order and repeats change nothing", () => {
-    assertProperty(
+  test("the sources count as a set: order and repeats change nothing", async () => {
+    await assertProperty(
       "the sources count as a set: order and repeats change nothing",
       fc.property(kindsArbitrary, kindsArbitrary, (kinds, more) => {
         expect(factTier(kinds.toReversed())).toBe(factTier(kinds));

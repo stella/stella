@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {
@@ -75,7 +75,7 @@ describe("a page's running header", () => {
   test("a page turn at any line leaves every paragraph whole", async () => {
     await assertProperty(
       "a page turn at any line leaves every paragraph whole",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 0, max: 4 }), {
           minLength: 3,
           maxLength: 6,

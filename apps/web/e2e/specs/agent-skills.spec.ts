@@ -8,9 +8,9 @@ import {
 
 import { GUIDE_ANCHORS } from "../../src/features/guides/guide-anchors";
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiDelete, apiGet, apiStatus } from "../helpers/api";
-import { test } from "../helpers/member-test";
-import type { ApiOk } from "../helpers/route-mock";
+import { apiDelete, apiGet, apiPost, apiStatus } from "../helpers/api";
+import { readOrganizationSession, test } from "../helpers/member-test";
+import { apiJson, type ApiOk, respond } from "../helpers/route-mock";
 import { openSkillText } from "../helpers/skill-page";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
@@ -23,6 +23,7 @@ const SKILL_URL_PATTERN =
   /\/knowledge\/tools\/skills\/(?<skillId>[0-9a-f-]{36})$/u;
 
 type SkillPayload = ApiOk<"v1/skills/:skillId", "get">;
+type SkillGrants = ApiOk<"v1/skills/access/list", "get">;
 
 const escapeRegExp = (text: string) =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -39,6 +40,10 @@ const skillIdFromUrl = (page: Page): string => {
 const isSkillPatch = (skillId: string) => (response: Response) =>
   response.request().method() === "PATCH" &&
   new URL(response.url()).pathname.endsWith(`/v1/skills/${skillId}`);
+
+// The recipient a new team skill is shared with, in the gallery and in the
+// skill's list of who has access.
+const EVERYONE = "Everyone in the firm";
 
 type CreateFromBlueprintOptions = {
   blueprint: string;
@@ -75,8 +80,8 @@ const createSkillFromBlueprint = async ({
   const visibility = gallery.getByRole("combobox", { name: "Visibility" });
   if (scope === "team") {
     await visibility.click();
-    await page.getByRole("option", { name: "Everyone in the team" }).click();
-    await expect(visibility).toContainText("Everyone in the team");
+    await page.getByRole("option", { name: EVERYONE }).click();
+    await expect(visibility).toContainText(EVERYONE);
   }
   await gallery
     .getByRole("button", { name: new RegExp(blueprint, "u") })
@@ -115,13 +120,53 @@ const commitSkillField = async ({
   expect((await saved).ok()).toBe(true);
 };
 
+const showAccess = async (page: Page) => {
+  await page
+    .getByRole("button", { name: "Who has access", exact: true })
+    .click();
+  await expect(page.getByRole("dialog", { name: /^Share /u })).toBeVisible();
+};
+
+const saveAccess = async (
+  page: Page,
+  skillId: string,
+  change: "grant" | "remove" = "grant",
+) => {
+  const dialog = page.getByRole("dialog", { name: /^Share /u });
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  if (change === "grant") {
+    const review = dialog.getByRole("button", { name: "Review", exact: true });
+    await expect(review).toHaveCount(5);
+    for (let index = 0; index < 5; index += 1) {
+      await review.first().click();
+      await dialog
+        .getByRole("button", { name: "Share as it is", exact: true })
+        .nth(index)
+        .click();
+    }
+  } else {
+    await expect(
+      dialog.getByRole("button", { name: "Review", exact: true }),
+    ).toHaveCount(0);
+  }
+  await expect(save).toBeEnabled();
+  const changed = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith(`/v1/skills/${skillId}/share`),
+  );
+  await save.click();
+  expect((await changed).ok()).toBe(true);
+  await expect(page.getByRole("dialog", { name: /^Share /u })).toHaveCount(0);
+};
+
 test(
-  "a team skill is authored, used in chat, read by members, and removed",
+  "a team skill is authored, used in chat, read by members, shared with one of them, and removed",
   { tag: CORE_WORKFLOW.teamSkill },
   async ({
     browser,
     browserErrors,
-    member: { api: memberApi },
+    member: { api: memberApi, userId: memberId },
     page,
     request,
   }) => {
@@ -177,7 +222,20 @@ test(
       });
       await publish.click();
       await expect(publish).toHaveCount(0);
-      await expect(page.getByText("Everyone in the firm")).toBeVisible();
+      // The owner administers the skill: everyone reads it, and the owner may
+      // change that.
+      await showAccess(page);
+      const everyone = page.getByRole("button", {
+        name: EVERYONE,
+        exact: true,
+      });
+      await expect(everyone).toContainText("Can see");
+      await everyone.click();
+      await expect(
+        page.getByRole("menuitem", { name: "Remove", exact: true }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(disableSkill).toBeVisible();
 
       const expectedSkill = {
@@ -188,6 +246,7 @@ test(
         scope: "team",
       };
       const skillPath = `/skills/${createdTeamSkillId}`;
+      const teamSkillPage = `/knowledge/tools/skills/${createdTeamSkillId}`;
       const saved = await apiGet<SkillPayload>(request, skillPath);
       expect(saved).toMatchObject(expectedSkill);
 
@@ -284,19 +343,20 @@ test(
         // Edit access reads as none until the member role loads (either
         // piggybacked onto two-factor-requirement or from the role endpoint), so
         // wait for it before asserting the controls stay absent.
-        const memberRoleLoaded = memberPage.waitForResponse(
-          (response) =>
-            (response.url().includes("/v1/me/two-factor-requirement") ||
-              response
-                .url()
-                .includes("/organization/get-active-member-role")) &&
-            response.ok(),
-        );
-        await memberPage.goto(`/knowledge/tools/skills/${teamSkillId}`, {
-          waitUntil: "commit",
-        });
-        await memberRoleLoaded;
-        await openSkillText(memberPage);
+        const openTeamSkillAsMember = async () => {
+          const memberRoleLoaded = memberPage.waitForResponse(
+            (response) =>
+              (response.url().includes("/v1/me/two-factor-requirement") ||
+                response
+                  .url()
+                  .includes("/organization/get-active-member-role")) &&
+              response.ok(),
+          );
+          await memberPage.goto(teamSkillPage, { waitUntil: "commit" });
+          await memberRoleLoaded;
+          await openSkillText(memberPage);
+        };
+        await openTeamSkillAsMember();
         const memberName = memberPage.getByRole("textbox", {
           name: "Name",
           exact: true,
@@ -313,16 +373,131 @@ test(
           expectedSkill,
         );
         await openSkillSettings(memberPage);
-        await expect(memberName).toHaveValue(teamSkillName);
-        await expect(memberName).not.toBeEditable();
+        // Whoever cannot edit reads the settings as text, with the list of who
+        // has access but nothing to change it with.
+        await showAccess(memberPage);
+        const memberAccess = memberPage
+          .getByRole("listitem")
+          .filter({ hasText: EVERYONE });
+        await expect(memberAccess).toContainText("Can see");
+        await expect(memberAccess.getByRole("combobox")).toHaveCount(0);
+        await expect(memberAccess.getByRole("button")).toHaveCount(0);
         await expect(
-          memberPage.getByText("Everyone in the firm"),
-        ).toBeVisible();
+          memberPage.getByRole("combobox", { name: "Add people or groups" }),
+        ).toHaveCount(0);
+        await memberPage
+          .getByRole("button", { name: "Cancel", exact: true })
+          .click();
+        await expect(
+          memberPage
+            .getByRole("listitem")
+            .filter({ has: memberPage.getByText("Name", { exact: true }) })
+            .getByText(teamSkillName, { exact: true }),
+        ).toHaveText(teamSkillName);
+        await expect(memberName).toHaveCount(0);
         await expect(
           memberPage.getByRole("button", { name: /^Switch (?:on|off)$/u }),
         ).toHaveCount(0);
 
-        // 4. The member starts a private skill from a blueprint; the gallery
+        // 4. The owner adds the member, lets them edit, and takes that back.
+        //    Each time the reopened page, the stored grants and what the
+        //    member may do agree, and everyone else's access stays as it was.
+        const { user: colleague } = await readOrganizationSession(memberApi);
+        const everyoneTier = page.getByRole("button", {
+          name: EVERYONE,
+          exact: true,
+        });
+        const memberTier = page.getByRole("button", {
+          name: colleague.name,
+          exact: true,
+        });
+        const openAccess = async () => {
+          await page.goto(teamSkillPage, { waitUntil: "commit" });
+          await openSkillText(page);
+          await expect(description).toHaveValue(teamSkillDescription, {
+            timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+          });
+          await openSkillSettings(page);
+          await showAccess(page);
+          await expect(everyoneTier).toContainText("Can see");
+        };
+        const storedAccess = async () => {
+          const { grants } = await apiGet<SkillGrants>(
+            request,
+            `/skills/access/list?skillId=${createdTeamSkillId}`,
+          );
+          return {
+            everyone: grants
+              .filter(({ granteeType }) => granteeType === "organization")
+              .map(({ tier }) => tier),
+            member: grants
+              .filter(({ granteeUserId }) => granteeUserId === memberId)
+              .map(({ tier }) => tier),
+          };
+        };
+
+        await openAccess();
+        await page
+          .getByRole("combobox", { name: "Add people or groups" })
+          .fill(colleague.email);
+        await page
+          .getByRole("option", {
+            name: new RegExp(escapeRegExp(colleague.email), "u"),
+          })
+          .click();
+        await expect(memberTier).toContainText("Can see");
+        expect(await storedAccess()).toEqual({
+          everyone: ["view"],
+          member: [],
+        });
+        await saveAccess(page, createdTeamSkillId);
+        await openAccess();
+        await expect(memberTier).toContainText("Can see");
+        expect(await storedAccess()).toEqual({
+          everyone: ["view"],
+          member: ["view"],
+        });
+        await memberTier.click();
+        await page.getByRole("menuitemradio", { name: /Can edit/u }).click();
+        await saveAccess(page, createdTeamSkillId);
+
+        await openAccess();
+        await expect(memberTier).toContainText("Can edit");
+        expect(await storedAccess()).toEqual({
+          everyone: ["view"],
+          member: ["edit"],
+        });
+        await openTeamSkillAsMember();
+        await expect(memberDescription).toBeEditable({
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
+        expect(await apiGet<SkillPayload>(memberApi, skillPath)).toMatchObject({
+          ...expectedSkill,
+          editAccess: "content",
+        });
+
+        await memberTier.click();
+        await page
+          .getByRole("menuitem", { name: "Remove", exact: true })
+          .click();
+        await saveAccess(page, createdTeamSkillId, "remove");
+        await openAccess();
+        await expect(memberTier).toHaveCount(0);
+        expect(await storedAccess()).toEqual({
+          everyone: ["view"],
+          member: [],
+        });
+        await openTeamSkillAsMember();
+        await expect(memberDescription).toHaveValue(teamSkillDescription, {
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
+        await expect(memberDescription).not.toBeEditable();
+        expect(await apiGet<SkillPayload>(memberApi, skillPath)).toMatchObject({
+          ...expectedSkill,
+          editAccess: "none",
+        });
+
+        // 5. The member starts a private skill from a blueprint; the gallery
         //    defaults to private visibility, and the draft is listed for them.
         const memberGallery = await openBlueprintGallery(memberPage);
         const answerFromSources = memberGallery.getByRole("button", {
@@ -347,8 +522,22 @@ test(
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
         });
         await expect(
-          memberPage.getByText("Only me", { exact: true }).first(),
+          memberPage.getByRole("button", { name: "Share", exact: true }),
+        ).toHaveCount(0);
+        // A private skill is marked as the member's own and has no access list;
+        // unbound, it is used in all matters.
+        await expect(
+          memberPage.getByText("Only me", { exact: true }),
         ).toBeVisible();
+        await expect(
+          memberPage.getByText("Who has access", { exact: true }),
+        ).toHaveCount(0);
+        await expect(
+          memberPage
+            .getByRole("listitem")
+            .filter({ has: memberPage.getByText("Used in", { exact: true }) })
+            .getByText("All matters", { exact: true }),
+        ).toContainText("All matters");
         await commitSkillField({
           field: privateName,
           page: memberPage,
@@ -369,7 +558,7 @@ test(
         await memberContext.close();
       }
 
-      // 5. The owner removes the team skill from the catalogue, confirming first.
+      // 6. The owner removes the team skill from the catalogue, confirming first.
       await page.goto("/knowledge/tools?kind=skill", { waitUntil: "commit" });
       const teamSkillRow = page.getByRole("group", {
         name: new RegExp(escapeRegExp(teamSkillName), "u"),
@@ -399,3 +588,333 @@ test(
     }
   },
 );
+
+for (const publish of [false, true]) {
+  test(`two admins changing the same person must reconcile before saving ${publish ? "with a new publication" : "with the same publication"}`, async ({
+    page,
+    request,
+    browserErrors,
+    member: { api: memberApi, userId },
+  }) => {
+    const { user: colleague } = await readOrganizationSession(memberApi);
+    const { id } = await apiPost<{ id: string }>(request, "/skills", {
+      name: `Lease notice ${randomUUID().slice(0, 8)}`,
+      description: "Check notice dates.",
+      body: "Read the notice period.",
+      scope: "private",
+    });
+    const skill = `/skills/${id}`;
+    const target = {
+      granteeType: "user",
+      granteeGroupId: null,
+      granteeUserId: userId,
+    };
+    try {
+      const { copyVersion } = await apiGet<SkillPayload>(
+        request,
+        `${skill}?state=draft`,
+      );
+      await apiPost(request, `${skill}/publish`, {
+        expectedCopyVersion: copyVersion,
+      });
+      const { reviewId } = await apiGet<
+        ApiOk<"v1/skills/:skillId/share", "get">
+      >(request, `${skill}/share`);
+      await apiPost(request, `${skill}/share`, {
+        reviewId,
+        acknowledged: [],
+        changes: [{ ...target, previous: null, tier: "admin" }],
+      });
+      await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
+      await openSkillSettings(page);
+      await showAccess(page);
+      const dialog = page.getByRole("dialog", { name: /^Share /u });
+      await dialog
+        .getByRole("button", { name: colleague.name, exact: true })
+        .click();
+      await page.getByRole("menuitemradio", { name: /Can see/u }).click();
+      const save = dialog.getByRole("button", { name: "Save", exact: true });
+      const stored = async () =>
+        (
+          await apiGet<SkillGrants>(
+            request,
+            `/skills/access/list?skillId=${id}`,
+          )
+        ).grants.find((g) => g.granteeUserId === userId)?.tier;
+      if (publish) {
+        await dialog.getByRole("combobox").fill("Everyone");
+        await page
+          .getByRole("option", { name: /Everyone in the firm/u })
+          .click();
+        await expect(save).toBeEnabled();
+      }
+      // The second admin saves first, while the first admin's request is in flight.
+      await page.route(
+        `**/v1/skills/${id}/share`,
+        async (route) => {
+          expect(route.request().method()).toBe("POST");
+          if (publish) {
+            const version = async () =>
+              (await apiGet<SkillPayload>(memberApi, `${skill}?state=draft`))
+                .copyVersion;
+            await apiPost(memberApi, `${skill}/resources`, {
+              path: "references/dates.md",
+              content: "Check the end date.",
+              expectedCopyVersion: await version(),
+            });
+            await apiPost(memberApi, `${skill}/publish`, {
+              expectedCopyVersion: await version(),
+            });
+          }
+          await apiPost(memberApi, `${skill}/share`, {
+            reviewId: null,
+            acknowledged: [],
+            changes: [{ ...target, previous: "admin", tier: "edit" }],
+          });
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      browserErrors.expectCaptured(
+        /Failed to load resource:.*409.*skills\/[^/]+\/share/u,
+      );
+      await save.click();
+      await expect(dialog.getByRole("alert")).toContainText(colleague.name);
+      await expect(dialog.getByRole("alert")).toContainText(
+        "access was changed elsewhere from Admin to Can edit. You chose Can see.",
+      );
+      await expect(dialog.getByRole("alert")).toContainText("Can see");
+      await expect(save).toHaveCount(0);
+      await expect(
+        dialog.getByRole("button", { name: "Leave Can edit" }),
+      ).toBeVisible();
+      expect(await stored()).toBe("edit");
+      await dialog.getByRole("button", { name: "Change to Can see" }).click();
+      expect(await stored()).toBe("edit");
+      if (publish) {
+        await expect(dialog.getByRole("alert")).toHaveText(
+          "The review was updated. No files need review.",
+        );
+      } else {
+        await expect(dialog.getByRole("alert")).toHaveCount(0);
+      }
+      await save.click();
+      await expect(dialog).toHaveCount(0);
+      expect(await stored()).toBe("view");
+    } finally {
+      await apiDelete(request, skill);
+    }
+  });
+}
+
+test("reviewing a file preserves the chosen recipient until the author shares", async ({
+  browserErrors,
+  page,
+  request,
+  member: { api: memberApi },
+}) => {
+  const { user: colleague } = await readOrganizationSession(memberApi);
+  const { id } = await apiPost<{ id: string }>(request, "/skills", {
+    name: `Lease terms ${randomUUID().slice(0, 8)}`,
+    description: "Check the end date.",
+    body: "Apply references/terms.md to the lease.",
+    scope: "private",
+  });
+  const skill = `/skills/${id}`;
+  const file = "references/terms.md";
+  try {
+    const draft = async () =>
+      await apiGet<SkillPayload>(request, `${skill}?state=draft`);
+    await apiPost(request, `${skill}/resources`, {
+      path: file,
+      content: "Read the dates. <!-- sample note -->",
+      expectedCopyVersion: (await draft()).copyVersion,
+    });
+    await apiPost(request, `${skill}/publish`, {
+      expectedCopyVersion: (await draft()).copyVersion,
+    });
+    // Keep an earlier review open while a new version is published.
+    const previous = await apiGet<ApiOk<"v1/skills/:skillId/share", "get">>(
+      request,
+      `${skill}/share`,
+    );
+    const changedFile = "references/dates.md";
+    await apiPost(request, `${skill}/resources`, {
+      path: changedFile,
+      content: "Check notice. <!-- sample note -->",
+      expectedCopyVersion: (await draft()).copyVersion,
+    });
+    await apiPost(request, `${skill}/publish`, {
+      expectedCopyVersion: (await draft()).copyVersion,
+    });
+    const previewRoute = `**/v1/skills/${id}/share`;
+    await page.route(previewRoute, async (route) => {
+      expect(route.request().method()).toBe("GET");
+      await respond(
+        route,
+        apiJson("v1/skills/:skillId/share", "get", previous),
+      );
+    });
+    await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
+    const share = { name: "Share", exact: true };
+    const dialog = page.getByRole("dialog", { name: /^Share /u });
+    const openShare = async () => {
+      await openSkillSettings(page);
+      await page.getByRole("button", share).click();
+      await expect(dialog).toContainText(file);
+    };
+    await openShare();
+    const people = dialog.getByRole("combobox", {
+      name: "Add people or groups",
+    });
+    await people.fill(colleague.email);
+    await expect(
+      page.getByRole("option", {
+        name: new RegExp(escapeRegExp(colleague.email), "u"),
+      }),
+    ).toBeVisible();
+    await people.press("ArrowDown");
+    await people.press("Enter");
+    const level = dialog.getByRole("button", {
+      name: colleague.name,
+      exact: true,
+    });
+    await expect(level).toContainText("Can see");
+    await level.click();
+    await page.getByRole("menuitemradio", { name: /Can edit/u }).click();
+    await expect(
+      page.getByRole("menuitemradio", { name: /Can edit/u }),
+    ).toHaveCount(0);
+    await expect(level).toContainText("Can edit");
+    await expect(dialog.getByRole("button", share)).toBeDisabled();
+    const review = dialog.getByRole("button", { name: "Review", exact: true });
+    await review.click();
+    await dialog.getByRole("button", { name: "Edit the skill first" }).click();
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("file"))
+      .toBe(file);
+    expect(await apiStatus(memberApi, skill)).toBe(404);
+    await openShare();
+    await expect(level).toContainText("Can edit");
+    await review.click();
+    await dialog
+      .getByRole("button", { name: "Share as it is", exact: true })
+      .click();
+    await page.unroute(previewRoute);
+    browserErrors.expectCaptured(
+      /Failed to load resource:.*409.*skills\/[^/]+\/share/u,
+    );
+    await dialog.getByRole("button", share).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "Review the files again. Something changed.",
+    );
+    await expect(
+      dialog.getByText("Review 2 files first").filter({ visible: true }),
+    ).toBeVisible();
+    await expect(dialog.getByRole("button", share)).toBeDisabled();
+    await expect(level).toContainText("Can edit");
+    expect(await apiStatus(memberApi, skill)).toBe(404);
+    for (const path of [file, changedFile]) {
+      const row = dialog.getByRole("listitem").filter({ hasText: path });
+      await row.getByRole("button", { name: "Review", exact: true }).click();
+      await row
+        .getByRole("button", { name: "Share as it is", exact: true })
+        .click();
+    }
+    await dialog.getByRole("button", share).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await apiGet<SkillPayload>(memberApi, skill)).toMatchObject({
+      id,
+      scope: "team",
+      editAccess: "content",
+      resources: expect.arrayContaining([
+        expect.objectContaining({
+          path: file,
+          content: "Read the dates. <!-- sample note -->",
+        }),
+      ]),
+    });
+  } finally {
+    await apiDelete(request, skill);
+  }
+});
+
+test("a member shares a published skill with everyone and is named in the audit log", async ({
+  browser,
+  browserErrors,
+  member: { api: memberApi, userId },
+  request,
+}) => {
+  const context = await newWatchedContext(browser, {
+    baseURL: WEB_BASE_URL,
+    storageState: await memberApi.storageState(),
+  });
+  const page = await context.newPage();
+  const detach = browserErrors.trackPage(page);
+  const { id } = await apiPost<{ id: string }>(memberApi, "/skills", {
+    scope: "private",
+    name: `Notice dates ${randomUUID().slice(0, 8)}`,
+    description: "Check the end date.",
+    body: "Check the notice period.",
+  });
+  const path = `/skills/${id}`;
+  try {
+    const { copyVersion } = await apiGet<SkillPayload>(
+      memberApi,
+      `${path}?state=draft`,
+    );
+    await apiPost(memberApi, `${path}/publish`, {
+      expectedCopyVersion: copyVersion,
+    });
+    await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
+    await openSkillSettings(page);
+    const share = { name: "Share", exact: true };
+    await page.getByRole("button", share).click();
+    const dialog = page.getByRole("dialog", { name: /^Share /u });
+    const field = dialog.getByRole("combobox", {
+      name: "Add people or groups",
+    });
+    await field.fill("Everyone");
+    await page.getByRole("option", { name: /Everyone in the firm/u }).click();
+    await expect(
+      dialog.getByRole("button", { name: "Everyone in the firm" }),
+    ).toContainText("Can see");
+    expect(await apiStatus(request, path)).toBe(404);
+    await dialog.getByRole("button", share).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await apiGet<SkillPayload>(request, path)).toMatchObject({
+      scope: "team",
+      id,
+    });
+    const filter = new URLSearchParams({
+      resourceId: id,
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+      userId,
+    });
+    await expect
+      .poll(
+        async () =>
+          (
+            await apiGet<ApiOk<"v1/audit-logs", "get">>(
+              request,
+              `/audit-logs?${filter}`,
+            )
+          ).items,
+      )
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            userId,
+            changes: expect.objectContaining({
+              scope: { old: "private", new: "team" },
+            }),
+          }),
+        ]),
+      );
+  } finally {
+    detach();
+    await context.close();
+    await apiDelete(memberApi, path);
+  }
+});

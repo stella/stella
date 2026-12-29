@@ -265,21 +265,44 @@ type SuggestionList = ApiOk<
   "get"
 >;
 
-test(
-  "an accepted suggestion whose text was never saved is offered again after a crash",
-  { tag: CORE_WORKFLOW.aiAcceptUnsaved },
-  async ({ page, request, browserErrors }, testInfo) => {
+for (const { name, tag, isAnswered, isSaved } of [
+  {
+    name: "an accepted suggestion whose text was never saved is offered again after a crash",
+    tag: CORE_WORKFLOW.aiAcceptUnsaved,
+    isAnswered: true,
+    isSaved: false,
+  },
+  {
+    name: "a suggestion accepted before the page knows that it is stored is offered again after a crash",
+    tag: CORE_WORKFLOW.aiAcceptUnanswered,
+    isAnswered: false,
+    isSaved: false,
+  },
+  {
+    name: "a suggestion whose text was saved before a crash changes the document once",
+    tag: CORE_WORKFLOW.aiAcceptSaved,
+    isAnswered: false,
+    isSaved: true,
+  },
+]) {
+  test(name, { tag }, async ({ page, request, browserErrors }, testInfo) => {
     const workspace = await createTestWorkspace(request, "ai-docx-unsaved");
     const interrupted = await page.context().newPage();
     const detach = browserErrors.trackPage(interrupted);
     try {
-      const { currentField, entityId, expectParagraph, history, sendEdit } =
-        await openDocxChat({
-          page: interrupted,
-          request,
-          workspace,
-          mode: "manual",
-        });
+      const {
+        currentField,
+        entityId,
+        expectParagraph,
+        history,
+        originalText,
+        sendEdit,
+      } = await openDocxChat({
+        page: interrupted,
+        request,
+        workspace,
+        mode: "manual",
+      });
       const versions = await history();
       const original = await currentField();
       const bytes = await apiDownloadFileField(
@@ -287,11 +310,12 @@ test(
         workspace.id,
         original.id,
       );
+      const suggestionsPath = `/docx-suggestions/${workspace.id}/entity/${entityId}`;
       const readPending = async () =>
         (
           await apiGet<SuggestionList>(
             request,
-            `/docx-suggestions/${workspace.id}/entity/${entityId}?status=pending`,
+            `${suggestionsPath}?status=pending`,
           )
         ).items;
       const reviewBar = (tab: Page) =>
@@ -300,33 +324,75 @@ test(
         reviewBar(tab)
           .getByRole("button")
           .filter({ hasText: /^Accept$/u });
+      const isStorePath = (url: URL) =>
+        url.pathname.replace(/\/$/u, "") === `/v1${suggestionsPath}`;
 
+      // The page lists a suggestion before the server has stored it.
+      const stored = Promise.withResolvers<boolean>();
+      if (isAnswered) {
+        interrupted.on("response", (response) => {
+          if (
+            response.request().method() === "PUT" &&
+            isStorePath(new URL(response.url()))
+          ) {
+            stored.resolve(response.ok());
+          }
+        });
+      } else {
+        await interrupted.route(isStorePath, async (route) => {
+          if (route.request().method() !== "PUT") {
+            await route.fallback();
+            return;
+          }
+          // The server stores it, and the page is never told.
+          stored.resolve((await route.fetch(ready)).ok());
+        });
+      }
+      const decisions: string[] = [];
+      interrupted.on("request", (sent) => {
+        if (sent.method() === "PATCH" && sent.url().endsWith("/resolve")) {
+          decisions.push(sent.url());
+        }
+      });
       await sendEdit(MOCK_CHAT_PROMPT.reviewDocument);
       await expect(acceptIn(interrupted)).toBeVisible(ready);
+      expect(await stored.promise).toBe(true);
       const pending = await readPending();
       expect(pending).toHaveLength(1);
 
-      // No autosave reaches the server, as when the connection drops.
-      const unsaved = Promise.withResolvers<undefined>();
-      await interrupted.route(
-        /\/desktop-edit-sessions\/[^/]+\/checkpoint$/u,
-        async (route) => {
+      // Either the text is saved, or no autosave reaches the server, as when
+      // the connection drops.
+      const autosaved = Promise.withResolvers<boolean>();
+      const checkpoint = /\/desktop-edit-sessions\/[^/]+\/checkpoint$/u;
+      if (isSaved) {
+        interrupted.on("response", (response) => {
+          if (checkpoint.test(new URL(response.url()).pathname)) {
+            autosaved.resolve(response.ok());
+          }
+        });
+      } else {
+        await interrupted.route(checkpoint, async (route) => {
           await route.abort("connectionreset");
-          unsaved.resolve(undefined);
-        },
-      );
-      const [resolved] = await Promise.all([
-        interrupted.waitForResponse(
-          (response) =>
-            response.request().method() === "PATCH" &&
-            new URL(response.url()).pathname.endsWith("/resolve"),
-          ready,
-        ),
-        acceptIn(interrupted).click(ready),
-      ]);
-      expect(await resolved.json()).toMatchObject({ updated: true });
+          autosaved.resolve(false);
+        });
+      }
+      if (isAnswered) {
+        const [resolved] = await Promise.all([
+          interrupted.waitForResponse(
+            (response) =>
+              response.request().method() === "PATCH" &&
+              new URL(response.url()).pathname.endsWith("/resolve"),
+            ready,
+          ),
+          acceptIn(interrupted).click(ready),
+        ]);
+        expect(await resolved.json()).toMatchObject({ updated: true });
+      } else {
+        await acceptIn(interrupted).click(ready);
+      }
       await expectParagraph("revised agreement");
-      await unsaved.promise;
+      expect(await autosaved.promise).toBe(isSaved);
+      expect(decisions).toHaveLength(isAnswered ? 1 : 0);
 
       const client = await page.context().newCDPSession(interrupted);
       const crashed = interrupted.waitForEvent("crash", ready);
@@ -358,6 +424,55 @@ test(
         current.id,
       );
       expect(saved.equals(bytes)).toBe(true);
+      if (isSaved) {
+        // Accepting opens the draft, which holds the text already.
+        await acceptIn(page).click(ready);
+        await expect(
+          page.getByText(
+            "The text of this suggestion is already in the document, so it was not inserted again.",
+          ),
+        ).toBeVisible(ready);
+        await expect(acceptIn(page)).toBeHidden(ready);
+        await expect(
+          page.getByText("The text changed after this suggestion was made."),
+        ).toBeHidden();
+        const pane = page.locator('[data-slot="inspector-dock-pane"]');
+        const runs = pane.locator(".layout-run-text:visible");
+        const text = (await runs.allTextContents()).join("");
+        expect(text.split("revised agreement")).toHaveLength(2);
+        // Until the draft is published, the suggestion belongs to it.
+        await expect.poll(readPending, ready).toEqual(
+          pending.map((suggestion) => ({
+            ...suggestion,
+            appliedMode: "tracked-changes",
+            draftHolder: "self",
+          })),
+        );
+        expect(await history()).toEqual(versions);
+
+        await pane
+          .locator('[data-slot="inspector-panel-header"]')
+          .getByRole("button", { name: "Close", exact: true })
+          .click(ready);
+        await expect.poll(history, ready).toHaveLength(versions.length + 1);
+        expect((await history()).slice(1)).toEqual(versions);
+        const { items: accepted } = await apiGet<SuggestionList>(
+          request,
+          `${suggestionsPath}?status=accepted`,
+        );
+        expect(accepted.map(({ id }) => id)).toEqual(
+          pending.map(({ id }) => id),
+        );
+        expect(await readPending()).toEqual([]);
+        const published = await apiDownloadFileField(
+          request,
+          workspace.id,
+          (await currentField()).id,
+        );
+        expect(plainDocumentText(await readDocumentXml(published))).toBe(
+          originalText.replace("test document", "revised agreement"),
+        );
+      }
     } finally {
       detach();
       await interrupted.close();
@@ -365,8 +480,8 @@ test(
         leave: { page, testInfo },
       });
     }
-  },
-);
+  });
+}
 
 for (const { status, tag, button } of [
   { status: "accepted", tag: CORE_WORKFLOW.aiAccept, button: /^Accept$/u },

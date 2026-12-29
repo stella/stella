@@ -14,6 +14,7 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { formatCurrencyAmount } =
   await import("@/components/billing/format-currency");
+const { InvoiceShare } = await import("./invoice-share");
 const { OutstandingLead } = await import("./matter-outstanding");
 
 afterEach(cleanup);
@@ -33,6 +34,59 @@ const invoice = {
   settlement: { kind: "open" },
   status: "sent",
 } as const satisfies Invoices[number];
+
+const cell = (row: Invoices[number]) => (
+  <IntlProvider locale="en" messages={messages} timeZone="UTC">
+    <InvoiceShare invoice={row} />
+  </IntlProvider>
+);
+
+test("show the remaining balance beside the original share after receipts or credits", () => {
+  const view = render(cell(invoice));
+  const money = (amount: number) =>
+    formatCurrencyAmount(amount, invoice.currency);
+  expect(view.container.textContent).toBe(
+    `${money(12_000)}Outstanding ${money(3000)}`,
+  );
+  view.rerender(cell({ ...invoice, paidAmount: 0, outstandingAmount: 2000 }));
+  expect(view.container.textContent).toBe(
+    `${money(12_000)}Outstanding ${money(2000)}`,
+  );
+  view.rerender(cell({ ...invoice, matterShare: 2500 }));
+  expect(view.container.textContent).toBe(money(2500));
+});
+
+test("show a remaining refund only on the whole original", () => {
+  const overpaid = {
+    ...invoice,
+    status: "paid",
+    outstandingAmount: 0,
+    settlement: { kind: "overpaid", refundAmount: 1500 },
+  } as const;
+  const view = render(cell(overpaid));
+  expect(view.container.textContent).toBe(
+    `${formatCurrencyAmount(12_000, "EUR")}Refund due ${formatCurrencyAmount(1500, "EUR")}`,
+  );
+  for (const row of [
+    { ...overpaid, documentType: "credit_note" },
+    { ...overpaid, matterShare: 3500 },
+    { ...overpaid, paidAmount: 1000 },
+    { ...invoice, status: "void" },
+    { ...invoice, status: "draft" },
+    {
+      ...invoice,
+      status: "paid",
+      settlement: { kind: "paid" },
+      outstandingAmount: 0,
+    },
+    { ...invoice, paidAmount: 0, outstandingAmount: invoice.totalAmount },
+  ] as const satisfies readonly Invoices[number][]) {
+    view.rerender(cell(row));
+    expect(view.container.textContent).toBe(
+      formatCurrencyAmount(row.matterShare, row.currency),
+    );
+  }
+});
 
 const lead = (invoices: Invoices, complete: boolean) => (
   <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -105,4 +159,54 @@ test("a refund due on a matter stays visible beside open invoices and on its own
   expect(view.container.textContent).toBe("");
   view.rerender(lead([{ ...original, settlement: { kind: "paid" } }], true));
   expect(title()).toBe(messages.billing.invoices.nothingOutstanding);
+});
+
+test("remaining amounts with future and missing due dates stay distinct", () => {
+  const later = {
+    ...invoice,
+    dueDate: "2024-03-31",
+    paidAmount: 8000,
+    outstandingAmount: 3001,
+  };
+  const credit = {
+    ...invoice,
+    id: "credit",
+    documentType: "credit_note",
+    dueDate: null,
+    totalAmount: -999,
+    matterShare: -999,
+    outstandingAmount: 999,
+    paidAmount: 0,
+  } as const;
+  const unscheduled = {
+    ...invoice,
+    id: "undated",
+    dueDate: null,
+    currency: "CZK",
+    outstandingAmount: 1,
+    paidAmount: 11_999,
+  };
+  const paid = {
+    ...invoice,
+    id: "paid",
+    status: "paid",
+    dueDate: null,
+    outstandingAmount: 0,
+    paidAmount: 12_000,
+    settlement: { kind: "paid" },
+  } as const;
+  const invoices = [later, credit, unscheduled, paid];
+  const view = render(lead(invoices, true));
+  const labels = messages.billing.invoices;
+  expect(screen.getByText(labels.dueLater, { exact: false }).textContent).toBe(
+    `${labels.dueLater} · ${formatCurrencyAmount(3001, "EUR")}`,
+  );
+  expect(
+    screen.getByText(labels.withoutDueDate, { exact: false }).textContent,
+  ).toBe(`${labels.withoutDueDate} · ${formatCurrencyAmount(1, "CZK")}`);
+  expect(screen.queryByRole("button")).toBeNull();
+  view.rerender(lead(invoices, false));
+  expect(view.container.textContent).toBe("");
+  view.rerender(lead([paid, credit], true));
+  expect(view.container.textContent).toBe(labels.nothingOutstanding);
 });

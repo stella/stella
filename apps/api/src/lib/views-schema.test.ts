@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
@@ -512,8 +512,8 @@ const declaredLayoutKeys = new Set([
   "listId",
 ]);
 
-test("any edit or conversion preserves unknown filters and their enclosing groups verbatim", () => {
-  assertProperty(
+test("any edit or conversion preserves unknown filters and their enclosing groups verbatim", async () => {
+  await assertProperty(
     "any edit or conversion preserves unknown filters and their enclosing groups verbatim",
     fc.property(
       arbFilter,
@@ -570,8 +570,8 @@ test("any edit or conversion preserves unknown filters and their enclosing group
 });
 
 describe("conditionNodeSchema — properties", () => {
-  test("the stored and wire schemas agree on every well-formed condition node", () => {
-    assertProperty(
+  test("the stored and wire schemas agree on every well-formed condition node", async () => {
+    await assertProperty(
       "the stored and wire schemas agree on every well-formed condition node",
       fc.property(arbFilter, (filter) => {
         expect(v.is(conditionNodeSchema, filter)).toBe(true);
@@ -583,8 +583,8 @@ describe("conditionNodeSchema — properties", () => {
 });
 
 describe("viewLayoutSchema — properties", () => {
-  test("the stored and wire schemas agree on every well-formed layout", () => {
-    assertProperty(
+  test("the stored and wire schemas agree on every well-formed layout", async () => {
+    await assertProperty(
       "the stored and wire schemas agree on every well-formed layout",
       fc.property(arbLayout, (layout) => {
         expect(v.is(viewLayoutSchema, layout)).toBe(true);
@@ -594,8 +594,8 @@ describe("viewLayoutSchema — properties", () => {
     );
   });
 
-  test("parseViewLayout is identity on well-formed layouts", () => {
-    assertProperty(
+  test("parseViewLayout is identity on well-formed layouts", async () => {
+    await assertProperty(
       "parseViewLayout is identity on well-formed layouts",
       fc.property(arbLayout, (layout) => {
         expect(parseViewLayout(layout)).toEqual(layout as ViewLayout);
@@ -606,8 +606,8 @@ describe("viewLayoutSchema — properties", () => {
 
   // Both contracts are closed: the stored schema and the wire schema refuse an
   // undeclared key, so a request carrying one never reaches its handler.
-  test("an undeclared extra key is refused when stored and on the wire", () => {
-    assertProperty(
+  test("an undeclared extra key is refused when stored and on the wire", async () => {
+    await assertProperty(
       "an undeclared extra key is refused when stored and on the wire",
       fc.property(
         arbLayout,

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { invalidInput, type InvoicingResult } from "../errors";
+import { centsFromBigInt, lineVatMinor } from "../invoice-document";
 import type { InvoiceDocumentType, InvoiceParty } from "../types";
 import {
   amountText,
@@ -81,7 +82,7 @@ const addAmounts = (target: IsdocAmounts, amounts: IsdocAmounts) => {
   target.grossAmountMinor += amounts.grossAmountMinor;
 };
 
-const document = (record: InvoiceExportRecord): string => {
+const document = (record: InvoiceExportRecord): InvoicingResult<string> => {
   const { currency } = record;
   const amount = (value: number) => amountText(value, currency);
   const vatPayer = Boolean(record.seller.vatId);
@@ -90,12 +91,29 @@ const document = (record: InvoiceExportRecord): string => {
       ? record.originalNumber
       : null;
   const account = splitCzechAccountNumber(record.seller.accountNumber);
-  const lines = record.lines.map((line, index) => {
+  const lines: string[] = [];
+  for (const [index, line] of record.lines.entries()) {
     const unitNet = line.unitPriceMinor ?? line.netAmountMinor;
-    const unitGross = Math.round(
-      unitNet * (1 + effectiveVatRateBps(line) / 10_000),
-    );
-    return el("InvoiceLine", [
+    const rate = effectiveVatRateBps(line);
+    if (
+      !Number.isSafeInteger(unitNet) ||
+      !Number.isSafeInteger(rate) ||
+      rate < 0
+    ) {
+      return invalidInput(
+        "ISDOC requires an integer unit price and a non-negative rate in basis points",
+      );
+    }
+    const net = BigInt(unitNet);
+    const unitGross = net + lineVatMinor(net, rate);
+    // A fractional quantity can keep the line in range even if one unit is not.
+    if (
+      unitGross > Number.MAX_SAFE_INTEGER ||
+      unitGross < Number.MIN_SAFE_INTEGER
+    ) {
+      return invalidInput("ISDOC gross unit price exceeds the supported range");
+    }
+    const invoiceLine = el("InvoiceLine", [
       mandatoryText("ID", String(index + 1)),
       original
         ? el("OriginalDocumentReference", mandatoryText("LineID", ""), {
@@ -112,9 +130,12 @@ const document = (record: InvoiceExportRecord): string => {
       ),
       mandatoryText("LineExtensionTaxAmount", amount(line.vatAmountMinor)),
       mandatoryText("UnitPrice", amount(unitNet)),
-      mandatoryText("UnitPriceTaxInclusive", amount(unitGross)),
+      mandatoryText(
+        "UnitPriceTaxInclusive",
+        amount(centsFromBigInt(unitGross)),
+      ),
       el("ClassifiedTaxCategory", [
-        mandatoryText("Percent", vatPercentText(effectiveVatRateBps(line))),
+        mandatoryText("Percent", vatPercentText(rate)),
         mandatoryText("VATCalculationMethod", "0"),
         mandatoryText(
           "VATApplicable",
@@ -123,7 +144,8 @@ const document = (record: InvoiceExportRecord): string => {
       ]),
       el("Item", mandatoryText("Description", line.description)),
     ]);
-  });
+    lines.push(invoiceLine);
+  }
   // One subtotal per rate the lines are charged at, so a reverse-charge or
   // exempt line sits in the 0 % band its line states, not its stored rate.
   const bands = new Map<number, IsdocBand>();
@@ -263,10 +285,12 @@ const document = (record: InvoiceExportRecord): string => {
     ]),
     payable,
   ];
-  return `${XML_DECLARATION}${el("Invoice", body, {
-    xmlns: NAMESPACE,
-    version: "6.0.2",
-  })}\n`;
+  return Result.ok(
+    `${XML_DECLARATION}${el("Invoice", body, {
+      xmlns: NAMESPACE,
+      version: "6.0.2",
+    })}\n`,
+  );
 };
 
 /**
@@ -291,9 +315,13 @@ export const buildIsdocFiles = (
     if (!UUID_PATTERN.test(record.id)) {
       return invalidInput(`Invoice ${record.number} has no UUID identifier`);
     }
+    const file = document(record);
+    if (file.isErr()) {
+      return Result.err(file.error);
+    }
     files.push({
       fileName: fileName(record.number),
-      content: document(record),
+      content: file.value,
     });
   }
   return Result.ok(files);
