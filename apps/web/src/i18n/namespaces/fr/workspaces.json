@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Pièce jointe rejetée",
         "authenticationFailed": "Échec de l’authentification de la distribution",
+        "checkUnavailable": "Vérification pas encore possible",
         "malformedMessage": "Impossible de lire le message",
         "messageTooLarge": "Message trop volumineux",
         "revokedAddress": "Adresse e-mail révoquée",
         "unauthorizedSender": "Expéditeur non autorisé",
         "unknownRecipient": "Destinataire inconnu"
-      },
-      "title": "Messages rejetés"
+      }
     },
     "emptyDescription": "Les e-mails envoyés à ce dossier sont conservés ici avec leurs pièces jointes : plus besoin de chercher dans une messagerie.",
     "filers": "Déposants",

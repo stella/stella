@@ -95,6 +95,7 @@
     "chatComment": "Il y a un nouveau commentaire dans une conversation",
     "chatShared": "Une conversation a été partagée avec vous",
     "comment": "Il y a un nouveau commentaire sur une tâche",
+    "inboundEmailRefused": "Un e-mail envoyé à un dossier n’a pas été classé",
     "inboxItemPassedOn": "Un élément vous a été transmis",
     "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
     "mention": "Vous avez été mentionné dans un commentaire",

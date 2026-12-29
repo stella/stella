@@ -89,6 +89,7 @@ const deliver = async (
   verifier = verify,
 ) =>
   await ingestInboundMail({
+    attempt: "retryable",
     raw,
     envelope: {
       mailFrom: "member@example.test",
@@ -327,6 +328,7 @@ if (!databaseUrl || !runPostgresTests) {
         },
       };
       const options = {
+        attempt: "retryable" as const,
         event,
         inboundDomain: "inbound.example.test",
         bucket: "inbound-bucket",
@@ -546,11 +548,10 @@ if (!databaseUrl || !runPostgresTests) {
       for (const [index, raw] of deliveries.entries()) {
         const replay = await deliver(raw);
         expect(replay.isOk() && replay.value).toMatchObject(
-          index < 2
-            ? [{ status: "dropped", reason: "unauthorized_sender" }]
-            : [{ status: "duplicate" }],
+          index < 2 ? [{ status: "kept" }] : [{ status: "duplicate" }],
         );
       }
+      expect(await drops()).toEqual([]);
       expect(await filers()).toEqual(erasedFilers);
       expect(await approvalDisplay()).toEqual({ status: "deleted" });
     });
@@ -815,6 +816,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
       const ingest = async () =>
         await ingestInboundMail({
+          attempt: "retryable",
           raw,
           envelope: {
             mailFrom: "member@example.test",
@@ -844,6 +846,7 @@ if (!databaseUrl || !runPostgresTests) {
       expect(
         (
           await ingestInboundMail({
+            attempt: "retryable",
             raw: reordered,
             envelope: {
               mailFrom: "member@example.test",

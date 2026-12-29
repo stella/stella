@@ -71,6 +71,8 @@ export const notificationAppPath = ({
       return `${matter}/lists`;
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
       return `${matter}/reports/${segment(entityId)}`;
+    // The list of refused mail sits in a view, whose id the row leaves out.
+    case NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP:
     case NOTIFICATION_ENTITY_TYPE.TASK:
       return matter;
     default:

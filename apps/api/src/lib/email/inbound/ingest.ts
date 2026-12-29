@@ -13,6 +13,7 @@ import type {
 import { declareFingerprintFields } from "@stll/errors";
 import { createSha256 } from "@stll/sha256/bun";
 
+import { deliveredCorrespondenceKey } from "@/api/lib/email/correspondence/uploaded-content";
 import type { AttachmentScanVerdict } from "@/api/lib/email/inbound/acceptance";
 import { parseInboundAddressToken } from "@/api/lib/email/inbound/address";
 import {
@@ -27,11 +28,12 @@ import { INBOUND_MAIL_LIMITS } from "@/api/lib/email/inbound/limits";
 import {
   correspondenceFromMessage,
   type InboundAttachment,
-  InboundMessageError,
   type InboundMessageErrorReason,
+  type InboundRefusal,
   type ParsedInboundMessage,
   parseInboundMessage,
 } from "@/api/lib/email/inbound/message";
+import type { SanitizedFileName } from "@/api/lib/sanitize-filename";
 
 const AUTH_PROJECTION = {
   pass: "pass",
@@ -84,8 +86,32 @@ class InboundIngestError extends TaggedError("InboundIngestError")<{
   }
 }
 
+/** Why an email itself was refused, as opposed to a check that gave no answer. */
+type InboundRefusalReason = Exclude<
+  CorrespondenceDropReason,
+  "check_unavailable"
+>;
+
+/** An email whose sender passed authentication and that is not to be filed. */
+type UnfiledDelivery = {
+  sender: string;
+  attachmentName: SanitizedFileName | null;
+  authentication: MailAuthentication;
+  /** The key its record has if an earlier attempt filed it; null if unread. */
+  recordKey: string | null;
+};
+
+/**
+ * `drop` names a sender nothing vouches for, or none. `refused` passed
+ * authentication: the store may tell its sender once it knows the member.
+ * `unverified` and `unchecked` are no judgement of the email: a check gave no
+ * answer, of its sender or of what it holds.
+ */
 type ClassifiedDelivery =
-  | { status: "drop"; sender: string | null; reason: CorrespondenceDropReason }
+  | { status: "drop"; sender: string | null; reason: InboundRefusalReason }
+  | { status: "unverified"; sender: string }
+  | ({ status: "refused"; reason: InboundRefusalReason } & UnfiledDelivery)
+  | ({ status: "unchecked" } & UnfiledDelivery)
   | {
       status: "candidate";
       sender: string;
@@ -94,16 +120,29 @@ type ClassifiedDelivery =
       authentication: MailAuthentication;
     };
 
+/**
+ * Whether the transport will offer the message again by itself. On its `last`
+ * attempt a check that is still unavailable is listed as `check_unavailable`
+ * and the message kept, where an earlier one returns an error and waits.
+ */
+export type InboundAttempt = "retryable" | "last";
+
 export type PersistInboundDeliveryOptions = {
+  attempt: InboundAttempt;
   token: string;
   deliveryKey: string;
   receivedAt: string;
   delivery: ClassifiedDelivery;
 };
 
+/**
+ * `kept` settles nothing: the transport retains the message and its source for
+ * repair. Every other outcome lets it delete both.
+ */
 export type InboundDeliveryOutcome =
   | { status: "filed" | "duplicate"; correspondenceId: string }
-  | { status: "dropped"; reason: CorrespondenceDropReason };
+  | { status: "dropped"; reason: InboundRefusalReason }
+  | { status: "kept" };
 
 export class InboundPersistenceError extends TaggedError(
   "InboundPersistenceError",
@@ -119,6 +158,7 @@ export type InboundDeliveryStore = (
 ) => Promise<Result<InboundDeliveryOutcome, InboundPersistenceError>>;
 
 type IngestInboundMailOptions = {
+  attempt: InboundAttempt;
   raw: Uint8Array;
   envelope: MailEnvelope;
   receivedAt: string;
@@ -140,6 +180,13 @@ const projectAuthentication = (auth: MailAuthentication) => {
   } satisfies CorrespondenceAuthentication;
 };
 
+/** How the record's message reached the matter, by where it was found. */
+const INTAKE = {
+  none: "direct",
+  inline: "forwarded_inline",
+  attached: "forwarded_attachment",
+} as const satisfies Record<ParsedInboundMessage["forwardSource"], string>;
+
 type ProjectProvenanceOptions = {
   parsed: ParsedInboundMessage;
   authenticatedSender: CorrespondenceAuthenticatedSender;
@@ -155,14 +202,14 @@ const projectProvenance = async ({
     case "none":
       return Result.ok({
         source: "delivery",
-        intake: "direct",
+        intake: INTAKE.none,
         authenticatedSender,
         originalSignature: null,
       } as const satisfies CorrespondenceProvenance);
     case "inline":
       return Result.ok({
         source: "delivery",
-        intake: "forwarded_inline",
+        intake: INTAKE.inline,
         authenticatedSender,
         originalSignature: { status: "unverified" },
       } as const satisfies CorrespondenceProvenance);
@@ -172,7 +219,7 @@ const projectProvenance = async ({
         (originalSignature) =>
           ({
             source: "delivery",
-            intake: "forwarded_attachment",
+            intake: INTAKE.attached,
             authenticatedSender,
             originalSignature,
           }) as const satisfies CorrespondenceProvenance,
@@ -225,6 +272,7 @@ type PersistClassifiedDeliveryOptions = Omit<
 };
 
 const persistClassifiedDelivery = async ({
+  attempt,
   tokens,
   receivedAt,
   deliveryKey,
@@ -240,7 +288,7 @@ const persistClassifiedDelivery = async ({
   for (const token of tokens) {
     const persisted = await Result.tryPromise({
       try: async () =>
-        await persist({ token, receivedAt, deliveryKey, delivery }),
+        await persist({ attempt, token, receivedAt, deliveryKey, delivery }),
       catch: () =>
         new InboundIngestError({
           message: "Inbound filing could not complete",
@@ -264,11 +312,13 @@ const persistClassifiedDelivery = async ({
 };
 
 type RecordOversizedInboundMailOptions = InboundMetadataOptions & {
+  attempt: InboundAttempt;
   deliveryKey: string;
   persist: InboundDeliveryStore;
 };
 
 export const recordOversizedInboundMail = async ({
+  attempt,
   deliveryKey,
   persist,
   ...metadata
@@ -278,6 +328,7 @@ export const recordOversizedInboundMail = async ({
     return tokens;
   }
   return await persistClassifiedDelivery({
+    attempt,
     tokens: tokens.value,
     receivedAt: metadata.receivedAt,
     deliveryKey,
@@ -286,7 +337,152 @@ export const recordOversizedInboundMail = async ({
   });
 };
 
+/** A check that gave no answer, and what the last attempt makes of it. */
+type UnavailableCheck = {
+  error: InboundIngestError;
+  unchecked: Extract<
+    ClassifiedDelivery,
+    { status: "unverified" | "unchecked" }
+  >;
+};
+
+type ClassifyMessageOptions = Pick<
+  IngestInboundMailOptions,
+  "raw" | "envelope" | "receivedAt" | "verify" | "scan"
+> & {
+  verifyOriginal: typeof verifyOriginalSignature;
+  parsed: Result<ParsedInboundMessage, InboundRefusal>;
+};
+
+const classifyMessage = async ({
+  raw,
+  envelope,
+  receivedAt,
+  verify,
+  verifyOriginal,
+  scan,
+  parsed,
+}: ClassifyMessageOptions): Promise<
+  Result<ClassifiedDelivery, UnavailableCheck>
+> => {
+  const { outerSender } = parsed.isErr() ? parsed.error : parsed.value;
+  if (!outerSender) {
+    // Nobody vouches for it, so the list says nothing of what it held.
+    return Result.ok({
+      status: "drop",
+      sender: null,
+      reason: "malformed_message",
+    });
+  }
+  const unverified = () =>
+    Result.err({
+      error: new InboundIngestError({
+        message: "Inbound verification is unavailable",
+        reason: "verification-unavailable",
+      }),
+      unchecked: { status: "unverified", sender: outerSender },
+    } as const satisfies UnavailableCheck);
+  const authenticated = await verify({
+    raw,
+    envelope,
+    fromAddress: outerSender,
+  });
+  if (authenticated.isErr()) {
+    return unverified();
+  }
+  const authentication = authenticated.value;
+  if (!hasAlignedAuthentication(authentication, outerSender)) {
+    return authentication.dmarc === "temperror" ||
+      authentication.spf.result === "temperror" ||
+      authentication.dkim.some(({ result }) => result === "temperror")
+      ? unverified()
+      : Result.ok({
+          status: "drop",
+          sender: outerSender,
+          reason: "authentication_failed",
+        });
+  }
+  if (parsed.isErr()) {
+    return Result.ok({
+      status: "refused",
+      sender: outerSender,
+      reason: PARSE_DROP_REASON[parsed.error.reason],
+      attachmentName: parsed.error.attachmentName,
+      authentication,
+      recordKey: null,
+    });
+  }
+  // The checks below cover the whole message and name no attachment.
+  const unfiled: UnfiledDelivery = {
+    sender: outerSender,
+    attachmentName: null,
+    authentication,
+    recordKey: deliveredCorrespondenceKey({
+      intake: INTAKE[parsed.value.forwardSource],
+      messageId: parsed.value.message.messageId,
+      contentHash: parsed.value.message.contentHash,
+    }),
+  };
+  const { from } = parsed.value.message;
+  if (!from) {
+    return Result.ok({
+      status: "refused",
+      reason: "malformed_message",
+      ...unfiled,
+    });
+  }
+  if (scan === "unavailable") {
+    return Result.err({
+      error: new InboundIngestError({
+        message: "Inbound scanning is unavailable",
+        reason: "scan-unavailable",
+      }),
+      unchecked: { status: "unchecked", ...unfiled },
+    });
+  }
+  if (scan !== "pass") {
+    // An inconclusive provider verdict is immutable; retrying cannot resolve
+    // it.
+    return Result.ok({
+      status: "refused",
+      reason: "attachment_rejected",
+      ...unfiled,
+    });
+  }
+  const message = { ...parsed.value.message, from };
+  const provenance = await projectProvenance({
+    parsed: parsed.value,
+    authenticatedSender: {
+      address: outerSender,
+      ...projectAuthentication(authentication),
+    },
+    verifyOriginal,
+  });
+  if (provenance.isErr()) {
+    return Result.err({
+      error: new InboundIngestError({
+        message: "Original signature verification is unavailable",
+        reason: "verification-unavailable",
+      }),
+      unchecked: { status: "unchecked", ...unfiled },
+    });
+  }
+  return Result.ok({
+    status: "candidate",
+    sender: outerSender,
+    attachments: message.attachments,
+    authentication,
+    message: correspondenceFromMessage({
+      message,
+      provenance: provenance.value,
+      sender: outerSender,
+      receivedAt,
+    }),
+  });
+};
+
 export const ingestInboundMail = async ({
+  attempt,
   raw,
   envelope,
   receivedAt,
@@ -314,119 +510,35 @@ export const ingestInboundMail = async ({
   const parsed = (
     await Result.tryPromise({
       try: async () => await parseInboundMessage(raw),
-      catch: () =>
-        new InboundMessageError({
-          message: "Malformed inbound message",
-          reason: "invalidMime",
-        }),
+      catch: (): InboundRefusal => ({
+        reason: "invalidMime",
+        attachmentName: null,
+        outerSender: null,
+      }),
     })
   ).andThen((result) => result);
-  let delivery: ClassifiedDelivery;
-  if (parsed.isErr()) {
-    delivery = {
-      status: "drop",
-      sender: null,
-      reason: PARSE_DROP_REASON[parsed.error.reason],
-    };
-  } else if (!parsed.value.outerSender || !parsed.value.message.from) {
-    delivery = {
-      status: "drop",
-      sender: parsed.value.outerSender,
-      reason: "malformed_message",
-    };
-  } else {
-    const { outerSender } = parsed.value;
-    const message = {
-      ...parsed.value.message,
-      from: parsed.value.message.from,
-    };
-    const authenticated = await verify({
-      raw,
-      envelope,
-      fromAddress: outerSender,
-    });
-    if (authenticated.isErr()) {
-      return Result.err(
-        new InboundIngestError({
-          message: "Inbound verification is unavailable",
-          reason: "verification-unavailable",
-        }),
-      );
-    }
-    const aligned = hasAlignedAuthentication(authenticated.value, outerSender);
-    if (
-      !aligned &&
-      (authenticated.value.dmarc === "temperror" ||
-        authenticated.value.spf.result === "temperror" ||
-        authenticated.value.dkim.some(({ result }) => result === "temperror"))
-    ) {
-      return Result.err(
-        new InboundIngestError({
-          message: "Inbound verification is unavailable",
-          reason: "verification-unavailable",
-        }),
-      );
-    }
-    if (!aligned) {
-      delivery = {
-        status: "drop",
-        sender: outerSender,
-        reason: "authentication_failed",
-      };
-    } else if (scan === "unavailable") {
-      return Result.err(
-        new InboundIngestError({
-          message: "Inbound scanning is unavailable",
-          reason: "scan-unavailable",
-        }),
-      );
-    } else if (scan !== "pass") {
-      // An inconclusive provider verdict is immutable; retrying cannot resolve it.
-      delivery = {
-        status: "drop",
-        sender: outerSender,
-        reason: "attachment_rejected",
-      };
-    } else {
-      const provenance = await projectProvenance({
-        parsed: parsed.value,
-        authenticatedSender: {
-          address: outerSender,
-          ...projectAuthentication(authenticated.value),
-        },
-        verifyOriginal,
-      });
-      if (provenance.isErr()) {
-        return Result.err(
-          new InboundIngestError({
-            message: "Original signature verification is unavailable",
-            reason: "verification-unavailable",
-          }),
-        );
-      }
-      delivery = {
-        status: "candidate",
-        sender: outerSender,
-        attachments: message.attachments,
-        authentication: authenticated.value,
-        message: correspondenceFromMessage({
-          message,
-          provenance: provenance.value,
-          sender: outerSender,
-          receivedAt,
-        }),
-      };
-    }
+  const delivery = await classifyMessage({
+    raw,
+    envelope,
+    receivedAt,
+    verify,
+    verifyOriginal,
+    scan,
+    parsed,
+  });
+  if (delivery.isErr() && attempt === "retryable") {
+    return Result.err(delivery.error.error);
   }
   const deliveryKey = createSha256()
     .update(String(raw.byteLength))
     .update(raw.subarray(0, INBOUND_MAIL_LIMITS.rawBytes))
     .digest("hex");
   return await persistClassifiedDelivery({
+    attempt,
     tokens,
     receivedAt,
     deliveryKey,
-    delivery,
+    delivery: delivery.isErr() ? delivery.error.unchecked : delivery.value,
     persist,
   });
 };

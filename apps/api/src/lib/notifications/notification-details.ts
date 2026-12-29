@@ -233,7 +233,9 @@ const detailPlan = async (
           metadataText(metadata, "actorName"),
         ],
       ];
-    // What an item of the Inbox says stays there.
+    // What an item of the Inbox says stays there, and what an email held stays
+    // in its matter's list.
+    case NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED:
     case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
     case NOTIFICATION_KIND.REQUEST_ACCEPTED:
     case NOTIFICATION_KIND.REQUEST_DECLINED:

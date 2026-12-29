@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Anexo rejeitado",
         "authenticationFailed": "Falha na autenticação da entrega",
+        "checkUnavailable": "Ainda não foi possível verificar",
         "malformedMessage": "Não foi possível ler a mensagem",
         "messageTooLarge": "Mensagem muito grande",
         "revokedAddress": "Endereço de e-mail revogado",
         "unauthorizedSender": "Remetente não autorizado",
         "unknownRecipient": "Destinatário desconhecido"
-      },
-      "title": "Entregas rejeitadas"
+      }
     },
     "emptyDescription": "Os e-mails enviados a este caso ficam aqui com os anexos, para que ninguém precise procurar em uma caixa de entrada.",
     "filers": "Remetentes",

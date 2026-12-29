@@ -1136,6 +1136,7 @@
       "chatComment": "<bdi>{actorName}</bdi>: تعليق جديد في دردشة",
       "chatShared": "<bdi>{actorName}</bdi>: مشاركة دردشة معك",
       "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
+      "inboundEmailRefused": "لم تُحفظ رسالة بريد إلكتروني من <bdi>{actorName}</bdi>",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: عنصر محال إليك",
       "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
       "mention": "<bdi>{actorName}</bdi>: إشارة إليك في تعليق",
@@ -1177,6 +1178,10 @@
         "comment": {
           "description": "عندما يعلّق أحد على مهمتك أو على مهمة علّقت عليها.",
           "title": "التعليقات على المهام"
+        },
+        "inboundEmailRefused": {
+          "description": "عندما لا تُحفظ رسالة بريد إلكتروني أُرسلت إلى ملف.",
+          "title": "رسائل البريد الإلكتروني غير المحفوظة"
         },
         "inboxItemPassedOn": {
           "description": "عندما يحيل إليك أحد عنصرًا.",

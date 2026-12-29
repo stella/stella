@@ -1136,6 +1136,7 @@
       "chatComment": "<bdi>{actorName}</bdi>: nový komentár v chate",
       "chatShared": "<bdi>{actorName}</bdi>: zdieľanie chatu s vami",
       "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nebol uložený do spisu",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: odovzdaná položka pre vás",
       "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
       "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
@@ -1177,6 +1178,10 @@
         "comment": {
           "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
           "title": "Komentáre k úlohám"
+        },
+        "inboundEmailRefused": {
+          "description": "Keď sa e-mail zaslaný do spisu neuloží.",
+          "title": "Neuložené e-maily"
         },
         "inboxItemPassedOn": {
           "description": "Keď vám niekto odovzdá položku.",

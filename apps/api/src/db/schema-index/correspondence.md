@@ -132,5 +132,7 @@ correspondence_drop_logs.organization_id  safeOrganizationId  fk,not null  corre
 correspondence_drop_logs.workspace_id     safeWorkspaceId     fk,not null  correspondence.ts:732
 correspondence_drop_logs.sender_address   text                not null     correspondence.ts:733
 correspondence_drop_logs.reason           text                not null     correspondence.ts:734
-correspondence_drop_logs.received_at      timestamptz         not null     correspondence.ts:735
+correspondence_drop_logs.attachment_name  text                null         correspondence.ts:739  The attachment that caused the refusal, only for a sender who may file into the matter; null where none did, or the sender is not known.
+correspondence_drop_logs.notice_key       text                null         correspondence.ts:744  Idempotency key of the notification that covers this row, so filing the email later can withdraw it; null where nobody may be told.
+correspondence_drop_logs.received_at      timestamptz         not null     correspondence.ts:745
 ```
