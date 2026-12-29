@@ -36,10 +36,7 @@ import type {
   ChatInputDraft,
   ChatSendOutcome,
 } from "@/components/chat-editor-provider";
-import {
-  composerStoredMarkdown,
-  composerText,
-} from "@/components/chat-editor-source";
+import { composerText } from "@/components/chat-editor-source";
 import { ChatInputSurface } from "@/components/chat-input-surface";
 import { ChatComposerDock } from "@/components/chat/chat-composer-dock";
 import { ChatMatterPicker } from "@/components/chat/chat-matter-picker";
@@ -89,7 +86,6 @@ import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
 import { usePinnedStore } from "@/lib/pinned-store";
-import type { ChatPrompt } from "@/lib/prompts/types";
 import { useSuggestedSkills } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -429,11 +425,6 @@ export function ChatIndexPage() {
   const storedMatterColor = (workspaceId: string) =>
     workspaces?.find(({ id }) => id === workspaceId)?.color ?? null;
 
-  const selectPrompt = (prompt: ChatPrompt) => {
-    controller.setContent(composerStoredMarkdown(prompt.body));
-    controller.focus();
-  };
-
   const handleSubmit = async (
     draft: ChatInputDraft,
   ): Promise<ChatSendOutcome> => {
@@ -762,7 +753,9 @@ export function ChatIndexPage() {
         heading: <ChatLandingSkillsHeading />,
         rows: (
           <ChatLandingSkillRows
-            onSelect={selectPrompt}
+            onSelect={(skill) =>
+              controller.selectPrompt({ type: "skill", skill })
+            }
             suggestions={suggestedSkills}
           />
         ),

@@ -78,7 +78,7 @@ const SuggestedSkillRow = ({ onSelect, skill }: SuggestedSkillRowProps) => (
         lights like the matter and thread links beside it. */}
     <span className="group-hover/row:bg-accent/50 flex w-full items-center gap-3 rounded-md px-2 py-1.5">
       <span className="min-w-0 flex-1">
-        <LandingItemText meta={skill.body} title={skill.name} />
+        <LandingItemText meta={skill.description} title={skill.name} />
       </span>
       <SkillAuthorAvatar author={skill.lastChange} />
     </span>

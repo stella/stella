@@ -13,7 +13,6 @@ import type {
   SlashSkillScope,
 } from "@/components/chat/prompt-slash-extension";
 import type { InstalledSkillListRow } from "@/lib/knowledge/queries";
-import type { ChatPrompt } from "@/lib/prompts/types";
 import { getReservedChatCommands } from "@/lib/reserved-chat-commands";
 import type { ReservedChatCommandContext } from "@/lib/reserved-chat-commands";
 
@@ -52,17 +51,7 @@ export const skillLastChange = ({
     : { type: "unknown" };
 };
 
-type SlashShortcutRow = Pick<
-  ChatPrompt,
-  "command" | "icon" | "id" | "name" | "scope"
-> & {
-  prompt: string;
-};
-
-type CommandShortcutRow = SlashShortcutRow & { lastChange: SkillLastChange };
-
 type SlashSkillRow = {
-  body?: string | null;
   description: string;
   enabled: boolean;
   /** Absent for a built-in skill, which carries the common one. */
@@ -71,14 +60,6 @@ type SlashSkillRow = {
   name: string;
   scope: SlashSkillScope;
   slug: string;
-  /**
-   * Optional slash-command handle. Installed skills with a command
-   * are surfaced as prompt-style items by the parallel
-   * commandSkills feed; we filter them out of the skill section so
-   * the same skill doesn't render twice (once as `/command` prompt
-   * insert, once as `#stella-skill-ref` skill chip).
-   * Built-in skills never carry a command.
-   */
   command?: string | null;
 };
 
@@ -87,9 +68,9 @@ type SlashSkillPage = {
   installed: readonly SlashSkillRow[];
 };
 
-type CommandSkillPage = {
-  installed: readonly (SlashSkillRow & SkillChangeFields)[];
-};
+type SuggestionRow = SlashSkillRow &
+  SkillChangeFields &
+  Pick<InstalledSkillListRow, "usage">;
 
 /**
  * Which skills a prompt input offers as chips: everything the caller can use
@@ -140,7 +121,6 @@ const isOfferedInChat = (
   unavailableSkillIds !== undefined && !unavailableSkillIds.has(skillId);
 
 type BuildChatSlashItemsInput = {
-  shortcuts: readonly SlashShortcutRow[];
   skillPages: readonly SlashSkillPage[] | undefined;
   unavailableSkillIds: UnavailableSkillIds;
   /**
@@ -153,7 +133,6 @@ type BuildChatSlashItemsInput = {
 };
 
 export const buildChatSlashItems = ({
-  shortcuts,
   skillPages,
   unavailableSkillIds,
   reservedCommands = null,
@@ -165,28 +144,10 @@ export const buildChatSlashItems = ({
       }))
     : [];
 
-  const promptItems: SlashItem[] = shortcuts.map((shortcut) => ({
-    kind: "prompt" as const,
-    prompt: {
-      icon: shortcut.icon,
-      id: shortcut.id,
-      scope: shortcut.scope,
-      name: shortcut.name,
-      command: shortcut.command,
-      body: shortcut.prompt,
-    },
-  }));
-
   const {
     visibleRows: installedSkillRows,
     shadowSlugs: enabledInstalledSlugs,
   } = getChatVisibleInstalledSkillRows(skillPages, unavailableSkillIds);
-  // Shadow the built-in row whenever an installed skill claims the
-  // same slug, even if the installed row is omitted from the skill
-  // list because it has a command. The backend `load-skill` resolves
-  // by slug and would return the installed skill, so showing the
-  // built-in description here would mislead the user about what the
-  // slash item actually inserts.
   const firstSkillPage = skillPages?.at(0);
   const builtInSkillRows = firstSkillPage
     ? firstSkillPage.builtIn.filter(
@@ -200,8 +161,12 @@ export const buildChatSlashItems = ({
     ...commandItems,
     ...joinSkillMenu({
       builtIn: builtInSkillRows.map(toSkillItem),
-      installed: installedSkillRows.map(toSkillItem),
-      withCommand: promptItems,
+      installed: installedSkillRows
+        .filter((row) => !row.command)
+        .map(toSkillItem),
+      withCommand: installedSkillRows
+        .filter((row) => row.command)
+        .map(toSkillItem),
     }),
   ];
 };
@@ -215,54 +180,44 @@ const toSkillItem = (row: SlashSkillRow): SlashItem => ({
     description: row.description,
     icon: row.icon ?? DEFAULT_SKILL_ICON,
     scope: row.scope,
+    command: row.command ?? null,
   },
 });
 
-export const commandShortcutRowsFromSkillPages = (
-  skillPages: readonly CommandSkillPage[] | undefined,
+export const suggestedSkillsFromPages = (
+  skillPages: readonly { installed: readonly SuggestionRow[] }[] | undefined,
   unavailableSkillIds: UnavailableSkillIds,
-): CommandShortcutRow[] => {
-  const rows: CommandShortcutRow[] = [];
-  const installedRows = skillPages
-    ? skillPages.flatMap((page) => page.installed)
-    : [];
-
-  for (const row of installedRows.toSorted(compareSkillMenuPosition)) {
-    if (
-      !row.enabled ||
-      !isOfferedInChat(row.id, unavailableSkillIds) ||
-      !row.command ||
-      row.body === null ||
-      !row.body
-    ) {
-      continue;
-    }
-    if (row.scope === "built-in") {
-      continue;
-    }
-    rows.push({
-      icon: row.icon,
-      id: row.id,
-      scope: row.scope,
-      name: row.name,
-      command: row.command,
-      prompt: row.body,
-      lastChange: skillLastChange(row),
-    });
-  }
-
-  return rows;
+) => {
+  const { visibleRows } = getChatVisibleInstalledSkillRows(
+    skillPages,
+    unavailableSkillIds,
+  );
+  return visibleRows.flatMap((row) =>
+    row.command && row.scope !== "built-in"
+      ? [
+          {
+            id: row.id,
+            scope: row.scope,
+            slug: row.slug,
+            name: row.name,
+            icon: row.icon ?? DEFAULT_SKILL_ICON,
+            command: row.command,
+            description: row.description,
+            lastChange: skillLastChange(row),
+            usage: row.usage,
+          },
+        ]
+      : [],
+  );
 };
 
-const getChatVisibleInstalledSkillRows = (
-  skillPages: readonly SlashSkillPage[] | undefined,
+const getChatVisibleInstalledSkillRows = <Row extends SlashSkillRow>(
+  skillPages: readonly { installed: readonly Row[] }[] | undefined,
   unavailableSkillIds: UnavailableSkillIds,
-): { visibleRows: SlashSkillRow[]; shadowSlugs: Set<string> } => {
-  const installedRows = skillPages
-    ? skillPages.flatMap((page) => page.installed)
-    : [];
-  const visibleRows: SlashSkillRow[] = [];
-  const seenSlugs = new Set<string>();
+) => {
+  const installedRows = skillPages?.flatMap((page) => page.installed) ?? [];
+  const visibleRows: Row[] = [];
+  const shadowSlugs = new Set<string>();
   // Apply the chat-metadata cap to enabled installed rows before
   // building either set, so the window matches what the backend
   // `load-skill` sees: rows beyond the cap are invisible to the model,
@@ -271,24 +226,15 @@ const getChatVisibleInstalledSkillRows = (
     .filter((row) => row.enabled)
     .toSorted(compareSkillMenuPosition)
     .slice(0, AGENT_SKILLS_CHAT_METADATA_MAX);
-  // Every chat-visible installed slug shadows the built-in entry of
-  // the same name, including ones that carry a command.
-  const shadowSlugs = new Set(chatVisibleEnabled.map((row) => row.slug));
-  // Command-bearing installed skills are surfaced as prompt slash
-  // items by the commandSkills feed; drop them from the skill-chip
-  // list so the same skill doesn't appear twice in the menu. A skill the
-  // chat cannot finish is dropped after the cap, as the backend does.
-  const chatMetadataRows = chatVisibleEnabled.filter(
-    (row) => !row.command && isOfferedInChat(row.id, unavailableSkillIds),
-  );
-
-  for (const row of chatMetadataRows) {
-    if (seenSlugs.has(row.slug)) {
+  // The resolver picks the first slug even if this chat cannot run it.
+  for (const row of chatVisibleEnabled) {
+    if (shadowSlugs.has(row.slug)) {
       continue;
     }
-    seenSlugs.add(row.slug);
-    visibleRows.push(row);
+    shadowSlugs.add(row.slug);
+    if (isOfferedInChat(row.id, unavailableSkillIds)) {
+      visibleRows.push(row);
+    }
   }
-
   return { visibleRows, shadowSlugs };
 };

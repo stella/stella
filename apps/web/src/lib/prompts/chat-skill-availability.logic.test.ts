@@ -89,7 +89,6 @@ const menuRows = (
   browserExtensionStoreUrl: string | null = null,
 ) =>
   buildChatSlashItems({
-    shortcuts: [],
     skillPages: PAGES,
     unavailableSkillIds: availability?.hidden,
   }).map((item) => ({

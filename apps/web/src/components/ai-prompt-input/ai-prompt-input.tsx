@@ -16,7 +16,6 @@ import { cn } from "@stll/ui/utils";
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import {
   buildChatSlashItems,
-  commandShortcutRowsFromSkillPages,
   skillPagesForChips,
 } from "@/components/chat-editor-slash-items";
 import type { SkillChipCatalog } from "@/components/chat-editor-slash-items";
@@ -92,7 +91,7 @@ type AIPromptInputProps = {
 
 /**
  * Shared "AI instruction" input: a TipTap editor wired with `/` slash
- * prompts + skills (via `PromptSlash` + `buildChatSlashItems`) and an
+ * skills (via `PromptSlash` + `buildChatSlashItems`) and an
  * optional `@` mention source. The value is a controlled string; skill
  * references serialize into it in the form `PromptSlash` already uses, so a
  * backend prompt consumer can later resolve them.
@@ -137,12 +136,6 @@ export const AIPromptInput = ({
     activeOrganizationId,
     userId,
   );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const slashShortcutRows = useMemo(
-    () =>
-      commandShortcutRowsFromSkillPages(skillPages?.pages, unavailableSkillIds),
-    [skillPages, unavailableSkillIds],
-  );
   useExternalSyncEffect(() => {
     if (!hasNextSkillPage || isFetchingNextSkillPage || isNextSkillPageError) {
       return;
@@ -158,12 +151,11 @@ export const AIPromptInput = ({
   const slashItems = useMemo<SlashItem[]>(
     () =>
       buildChatSlashItems({
-        shortcuts: slashShortcutRows,
         skillPages:
           skillPages && skillPagesForChips(skillPages.pages, skillChips),
         unavailableSkillIds,
       }),
-    [slashShortcutRows, skillChips, skillPages, unavailableSkillIds],
+    [skillChips, skillPages, unavailableSkillIds],
   );
   const getSlashItems = useLatestCallback(() => slashItems);
 

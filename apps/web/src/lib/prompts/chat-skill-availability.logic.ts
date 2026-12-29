@@ -260,8 +260,6 @@ export const slashItemSkillId = (item: SlashItem): string | null => {
   switch (item.kind) {
     case "command":
       return null;
-    case "prompt":
-      return item.prompt.id;
     case "skill":
       return item.skill.id;
     default:

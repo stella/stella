@@ -1094,6 +1094,12 @@ export type InstalledSkillListRow = Exclude<
   Response
 >["installed"][number];
 
+/** List consumers show metadata. A skill reference resolves its instructions on the server. */
+export const installedSkillMetadata = ({
+  body: _body,
+  ...metadata
+}: InstalledSkillListRow) => metadata;
+
 export const skillsOptions = (organizationId: string, userId: string) =>
   resourceQueryOptions(
     infiniteQueryOptions({

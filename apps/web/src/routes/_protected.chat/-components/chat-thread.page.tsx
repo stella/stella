@@ -140,7 +140,6 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
-import type { PromptSuggestion } from "@/lib/prompts/types";
 import {
   offeredSuggestedSkills,
   useSuggestedSkills,
@@ -596,10 +595,6 @@ const OpenChatThreadPage = ({
     detached(navigate({ to: "/chat" }), "chat-thread-page.navigate");
   };
 
-  const selectPrompt = (prompt: PromptSuggestion) => {
-    controller.setContent(composerStoredMarkdown(prompt.body));
-    controller.focus();
-  };
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       awaitPendingSelection: composerModels.awaitPendingSelection,
@@ -882,12 +877,12 @@ const OpenChatThreadPage = ({
                         <div className="flex w-full flex-col gap-6 pt-5">
                           {activeSkill ? (
                             <ChatActiveSkillIntro
-                              onSelectPrompt={selectPrompt}
+                              onSelectPrompt={controller.selectPrompt}
                               skill={activeSkill}
                             />
                           ) : (
                             <PromptSuggestions
-                              onSelect={selectPrompt}
+                              onSelect={controller.selectPrompt}
                               prompts={offeredSuggestedSkills(suggestions)}
                             />
                           )}

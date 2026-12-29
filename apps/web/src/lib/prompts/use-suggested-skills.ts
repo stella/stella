@@ -1,7 +1,6 @@
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { commandShortcutRowsFromSkillPages } from "@/components/chat-editor-slash-items";
-import type { SkillLastChange } from "@/components/chat-editor-slash-items";
+import { suggestedSkillsFromPages } from "@/components/chat-editor-slash-items";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -12,11 +11,13 @@ import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
-import type { ChatPrompt } from "./types";
+import type { PromptSuggestion } from "./types";
 
 const MAX_SUGGESTIONS = 4;
 
-export type SuggestedSkill = ChatPrompt & { lastChange: SkillLastChange };
+export type SuggestedSkill = ReturnType<
+  typeof suggestedSkillsFromPages
+>[number];
 
 /**
  * Where the suggestions stand. `pending` is not "none": a surface shows
@@ -41,7 +42,7 @@ const NO_MEMBER_SUGGESTIONS: SuggestedSkills = {
 };
 
 /**
- * Returns up to 4 of the most recently created skills with a slash
+ * Returns up to 4 visible skills with a slash
  * command set: the skills the chat surfaces suggest firing from the
  * composer. Deterministic order avoids the flicker that random
  * sampling causes across stale→fresh refetches.
@@ -89,21 +90,11 @@ export const useSuggestedSkills = (): SuggestedSkills => {
   if (activeOrganizationId === undefined || userId === undefined) {
     return NO_MEMBER_SUGGESTIONS;
   }
-  const rows = commandShortcutRowsFromSkillPages(
-    skillPages?.pages,
-    unavailableSkillIds,
-  );
+  const rows = suggestedSkillsFromPages(skillPages?.pages, unavailableSkillIds);
   return suggestedSkillsFrom({
     availabilityPending,
     hasNextPage,
-    skills: rows.slice(0, MAX_SUGGESTIONS).map((row) => ({
-      id: row.id,
-      scope: row.scope,
-      name: row.name,
-      command: row.command,
-      body: row.prompt,
-      lastChange: row.lastChange,
-    })),
+    skills: rows.slice(0, MAX_SUGGESTIONS),
     view: skillPagesView,
   });
 };
@@ -111,5 +102,7 @@ export const useSuggestedSkills = (): SuggestedSkills => {
 /** The suggestions to offer now: none until they have loaded. */
 export const offeredSuggestedSkills = (
   suggestions: SuggestedSkills,
-): readonly SuggestedSkill[] =>
-  suggestions.type === "loaded" ? suggestions.skills : [];
+): readonly PromptSuggestion[] =>
+  suggestions.type === "loaded"
+    ? suggestions.skills.map((skill) => ({ type: "skill", skill }))
+    : [];

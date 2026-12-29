@@ -49,10 +49,7 @@ import {
   useChatEditorExtensionVersion,
   useChatEditorManager,
 } from "@/components/chat-editor-provider";
-import {
-  buildChatSlashItems,
-  commandShortcutRowsFromSkillPages,
-} from "@/components/chat-editor-slash-items";
+import { buildChatSlashItems } from "@/components/chat-editor-slash-items";
 import {
   MENTION_CATEGORY_ORDER,
   MentionIcon,
@@ -102,7 +99,10 @@ import {
   pickHighlightedItemOnTab,
   useFocusSearchOnOpen,
 } from "@/components/chat/composer-submenu-search";
-import { slashItemChipAttrs } from "@/components/chat/prompt-slash-extension";
+import {
+  slashItemChipAttrs,
+  slashItemSearchFields,
+} from "@/components/chat/prompt-slash-extension";
 import type { SlashItem } from "@/components/chat/prompt-slash-extension";
 import { slashItemIcon } from "@/components/chat/slash-item-icon";
 import { useMatterSkillPins } from "@/components/chat/use-matter-skill-pins";
@@ -515,9 +515,6 @@ const ComposerModelsSubmenu = ({
 };
 
 const itemName = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return item.prompt.name;
-  }
   if (item.kind === "skill") {
     return item.skill.name;
   }
@@ -525,21 +522,13 @@ const itemName = (item: SlashItem): string => {
 };
 
 const itemKey = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return `prompt-${item.prompt.id}`;
-  }
   if (item.kind === "skill") {
     return `skill-${item.skill.id}`;
   }
   return `command-${item.command.id}`;
 };
 
-/** Secondary, muted line under an item's name, mirroring the former
- *  `/`-suggestion list's row shape (prompt body / skill description). */
 const itemSecondary = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return item.prompt.body;
-  }
   if (item.kind === "skill") {
     return item.skill.description;
   }
@@ -747,20 +736,14 @@ export const ComposerSkillsMenu = ({
   const browserExtensionStoreUrl = useBrowserExtensionStoreUrl();
   const oneClickNeeds = oneClickSkillNeeds(chat, browserExtensionStoreUrl);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const shortcutRows = useMemo(
-    () => commandShortcutRowsFromSkillPages(data?.pages, unavailableSkillIds),
-    [data?.pages, unavailableSkillIds],
-  );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const items = useMemo(
     () =>
       buildChatSlashItems({
-        shortcuts: shortcutRows,
         skillPages: data?.pages,
         unavailableSkillIds,
         reservedCommands: reservedCommands ?? null,
       }),
-    [reservedCommands, shortcutRows, data?.pages, unavailableSkillIds],
+    [reservedCommands, data?.pages, unavailableSkillIds],
   );
 
   const pins = useMatterSkillPins({
@@ -811,7 +794,7 @@ export const ComposerSkillsMenu = ({
   const filteredItems = filterBySearchQuery({
     items,
     query,
-    fields: (item) => [itemName(item)],
+    fields: slashItemSearchFields,
   });
 
   const handleSelect = (item: SlashItem) => {

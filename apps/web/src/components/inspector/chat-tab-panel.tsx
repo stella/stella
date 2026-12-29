@@ -517,10 +517,6 @@ const LoadedChatTabPanel = ({
   const decisionPrompts = useDecisionChatPrompts(tabLegalKey);
   const emptyStatePrompts =
     tabActiveSkill !== undefined ? [] : (decisionPrompts ?? suggestedSkills);
-  const handleSelectPrompt = (prompt: PromptSuggestion) => {
-    editorController.setContent(composerStoredMarkdown(prompt.body));
-    editorController.focus();
-  };
 
   // Inline rename — same UX as file tabs, plus a write-through to the
   // persisted conversation title once the thread has messages. Without the
@@ -847,7 +843,7 @@ const LoadedChatTabPanel = ({
               {isEmptyChat && !isGenerating && !error ? (
                 <ChatEmptyState
                   activeSkill={tabActiveSkill}
-                  onSelectPrompt={handleSelectPrompt}
+                  onSelectPrompt={editorController.selectPrompt}
                   prompts={emptyStatePrompts}
                 />
               ) : (

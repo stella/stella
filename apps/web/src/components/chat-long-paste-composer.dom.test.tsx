@@ -9,6 +9,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import messages from "@/i18n/langs/en.json";
+import type { PromptSuggestion } from "@/lib/prompts/types";
 
 import type {
   ChatEditorController,
@@ -27,6 +28,10 @@ const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { CHAT_SEND_SENT, ChatEditorProvider, useChatEditor } =
   await import("./chat-editor-provider");
 const { composerText } = await import("./chat-editor-source");
+const { PromptSuggestions } = await import("./chat/prompt-suggestions");
+const { suggestedSkillsFromPages } = await import("./chat-editor-slash-items");
+const { offeredSuggestedSkills } =
+  await import("@/lib/prompts/use-suggested-skills");
 const { PromptEditorContent } = await import("./prompt-editor");
 const { ChatDraftAttachmentChips } =
   await import("./chat/chat-draft-attachment-chips");
@@ -50,7 +55,13 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const ComposerHarness = ({ ref }: { ref: Ref<ChatEditorController> }) => {
+const ComposerHarness = ({
+  ref,
+  prompts,
+}: {
+  ref: Ref<ChatEditorController>;
+  prompts: readonly PromptSuggestion[];
+}) => {
   const controller = useChatEditor({ threadRef });
   useImperativeHandle(ref, () => controller, [controller]);
   return (
@@ -61,11 +72,12 @@ const ComposerHarness = ({ ref }: { ref: Ref<ChatEditorController> }) => {
         onRemove={controller.removeFile}
       />
       <PromptEditorContent editor={controller.editor} />
+      <PromptSuggestions prompts={prompts} onSelect={controller.selectPrompt} />
     </div>
   );
 };
 
-const mount = async () => {
+const mount = async (prompts: readonly PromptSuggestion[] = []) => {
   const ref = createRef<ChatEditorController>();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -76,7 +88,7 @@ const mount = async () => {
         <FormattingProvider locale="en" timeZone="UTC">
           <ChatThreadTestRouter>
             <ChatEditorProvider>
-              <ComposerHarness ref={ref} />
+              <ComposerHarness prompts={prompts} ref={ref} />
             </ChatEditorProvider>
           </ChatThreadTestRouter>
         </FormattingProvider>
@@ -92,6 +104,94 @@ const mount = async () => {
   };
   return { ui, controller, client };
 };
+
+test("a suggested command skill replaces the draft and submits its reference after remount", async () => {
+  const commandSkill = {
+    id: "lease-review",
+    slug: "check-lease",
+    command: "review",
+    scope: "team",
+    enabled: true,
+    name: "Review lease",
+    description: "Check rent revisions.",
+    body: "Read the attached guidance before beginning.",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    updatedBy: null,
+    origin: "authored",
+    usage: {
+      uses: 0,
+      people: 0,
+      weekly: Array.from({ length: 13 }, () => 0),
+      allTime: { uses: 0, lastUsedAt: null },
+    },
+  } as const;
+  const prompts = offeredSuggestedSkills({
+    type: "loaded",
+    feedback: { type: "empty" },
+    skills: suggestedSkillsFromPages(
+      [{ installed: [commandSkill] }],
+      new Set(),
+    ),
+  });
+
+  const first = await mount([
+    {
+      type: "question",
+      id: "holding",
+      name: "Holding",
+      body: "What did the court decide?",
+    },
+    ...prompts,
+  ]);
+  fireEvent.click(first.ui.getByText("Holding"));
+  expect(first.controller().editor?.getText()).toBe(
+    "What did the court decide?",
+  );
+  expect(first.controller().editor?.getHTML()).not.toContain("pasted-text");
+  expect(first.ui.queryByText(commandSkill.body)).toBeNull();
+  fireEvent.click(first.ui.getByText(commandSkill.description));
+  const editor = first.controller().editor;
+  expect(editor?.isFocused).toBe(true);
+  expect(editor?.state.selection.empty).toBe(true);
+  expect(editor?.state.selection.from).toBe(3);
+  expect(editor?.state.doc.textContent).toBe(" ");
+  expect(first.controller().isEmpty).toBe(false);
+  expect(first.controller().canSubmit).toBe(true);
+  await waitFor(() =>
+    expect(
+      useChatDraftStore
+        .getState()
+        .getDraft(threadKey)
+        ?.doc.content?.at(0)
+        ?.content?.at(0)?.attrs,
+    ).toMatchObject({
+      source: "skill",
+      text: commandSkill.slug,
+      label: commandSkill.name,
+    }),
+  );
+  first.ui.unmount();
+  first.client.clear();
+  const restored = await mount();
+  expect(restored.controller().canSubmit).toBe(true);
+  expect(restored.controller().editor?.getText()).toBe(
+    "[Review lease](#stella-skill-ref=check-lease) ",
+  );
+  const sent: string[] = [];
+  await act(async () =>
+    restored.controller().submit((draft) => {
+      sent.push(draft.html);
+      return CHAT_SEND_SENT;
+    }),
+  );
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain('href="#stella-skill-ref=check-lease"');
+  expect(sent[0]).not.toContain(commandSkill.body);
+  expect(sent[0]).not.toContain("What did the court decide?");
+  expect(useChatDraftStore.getState().getDraft(threadKey)).toBeNull();
+  restored.client.clear();
+});
 
 const paste = (textbox: HTMLElement, text: string) => {
   const clipboardData = new DataTransfer();

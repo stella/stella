@@ -181,7 +181,7 @@ describe("resolveComposerMenuShortcut", () => {
   });
 });
 
-test("pins only reorder available skills and prompts while preserving commands and catalog order", () => {
+test("pins only reorder available skills while preserving commands and catalog order", () => {
   const commands = getReservedChatCommands({
     hasSentMessages: true,
     hasSentOrQueuedMessages: true,
@@ -198,13 +198,13 @@ test("pins only reorder available skills and prompts while preserving commands a
         description: id,
       },
     }) as const;
-  const prompt = {
-    kind: "prompt",
-    prompt: { id: "p", name: "p", scope: "private", body: "p" },
+  const shortcut = {
+    kind: "skill",
+    skill: { ...skill("p").skill, scope: "private", command: "review" },
   } as const;
-  const items = [...commands, skill("a"), prompt, skill("b"), skill("c")];
+  const items = [...commands, skill("a"), shortcut, skill("b"), skill("c")];
   expect(prioritizePinnedSkills(items, new Set(["c", "missing", "p"]))).toEqual(
-    [...commands, prompt, skill("c"), skill("a"), skill("b")],
+    [...commands, shortcut, skill("c"), skill("a"), skill("b")],
   );
   expect(prioritizePinnedSkills(items, undefined)).toEqual(items);
 });
