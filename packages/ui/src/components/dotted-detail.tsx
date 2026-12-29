@@ -1,9 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
-
 import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
+import type { DottedDetailContract } from "./dotted-detail.shared";
 import {
   Popover,
   PopoverDescription,
@@ -25,22 +24,6 @@ const DETAIL_CLOSE_DELAY_MS = 120;
 export const DOTTED_DETAIL_RULE_CLASS =
   "decoration-foreground-placeholder hover:decoration-current data-popup-open:decoration-current focus-visible:ring-ring rounded-xs underline decoration-dotted underline-offset-3 focus-visible:ring-2 focus-visible:outline-none";
 
-type DottedDetailProps = {
-  /**
-   * The words on the page, already translated. They are the button's
-   * accessible name, and they state the fact a reader needs to decide: who
-   * wrote it, what it costs, what is at risk. Only the detail waits in the
-   * card.
-   */
-  children: ReactNode;
-  /** The card's one bold line. */
-  title: ReactNode;
-  /** One or two short lines under it. */
-  detail: ReactNode;
-  /** Names the kind of detail on the trigger, for styles and tests. */
-  "data-slot"?: string | undefined;
-};
-
 /**
  * Words with a light dotted underline: point at them, and a small card says
  * more.
@@ -61,7 +44,7 @@ export const DottedDetail = ({
   title,
   detail,
   "data-slot": slot = "dotted-detail",
-}: DottedDetailProps) => (
+}: DottedDetailContract) => (
   <Popover>
     <PopoverTrigger
       className={cn(
