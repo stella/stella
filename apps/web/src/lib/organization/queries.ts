@@ -5,6 +5,7 @@ import { BETTER_AUTH_ORGANIZATION_OPTIONS } from "@stll/auth-model";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { toAuthClientError } from "@/lib/errors/auth";
 import { visitCursorPages } from "@/lib/infinite-query";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { organizationQueryRoot } from "@/lib/resource-query-roots.logic";

@@ -61,6 +61,7 @@ import {
   resolveDocumentLanguage,
 } from "@/i18n/page-language";
 import { loadMcpHandoff, pendingHandoffPath } from "@/lib/account/mcp-handoff";
+import { sweepStaleRedirectRequests } from "@/lib/account/mcp-oauth-redirect-storage";
 import { claimPageForSession } from "@/lib/account/page-document-install";
 import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import {
@@ -75,7 +76,6 @@ import {
   isPublicKnowledgeCrawlAllowed,
   isPublicKnowledgeEnabled,
 } from "@/lib/knowledge/public-knowledge-launch";
-import { sweepStaleRedirectRequests } from "@/lib/mcp-oauth-redirect-storage";
 import { isPublicLawCrawlAllowed } from "@/lib/public-law-launch";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
 import { requireFreshDocument } from "@/lib/session-cache-guard";

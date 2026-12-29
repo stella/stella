@@ -8,11 +8,11 @@ import { Temporal } from "@stll/time";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
-import { MCP_OAUTH_REQUEST_STORAGE_KEY } from "@/lib/account/storage-keys";
 import {
   isLiveRedirectRecord,
   REDIRECT_REQUEST_STORAGE_PREFIX,
-} from "@/lib/mcp-oauth-redirect-storage";
+} from "@/lib/account/mcp-oauth-redirect-storage";
+import { MCP_OAUTH_REQUEST_STORAGE_KEY } from "@/lib/account/storage-keys";
 import { createRandomValue } from "@/lib/uuid";
 
 const CHANNEL_NAME = "mcp-oauth";
