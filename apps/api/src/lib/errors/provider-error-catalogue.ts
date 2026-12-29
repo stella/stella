@@ -21,12 +21,34 @@ const ACCOUNT_OUT_OF_CREDIT_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A provider error body naming the account as out of credit: by its code, or
- * by its type when it carries no code.
+ * The budgets and key limit that OpenRouter names in the body when one is
+ * spent. It answers 403, which it also uses for refusals that are not about
+ * money.
+ * https://openrouter.ai/docs/api_reference/limits#handling-403-budget-errors
+ */
+const OPENROUTER_SPENT_LIMIT_SOURCES: ReadonlySet<unknown> = new Set([
+  "openrouter_guardrail_budget",
+  "openrouter_workspace_budget",
+  "openrouter_key_limit",
+]);
+
+const isOpenRouterLimitSpent = ({
+  metadata,
+}: Record<string, unknown>): boolean =>
+  isRecord(metadata) &&
+  OPENROUTER_SPENT_LIMIT_SOURCES.has(metadata["limit_source"]);
+
+/**
+ * A provider error body naming the account as out of credit, or a spending
+ * limit on it as spent: by its code, by its type when it carries no code, or
+ * by the limit OpenRouter names.
  */
 export const isProviderAccountOutOfCredit = (
   body: Record<string, unknown>,
 ): boolean => {
+  if (isOpenRouterLimitSpent(body)) {
+    return true;
+  }
   const code = body["code"];
   return code === undefined || code === null
     ? body["type"] === "insufficient_quota"
@@ -198,7 +220,7 @@ export const identifyProviderSetupError = ({
       return undefined;
     }
     case "openrouter":
-      return code === 402
+      return code === 402 || isOpenRouterLimitSpent(error)
         ? PROVIDER_SETUP_ERROR_CODE.openrouterNoCredits
         : undefined;
     case "azure_foundry":

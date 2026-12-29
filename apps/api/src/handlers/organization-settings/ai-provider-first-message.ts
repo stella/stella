@@ -99,7 +99,8 @@ export const firstMessageModel = (provider: FirstMessageProvider): string => {
 
 /**
  * OpenRouter answers 402 also while other requests of the account hold its
- * remaining budget, which passes by itself.
+ * remaining budget, and names the instant a spent limit starts over (null for
+ * one that never does). Both pass by themselves.
  */
 const isPassingCreditHold = (
   response: SafeOutboundFetchResponse,
@@ -109,7 +110,8 @@ const isPassingCreditHold = (
   return (
     response.headers.has("retry-after") ||
     (isRecord(metadata) &&
-      metadata["limit_source"] === "openrouter_in_flight_budget")
+      (metadata["limit_source"] === "openrouter_in_flight_budget" ||
+        typeof metadata["resets_at"] === "string"))
   );
 };
 

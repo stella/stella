@@ -106,6 +106,18 @@ const failure = (
   reply: () => Response.json({ error }, { status, headers }),
 });
 
+const OPENROUTER_LIMIT_SOURCES = [
+  "openrouter_guardrail_budget",
+  "openrouter_workspace_budget",
+  "openrouter_key_limit",
+] as const;
+const spentLimit = (source: string, resetsAt: string | null) =>
+  failure(403, {
+    code: 403,
+    message: "Budget limit exceeded. $52.00 of $50.00 used.",
+    metadata: { limit_source: source, resets_at: resetsAt },
+  });
+
 describe("the first message of a new key", () => {
   test("goes to the address the provider's chats use, as one short text", async () => {
     origins.length = 0;
@@ -198,6 +210,14 @@ describe("the first message of a new key", () => {
       code: undefined,
       ...failure(401, { code: 401, message: `Bad ${API_KEY}` }),
     },
+    ...OPENROUTER_LIMIT_SOURCES.map(
+      (source) =>
+        ({
+          provider: "openrouter",
+          code: PROVIDER_SETUP_ERROR_CODE.openrouterNoCredits,
+          ...spentLimit(source, null),
+        }) as const,
+    ),
   ] as const;
   test.each(refusals)(
     "$provider refusing with $name refuses the key",
@@ -236,6 +256,13 @@ describe("the first message of a new key", () => {
         metadata: { limit_source: "openrouter_in_flight_budget" },
       }),
     },
+    ...OPENROUTER_LIMIT_SOURCES.map(
+      (source) =>
+        ({
+          provider: "openrouter",
+          ...spentLimit(source, "2026-10-12T00:00:00.000Z"),
+        }) as const,
+    ),
   ] as const;
   test.each(passing)(
     "$provider answering $name leaves the key accepted, sent once",
