@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { matchError, panic, Result } from "better-result";
 import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -99,7 +99,7 @@ import {
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { createUserFileKey } from "@/api/lib/files/utils";
-import { ModelPdf, PdfNotCheckedError } from "@/api/lib/files/visible-pdf";
+import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -591,17 +591,40 @@ export const canHydrateFilePartAsPlainText = (mimeType: string): boolean =>
 
 /** A PDF for the model, or the refusal the person sees. */
 export const readChatModelPdf = async (bytes: Uint8Array) =>
-  (await ModelPdf.read(bytes)).mapError(
-    (cause) =>
-      new HandlerError({
-        status: 422,
-        code: PdfNotCheckedError.is(cause)
-          ? CHAT_INPUT_REFUSAL_CODE.pdfNotChecked
-          : CHAT_INPUT_REFUSAL_CODE.pdfHiddenText,
-        message: cause.message,
-        cause,
-      }),
+  (await ModelPdf.read(bytes)).mapError((error) =>
+    matchError(error, {
+      PdfNotCheckedError: (cause) =>
+        new HandlerError({
+          status: 422,
+          code: CHAT_INPUT_REFUSAL_CODE.pdfNotChecked,
+          message: cause.message,
+          cause,
+        }),
+      HiddenTextNotRemovedError: (cause) =>
+        new HandlerError({
+          status: 422,
+          code: CHAT_INPUT_REFUSAL_CODE.pdfHiddenText,
+          message: cause.message,
+          cause,
+        }),
+      // Never a refusal of the file: this read takes no signal to cancel it.
+      ModelPdfCancelledError: () =>
+        panic("A PDF read without a signal was cancelled"),
+    }),
   );
+
+const REFUSED_PDF_CODES: ReadonlySet<unknown> = new Set([
+  CHAT_INPUT_REFUSAL_CODE.pdfHiddenText,
+  CHAT_INPUT_REFUSAL_CODE.pdfNotChecked,
+]);
+
+/** Whether `error` is `readChatModelPdf`'s refusal of the file itself. */
+export const isRefusedChatPdf = (error: unknown): boolean =>
+  error instanceof HandlerError && REFUSED_PDF_CODES.has(error.code);
+
+/** Stands for a file the model does not get, so that it can say so. */
+export const leftOutFileText = (fileName: string): string =>
+  `Attached file ${quotedPromptName({ maxLength: MAX_FILENAME_LENGTH, text: fileName })} is not included, because it could not be checked. You do not have its contents: say so when it matters.`;
 
 export type RawChatFile =
   | { type: "image"; bytes: Uint8Array; mimeType: string }

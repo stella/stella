@@ -282,7 +282,11 @@ import type {
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
-import { hydrateFilePart } from "@/api/handlers/chat/upload-files";
+import {
+  hydrateFilePart,
+  isRefusedChatPdf,
+  leftOutFileText,
+} from "@/api/handlers/chat/upload-files";
 import type { VisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -7030,16 +7034,25 @@ export const hydrateMessages = async ({
           }
         }
 
-        const hydratedPart = yield* Result.await(
-          hydrateFilePart({
-            extractedText: userFile.extractedText,
-            fileName: userFile.fileName,
-            mimeType: userFile.mimeType,
-            sendMode,
-            s3Key: userFile.s3Key,
-            zipNameCodePage,
-          }),
-        );
+        const hydrated = await hydrateFilePart({
+          extractedText: userFile.extractedText,
+          fileName: userFile.fileName,
+          mimeType: userFile.mimeType,
+          sendMode,
+          s3Key: userFile.s3Key,
+          zipNameCodePage,
+        });
+        // The member can take a file only off the message being sent. One that
+        // an earlier message holds would refuse every later turn of the chat.
+        if (
+          hydrated.isErr() &&
+          message.id !== sentMessageId &&
+          isRefusedChatPdf(hydrated.error)
+        ) {
+          parts.push(createChatTextPart(leftOutFileText(userFile.fileName)));
+          continue;
+        }
+        const hydratedPart = yield* hydrated;
 
         if (
           hydratedPart.type === "blocked" ||
