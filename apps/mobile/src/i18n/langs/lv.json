@@ -409,6 +409,7 @@
       "yesterday": "Vakar"
     },
     "send": "Sūtīt",
+    "sendEarlierFileNotAnonymizable": "Kādā agrākā šīs tērzēšanas ziņā ir pielikums, ko stella nevar anonimizēt, tāpēc nekas netika nosūtīts. Sāciet jaunu tērzēšanu.",
     "sendFailed": "Ziņojumu neizdevās nosūtīt. Mēģiniet vēlreiz.",
     "sendFileNotAnonymizable": "Šī tērzēšana ir anonimizēta, un stella nevarēja anonimizēt vienu no failiem, tāpēc nekas netika nosūtīts. Noņemiet failu un mēģiniet vēlreiz.",
     "sendFileRefused": "Neizdevās nosūtīt failu, tāpēc ziņa netika nosūtīta. Noņemiet failu un mēģiniet vēlreiz.",

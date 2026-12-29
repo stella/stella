@@ -409,6 +409,7 @@
       "yesterday": "Hier"
     },
     "send": "Envoyer",
+    "sendEarlierFileNotAnonymizable": "Un message précédent de cette conversation contient une pièce jointe que stella ne peut pas anonymiser, donc rien n’a été envoyé. Commencez une nouvelle conversation.",
     "sendFailed": "Votre message n’a pas pu être envoyé. Réessayez.",
     "sendFileNotAnonymizable": "Cette conversation est anonymisée et stella n’a pas pu anonymiser l’un des fichiers, donc rien n’a été envoyé. Retirez le fichier et réessayez.",
     "sendFileRefused": "Un fichier n’a pas pu être envoyé, donc le message n’a pas été envoyé. Retirez le fichier et réessayez.",

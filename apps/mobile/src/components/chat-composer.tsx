@@ -511,6 +511,7 @@ function useNoticeText({
       failed: t("sendFailed"),
       "file-refused": t("sendFileRefused"),
       "file-not-anonymizable": t("sendFileNotAnonymizable"),
+      "earlier-file-not-anonymizable": t("sendEarlierFileNotAnonymizable"),
       "local-run-not-anonymizable": t("sendLocalRunNotAnonymizable"),
       "reply-too-long": t("replyKept.tooLong"),
       "reply-partial-not-taken": t("replyKept.partialNotTaken"),

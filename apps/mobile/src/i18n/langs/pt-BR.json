@@ -409,6 +409,7 @@
       "yesterday": "Ontem"
     },
     "send": "Enviar",
+    "sendEarlierFileNotAnonymizable": "Uma mensagem anterior deste chat contém um anexo que a stella não consegue anonimizar, então nada foi enviado. Inicie um novo chat.",
     "sendFailed": "Não foi possível enviar sua mensagem. Tente novamente.",
     "sendFileNotAnonymizable": "Este chat é anonimizado e a stella não conseguiu anonimizar um dos arquivos, então nada foi enviado. Remova o arquivo e tente novamente.",
     "sendFileRefused": "Não foi possível enviar um arquivo, então a mensagem não foi enviada. Remova o arquivo e tente novamente.",

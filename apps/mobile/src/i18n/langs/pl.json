@@ -409,6 +409,7 @@
       "yesterday": "Wczoraj"
     },
     "send": "Wyślij",
+    "sendEarlierFileNotAnonymizable": "Wcześniejsza wiadomość w tym czacie zawiera załącznik, którego stella nie może zanonimizować, więc nic nie wysłano. Rozpocznij nowy czat.",
     "sendFailed": "Nie udało się wysłać wiadomości. Spróbuj ponownie.",
     "sendFileNotAnonymizable": "Ten czat jest anonimizowany, a stella nie mogła zanonimizować jednego z plików, więc nic nie wysłano. Usuń plik i spróbuj ponownie.",
     "sendFileRefused": "Nie udało się wysłać pliku, więc wiadomość nie została wysłana. Usuń plik i spróbuj ponownie.",
