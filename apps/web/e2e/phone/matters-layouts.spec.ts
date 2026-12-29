@@ -499,4 +499,47 @@ test.describe("the matters never scroll sideways on a phone", () => {
     await expectNoSidewaysScroll(page, "table grouped by client");
     await expectHeadsMatchCells(page);
   });
+
+  test("the search opens from its magnifier's edge and a filter stays shown", async ({
+    page,
+  }) => {
+    if (clientCard === null) {
+      throw new Error("the client card was not created in beforeAll");
+    }
+    await page.goto("/workspaces", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByText(clientCard.matterName, { exact: true }).first(),
+    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+    const toolbar = page.locator('[data-slot="matters-toolbar"]');
+    const search = toolbar.getByRole("searchbox");
+    const button = toolbar.locator('[data-slot="input-group"]');
+    const closed = await button.boundingBox();
+    if (closed === null) {
+      throw new Error("the search has no box");
+    }
+
+    await page.touchscreen.tap(closed.x + 3, closed.y + closed.height / 2);
+    await expect(search).toBeFocused();
+    await expect
+      .poll(async () => (await button.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(closed.width * 2);
+    await search.fill(clientCard.matterName);
+    await search.blur();
+
+    await expect
+      .poll(async () => await button.boundingBox())
+      .toMatchObject({ width: closed.width, height: closed.height });
+    await expect(
+      page
+        .getByRole("button", { name: "Clear search" })
+        .filter({ hasText: clientCard.matterName }),
+    ).toBeVisible();
+    await expect(page.getByText(LONG_MATTER_NAME, { exact: true })).toHaveCount(
+      0,
+    );
+    expect(
+      await findPhoneLayoutProblems(page),
+      "a filtered list breaks the phone layout rules",
+    ).toEqual([]);
+  });
 });
