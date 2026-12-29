@@ -161,7 +161,12 @@ import type {
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
-import { APIError, chatRefusal, toAPIError } from "@/lib/errors/api";
+import {
+  APIError,
+  chatRefusal,
+  isPageRefusal,
+  toAPIError,
+} from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import {
   providerDiagnosticFromThrown,
@@ -527,6 +532,8 @@ export const sendThreadChatMessage = async (
  * `show*ChatMessages` functions.
  */
 type ChatRuntimeMessageWriter = {
+  /** The answer already shown for the turn the server still names. */
+  shownForTurn: (id: SafeId<"chatTurn">) => ShownChatMessage[] | undefined;
   /** Replace the shown messages. */
   show: (messages: PersistedChatMessage[]) => void;
   /** Show the thread as the server stores it, after a request the server did
@@ -662,6 +669,7 @@ type CreateChatRuntimeProps = {
   /** A registry-owned runtime reads the attached surface at send time. */
   context: ChatSurfaceContext | ((use: ChatContextUse) => ChatSurfaceContext);
   initialMessages: PersistedChatMessage[];
+  shownBeforeRejoin?: ShownChatMessage[] | undefined;
   key: ChatThreadKey;
   /** Hears each error the page shows; the runtime then reloads the thread. */
   onError: (error: Error) => void;
@@ -1006,6 +1014,7 @@ export const createChatRuntime = ({
   commands = getChatCommandClient(),
   context,
   initialMessages,
+  shownBeforeRejoin,
   key,
   onError,
   onFinish,
@@ -1026,7 +1035,12 @@ export const createChatRuntime = ({
   let subscriberCount = 0;
   // A stored transcript draws as the stream drew it: a rebuild from the
   // thread a finished turn stored keeps each run of steps where it was.
-  const shownInitialMessages = toPersistedChatMessages(initialMessages);
+  const stored = toPersistedChatMessages(initialMessages);
+  // Keep the display ahead of a short read, without seeding the SDK with
+  // parts it will replay. A shorter stored prefix cannot lower that floor.
+  const shownInitialMessages = shownBeforeRejoin
+    ? keepShownRejoinMessages(shownBeforeRejoin, stored)
+    : stored;
   /**
    * The transcript the page holds for TanStack's mount read: the server's
    * as loaded or shown (`showMessages`), else the latest drawn one the
@@ -1547,6 +1561,19 @@ export const createChatRuntime = ({
       requestAnswered.resolve(undefined);
       heldByRequest.settle(answer.type === "failed" ? answer : null);
       if (answer.type === "failed") {
+        if (
+          init?.method === "GET" &&
+          APIError.is(answer.error) &&
+          isPageRefusal(answer.error)
+        ) {
+          return await Promise.reject(
+            new ChatReconnectError({
+              code: "refused",
+              cause: answer.error,
+              message: answer.error.message,
+            }),
+          );
+        }
         acceptance?.resolve({
           status: "failed",
           error: answer.error,
@@ -1673,15 +1700,20 @@ export const createChatRuntime = ({
           if (response.status === 404) {
             return { type: "transcript", turnId };
           }
-          const refused = response.status === 401 || response.status === 403;
+          const cause =
+            response.status === 401 ||
+            response.status === 403 ||
+            response.status === 412
+              ? await chatResponseError(response)
+              : null;
           return await Promise.reject(
             new ChatReconnectError({
               // The server's refusal stays the cause, so the page tells an
               // ended session (sign in again) from lost access.
-              ...(refused
+              ...(cause && (response.status !== 412 || isPageRefusal(cause))
                 ? {
                     code: "refused" as const,
-                    cause: await chatResponseError(response),
+                    cause,
                   }
                 : {}),
               message: `Chat resume probe failed (${response.status}).`,
@@ -2130,7 +2162,11 @@ export const createChatRuntime = ({
       const shown =
         replayFloor === undefined
           ? persisted
-          : keepShownRejoinMessages(replayFloor, persisted, initialMessages);
+          : keepShownRejoinMessages(
+              replayFloor,
+              persisted,
+              replayFloor === stored ? initialMessages : replayFloor,
+            );
       // A local run's question waits beside its running turn; the answer's
       // own metadata says which, as the stream restates it.
       const localRunQuestion = pendingLocalRunQuestionOf(
@@ -3448,6 +3484,7 @@ export const createChatRuntime = ({
   } satisfies ChatRuntime;
 
   messageWriterByRuntime.set(runtime, {
+    shownForTurn: (id) => (id === turnId ? snapshot.messages : undefined),
     show: showMessages,
     showStored: showStoredMessages,
   });

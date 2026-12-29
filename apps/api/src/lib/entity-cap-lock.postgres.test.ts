@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -7,6 +8,7 @@ import { entities, workspaces } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -151,6 +153,17 @@ if (!databaseUrl || !enabled) {
         async (tx, workspaceId) =>
           await lockWorkspacesForEntityCap(tx, [workspaceId]),
       );
+    });
+
+    test("the last check of a matter's room waits for a cap writer", async () => {
+      await assertCapBarrier(databaseUrl, async (tx, workspaceId) => {
+        const room = await checkEntityCreateCapacityForInsert({
+          tx,
+          workspaceId,
+          entityCount: 1,
+        });
+        expect(Result.isOk(room)).toBe(true);
+      });
     });
 
     test("transfer waits on the matter before the entity against a cap writer", async () => {

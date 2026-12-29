@@ -183,6 +183,8 @@
     "standingClauseKept": "Esta cláusula ya está en el documento, por lo que no se ha insertado de nuevo.",
     "standingClauseStays": "El texto de esta sugerencia sigue en el documento. Elimínelo allí si no lo quiere.",
     "suggestionOutOfDate": "El texto cambió después de que se hiciera esta sugerencia.",
+    "suggestionsKeepOpen": "Mantén esta ventana abierta hasta que se guarden las sugerencias.",
+    "suggestionsNotSavable": "Estas sugerencias no se pueden guardar. Lo que has aceptado está en el documento; las demás solo están en esta ventana.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Comentar un párrafo} other {Comentar el párrafo {label}}}",
       "commentOnSelection": "Comentar el texto seleccionado",

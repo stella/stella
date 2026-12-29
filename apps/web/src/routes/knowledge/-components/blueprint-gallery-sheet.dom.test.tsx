@@ -187,7 +187,7 @@ test("a member sharing with the team must bind the skill to a matter", async () 
   );
   await pick(
     await screen.findByRole("option", {
-      name: messages.knowledge.skills.form.scopeTeam,
+      name: messages.knowledge.agentSkills.settingsPage.whoTeam,
     }),
   );
   await waitFor(() => {
