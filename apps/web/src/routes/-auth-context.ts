@@ -1,4 +1,9 @@
-import type { DataTag, QueryClient } from "@tanstack/react-query";
+import {
+  CancelledError,
+  type DataTag,
+  onlineManager,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 
@@ -70,15 +75,59 @@ type ProfessionalUseGuardArgs = {
  * Public and protected routes both pass through it, so a signed-in account
  * cannot remain on a page whose member actions the API will refuse.
  */
-export const requireProfessionalUseForSignedInRoute = async ({
-  authContext: suppliedAuthContext,
-  queryClient,
-  location,
-  entersSignedInFrame = false,
-  professionalUse: suppliedProfessionalUse,
-}: ProfessionalUseGuardArgs): Promise<AuthContext> => {
-  const authContext =
-    suppliedAuthContext ?? (await loadAuthContext(queryClient));
+export const requireProfessionalUseForSignedInRoute = async (
+  args: ProfessionalUseGuardArgs,
+): Promise<AuthContext> => {
+  const { queryClient, location, entersSignedInFrame } = args;
+  const initial = args.authContext ?? (await loadAuthContext(queryClient));
+  if (
+    !entersSignedInFrame ||
+    !initial.session ||
+    initial.session.activeOrganizationId
+  ) {
+    return await checkProfessionalUse(args, initial);
+  }
+  // Picking an organization in another tab cancels the first document's
+  // account read. Use the session that cancelled it, once, without reusing
+  // the professional-use answer or any route context from the first read.
+  const pending = checkProfessionalUse(args, initial);
+  const first = await Result.tryPromise({
+    try: async () => await pending,
+    catch: (error) => error,
+  });
+  if (Result.isOk(first)) {
+    return first.value;
+  }
+  const fresh = queryClient.getQueryState(sessionOptions.queryKey);
+  if (
+    !cancelledByTransition(first.error) ||
+    !onlineManager.isOnline() ||
+    fresh?.status !== "success" ||
+    !fresh.data?.session.activeOrganizationId ||
+    fresh.data.session.userId !== initial.session.userId
+  ) {
+    return await pending;
+  }
+  return await checkProfessionalUse(
+    { queryClient, location, entersSignedInFrame },
+    fresh.data,
+    "after-selection",
+  );
+};
+
+const cancelledByTransition = (error: unknown) =>
+  error instanceof CancelledError && error.silent && error.revert;
+
+const checkProfessionalUse = async (
+  {
+    queryClient,
+    location,
+    entersSignedInFrame = false,
+    professionalUse: suppliedProfessionalUse,
+  }: ProfessionalUseGuardArgs,
+  authContext: AuthContext,
+  attempt: "initial" | "after-selection" = "initial",
+): Promise<AuthContext> => {
   if (!authContext.session || location.pathname === "/auth/professional-use") {
     return authContext;
   }
@@ -97,20 +146,22 @@ export const requireProfessionalUseForSignedInRoute = async ({
   ) {
     // The two-factor requirement endpoint already resolves member authorization
     // and returns `professionalUse` when membership exists, so entering the
-    // signed-in frame satisfies both gates in one request. If the read fails or
-    // omits `professionalUse`, fall back to `/v1/me/professional-use` below.
-    const twoFactorResult = await Result.tryPromise(
-      async () =>
-        await ensureRouteQueryData(
-          queryClient,
-          twoFactorRequirementOptions({
-            userId,
-            organizationId: activeOrganizationId,
-          }),
-        ),
+    // signed-in frame satisfies both gates in one request. A missing statement
+    // or failed initial read falls back below. A failed retry ends the guard.
+    const requirement = ensureRouteQueryData(
+      queryClient,
+      twoFactorRequirementOptions({
+        userId,
+        organizationId: activeOrganizationId,
+      }),
     );
-    if (Result.isOk(twoFactorResult)) {
-      resolvedProfessionalUse = twoFactorResult.value.professionalUse;
+    if (attempt === "after-selection") {
+      resolvedProfessionalUse = (await requirement).professionalUse;
+    } else {
+      const initial = await Result.tryPromise(async () => await requirement);
+      if (Result.isOk(initial)) {
+        resolvedProfessionalUse = initial.value.professionalUse;
+      }
     }
   }
 
