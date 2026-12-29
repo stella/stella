@@ -99,8 +99,8 @@ type Messages = {
     "chatComment": "There is a new comment in a chat";
     "chatShared": "A chat was shared with you";
     "comment": "There is a new comment on a task";
-    "inboundEmailRefused": "An email sent to a matter was not filed";
     "draftKept": "Your saved draft is kept after a deletion";
+    "inboundEmailRefused": "An email sent to a matter was not filed";
     "inboxItemPassedOn": "An item was passed on to you";
     "localRunLimitReset": "The coding agent on your computer can continue your chat";
     "mention": "You were mentioned in a comment";
