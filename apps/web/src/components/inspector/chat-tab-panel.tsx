@@ -150,7 +150,8 @@ import { REQUIREMENT } from "@/lib/platform/requirements.logic";
 import type { PromptSuggestion } from "@/lib/prompts/types";
 import {
   offeredSuggestedSkills,
-  useSuggestedSkills,
+  useSuggestedSkillPages,
+  useSuggestedSkillsForChat,
 } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
 import { holdQueryRead } from "@/lib/react-query";
@@ -173,34 +174,40 @@ const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
         workspaceId: tab.workspaceId,
       };
 
-export const ChatTabPanel = (props: ChatTabPanelProps) => (
-  // A boundary of its own, so the thread read of a new tab does not reach
-  // the route's pending view.
-  <ChatThreadGate
-    frame={(notice) => (
-      <ChatTabPanelChrome
-        onClose={props.onClose}
-        onLabelContextMenu={props.onLabelContextMenu}
-        onStartRename={noop}
-        rename={inactiveRename(props.tab.label)}
-        tab={props.tab}
-      >
-        {notice}
-      </ChatTabPanelChrome>
-    )}
-    threadRef={chatTabThreadRef(props.tab)}
-  >
-    <Suspense fallback={<ChatTabPanelShell tab={props.tab} />}>
-      <LoadedChatTabPanel {...props} />
-    </Suspense>
-  </ChatThreadGate>
-);
+export const ChatTabPanel = (props: ChatTabPanelProps) => {
+  const skillPages = useSuggestedSkillPages();
+  return (
+    // A boundary of its own, so the thread read of a new tab does not reach
+    // the route's pending view.
+    <ChatThreadGate
+      frame={(notice) => (
+        <ChatTabPanelChrome
+          onClose={props.onClose}
+          onLabelContextMenu={props.onLabelContextMenu}
+          onStartRename={noop}
+          rename={inactiveRename(props.tab.label)}
+          tab={props.tab}
+        >
+          {notice}
+        </ChatTabPanelChrome>
+      )}
+      threadRef={chatTabThreadRef(props.tab)}
+    >
+      <Suspense fallback={<ChatTabPanelShell tab={props.tab} />}>
+        <LoadedChatTabPanel {...props} skillPages={skillPages} />
+      </Suspense>
+    </ChatThreadGate>
+  );
+};
 
 const LoadedChatTabPanel = ({
+  skillPages,
   tab,
   onClose,
   onLabelContextMenu,
-}: ChatTabPanelProps) => {
+}: ChatTabPanelProps & {
+  skillPages: ReturnType<typeof useSuggestedSkillPages>;
+}) => {
   // The inspector pane mounts under a workspace route, but the
   // *thread* itself can be either workspace-scoped (chat lives
   // under a matter) or global (chat lives at /chat/$threadId).
@@ -331,7 +338,9 @@ const LoadedChatTabPanel = ({
       enabled: data.webSearchEnabled,
     },
   };
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills(skillChat));
+  const suggestedSkills = offeredSuggestedSkills(
+    useSuggestedSkillsForChat(skillChat, skillPages),
+  );
   const sendGate = useChatSendGate(composerModels);
   const surface = {
     activeOrganizationId,

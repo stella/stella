@@ -45,15 +45,8 @@ const NO_MEMBER_SUGGESTIONS: SuggestedSkills = {
   skills: [],
 };
 
-/**
- * Returns up to 4 visible skills with a slash
- * command set: the skills the chat surfaces suggest firing from the
- * composer. Deterministic order avoids the flicker that random
- * sampling causes across stale→fresh refetches.
- */
-export const useSuggestedSkills = (
-  chat: ComposerSkillChatContext,
-): SuggestedSkills => {
+/** Start the catalog read independently of the thread's availability. */
+export const useSuggestedSkillPages = () => {
   // Sourced from the auth context, not the /_protected route context:
   // this hook also renders inside the public law workspace, where no
   // /_protected match exists. Anonymous visitors (pre-signup AI
@@ -69,8 +62,6 @@ export const useSuggestedSkills = (
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = skillPagesQuery;
   const skillPagesView = queryView(skillPagesQuery);
   useQueryViewError(skillPagesView, "useSuggestedSkills:query");
-  const skillPages =
-    skillPagesView.type === "items" ? skillPagesView.items : undefined;
   const canLoadSkillPages =
     skillPagesView.type === "items" &&
     skillPagesView.refetchError === undefined;
@@ -91,6 +82,18 @@ export const useSuggestedSkills = (
     hasNextPage,
     isFetchingNextPage,
   ]);
+  return { activeOrganizationId, userId, hasNextPage, skillPagesView };
+};
+
+export const useSuggestedSkillsForChat = (
+  chat: ComposerSkillChatContext,
+  {
+    activeOrganizationId,
+    userId,
+    hasNextPage,
+    skillPagesView,
+  }: ReturnType<typeof useSuggestedSkillPages>,
+): SuggestedSkills => {
   const { availability, pending: availabilityPending } =
     useComposerSkillAvailabilityResult({
       chat,
@@ -101,7 +104,10 @@ export const useSuggestedSkills = (
   if (activeOrganizationId === undefined || userId === undefined) {
     return NO_MEMBER_SUGGESTIONS;
   }
-  const rows = suggestionsForChat(skillPages?.pages, availability);
+  const rows = suggestionsForChat(
+    skillPagesView.type === "items" ? skillPagesView.items.pages : undefined,
+    availability,
+  );
   return suggestedSkillsFrom({
     availabilityPending,
     hasNextPage,
@@ -109,6 +115,9 @@ export const useSuggestedSkills = (
     view: skillPagesView,
   });
 };
+
+export const useSuggestedSkills = (chat: ComposerSkillChatContext) =>
+  useSuggestedSkillsForChat(chat, useSuggestedSkillPages());
 
 /** The suggestions to offer now: none until they have loaded. */
 export const offeredSuggestedSkills = (
