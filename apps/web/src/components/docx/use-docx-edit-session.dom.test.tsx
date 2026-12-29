@@ -1737,6 +1737,39 @@ describe("a save turned away for too many requests", () => {
     expect(server.finalizedRequests).toHaveLength(0);
   });
 
+  test("signing back in after a copy refusal honors an earlier checkpoint pause and retries", async () => {
+    let writable = true;
+    const server = mount(
+      FINALIZED,
+      undefined,
+      changedEditor(async () => (writable ? new ArrayBuffer(17) : null)),
+    );
+    const session = await server.opened();
+    jest.useFakeTimers();
+    server.checkpointAnswers.push(tooMany("40"));
+    await act(async () => await session().flushPendingChanges());
+    writable = false;
+    act(() => session().handleChange());
+    server.copyAnswers.push(
+      Response.json({ message: "Sign in again." }, { status: 401 }),
+    );
+    await act(async () => {
+      expect(await session().handleFinalize()).toBe(false);
+    });
+    expect(server.copies).toHaveLength(1);
+    expect(asksBeforeClosing()).toBe(true);
+    await act(async () => {
+      server.queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    });
+    await passTime(39_000);
+    expect(server.copies).toHaveLength(1);
+    await passTime(6000);
+    expect(server.copies).toHaveLength(2);
+    expect(server.autosaveStatuses.at(-1)).toBe("kept");
+    expect(server.checkpoints).toHaveLength(1);
+    expect(server.finalizedRequests).toHaveLength(0);
+  });
+
   test("waits its time out also when the connection comes back", async () => {
     const { server, session, type } = await openLateEditor();
     type(EARLIER);

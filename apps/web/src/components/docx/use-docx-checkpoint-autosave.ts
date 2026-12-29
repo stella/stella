@@ -89,20 +89,7 @@ const useCheckpointConnection = (
       connectionRef.current !== null &&
       connectionRef.current.retryAfter !== null,
   );
-  const onReconnect = useLatestCallback((source: "member" | "online") => {
-    const owner = connectionRef.current;
-    // A server that wants a pause gets it, whatever the connection does.
-    if (
-      !owner ||
-      owner.askedWaitMs !== null ||
-      (owner.waitingForSignIn && source === "online")
-    ) {
-      return false;
-    }
-    owner.generation += 1;
-    return owner.retryAfter !== null;
-  });
-  return { onReconnect, needsRetry };
+  return needsRetry;
 };
 
 type FinishOwnedOptions = {
@@ -307,7 +294,7 @@ const useCheckpointWriter = ({
 }: UseDocxCheckpointAutosaveOptions) => {
   const changeRevision = useRef(0);
   const connection = useRef<CheckpointConnection | null>(null);
-  const { onReconnect, needsRetry } = useCheckpointConnection(
+  const needsRetry = useCheckpointConnection(
     connection,
     isUnlocked && !isCollaborativeEditing ? draft : null,
   );
@@ -395,6 +382,25 @@ const useCheckpointWriter = ({
     }),
   );
   useMountEffect(() => retry.cancel);
+  const onReconnect = useLatestCallback((source: "member" | "online") => {
+    const owner = connection.current;
+    if (!owner || (owner.waitingForSignIn && source === "online")) {
+      return false;
+    }
+    const signedBackIn = owner.waitingForSignIn;
+    // The member is back even if the editor is still mounting.
+    owner.waitingForSignIn = false;
+    if (owner.askedWaitMs !== null) {
+      // A refused copy can leave both a sign-in and a server pause pending.
+      // Resume the suspended timer once without shortening the pause.
+      if (signedBackIn) {
+        retry.schedule();
+      }
+      return false;
+    }
+    owner.generation += 1;
+    return owner.retryAfter !== null;
+  });
   const triggerCheckpointSave = retry.run;
 
   const [isClosing, setIsClosing] = useState(false);
