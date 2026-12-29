@@ -630,15 +630,12 @@ export const executeDictation = async (
         userId: user.id,
       }),
     );
-    const attempt = async (chosen: TranscriptionModelId) =>
-      await attemptTranscription(ctx, dependencies, {
-        deployment,
-        endpoint,
-        chosen,
-        fallback: chosen !== modelId,
-        ownKey,
-      });
-    const first = await attempt(modelId);
+    const route = { deployment, endpoint, ownKey };
+    const first = await attemptTranscription(ctx, dependencies, {
+      ...route,
+      chosen: modelId,
+      fallback: false,
+    });
     if (
       first.isOk() ||
       body.modelId !== undefined ||
@@ -666,7 +663,14 @@ export const executeDictation = async (
           TRANSCRIPTION_MODELS[modelId].route &&
         eligible(candidate, region),
     );
-    return next === undefined ? first : await attempt(next);
+    if (next === undefined) {
+      return first;
+    }
+    return await attemptTranscription(ctx, dependencies, {
+      ...route,
+      chosen: next,
+      fallback: true,
+    });
   });
 
 export const DEFAULT_DICTATION_DEPENDENCIES = {
