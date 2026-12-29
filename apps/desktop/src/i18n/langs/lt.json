@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Pridėti",
       "count": "{count, number} iš {limit, number}",
-      "description": "Pavyzdžiui, klientų vardai ar angliški terminai, kuriuos vartojate kalbėdami kita kalba. Jie saugomi šiame kompiuteryje šiai paskyrai ir siunčiami tik su jūsų diktavimu: pavertimui naudojant stella DI ir taisymui su DI. Kai verčia šio kompiuterio kalbos modelis, o taisymas su DI išjungtas, stella jų rašybą pataiso šiame kompiuteryje.",
+      "description": "Pavyzdžiui, klientų vardai ar angliški terminai, kuriuos vartojate kalbėdami kita kalba. Šie žodžiai saugomi šiame kompiuteryje šiai paskyrai. Diktuojant ir perrašant įrašus stella juos siunčia žodžių sąrašus palaikantiems stella DI kalbos modeliams, o taisant su DI – ir taisymo paslaugai. Kai verčia šio kompiuterio kalbos modelis, o taisymas su DI išjungtas, stella jų rašybą pataiso šiame kompiuteryje.",
       "duplicate": "Šis žodis jau yra sąraše.",
       "failed": "Sąrašo išsaugoti nepavyko. Bandykite dar kartą.",
       "full": "Sąraše telpa daugiausia {limit, number} žodžių. Norėdami pridėti kitą, vieną pašalinkite.",
@@ -969,6 +969,7 @@
         "title": "Klaidingi žodžio {word} užrašymai"
       },
       "remove": "Pašalinti {word}",
+      "summary": "DI gali gauti šiuos žodžius su diktantais ir įrašais.",
       "title": "Žodžiai ir vardai, kuriuos stella turi rašyti teisingai",
       "transfer": {
         "added": "Nauji žodžiai: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Praleisti klaidingi užrašymai: {count, number}",
         "mode": "Importavimo būdas",
         "notText": "Failas nėra nei tekstinis, nei CSV failas.",
+        "options": "Žodžių parinktys",
         "overLimit": "Viršija {limit, number} žodžių ribą, praleisti: {count, number}",
         "removed": "Pašalinami iš sąrašo: {count, number}",
         "repeated": "Kartojasi faile: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Išjungta, kol neįjungsite. Iki {seconds, number} sekundžių po diktavimo, kol jo laukas lieka aktyvus, stella dar kartą nuskaito tą lauką, kad matytų, kaip taisote padiktuotus žodžius. Slaptažodžio laukai ir programos stella langai niekada nenuskaitomi. Tai, kas nuskaityta, lieka šiame kompiuteryje ir paskui pamirštama; išsaugomi tik pataisyti žodžiai, kartu su kitais jūsų pataisymais.",
       "managed": "Jūsų organizacija išjungė mokymąsi iš jūsų pakeitimų.",
+      "summary": "Po diktavimo iki {seconds, number} sek. dar kartą skaito lauką.",
       "title": "Mokytis iš jūsų pakeitimų"
     },
     "learned": {

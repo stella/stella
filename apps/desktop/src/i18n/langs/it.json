@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Aggiungi",
       "count": "{count, number} di {limit, number}",
-      "description": "Per esempio nomi di clienti o termini inglesi che usi mentre parli un’altra lingua. Sono conservati su questo computer per questo account e inviate solo insieme alla dettatura, alla trascrizione di stella AI e alla pulizia con l’AI. Quando trascrive il modello vocale di questo computer e la pulizia con l’AI è disattivata, stella ne corregge l’ortografia su questo computer.",
+      "description": "Per esempio nomi di clienti o termini inglesi che usi mentre parli un’altra lingua. Le parole vengono salvate su questo computer per questo account. Per i dettati e le registrazioni, stella le invia ai modelli di trascrizione di stella AI che accettano elenchi di parole e, se usi la pulizia con l’AI, anche a quel servizio. Quando trascrive il modello vocale di questo computer e la pulizia con l’AI è disattivata, stella ne corregge l’ortografia su questo computer.",
       "duplicate": "Questa parola è già nell’elenco.",
       "failed": "Non è stato possibile salvare l’elenco. Riprova.",
       "full": "L’elenco contiene fino a {limit, number} parole. Rimuovine una per aggiungerne un’altra.",
@@ -969,6 +969,7 @@
         "title": "Forme fraintese di {word}"
       },
       "remove": "Rimuovi {word}",
+      "summary": "L’AI può riceverle con dettati e registrazioni.",
       "title": "Parole e nomi che stella deve scrivere correttamente",
       "transfer": {
         "added": "Parole nuove: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Forme fraintese escluse: {count, number}",
         "mode": "Come importare",
         "notText": "Il file non è un file di testo o CSV.",
+        "options": "Opzioni delle parole",
         "overLimit": "Oltre il limite di {limit, number} parole, escluse: {count, number}",
         "removed": "Da rimuovere dall’elenco: {count, number}",
         "repeated": "Ripetute nel file: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Disattivato finché non lo attivi. Per un massimo di {seconds, number} secondi dopo una dettatura, finché il suo campo resta attivo, stella rilegge quel campo per vedere come correggi le parole dettate. Mai un campo password o una finestra di stella. Ciò che legge resta su questo computer e poi viene dimenticato; vengono conservate solo le parole corrette, insieme alle altre tue correzioni.",
       "managed": "La tua organizzazione ha disattivato l’apprendimento dalle tue modifiche.",
+      "summary": "Rilegge il campo per un massimo di {seconds, number} secondi dopo la dettatura.",
       "title": "Impara dalle tue modifiche"
     },
     "learned": {

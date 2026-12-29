@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Añadir",
       "count": "{count, number} de {limit, number}",
-      "description": "Por ejemplo, nombres de clientes o términos en inglés que usa al hablar otro idioma. Se guardan en este ordenador para esta cuenta y solo se envían con su dictado, a la transcripción con stella IA y a la corrección con IA. Cuando transcribe el modelo de voz de este ordenador y la corrección con IA está desactivada, stella corrige su ortografía en este ordenador.",
+      "description": "Por ejemplo, nombres de clientes o términos en inglés que usa al hablar otro idioma. Las palabras se guardan en este ordenador para esta cuenta. En dictados y grabaciones, stella las envía a los modelos de transcripción de stella IA que admiten listas de palabras y, si usas la corrección con IA, también a ese servicio. Cuando transcribe el modelo de voz de este ordenador y la corrección con IA está desactivada, stella corrige su ortografía en este ordenador.",
       "duplicate": "Esta palabra ya está en la lista.",
       "failed": "No se ha podido guardar la lista. Inténtelo de nuevo.",
       "full": "La lista admite como máximo {limit, number} palabras. Quite una para añadir otra.",
@@ -969,6 +969,7 @@
         "title": "Transcripciones erróneas de {word}"
       },
       "remove": "Quitar {word}",
+      "summary": "La IA puede recibirlas con dictados y grabaciones.",
       "title": "Palabras y nombres que stella debe escribir correctamente",
       "transfer": {
         "added": "Palabras nuevas: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Transcripciones erróneas omitidas: {count, number}",
         "mode": "Cómo importar",
         "notText": "El archivo no es un archivo de texto ni CSV.",
+        "options": "Opciones de palabras",
         "overLimit": "Por encima del límite de {limit, number} palabras, omitidas: {count, number}",
         "removed": "Salen de la lista: {count, number}",
         "repeated": "Repetidas en el archivo: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Desactivado salvo que lo actives. Durante un máximo de {seconds, number} segundos después de un dictado, mientras su campo mantenga el foco, stella vuelve a leer ese campo para ver cómo corriges las palabras dictadas. Nunca en un campo de contraseña ni en una ventana de stella. Lo que lee se queda en este ordenador y después se olvida; solo se guardan las palabras corregidas, junto con tus demás correcciones.",
       "managed": "Tu organización ha desactivado el aprendizaje a partir de tus cambios.",
+      "summary": "Vuelve a leer el campo hasta {seconds, number} segundos después de dictar.",
       "title": "Aprender de tus cambios"
     },
     "learned": {

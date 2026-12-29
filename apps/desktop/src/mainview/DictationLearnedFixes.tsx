@@ -30,6 +30,7 @@ import {
 } from "../telemetry/desktop-telemetry";
 import { isLearnedView, listedFixes } from "./dictation-learned";
 import type { LearnedFix } from "./dictation-learned";
+import { DictationDetail } from "./DictationDetail";
 
 const NO_FIXES: LearnedFix[] = [];
 
@@ -107,36 +108,40 @@ export const DictationLearnedFixes = ({
   };
 
   const listed = listedFixes(all);
+  const learning = t("description", { shortcut });
   const nothingToDelete = stored.status === "read" && all.length === 0;
 
   return (
     <SettingsSection title={t("group")}>
-      <SettingsRow
-        description={t("description", { shortcut })}
-        footer={
-          <LearnedProblem
-            failed={failed !== null && failed !== "delete"}
-            stored={stored}
-          />
-        }
-        id={ROW_ID}
-        title={t("title")}
-      >
-        {stored.status === "unreadable" ? (
-          <Button
-            onClick={() => {
-              void read();
-            }}
-            variant="ghost"
-          >
-            {tSettings("tryAgain")}
-          </Button>
-        ) : null}
-      </SettingsRow>
-      <LearnFromEditsRow {...learnFromEdits} />
-      {stored.status === "read" && listed.length === 0 ? (
-        <ListEmpty>{t("empty")}</ListEmpty>
+      {stored.status === "unreadable" ||
+      (failed !== null && failed !== "delete") ||
+      learnFromEdits.state === "unsupported" ? (
+        <SettingsRow
+          footer={
+            <LearnedProblem
+              failed={failed !== null && failed !== "delete"}
+              stored={stored}
+            />
+          }
+          id={ROW_ID}
+          title={<DictationDetail title={t("title")} detail={learning} />}
+        >
+          {stored.status === "unreadable" && (
+            <Button
+              onClick={() => {
+                void read();
+              }}
+              variant="ghost"
+            >
+              {tSettings("tryAgain")}
+            </Button>
+          )}
+        </SettingsRow>
       ) : null}
+      <LearnFromEditsRow {...learnFromEdits} learning={learning} />
+      {stored.status === "read" && all.length > 0 && listed.length === 0 && (
+        <ListEmpty>{t("empty")}</ListEmpty>
+      )}
       {listed.map((fix) => (
         <LearnedFixRow
           fix={fix}
@@ -158,10 +163,12 @@ export const DictationLearnedFixes = ({
           }}
         />
       ))}
-      {/* Nothing stored, nothing to delete: the empty row says so. Fixes
-          still being learned are not listed but are deleted too. */}
+      {/* Deletion includes corrections still being learned. */}
       {nothingToDelete ? null : (
         <li className="px-4 py-2.5">
+          <span hidden id={ids.description}>
+            {learning}
+          </span>
           <Button
             aria-describedby={ids.description}
             onClick={() => setDeleting(true)}
@@ -209,10 +216,11 @@ const LEARN_FROM_EDITS_ROW_ID = "dictation-learn-from-edits";
  *  from the speaker's corrections: off by default, and only a note where
  *  the organization turned it off. Not offered where it cannot work. */
 const LearnFromEditsRow = ({
+  learning,
   onChange,
   seconds,
   state,
-}: LearnFromEditsRowProps) => {
+}: LearnFromEditsRowProps & { learning: string }) => {
   const t = useTranslations("dictation.learnFromEdits");
   const ids = settingsRowIds(LEARN_FROM_EDITS_ROW_ID);
   const [failed, setFailed] = useState(false);
@@ -225,15 +233,20 @@ const LearnFromEditsRow = ({
   const managed = state === "turnedOffByOrganization";
   return (
     <SettingsRow
-      depth="nested"
-      description={t("description", { seconds })}
+      description={managed ? undefined : t("summary", { seconds })}
       disabled={managed}
       footer={<LearnFromEditsNote failed={failed} managed={managed} />}
       id={LEARN_FROM_EDITS_ROW_ID}
-      title={t("title")}
+      title={
+        <DictationDetail
+          title={t("title")}
+          descriptionId="dictation-learning-detail"
+          detail={`${t("description", { seconds })} ${learning}`}
+        />
+      }
     >
       <Switch
-        aria-describedby={ids.description}
+        aria-describedby="dictation-learning-detail"
         aria-labelledby={ids.label}
         checked={state === "on"}
         disabled={managed}

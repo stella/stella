@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Pievienot",
       "count": "{count, number} no {limit, number}",
-      "description": "Piemēram, klientu vārdi vai angļu termini, ko lietojat, runājot citā valodā. Tie tiek glabāti šajā datorā šim kontam un nosūtīti tikai kopā ar diktātu: pārvēršanai ar stella AI un labošanai ar AI. Kad pārvērš šī datora runas modelis un labošana ar AI ir izslēgta, stella izlabo to rakstību šajā datorā.",
+      "description": "Piemēram, klientu vārdi vai angļu termini, ko lietojat, runājot citā valodā. Vārdi tiek glabāti šajā datorā šim kontam. Diktējot un pārrakstot ierakstus, stella tos nosūta stella AI runas modeļiem, kas atbalsta vārdu sarakstus, un, ja izmantojat labošanu ar AI, arī labošanas pakalpojumam. Kad pārvērš šī datora runas modelis un labošana ar AI ir izslēgta, stella izlabo to rakstību šajā datorā.",
       "duplicate": "Šis vārds jau ir sarakstā.",
       "failed": "Sarakstu neizdevās saglabāt. Mēģiniet vēlreiz.",
       "full": "Sarakstā var būt ne vairāk kā {limit, number} vārdi. Lai pievienotu citu, noņemiet kādu.",
@@ -969,6 +969,7 @@
         "title": "Vārda {word} kļūdainie pieraksti"
       },
       "remove": "Noņemt {word}",
+      "summary": "AI var saņemt vārdus kopā ar diktātiem un ierakstiem.",
       "title": "Vārdi un nosaukumi, kas stella jāraksta pareizi",
       "transfer": {
         "added": "Jauni vārdi: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Izlaisti kļūdaini pieraksti: {count, number}",
         "mode": "Importēšanas veids",
         "notText": "Fails nav ne teksta, ne CSV fails.",
+        "options": "Vārdu opcijas",
         "overLimit": "Pāri {limit, number} vārdu ierobežojumam, izlaisti: {count, number}",
         "removed": "Tiks izņemti no saraksta: {count, number}",
         "repeated": "Failā atkārtojas: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Izslēgts, līdz to ieslēdzat. Līdz {seconds, number} sekundēm pēc diktēšanas, kamēr tās laukā ir fokuss, stella vēlreiz nolasa šo lauku, lai redzētu, kā labojat diktētos vārdus. Paroles lauki un stella logi netiek nolasīti nekad. Nolasītais paliek šajā datorā un pēc tam tiek aizmirsts; saglabāti tiek tikai izlabotie vārdi, kopā ar citiem jūsu labojumiem.",
       "managed": "Jūsu organizācija ir izslēgusi mācīšanos no jūsu rediģējumiem.",
+      "summary": "Pēc diktēšanas līdz {seconds, number} sek. atkārtoti lasa lauku.",
       "title": "Mācīties no jūsu rediģējumiem"
     },
     "learned": {

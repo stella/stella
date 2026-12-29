@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Dodaj",
       "count": "{count, number} z {limit, number}",
-      "description": "Na przykład nazwiska klientów lub angielskie terminy, których używasz, mówiąc w innym języku. Są przechowywane na tym komputerze dla tego konta i wysyłane tylko z dyktowaniem, do przetwarzania przez stella AI i do poprawiania za pomocą AI. Gdy przetwarza model mowy na tym komputerze, a poprawianie za pomocą AI jest wyłączone, stella poprawia ich pisownię na tym komputerze.",
+      "description": "Na przykład nazwiska klientów lub angielskie terminy, których używasz, mówiąc w innym języku. Słowa są zapisywane na tym komputerze dla tego konta. Przy dyktowaniu i transkrypcji nagrań stella wysyła je do modeli transkrypcji stella AI, które obsługują listy słów, a przy poprawianiu za pomocą AI także do usługi korekty. Gdy przetwarza model mowy na tym komputerze, a poprawianie za pomocą AI jest wyłączone, stella poprawia ich pisownię na tym komputerze.",
       "duplicate": "To słowo jest już na liście.",
       "failed": "Nie udało się zapisać listy. Spróbuj ponownie.",
       "full": "Lista mieści najwyżej {limit, number} słów. Usuń któreś, aby dodać kolejne.",
@@ -969,6 +969,7 @@
         "title": "Błędne zapisy wyrazu {word}"
       },
       "remove": "Usuń {word}",
+      "summary": "AI może dostać te słowa z dyktowanym tekstem i nagraniami.",
       "title": "Słowa i nazwy, które stella ma pisać poprawnie",
       "transfer": {
         "added": "Nowe słowa: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Pominięte błędne zapisy: {count, number}",
         "mode": "Sposób importu",
         "notText": "Plik nie jest plikiem tekstowym ani CSV.",
+        "options": "Opcje słów",
         "overLimit": "Ponad limit {limit, number} słów, pominięte: {count, number}",
         "removed": "Usuwane z listy: {count, number}",
         "repeated": "Powtórzone w pliku: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Wyłączone, dopóki tego nie włączysz. Przez maksymalnie {seconds, number} sekund po dyktowaniu, dopóki jego pole jest aktywne, stella ponownie odczytuje to pole, aby zobaczyć, jak poprawiasz podyktowane słowa. Nigdy w polu hasła ani w oknie aplikacji stella. To, co odczyta, zostaje na tym komputerze, a potem jest zapominane; zachowywane są tylko poprawione słowa, razem z Twoimi innymi poprawkami.",
       "managed": "Twoja organizacja wyłączyła uczenie się z Twoich zmian.",
+      "summary": "Po dyktowaniu ponownie odczytuje pole przez maks. {seconds, number} s.",
       "title": "Uczenie się z Twoich zmian"
     },
     "learned": {

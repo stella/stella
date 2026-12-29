@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Lisa",
       "count": "{count, number} / {limit, number}",
-      "description": "Näiteks klientide nimed või ingliskeelsed terminid, mida kasutate teises keeles rääkides. Need hoitakse selles arvutis selle konto jaoks ja saadetakse ainult koos dikteerimisega: stella AI abil teisendamiseks ja tehisintellektiga parandamiseks. Kui teisendab selle arvuti kõnemudel ja tehisintellektiga parandamine on välja lülitatud, parandab stella nende õigekirja selles arvutis.",
+      "description": "Näiteks klientide nimed või ingliskeelsed terminid, mida kasutate teises keeles rääkides. Sõnad salvestatakse selles arvutis selle konto jaoks. Dikteerimisel ja salvestiste töötlemisel saadab stella need stella AI kõnemudelitele, mis toetavad sõnaloendeid, ja tehisintellektiga parandamisel ka parandusteenusele. Kui teisendab selle arvuti kõnemudel ja tehisintellektiga parandamine on välja lülitatud, parandab stella nende õigekirja selles arvutis.",
       "duplicate": "See sõna on juba loendis.",
       "failed": "Loendit ei õnnestunud salvestada. Proovige uuesti.",
       "full": "Loendisse mahub kuni {limit, number} sõna. Uue lisamiseks eemaldage mõni.",
@@ -969,6 +969,7 @@
         "title": "Sõna {word} valesti kirjutatud kujud"
       },
       "remove": "Eemalda {word}",
+      "summary": "AI võib saada sõnad koos diktaatide ja salvestistega.",
       "title": "Sõnad ja nimed, mida stella peab õigesti kirjutama",
       "transfer": {
         "added": "Uusi sõnu: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Välja jäetud valesti kirjutatud kujud: {count, number}",
         "mode": "Importimise viis",
         "notText": "Fail ei ole tekstifail ega CSV-fail.",
+        "options": "Sõnade valikud",
         "overLimit": "Üle {limit, number} sõna piiri, välja jäetud: {count, number}",
         "removed": "Loendist eemaldub: {count, number}",
         "repeated": "Failis korduvaid: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Välja lülitatud, kuni selle sisse lülitate. Kuni {seconds, number} sekundit pärast dikteerimist loeb stella dikteerimise välja uuesti, kui see on endiselt fookuses, et näha, kuidas te dikteeritud sõnu parandate. Paroolivälju ja stella aknaid ei loeta kunagi. Loetu jääb sellesse arvutisse ja unustatakse seejärel; alles jäävad ainult parandatud sõnad koos teie teiste parandustega.",
       "managed": "Teie organisatsioon on teie muudatustest õppimise välja lülitanud.",
+      "summary": "Loeb välja pärast dikteerimist uuesti kuni {seconds, number} sekundi jooksul.",
       "title": "Õppimine teie muudatustest"
     },
     "learned": {

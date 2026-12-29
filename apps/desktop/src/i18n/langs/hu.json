@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Hozzáadás",
       "count": "{count, number} / {limit, number}",
-      "description": "Például ügyfelek nevei vagy angol kifejezések, amelyeket más nyelven beszélve használ. Ezen a számítógépen tárolódnak ehhez a fiókhoz, és csak a diktálással együtt kerülnek elküldésre: a stella AI átíráshoz és az AI-jal végzett javításhoz. Ha a számítógép beszédmodellje ír át, és az AI-jal végzett javítás ki van kapcsolva, a stella ezen a számítógépen javítja a helyesírásukat.",
+      "description": "Például ügyfelek nevei vagy angol kifejezések, amelyeket más nyelven beszélve használ. A szavakat a stella ezen a számítógépen tárolja ehhez a fiókhoz. Diktálás és felvételek átírásakor elküldi őket a szólistákat támogató stella AI átírómodelleknek, AI-jal végzett javításkor pedig a javítást végző szolgáltatásnak is. Ha a számítógép beszédmodellje ír át, és az AI-jal végzett javítás ki van kapcsolva, a stella ezen a számítógépen javítja a helyesírásukat.",
       "duplicate": "Ez a szó már szerepel a listán.",
       "failed": "A listát nem sikerült menteni. Próbálja újra.",
       "full": "A lista legfeljebb {limit, number} szót tartalmazhat. Újabb hozzáadásához távolítson el egyet.",
@@ -969,6 +969,7 @@
         "title": "Téves átiratok: {word}"
       },
       "remove": "{word} eltávolítása",
+      "summary": "Az AI diktáláskor és felvételeknél is megkaphatja a szavakat.",
       "title": "Szavak és nevek, amelyeket a stella helyesen írjon",
       "transfer": {
         "added": "Új szavak: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Kihagyott téves átiratok: {count, number}",
         "mode": "Az importálás módja",
         "notText": "A fájl nem szöveg- és nem CSV-fájl.",
+        "options": "Szóbeállítások",
         "overLimit": "A(z) {limit, number} szavas korlát felett, kihagyva: {count, number}",
         "removed": "Lekerül a listáról: {count, number}",
         "repeated": "A fájlban ismétlődő: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Ki van kapcsolva, amíg be nem kapcsolja. Egy diktálás után legfeljebb {seconds, number} másodpercig, amíg a mezője aktív marad, a stella újra beolvassa azt a mezőt, hogy lássa, hogyan javítja a diktált szavakat. Jelszómezőben és a stella ablakaiban soha. Amit beolvas, ezen a számítógépen marad, majd el is felejti; csak a javított szavakat őrzi meg, a többi javításával együtt.",
       "managed": "A szervezete kikapcsolta a módosításaiból való tanulást.",
+      "summary": "A diktálás után legfeljebb {seconds, number} másodpercig újraolvassa a mezőt.",
       "title": "Tanulás a módosításaiból"
     },
     "learned": {

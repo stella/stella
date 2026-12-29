@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Přidat",
       "count": "{count, number} z {limit, number}",
-      "description": "Například jména klientů nebo anglické výrazy, které používáte v češtině. Ukládají se v tomto počítači pro tento účet a odesílají se jen s diktátem, k převodu přes službu stella AI a k úpravě pomocí AI. Když přepisuje model řeči v tomto počítači a úprava pomocí AI je vypnutá, stella opraví jejich pravopis přímo v tomto počítači.",
+      "description": "Například jména klientů nebo anglické výrazy, které používáte v češtině. Slova se ukládají v tomto počítači pro tento účet. U diktátů i nahrávek je stella posílá modelům stella AI pro přepis, které podporují seznamy slov, a při úpravě pomocí AI také službě pro úpravu. Když přepisuje model řeči v tomto počítači a úprava pomocí AI je vypnutá, stella opraví jejich pravopis přímo v tomto počítači.",
       "duplicate": "Toto slovo už v seznamu je.",
       "failed": "Seznam se nepodařilo uložit. Zkuste to znovu.",
       "full": "Seznam pojme nejvýše {limit, number} slov. Chcete-li přidat další, nějaké odeberte.",
@@ -969,6 +969,7 @@
         "title": "Chybné přepisy výrazu {word}"
       },
       "remove": "Odebrat {word}",
+      "summary": "AI může tato slova dostat s diktáty i nahrávkami.",
       "title": "Slova a jména, která má stella psát správně",
       "transfer": {
         "added": "Nová slova: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Vynechané chybné přepisy: {count, number}",
         "mode": "Způsob importu",
         "notText": "Soubor není textový soubor ani CSV.",
+        "options": "Možnosti slov",
         "overLimit": "Nad limit {limit, number} slov, vynechána: {count, number}",
         "removed": "Ze seznamu odeberou: {count, number}",
         "repeated": "Opakovaná v souboru: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Vypnuto, dokud to nezapnete. Nejvýše {seconds, number} sekund po diktátu, dokud je jeho pole aktivní, stella toto pole znovu čte, aby viděla, jak nadiktovaná slova opravujete. Nikdy pole pro heslo ani okno aplikace stella. Co přečte, zůstává na tomto počítači a pak se zapomene; uchovají se jen opravená slova, spolu s vašimi dalšími opravami.",
       "managed": "Vaše organizace vypnula učení z vašich úprav.",
+      "summary": "Po diktování čte pole znovu až {seconds, number} sekund.",
       "title": "Učit se z vašich úprav"
     },
     "learned": {

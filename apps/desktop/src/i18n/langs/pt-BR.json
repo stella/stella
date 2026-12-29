@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Adicionar",
       "count": "{count, number} de {limit, number}",
-      "description": "Por exemplo, nomes de clientes ou termos em inglês que você usa ao falar outro idioma. Ficam guardados neste computador para esta conta e são enviados apenas com o seu ditado, para a transcrição pela stella IA e para a revisão com IA. Quando o modelo de fala deste computador transcreve e a revisão com IA está desativada, a stella corrige a grafia deles neste computador.",
+      "description": "Por exemplo, nomes de clientes ou termos em inglês que você usa ao falar outro idioma. As palavras ficam salvas neste computador para esta conta. Em ditados e gravações, a stella as envia aos modelos de transcrição da stella IA que aceitam listas de palavras e ao serviço de revisão com IA, se você o usar. Quando o modelo de fala deste computador transcreve e a revisão com IA está desativada, a stella corrige a grafia deles neste computador.",
       "duplicate": "Esta palavra já está na lista.",
       "failed": "Não foi possível salvar a lista. Tente novamente.",
       "full": "A lista comporta no máximo {limit, number} palavras. Remova uma para adicionar outra.",
@@ -969,6 +969,7 @@
         "title": "Transcrições erradas de {word}"
       },
       "remove": "Remover {word}",
+      "summary": "A IA pode recebê-las com ditados e gravações.",
       "title": "Palavras e nomes que a stella deve escrever corretamente",
       "transfer": {
         "added": "Palavras novas: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Transcrições erradas deixadas de fora: {count, number}",
         "mode": "Como importar",
         "notText": "O arquivo não é um arquivo de texto nem CSV.",
+        "options": "Opções de palavras",
         "overLimit": "Acima do limite de {limit, number} palavras, ignoradas: {count, number}",
         "removed": "Saem da lista: {count, number}",
         "repeated": "Repetidas no arquivo: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Desligado até você ligar. Por até {seconds, number} segundos depois de um ditado, enquanto o campo dele continuar em foco, a stella lê esse campo de novo para ver como você corrige as palavras ditadas. Nunca em um campo de senha nem em uma janela da stella. O que ela lê fica neste computador e depois é esquecido; só as palavras corrigidas são guardadas, junto com suas outras correções.",
       "managed": "Sua organização desativou o aprendizado com suas edições.",
+      "summary": "Relê o campo por até {seconds, number} segundos após o ditado.",
       "title": "Aprender com suas edições"
     },
     "learned": {

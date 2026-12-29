@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Hinzufügen",
       "count": "{count, number} von {limit, number}",
-      "description": "Etwa Namen von Mandanten oder englische Begriffe, die Sie in einer anderen Sprache verwenden. Sie werden auf diesem Computer für dieses Konto gespeichert und nur mit Ihrem Diktat gesendet, an die Umwandlung mit stella KI und an die Überarbeitung mit KI. Wenn das Sprachmodell auf diesem Computer umwandelt und die Überarbeitung mit KI aus ist, korrigiert stella ihre Schreibweise auf diesem Computer.",
+      "description": "Etwa Namen von Mandanten oder englische Begriffe, die Sie in einer anderen Sprache verwenden. Die Wörter bleiben für dieses Konto auf diesem Computer gespeichert. Bei Diktaten und Aufnahmen sendet stella sie an Sprachmodelle von stella KI, die Wortlisten unterstützen, und bei der Überarbeitung mit KI auch an diesen Dienst. Wenn das Sprachmodell auf diesem Computer umwandelt und die Überarbeitung mit KI aus ist, korrigiert stella ihre Schreibweise auf diesem Computer.",
       "duplicate": "Dieses Wort steht schon in der Liste.",
       "failed": "Die Liste konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "full": "Die Liste fasst höchstens {limit, number} Wörter. Entfernen Sie eines, um ein weiteres hinzuzufügen.",
@@ -969,6 +969,7 @@
         "title": "Falsch erkannte Schreibweisen von {word}"
       },
       "remove": "{word} entfernen",
+      "summary": "KI kann die Wörter mit Diktaten und Aufnahmen erhalten.",
       "title": "Wörter und Namen, die stella richtig schreiben soll",
       "transfer": {
         "added": "Neue Wörter: {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Ausgelassene falsch erkannte Schreibweisen: {count, number}",
         "mode": "Art des Imports",
         "notText": "Die Datei ist weder eine Text- noch eine CSV-Datei.",
+        "options": "Wortoptionen",
         "overLimit": "Über der Grenze von {limit, number} Wörtern, ausgelassen: {count, number}",
         "removed": "Fallen aus der Liste: {count, number}",
         "repeated": "In der Datei wiederholt: {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Aus, bis Sie es einschalten. Bis zu {seconds, number} Sekunden nach einem Diktat liest stella dessen Feld erneut, solange es den Fokus behält, um zu sehen, wie Sie die diktierten Wörter korrigieren. Nie in Passwortfeldern oder Fenstern von stella. Was dabei gelesen wird, bleibt auf diesem Computer und wird danach wieder vergessen; nur die korrigierten Wörter werden behalten, zusammen mit Ihren anderen Korrekturen.",
       "managed": "Ihre Organisation hat das Lernen aus Ihren Korrekturen deaktiviert.",
+      "summary": "Liest das Feld nach dem Diktat bis zu {seconds, number} Sekunden lang erneut.",
       "title": "Aus Ihren Korrekturen lernen"
     },
     "learned": {

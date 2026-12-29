@@ -953,7 +953,7 @@
     "customWords": {
       "add": "Ajouter",
       "count": "{count, number} sur {limit, number}",
-      "description": "Par exemple des noms de clients, ou des termes anglais que vous employez en parlant une autre langue. Ils sont conservés sur cet ordinateur pour ce compte et envoyés uniquement avec votre dictée, à la transcription par stella AI et à la correction par IA. Lorsque le modèle vocal de cet ordinateur transcrit et que la correction par IA est désactivée, stella corrige leur orthographe sur cet ordinateur.",
+      "description": "Par exemple des noms de clients, ou des termes anglais que vous employez en parlant une autre langue. Ces mots sont enregistrés sur cet ordinateur pour ce compte. Pour les dictées et les enregistrements, stella les envoie aux modèles de transcription de stella AI qui acceptent les listes de mots et au service de correction par IA si vous l’utilisez. Lorsque le modèle vocal de cet ordinateur transcrit et que la correction par IA est désactivée, stella corrige leur orthographe sur cet ordinateur.",
       "duplicate": "Ce mot figure déjà dans la liste.",
       "failed": "La liste n’a pas pu être enregistrée. Réessayez.",
       "full": "La liste contient au plus {limit, number} mots. Retirez-en un pour en ajouter un autre.",
@@ -969,6 +969,7 @@
         "title": "Mauvaises transcriptions de {word}"
       },
       "remove": "Retirer {word}",
+      "summary": "L’IA peut les recevoir avec vos dictées et enregistrements.",
       "title": "Mots et noms que stella doit écrire correctement",
       "transfer": {
         "added": "Nouveaux mots : {count, number}",
@@ -986,6 +987,7 @@
         "misheardLeftOut": "Mauvaises transcriptions écartées : {count, number}",
         "mode": "Mode d’import",
         "notText": "Le fichier n’est ni un fichier texte ni un CSV.",
+        "options": "Options des mots",
         "overLimit": "Au-delà de la limite de {limit, number} mots, ignorés : {count, number}",
         "removed": "Retirés de la liste : {count, number}",
         "repeated": "Répétés dans le fichier : {count, number}",
@@ -1106,6 +1108,7 @@
     "learnFromEdits": {
       "description": "Désactivé tant que vous ne l’activez pas. Pendant {seconds, number} secondes au plus après une dictée, tant que son champ reste actif, stella relit ce champ pour voir comment vous corrigez les mots dictés. Jamais dans un champ de mot de passe ni dans une fenêtre de stella. Ce qui est lu reste sur cet ordinateur, puis est oublié ; seuls les mots corrigés sont conservés, avec vos autres corrections.",
       "managed": "Votre organisation a désactivé l’apprentissage à partir de vos modifications.",
+      "summary": "Relit le champ pendant {seconds, number} secondes au maximum après la dictée.",
       "title": "Apprendre de vos modifications"
     },
     "learned": {

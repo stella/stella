@@ -20,7 +20,7 @@ test.afterEach(async ({ page }) => {
   expect(await unexpectedNativeCalls(page)).toEqual([]);
 });
 
-test("custom words and transfer actions have space above them", async ({
+test("custom words keep their spacing and offer import and both export formats", async ({
   page,
 }) => {
   await openSettingsWindow(page, "dictation", {
@@ -32,21 +32,38 @@ test("custom words and transfer actions have space above them", async ({
   const word = page.getByRole("button", { name: "Libeňská, 2 misheard forms" });
   await word.scrollIntoViewIfNeeded();
   const group = page.locator("[data-slot=list-group]").filter({ has: word });
-  const actions = group.getByRole("button", { name: /^Import/u });
-  for (const control of [word, actions]) {
-    const inset = await control.evaluate((el) => {
-      const list = el.closest("[data-slot=list-group]")?.querySelector("ul");
-      const row = Array.from(list?.children ?? []).find((child) =>
-        child.contains(el),
-      );
-      return row
-        ? el.getBoundingClientRect().top - row.getBoundingClientRect().top
-        : 0;
-    });
-    expect(inset).toBeGreaterThanOrEqual(12);
-  }
+  const input = group.getByRole("textbox", { name: "Add a word or name" });
+  const gap = await input.evaluate((element) => {
+    const row = element.closest("li");
+    return row
+      ? element.getBoundingClientRect().top - row.getBoundingClientRect().top
+      : 0;
+  });
+  expect(gap).toBeGreaterThanOrEqual(12);
+  const inset = await word.evaluate((el) => {
+    const row = el.closest("ul")?.closest("li");
+    return row
+      ? el.getBoundingClientRect().top - row.getBoundingClientRect().top
+      : 0;
+  });
+  expect(inset).toBeGreaterThanOrEqual(12);
+  await group.getByRole("button", { name: "Word options" }).click();
+  await expect(page.getByRole("menuitem", { name: /^Import/u })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Export" }).hover();
+  await expect(page.getByRole("menuitem", { name: "CSV file" })).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: /^Text file/u }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(word).toHaveText("Libeňská");
+  const remove = group.getByRole("button", { name: "Remove Libeňská" });
+  const initial = await word.boundingBox();
   await word.hover();
+  await expect(remove).toHaveCSS("opacity", "1");
+  expect(await word.boundingBox()).toEqual(initial);
+  const action = await remove.boundingBox();
+  expect(initial && action && initial.x + initial.width <= action.x).toBe(true);
   await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
     "2 misheard forms",
   );
@@ -277,4 +294,41 @@ test("dictation phrase help opens from the keyboard without changing the setting
   await expect(card).toBeHidden();
   await expect(help).toBeFocused();
   await expect(toggle).toBeChecked();
+});
+
+test("dictation keeps forty words reachable and hands focus to the next word on removal", async ({
+  page,
+}) => {
+  await openSettingsWindow(page, "dictation", {
+    language: "en",
+    platform: "windows",
+    scheme: "light",
+    width: SETTINGS_WINDOW_MIN_WIDTH,
+  });
+  await page.getByRole("tab", { name: "Words and fixes" }).click();
+  const panel = page.getByRole("tabpanel");
+  const input = panel.getByRole("textbox", { name: "Add a word or name" });
+  const list = panel.getByRole("list", { name: "Custom words" });
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  for (let index = 4; index <= 40; index += 1) {
+    const value =
+      index === 40
+        ? "InternationalCommercialArbitrationAndMediationCentre"
+        : `Document ${index}`;
+    await input.fill(value);
+    await input.press("Enter");
+    await expect(input).toHaveValue("");
+  }
+  await expect(list.getByRole("listitem")).toHaveCount(40);
+  expect(
+    await list.evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  const remove = panel.getByRole("button", { name: "Remove Libeňská" });
+  await remove.focus();
+  await expect(remove).toBeInViewport();
+  await remove.press("Enter");
+  await expect(list.getByRole("listitem")).toHaveCount(39);
+  await expect(
+    panel.getByRole("button", { name: /^custom terms list,/u }),
+  ).toBeFocused();
 });
