@@ -342,7 +342,12 @@ test(
       .getByRole("link", { name: /^Other provider – SAML 2\.0/u })
       .click(ready);
     const shownValues = await readGuide(page);
-    const [answerAddress = "", entityId = ""] = shownValues;
+    const answerAddress =
+      shownValues.find((value) => value.includes("/sso/saml2/sp/acs/")) ??
+      panic("Missing reply address");
+    const entityId =
+      shownValues.find((value) => value.includes("/sso/saml2/sp/metadata?")) ??
+      panic("Missing service provider ID");
     const email = `ada@${domain}`;
     using directory = startDirectory({
       issuer: provider.entityId,
