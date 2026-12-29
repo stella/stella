@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
 import { readXlsxRows } from "@stll/spreadsheet/read-xlsx";
 
@@ -355,6 +356,12 @@ describe("invoice export", () => {
           maxRows: 2,
         });
         const rows = file.unwrap();
+        if (format === "xlsx_lines") {
+          const zip = await ZipArchive.read(data);
+          const styles = await zip.entry("xl/styles.xml")?.text();
+          expect(rows.at(1)?.cells.at(4)?.value).toBe("2.5");
+          expect(styles).toContain('formatCode="#,##0.####"');
+        }
         expect(
           rows.map((row) => row.cells.slice(-2).map((cell) => cell?.value)),
         ).toEqual([

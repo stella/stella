@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import { cents } from "@stll/money";
+import {
+  cents,
+  currencyMinorUnitDigits,
+  tryToExactMinorUnits,
+} from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 
 import { allocateAdvanceDeduction } from "../advance-deduction";
@@ -29,6 +33,7 @@ import {
   buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   type InvoiceTableCell,
+  invoiceWorkbookAmount,
 } from "./tables";
 import { buildUblFiles } from "./ubl";
 
@@ -1115,3 +1120,43 @@ describe("final invoices after paid advances", () => {
     );
   });
 });
+
+test("workbook amounts keep every signed minor unit within 15 digits", async () => {
+  await assertProperty(
+    "workbook amounts keep every signed minor unit within 15 digits",
+    fc.property(
+      fc.integer({ min: -999_999_999_999_999, max: 999_999_999_999_999 }),
+      fc.constantFrom("JPY", "EUR", "KWD", "CLF"),
+      (amountMinor, currency) => {
+        const cell = invoiceWorkbookAmount({
+          type: "amount",
+          amountMinor,
+          currency,
+        });
+        return (
+          cell !== null &&
+          cell.fractionDigits === currencyMinorUnitDigits(currency) &&
+          cell.currency === currency &&
+          tryToExactMinorUnits({ amount: cell.value, currency }) ===
+            amountMinor &&
+          tryToExactMinorUnits({ amount: cell.displayValue, currency }) ===
+            amountMinor
+        );
+      },
+    ),
+  );
+});
+
+test.each([
+  Number.MAX_SAFE_INTEGER,
+  -Number.MAX_SAFE_INTEGER,
+  1.5,
+  Number.MAX_SAFE_INTEGER + 1,
+])(
+  "a workbook cannot represent %s EUR minor units faithfully",
+  (amountMinor) => {
+    expect(
+      invoiceWorkbookAmount({ type: "amount", amountMinor, currency: "EUR" }),
+    ).toBeNull();
+  },
+);

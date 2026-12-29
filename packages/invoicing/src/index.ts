@@ -82,6 +82,7 @@ export {
   buildPohodaXml,
   buildPeppolSkFiles,
   buildUblFiles,
+  invoiceWorkbookAmount,
   quantityText,
   variableSymbolOf,
   type InvoiceExportAdvanceDeduction,

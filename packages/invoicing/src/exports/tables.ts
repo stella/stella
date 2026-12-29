@@ -1,3 +1,9 @@
+import {
+  currencyMinorUnitDigits,
+  toMajorUnits,
+  tryToExactMinorUnits,
+} from "@stll/money";
+
 import { advanceDeductionTotals } from "../advance-deduction";
 import {
   invoicePaymentAmounts,
@@ -7,6 +13,7 @@ import {
   signedInvoicePayment,
 } from "../invoice-payment-amounts";
 import {
+  amountText,
   countryCodeOf,
   czechVatBandOf,
   effectiveVatRateBps,
@@ -21,6 +28,34 @@ export type InvoiceTableCell =
   | { type: "text"; value: string }
   | { type: "number"; value: number }
   | { type: "amount"; amountMinor: number; currency: string };
+
+// A numeric Excel cell carries at most 15 significant decimal digits.
+const EXCEL_PRECISION = 15;
+
+/** Return a numeric workbook cell only if the currency amount round-trips
+ * at both workbook precision and the displayed number of decimal places. */
+export const invoiceWorkbookAmount = ({
+  amountMinor,
+  currency,
+}: Extract<InvoiceTableCell, { type: "amount" }>) => {
+  const value = toMajorUnits({ amountCents: amountMinor, currency });
+  if (
+    tryToExactMinorUnits({
+      amount: value.toPrecision(EXCEL_PRECISION),
+      currency,
+    }) !== amountMinor
+  ) {
+    return null;
+  }
+  const displayValue = amountText(amountMinor, currency);
+  const fractionDigits = currencyMinorUnitDigits(currency);
+  // A decimal can fit in 15 digits but its nearest double can still round
+  // differently at the displayed scale. Compare against the exact text.
+  if (value.toFixed(fractionDigits) !== displayValue) {
+    return null;
+  }
+  return { value, displayValue, currency, fractionDigits };
+};
 
 export type InvoiceTable = {
   headers: string[];
