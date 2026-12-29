@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -9,7 +9,10 @@ import {
   parseSource,
   walk as walkSyntax,
 } from "@stll/scripts/src/syntax-tree";
+import { createTestState } from "@stll/test-state";
 
+import * as connection from "@/api/db/long-running-connection";
+import { envBase } from "@/api/env-base";
 import type { createEuCompletionStore } from "@/api/handlers/case-law/ingestion/eu-completion-store";
 import {
   createMaintenanceLaneSession,
@@ -17,10 +20,15 @@ import {
   holdCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLaneWithin,
   laneEntryFailure,
+  openCaseLawReadOnlySession,
+  withCaseLawReadTurn,
 } from "@/api/lib/case-law/maintenance-lane";
 import { CASE_LAW_MAINTENANCE_LANE_CHANNEL } from "@/api/lib/db/aggregate-lock";
+import * as posture from "@/api/lib/db/assert-database-login-posture";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 import { logger } from "@/api/lib/observability/logger";
+
+const testState = createTestState({ file: import.meta.path, config: envBase });
 
 /** What a lane-line statement does, by the one thing only it contains. */
 const lineStatementKind = (statement: string): string => {
@@ -976,21 +984,36 @@ test("a lane entry past its deadline is overran unless its backend did not relea
   // The cleanup failure is raised, not folded into overran.
   expect(
     laneEntryFailure({ ...base, error: kept, releaseFailure: kept }),
-  ).toEqual({ status: "failed", error: kept });
+  ).toEqual({
+    status: "failed",
+    error: kept,
+  });
   // An earlier run's release failure does not turn this deadline into one.
   expect(
     laneEntryFailure({ ...base, error: cancelled, releaseFailure: kept }),
-  ).toEqual({ status: "overran", workTimeoutMs: 300 });
+  ).toEqual({
+    status: "overran",
+    workTimeoutMs: 300,
+  });
   // The caller's own abort and a pass without a budget stay errors.
   expect(
     laneEntryFailure({ ...base, error: cancelled, callerAborted: true }),
-  ).toEqual({ status: "failed", error: cancelled });
+  ).toEqual({
+    status: "failed",
+    error: cancelled,
+  });
   expect(
     laneEntryFailure({ ...base, error: cancelled, workTimeoutMs: null }),
-  ).toEqual({ status: "failed", error: cancelled });
+  ).toEqual({
+    status: "failed",
+    error: cancelled,
+  });
   expect(
     laneEntryFailure({ ...base, error: cancelled, deadlineFired: false }),
-  ).toEqual({ status: "failed", error: cancelled });
+  ).toEqual({
+    status: "failed",
+    error: cancelled,
+  });
 });
 
 test("failed handle initialization releases the held maintenance session", async () => {
@@ -1011,4 +1034,140 @@ test("failed handle initialization releases the held maintenance session", async
   );
   expect(result).toBe(failure);
   expect(released).toBe(1);
+});
+
+test("50 read turns share one login check for ten minutes per login", async () => {
+  const elapsed = spyOn(performance, "now").mockReturnValue(0);
+  const start = 1_800_000_000_000;
+  const check = spyOn(posture, "assertDatabaseLoginPosture").mockResolvedValue(
+    undefined,
+  );
+  let completed = 0;
+  const turn = async () =>
+    await withCaseLawReadTurn(
+      { openBrake: () => async (transaction) => await transaction() },
+      async () => {
+        completed += 1;
+        await Promise.resolve();
+      },
+    );
+  try {
+    testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_reader");
+    setSystemTime(start);
+    await Promise.all(Array.from({ length: 49 }, turn));
+    setSystemTime(start - 60 * 60 * 1000);
+    elapsed.mockReturnValue(599_999);
+    await turn();
+    expect(completed).toBe(50);
+    expect(check).toHaveBeenCalledTimes(1);
+    elapsed.mockReturnValue(600_000);
+    await turn();
+    expect(check).toHaveBeenCalledTimes(2);
+    testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_other");
+    await turn();
+    expect(check).toHaveBeenCalledTimes(3);
+  } finally {
+    setSystemTime();
+    elapsed.mockRestore();
+    check.mockRestore();
+  }
+});
+
+test("failed checks refuse every waiter and an aborted retry leaves its peer free to read", async () => {
+  const refused = new TypeError("Unexpected login");
+  const stop = new AbortController();
+  const first = Promise.withResolvers<undefined>();
+  const retry = Promise.withResolvers<undefined>();
+  const waiting = Promise.withResolvers<undefined>();
+  const joined = Promise.withResolvers<undefined>();
+  let arrivals = 0;
+  const now = () => {
+    arrivals += 1;
+    if (arrivals === 2) {
+      waiting.resolve(undefined);
+    }
+    if (arrivals === 4) {
+      joined.resolve(undefined);
+    }
+    return 0;
+  };
+  const check = spyOn(posture, "assertDatabaseLoginPosture")
+    .mockImplementationOnce(async () => await first.promise)
+    .mockImplementation(async () => await retry.promise);
+  const completed: string[] = [];
+  const turn = async (name: string, options: { signal?: AbortSignal } = {}) =>
+    await withCaseLawReadTurn(
+      {
+        now,
+        ...options,
+        openBrake: () => async (transaction) => await transaction(),
+      },
+      async () => {
+        completed.push(name);
+        await Promise.resolve(undefined);
+      },
+    );
+  try {
+    testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_waiters");
+    const failed = Promise.all([
+      rejectionOf(turn("first")),
+      rejectionOf(turn("second")),
+    ]);
+    await waiting.promise;
+    first.reject(refused);
+    expect(await failed).toEqual([refused, refused]);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(completed).toEqual([]);
+
+    const aborted = rejectionOf(turn("A", { signal: stop.signal }));
+    const peer = turn("B");
+    await joined.promise;
+    stop.abort();
+    retry.resolve(undefined);
+    expect(await aborted).toBe(stop.signal.reason);
+    expect((await peer).isOk()).toBe(true);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(completed).toEqual(["B"]);
+  } finally {
+    first.resolve(undefined);
+    retry.resolve(undefined);
+    check.mockRestore();
+  }
+});
+
+test("each maintenance write session checks the login", async () => {
+  const open = spyOn(connection, "openMaintenanceSql").mockResolvedValue({
+    unsafe: async () =>
+      await Promise.resolve([{ granted: true, released: true }]),
+    end: async () => await Promise.resolve(),
+  });
+  const check = spyOn(posture, "assertDatabaseLoginPosture").mockResolvedValue(
+    undefined,
+  );
+  try {
+    testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_writer");
+    const first = await enterCaseLawMaintenanceLane();
+    await first.release();
+    const second = await enterCaseLawMaintenanceLane();
+    await second.release();
+    expect(check).toHaveBeenCalledTimes(2);
+    const bounded = async () =>
+      await openCaseLawReadOnlySession({
+        reads: "interactive",
+        brake: async (transaction) => await transaction(),
+        boundedRead: {
+          laneWaitMs: 1000,
+          statementTimeoutMs: 1000,
+          transactionTimeoutMs: 2000,
+          idleInTransactionTimeoutMs: 1000,
+          lockTimeoutMs: 500,
+        },
+      });
+    await bounded();
+    await bounded();
+    expect(check).toHaveBeenCalledTimes(4);
+  } finally {
+    check.mockRestore();
+    open.mockRestore();
+  }
 });

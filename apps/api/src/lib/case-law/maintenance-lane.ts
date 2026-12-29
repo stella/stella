@@ -68,6 +68,10 @@ import type { SQLWrapper } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as v from "valibot";
 
+import {
+  createTtlFlightCache,
+  type TtlFlightCache,
+} from "@stll/concurrency/ttl-flight-cache";
 import { Temporal } from "@stll/time";
 
 import { runUnderCorpusSchemaLane } from "@/api/db/corpus-schema-lane";
@@ -97,6 +101,7 @@ import {
   type CaseLawMaintenanceLaneSession,
   releaseCaseLawMaintenanceLane,
 } from "@/api/lib/db/aggregate-lock";
+import type { assertDatabaseLoginPosture as checkDatabaseLogin } from "@/api/lib/db/assert-database-login-posture";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
 /** Waits longer than this are logged so a stuck pass is visible. */
@@ -352,15 +357,25 @@ export const caseLawRootHandleUnderCorpusSchemaLane = (
   };
 };
 
+type PlainLoginCheck = (
+  rootDb: typeof rootDatabase,
+  check: typeof checkDatabaseLogin,
+) => Promise<void>;
+
 const loadWriteHandles = async (
   boundedRead?: BoundedReadOptions,
   isolationLevel?: SnapshotIsolation,
+  checkPlainLogin?: PlainLoginCheck,
 ): Promise<CaseLawWriteHandles> => {
   const { rlsDb, rootDb } = await import("@/api/db/root");
   const { assertDatabaseLoginPosture } =
     await import("@/api/lib/db/assert-database-login-posture");
   if (boundedRead === undefined) {
-    await assertDatabaseLoginPosture(rootDb);
+    if (checkPlainLogin === undefined) {
+      await assertDatabaseLoginPosture(rootDb);
+    } else {
+      await checkPlainLogin(rootDb, assertDatabaseLoginPosture);
+    }
   } else {
     await assertDatabaseLoginPosture(
       caseLawRootHandleUnderCorpusSchemaLane(rootDb, {
@@ -1558,7 +1573,42 @@ const openReadBrake = async ({
   });
 };
 
+const READ_TURN_LOGIN_TTL_MS = 10 * 60 * 1000;
+const readTurnNow = () => performance.now();
+
+// Only read turns share checks. Eviction just repeats the check.
+const readTurnLogins = new WeakMap<
+  typeof rootDatabase,
+  { now: () => number; checks: TtlFlightCache<undefined> }
+>();
+
+const readTurnLoginCheck =
+  ({ signal, now = readTurnNow }: ReadTurnOptions): PlainLoginCheck =>
+  async (rootDb, check) => {
+    const { envBase } = await import("@/api/env-base");
+    const login = envBase.DATABASE_RUNTIME_LOGIN;
+    let pool = readTurnLogins.get(rootDb);
+    if (pool?.now !== now) {
+      pool = {
+        now,
+        checks: createTtlFlightCache<undefined>({
+          ttlMs: READ_TURN_LOGIN_TTL_MS,
+          maxEntries: Number.POSITIVE_INFINITY,
+          now,
+        }),
+      };
+      readTurnLogins.set(rootDb, pool);
+    }
+    signal?.throwIfAborted();
+    await pool.checks.read(JSON.stringify([login]), async () => {
+      await check(rootDb, login);
+      return undefined;
+    });
+    signal?.throwIfAborted();
+  };
+
 type ReadTurnOptions = {
+  now?: () => number;
   /** Ends a wait for the database load when the process has to stop. */
   signal?: AbortSignal;
   /** Handle override for tests. */
@@ -1577,10 +1627,13 @@ type ReadTurnOptions = {
  * and the next one may try again. Any other failure of `work` rejects.
  */
 export const withCaseLawReadTurn = async <T>(
-  { signal, handles, openBrake }: ReadTurnOptions,
+  options: ReadTurnOptions,
   work: (session: CaseLawScriptHandles) => Promise<T>,
 ): Promise<Result<T, CaseLawReadRefusal>> => {
-  const opened = handles ?? (await loadWriteHandles());
+  const { signal, handles, openBrake } = options;
+  const opened =
+    handles ??
+    (await loadWriteHandles(undefined, undefined, readTurnLoginCheck(options)));
   const turn: { refusal: CaseLawReadRefusal | null } = { refusal: null };
   const onEnded = (refusal: CaseLawReadRefusal): void => {
     turn.refusal = refusal;
