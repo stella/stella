@@ -350,6 +350,25 @@ describe.each(CREATORS)("a document created for the %s", (creator) => {
     },
   );
 
+  test("a matter archived before the file is claimed is refused and stores nothing", async () => {
+    await database
+      .update(workspaces)
+      .set({ status: WORKSPACE_STATUS.archived })
+      .where(eq(workspaces.id, ids.wsA1));
+
+    const { changes, result } = await changedRows(database, {
+      act: async () => await createAs(creator),
+    });
+
+    expect(result).toMatchObject({
+      status: "error",
+      error: { code: "workspace-not-active" },
+    });
+    expect(changes).toEqual({});
+    expect(fake.requests).toEqual([]);
+    expect(started).toEqual([]);
+  });
+
   test("a matter archived while the file is uploaded receives nothing", async () => {
     const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
     const { changes, result } = await changedRows(database, {
