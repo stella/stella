@@ -34,6 +34,7 @@ const WORKFLOW_RUN_WORKFLOWS = [
   "ci-runner-loss-retry.yml",
   "cla.yml",
   "failed-queue-entry.yml",
+  "mobile-preview-promotion.yml",
   "publish-npm.yml",
   "release-desktop.yml",
   "release-npm-catch-up.yml",
@@ -1006,6 +1007,7 @@ const APP_TOKEN = /^\$\{\{\s*steps\.[\w-]+\.outputs\.token\s*\}\}$/u;
 // keyed by `<workflow file>#<step name>`, with the workflows each starts.
 const ALERTING_WORKFLOW = "scheduled-run-alerts.yml";
 const ALERT_ONLY_TOKEN_DISPATCHES: Record<string, string[]> = {
+  "mobile-preview-promotion.yml#Replan on main": ["mobile-release-plan.yml"],
   "network-baseline-request.yml#Request main recording": [
     "network-baseline-record.yml",
   ],

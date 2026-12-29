@@ -470,3 +470,26 @@ days. The API then refuses it: its requests are answered with HTTP 426 and
   `apps/desktop/docs/managed-deployment.md`.
 - Desktop builds before 0.9.59 send no version and are not refused. A build made
   from a checkout reports the workspace version `0.0.1` and is always accepted.
+
+## Mobile preview
+
+Preview updates follow the production release when server code differs.
+Mobile Release Plan checks the production readiness commit against a published
+stable tag and selects the newest main snapshot with matching API inputs.
+A completed stable release requests another plan on main. The summary shows
+why an update waits when production or the release history cannot be verified.
+
+The comparison follows both Bun workspace graphs from `@stll/api`. It omits
+tests and documentation because they do not run in the service. Release
+preparation stamps workspace versions in manifests and the lockfile, the
+CLI's printed version, and the desktop support floor's minimum client version.
+These identify packages and desktop clients independently of the phone API.
+Other source, support policy fields, dependencies, resolutions, integrity
+hashes and patches still count.
+
+Preview TestFlight builds and over-the-air updates share one queue. Each
+checks the selected commit before checkout and again before upload, including
+manual runs. Successful runs record the built commit in the run title or,
+for a manual main build, the run's head SHA. A rollback leaves the newer
+preview in place and reports the mismatch. To inspect the current plan
+without releasing, leave the promotion field empty.
