@@ -33,6 +33,8 @@
   "scripts/parse-memo.ts",
   "scripts/provider-client-modules.ts",
   "scripts/published-packages.ts",
+  "scripts/ratchet-base-cache.ts",
+  "scripts/ratchet-definition-paths.json",
   "scripts/ratchet.ts",
   "scripts/result-boundary-globs.ts",
   "scripts/root-connection-shapes.ts",
