@@ -1,6 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
+
 GlobalRegistrator.register({ url: "http://localhost/" });
 
 const { act, cleanup, render, waitFor } =
@@ -18,14 +23,13 @@ const nextMacrotask = async () =>
   });
 
 afterEach(async () => {
-  await act(nextMacrotask);
+  await act(drainReactScheduler);
   cleanup();
   clearMocks();
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const CLEANING_UP = defaultMessages.transcribe.cleaned.running;
