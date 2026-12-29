@@ -28,7 +28,6 @@ import {
 
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { mintScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { logger } from "@/api/lib/observability/logger";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
@@ -140,6 +139,7 @@ const rejectIndividually = async (file: ScannedFile, failure: Error) => {
 export const resolveScannedTrackedChanges = async (
   file: ScannedFile,
   resolution: "accept" | "reject",
+  onIndividualRejection?: () => void,
 ) => {
   const reviewer = await openScannedDocxReviewer(file);
   const result = Result.try({
@@ -156,7 +156,7 @@ export const resolveScannedTrackedChanges = async (
     ) {
       return Result.err(error);
     }
-    logger.warn("document_comparison.individual_rejection");
+    onIndividualRejection?.();
     // If even the single decisions fail, preserve the original refusal for
     // the comparison boundary, regardless of which retry step stopped.
     const retry = await Result.tryPromise({

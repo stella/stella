@@ -8,12 +8,12 @@ import {
 } from "@stll/folio-core/server";
 
 import { compareDocxBuffers } from "@/api/handlers/documents/compare";
-import * as capture from "@/api/lib/analytics/capture";
 import {
   compareScannedDocx,
   resolveScannedTrackedChanges,
 } from "@/api/lib/file-scan/document-parsers";
 import { logger } from "@/api/lib/observability/logger";
+import * as observation from "@/api/lib/observability/observe-failure";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { customXmlChange } from "@/api/tests/helpers/docx-with-kept-changes";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
@@ -63,7 +63,6 @@ test.each([false, true])(
 
 test("a joined insertion is retried from the original input and verified after serialization", async () => {
   const file = await source();
-  const log = spyOn(logger, "warn").mockImplementation(() => undefined);
   const single = spyOn(FolioDocxReviewer.prototype, "rejectChange");
   const all = spyOn(
     FolioDocxReviewer.prototype,
@@ -88,16 +87,12 @@ test("a joined insertion is retried from the original input and verified after s
     ).toBe("Kept");
     expect(single).toHaveBeenCalledTimes(2);
     expect(all).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith(
-      "document_comparison.individual_rejection",
-    );
     expect(
       (await FolioDocxReviewer.fromBuffer(file.bytes)).getChanges(),
     ).toHaveLength(2);
   } finally {
     all.mockRestore();
     single.mockRestore();
-    log.mockRestore();
   }
 });
 
@@ -106,7 +101,8 @@ test.each([JOIN, "Other failure"])(
   async (message) => {
     const file = await source();
     const original = new Panic({ message });
-    const report = spyOn(capture, "captureError").mockImplementation(
+    const log = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const report = spyOn(observation, "observeFailure").mockImplementation(
       () => undefined,
     );
     const all = spyOn(
@@ -135,7 +131,17 @@ test.each([JOIN, "Other failure"])(
       });
       expect(report.mock.calls[0]?.[0]).toBe(original);
       expect(single).toHaveBeenCalledTimes(message === JOIN ? 2 : 0);
+      if (message === JOIN) {
+        expect(log).toHaveBeenCalledWith(
+          "document_comparison.individual_rejection",
+        );
+      } else {
+        expect(log).not.toHaveBeenCalledWith(
+          "document_comparison.individual_rejection",
+        );
+      }
     } finally {
+      log.mockRestore();
       report.mockRestore();
       all.mockRestore();
       single.mockRestore();
@@ -169,7 +175,7 @@ test("a second engine failure returns the original refusal to the caller", async
 test("a refusal is reported before the other input finishes opening", async () => {
   const file = await source();
   const original = new Panic({ message: JOIN });
-  const report = spyOn(capture, "captureError").mockImplementation(
+  const report = spyOn(observation, "observeFailure").mockImplementation(
     () => undefined,
   );
   const pending = Promise.withResolvers<never>();
@@ -199,6 +205,59 @@ test("a refusal is reported before the other input finishes opening", async () =
     expect(report.mock.calls[0]?.[0]).toBe(original);
   } finally {
     pending.reject(new Error("Second input stopped"));
+    report.mockRestore();
+  }
+});
+
+test("a disposition that refuses after the comparison deadline is not reported", async () => {
+  const file = await source();
+  const report = spyOn(observation, "observeFailure").mockImplementation(
+    () => undefined,
+  );
+  const finished = Promise.withResolvers<undefined>();
+  let expire: () => void = () => undefined;
+  try {
+    const result = await compareDocxBuffers(
+      {
+        author: "Reviewer",
+        base: { file, trackedChanges: "reject" },
+        target: { file, trackedChanges: "accept" },
+        granularity: "word",
+        mode: "strict",
+        signal: new AbortController().signal,
+        timestamp: "2026-01-01T00:00:00Z",
+      },
+      {
+        compareDocx: compareScannedDocx,
+        withTimeout: async (operation, options) =>
+          await withTimeout(
+            async (signal) => {
+              try {
+                return await operation(signal);
+              } finally {
+                finished.resolve(undefined);
+              }
+            },
+            {
+              ...options,
+              scheduleTimeout: (fire) => {
+                expire = fire;
+                return () => undefined;
+              },
+            },
+          ),
+        applyDisposition: async (_, disposition) => {
+          if (disposition === "reject") {
+            expire();
+          }
+          return Result.err(new Panic({ message: JOIN }));
+        },
+      },
+    );
+    expect(Result.isError(result) && result.error.code).toBe("timeout");
+    await finished.promise;
+    expect(report).not.toHaveBeenCalled();
+  } finally {
     report.mockRestore();
   }
 });
@@ -246,7 +305,7 @@ test.each([
   "comparison handles $name without reporting a document error",
   async ({ signal, code }) => {
     const file = await source();
-    const report = spyOn(capture, "captureError").mockImplementation(
+    const report = spyOn(observation, "observeFailure").mockImplementation(
       () => undefined,
     );
     try {
