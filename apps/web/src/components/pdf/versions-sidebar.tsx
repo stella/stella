@@ -39,6 +39,7 @@ import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
 import { isMenuNavigationKey } from "@/components/menu-input-keys";
 import Tooltip from "@/components/tooltip";
 import { UnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes";
+import { countUnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes.logic";
 import { versionDisplayLabel } from "@/components/versions/version-label";
 import { VersionList, VersionRow } from "@/components/versions/version-list";
 import type { VersionDiffSegment } from "@/components/versions/version-list";
@@ -545,7 +546,8 @@ const VersionItem = ({
           (version.stamp !== null ||
             version.label !== null ||
             uploadedFileName !== null ||
-            version.unresolvedTrackedChanges !== null) && (
+            countUnresolvedTrackedChanges(version.unresolvedTrackedChanges) >
+              0) && (
             <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5">
               {version.stamp !== null && (
                 <Tooltip

@@ -58,8 +58,11 @@ afterEach(() => {
 });
 afterAll(unregisterDomEnvironment);
 
-/** The panel with an API whose comparison left `counts` in the versions. */
-const mount = (counts: { base: number; target: number }) => {
+type Counts = { base: number; target: number };
+
+/** The panel with an API whose comparison left `counts` in the versions;
+ *  undefined for a server that does not answer them yet. */
+const mount = (counts: Counts | undefined) => {
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async () =>
@@ -112,7 +115,7 @@ const mount = (counts: { base: number; target: number }) => {
 const LEFT = /could not be accepted or rejected/u;
 
 const CASES: {
-  counts: { base: number; target: number };
+  counts: Counts | undefined;
   sentences: string[];
 }[] = [
   {
@@ -123,6 +126,7 @@ const CASES: {
     ],
   },
   { counts: { base: 0, target: 0 }, sentences: [] },
+  { counts: undefined, sentences: [] },
 ];
 
 test.each(CASES)(

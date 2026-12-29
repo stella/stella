@@ -31,6 +31,7 @@ import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { countUnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes.logic";
 import { SharepointAccessWarningStep } from "@/features/sharepoint/sharepoint-access-warning-dialog";
 import { isSharepointAccessWarningRefusal } from "@/features/sharepoint/sharepoint-access-warning.logic";
 import {
@@ -289,10 +290,11 @@ const compareConflictVersions = async ({
       }),
     );
   }
-  const { base, target } = result.unresolvedTrackedChanges;
   return Result.ok({
     versionNumber: result.file.versionNumber,
-    unresolvedCount: base + target,
+    unresolvedCount: countUnresolvedTrackedChanges(
+      result.unresolvedTrackedChanges,
+    ),
   });
 };
 

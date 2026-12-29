@@ -1,11 +1,10 @@
 import { useTranslations } from "use-intl";
 
-import type { EntityVersion } from "@/lib/workspaces/queries/entity-versions";
+import type { UnresolvedTrackedChangeCounts } from "./unresolved-tracked-changes.logic";
 
 type UnresolvedTrackedChangesProps = {
   className?: string | undefined;
-  /** Null for a version that is no comparison, or kept no such count. */
-  counts: EntityVersion["unresolvedTrackedChanges"];
+  counts: UnresolvedTrackedChangeCounts;
 };
 
 /**
@@ -17,7 +16,7 @@ export const UnresolvedTrackedChanges = ({
   counts,
 }: UnresolvedTrackedChangesProps) => {
   const t = useTranslations();
-  if (counts === null) {
+  if (!counts) {
     return null;
   }
   return (
