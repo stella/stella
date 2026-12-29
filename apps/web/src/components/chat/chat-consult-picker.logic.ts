@@ -12,7 +12,7 @@ import {
 } from "@stll/api-contract/chat-consult";
 import type { ChatLocalRunReadiness } from "@stll/api-contract/chat-run-target";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 
 export type ConsultLocalCandidate = {
   kind: "local";

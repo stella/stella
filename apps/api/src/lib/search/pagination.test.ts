@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { GLOBAL_SEARCH_RESULT_LIMIT } from "@stll/api-contract/search";
 import { assertProperty } from "@stll/property-testing";
@@ -133,8 +133,8 @@ describe("global search keyset pagination", () => {
     });
   });
 
-  test("cursors round-trip every supported position", () => {
-    assertProperty(
+  test("cursors round-trip every supported position", async () => {
+    await assertProperty(
       "cursors round-trip every supported position",
       fc.property(
         fc.integer({ min: 1, max: GLOBAL_SEARCH_RESULT_LIMIT - 1 }),
@@ -202,9 +202,11 @@ describe("global search keyset pagination", () => {
       }),
     );
 
-    expect(compiled.sql).toContain("ts_rank(document, query)::float8 <");
-    expect(compiled.sql).toContain('COLLATE "C" <');
-    expect(compiled.params).toEqual([2, 2, 0.75, 0.75, "case-law:decision_1"]);
+    expect(compiled.sql.replaceAll(/\s+/gu, " ").trim()).toBe(
+      `AND (title_tier, ts_rank(document, query)::float8, ('case-law:' || decision_id::text) COLLATE "C")` +
+        ` < ($1::int, $2::float8, $3::text COLLATE "C")`,
+    );
+    expect(compiled.params).toEqual([2, 0.75, "case-law:decision_1"]);
   });
 
   test("rejects cursors that do not identify a global search hit", () => {
@@ -223,7 +225,7 @@ describe("global search keyset pagination", () => {
     ).toBeNull();
   });
 
-  test("repeated pages preserve the complete deterministic order", () => {
+  test("repeated pages preserve the complete deterministic order", async () => {
     const arbitraryHit = fc.record({
       id: fc
         .tuple(fc.constantFrom(...GLOBAL_SEARCH_HIT_ID_PREFIXES), fc.uuid())
@@ -232,7 +234,7 @@ describe("global search keyset pagination", () => {
       tier: fc.constantFrom(1, 2, 3, 4),
     });
 
-    assertProperty(
+    await assertProperty(
       "repeated pages preserve the complete deterministic order",
       fc.property(
         fc.uniqueArray(arbitraryHit, {

@@ -56,7 +56,9 @@ const deleteInvoice = createSafeHandler(
       "client has it; it was issued as a non-VAT payer's invoice, and its " +
       "payments must be voided first). " +
       "Its number is released: numberRelease next_reuses means the next " +
-      "finalize reuses it, gap that later numbers exist. A VAT payer's " +
+      "finalize reuses it, later_reuses that a later one may, still_used " +
+      "that another invoice of the seller has it too, gap that the series " +
+      "never gives it again. A VAT payer's " +
       "delivered invoice is refused with invoice_correction_required: use " +
       "invoices.corrections.create. Anything else is refused with invoice_removal_blocked " +
       "and a hint naming the step that clears it.",

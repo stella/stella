@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { LibraryBigIcon, MessageSquareIcon, SearchIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { MattersNavIcon } from "./matter-icon";
-import { StellaWordmarkLatin } from "./stella-wordmark";
+import { StellaWordmark } from "./stella-wordmark";
 
 const NAVIGATION = [
   { icon: SearchIcon, id: "search" },
@@ -45,7 +45,7 @@ export const SidebarPreviewFrame = ({
     data-slot="sidebar-preview"
   >
     <div className="border-b px-4 py-3">
-      {wordmark ?? <StellaWordmarkLatin className="h-4 w-auto" />}
+      {wordmark ?? <StellaWordmark className="h-4 w-auto" />}
     </div>
     <div className="border-b px-4 py-2.5">{organization}</div>
     <div className="flex flex-col gap-0.5 px-3 py-3">

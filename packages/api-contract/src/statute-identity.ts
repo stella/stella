@@ -255,6 +255,10 @@ const DOTTED_RE = new RegExp(
 
 /** What stands between two references, or two numbers of one. */
 const SEPARATOR_SOURCE = String.raw`(?:[,;] ?(?:(?:i|oraz|a takze|lub|albo) )?| (?:i|oraz|a takze|lub|albo) | ?[-–—] ?)`;
+const BARE_RE = new RegExp(
+  String.raw`${SEPARATOR_SOURCE}${POSITION_SOURCE}(?=, ?(?:(?<nextPosition>poz)(?!\p{L})|nr ?\d))`,
+  "iuy",
+);
 
 /** The next position of a list, in the year last stated or in one of its own. */
 const NEXT_POSITION_RE = new RegExp(
@@ -295,6 +299,17 @@ const citedActs = (
     const act = actOf({ gazette, year, position });
     if (act !== null) {
       mentions.push({ start, end, act, label: null, namedBy: "gazette" });
+    }
+    BARE_RE.lastIndex = end;
+    const bare = BARE_RE.exec(folded);
+    if (bare !== null) {
+      if (digitsOf(requiredGroup(bare, "position"), ACT_YEARS) === null) {
+        match = bare;
+        continue;
+      }
+      if (bare.groups?.["nextPosition"] !== undefined) {
+        break;
+      }
     }
     NEXT_POSITION_RE.lastIndex = end;
     match = NEXT_POSITION_RE.exec(folded);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -40,8 +40,8 @@ const collapseInput = fc
   );
 
 describe("collapsing candidates by language group", () => {
-  test("every representative has one distinct stable group token", () => {
-    assertProperty(
+  test("every representative has one distinct stable group token", async () => {
+    await assertProperty(
       "every representative has one distinct stable group token",
       fc.property(collapseInput, ({ candidates, groups }) => {
         const { representatives, groupTokenById } = collapseByLanguageGroup(
@@ -73,8 +73,8 @@ describe("collapsing candidates by language group", () => {
     expect(new Set(groupTokenById.values()).size).toBe(2);
   });
 
-  test("every group is represented exactly once, by its first candidate", () => {
-    assertProperty(
+  test("every group is represented exactly once, by its first candidate", async () => {
+    await assertProperty(
       "every group is represented exactly once, by its first candidate",
       fc.property(collapseInput, ({ candidates, groups }) => {
         const { representatives } = collapseByLanguageGroup(
@@ -106,8 +106,8 @@ describe("collapsing candidates by language group", () => {
     );
   });
 
-  test("ungrouped candidates and representatives keep their order and scores", () => {
-    assertProperty(
+  test("ungrouped candidates and representatives keep their order and scores", async () => {
+    await assertProperty(
       "ungrouped candidates and representatives keep their order and scores",
       fc.property(collapseInput, ({ candidates, groups }) => {
         const { representatives } = collapseByLanguageGroup(
@@ -131,8 +131,8 @@ describe("collapsing candidates by language group", () => {
     );
   });
 
-  test("folded candidates partition the input against the representatives", () => {
-    assertProperty(
+  test("folded candidates partition the input against the representatives", async () => {
+    await assertProperty(
       "folded candidates partition the input against the representatives",
       fc.property(collapseInput, ({ candidates, groups }) => {
         const { foldedInto, representatives } = collapseByLanguageGroup(

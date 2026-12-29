@@ -4,6 +4,7 @@ import type { PaletteItem } from "./palette";
 import {
   filterPalette,
   foldText,
+  initialPaletteIndex,
   nextPaletteIndex,
   PALETTE_ENTITY_LIMIT,
 } from "./palette";
@@ -73,9 +74,30 @@ describe("the command palette", () => {
     expect(foldText("Šárka ŘÍHOVÁ")).toBe("sarka rihova");
   });
 
-  test("arrows wrap at either end", () => {
-    expect(nextPaletteIndex(0, -1, 3)).toBe(2);
-    expect(nextPaletteIndex(2, 1, 3)).toBe(0);
-    expect(nextPaletteIndex(0, 1, 0)).toBe(0);
+  test("Return has no target until Down selects New chat, and Up clears it", () => {
+    const rows = [
+      action("new", "New chat", ["New conversation"]),
+      action("task", "New task"),
+    ];
+    const start = initialPaletteIndex("");
+    expect(rows[start]).toBeUndefined();
+    const first = nextPaletteIndex(start, 1, rows.length, "");
+    expect(rows[first]?.key).toBe("new");
+    const back = nextPaletteIndex(first, -1, rows.length, "");
+    expect(rows[back]).toBeUndefined();
+    expect(initialPaletteIndex("  ")).toBe(back);
+    expect(nextPaletteIndex(back, -1, rows.length, "")).toBe(1);
+    expect(nextPaletteIndex(1, 1, rows.length, "")).toBe(back);
+    const query = "conversation";
+    expect(filterPalette(rows, query)[initialPaletteIndex(query)]?.key).toBe(
+      "new",
+    );
+  });
+  test("typed searches highlight the first result and wrap at either end", () => {
+    expect(initialPaletteIndex("lease")).toBe(0);
+    expect(nextPaletteIndex(0, -1, 3, "lease")).toBe(2);
+    expect(nextPaletteIndex(2, 1, 3, "lease")).toBe(0);
+    expect(nextPaletteIndex(-1, 1, 0, "lease")).toBe(0);
+    expect(nextPaletteIndex(-1, 1, 0, "")).toBe(-1);
   });
 });

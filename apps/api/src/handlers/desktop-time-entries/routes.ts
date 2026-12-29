@@ -4,6 +4,7 @@ import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard
 
 import batch from "./batch";
 import batchStatus from "./batch-status";
+import batchUndo from "./batch-undo";
 import {
   consentWithdrawalException,
   readBillingDraftSettings,
@@ -47,6 +48,7 @@ export const desktopTimeEntriesRoute = mount(
       "/day-entries": { GET: dayEntries },
       "/time-entries/batch": { PUT: batch },
       "/time-entries/batch/status": { PUT: batchStatus },
+      "/time-entries/batch/undo": { PUT: batchUndo },
       "/matters": { GET: matters },
       "/time-entries/:workspaceId": { PUT: create },
     }),

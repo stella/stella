@@ -5,6 +5,40 @@
  */
 export const CHAT_THREAD_PLACEHOLDER_TITLE = "New chat";
 
+/**
+ * What the client that writes to a chat holds of it. `stored`: it has seen the
+ * chat stored, so the write goes to that chat or nowhere. `new`: it has not,
+ * so the write may be the chat's first and store it.
+ */
+export const CHAT_THREAD_EXPECTATION = {
+  new: "new",
+  stored: "stored",
+} as const;
+export type ChatThreadExpectation =
+  (typeof CHAT_THREAD_EXPECTATION)[keyof typeof CHAT_THREAD_EXPECTATION];
+
+type ChatThreadOnDevice = {
+  /** The device named the chat, and no message of it was accepted yet. */
+  startedHere: boolean;
+};
+
+/**
+ * What a write to a chat says. Only the device that named a chat may store it;
+ * an id from anywhere else (a list, a link, a document) is a stored chat's.
+ */
+export const expectedThreadOf = ({
+  startedHere,
+}: ChatThreadOnDevice): ChatThreadExpectation =>
+  startedHere ? CHAT_THREAD_EXPECTATION.new : CHAT_THREAD_EXPECTATION.stored;
+
+/**
+ * Whether a chat the server does not find is gone for the member. One started
+ * here is only not stored yet.
+ */
+export const isMissingThreadGone = ({
+  startedHere,
+}: ChatThreadOnDevice): boolean => !startedHere;
+
 /** Whether a thread started independently or as a fork of another thread. */
 export const CHAT_THREAD_ORIGIN = {
   fork: "fork",

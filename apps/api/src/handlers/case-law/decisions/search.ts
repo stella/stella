@@ -63,6 +63,7 @@ import { envBase } from "@/api/env-base";
 import {
   type DecisionIdentityHit,
   decisionIdentityLocatorOf,
+  decisionScopeValue,
   docketFamilyKeyToRead,
   namedPublishedDecisionsCondition,
   readDecisionIdentityHits,
@@ -1114,29 +1115,38 @@ export const caseLawSearchPlan = ({
       ? sql`FROM case_law_search_documents sd JOIN case_law_published_decisions d ON d.id = sd.decision_id`
       : sql`FROM case_law_published_decisions d LEFT JOIN case_law_search_documents sd ON sd.decision_id = d.id`;
 
-  // Optional filters on the decisions table
-  const courtFilter = body.court ? sql`AND d.court = ${body.court}` : sql``;
+  const filter = (condition: SQL) =>
+    sql`AND ${identityIds === undefined ? condition : decisionScopeValue(condition)}`;
+  const courtFilter = body.court ? filter(sql`d.court = ${body.court}`) : sql``;
   const courtListFilter = body.courts
-    ? sql`AND d.court IN (${sql.join(
-        body.courts.map((court) => sql`${court}`),
-        sql`, `,
-      )})`
+    ? filter(
+        sql`d.court IN (${sql.join(
+          body.courts.map((court) => sql`${court}`),
+          sql`, `,
+        )})`,
+      )
     : sql``;
-  const countryFilter = sql`AND d.country = ${body.country}`;
+  const countryFilter = filter(sql`d.country = ${body.country}`);
   const dateFromFilter = body.dateFrom
-    ? sql`AND d.decision_date >= ${body.dateFrom}`
+    ? filter(sql`d.decision_date >= ${body.dateFrom}`)
     : sql``;
   const dateToFilter = body.dateTo
-    ? sql`AND d.decision_date <= ${body.dateTo}`
+    ? filter(sql`d.decision_date <= ${body.dateTo}`)
     : sql``;
   const typeFilter = body.decisionType
-    ? sql`AND ${decisionTypeFilterSql(sql`d.decision_type`, body.decisionType, body.country)}`
+    ? filter(
+        decisionTypeFilterSql(
+          sql`d.decision_type`,
+          body.decisionType,
+          body.country,
+        ),
+      )
     : sql``;
   const sourceFilter = body.sourceId
-    ? sql`AND d.source_id = ${body.sourceId}`
+    ? filter(sql`d.source_id = ${body.sourceId}`)
     : sql``;
   const languageFilter = body.language
-    ? sql`AND d.language = ${body.language}`
+    ? filter(sql`d.language = ${body.language}`)
     : sql``;
   const provisionFilter = body.provision
     ? sql`AND ${provisionLinkMatchSql({
@@ -3742,17 +3752,12 @@ const decisionIdsByIdentityQuery = ({
     })
     .from(publishedCaseLawDecisions)
     .where(
-      and(
-        namedPublishedDecisionsCondition({
-          country,
-          familyKey,
-          locator: decisionIdentityLocatorOf(identity),
-          tx,
-        }),
-        country === undefined
-          ? undefined
-          : eq(publishedCaseLawDecisions.country, country),
-      ),
+      namedPublishedDecisionsCondition({
+        country,
+        familyKey,
+        locator: decisionIdentityLocatorOf(identity),
+        tx,
+      }),
     )
     .limit(LIMITS.caseLawSearchPageSizeMax);
 
@@ -4235,7 +4240,7 @@ const readCaseLawSearchFacets = async ({
       part: CaseLawAnswerPart;
     }
   | { status: "skipped" }
-  | { status: "unavailable" }
+  | { status: "unavailable"; error: unknown }
 > => {
   if (
     queryFor === null ||
@@ -4259,7 +4264,7 @@ const readCaseLawSearchFacets = async ({
       reason: "facets_unavailable",
       count: 1,
     });
-    return { status: "unavailable" };
+    return { status: "unavailable", error: registry.error };
   }
 
   // The year buckets run to one year past this one, so a decision a
@@ -4304,7 +4309,7 @@ const readCaseLawSearchFacets = async ({
       reason: "facets_unavailable",
       count: 1,
     });
-    return { status: "unavailable" };
+    return { status: "unavailable", error: read.error };
   }
 
   const { court, decisionType, language, source, year } = read.value.facets;
@@ -5816,9 +5821,7 @@ const answerCorpusIndexSearch = async (
     if (outcome.status === "unavailable") {
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
-        answer: searchIndexUnavailableResponse(
-          new Error("Case-law search description unavailable"),
-        ),
+        answer: searchIndexUnavailableResponse(outcome.error),
       };
     }
     report(0, emptyCorpusIndexScan());

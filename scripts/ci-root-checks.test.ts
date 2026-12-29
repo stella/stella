@@ -192,6 +192,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test release image CI gate": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/property-testing/src/pinned-seeds.ts",
@@ -215,6 +216,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-plan-scope.ts",
     "scripts/ci-plan.test.ts",
     "scripts/ci-pr-pilot-plan.ts",
+    "scripts/ci-queue-entry-scope.ts",
     "scripts/ci-result-inputs.ts",
     "scripts/ci-root-checks.ts",
     "scripts/ci-static-checks.ts",
@@ -315,6 +317,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test shard partition": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/scripts/src/git-tracked-paths.ts",
@@ -343,7 +346,6 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-store-save.ts",
     "scripts/guard-rollout-policy.ts",
     "scripts/guard-rollouts.ts",
-    "scripts/main-heavy-plan.ts",
     "scripts/stella-shared-ref.ts",
     "scripts/workflow-cache-policy.test.ts",
     "scripts/workflow-concurrency.test.ts",
@@ -388,6 +390,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ownership-loader.ts",
     "scripts/ownership.ts",
     "scripts/published-packages.ts",
+    "scripts/ratchet-base-cache.ts",
     "scripts/ratchet.ts",
     "scripts/result-boundary-globs.ts",
     "scripts/schema-introspection.test.ts",
@@ -479,6 +482,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-dependency-scope.ts",
     "scripts/ci-package-scope.ts",
     "scripts/ci-plan-scope.ts",
+    "scripts/ci-queue-entry-scope.ts",
     "scripts/detect-route-smoke-changes.test.ts",
     "scripts/detect-route-smoke-changes.ts",
     "scripts/detect-service-suite-changes.ts",
@@ -493,6 +497,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test changed e2e shard selection": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "scripts/api-test-impact.ts",
@@ -544,6 +549,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-install-store.ts",
     "scripts/ci-package-scope.ts",
     "scripts/ci-plan-scope.ts",
+    "scripts/ci-queue-entry-scope.ts",
     "scripts/ci-static-checks.ts",
     "scripts/dependabot-cargo-wasm.ts",
     "scripts/dependabot-changeset.test.ts",
@@ -583,6 +589,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-check-pool-registry.ts",
   ],
   "ci-checks-rest/Test local workflow verification": [
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/generated-files.ts",
@@ -606,6 +613,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test CI check partition": [
     "apps/api/scripts/api-test-plan.ts",
+    "apps/api/scripts/test-batch-plan.ts",
     "apps/api/scripts/test-db-snapshot-inputs.ts",
     "apps/api/scripts/test-timings.ts",
     "packages/property-testing/src/pinned-seeds.ts",
@@ -640,6 +648,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-install.ts",
     "scripts/install-free-ci.test.ts",
     "scripts/install-free-ci.ts",
+    "scripts/submodule-paths.ts",
   ],
   "ci-checks-rest/Test pre-push secret scan ranges": [
     "scripts/check-pushed-secrets.test.ts",

@@ -534,6 +534,13 @@ impl<T: Transcribe> Transcription<T> {
     self.needs_whole_clip_retry = false;
   }
 
+  /// Keep the requested destination for reporting, even when the first
+  /// cloud attempt was refused before opening the microphone.
+  pub(crate) fn use_local_fallback(&mut self) {
+    self.attempt = Attempt::Local;
+    self.tally.fell_back = true;
+  }
+
   /// stella AI failed: this computer transcribes the whole dictation, the
   /// audio already answered included, or the dictation fails.
   fn fall_back(&mut self, index: usize, samples: Vec<f32>, gated_only: bool) {
@@ -541,8 +548,7 @@ impl<T: Transcribe> Transcription<T> {
       self.fail();
       return;
     }
-    self.attempt = Attempt::Local;
-    self.tally.fell_back = true;
+    self.use_local_fallback();
     self.texts = Transcripts::default();
     self.seam_audio.clear();
     self.seam_audio_samples = 0;
@@ -1395,6 +1401,22 @@ mod tests {
     transcription.add(0, stretch(1), Speech::Sustained);
     transcription.upload_due();
     assert!(transcription.discard().cloud_calls.is_empty());
+  }
+
+  #[test]
+  fn a_refusal_before_capture_uses_local_speech_but_reports_the_selected_destination() {
+    let fake = Fake {
+      local_fails: vec![1],
+      ..Fake::default()
+    };
+    let mut transcription = Transcription::new(fake, Destination::Cloud, true);
+    transcription.use_local_fallback();
+    transcription.add(0, long(1), Speech::Sustained);
+    let (result, fake, tally) = transcription.finish_tallied();
+    assert!(tally.fell_back);
+    assert!(fake.cloud_calls.is_empty());
+    assert_eq!(fake.local_calls, vec![1]);
+    assert_eq!(result, Err(Failure::CloudTranscription));
   }
 
   #[test]

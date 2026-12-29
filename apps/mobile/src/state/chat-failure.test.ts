@@ -1,12 +1,20 @@
 import { expect, test } from "bun:test";
 
-import { AI_ERROR_KINDS, AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import {
+  AI_ERROR_KINDS,
+  aiRunFailure,
+  isFixedInAISettings,
+} from "@stll/api-contract/ai-errors";
+import { ORGANIZATION_AI_PROVIDER_BRANDS } from "@stll/api-contract/organization-ai-provider-brands";
 
 import { CATALOGS } from "@/i18n/catalogs";
 import {
+  accountFailure,
   CHAT_FAILURE_KEYS,
   chatFailureStepsKey,
+  storedFailureProvider,
   storedTurnFailure,
+  streamedFailureProvider,
   streamedTurnFailure,
 } from "@/state/chat-failure";
 
@@ -46,7 +54,7 @@ test("a turn whose harness names why it stopped reads its next step, stored and 
     expect(
       storedTurnFailure({ turnOutcome: { type: "failed", error: kind } }),
     ).toBe(kind);
-    expect(streamedTurnFailure(AI_FAILURE_CODES[kind])).toBe(kind);
+    expect(streamedTurnFailure(aiRunFailure(kind).message)).toBe(kind);
     for (const catalog of Object.values(CATALOGS)) {
       const text = catalog.chat.failure[CHAT_FAILURE_KEYS[kind]];
       expect(text.length).toBeGreaterThan(0);
@@ -60,4 +68,62 @@ test("a turn whose harness names why it stopped reads its next step, stored and 
   expect(
     storedTurnFailure({ turnOutcome: { type: "failed", error: "unknown" } }),
   ).toBe("unknown");
+});
+
+test("only a failure fixed in the AI settings names its provider, to whom may change them", () => {
+  for (const failure of AI_ERROR_KINDS) {
+    for (const mayChangeSettings of [true, false]) {
+      expect({
+        failure,
+        named:
+          accountFailure({ failure, mayChangeSettings, provider: "openai" }) !==
+          null,
+      }).toEqual({
+        failure,
+        named: mayChangeSettings && isFixedInAISettings(failure),
+      });
+    }
+  }
+});
+
+test("a provider is named by its brand, a server of one's own by what it is, and one this build does not know not at all", () => {
+  const nameOf = (provider: string | undefined) =>
+    accountFailure({
+      failure: "provider_billing",
+      mayChangeSettings: true,
+      provider,
+    })?.name;
+  for (const [provider, brand] of Object.entries(
+    ORGANIZATION_AI_PROVIDER_BRANDS,
+  )) {
+    expect(nameOf(provider)).toEqual({ type: "brand", brand });
+  }
+  expect(nameOf("openai_compatible")).toEqual({
+    type: "message",
+    key: "openAICompatible",
+  });
+  for (const provider of ["some-new-provider", "toString", "", undefined]) {
+    expect(nameOf(provider)).toBeUndefined();
+  }
+});
+
+test("a failure's provider is read alike from the stored turn and the stream, and a malformed one is none", () => {
+  for (const [providerDiagnostic, provider] of [
+    [{ provider: "openai", code: "a_newer_code", message: "x" }, "openai"],
+    [{ provider: 1 }, undefined],
+    ["openai", undefined],
+    [undefined, undefined],
+  ] as const) {
+    expect(
+      storedFailureProvider({
+        turnOutcome: {
+          type: "failed",
+          error: "provider_billing",
+          providerDiagnostic,
+        },
+      }),
+    ).toBe(provider);
+    expect(streamedFailureProvider({ providerDiagnostic })).toBe(provider);
+  }
+  expect(streamedFailureProvider(undefined)).toBeUndefined();
 });

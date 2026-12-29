@@ -63,6 +63,32 @@ const fixtures = [
       workOnRemoval: { type: "freed" },
     },
   },
+  {
+    workspaceId: WORKSPACE_ID,
+    invoice: {
+      id: "00000000-0000-4000-8000-000000000706",
+      invoiceNumber: "2026-007",
+      removal: {
+        type: "deletable-unsent",
+        invoiceNumber: "2026-007",
+        numberRelease: "later_reuses",
+      },
+      workOnRemoval: { type: "freed" },
+    },
+  },
+  {
+    workspaceId: WORKSPACE_ID,
+    invoice: {
+      id: "00000000-0000-4000-8000-000000000707",
+      invoiceNumber: "2026-005",
+      removal: {
+        type: "deletable-unsent",
+        invoiceNumber: "2026-005",
+        numberRelease: "still_used",
+      },
+      workOnRemoval: { type: "freed" },
+    },
+  },
 ] as const satisfies readonly RemovalFixture[];
 
 const STEP_LABELS = {

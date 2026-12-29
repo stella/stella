@@ -11,7 +11,7 @@ import { desktopTelemetryWindowFromLabel } from "../telemetry/desktop-telemetry"
 /**
  * @param {(size: { width: number, height: number }) => Promise<{ maxWidth: number, maxHeight: number } | null>} resize Native caller-scoped content resize operation.
  */
-export const fitStaticDialog = (resize) => {
+export const fitStaticDialog = (resize, preferredWidth = 420) => {
   const element = document.querySelector(".dialog");
   if (!(element instanceof HTMLElement)) {
     panic("Static dialog markup must contain an HTML content element");
@@ -30,7 +30,7 @@ export const fitStaticDialog = (resize) => {
       return;
     }
     const { maxWidth, maxHeight } = limits;
-    let width = Math.min(420, maxWidth);
+    let width = Math.min(preferredWidth, maxWidth);
     dialog.style.width = `${width}px`;
     while (dialog.scrollHeight > maxHeight && width < maxWidth) {
       width = Math.min(width + 60, maxWidth);

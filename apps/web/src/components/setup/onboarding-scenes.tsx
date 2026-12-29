@@ -26,8 +26,8 @@ import { StellaMark } from "@stll/ui/stella-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { CatalogueEntryIcon } from "@/components/catalogue/catalogue-entry-icon";
 import { useProviderLabel } from "@/components/use-provider-label";
 import { UserIdentity } from "@/components/user-avatar";
@@ -39,7 +39,10 @@ import {
   GROWING_PICTURE_CLASS_NAME,
   OnboardingPicture,
 } from "./onboarding-layout.pending";
-import { OnboardingSidebarFrame } from "./sidebar-preview.pending";
+import {
+  OnboardingSidebarFrame,
+  SidebarMatterRow,
+} from "./sidebar-preview.pending";
 
 /**
  * The pictures beside the onboarding steps: each shows what the step sets
@@ -104,13 +107,13 @@ export const TeamScene = ({ teamName }: { teamName: string }) => {
         matter={(id) => {
           const name = t(id);
           return (
-            <div className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
+            <SidebarMatterRow>
               <MatterIcon
                 className="size-4 shrink-0"
                 matter={{ color: null, id: name, name }}
               />
               <PictureText>{name}</PictureText>
-            </div>
+            </SidebarMatterRow>
           );
         }}
         navLabel={(id) => <PictureText className="flex-1">{t(id)}</PictureText>}

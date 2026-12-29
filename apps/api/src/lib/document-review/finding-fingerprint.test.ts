@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -256,8 +256,8 @@ describe("findingFingerprint", () => {
   });
 
   // Re-extraction can rewrap a quoted passage without changing what it quotes.
-  test("normalizes whitespace inside an excerpt", () => {
-    assertProperty(
+  test("normalizes whitespace inside an excerpt", async () => {
+    await assertProperty(
       "normalizes whitespace inside an excerpt",
       fc.property(
         fc.stringMatching(/^[a-z]{1,12}$/u),
@@ -286,8 +286,8 @@ describe("findingFingerprint", () => {
 
   // Distinct evidence must not collide onto one fingerprint, or a decision
   // would carry onto a finding about different text.
-  test("distinguishes any two different excerpts", () => {
-    assertProperty(
+  test("distinguishes any two different excerpts", async () => {
+    await assertProperty(
       "distinguishes any two different excerpts",
       fc.property(
         fc.stringMatching(/^[a-z ]{1,24}$/u),

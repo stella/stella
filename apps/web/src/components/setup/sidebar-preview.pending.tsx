@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { FaceLabelPending } from "@stll/ui/control-face";
 import { SidebarPreviewFrame } from "@stll/ui/sidebar-preview-frame";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 
@@ -24,12 +25,20 @@ type SampleMatter =
   | "onboarding.scenes.matterLease"
   | "onboarding.scenes.matterShares";
 
-/** A slot as tall as the matter that takes it. */
-const pendingMatter = (_id: SampleMatter) => (
-  <div className="flex h-8 items-center gap-2 px-2">
-    <div className="bg-muted size-4 rounded-sm" />
-    <div className="bg-muted h-3 w-24 rounded-sm" />
+/** A sample matter keeps the same padding and text line while it loads. */
+export const SidebarMatterRow = ({ children }: { children: ReactNode }) => (
+  <div className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm">
+    {children}
   </div>
+);
+
+const pendingMatter = (_id: SampleMatter) => (
+  <SidebarMatterRow>
+    <div className="bg-muted size-4 rounded-sm" />
+    <TruncatedTextFace>
+      <FaceLabelPending className="w-24" />
+    </TruncatedTextFace>
+  </SidebarMatterRow>
 );
 
 /** The web app's sidebar, as the first step pictures it; without its content

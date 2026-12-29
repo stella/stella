@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Pièce jointe rejetée",
         "authenticationFailed": "Échec de l’authentification de la distribution",
+        "checkUnavailable": "Vérification pas encore possible",
         "malformedMessage": "Impossible de lire le message",
         "messageTooLarge": "Message trop volumineux",
         "revokedAddress": "Adresse e-mail révoquée",
         "unauthorizedSender": "Expéditeur non autorisé",
         "unknownRecipient": "Destinataire inconnu"
-      },
-      "title": "Messages rejetés"
+      }
     },
     "emptyDescription": "Les e-mails envoyés à ce dossier sont conservés ici avec leurs pièces jointes : plus besoin de chercher dans une messagerie.",
     "filers": "Déposants",
@@ -93,6 +93,7 @@
     "uploadedFile": "Fichier e-mail importé"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Montant déjà déduit TTC",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Fichiers joints",
     "bankCode": "Code banque",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Motif d’exonération",
     "formatVersion": "{format} (version {version})",
+    "grossDifference": "Différence TTC",
     "grossTotal": "Total TTC",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Date d’émission",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "La comparaison a été enregistrée, mais son fichier n'a pas pu être ouvert. Actualisez l'historique des versions pour réessayer.",
     "compareRequestFailed": "Les versions n'ont pas pu être comparées.",
     "compareTo": "Comparer à",
+    "compareUnresolvedBase": "{count, plural, one {# modification suivie de la version de base n’a pu être ni acceptée ni refusée et y figure toujours.} many {# modifications suivies de la version de base n’ont pu être ni acceptées ni refusées et y figurent toujours.} other {# modifications suivies de la version de base n’ont pu être ni acceptées ni refusées et y figurent toujours.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# modification suivie de la version cible n’a pu être ni acceptée ni refusée et y figure toujours.} many {# modifications suivies de la version cible n’ont pu être ni acceptées ni refusées et y figurent toujours.} other {# modifications suivies de la version cible n’ont pu être ni acceptées ni refusées et y figurent toujours.}}",
     "compareUnsupported": "{count, plural, one {# partie non comparée} other {# parties non comparées} many {# parties non comparées}}",
     "compareUnsupportedDescription": "Ces parties du document n'ont pas été comparées :",
     "compareUnsupportedReasons": {
@@ -245,7 +249,11 @@
     "noLabel": "Aucun libellé",
     "peopleInDocument": "{count, plural, one {# personne dans le document} many {# de personnes dans le document} other {# personnes dans le document}}",
     "recoveryDraftExpiry": "Téléchargez une copie avant le {expiresAt}.",
+    "recoveryDraftKeptUntil": "Conservé jusqu’au {keptUntil}",
+    "recoveryDraftSavedAt": "Enregistré le {savedAt}",
+    "recoveryDraftStartedFrom": "Créé à partir de la version {version, number}",
     "recoveryDrafts": "Brouillons enregistrés",
+    "recoveryDraftsEmpty": "Aucun brouillon enregistré pour vous dans ce dossier.",
     "recoveryDraftsFailed": "Impossible de charger les brouillons enregistrés.",
     "redlinePreview": "Modifications suivies",
     "removeLabel": "Supprimer le libellé",
@@ -268,9 +276,6 @@
     "wordsRemoved": "mots supprimés"
   },
   "inbox": {
-    "ask": "Poser une question",
-    "askPrompt": "Explique-moi cet élément de la boîte de réception et ce que je devrais faire ensuite.\n\n{title}\n{summary}",
-    "assignTo": "Attribuer à",
     "confidence": "Confiance : {percent}",
     "dismissReason": "Motif (facultatif)",
     "evidence": {
@@ -281,7 +286,6 @@
       "dueAt": "Échéance",
       "findings": "Constats",
       "hearingType": "Type d'audience",
-      "noAttachments": "Aucune pièce jointe",
       "previous": "Auparavant",
       "quote": "Passage cité",
       "title": "Éléments",
@@ -302,6 +306,7 @@
       "source": "Source externe"
     },
     "personal": {
+      "answeredElsewhere": "Cet élément ne vous attend plus. Quelqu’un d’autre l’a peut-être déjà traité.",
       "asks": "Demande de {name}",
       "bringBack": "Rétablir",
       "empty": "Rien ne réclame votre attention pour le moment.",
@@ -312,7 +317,6 @@
       "newHearing": "Nouvel avis d’audience",
       "nextDays": "7 prochains jours",
       "noDate": "Sans date",
-      "openTask": "Ouvrir la tâche",
       "optionalDate": "Échéance (facultative)",
       "passOn": "Transmettre",
       "passedBy": "Transmis par {name}",
@@ -337,9 +341,6 @@
       "notice": "Avis",
       "warning": "Avertissement"
     },
-    "snooze": "Reporter",
-    "snoozeNextWeek": "Jusqu'à la semaine prochaine",
-    "snoozeTomorrow": "Jusqu'à demain",
     "snoozedUntil": "Reporté jusqu'au {date}",
     "suggestion": {
       "assign": "Attribuer"
@@ -402,6 +403,7 @@
       "choose": "Choisir",
       "compareDescription": "Enregistrer une comparaison entre la version de SharePoint et la version enregistrée ici comme version à examiner. La version actuelle ne change pas.",
       "compared": "Comparaison enregistrée comme version {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# modification suivie n’a pu être ni acceptée ni refusée et figure toujours dans les versions comparées.} many {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.} other {# modifications suivies n’ont pu être ni acceptées ni refusées et figurent toujours dans les versions comparées.}}",
       "copyNotSaved": "La copie n’a pas été enregistrée dans SharePoint",
       "dismiss": "Conserver la version actuelle",
       "dismissDescription": "Le document reste tel qu’il est maintenant. Votre version reste dans l’historique des versions.",
@@ -591,7 +593,9 @@
     "hardDeadline": "Échéance ferme",
     "hardDeadlineOverdue": "Échéance ferme dépassée",
     "linkEntity": "Lier un élément",
+    "linkFailed": "Impossible de lier l’élément",
     "linkedEntities": "Éléments liés",
+    "links": "Liens",
     "markDone": "Marquer comme terminée",
     "myTasksTitle": "Mes tâches",
     "myWorkTitle": "Mon travail",
@@ -992,7 +996,9 @@
       "fileCount": "{count, plural, one {# fichier} other {# fichiers} many {# fichiers}}",
       "matchingFileCount": "{count, plural, one {# fichier correspondant} other {# fichiers correspondants} many {# fichiers correspondants}}",
       "moveToRoot": "Déposez ici pour déplacer à la racine",
-      "newSubfolder": "Nouveau sous-dossier"
+      "newSubfolder": "Nouveau sous-dossier",
+      "sharedColumns": "Les modifications sont visibles par tous les utilisateurs de cette vue.",
+      "standardColumns": "Utiliser les colonnes standard"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1268,6 @@
         },
         "runCount": "{count, plural, one {# activité} other {# activités} many {# activités}}",
         "sources": {
-          "chat": "Conversation IA",
           "mcp": "Outil connecté"
         },
         "targetDeleted": "supprimé",
@@ -1742,6 +1747,10 @@
         "startDate": "Date de début",
         "week": "Semaine"
       },
+      "unknownFilter": "Filtre ou groupe inconnu",
+      "unknownFilterDetail": "Les filtres inconnus et leurs groupes entiers sont ignorés. La suppression les retire tous.",
+      "unknownFilterNotApplied": "Un filtre ou un groupe entier n’a pas été appliqué.",
+      "unknownFiltersNotApplied": "Certains filtres ou groupes entiers n’ont pas été appliqués.",
       "useTemplate": "Utiliser le préréglage…",
       "view": "Affichage",
       "viewSettings": "Paramètres de la vue",

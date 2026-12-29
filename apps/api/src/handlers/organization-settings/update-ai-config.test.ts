@@ -35,6 +35,7 @@ import { decryptAIConfig as decryptAIConfigResult } from "@/api/lib/ai-config-cr
 import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
 import { toSafeId } from "@/api/lib/branded-types";
 import * as aggregateLock from "@/api/lib/db/aggregate-lock";
+import * as rateLimit from "@/api/lib/rate-limit/validate-provider-rate-limit";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
@@ -85,6 +86,7 @@ const STORED_REVISION = aiConfigRevision(STORED_IV);
 // and the comparison under it.
 let lockedRow: Mock<typeof aggregateLock.withAggregateRowQuery>;
 beforeEach(() => {
+  spyOn(rateLimit, "consumeValidateProviderRateLimit").mockResolvedValue(true);
   lockedRow = spyOn(aggregateLock, "withAggregateRowQuery");
   lockedRow.mockImplementation(async () =>
     asTestRaw(
@@ -571,7 +573,7 @@ describe("Anthropic workspace settings", () => {
               type: "invalid_request_error",
               message: "Workspace required",
             }
-          : { code: 403, message: "Google access denied" };
+          : { code: 403, message: "Google access denied: google-fixture" };
         return Result.ok({
           body: new TextEncoder().encode(JSON.stringify({ error })).buffer,
           headers: new Headers(),
@@ -603,8 +605,23 @@ describe("Anthropic workspace settings", () => {
         response: {
           code: "ai_config_provider_validation_failed",
           message: expect.stringContaining("Workspace required"),
+          providerRefusals: [
+            {
+              provider: "anthropic",
+              code: "ai_config_anthropic_workspace_required",
+              message: expect.stringContaining("Workspace required"),
+            },
+            {
+              provider: "google",
+              code: null,
+              message: expect.stringContaining("Google access denied"),
+            },
+          ],
         },
       });
+      // A provider that repeats the key does not carry it into the answer.
+      expect(JSON.stringify(result)).not.toContain("google-fixture");
+      expect(JSON.stringify(result)).not.toContain("sk-ant-usr-fixture");
       expect(db.written()).toBeUndefined();
     } finally {
       probe.mockRestore();
@@ -1148,7 +1165,9 @@ describe("Azure AI Foundry settings", () => {
       // Another spelling of the same resource is the same address.
       expect(
         (await saveAt("https://example.openai.azure.com/openai/v1/")).result,
-      ).toMatchObject({ providers: [{ provider: "azure_foundry" }] });
+      ).toMatchObject({
+        providers: [{ provider: "azure_foundry" }],
+      });
       await saveAt("https://other.openai.azure.com", "azure-other-key");
       expect(requests).not.toHaveLength(0);
       for (const { url, apiKey } of requests) {

@@ -3,7 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 
 import { CourtBadge } from "./court-badge";
-import { LandingLayout, LandingRowIcon, LandingSection } from "./landing";
+import {
+  LandingItemText,
+  LandingLayout,
+  LandingRowIcon,
+  LandingSection,
+} from "./landing";
 
 const classesOf = (markup: string, pattern: RegExp): string[] =>
   pattern.exec(markup)?.[1]?.split(" ") ?? [];
@@ -132,4 +137,23 @@ describe("landing row icon", () => {
       expect(slotClasses).not.toContain("w-4");
     },
   );
+});
+
+describe("landing item text", () => {
+  test("suppresses truncation tooltip triggers on title and meta when hint is false", () => {
+    const withHint = renderToStaticMarkup(
+      <LandingItemText meta="Break clause summary" title="Lease review" />,
+    );
+    const withoutHint = renderToStaticMarkup(
+      <LandingItemText
+        hint={false}
+        meta="Break clause summary"
+        title="Lease review"
+      />,
+    );
+    expect(withHint).toContain("data-base-ui-tooltip-trigger");
+    expect(withoutHint).not.toContain("data-base-ui-tooltip-trigger");
+    expect(withoutHint).toContain("Lease review");
+    expect(withoutHint).toContain("Break clause summary");
+  });
 });

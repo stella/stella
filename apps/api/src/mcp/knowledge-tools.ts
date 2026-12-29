@@ -257,11 +257,12 @@ const readClauseDetail = async ({
     const rawVersion = result.value;
     // Fail-closed (P7): a malformed version body aborts before any push runs,
     // exactly the Wave 4 fix — kept as inline control flow, unchanged.
-    if (!isClauseBody(rawVersion.body)) {
+    if (rawVersion.kind !== null || !isClauseBody(rawVersion.body)) {
       return { ok: false, refusal: unrecognizedClauseBody() };
     }
     const version = {
-      ...rawVersion,
+      id: rawVersion.id,
+      version: rawVersion.version,
       body: rawVersion.body,
       createdAt: rawVersion.createdAt.toISOString(),
     } satisfies ListedClause["version"];
@@ -288,7 +289,11 @@ const readClauseDetail = async ({
       refusal: internalFailureResult(result.error, "mcp.readClause"),
     };
   }
-  const { metadata: _metadata, ...rawClause } = result.value;
+  const {
+    metadata: _metadata,
+    autosaves: _autosaves,
+    ...rawClause
+  } = result.value;
   if (!isClauseBody(rawClause.body)) {
     return { ok: false, refusal: unrecognizedClauseBody() };
   }

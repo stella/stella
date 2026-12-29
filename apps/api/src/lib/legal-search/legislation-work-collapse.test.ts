@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -68,8 +68,8 @@ describe("collapseLegislationHitsByWork", () => {
     >();
   });
 
-  test("each scanned Work retains its maximum score regardless of version order", () => {
-    assertProperty(
+  test("each scanned Work retains its maximum score regardless of version order", async () => {
+    await assertProperty(
       "each scanned Work retains its maximum score regardless of version order",
       fc.property(
         fc.array(fc.record({ work: fc.string(), score: fc.integer() })),

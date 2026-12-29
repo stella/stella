@@ -1,7 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -256,6 +256,7 @@ const buildToolDefinition = (
     orgAIConfig: null,
     managedAIResidency: "eu" as const,
     safeDb: passthroughSafeDb,
+    turnSafeDb: passthroughSafeDb,
     userId,
     workspaceId: null,
     threadId,
@@ -855,6 +856,7 @@ const buildScopedTool = ({
       orgAIConfig,
       managedAIResidency: "eu" as const,
       safeDb: passthroughSafeDb,
+      turnSafeDb: passthroughSafeDb,
       userId: actingUserId,
       workspaceId: MATTER,
       threadId: actingThreadId,
@@ -1349,12 +1351,14 @@ describe("a refused continuation", () => {
     expect(nextTurn.collectRefBindings({ values: stored.transcript })).toEqual(
       [],
     );
-    expect(runStore.rows.get(runId)).toMatchObject({
-      status: "failed",
-      transcript: stored.transcript,
-      refBindings: stored.refBindings,
-      reads: { type: "unattributable" },
-    });
+    expect(runStore.rows.get(runId)).toEqual(
+      expect.objectContaining({
+        status: "failed",
+        transcript: stored.transcript,
+        refBindings: stored.refBindings,
+        reads: { type: "unattributable" },
+      }),
+    );
   });
 });
 
@@ -1451,7 +1455,7 @@ describe("pricing a batch by its first steps", () => {
   test("parallel runs admit exactly the steps the starting balance covers", async () => {
     await assertProperty(
       "parallel runs admit exactly the steps the starting balance covers",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             steps: fc.integer({ min: 1, max: 8 }),
@@ -1610,10 +1614,12 @@ describe("pricing a batch by its first steps", () => {
       expect.objectContaining({ index: 1, status: "completed" }),
     ]);
     expect(runSubagentCalls).toHaveLength(1);
-    expect(runStore.rows.get(runId)).toMatchObject({
-      status: stored.status,
-      transcript: stored.transcript,
-    });
+    expect(runStore.rows.get(runId)).toEqual(
+      expect.objectContaining({
+        status: stored.status,
+        transcript: stored.transcript,
+      }),
+    );
   });
 });
 

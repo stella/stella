@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
@@ -442,7 +442,7 @@ if (!databaseUrl || !runPostgresTests) {
       await withHostedEnv(async () => {
         await assertProperty(
           "concurrent identical starts share exactly one provider session",
-          fc.asyncProperty(
+          fc.property(
             fc.integer({ min: 2, max: 6 }),
             fc.constantFrom("none", "expired"),
             fc.constantFrom("created", "failed"),

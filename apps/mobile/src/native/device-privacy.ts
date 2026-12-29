@@ -1,7 +1,10 @@
 import { Result } from "better-result";
 import { requireOptionalNativeModule } from "expo";
 
+import type { UiLocale } from "@stll/locales";
+
 type DevicePrivacyModule = {
+  readonly setShieldLanguage?: (language: UiLocale) => void;
   readonly canAuthenticate: () => boolean;
   readonly authenticate: (reason: string) => Promise<boolean>;
   readonly setPrivacyBlurEnabled: (enabled: boolean) => void;
@@ -26,6 +29,12 @@ export const authenticateDevice = async (reason: string): Promise<boolean> => {
     async () => await devicePrivacy.authenticate(reason),
   );
   return Result.isOk(outcome) ? outcome.value : false;
+};
+
+/** The iOS app switcher uses the same language as the current screen.
+ * Android and earlier builds have no wordmark setter. */
+export const setShieldLanguage = (locale: UiLocale): void => {
+  devicePrivacy?.setShieldLanguage?.(locale);
 };
 
 /** Enables or disables the native App Switcher blur shield. */

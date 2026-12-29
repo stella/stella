@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
@@ -117,8 +117,8 @@ describe("document picker search", () => {
   });
 });
 
-it("document picker filtering keeps the supported documents whose name matches", () => {
-  assertProperty(
+it("document picker filtering keeps the supported documents whose name matches", async () => {
+  await assertProperty(
     "document picker filtering keeps the supported documents whose name matches",
     fc.property(
       fc.array(
@@ -152,8 +152,8 @@ it("document picker filtering keeps the supported documents whose name matches",
 });
 
 describe("documents added after one of the matter's", () => {
-  it("matter-document-picker.added-after", () => {
-    assertProperty(
+  it("matter-document-picker.added-after", async () => {
+    await assertProperty(
       "matter-document-picker.added-after",
       fc.property(
         fc.array(fc.integer({ min: 0, max: 50 }), {

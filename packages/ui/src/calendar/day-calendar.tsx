@@ -685,6 +685,11 @@ const blockExtent = (range: DayCalendarRange, grid: GridOptions) => {
   };
 };
 
+/** Plain text takes its own direction. A composed label keeps the page's, so
+ * its icon and time stay on their sides; its caller isolates the names in it. */
+const textDirection = (content: ReactNode) =>
+  typeof content === "string" ? { render: <BidiText as="span" /> } : {};
+
 const DayCalendarBlockView = ({
   block,
   grid,
@@ -716,7 +721,7 @@ const DayCalendarBlockView = ({
     <TruncatedText
       className={cn("font-medium", oneLine ? "shrink" : "shrink-0")}
       hint={false}
-      render={<BidiText as="span" />}
+      {...textDirection(block.title)}
     >
       {block.title}
     </TruncatedText>
@@ -726,7 +731,7 @@ const DayCalendarBlockView = ({
       <TruncatedText
         className="text-muted-foreground tabular-nums"
         hint={false}
-        render={<BidiText as="span" />}
+        {...textDirection(block.caption)}
       >
         {block.caption}
       </TruncatedText>

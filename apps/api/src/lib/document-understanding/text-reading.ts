@@ -37,24 +37,26 @@ type TextReadingSource = {
 const textReadingRuns = (source: TextReadingSource): SQL | undefined =>
   and(
     eq(runs.organizationId, source.organizationId),
-    inArray(runs.kind, TEXT_READING_KINDS),
     eq(runs.entityVersionId, source.entityVersionId),
     eq(runs.fieldId, source.fieldId),
     eq(runs.sourceFileId, source.sourceFileId),
     eq(runs.sourceSha256Hex, source.sourceSha256Hex),
   );
 
-/** The runs still reading the text of `source`. */
-export const unfinishedTextReadingRuns = (
-  source: TextReadingSource,
-): SQL | undefined =>
+/** Native extraction and OCR share the same pending and retry policy. */
+export const pendingTextReading = () =>
   and(
-    textReadingRuns(source),
+    inArray(runs.kind, TEXT_READING_KINDS),
     or(
       inArray(runs.status, ["queued", "running"]),
       and(eq(runs.status, "failed"), isNotNull(runs.nextAttemptAt)),
     ),
   );
+
+/** The runs still reading the text of `source`. */
+export const unfinishedTextReadingRuns = (
+  source: TextReadingSource,
+): SQL | undefined => and(textReadingRuns(source), pendingTextReading());
 
 export const isTextReadingUnfinished = async (
   database: Pick<RootDatabase, "select">,
@@ -83,6 +85,7 @@ export const isSourceUnparseable = async (
       .where(
         and(
           textReadingRuns(source),
+          inArray(runs.kind, TEXT_READING_KINDS),
           eq(runs.status, "failed"),
           isNull(runs.nextAttemptAt),
           eq(runs.errorCode, DOCUMENT_SOURCE_FAILURE_CODE.parserFailed),

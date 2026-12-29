@@ -10,6 +10,7 @@ import type { ClipboardSnapshot } from "../../src/clipboard/clipboard-types";
 import arMessages from "../../src/i18n/langs/ar.json" with { type: "json" };
 import enMessages from "../../src/i18n/langs/en.json" with { type: "json" };
 import type { AppSnapshot, DesktopAccountSnapshot } from "../../src/shared/rpc";
+import type { ClipboardShortcutSnapshot } from "../../src/shared/shortcut-keys";
 import { BRIDGE_VERSION } from "../bridge-version";
 import {
   emitTauriEvent,
@@ -117,11 +118,11 @@ type BoundaryMode =
   | "reject-first-state"
   | "defer-first-state"
   | "reject-first-connect"
-  | "reject-first-activity"
-  | "reject-disconnect";
+  | "reject-first-activity";
 type BoundaryOptions = {
   mode?: BoundaryMode;
   welcome?: boolean;
+  shortcut?: ClipboardShortcutSnapshot;
   settings?: boolean;
 };
 const SETTINGS_SNAPSHOT = {
@@ -231,6 +232,7 @@ const installNativeBoundary = async (
     windowLabel: configuration.settings ? "main" : "clipboard",
     unhandled: "rejectAsUnexpected",
     arg: {
+      shortcut: configuration.shortcut,
       initialConnection: connection,
       initialMode: configuration.mode ?? "normal",
       formatResponse: FORMAT_RESPONSE,
@@ -246,6 +248,7 @@ const installNativeBoundary = async (
     },
     handlers: (
       {
+        shortcut,
         initialConnection,
         initialMode,
         formatResponse,
@@ -277,12 +280,7 @@ const installNativeBoundary = async (
         resolveFirstSearch?.(searchResponse),
       );
       return {
-        account_disconnect: () => {
-          if (initialMode === "reject-disconnect") {
-            throw new TypeError("Deliberate disconnect failure");
-          }
-          return "erased";
-        },
+        account_disconnect: () => "erased",
         account_record_use: (args) => {
           activityCount += 1;
           if (Object.keys(args).length !== 0) {
@@ -316,11 +314,12 @@ const installNativeBoundary = async (
         get_state: () => settingsSnapshot,
         updater_state: () => ({ revision: 1, state: { status: "idle" } }),
         dictation_get_snapshot: () => ({ access: "unavailable" }),
-        shortcut_get_snapshot: () => ({
-          defaultKeys: { code: "KeyV", modifiers: ["shift", "super"] },
-          keys: { code: "KeyV", modifiers: ["shift", "super"] },
-          registration: "active",
-        }),
+        shortcut_get_snapshot: () =>
+          shortcut ?? {
+            defaultKeys: { code: "KeyV", modifiers: ["shift", "super"] },
+            keys: { code: "KeyV", modifiers: ["shift", "super"] },
+            registration: "active",
+          },
         permissions_get_snapshot: () => ({ rows: [] }),
         // No connection status: the section stays hidden, as with local agents off.
         chatgpt_auth_get_status: () => null,
@@ -339,7 +338,6 @@ const installNativeBoundary = async (
           }
           return undefined;
         },
-        is_autostart_enabled: () => false,
         desktop_report_timing: () => undefined,
         desktop_report_error: () => undefined,
         clipboard_hide: () => undefined,
@@ -1150,6 +1148,37 @@ for (const language of ["en", "ar"] as const) {
       ).toBeHidden();
     });
 
+    test("a long registry name leaves room to confirm the search", async ({
+      page,
+    }) => {
+      const name =
+        "Commercial register of companies and business establishments across the region";
+      await openClipboard(page, {
+        status: "connected",
+        accountLabel: "https://api.example.test",
+        expiresAt: CONNECTED_EXPIRES_AT,
+        defaultRegistryId: "ares",
+        registries: [{ id: "ares", name }],
+      });
+      await activateRegistry(page);
+      const controls = page.locator("[data-registry-controls]");
+      const buttons = controls.getByRole("button");
+      await expect(buttons).toHaveCount(2);
+      await expect(controls.getByText(name)).toBeVisible();
+      const confirm = buttons.last();
+      expect(
+        await confirm.evaluate((el) => el.clientWidth),
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        await confirm.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(0);
+      for (const button of await buttons.all()) {
+        await expect(button).toBeInViewport({ ratio: 1 });
+      }
+      expect(
+        await controls.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(0);
+    });
     test("uses one bottom control frame and gives the top of the panel to results", async ({
       browserName,
       page,
@@ -1171,6 +1200,11 @@ for (const language of ["en", "ar"] as const) {
       const assertSingleFrame = async () => {
         const controls = page.locator("[data-registry-controls]");
         await expect(controls).toHaveCount(1);
+        const name = controls.getByText("Czech commercial registry");
+        await expect(name).toBeVisible();
+        expect(
+          await name.evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBeLessThanOrEqual(0);
         expect(
           await controls.evaluate((element) =>
             Boolean(element.closest(".clipboard-controls")),
@@ -1286,37 +1320,114 @@ for (const language of ["en", "ar"] as const) {
     test.use({ locale: language });
     const messages = language === "ar" ? arMessages : enMessages;
 
-    test("welcome connects through the existing account action without clipboard data", async ({
-      page,
-    }) => {
-      await installNativeBoundary(
+    for (const platform of ["mac", "windows"] as const) {
+      test(`welcome shows examples and the active shortcut on ${platform}`, async ({
         page,
-        { status: "disconnected" },
-        { welcome: true },
-      );
-      await page.goto("/");
-      const welcome = page.getByRole("dialog");
-      await expect(welcome).toBeVisible();
-      await expect(welcome).toHaveCSS(
-        "direction",
-        language === "ar" ? "rtl" : "ltr",
-      );
-      const connect = welcome.getByRole("button", {
-        name: messages.settings.connectToStella,
-        exact: true,
-      });
-      await expect(connect).toBeVisible();
-      await connect.click();
-      await expect
-        .poll(async () =>
-          (await tauriInvocations(page)).filter(
-            ({ command }) => command === "open_stella_account",
+      }, testInfo) => {
+        const mac = platform === "mac";
+        await page.addInitScript(
+          (agent) =>
+            Object.defineProperty(navigator, "userAgent", { value: agent }),
+          mac
+            ? "Mozilla/5.0 (Macintosh; Intel Mac OS X)"
+            : "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        );
+        const modifiers = mac
+          ? (["shift", "super"] as const)
+          : (["control", "shift"] as const);
+        await page.emulateMedia({ colorScheme: mac ? "light" : "dark" });
+        await installNativeBoundary(
+          page,
+          { status: "disconnected" },
+          {
+            welcome: true,
+            shortcut: {
+              registration: "active",
+              defaultKeys: { code: "KeyV", modifiers: [...modifiers] },
+              keys: { code: "KeyB", modifiers: [...modifiers] },
+            },
+          },
+        );
+        await page.goto("/");
+        const welcome = page.getByRole("dialog");
+        await expect(welcome).toHaveCSS(
+          "direction",
+          language === "ar" ? "rtl" : "ltr",
+        );
+        const macShortcut =
+          language === "ar" ? "تبديل الأوامر B" : "Shift Command B";
+        await expect(welcome).toHaveAccessibleName(
+          new RegExp(mac ? macShortcut : "Ctrl Shift B", "u"),
+        );
+        await expect(welcome).toHaveAccessibleDescription(
+          messages.clipboard.welcomeCaptureDescription,
+        );
+        await expect(welcome.locator("kbd")).toHaveText(
+          mac ? ["⇧", "⌘", "B"] : ["Ctrl", "Shift", "B"],
+        );
+        const start = welcome.getByRole("button", {
+          name: messages.clipboard.welcomeStart,
+        });
+        await expect(start).toBeFocused();
+        await expect(welcome.getByRole("button")).toHaveCount(1);
+        await expect(
+          welcome.getByText(messages.clipboard.welcomeExample),
+        ).toBeVisible();
+        for (const width of [1100, 640]) {
+          await page.setViewportSize({ width, height: 326 });
+          await expect(welcome.locator(".clipboard-card:visible")).toHaveCount(
+            width === 640 ? 3 : 4,
+          );
+          await expect(
+            welcome.locator(".clipboard-card[aria-current=true]"),
+          ).toHaveCount(1);
+          await expect(welcome.locator("kbd").last()).toBeInViewport({
+            ratio: 1,
+          });
+          await expect(start).toBeInViewport({ ratio: 1 });
+          await testInfo.attach(`welcome-${String(width)}`, {
+            body: await page.screenshot(),
+            contentType: "image/png",
+          });
+        }
+        await page.keyboard.press("Enter");
+        await expect(welcome).toBeHidden();
+        expect(
+          (await tauriInvocations(page)).filter(({ command }) =>
+            [
+              "open_stella_account",
+              "is_autostart_enabled",
+              "set_autostart",
+            ].includes(command),
           ),
-        )
-        .toEqual([{ command: "open_stella_account", args: {} }]);
-      await expect(welcome).toBeVisible();
-    });
-
+        ).toEqual([]);
+      });
+    }
+    for (const registration of ["unavailable", "paused", "managed"] as const) {
+      test(`welcome with shortcut ${registration}`, async ({ page }) => {
+        const keys = {
+          code: "KeyV",
+          modifiers: ["shift", "super"],
+        } satisfies ClipboardShortcutSnapshot["keys"];
+        await installNativeBoundary(
+          page,
+          { status: "disconnected" },
+          {
+            welcome: true,
+            shortcut: { registration, keys, defaultKeys: keys },
+          },
+        );
+        await page.goto("/");
+        const dialog = page.getByRole("dialog");
+        const labels = {
+          paused: messages.clipboard.welcomePaused,
+          unavailable: messages.clipboard.welcomeUnavailable,
+          managed: messages.shortcut.managed,
+        };
+        await expect(dialog.getByText(labels[registration])).toBeVisible();
+        await expect(dialog.locator("kbd")).toHaveCount(0);
+      });
+    }
     for (const status of [
       "connected",
       "disconnected",
@@ -1357,43 +1468,6 @@ for (const language of ["en", "ar"] as const) {
         ).toBeVisible();
       });
     }
-
-    test("expired welcome explains expiry and reconnects through the existing account action", async ({
-      page,
-    }) => {
-      await installNativeBoundary(
-        page,
-        { status: "expired" },
-        { welcome: true },
-      );
-      await page.goto("/");
-      const welcome = page.getByRole("dialog");
-      await expect(
-        welcome.getByText(messages.settings.connectionExpiredDescription, {
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(
-        welcome.getByRole("button", {
-          name: messages.settings.connectToStella,
-          exact: true,
-        }),
-      ).toHaveCount(0);
-      await welcome
-        .getByRole("button", {
-          name: messages.settings.reconnectToStella,
-          exact: true,
-        })
-        .click();
-      await expect
-        .poll(async () =>
-          (await tauriInvocations(page)).filter(
-            ({ command }) => command === "open_stella_account",
-          ),
-        )
-        .toEqual([{ command: "open_stella_account", args: {} }]);
-      await expect(welcome).toBeVisible();
-    });
 
     test("Settings can disable and re-enable crash and error reporting", async ({
       page,
@@ -1498,9 +1572,9 @@ for (const language of ["en", "ar"] as const) {
         .toEqual([{ command: "open_stella_account", args: {} }]);
     });
 
-    for (const surface of ["welcome", "settings", "registry"] as const) {
-      for (const mode of ["normal", "reject-disconnect"] as const) {
-        test(`${surface} missing device key reconnect ${mode} clears credentials before opening the account`, async ({
+    for (const surface of ["settings", "registry"] as const) {
+      for (const mode of ["normal", "reject-first-connect"] as const) {
+        test(`${surface} missing device key reconnect ${mode} opens browser approval without disconnecting`, async ({
           page,
         }) => {
           await installNativeBoundary(
@@ -1508,7 +1582,6 @@ for (const language of ["en", "ar"] as const) {
             { status: "reconnectRequired" },
             {
               mode,
-              welcome: surface === "welcome",
               settings: surface === "settings",
             },
           );
@@ -1517,7 +1590,7 @@ for (const language of ["en", "ar"] as const) {
             await activateRegistry(page, "Synthetic company");
             expect(await searches(page)).toEqual([]);
           }
-          const area = surface === "welcome" ? page.getByRole("dialog") : page;
+          const area = page;
           if (surface === "settings") {
             // The sidebar names the state too; the badge is the General
             // page's.
@@ -1544,15 +1617,13 @@ for (const language of ["en", "ar"] as const) {
                 command === "account_disconnect" ||
                 command === "open_stella_account",
             );
-          if (mode === "normal") {
-            await expect.poll(accountActions).toEqual([
-              { command: "account_disconnect", args: {} },
-              { command: "open_stella_account", args: {} },
-            ]);
-          } else {
+          await expect
+            .poll(accountActions)
+            .toEqual([{ command: "open_stella_account", args: {} }]);
+          if (mode === "reject-first-connect") {
             const error =
               surface === "settings"
-                ? messages.settings.errorDisconnectAccount
+                ? messages.settings.errorOpenStellaWeb
                 : messages.clipboard.registryErrorConnect;
             if (surface === "settings") {
               await expect(
@@ -1561,9 +1632,6 @@ for (const language of ["en", "ar"] as const) {
             } else {
               await expect(area.getByRole("alert")).toHaveText(error);
             }
-            expect(await accountActions()).toEqual([
-              { command: "account_disconnect", args: {} },
-            ]);
             await expect(
               area.getByRole("button", {
                 name:
@@ -1575,9 +1643,6 @@ for (const language of ["en", "ar"] as const) {
             ).toBeVisible();
           }
           expect(await searches(page)).toEqual([]);
-          if (surface === "welcome") {
-            await expect(page.getByRole("dialog")).toBeVisible();
-          }
         });
       }
     }
@@ -1680,19 +1745,18 @@ for (const language of ["en", "ar"] as const) {
           name: messages.settings.connectToStella,
           exact: true,
         }),
-      ).toBeVisible();
+      ).toHaveCount(0);
     });
 
     test("failed connection lookup exposes retry and recovers", async ({
       page,
     }) => {
       await installNativeBoundary(page, connected(), {
-        welcome: true,
         mode: "reject-first-state",
       });
       await page.goto("/");
-      const welcome = page.getByRole("dialog");
-      await expect(welcome.getByRole("alert")).toHaveText(
+      await activateRegistry(page, "Synthetic company");
+      await expect(page.getByRole("alert")).toHaveText(
         messages.clipboard.registryErrorState,
       );
       expect(
@@ -1701,23 +1765,26 @@ for (const language of ["en", "ar"] as const) {
         ),
       ).toHaveLength(1);
       await expect(
-        welcome.getByRole("button", {
-          name: messages.settings.connectToStella,
+        page.getByRole("button", {
+          name: messages.clipboard.registryConnect,
           exact: true,
         }),
       ).toHaveCount(0);
-      await welcome
-        .getByRole("button", { name: messages.settings.tryAgain, exact: true })
+      await page
+        .getByRole("button", {
+          name: messages.clipboard.registryRetry,
+          exact: true,
+        })
         .click();
-      await expect(welcome.getByRole("alert")).toHaveCount(0);
+      await expect(page.getByRole("alert")).toHaveCount(0);
       expect(
         (await tauriInvocations(page)).filter(
           ({ command }) => command === "registry_get_state",
         ),
       ).toHaveLength(2);
       await expect(
-        welcome.getByRole("button", {
-          name: messages.settings.tryAgain,
+        page.getByRole("button", {
+          name: messages.clipboard.registryRetry,
           exact: true,
         }),
       ).toHaveCount(0);
@@ -1729,20 +1796,20 @@ for (const language of ["en", "ar"] as const) {
       await installNativeBoundary(
         page,
         { status: "disconnected" },
-        { welcome: true, mode: "reject-first-connect" },
+        { mode: "reject-first-connect" },
       );
       await page.goto("/");
-      const welcome = page.getByRole("dialog");
-      const connect = welcome.getByRole("button", {
-        name: messages.settings.connectToStella,
+      await activateRegistry(page, "Synthetic company");
+      const connect = page.getByRole("button", {
+        name: messages.clipboard.registryConnect,
         exact: true,
       });
       await connect.click();
-      await expect(welcome.getByRole("alert")).toHaveText(
+      await expect(page.getByRole("alert")).toHaveText(
         messages.clipboard.registryErrorConnect,
       );
       await connect.click();
-      await expect(welcome.getByRole("alert")).toHaveCount(0);
+      await expect(page.getByRole("alert")).toHaveCount(0);
       await expect
         .poll(async () =>
           (await tauriInvocations(page)).filter(

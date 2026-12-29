@@ -365,6 +365,8 @@ const NotificationMute = ({
   );
 };
 
+const KEPT_UNTIL_FORMAT = { dateStyle: "medium" } as const;
+
 /** What the news says, in the words of the web's bell; null for a kind this build does not know. */
 const useNotificationMessage = (
   { kind, metadata }: NotificationSummary,
@@ -372,6 +374,7 @@ const useNotificationMessage = (
   variant: "caption" | "rowTitle",
 ): ReactNode => {
   const t = useTranslations("notifications.kind");
+  const format = useFormatter();
   // Somebody's name in a sentence of the reader's language:
   // isolated, so its direction does not move the words around it.
   const parameter = (key: string) => isolatedText(String(metadata[key] ?? ""));
@@ -398,6 +401,11 @@ const useNotificationMessage = (
         actorName: parameter("actorName"),
         bdi,
       });
+    case NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED:
+      return t.rich("inboundEmailRefused", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
     case NOTIFICATION_KIND.REQUEST_ACCEPTED:
       return t.rich("requestAccepted", {
         actorName: parameter("actorName"),
@@ -419,6 +427,15 @@ const useNotificationMessage = (
       return t("reportExportFailed");
     case NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET:
       return t("localRunLimitReset");
+    case NOTIFICATION_KIND.DRAFT_KEPT:
+      return t.rich("draftKept", {
+        actorName: parameter("actorName"),
+        bdi,
+        keptUntil: format.dateTime(
+          new Date(metadata["keptUntil"] ?? ""),
+          KEPT_UNTIL_FORMAT,
+        ),
+      });
     case NOTIFICATION_KIND.ANNOUNCEMENT:
       return t.rich("announcement", { bdi, title: parameter("title") });
     default:

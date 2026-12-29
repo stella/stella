@@ -14,7 +14,7 @@ Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClient } = await import("@tanstack/react-query");
+const { focusManager, QueryClient } = await import("@tanstack/react-query");
 const {
   seedTimeEntryForms,
   TIME_ENTRY_FORMS_CLIENT_CONFIG,
@@ -59,6 +59,12 @@ const TIMER = {
 
 type Role = "owner" | "member";
 
+/** What a form says beside its Billable field, by who reads it. */
+const beside = (message: string) =>
+  message.replace("{billable}", () => messages.billing.billable);
+const ADD_A_RATE = beside(messages.billing.rates.clearBillableOrAdd);
+const ASK_FOR_A_RATE = beside(messages.billing.rates.clearBillableOrAsk);
+
 type ServeOptions = {
   role: Role;
   matterHasRate: boolean;
@@ -77,6 +83,7 @@ const serve = ({
   beforeAnswer = async () => undefined,
 }: ServeOptions) => {
   const rateReads: string[] = [];
+  const rate = { applies: matterHasRate, isRead: readsRate };
   const saves: { billable: boolean }[] = [];
   const save = async (body: unknown, saved: unknown) => {
     const billable =
@@ -86,7 +93,7 @@ const serve = ({
       body.billable === true;
     saves.push({ billable });
     await beforeAnswer();
-    return billable && !matterHasRate
+    return billable && !rate.applies
       ? Response.json(
           {
             code: TIME_ENTRY_RATE_REQUIRED_CODE,
@@ -110,7 +117,7 @@ const serve = ({
           );
         }
         return Response.json(
-          readsRate
+          rate.isRead
             ? { hourlyRate: HOURLY_RATE, currency: "EUR", source: "matter" }
             : { hourlyRate: null, currency: null, source: null },
         );
@@ -136,7 +143,14 @@ const serve = ({
     },
     { preconnect: () => undefined },
   );
-  return { rateReads, saves };
+  return {
+    addRate: () => {
+      rate.applies = true;
+      rate.isRead = true;
+    },
+    rateReads,
+    saves,
+  };
 };
 
 const ManualForm = () => {
@@ -188,11 +202,12 @@ const FORMS = [
           clientName: null,
           color: null,
         }}
+        onCancel={() => undefined}
         onDone={() => undefined}
         timer={TIMER}
       />
     ),
-    submit: messages.billing.globalTimer.confirm,
+    submit: messages.common.logTime,
   },
 ];
 
@@ -226,6 +241,14 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     });
   };
 
+  const clearBillable = async () => {
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: messages.billing.billable }),
+      );
+    });
+  };
+
   test("a member who may not read rates saves it without asking for one", async () => {
     const { rateReads, saves } = serve({ role: "member", matterHasRate: true });
     mount("member").show();
@@ -247,14 +270,12 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     mount("member").show();
     await ready();
     await press(subject.submit);
-    await screen.findByText(messages.billing.rates.askForRate, {
+    await screen.findByText(ASK_FOR_A_RATE, {
       selector: "p",
     });
-    expect(
-      screen.queryByText(messages.billing.rates.effectiveRateRequired),
-    ).toBeNull();
+    expect(screen.queryByText(ADD_A_RATE)).toBeNull();
     expect((await submitButton()).getAttribute("aria-disabled")).toBe("true");
-    await press(messages.billing.rates.logNonBillable);
+    await clearBillable();
     await ready();
     await press(subject.submit);
     await waitFor(() =>
@@ -266,12 +287,53 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
   test("an owner sees a missing rate before saving", async () => {
     const { rateReads, saves } = serve({ role: "owner", matterHasRate: false });
     mount("owner").show();
-    await screen.findByText(messages.billing.rates.effectiveRateRequired, {
+    await screen.findByText(ADD_A_RATE, {
       selector: "p",
     });
     expect(rateReads.length).toBeGreaterThan(0);
+    // Nothing failed, so there is nothing to retry.
+    expect(
+      screen.queryByRole("button", { name: messages.common.retry }),
+    ).toBeNull();
     await press(subject.submit);
     expect(saves).toEqual([]);
+    await clearBillable();
+    await ready();
+    expect(screen.queryByText(ADD_A_RATE)).toBeNull();
+    await press(subject.submit);
+    await waitFor(() => expect(saves).toEqual([{ billable: false }]));
+  });
+
+  test("an owner who comes back from adding the rate can save", async () => {
+    const { addRate, saves } = serve({ role: "owner", matterHasRate: false });
+    mount("owner").show();
+    await screen.findByText(ADD_A_RATE, { selector: "p" });
+    try {
+      await act(async () => focusManager.setFocused(false));
+      addRate();
+      await act(async () => focusManager.setFocused(true));
+      await ready();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+    expect(screen.queryByText(ADD_A_RATE)).toBeNull();
+    await press(subject.submit);
+    await waitFor(() => expect(saves).toEqual([{ billable: true }]));
+  });
+
+  test("a member can try again once a colleague set the rate", async () => {
+    const { addRate, saves } = serve({ role: "member", matterHasRate: false });
+    mount("member").show();
+    await ready();
+    await press(subject.submit);
+    await screen.findByText(ASK_FOR_A_RATE, { selector: "p" });
+    addRate();
+    await press(messages.common.retry);
+    await ready();
+    await press(subject.submit);
+    await waitFor(() =>
+      expect(saves).toEqual([{ billable: true }, { billable: true }]),
+    );
   });
 
   test("a refusal is shown although a rate was read while saving", async () => {
@@ -300,7 +362,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
         });
       });
     await press(subject.submit);
-    await screen.findByText(messages.billing.rates.effectiveRateRequired, {
+    await screen.findByText(ADD_A_RATE, {
       selector: "p",
     });
     expect(rateReads.length).toBeGreaterThan(readsBefore);
@@ -310,7 +372,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     // Another read alone does not take the notice away; the person does.
     await reread.run();
     expect(
-      screen.getByText(messages.billing.rates.effectiveRateRequired, {
+      screen.getByText(ADD_A_RATE, {
         selector: "p",
       }),
     ).toBeTruthy();
@@ -336,7 +398,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
       role.resolve("owner");
       await reading;
     });
-    await screen.findByText(messages.billing.rates.effectiveRateRequired, {
+    await screen.findByText(ADD_A_RATE, {
       selector: "p",
     });
     expect(saves).toEqual([]);

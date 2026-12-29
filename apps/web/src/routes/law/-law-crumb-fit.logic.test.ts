@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -83,10 +83,10 @@ describe("fitLawCrumb", () => {
     expect(number.minimum).toBeGreaterThan(switcher);
   });
 
-  test("never overruns the row or shows an unreadable part", () => {
+  test("never overruns the row or shows an unreadable part", async () => {
     const width = fc.integer({ min: 0, max: 600 });
     const part = fc.record({ full: width, minimum: width });
-    assertProperty(
+    await assertProperty(
       "never overruns the row or shows an unreadable part",
       fc.property(
         width,

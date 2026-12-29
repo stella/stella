@@ -1,6 +1,5 @@
 import * as v from "valibot";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   MAX_ORGANIZATION_GROUP_NAME_LENGTH,
   ORGANIZATION_GROUP_ERROR,
@@ -8,6 +7,7 @@ import {
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import type { SafeDbError } from "@/api/db/safe-db";
+import { organizationGroupRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
@@ -17,11 +17,10 @@ import {
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
-import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 export const groupWrite = {
   permissions: { organizationGroup: ["update"] },
-  realtime: organizationResourceSetUpdates(RESOURCE_TYPE.ORGANIZATION),
+  realtime: organizationGroupRealtimeUpdates,
   accountAccess: ACCOUNT_ACCESS.standard,
 } satisfies Omit<HandlerConfig, "effect" | "description" | "mcp" | "contract">;
 

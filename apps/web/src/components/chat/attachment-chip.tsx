@@ -9,11 +9,14 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import {
-  CHIP_GAP_CLASS,
-  CHIP_HEIGHT_CLASS,
+  CHIP_ATTACHMENT_ACTION_CLASS,
+  CHIP_ATTACHMENT_CLASS,
+  CHIP_ATTACHMENT_TITLE_MAX_WIDTH_CLASS,
   CHIP_ICON_CLASS,
+  CHIP_LINE_CLEARANCE_CLASS,
   CHIP_TOUCH_TARGET_CLASS,
 } from "@/components/chip-scale";
+import type { ChipScale } from "@/components/chip-scale";
 
 export type AttachmentChipKind = "command" | "file" | "image" | "pasted_text";
 
@@ -43,12 +46,15 @@ type AttachmentChipProps = {
    * it was not scanned (`UnscannedContentMark`); drawn at the chip's scale.
    */
   notice?: ReactNode;
+  /**
+   * `"row"` (default) for attachment trays and sent-message rows; `"text"`
+   * when inserted inside a composer's text line beside reference pills.
+   */
+  size?: ChipScale | undefined;
 };
 
 // Every Button draws the shared coarse-pointer touch reach itself; a link
 // title takes it from CHIP_TOUCH_TARGET_CLASS.
-const TITLE_LABEL_CLASS = "block max-w-40 min-w-0";
-
 const OPEN_NONE: AttachmentChipOpen = { type: "none" };
 const NO_ACTIONS: readonly AttachmentChipAction[] = [];
 
@@ -76,7 +82,15 @@ export const StoredFileLink = ({
 // The title is the tooltip's trigger: Base UI keeps the element's own
 // children, so the label sits inside the button or link it names. A plain
 // Button draws no box, so the title keeps the chip scale's height.
-const titleElement = (open: AttachmentChipOpen, title: string) => {
+const titleElement = (
+  open: AttachmentChipOpen,
+  title: string,
+  size: ChipScale,
+) => {
+  const titleLabelClass = cn(
+    "block min-w-0",
+    CHIP_ATTACHMENT_TITLE_MAX_WIDTH_CLASS[size],
+  );
   const label = (
     <TruncatedText hint={false} render={<bdi />}>
       {title}
@@ -90,14 +104,15 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
           dir="auto"
           variant="plain"
         >
-          <span className={TITLE_LABEL_CLASS}>{label}</span>
+          <span className={titleLabelClass}>{label}</span>
         </Button>
       );
     case "link":
       return (
         <StoredFileLink
           className={cn(
-            "focus-visible:outline-ring max-w-40 min-w-4 rounded-sm text-start hover:underline focus-visible:outline-2",
+            "focus-visible:outline-ring min-w-4 rounded-sm text-start hover:underline focus-visible:outline-2",
+            CHIP_ATTACHMENT_TITLE_MAX_WIDTH_CLASS[size],
             CHIP_TOUCH_TARGET_CLASS,
           )}
           dir="auto"
@@ -114,7 +129,7 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
           onClick={open.onClick}
           variant="plain"
         >
-          <span className={cn(TITLE_LABEL_CLASS, "hover:underline")}>
+          <span className={cn(titleLabelClass, "hover:underline")}>
             {label}
           </span>
         </Button>
@@ -137,18 +152,21 @@ export const AttachmentChip = ({
   open = OPEN_NONE,
   actions = NO_ACTIONS,
   notice,
+  size = "row",
 }: AttachmentChipProps) => (
   <span
     className={cn(
-      "bg-muted/50 inline-flex w-fit max-w-full items-center rounded-md border px-1.5 align-middle text-xs",
-      CHIP_GAP_CLASS,
-      CHIP_HEIGHT_CLASS,
+      "bg-muted/50 inline-flex w-fit max-w-full items-center border",
+      size === "text" ? "align-baseline" : "align-middle",
+      CHIP_ATTACHMENT_CLASS[size],
+      size === "text" && CHIP_LINE_CLEARANCE_CLASS,
     )}
     data-chip-kind={kind}
+    data-chip-scale={size}
   >
-    {icon({ className: cn(CHIP_ICON_CLASS, "text-muted-foreground") })}
+    {icon({ className: cn(CHIP_ICON_CLASS[size], "text-muted-foreground") })}
     <Tooltip>
-      <TooltipTrigger render={titleElement(open, title)} />
+      <TooltipTrigger render={titleElement(open, title, size)} />
       <TooltipPopup>
         <bdi>{title}</bdi>
       </TooltipPopup>
@@ -165,15 +183,23 @@ export const AttachmentChip = ({
               aria-controls={action.disclosure?.controls}
               aria-expanded={action.disclosure?.expanded}
               aria-label={action.label}
-              className="relative inline-flex size-4 shrink-0 items-center justify-center"
+              className={cn(
+                "relative inline-flex items-center justify-center",
+                CHIP_ATTACHMENT_ACTION_CLASS[size],
+              )}
               onClick={action.onClick}
               title={action.label}
               variant="plain"
             />
           }
         >
-          <span className="hover:bg-accent inline-flex size-4 items-center justify-center rounded-sm">
-            {action.icon({ className: "size-3" })}
+          <span
+            className={cn(
+              "hover:bg-accent inline-flex items-center justify-center rounded-sm",
+              CHIP_ATTACHMENT_ACTION_CLASS[size],
+            )}
+          >
+            {action.icon({ className: CHIP_ICON_CLASS[size] })}
           </span>
         </TooltipTrigger>
         <TooltipPopup>{action.label}</TooltipPopup>

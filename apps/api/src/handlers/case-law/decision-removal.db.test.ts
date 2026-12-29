@@ -5,11 +5,12 @@ import {
   eq,
   getColumnTable,
   getTableName,
+  is,
   type SQL,
   sql,
   type Table,
 } from "drizzle-orm";
-import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
@@ -19,6 +20,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization, user } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
+import * as schema from "@/api/db/schema";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
@@ -1788,8 +1790,8 @@ const decisionPayloadColumns = async () =>
 // The same reason applies to each named field. A new column never inherits it.
 const retainedColumns: Record<string, readonly [string, string]> = {
   case_law_analysis_failures: [
-    "key_tag input_fingerprint code key_source provider provider_diagnostic",
-    "Reader-owned run diagnostic and retry key.",
+    "key_tag input_fingerprint code key_source provider provider_diagnostic settings_failure",
+    "Reader-owned run diagnostic, the setting that fixes it and retry key.",
   ],
   case_law_calendar_projections: [
     "country court",
@@ -1964,9 +1966,29 @@ const withdrawalColumns: typeof retainedColumns = {
 const packKey = "legal-corpus/packs/jurisdiction=CZE/verdikt.stlpack";
 const packLocation = `pack:${packKey}@0+16#${DIGEST}`;
 const digestBytes = sql`decode(${DIGEST}, 'hex')`;
+/** The values a column's declared enum allows, by `table.column`. */
+const enumValues = new Map(
+  Object.values(schema)
+    .filter((value) => is(value, PgTable))
+    .flatMap((table) => {
+      const { columns, name } = getTableConfig(table);
+      return columns.map(
+        (column) => [`${name}.${column.name}`, column.enumValues] as const,
+      );
+    }),
+);
+
+/** What a field holds before the event: a value its column's enum allows, or
+ *  a marker of its own. */
+const plantedValue = (column: PayloadColumn) => {
+  const allowed = enumValues.get(`${column.relation}.${column.name}`)?.at(0);
+  return allowed === undefined ? markerFor(column) : sql`${allowed}`;
+};
+
+/** Fields that depend on others in their row, or that need a value no enum
+ *  declares. */
 const fixtureFields: Record<string, Record<string, SQL>> = {
   case_law_analysis_failures: {
-    code: sql`'failed'`,
     key_source: sql`'organization'`,
     recorded_at: sql`now()`,
   },
@@ -1978,27 +2000,21 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     jurisdiction: sql`'CZE'`,
     identifier_type: sql`'case-number'`,
   },
-  case_law_citation_authority_sweep: { scope: sql`'global'` },
   case_law_citation_host_reopens: {
-    reason: sql`'identifier-withdrawn'`,
     last_failure: sql`'unexpected'`,
     cursor_citation_id: sql`gen_random_uuid()`,
   },
   case_law_citation_resolution_census_runs: {
     id: sql`gen_random_uuid()`,
-    status: sql`'scanning-baseline'`,
     cursor_citation_id: sql`gen_random_uuid()`,
   },
   case_law_citation_resolution_progress: {
-    scope: sql`'global'`,
     cursor_citation_id: sql`gen_random_uuid()`,
   },
   case_law_corpus_pack_refs: {
-    kind: sql`'text'`,
     pack_key: sql`${packKey}`,
     location: sql`${packLocation}`,
   },
-  case_law_corpus_tombstones: { reason: sql`'redaction'` },
   case_law_corpus_upload_intents: {
     id: sql`gen_random_uuid()`,
     status: sql`'cleanup'`,
@@ -2008,17 +2024,13 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
   case_law_decision_alias_moved_identities: { source_id: sql`${SOURCE_ID}` },
   case_law_decision_aliases: {
     canonical_decision_id: sql`${DECISION_ID}`,
-    pair_kind: sql`'republished'`,
   },
   case_law_decision_citation_stats: {
-    direction: sql`'incoming'`,
     related_country: sql`'CZE'`,
     related_source_id: sql`${SOURCE_ID}`,
     related_year: sql`2009`,
-    polarity: sql`'positive'`,
     count: sql`1`,
   },
-  case_law_decision_citation_stats_state: { status: sql`'pending'` },
   case_law_decision_identifier_backfills: { phase: sql`'citations'` },
   case_law_decision_identifiers: {
     type: sql`'case-number'`,
@@ -2027,7 +2039,6 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
   case_law_decision_supplements: {
     source_id: sql`${SOURCE_ID}`,
     source_document_id: sql`'supplement'`,
-    kind: sql`'reasons'`,
     language: sql`'cs'`,
     observed_at: sql`now()`,
   },
@@ -2060,16 +2071,12 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     source_id: sql`${SOURCE_ID}`,
     country: sql`'CZE'`,
     buckets: sql`'[]'::jsonb`,
-    publication: sql`'published'`,
     created_at: sql`now()`,
     updated_at: sql`now()`,
   },
   case_law_provision_extractions: {
     jurisdiction: sql`'CZE'`,
     desired_input_digest: digestBytes,
-    lane: sql`'fresh'`,
-    enqueue_reason: sql`'input'`,
-    work_status: sql`'eligible'`,
     generation: sql`1`,
     published_at: sql`now()`,
     outcome: sql`'extracted_zero'`,
@@ -2078,7 +2085,6 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     published_jurisdiction: sql`'CZE'`,
     published_revision: sql`91`,
     published_projection_digest: digestBytes,
-    payload_class: sql`'usable'`,
     payload_class_input_digest: digestBytes,
     row_count: sql`0`,
     rows_digest: sql`${DIGEST}`,
@@ -2088,7 +2094,6 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     country: sql`'CZE'`,
     language: sql`'cs'`,
     generation: sql`1`,
-    action: sql`'activate'`,
   },
   case_law_removal_reconciliation_items: {
     id: sql`gen_random_uuid()`,
@@ -2104,7 +2109,6 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     budget_day: sql`CURRENT_DATE`,
     status: sql`'failed'`,
     attempted: sql`1`,
-    attempt_state: sql`'idle'`,
     failure_code: sql`'stored-raw-read'`,
     failure_message_class: sql`'read'`,
   },
@@ -2112,7 +2116,6 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     source_id: sql`${SOURCE_ID}`,
     parser_version_to: sql`2`,
     outcome: sql`'rejected'`,
-    reason: sql`'missing-payload'`,
   },
   case_law_reread_items: {
     input_digest: sql`${DIGEST}`,
@@ -2143,7 +2146,6 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
   },
   case_law_statute_citation_count_state: {
     key: sql`'global'`,
-    status: sql`'building'`,
   },
   case_law_withdrawal_holds: {
     id: sql`gen_random_uuid()`,
@@ -2164,8 +2166,6 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     chat_reasoning_effort: sql`'low'`,
   },
   corpus_change_log: {
-    family: sql`'case_law'`,
-    op: sql`'upsert'`,
     epoch: sql`1`,
   },
   document_citations: {
@@ -2178,11 +2178,9 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     ordinal: sql`1`,
     start_offset: sql`0`,
     end_offset: sql`1`,
-    kind: sql`'decision'`,
     provision_reference: sql`NULL`,
     eli: sql`NULL`,
     anchor: sql`NULL`,
-    resolution: sql`'resolved'`,
   },
   library_citation_occurrences: {
     id: sql`gen_random_uuid()`,
@@ -2194,9 +2192,7 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     end_offset: sql`1`,
     relation: sql`'cites'`,
     evidence: sql`'prose'`,
-    resolution_status: sql`'resolved'`,
     target_kind: sql`'case_law_decision'`,
-    act_context_basis: sql`'explicit'`,
     temporal_basis: sql`'unknown'`,
     origin: sql`'stated'`,
     resolution_reason: sql`'not_checked'`,
@@ -2207,14 +2203,11 @@ const fixtureFields: Record<string, Record<string, SQL>> = {
     parser_version: sql`1`,
     status: sql`'fetched'`,
     target: sql`'full'`,
-    attempt_state: sql`'idle'`,
   },
   legal_reader_answers: {
     id: sql`gen_random_uuid()`,
     organization_id: sql`${ORGANIZATION_ID}`,
     user_id: sql`${LAWYER_ID}`,
-    kind: sql`'ask'`,
-    visibility: sql`'private'`,
     start_offset: sql`0`,
     end_offset: sql`1`,
   },
@@ -2298,7 +2291,7 @@ const plantLedger = async (tx: Transaction, columns: PayloadColumn[]) => {
   const target =
     owner === "retired_decision_id" ? OTHER_DECISION_ID : DECISION_ID;
   const fields = new Map(
-    columns.map((column) => [column.name, markerFor(column)]),
+    columns.map((column) => [column.name, plantedValue(column)]),
   );
   fields.set(owner, sql`${target}`);
   for (const [name, value] of Object.entries(fixtureFields[relation] ?? {})) {
@@ -2317,7 +2310,7 @@ const plantLedger = async (tx: Transaction, columns: PayloadColumn[]) => {
   ) {
     const assignments = columns.map(
       (column) =>
-        sql`${sql.identifier(column.name)} = coalesce(${sql.identifier(column.name)},${markerFor(column)})`,
+        sql`${sql.identifier(column.name)} = coalesce(${sql.identifier(column.name)},${plantedValue(column)})`,
     );
     await tx.execute(
       sql`UPDATE ${table} SET ${sql.join(assignments, sql`, `)} WHERE decision_id = ${target}`,

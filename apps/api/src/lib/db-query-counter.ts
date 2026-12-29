@@ -249,9 +249,27 @@ const sqlControlType = (
   return undefined;
 };
 
+const isTableFinders = (value: unknown): value is object =>
+  value !== null &&
+  typeof value === "object" &&
+  ("findMany" in value || "findFirst" in value);
+
+/** Whether `container` is Drizzle's `query`: finders by table name. */
+const holdsTableFinders = (container: object): boolean => {
+  for (const table in container) {
+    if (Object.hasOwn(container, table)) {
+      return isTableFinders(Reflect.get(container, table));
+    }
+  }
+  return false;
+};
+
 /**
  * Preserve construction and enclosing auth entry sites across lazy Drizzle
  * execution. Counters still belong to the scope active when SQL starts.
+ *
+ * Drizzle builds the finders of every table anew for each transaction, so a
+ * table is instrumented when it is read, never all of them up front.
  */
 export const instrumentQueryOrigins = <TTarget extends object>(
   owner: TTarget,
@@ -284,15 +302,22 @@ export const instrumentQueryOrigins = <TTarget extends object>(
           typeof member === "object" &&
           (property === "query" || property === "api")
         ) {
-          wrap(member, origin);
-          for (const nested of Object.values(member)) {
-            if (
-              nested !== null &&
-              typeof nested === "object" &&
-              ("findMany" in nested || "findFirst" in nested)
-            ) {
-              wrap(nested, origin);
-            }
+          if (holdsTableFinders(member)) {
+            Object.defineProperty(value, property, {
+              configurable: true,
+              enumerable: true,
+              writable: true,
+              value: new Proxy(member, {
+                get(target, table) {
+                  const finders: unknown = Reflect.get(target, table, target);
+                  return isTableFinders(finders)
+                    ? wrap(finders, origin)
+                    : finders;
+                },
+              }),
+            });
+          } else {
+            wrap(member, origin);
           }
         }
         continue;

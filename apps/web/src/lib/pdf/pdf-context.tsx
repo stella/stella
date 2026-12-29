@@ -49,6 +49,11 @@ export type PageInfo = {
   viewport: PageViewport;
 };
 
+/** A page of the current window. Its text layer lives exactly as long. */
+export type ShownPage = PageInfo & {
+  text: { layer: HTMLDivElement | null };
+};
+
 export type RenderedPage = {
   canvas: HTMLCanvasElement;
   textLayerDiv: HTMLDivElement;
@@ -84,7 +89,7 @@ type PDFState = {
   layout: PDFLayout | null;
   pageCount: number;
   firstPageDimensions: PDFDocument["firstPageDimensions"] | null;
-  pages: Map<string, PageInfo>;
+  pages: Map<string, ShownPage>;
   attachmentLabels: Map<string, string>;
   scale: number;
   effectiveScale: number;
@@ -198,15 +203,20 @@ const createPDFStore = ({
     fitToWidth === undefined,
   );
 
-  const atScale = (page: PageInfo, scale: number) =>
+  const atScale = <TPage extends PageInfo>(page: TPage, scale: number) =>
     page.viewport.scale === scale
       ? page
       : { ...page, viewport: page.proxy.getViewport({ scale }) };
 
+  const shownAtScale = (page: PageInfo, scale: number): ShownPage => ({
+    ...atScale(page, scale),
+    text: { layer: null },
+  });
+
   const rescale = (scale: number, offset: number, redraw: boolean) => {
     const state = store.getState();
     const effectiveScale = effectiveScaleFor(scale, offset);
-    const pages = new Map<string, PageInfo>();
+    const pages = new Map<string, ShownPage>();
     const renderPromises = new Map<string, Promise<RenderPageResult>>();
     if (redraw) {
       renderAbort.abort();
@@ -221,10 +231,7 @@ const createPDFStore = ({
         const page = atScale(current, effectiveScale);
         pages.set(id, page);
         if (redraw) {
-          renderPromises.set(
-            id,
-            renderPage(page.proxy, page.viewport, renderAbort.signal),
-          );
+          renderPromises.set(id, renderPage(page, renderAbort.signal));
           continue;
         }
       }
@@ -392,7 +399,7 @@ const createPDFStore = ({
         pageCount,
         firstPageDimensions,
         layout: new PDFLayout(document).withPage(firstId, first),
-        pages: new Map([[firstId, atScale(first, effectiveScale)]]),
+        pages: new Map([[firstId, shownAtScale(first, effectiveScale)]]),
         attachmentLabels: document.attachmentLabels,
         scale,
         effectiveScale,
@@ -423,11 +430,9 @@ const createPDFStore = ({
         return result;
       }
       const page =
-        state.pages.get(pageId) ?? atScale(result.value, state.effectiveScale);
-      renderPromises.set(
-        pageId,
-        renderPage(page.proxy, page.viewport, renderAbort.signal),
-      );
+        state.pages.get(pageId) ??
+        shownAtScale(result.value, state.effectiveScale);
+      renderPromises.set(pageId, renderPage(page, renderAbort.signal));
       set({
         layout: state.layout?.withPage(pageId, page) ?? null,
         pages: new Map(state.pages).set(pageId, page),

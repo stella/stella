@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -106,9 +106,9 @@ describe("a read called without its prefix or in another case", () => {
     );
   });
 
-  test("only ever runs a read function of the catalog", () => {
+  test("only ever runs a read function of the catalog", async () => {
     const nameArb = fc.stringMatching(/^[A-Za-z_]{1,24}$/u);
-    assertProperty(
+    await assertProperty(
       "only ever runs a read function of the catalog",
       fc.property(
         fc.array(nameArb, { maxLength: 6 }),

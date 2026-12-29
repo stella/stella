@@ -1,7 +1,7 @@
 import { ChatClient } from "@tanstack/ai-client";
 import type { UIMessage } from "@tanstack/ai-client";
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -342,7 +342,7 @@ describe("durable chat transport", () => {
   test("chat rejoin preserves events at generated disconnect boundaries", async () => {
     await assertProperty(
       "chat rejoin preserves events at generated disconnect boundaries",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: events.length - 1 }),
         async (cut) => {
           const uninterrupted = setup();

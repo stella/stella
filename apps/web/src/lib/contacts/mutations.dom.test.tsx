@@ -78,6 +78,7 @@ const renderCreateContact = () => {
 
 const createContact = async (
   hook: ReturnType<typeof renderCreateContact>,
+  reason: { status: number } | { transportKind: "aborted" | "network" },
 ): Promise<void> => {
   await act(async () => {
     const error = await rejectionOf(
@@ -86,7 +87,7 @@ const createContact = async (
         displayName: "Test contact",
       }),
     );
-    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject(reason);
   });
   await waitFor(() => expect(hook.result.current.isError).toBe(true));
 };
@@ -107,7 +108,7 @@ test("an aborted contact creation reaches neither analytics nor toast", async ()
   const addToast = spyOn(stellaToast, "add");
   const hook = renderCreateContact();
 
-  await createContact(hook);
+  await createContact(hook, { transportKind: "aborted" });
 
   expect(captureException).not.toHaveBeenCalled();
   expect(addToast).not.toHaveBeenCalled();
@@ -120,7 +121,7 @@ test("a contact creation network failure is signaled and shown", async () => {
   const addToast = spyOn(stellaToast, "add").mockReturnValue("failure-toast");
   const hook = renderCreateContact();
 
-  await createContact(hook);
+  await createContact(hook, { transportKind: "network" });
 
   expect(captureException).not.toHaveBeenCalled();
   expect(capture).toHaveBeenCalledTimes(1);
@@ -143,7 +144,7 @@ test("a contact creation HTTP 500 is captured and shown", async () => {
   const addToast = spyOn(stellaToast, "add").mockReturnValue("failure-toast");
   const hook = renderCreateContact();
 
-  await createContact(hook);
+  await createContact(hook, { status: 500 });
 
   expect(captureException).toHaveBeenCalledTimes(1);
   expect(capture).not.toHaveBeenCalledWith(

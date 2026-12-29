@@ -3,6 +3,8 @@ import * as v from "valibot";
 
 import { SignedOutError, TokenError } from "./errors";
 import type { Fetch } from "./http";
+import { createServerRequestFields } from "./server-request-fields";
+import type { ServerRequestFields } from "./server-request-fields";
 import { refreshTokens } from "./tokens";
 
 /**
@@ -231,6 +233,8 @@ export type AccessTokenSource = {
   >;
   /** After the server rejects a token it is spent, whatever its clock says. */
   readonly invalidate: () => void;
+  /** Which request fields the session's server takes. */
+  readonly requestFields: ServerRequestFields;
 };
 
 /** Matches an asynchronous failure to the source that still owns the UI. */
@@ -379,6 +383,10 @@ export const createAccessTokenSource = ({
     invalidate: () => {
       access = undefined;
     },
+    requestFields: createServerRequestFields({
+      fetch,
+      serverUrl: session.serverUrl,
+    }),
   };
 };
 

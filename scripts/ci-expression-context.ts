@@ -197,6 +197,7 @@ const defaultPlan = () => ({
 });
 
 const DEFAULT_STEP_OUTPUTS: Record<string, Record<string, string>> = {
+  "api-tear": { verified: "" },
   "api-test-durations": { hash: "", key: "" },
   "api-tests": {
     api_test_files_encoded: "[]",

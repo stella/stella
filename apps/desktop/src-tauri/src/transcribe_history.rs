@@ -934,6 +934,221 @@ fn remove_dir(path: &Path) -> Result<(), String> {
   }
 }
 
+// Prepare the intent before credential recovery, which can itself end a
+// link. A prepared file can be renamed even when no new file can be made.
+const RESERVED: &str = "reserved";
+const DISCONNECT: &str = "disconnect";
+
+fn cleanup_unavailable(error: std::io::Error) -> String {
+  tracing::warn!(kind = ?error.kind(), "transcript cleanup unavailable");
+  if error.kind() == std::io::ErrorKind::StorageFull {
+    return "disconnect_storage_full".to_owned();
+  }
+  LOCKED.to_owned()
+}
+
+// Only the existence of this empty file matters. The subsequent private
+// rename publishes the intent and syncs its parent.
+fn reserve_slot(slot: &Path) -> Result<(), String> {
+  local_store::open_private(local_store::OpenMode::CreateNew, slot)
+    .and_then(|file| file.sync_all())
+    .map_err(cleanup_unavailable)
+}
+
+fn reserve_space(
+  directory: &Path,
+  write: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+  let slot = directory.with_extension(RESERVED);
+  if !slot.try_exists().map_err(cleanup_unavailable)? {
+    write(&slot)?;
+  }
+  Ok(())
+}
+
+fn prepare(
+  directory: &Path,
+  write: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+  let staged = directory.with_extension(DISCONNECT);
+  if staged.try_exists().map_err(cleanup_unavailable)? {
+    return Ok(());
+  }
+  reserve_space(directory, write)?;
+  local_store::rename_private(&directory.with_extension(RESERVED), &staged)
+    .map_err(cleanup_unavailable)
+}
+
+fn disconnect_target(directory: &Path) -> Option<(&Path, &str)> {
+  let root = directory.parent()?;
+  let owner = directory.file_name()?.to_str()?;
+  if root.file_name()? != DIRECTORY || !is_namespace(owner) {
+    return None;
+  }
+  Some((root.parent()?, owner))
+}
+
+fn settle(directory: &Path, disconnected: bool) -> Result<(), String> {
+  let staged = directory.with_extension(DISCONNECT);
+  if staged.try_exists().map_err(cleanup_unavailable)? {
+    // Keep the intent until the owner's learned fixes are gone too. This
+    // also runs at startup, even when there was no transcript directory.
+    if disconnected && let Some((data, owner)) = disconnect_target(directory) {
+      crate::dictation_learned::erase_disconnected(data, owner)
+        .map_err(cleanup_unavailable)?;
+    }
+    if disconnected
+      && disconnect_target(directory).is_some()
+      && !directory.try_exists().map_err(cleanup_unavailable)?
+    {
+      return remove_file(&staged);
+    }
+    let target = if disconnected { ERASE_MARKER } else { RESERVED };
+    local_store::rename_private(&staged, &directory.with_extension(target))
+      .map_err(cleanup_unavailable)?;
+  }
+  Ok(())
+}
+
+// A history that has never been written needs no on-disk intent. Keep
+// writers out until Disconnect either fails or fences the old generation.
+pub(crate) struct DisconnectGuard<'a> {
+  state: &'a TranscribeHistoryState,
+  namespace: String,
+}
+
+impl DisconnectGuard<'_> {
+  pub(crate) fn cancel(self) -> Result<(), String> {
+    if let Some(root) = history_root() {
+      settle(&root.join(&self.namespace), false)?;
+    }
+    Ok(())
+  }
+}
+
+impl Drop for DisconnectGuard<'_> {
+  fn drop(&mut self) {
+    self.state.lock().preparing.remove(&self.namespace);
+  }
+}
+
+pub(crate) fn prepare_disconnect<'a>(
+  state: &'a TranscribeHistoryState,
+  namespace: &str,
+) -> Result<DisconnectGuard<'a>, String> {
+  // Even when transcripts are memory-only, learned fixes use the disk.
+  let root = history_root().ok_or(LOCKED)?;
+  prepare_at(state, namespace, &root, !memory_only())
+}
+
+fn prepare_at<'a>(
+  state: &'a TranscribeHistoryState,
+  namespace: &str,
+  root: &Path,
+  disk_history: bool,
+) -> Result<DisconnectGuard<'a>, String> {
+  let guard = DisconnectGuard {
+    state,
+    namespace: namespace.to_owned(),
+  };
+  state.lock().preparing.insert(namespace.to_owned());
+  let directory = root.join(namespace);
+  let learned = disconnect_target(&directory)
+    .map(|(data, owner)| {
+      crate::dictation_learned::disconnect_file(data, owner).try_exists()
+    })
+    .transpose()
+    .map_err(cleanup_unavailable)?
+    .unwrap_or(false);
+  if learned {
+    local_store::create_private_dir(root).map_err(cleanup_unavailable)?;
+  }
+  if (learned
+    || (disk_history && directory.try_exists().map_err(cleanup_unavailable)?))
+    && let Err(error) = prepare(&directory, reserve_slot)
+  {
+    // A rename can succeed even when syncing its parent then fails.
+    settle(&directory, false)?;
+    return Err(error);
+  }
+  Ok(guard)
+}
+
+/// The caller holds the same request lease as Disconnect. This also covers
+/// an interrupted disconnect before the next account opens its history.
+fn settle_pending(
+  root: &Path,
+  connected: impl Fn() -> Result<Option<String>, String>,
+) -> Result<(), String> {
+  let entries = match fs::read_dir(root) {
+    Ok(entries) => entries,
+    Err(error) if not_found(&error) => return Ok(()),
+    Err(_) => return Err(LOCKED.to_owned()),
+  };
+  let mut result = Ok(());
+  for child in entries {
+    let attempt = || -> Result<(), String> {
+      let child = child.map_err(cleanup_unavailable)?;
+      let name = child.file_name();
+      if let Some(owner) = name.to_str().and_then(|n| n.strip_suffix(".disconnect"))
+        && is_namespace(owner)
+        && child.file_type().map_err(cleanup_unavailable)?.is_file()
+      {
+        settle(&root.join(owner), connected()?.as_deref() != Some(owner))?;
+      }
+      Ok(())
+    };
+    result = result.and(attempt());
+  }
+  result
+}
+
+// If the account directory itself cannot take its usual erase marker,
+// record the same intent beside it. Only a canonical account digest is
+// accepted when reading these markers after a restart.
+fn pending_erase(directory: &Path) -> Result<bool, String> {
+  for path in [
+    directory.with_extension(ERASE_MARKER),
+    directory.join(ERASE_MARKER),
+  ] {
+    if path.try_exists().map_err(cleanup_unavailable)? {
+      return Ok(true);
+    }
+  }
+  Ok(false)
+}
+
+fn remember_pending(
+  pending: &mut HashSet<String>,
+  children: impl IntoIterator<Item = std::io::Result<fs::DirEntry>>,
+) -> Result<(), String> {
+  let mut result = Ok(());
+  for item in children {
+    let checked = item.and_then(|child| {
+      let name = child.file_name();
+      let Some(name) = name.to_str() else {
+        return Ok(());
+      };
+      if let Some(namespace) = name.strip_suffix(".erase")
+        && is_namespace(namespace)
+        && child.file_type()?.is_file()
+      {
+        pending.insert(namespace.to_owned());
+      } else if is_namespace(name)
+        && child.file_type()?.is_dir()
+        && child.path().join(ERASE_MARKER).try_exists()?
+      {
+        pending.insert(name.to_owned());
+      }
+      Ok(())
+    });
+    if checked.is_err() {
+      result = Err(LOCKED.to_owned());
+    }
+  }
+  result
+}
+
 /// Deletes one account's history: the marker first, then the transcripts,
 /// the index and the settings, the key, and the marker last, so an erasure
 /// cut short is finished before the history opens again.
@@ -941,12 +1156,14 @@ fn erase_directory(
   directory: &Path,
   delete_key: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-  if !directory.exists() {
+  if !directory.try_exists().map_err(cleanup_unavailable)? {
     delete_unused_key(delete_key);
-    return Ok(());
+    remove_file(&directory.with_extension(RESERVED))?;
+    return remove_file(&directory.with_extension(ERASE_MARKER));
   }
+  local_store::create_private_dir(directory).map_err(cleanup_unavailable)?;
   let marker = directory.join(ERASE_MARKER);
-  if !marker.exists() {
+  if !pending_erase(directory)? {
     local_store::write_private_atomic(&marker, b"")?;
   }
   finish_erasure(directory, delete_key)
@@ -960,8 +1177,10 @@ fn finish_erasure(
   remove_file(&directory.join(INDEX_FILE))?;
   remove_file(&directory.join(SETTINGS_FILE))?;
   delete_unused_key(delete_key);
+  remove_file(&directory.with_extension(RESERVED))?;
   remove_file(&directory.join(ERASE_MARKER))?;
-  remove_dir(directory)
+  remove_dir(directory)?;
+  remove_file(&directory.with_extension(ERASE_MARKER))
 }
 
 /// Deletes the key of a history whose data is gone. Without data a key left
@@ -1021,6 +1240,7 @@ fn storage_root() -> Option<PathBuf> {
 
 #[derive(Default)]
 struct Stores {
+  preparing: HashSet<String>,
   /// Each account's history in memory: a run that keeps nothing on disk, or
   /// a keychain that could not hold the key yet.
   memory: HashMap<String, MemoryVault>,
@@ -1088,16 +1308,34 @@ fn open_locked<T>(
   now: i64,
   apply: impl FnOnce(&mut History<'_>) -> Result<T, String>,
 ) -> Result<T, String> {
+  if stores.preparing.contains(namespace) {
+    return Err(LOCKED.to_owned());
+  }
   let Storage::Disk { root, keys } = storage else {
     let vault = stores.memory.entry(namespace.to_string()).or_default();
     return apply(&mut History::open(vault, now)?);
   };
   let directory = root.join(namespace);
-  if directory.join(ERASE_MARKER).exists() {
-    finish_erasure(&directory, || keys.delete(namespace))?;
+  if directory
+    .with_extension(DISCONNECT)
+    .try_exists()
+    .map_err(cleanup_unavailable)?
+  {
+    return Err(LOCKED.to_owned());
+  }
+  if pending_erase(&directory)? {
+    erase_directory(&directory, || keys.delete(namespace))?;
   }
   match keys.resolve(namespace, has_data(&directory)) {
     StoreKey::Key(key) => {
+      if reserve_space(&directory, |slot| {
+        local_store::create_private_dir(root).map_err(cleanup_unavailable)?;
+        reserve_slot(slot)
+      })
+      .is_err()
+      {
+        tracing::warn!("transcript cleanup reservation unavailable");
+      }
       let mut vault = DiskVault {
         directory,
         namespace: namespace.to_string(),
@@ -1127,6 +1365,9 @@ fn erase_locked(
   stores.memory.remove(namespace);
   match storage {
     Storage::Disk { root, keys } => {
+      if stores.unerased.contains(namespace) {
+        settle(&root.join(namespace), true)?;
+      }
       erase_directory(&root.join(namespace), || keys.delete(namespace))
     }
     Storage::Memory => Ok(()),
@@ -1162,7 +1403,10 @@ impl TranscribeHistoryState {
       return Err(NO_ACCOUNT.to_string());
     }
     // Linked again: its history is in use, no longer one left behind.
-    stores.unerased.remove(namespace);
+    if stores.unerased.contains(namespace) {
+      erase_locked(&mut stores, storage, namespace)?;
+      stores.unerased.remove(namespace);
+    }
     open_locked(&mut stores, storage, namespace, now, apply)
   }
 
@@ -1190,7 +1434,18 @@ impl TranscribeHistoryState {
       .or_insert(generation);
     *erased = (*erased).max(generation);
     stores.unerased.insert(namespace.to_string());
-    erase_locked(&mut stores, storage, namespace)?;
+    if let Err(error) = erase_locked(&mut stores, storage, namespace) {
+      if let Storage::Disk { root, .. } = storage {
+        let directory = root.join(namespace);
+        if !pending_erase(&directory).unwrap_or(false) {
+          local_store::write_private_atomic(
+            &directory.with_extension(ERASE_MARKER),
+            b"",
+          )?;
+        }
+      }
+      return Err(error);
+    }
     stores.unerased.remove(namespace);
     Ok(())
   }
@@ -1202,8 +1457,15 @@ impl TranscribeHistoryState {
   )]
   fn erase_left(&self, storage: Storage<'_>) -> Result<(), String> {
     let mut stores = self.lock();
+    let mut erased = match storage {
+      Storage::Memory => Ok(()),
+      Storage::Disk { root, .. } => match fs::read_dir(root) {
+        Ok(children) => remember_pending(&mut stores.unerased, children),
+        Err(error) if not_found(&error) => Ok(()),
+        Err(_) => Err(LOCKED.to_owned()),
+      },
+    };
     let left: Vec<String> = stores.unerased.iter().cloned().collect();
-    let mut erased = Ok(());
     for namespace in left {
       match erase_locked(&mut stores, storage, &namespace) {
         Ok(()) => {
@@ -1240,6 +1502,9 @@ impl TranscribeHistoryState {
   /// Deletes expired transcripts of every account on this computer, and
   /// finishes erasures cut short.
   fn sweep(&self, storage: Storage<'_>, now: i64) {
+    if self.erase_left(storage).is_err() {
+      tracing::warn!("transcript history cleanup still pending");
+    }
     let namespaces: Vec<String> = self.lock().memory.keys().cloned().collect();
     let on_disk: Vec<String> = match storage {
       Storage::Disk { root, .. } => fs::read_dir(root)
@@ -1269,12 +1534,11 @@ fn binding(app: &AppHandle) -> Result<(u64, String), String> {
     .ok_or_else(|| NO_ACCOUNT.to_string())
 }
 
-/// Runs `apply` on the current account's history away from the main thread.
-async fn run<T: Send + 'static>(
-  app: AppHandle,
-  apply: impl FnOnce(&mut History<'_>, i64) -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-  let (generation, namespace) = binding(&app)?;
+/// The window belongs to a verified account generation. A fresh press
+/// can use a new credential for that owner. Each upload separately pins
+/// the link revision it began with, including during a reconnect.
+pub(crate) fn filing_binding(app: &AppHandle) -> Result<(u64, String), String> {
+  let current = binding(app)?;
   same_account(
     app
       .state::<TranscribeHistoryState>()
@@ -1282,8 +1546,17 @@ async fn run<T: Send + 'static>(
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .as_ref(),
-    &(generation, namespace.clone()),
+    &current,
   )?;
+  Ok(current)
+}
+
+/// Runs `apply` on the current account's history away from the main thread.
+async fn run<T: Send + 'static>(
+  app: AppHandle,
+  apply: impl FnOnce(&mut History<'_>, i64) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+  let (generation, namespace) = filing_binding(&app)?;
   tauri::async_runtime::spawn_blocking(move || {
     let now = now_ms();
     let root = storage_root();
@@ -1316,6 +1589,12 @@ pub(crate) fn start_retention_sweep(app: AppHandle) {
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
       interval.tick().await;
+      {
+        let _lease = crate::account::lock_requests().await;
+        if resume_disconnect().is_err() {
+          tracing::warn!("transcript cleanup is pending");
+        }
+      }
       sweep_now(&app);
     }
   });
@@ -1362,14 +1641,41 @@ pub(crate) async fn erase_account(
     .and_then(|gates| gates.generation())
     .unwrap_or(u64::MAX);
   erase_with(app, move |state, storage| {
-    state.erase_disconnected(storage, &namespace, generation)
+    let erased = state.erase_disconnected(storage, &namespace, generation);
+    if memory_only() {
+      settle(&history_root().ok_or(LOCKED)?.join(namespace), true)?;
+    }
+    erased
   })
   .await
 }
 
+// Called only for an explicit pending Disconnect. The owner record can
+// outlive the device proof when a later Keychain operation failed.
+fn linked_history_owner(
+  owner: Option<String>,
+  has_proof: impl FnOnce() -> Result<bool, String>,
+) -> Result<Option<String>, String> {
+  if owner.is_some() && has_proof()? {
+    Ok(owner)
+  } else {
+    Ok(None)
+  }
+}
+
+pub(crate) fn resume_disconnect() -> Result<(), String> {
+  settle_pending(&history_root().ok_or(LOCKED)?, || {
+    linked_history_owner(
+      crate::account::stored_account_namespace_for_cleanup()?,
+      crate::keychain::account_device_key_present,
+    )
+  })
+}
+
 /// Tries again to delete the histories disconnected accounts left behind.
 pub(crate) async fn erase_left(app: &AppHandle) -> Result<(), NotErased> {
-  erase_with(app, |state, storage| state.erase_left(storage)).await
+  let resumed = resume_disconnect().map_err(|_error| NotErased);
+  resumed.and(erase_with(app, |state, storage| state.erase_left(storage)).await)
 }
 
 async fn erase_with(
@@ -1431,7 +1737,14 @@ fn open_read_only_disk_vault(namespace: &str) -> Result<Option<DiskVault>, Strin
     return Ok(None);
   };
   let directory = root.join(namespace);
-  if !directory.exists() {
+  if directory
+    .with_extension(DISCONNECT)
+    .try_exists()
+    .map_err(cleanup_unavailable)?
+  {
+    return Err(LOCKED.to_owned());
+  }
+  if !directory.exists() || pending_erase(&directory)? {
     return Ok(None);
   }
   match crate::keychain::get_local_data_key(LocalDataKey::TranscribeHistory(namespace))?
@@ -1445,7 +1758,34 @@ fn open_read_only_disk_vault(namespace: &str) -> Result<Option<DiskVault>, Strin
   }
 }
 
-fn read_only_settings(vault: &DiskVault) -> Result<Settings, String> {
+// A switch reads only the existing settings and index for the outgoing
+// link. Do not repair files, create a key, or require an open Transcribe window.
+fn switch_days(vault: &dyn Vault, now: i64) -> Option<u16> {
+  let days = read_only_settings(vault).ok()?.retention_days;
+  let summaries = read_only_summaries(vault, days, now).ok()?;
+  (!summaries.is_empty()).then_some(days)
+}
+
+pub(crate) async fn switch_retention(app: &AppHandle, namespace: &str) -> Option<u16> {
+  let app = app.clone();
+  let namespace = namespace.to_owned();
+  tauri::async_runtime::spawn_blocking(move || {
+    let state = app.try_state::<TranscribeHistoryState>()?;
+    let stores = state.lock();
+    // A memory-only history cannot promise a number of days across restarts.
+    if stores.memory.contains_key(&namespace) {
+      return None;
+    }
+    drop(stores);
+    let vault = open_read_only_disk_vault(&namespace).ok()??;
+    switch_days(&vault, now_ms())
+  })
+  .await
+  .ok()
+  .flatten()
+}
+
+fn read_only_settings(vault: &dyn Vault) -> Result<Settings, String> {
   match vault.load_settings() {
     Ok(settings) => Ok(settings.unwrap_or_default()),
     Err(EncryptedReadError::Unavailable(error)) => Err(error),
@@ -1456,7 +1796,7 @@ fn read_only_settings(vault: &DiskVault) -> Result<Settings, String> {
 }
 
 fn read_only_summaries(
-  vault: &DiskVault,
+  vault: &dyn Vault,
   retention_days: u16,
   now_ms: i64,
 ) -> Result<Vec<Summary>, String> {
@@ -1851,6 +2191,26 @@ mod tests {
   }
 
   #[test]
+  fn switch_notice_uses_only_unexpired_transcripts_and_their_real_retention() {
+    for days in [7, 30, 90] {
+      let mut vault = MemoryVault::default();
+      assert_eq!(switch_days(&vault, NOW), None);
+      History::open(&mut vault, NOW)
+        .unwrap()
+        .set_retention(days, NOW)
+        .unwrap();
+      put(&mut vault, transcript("memo.mp3", "Dobrý den."), NOW);
+      assert_eq!(switch_days(&vault, NOW), Some(days));
+      assert_eq!(switch_days(&vault, NOW + i64::from(days) * DAY_MS), None);
+      History::open(&mut vault, NOW)
+        .unwrap()
+        .set_retention(0, NOW)
+        .unwrap();
+      assert_eq!(switch_days(&vault, NOW), None);
+    }
+  }
+
+  #[test]
   fn a_transcript_is_kept_updated_in_place_and_read_back() {
     let directory = temp_directory();
     let mut vault = disk(&directory, "a");
@@ -2241,6 +2601,53 @@ mod tests {
   }
 
   #[test]
+  fn switching_accounts_preserves_history_only_for_its_returning_owner() {
+    let directory = temp_directory();
+    let a = "a".repeat(64);
+    let b = "b".repeat(64);
+    let mut first = disk(&directory.join(&a), &a);
+    let kept = put(
+      &mut first,
+      transcript("meeting.wav", "original wording"),
+      NOW,
+    );
+    drop(first);
+    settle_pending(&directory, || Ok(Some(b.clone()))).unwrap();
+    let other = disk(&directory.join(&b), &b);
+    assert!(read_only_list_from_vault(&other, NOW).unwrap().is_empty());
+    assert!(
+      read_only_search_from_vault(&other, "original", 10, NOW)
+        .unwrap()
+        .is_empty()
+    );
+    assert!(
+      read_only_get_from_vault(&other, &kept.id, NOW)
+        .unwrap()
+        .is_none()
+    );
+    // The filing gate also refuses the original window after the switch.
+    assert!(same_account(Some(&(1, a.clone())), &(2, b)).is_err());
+
+    let returned = disk(&directory.join(&a), &a);
+    assert_eq!(
+      read_only_list_from_vault(&returned, NOW).unwrap()[0].id,
+      kept.id
+    );
+    assert_eq!(
+      read_only_search_from_vault(&returned, "original", 10, NOW)
+        .unwrap()
+        .len(),
+      1
+    );
+    assert!(
+      read_only_get_from_vault(&returned, &kept.id, NOW)
+        .unwrap()
+        .is_some()
+    );
+    fs::remove_dir_all(directory).unwrap();
+  }
+
+  #[test]
   fn accounts_never_see_each_others_history() {
     let directory = temp_directory();
     let mut a = disk(&directory.join("a"), "a");
@@ -2461,6 +2868,144 @@ mod tests {
       .unwrap()
       .unwrap();
     assert!(root.join(&namespace).exists());
+    fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
+  fn a_first_write_waits_for_disconnect_without_needing_a_disk_slot() {
+    let root = temp_directory();
+    let state = TranscribeHistoryState::default();
+    let owner = "a".repeat(64);
+    let guard = prepare_at(&state, &owner, &root, true).unwrap();
+    let write = || state.with_history(Storage::Memory, &owner, 1, NOW, |_| Ok(()));
+    assert_eq!(write(), Err(LOCKED.to_owned()));
+    assert!(!root.join(&owner).with_extension(RESERVED).exists());
+    drop(guard);
+    write().unwrap();
+  }
+
+  #[test]
+  fn interrupted_disconnect_retries_only_the_named_learned_file_without_transcripts() {
+    let data = temp_directory();
+    local_store::create_private_dir(&data).unwrap();
+    let root = data.join(DIRECTORY);
+    let owner = "a".repeat(64);
+    let learned = crate::dictation_learned::disconnect_file(&data, &owner);
+    let other = crate::dictation_learned::disconnect_file(&data, &"b".repeat(64));
+    local_store::write_test_fixture(&other, b"other").unwrap();
+    local_store::create_private_dir(&learned).unwrap();
+    let state = TranscribeHistoryState::default();
+    drop(prepare_at(&state, &owner, &root, false).unwrap());
+    assert!(settle_pending(&root, || Ok(None)).is_err());
+    assert!(root.join(&owner).with_extension(DISCONNECT).exists());
+    fs::remove_dir(&learned).unwrap();
+    local_store::write_test_fixture(&learned, b"retry").unwrap();
+    settle_pending(&root, || Ok(None)).unwrap();
+    assert!(!learned.exists());
+    assert_eq!(fs::read(other).unwrap(), b"other");
+    fs::remove_dir_all(data).unwrap();
+  }
+
+  #[test]
+  fn interrupted_disconnect_checks_proof_before_releasing_pending_deletion() {
+    let root = temp_directory();
+    local_store::create_private_dir(&root).unwrap();
+    let owner = "a".repeat(64);
+    let directory = root.join(&owner);
+    prepare(&directory, reserve_slot).unwrap();
+    let resume = |proof: Result<bool, String>| {
+      settle_pending(&root, || {
+        linked_history_owner(Some(owner.clone()), || proof.clone())
+      })
+    };
+    assert!(resume(Err("locked".to_owned())).is_err());
+    assert!(directory.with_extension(DISCONNECT).exists());
+    resume(Ok(true)).unwrap();
+    assert!(!pending_erase(&directory).unwrap());
+    prepare(&directory, reserve_slot).unwrap();
+    resume(Ok(false)).unwrap();
+    assert!(pending_erase(&directory).unwrap());
+    fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
+  fn disconnect_can_use_reserved_space_and_can_be_retried_after_a_full_disk() {
+    let root = temp_directory();
+    local_store::create_private_dir(&root).unwrap();
+    let owner = "a".repeat(64);
+    let directory = root.join(&owner);
+    let full =
+      |_: &Path| Err(cleanup_unavailable(std::io::ErrorKind::StorageFull.into()));
+    assert_eq!(
+      prepare(&directory, full).unwrap_err(),
+      "disconnect_storage_full"
+    );
+    assert_eq!(
+      cleanup_unavailable(std::io::ErrorKind::PermissionDenied.into()),
+      LOCKED
+    );
+    assert!(!pending_erase(&directory).unwrap());
+    assert!(!directory.with_extension(DISCONNECT).exists());
+    prepare(&directory, reserve_slot).unwrap();
+    // Revocation did not complete. On restart the account is still linked.
+    settle_pending(&root, || Ok(Some(owner.clone()))).unwrap();
+    assert!(!pending_erase(&directory).unwrap());
+    prepare(&directory, full).unwrap();
+    // Revocation completed before the exit. A different account is linked.
+    settle_pending(&root, || Ok(Some("b".repeat(64)))).unwrap();
+    assert!(pending_erase(&directory).unwrap());
+    fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
+  fn a_failed_directory_read_still_collects_other_pending_accounts() {
+    let root = temp_directory();
+    let owner = "a".repeat(64);
+    let next = "b".repeat(64);
+    local_store::create_private_dir(&root.join(&next)).unwrap();
+    local_store::write_test_fixture(root.join(format!("{owner}.erase")), b"").unwrap();
+    local_store::write_test_fixture(root.join(&next).join(ERASE_MARKER), b"").unwrap();
+    local_store::write_test_fixture(root.join("unrelated.erase"), b"").unwrap();
+    let blocked = Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+    let entries = std::iter::once(blocked).chain(fs::read_dir(&root).unwrap());
+    let mut pending = HashSet::new();
+    assert!(remember_pending(&mut pending, entries).is_err());
+    assert_eq!(pending, HashSet::from([owner, next]));
+    fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
+  fn startup_retries_an_erasure_even_if_the_account_directory_was_unavailable() {
+    let root = temp_directory();
+    let keys = TestKeys::default();
+    let storage = Storage::Disk {
+      root: &root,
+      keys: &keys,
+    };
+    let owner = "a".repeat(64);
+    let other = "b".repeat(64);
+    let directory = root.join(&owner);
+    local_store::create_private_dir(&root).unwrap();
+    // Model an inaccessible account directory. The history's own marker
+    // cannot be created there before the application exits.
+    local_store::write_test_fixture(&directory, b"busy").unwrap();
+    let state = TranscribeHistoryState::default();
+    assert!(state.erase_disconnected(storage, &owner, 1).is_err());
+    drop(state);
+    fs::remove_file(&directory).unwrap();
+    let mut previous = disk(&directory, &owner);
+    put(&mut previous, transcript("a.wav", "a"), NOW);
+    let mut active = disk(&root.join(&other), &other);
+    let kept = put(&mut active, transcript("b.wav", "b"), NOW);
+    let restarted = TranscribeHistoryState::default();
+    restarted.sweep(storage, NOW);
+    assert!(!directory.try_exists().unwrap());
+    assert!(!directory.with_extension(ERASE_MARKER).try_exists().unwrap());
+    let reopened = disk(&root.join(&other), &other);
+    assert_eq!(
+      reopened.load_entry(&kept.id).unwrap().unwrap().transcript,
+      transcript("b.wav", "b")
+    );
     fs::remove_dir_all(root).unwrap();
   }
 

@@ -462,7 +462,9 @@ describe("the OpenAI-compatible transport", () => {
       apiKey: undefined,
       network: LISTED,
     });
-    expect(await rejectionOf(fetch(`${ORIGIN}/moved/v1/models`))).toBeDefined();
+    expect(await rejectionOf(fetch(`${ORIGIN}/moved/v1/models`))).toMatchObject(
+      { message: "Redirects are not allowed" },
+    );
     expect(recorded.map(({ path }) => path)).toEqual(["/moved/v1/models"]);
   });
 });

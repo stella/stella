@@ -2,6 +2,7 @@
 // it can be read without React Native.
 
 import { TOOLBAR_ROW_HEIGHT } from "../inspector/layout-tokens";
+import { cn } from "../lib/utils";
 import {
   BUTTON_PLAIN_VARIANT,
   BUTTON_VARIANT_TOKENS,
@@ -123,7 +124,12 @@ type NativeButtonClassNamesOptions = {
   variant?: ButtonVariant | null | undefined;
 };
 
-/** The Pressable's and the label's classes, and the touch slop, for a button. */
+/**
+ * The Pressable's and the label's classes, and the touch slop, for a button.
+ * The caller's classes come last and win, as on the web: joined as they are,
+ * the stylesheet's order would pick between `border-2` and a caller's
+ * `border-0`.
+ */
 export const nativeButtonClassNames = ({
   className,
   inactive,
@@ -146,14 +152,14 @@ export const nativeButtonClassNames = ({
       variant === "link" ? "text-foreground underline" : "",
       shape.label,
     ]),
-    pressable: join([
-      plain ? "" : "flex-row",
+    pressable: cn(
+      !plain && "flex-row",
       tokens.surface,
       shape.box,
       inactive ? dimmed : press.pressed,
-      selected ? press.selected : "",
-      className ?? "",
-    ]),
+      selected && press.selected,
+      className,
+    ),
     slop: shape.slop,
   };
 };

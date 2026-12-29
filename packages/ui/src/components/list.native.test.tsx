@@ -19,7 +19,8 @@ await mock.module("react-native", () => ({
   View: NativeView,
 }));
 
-const { ListItemContent } = await import("./list.native");
+const { ListGroupHeader, ListItemContent, ListSurface } =
+  await import("./list.native");
 
 const rowOf = (scale: number, description?: string) => {
   fontScale = scale;
@@ -82,4 +83,34 @@ test("the dot of an unread row leaves every word where it was", () => {
     expect(unread).toMatch(dot);
     expect(unread?.replace(dot, "")).toBe(read);
   }
+});
+
+test("a row's content is clipped inside the edge, never over it", () => {
+  for (const place of ["only", "first", "middle", "last"] as const) {
+    const surface = renderToStaticMarkup(
+      <ListSurface place={place}>row</ListSurface>,
+    );
+    const [, edge = "", content = ""] =
+      /^<div class="([^"]*)"><div class="([^"]*)">row<\/div><\/div>$/u.exec(
+        surface,
+      ) ?? [];
+    expect(edge).toContain("border-border");
+    expect(edge).not.toContain("overflow-hidden");
+    expect(content).toContain("overflow-hidden");
+    // Every corner the edge rounds, the content rounds too.
+    const corners = (classes: string) =>
+      [...classes.matchAll(/rounded(?:-[tb])?-/gu)].map(([corner]) => corner);
+    expect(corners(content)).toEqual(corners(edge));
+  }
+});
+
+test("a group's control leaves the heading's line only with large text", () => {
+  const headerOf = (scale: number) => {
+    fontScale = scale;
+    return renderToStaticMarkup(
+      <ListGroupHeader action={<i />}>No due date</ListGroupHeader>,
+    );
+  };
+  expect(headerOf(1)).not.toContain("flex-wrap");
+  expect(headerOf(1.5)).toContain("flex-wrap");
 });

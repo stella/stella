@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Root } from "hast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { Streamdown } from "streamdown";
@@ -123,8 +123,8 @@ const markdown = fc
       .join("\n\n"),
   );
 
-test("every generated rendered markdown leaf maps to the same stripped source text", () => {
-  assertProperty(
+test("every generated rendered markdown leaf maps to the same stripped source text", async () => {
+  await assertProperty(
     "every generated rendered markdown leaf maps to the same stripped source text",
     fc.property(markdown, (source) => {
       const root = renderMarkdown(source);

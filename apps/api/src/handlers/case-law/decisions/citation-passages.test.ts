@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CitationDocument } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -206,8 +206,8 @@ describe("the excerpt a citation travels with", () => {
 });
 
 describe("stored polarity evidence windows", () => {
-  test("slice the original joined sections across Unicode and section boundaries", () => {
-    assertProperty(
+  test("slice the original joined sections across Unicode and section boundaries", async () => {
+    await assertProperty(
       "slice the original joined sections across Unicode and section boundaries",
       fc.property(
         fc.array(
@@ -281,8 +281,8 @@ test("widely separated polarity mentions return bounded evidence with an explici
   expect(excerpt).toContain("\n[…]\n");
 });
 
-test("every long evidence window stays bounded and preserves both recorded ends", () => {
-  assertProperty(
+test("every long evidence window stays bounded and preserves both recorded ends", async () => {
+  await assertProperty(
     "every long evidence window stays bounded and preserves both recorded ends",
     fc.property(
       fc.integer({

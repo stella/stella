@@ -1,7 +1,7 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Schema } from "@tiptap/pm/model";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createFolioAIEditSnapshot } from "@stll/folio-core/ai-edits";
 import { schema as folioSchema } from "@stll/folio-core/prosemirror";
@@ -214,7 +214,7 @@ describe("buildReplacementSuggestions", () => {
     ]);
   });
 
-  test("matches the previous scoped, ordered literal-scan outputs for generated inputs", () => {
+  test("matches the previous scoped, ordered literal-scan outputs for generated inputs", async () => {
     const generatedParagraphs = fc
       .array(
         fc.array(fc.constantFrom(...SEARCH_TEXT_ATOMS), {
@@ -245,7 +245,7 @@ describe("buildReplacementSuggestions", () => {
       { maxLength: PROPERTY_MAX_OCCUPIED_RANGES },
     );
 
-    assertProperty(
+    await assertProperty(
       "matches the previous scoped, ordered literal-scan outputs for generated inputs",
       fc.property(
         generatedParagraphs,
@@ -594,8 +594,8 @@ test("a validated call displaces overlapping sibling previews without inheriting
   expect(replaceStudioPreviews(after, "first", [])).toEqual(ready);
 });
 
-test("streamed call prefixes never overlap and a shifted paragraph is reprojected", () => {
-  assertProperty(
+test("streamed call prefixes never overlap and a shifted paragraph is reprojected", async () => {
+  await assertProperty(
     "streamed call prefixes never overlap and a shifted paragraph is reprojected",
     fc.property(
       fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),

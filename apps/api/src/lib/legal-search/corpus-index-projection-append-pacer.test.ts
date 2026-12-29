@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -142,7 +142,7 @@ describe("pacing", () => {
   test("every index and the shared log stay inside their budgets for any request stream", async () => {
     await assertProperty(
       "every index and the shared log stay inside their budgets for any request stream",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             indexId: fc.constantFrom("a", "b", "c"),

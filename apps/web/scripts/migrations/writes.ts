@@ -35,10 +35,13 @@ import {
   putPresignedObject,
 } from "../../../../packages/cli/src/upload-document";
 import type { SourceItem } from "../../src/features/matter-import/migration-package";
-import { digest, MigrationError } from "./queue";
+import { digest, type FailureKind, MigrationError } from "./queue";
 
-const refuse: (message: string) => never = (message) => {
-  throw new MigrationError({ message });
+const refuse: (message: string, kind?: FailureKind) => never = (
+  message,
+  kind,
+) => {
+  throw new MigrationError({ message, ...(kind && { kind }) });
 };
 
 const credentials = () => {
@@ -145,9 +148,10 @@ const commandScope = (scope: string) =>
     ? scope.slice(RESOURCE_SCOPE_PREFIX.length)
     : scope;
 
-export const validateCapabilities = (items: readonly SourceItem[]): void => {
-  const current =
-    catalog ?? refuse("Verify the migration identity before writing.");
+export const validateCapabilities = async (
+  items: readonly SourceItem[],
+): Promise<void> => {
+  const current = catalog ?? (await loadCatalog());
   const required = new Set([
     "matters.list",
     "contacts.list",
@@ -171,7 +175,7 @@ export const validateCapabilities = (items: readonly SourceItem[]): void => {
         effectiveGrants: { type: "known", scopes: grantedScopes },
       })
     ) {
-      refuse(`Missing access for: ${id}`);
+      refuse(`Missing access for: ${id}`, "account");
     }
     // Upload reservations only stage bytes. Finalize replays by upload ID.
     if (
@@ -262,11 +266,11 @@ export const unpackResponse = (
 };
 
 const execute: Execute = async (capability, input, key) => {
-  const name =
-    key === undefined
-      ? MCP_CAPABILITY_EXECUTORS.read
-      : MCP_CAPABILITY_EXECUTORS.write;
-  const access = key === undefined ? "read" : "write";
+  const writing = key !== undefined || capability === "matters.archive";
+  const name = !writing
+    ? MCP_CAPABILITY_EXECUTORS.read
+    : MCP_CAPABILITY_EXECUTORS.write;
+  const access = writing ? "write" : "read";
   const request = {
     name,
     args: { capability, input },
@@ -610,3 +614,20 @@ export const migrationWriters = (call: Execute, stage = stageDocument) => ({
 });
 
 export const { createMatter, writeLinked } = migrationWriters(execute);
+
+export const archiveMatter = async (matterId: string) => {
+  const current = catalog ?? (await loadCatalog());
+  const operation = current.entries.find(
+    (entry) => entry.id === "matters.archive",
+  );
+  if (
+    !operation ||
+    operation.destructive ||
+    operation.confirmation === "required" ||
+    operation.access !== "write"
+  ) {
+    refuse("Archive unavailable");
+  }
+  const response = await execute("matters.archive", { params: { matterId } });
+  v.parse(v.object({ success: v.literal(true) }), response);
+};

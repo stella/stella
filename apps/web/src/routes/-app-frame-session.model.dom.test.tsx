@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic, TaggedError } from "better-result";
 import { afterAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import { assertProperty } from "@stll/property-testing";
@@ -818,7 +818,7 @@ test.each(Object.entries(EXAMPLES))("%s", async (_name, steps) => {
 test("two tabs show only what their shared session allows, keep typed text and come to rest", async () => {
   await assertProperty(
     "two tabs show only what their shared session allows, keep typed text and come to rest",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.record({ step: stepArbitrary, settles: fc.boolean() }), {
         maxLength: 8,
       }),

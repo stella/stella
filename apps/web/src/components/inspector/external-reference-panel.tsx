@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { FetchBoundaryError } from "@stll/errors";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -40,10 +41,11 @@ import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { MeasuredPdfProvider } from "@/components/inspector/measured-pdf-provider";
 import { useProxiedIconSrc } from "@/components/proxied-icon";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { apiUrl } from "@/lib/api-url";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { createChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
+import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { PDFPage } from "@/lib/pdf/pdf-page";
@@ -296,7 +298,7 @@ const GenericExternalReferencePanel = ({
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   // Stable fallback chat-thread id, generated once per mount. useState (not a
   // ref) so it can be read during render without a ref-access warning.
-  const [fallbackChatThreadId] = useState(() => createChatThreadId());
+  const [fallbackChatThreadId] = useState(() => startChatThread());
   const safeHref = sanitizeHref(tab.url);
   const [confirmHref, setConfirmHref] = useState<string | undefined>();
   const canPreview =
@@ -611,20 +613,25 @@ const GenericExternalReferencePanel = ({
               {confirmHref}
             </div>
           </DialogPanel>
-          <DialogFooter
-            className="grid grid-cols-2 gap-2 sm:grid-cols-2"
-            variant="bare"
-          >
-            <CopyControl
-              iconClassName="size-4"
-              label={t("common.copyLink")}
-              text={confirmHref ?? ""}
-              variant="outline"
+          <DialogFooter variant="bare">
+            <DecisionBar
+              footer
+              others={[
+                <CopyControl
+                  key="copy"
+                  iconClassName="size-4"
+                  label={t("common.copyLink")}
+                  text={confirmHref ?? ""}
+                  variant="outline"
+                />,
+              ]}
+              main={
+                <Button onClick={openConfirmedExternal}>
+                  <ExternalLinkIcon className="size-4" />
+                  {t("inspector.external.openLink")}
+                </Button>
+              }
             />
-            <Button onClick={openConfirmedExternal}>
-              <ExternalLinkIcon className="size-4" />
-              {t("inspector.external.openLink")}
-            </Button>
           </DialogFooter>
         </DialogPopup>
       </Dialog>

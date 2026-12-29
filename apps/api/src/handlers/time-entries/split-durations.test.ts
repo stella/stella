@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -27,7 +27,7 @@ describe("splitting a time entry's minutes by percentage", () => {
     expect(apportionSplitDurations(total, percentages)).toEqual(minutes);
   });
 
-  test("no minute is lost or added, and every part keeps at least one", () => {
+  test("no minute is lost or added, and every part keeps at least one", async () => {
     // Up to ten parts of at least 1 %, from cuts of 100 %.
     const percentages = fc
       .uniqueArray(fc.integer({ min: 1, max: 99 }), {
@@ -38,7 +38,7 @@ describe("splitting a time entry's minutes by percentage", () => {
         const edges = [0, ...cuts.toSorted((a, b) => a - b), 100];
         return edges.slice(1).map((edge, index) => edge - (edges[index] ?? 0));
       });
-    assertProperty(
+    await assertProperty(
       "no minute is lost or added, and every part keeps at least one",
       fc.property(
         percentages,

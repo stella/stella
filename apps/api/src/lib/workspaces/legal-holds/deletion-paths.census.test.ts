@@ -177,6 +177,7 @@ const CHAT_OWNED_BY_TYPE = {
   chatSubagentRuns: true,
   chatThreadCompactions: true,
   chatThreadNames: true,
+  chatThreadPlaceholders: true,
   chatThreadReaderStates: true,
   chatThreadSearchDocuments: true,
   chatThreadSearchPreviewPassages: true,
@@ -465,6 +466,10 @@ const EXCEPTIONS = new Map([
   [
     "handlers/entities/finalize-desktop-edit-session.ts",
     "Edit object cleanup delegates to the guarded organization-file deletion owner.",
+  ],
+  [
+    "lib/entity-versions/edit-draft-files.ts",
+    "Replaced, finished and unrecorded draft files delegate to the guarded organization-file deletion owner; a held one stays with its removal owed.",
   ],
   [
     "handlers/entities/copy-utils.ts",

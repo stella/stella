@@ -51,10 +51,15 @@
     "aiUseOriginal": "Použít původní",
     "allActivity": "Veškerá aktivita",
     "appNameOnlyApps": "Aplikace se záznamem pouze názvu",
+    "batchCheck": "Zkontrolovat ve výkazech",
+    "batchClosed": "Tyto záznamy se nepodařilo ověřit.",
     "batchCreated": "{count, plural, one {Vytvořen # koncept} few {Vytvořeny # koncepty} other {Vytvořeno # konceptů}}",
+    "batchDismiss": "Odebrat ze seznamu",
+    "batchDismissDetails": "Podrobnosti se odeberou z tohoto počítače. Ve výkazech se nic nesmaže.",
     "batchFailed": "Koncepty se nepodařilo vytvořit. Zkuste to znovu.",
     "batchMissingRate": "Pro tento spis, osobu a datum není nastavena platná sazba. Přidejte sazbu nebo zaznamenejte čas jako nefakturovatelný.",
     "batchMissingRateAskAdministrator": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zaznamenejte čas jako nefakturovatelný.",
+    "batchUnconfirmed": "Tyto časové záznamy zatím nejsou potvrzené.",
     "billingDraftsForgetPreference": "Zapomenout preferenci",
     "billingDraftsGranted": "Navrhuje popisy vašich časových záznamů.",
     "billingDraftsManaged": "Vaše organizace v tomto počítači vypnula návrhy od služby stella AI.",
@@ -304,7 +309,6 @@
     "pendingRetry": "Zkusit vytvořit koncepty znovu",
     "previousDay": "Předchozí den",
     "rangeBreakdown": "Kde byl tento čas zaznamenán",
-    "rangeDraftedLeftOut": "{duration}, čas již zahrnutý v konceptech se nepočítá",
     "rangeEmpty": "V tomto úseku se nic nezaznamenalo.",
     "rangeEndBeforeStart": "Nastavte konec až po začátku.",
     "rangeMostlyUnmatched": "Většina úseku nepatří k žádnému spisu, proto není předvyplněn.",
@@ -439,6 +443,7 @@
     "writeDescription": "Zadejte popis tohoto záznamu."
   },
   "agentSubscriptions": {
+    "actions": "Akce pro {name}",
     "antigravity": {
       "checkAgain": "Zkontrolovat znovu",
       "checkFailed": "Přihlášení se nepodařilo ověřit. Za chvíli to zkontrolujte znovu.",
@@ -492,6 +497,7 @@
     "finishingSignIn": "Dokončuje se přihlášení…",
     "install": {
       "activeStays": "Dál se používá verze {version}.",
+      "cancel": "Zrušit instalaci",
       "downloading": "Stahování {name} {version}: {percent} %",
       "failure": {
         "download": "{name} se nepodařilo stáhnout. Zkontrolujte připojení k internetu a zkuste to znovu.",
@@ -505,8 +511,7 @@
       "verifying": "Kontrola {name} {version}"
     },
     "manageUsage": "Spravovat využití",
-    "needsReconnect": "Připojení k ChatGPT vypršelo. Přihlaste se znovu, abyste mohli tarif dál používat.",
-    "notSignedIn": "Nepřihlášeno",
+    "needsReconnect": "Platnost vypršela. Přihlaste se znovu.",
     "notice": {
       "actionFailed": "Nepodařilo se to. Zkuste to znovu.",
       "pasteRejected": "Tato adresa nepatří k aktuálnímu přihlášení. Zkopírujte celou adresu z karty prohlížeče, která se otevřela.",
@@ -514,11 +519,10 @@
     },
     "pasteDescription": "Pokud prohlížeč po přihlášení zobrazí chybovou stránku, zkopírujte její adresu a vložte ji sem.",
     "pasteSubmit": "Dokončit přihlášení",
-    "sectionDescription": "Lokální agenti v aplikaci stella mohou využívat vaše vlastní tarify AI. Využití se započítává do daného tarifu, odděleně od předplatného aplikace stella.",
+    "sectionDescription": "Lokální agenti používají vaše tarify AI. Využití se počítá do příslušného tarifu, ne do předplatného stella.",
     "signIn": "Přihlásit se",
     "signOut": "Odhlásit se",
     "signedIn": "Přihlášeno",
-    "signedInAs": "Přihlášeno jako {email}",
     "signingIn": "Dokončete přihlášení v prohlížeči.",
     "title": "Předplatné AI",
     "useDifferentAccount": "Použít jiný účet"
@@ -551,6 +555,7 @@
     "copySelection": "Kopírovat",
     "create": "Vytvořit",
     "createGroup": "Nová skupina",
+    "createGroupAction": "Vytvořit skupinu",
     "creatingGroup": "Vytváří se skupina…",
     "deleteGroup": "Smazat skupinu",
     "deleteGroupConfirmation": "Co se má stát s klipy ve skupině „{groupName}“?",
@@ -583,6 +588,8 @@
     "groupEmpty": "Tato skupina je prázdná",
     "groupLimitReached": "Můžete vytvořit nejvýše {max} skupin.",
     "groupName": "Název skupiny",
+    "groupNameTaken": "Skupina s tímto názvem už existuje.",
+    "groupNameTooLong": "Použijte nejvýše {limit, number} znaků.",
     "groups": "Skupiny",
     "image": "Obrázek",
     "imageCleanupPending": "Některá smazaná obrazová data se nepodařilo odstranit. Čištění se automaticky zopakuje.",
@@ -603,7 +610,6 @@
     "keepEditing": "Pokračovat v úpravách",
     "keyboardNavigate": "← → procházet",
     "link": "Odkaz",
-    "loadingAutostart": "Kontroluje se spouštění schránky při přihlášení…",
     "loadingClips": "Načítání klipů…",
     "local": "Místní",
     "longClip": "{size}: vloží se celý; z historie zmizí nejpozději den po posledním zkopírování, pokud nemá název ani skupinu a nebyl zachován ze smazané skupiny",
@@ -622,6 +628,7 @@
     "moveGroupEarlier": "Posunout doleva",
     "moveGroupLater": "Posunout doprava",
     "moveToGroup": "Přesunout do skupiny",
+    "newGroupName": "Název nové skupiny",
     "newGroupOption": "Nová skupina…",
     "noGroup": "Bez skupiny",
     "noGroupMatches": "V této skupině nic neodpovídá",
@@ -653,7 +660,6 @@
     },
     "plainText": "Prostý text",
     "plainTextPreview": "Náhled prostého textu",
-    "registryActiveTradeLicences": "Aktivní živnosti",
     "registryAddCompanyFormat": "Přidat vzor specifikace společnosti",
     "registryAddRegistryFormat": "Přidat vzor výsledku z rejstříku",
     "registryClearDefaultFormat": "Zrušit můj výchozí formát",
@@ -677,7 +683,6 @@
     "registryFormatting": "Formátuje se výsledek z rejstříku…",
     "registryIdentifierSearchHint": "Zadejte {identifiers}.",
     "registryLoading": "Načítání připojení k rejstříkům…",
-    "registryNoActiveTradeLicences": "ARES neuvádí žádné aktivní živnosti.",
     "registryPreview": "Náhled obchodního rejstříku",
     "registryPreviewAddress": "Adresa sídla",
     "registryPreviewCompact": "Kompaktní",
@@ -693,8 +698,6 @@
     "registrySearchPlaceholder": "Název společnosti nebo IČO",
     "registrySearching": "Hledání…",
     "registrySelect": "Vybrat rejstřík",
-    "registryTradeLicence": "Živnost",
-    "registryTradeRegisterUnavailable": "Údaje ze živnostenského rejstříku jsou dočasně nedostupné.",
     "registryUnavailable": "Pro vaše jurisdikce nejsou povoleny žádné rejstříky.",
     "registryUseAsDefaultFormat": "Vždy používat tento formát",
     "removeSourceAppExclusion": "Znovu ukládat nové výstřižky z aplikace <bdi>{source}</bdi>",
@@ -706,7 +709,6 @@
     "retryImagePreview": "Zkusit znovu načíst náhled obrázku",
     "save": "Uložit",
     "saveAsNewClip": "Uložit jako nový výstřižek",
-    "savingAutostart": "Ukládá se nastavení spouštění při přihlášení…",
     "savingChanges": "Ukládají se změny…",
     "search": "Hledat v historii schránky",
     "searchOptionExactPhrase": "Přesná fráze",
@@ -717,7 +719,7 @@
     "searchOptionsReset": "Obnovit možnosti hledání",
     "searchPlaceholder": "Hledat v historii schránky",
     "selectionCount": "{count, plural, one {# vybraný klip} few {# vybrané klipy} other {# vybraných klipů}}",
-    "shorterRetentionConfirmation": "Položky starší než nová doba se hned smažou. Pojmenované položky, položky ve skupině a položky ponechané ze smazané skupiny zůstanou. Tuto akci nelze vrátit zpět.",
+    "shorterRetentionConfirmation": "Položky starší než nová doba se hned smažou. Zůstanou výstřižky, které pojmenujete, zařadíte do skupiny nebo si ponecháte při smazání skupiny. Tuto akci nelze vrátit zpět.",
     "showInRecordings": "Zobrazit v nahrávkách",
     "strikethrough": "Přeškrtnuté",
     "timeline": "Časová osa schránky",
@@ -728,15 +730,13 @@
     "unsavedTitle": "Zahodit změny?",
     "welcomeCaptureDescription": "Text a obrázky zkopírované v libovolné aplikaci se zde objeví automaticky.",
     "welcomeCaptureDescriptionTextOnly": "Text zkopírovaný v libovolné aplikaci se zde objeví automaticky.",
-    "welcomeCaptureTitle": "Kopírujte jako obvykle.",
-    "welcomeDescription": "stella uchovává zkopírovaný obsah po ruce, aniž by vás rušila při práci.",
+    "welcomeExample": "Příklad",
     "welcomeHelp": "Jak schránka funguje",
-    "welcomeLocalDescription": "Historie schránky zůstává v tomto počítači.",
-    "welcomeLocalTitle": "Zůstává v tomto zařízení.",
-    "welcomeShortcutDescription": "Stisknutím {shortcut} procházejte historii a vyberte výstřižek.",
-    "welcomeShortcutTitle": "Otevřete ji odkudkoli.",
+    "welcomeHistory": "Historie schránky",
+    "welcomePaused": "Zkratka je pozastavená",
     "welcomeStart": "Začít kopírovat",
-    "welcomeTitle": "Seznamte se se schránkou"
+    "welcomeTitle": "Vše, co zkopírujete, jedinou zkratkou",
+    "welcomeUnavailable": "Zkratka není dostupná"
   },
   "clipboardSettings": {
     "capture": "Ukládat nové výstřižky",
@@ -745,13 +745,15 @@
     "excludedDescription": "Nic, co v těchto aplikacích zkopírujete, se neukládá.",
     "excludedEmpty": "Chcete-li aplikaci vyloučit, klikněte ve schránce pravým tlačítkem na některý její výstřižek a zvolte, že se z ní nové výstřižky ukládat nemají.",
     "groupActions": "Akce pro skupinu {groupName}",
+    "groupPosition": "{name}, {position} z {count}",
     "groupsDescription": "Přetažením skupiny změníte její pořadí ve schránce.",
     "groupsEmpty": "Vytvořte skupinu a ve schránce do ní přetáhněte výstřižky.",
     "history": "Historie",
     "moveGroupDown": "Posunout dolů",
     "moveGroupUp": "Posunout nahoru",
     "recordingsDescription": "Umožní zobrazit schránku na snímcích obrazovky, v nahrávkách a při sdílení obrazovky.",
-    "retentionDescription": "Starší výstřižky se mažou. Výstřižky ve skupině zůstávají."
+    "reorderGroup": "Změnit pořadí skupiny {name}",
+    "retentionDescription": "Starší výstřižky se mažou. Zůstanou výstřižky, které pojmenujete, zařadíte do skupiny nebo si ponecháte při smazání skupiny."
   },
   "dialog": {
     "accountEmail": "Účet",
@@ -857,9 +859,10 @@
     "selfHostSubtitle": "Povolit tomuto webu stella otevírat dokumenty v aplikaci stella desktop.",
     "selfHostTitle": "Připojit tuto vlastní instalaci stella?",
     "selfHostWindowTitle": "Připojit vlastní instalaci stella",
-    "switchConfirm": "Odpojit a připojit",
-    "switchSubtitle": "stella desktop je připojený k účtu {currentEmail}. Odpojit ho a místo něj připojit {email}?",
-    "switchTitle": "Přepnout na jiný účet?",
+    "switchConfirm": "Přepnout",
+    "switchPrivacy": "<detail>Přepisy</detail> z účtu <owner>{account}</owner> zůstanou soukromé.",
+    "switchRetention": "Na tomto počítači zůstanou {days} dní od vytvoření. Otevřít je lze jen z tohoto účtu.",
+    "switchTitle": "Přepnout účet?",
     "switchWindowTitle": "Přepnout účet",
     "takeoverFile": "Soubor Office",
     "takeoverRequester": "Někdo",
@@ -877,6 +880,7 @@
       "title": "Formátovat právní citace"
     },
     "cleanup": {
+      "appType": "Sdílí se typ aplikace, ne její název.",
       "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
       "descriptionCloud": "stella AI navíc opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
       "title": "Upravit pomocí AI",
@@ -897,12 +901,14 @@
       "withdrawn": "Zvolený model už není k dispozici, úprava proto běží automaticky."
     },
     "cleanupPlace": {
+      "appCloud": "Při úpravě se váš text odesílá do cloudu.",
+      "claudeAndCloud": "Text se odesílá do Claude Code a někdy i do cloudu.",
       "cloud": "Cloud",
       "cloudDescription": "Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
-      "computer": "Váš počítač",
-      "computerDescription": "Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes Claude Code na tomto počítači do vašeho vlastního účtu Claude. Když Claude Code nejde použít nebo mu to trvá příliš dlouho, odešle se totéž přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
+      "computerDescription": "Claude Code používá váš účet Claude. Pokud do 1,5 sekundy neodpoví nebo ohlásí chybu, stella odešle text i poskytovateli AI vaší organizace. Text pak mohou mít obě služby. Odesílá se text, nikoli zvuk, spolu s vlastními slovy, pokyny a tím, co níže sdílíte. stella ho neukládá.",
       "lastInCloud": "Poslední úprava proběhla v cloudu.",
-      "nowInCloud": "Úprava zatím běží v cloudu.",
+      "modelCloud": "S tímto modelem se váš text odesílá do cloudu.",
+      "nowInCloud": "Váš text se odesílá do cloudu.",
       "reason": {
         "answerRefused": "Odpověď z Claude Code se nedala použít.",
         "failed": "Claude Code neodpověděl.",
@@ -910,6 +916,7 @@
         "notOffered": "Claude Code není pro váš účet dostupný.",
         "notPermitted": "Vaše role v organizaci nezahrnuje AI, diktát se proto vkládá tak, jak byl rozpoznán.",
         "notReady": "Claude Code nebyl včas připraven.",
+        "serverUpdate": "Pro úpravu diktátu je nutné aktualizovat server stella vaší kanceláře. Do té doby se diktát vkládá tak, jak byl rozpoznán.",
         "slower": "Cloud odpověděl dřív.",
         "usageLimit": "Váš tarif Claude vyčerpal limit využití."
       },
@@ -937,17 +944,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Nejvýše {limit, number} znaků dokumentu, ve kterém jste, aby diktát navázal na to, co píšete.",
+        "summary": "Až {limit, number} znaků.",
         "title": "Sdílet text před kurzorem"
       },
       "windowTitle": {
         "description": "Pomůže odlišit smlouvu od interní poznámky. Názvy oken mohou obsahovat jména klientů nebo názvy spisů.",
+        "summary": "Názvy oken mohou obsahovat jména klientů nebo názvy spisů.",
         "title": "Sdílet název okna"
       }
     },
     "customWords": {
       "add": "Přidat",
       "count": "{count, number} z {limit, number}",
-      "description": "Například jména klientů nebo anglické výrazy, které používáte v češtině. Ukládají se v tomto počítači pro tento účet a odesílají se jen s diktátem, k převodu přes službu stella AI a k úpravě pomocí AI. Když přepisuje model řeči v tomto počítači a úprava pomocí AI je vypnutá, stella opraví jejich pravopis přímo v tomto počítači.",
+      "description": "Například jména klientů nebo anglické výrazy, které používáte v češtině. Slova se ukládají v tomto počítači pro tento účet. U diktátů i nahrávek je stella posílá modelům stella AI pro přepis, které podporují seznamy slov, a při úpravě pomocí AI také službě pro úpravu. Když přepisuje model řeči v tomto počítači a úprava pomocí AI je vypnutá, stella opraví jejich pravopis přímo v tomto počítači.",
       "duplicate": "Toto slovo už v seznamu je.",
       "failed": "Seznam se nepodařilo uložit. Zkuste to znovu.",
       "full": "Seznam pojme nejvýše {limit, number} slov. Chcete-li přidat další, nějaké odeberte.",
@@ -963,6 +972,7 @@
         "title": "Chybné přepisy výrazu {word}"
       },
       "remove": "Odebrat {word}",
+      "summary": "AI může tato slova dostat s diktáty i nahrávkami.",
       "title": "Slova a jména, která má stella psát správně",
       "transfer": {
         "added": "Nová slova: {count, number}",
@@ -980,6 +990,7 @@
         "misheardLeftOut": "Vynechané chybné přepisy: {count, number}",
         "mode": "Způsob importu",
         "notText": "Soubor není textový soubor ani CSV.",
+        "options": "Možnosti slov",
         "overLimit": "Nad limit {limit, number} slov, vynechána: {count, number}",
         "removed": "Ze seznamu odeberou: {count, number}",
         "repeated": "Opakovaná v souboru: {count, number}",
@@ -995,6 +1006,7 @@
     "description": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč se převádí na tomto počítači a neukládá se.",
     "descriptionCloud": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč převádí stella AI a stella ji neukládá.",
     "destination": {
+      "audioLeaves": "Zvuk opouští tento počítač.",
       "chooseModel": "Zvolte model",
       "cloud": "stella AI",
       "cloudDescription": "Zvuk opustí tento počítač: k převodu se odešle do aplikace stella a přes poskytovatele AI aplikace stella k poskytovateli vybraného modelu. stella ho neukládá.",
@@ -1007,6 +1019,7 @@
       "retainsData": "Uchovává váš zvuk",
       "retainsDataTitle": "{provider} si ponechává, co diktujete",
       "retainsDataWarning": "Tento model běží na účtu bez nulového uchovávání dat. {provider} ukládá zvuk i přepis všeho, co nadiktujete, podle vlastních podmínek a mimo kontrolu stella. Nediktujte s ním důvěrné ani klientské informace.",
+      "retentionSummary": "{provider} ukládá zvuk. Neposílejte údaje klientů.",
       "title": "Převádět pomocí",
       "unavailable": "Převod pomocí stella AI teď není k dispozici. Zkuste to později.",
       "unavailableProvider": "Poskytovatel AI vaší organizace převod řeči nenabízí.",
@@ -1018,6 +1031,7 @@
     "downloading": "Stahování řečového modelu: {percent} %",
     "failure": {
       "accessibility": "Povolte přístup Zpřístupnění, aby stella mohla psát do jiných aplikací.",
+      "aiNotPermitted": "Vaše role neumožňuje diktování v cloudu.",
       "cloudTranscription": "stella AI tento diktát nepřevedla a řečový model v tomto počítači není. Zkuste to znovu, nebo u „Převádět pomocí“ zvolte „Tento počítač“ a model stáhněte.",
       "focusChanged": "Než byl text připraven, přepnuli jste do jiné aplikace, takže se nic nenapsalo. Zkuste to znovu.",
       "focusUnconfirmed": "stella nemohla ověřit, která aplikace je aktivní, takže se nic nenapsalo. Zkuste to znovu.",
@@ -1026,6 +1040,7 @@
       "modelMissing": "Nejprve stáhněte řečový model.",
       "nothingHeard": "stella neslyšela žádnou řeč. Zkontrolujte vstupní zařízení v nastavení Zvuku.",
       "passwordField": "Je vybrané pole pro heslo, proto se diktát neuložil ani nenapsal.",
+      "serverUpdate": "Pro diktování v cloudu je nutné aktualizovat server stella vaší kanceláře.",
       "shortcutHeld": "Pusťte klávesy zkratky, aby se text mohl napsat. Nic se nenapsalo, zkuste to znovu.",
       "transcription": "Převod se nezdařil. Zkuste to znovu."
     },
@@ -1055,13 +1070,16 @@
       "writtenAs": "Správně"
     },
     "groups": {
+      "basics": "Základy",
       "cleanup": "Úprava",
       "shortcut": "Zkratka",
       "thisComputer": "Na tomto počítači",
-      "transcription": "Přepis"
+      "transcription": "Přepis",
+      "wordsAndFixes": "Slova a opravy"
     },
     "holdKey": {
       "description": "Ostatní zkratky s touto klávesou fungují dál.",
+      "keyboardAction": "V nastavení Klávesnice zvolte pro {shortcut} „Nedělat nic“.",
       "openKeyboardSettings": "Otevřít nastavení Klávesnice",
       "right": "Pravý {key}",
       "systemRespondsMac": "{shortcut} používá i macOS, například pro emoji. V nastavení Klávesnice zvolte „Nedělat nic“.",
@@ -1069,6 +1087,7 @@
       "unavailable": "stella na tomto počítači nemůže sledovat {shortcut}. Zvolte jinou klávesu.",
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."
     },
+    "holdToSpeak": "Podržte <key>{shortcut}</key> a mluvte.",
     "instructionPhrases": {
       "description": "Na konci diktování řekněte jednu z těchto frází a pak, jak text napsat, třeba „formálněji“. Úprava se jím řídí jen u tohoto diktování. Pokyn se nikdy nenapíše, a když je úprava vypnutá, vynechá se.",
       "phrases": "Fráze, kterými začíná pokyn",
@@ -1094,6 +1113,7 @@
     "learnFromEdits": {
       "description": "Vypnuto, dokud to nezapnete. Nejvýše {seconds, number} sekund po diktátu, dokud je jeho pole aktivní, stella toto pole znovu čte, aby viděla, jak nadiktovaná slova opravujete. Nikdy pole pro heslo ani okno aplikace stella. Co přečte, zůstává na tomto počítači a pak se zapomene; uchovají se jen opravená slova, spolu s vašimi dalšími opravami.",
       "managed": "Vaše organizace vypnula učení z vašich úprav.",
+      "summary": "Po diktování čte pole znovu až {seconds, number} sekund.",
       "title": "Učit se z vašich úprav"
     },
     "learned": {
@@ -1188,7 +1208,8 @@
       "label": "Co jste zatím nadiktovali",
       "listening": "Poslouchám…",
       "locked": "Poslouchám bez držení…",
-      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte."
+      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte.",
+      "tapHint": "Pro diktování bez držení stiskněte dvakrát {key}"
     },
     "removeFailed": "Model řeči se nepodařilo odstranit. Zkuste to znovu.",
     "removeModel": "Odebrat",
@@ -1220,6 +1241,7 @@
     "transcribeRecording": {
       "description": "Hlasovou poznámku nebo jednání až do 4 hodin převede na text.",
       "failed": "Okno se nepodařilo otevřít. Zkuste to znovu.",
+      "limit": "Až čtyři hodiny.",
       "open": "Otevřít",
       "title": "Přepsat nahrávku"
     },
@@ -1336,24 +1358,30 @@
     "checkpointDelayedTitle": "Změny zatím nejsou synchronizované",
     "diagnosticsCopiedBody": "Vložte ji do žádosti o podporu, když bude potřeba.",
     "diagnosticsCopiedTitle": "Diagnostika zkopírována",
-    "editsSetAsideBody": "Neuložené úpravy byly odloženy. Znovu se připojte ke stejnému účtu a otevřete složku pro obnovení v Nastavení.",
+    "documentRemovedTitle": "Dokument byl přesunut nebo už není dostupný",
+    "earlierEditsKeptBody": "{fileName}: starší kopie s neuloženými úpravami může být stále otevřená. Až ji zavřete, najdete ji v Nastavení › Odložené úpravy a můžete ji nahrát do aplikace stella jako novou verzi.",
+    "earlierEditsKeptTitle": "Dřívější úpravy zůstaly zachovány",
+    "editingEndedTitle": "Úpravy v aplikaci stella skončily",
+    "editsSetAsideBody": "Neuložené úpravy zůstávají v tomto počítači v Nastavení › Odložené úpravy, a to pro účet, ve kterém vznikly. Pokud je dokument v aplikaci stella dál k dispozici, otevřete tam složku a nahrajte kopii jako novou verzi.",
     "editsSetAsideTitle": "Úpravy odloženy",
     "finalizeDelayedPreserved": "Vaše kopie v tomto počítači zůstává zachována a stella to zkusí znovu",
     "finalizeDelayedResumed": "stella to za chvíli zkusí znovu",
     "finalizeDelayedTitle": "Finální verze zatím není uložená",
     "openedBody": "{fileName} je připraven k úpravám. {subtitle}",
+    "openedNewerVersion": "Vaše uložené úpravy vycházejí z verze {baseVersion}; aktuální je už verze {currentVersion}",
     "openedRecovered": "Obnovena poslední verze",
     "openedResumed": "Úpravy obnoveny na tomto zařízení",
     "openedSaveNormally": "Ukládejte jako obvykle",
     "openedTitle": "Otevřeno v aplikaci stella desktop",
+    "permissionRevokedTitle": "Tento dokument už nemůžete upravovat",
     "proxyBlockedBody": "Systémové nastavení proxy uvádí pro některá připojení jen proxy servery, které stella nemůže použít. Přidejte v něm proxy server HTTP, HTTPS nebo SOCKS nebo povolte přímé připojení, případně se obraťte na správce IT.",
     "proxyBlockedTitle": "Nastavení proxy blokuje aplikaci stella",
     "recoveryResetBody": "stella desktop nemohl přečíst svá data obnovy, a proto je resetoval. Pokud jste upravovali dokument, otevřete ho znovu z aplikace stella.",
     "recoveryResetTitle": "Data obnovy byla resetována",
     "revisionCreatedBody": "{fileName} uložen jako verze {versionNumber}. Úpravy na desktopu dokončeny",
     "revisionCreatedTitle": "Nová verze uložena",
-    "sessionClosedSaved": "{fileName}: kopie zůstává v Dočasných pracovních kopiích",
-    "sessionClosedUnsaved": "{fileName}: máte neuložené lokální úpravy. Svou kopii najdete v Dočasných pracovních kopiích.",
+    "sessionClosedSaved": "{fileName}: kopie zůstává v tomto počítači v Nastavení › Odložené úpravy.",
+    "sessionClosedUnsaved": "{fileName}: vaše neuložené úpravy najdete v Nastavení › Odložené úpravy. Otevřete tam složku a nahrajte kopii do aplikace stella jako novou verzi.",
     "takenOverBody": "{fileName}: chcete-li v úpravách pokračovat tady, otevřete soubor znovu z aplikace stella",
     "takenOverLocalError": "Úpravy na desktopu přesunuty na jiné zařízení. Tato lokální kopie je zachována.",
     "takenOverTitle": "Úpravy přesunuty na jiné zařízení"
@@ -1531,6 +1559,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Diagnostiku se nepodařilo zkopírovat. Zkuste to znovu.",
     "errorDisconnectAccount": "Váš účet se nepodařilo odpojit. Zkontrolujte připojení k internetu a zkuste to znovu.",
+    "errorDisconnectSpace": "Na tomto počítači není dost místa k dokončení. Uvolněte místo a zkuste to znovu.",
     "errorEmailSupport": "Vaši poštovní aplikaci se nepodařilo otevřít. Zkontrolujte, zda je v tomto počítači nastavená výchozí poštovní aplikace, a zkuste to znovu.",
     "errorOpenStellaWeb": "Aplikaci stella web se nepodařilo otevřít. Zkontrolujte, zda je v tomto počítači nastavený výchozí prohlížeč, a zkuste to znovu.",
     "errorPermissions": "Toto oprávnění se nepodařilo načíst nebo změnit. Změňte ho v nastavení systému.",
@@ -1590,7 +1619,7 @@
     "reconnectHostDescription": "Propojení s {host} je třeba obnovit. Schvalte tento počítač znovu v prohlížeči.",
     "reconnectNeeded": "Je potřeba znovu připojit",
     "reconnectToStella": "Znovu připojit k aplikaci stella web",
-    "recoveryBody": "Neuložené úpravy se zde uchovávají pro váš účet. Otevřete složku a obnovte je.",
+    "recoveryBody": "Neuložené úpravy se zde uchovávají pro váš účet. Otevřete složku a nahrajte potřebnou kopii do aplikace stella jako novou verzi dokumentu.",
     "recoveryError": "Složku pro obnovení se nepodařilo otevřít. Zkuste to znovu.",
     "recoveryFilePending": "Čeká se na odložení",
     "recoveryOpenFolder": "Otevřít složku pro obnovení",
@@ -1730,7 +1759,7 @@
       "localMissing": "Abyste mohli přepisovat v tomto počítači, stáhněte si v Nastavení v části Diktování řečový model.",
       "localMissingCloud": "Stáhněte si v Nastavení v části Diktování řečový model, nebo přepisujte pomocí stella AI.",
       "modelFailed": "Model stella AI se nepodařilo načíst, takže stella AI teď nemůže přepisovat. Zkuste to znovu, nebo přepisujte na tomto počítači.",
-      "retainsData": "Berte prosím na vědomí podmínky zpracování společnosti {provider}.",
+      "retainsData": "{provider} ukládá nahrávku a přepis podle vlastních podmínek mimo kontrolu aplikace stella. Neposílejte důvěrné informace ani údaje klientů.",
       "thisComputer": "Tento počítač",
       "title": "Přepsat pomocí",
       "useLocal": "Pro přepis nahrávky vyberte tento počítač."
@@ -1749,6 +1778,7 @@
       "cloud": "stella AI nedokázala přepsat část nahrávky. Dosavadní text zůstává; zkuste to později.",
       "load": "Okno se nepodařilo načíst. Zkuste to znovu.",
       "modelMissing": "Řečový model v tomto počítači není. Stáhněte si ho v Nastavení v části Diktování.",
+      "recording": "Nahrávku se nepodařilo přepsat. Než okno zavřete, uložte ji.",
       "start": "Přepis se nepodařilo spustit. Zkuste to znovu.",
       "thisComputer": "Řečový model v tomto počítači nedokázal přepsat část nahrávky. Dosavadní text zůstává.",
       "tooLong": "Nahrávka je delší než 4 hodiny. Dosavadní text zůstává.",
@@ -1769,7 +1799,6 @@
       "gone": "Tento přepis už není uložen. Zkopírujte text, abyste o změny nepřišli.",
       "goneDescription": "Tento přepis už v tomto počítači není uložen, takže poslední změny nelze uložit. Nejdřív zkopírujte text, nebo změny zahoďte a pokračujte.",
       "keepFailed": "Změny se nepodařilo uložit v tomto počítači.",
-      "keepOpen": "Nechat otevřené",
       "loadFailed": "Přepisy se nepodařilo načíst.",
       "new": "Nový přepis",
       "notCleaned": "Tento přepis nebyl upraven.",
@@ -1841,8 +1870,13 @@
       "matter": "spis {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "V nahrávce nebyla nalezena žádná řeč.",
+      "recordingDelete": "Smazat tuto nahrávku?",
+      "recordingSaveFailed": "Nahrávku se nepodařilo uložit. Zkuste to znovu.",
+      "recordingSaved": "Nahrávka je uložená.",
+      "recordingUnsaved": "Nahrávka není uložená.",
       "saveAs": "Uložit jako",
       "saveFailed": "Přepis se nepodařilo zkopírovat ani uložit. Zkuste to znovu.",
+      "saveRecording": "Uložit nahrávku",
       "saveRecordingToMatter": "Uložit nahrávku a text do spisu",
       "saveToMatter": "Uložit text do spisu",
       "saveToMatterFailed": "Přepis se nepodařilo uložit do spisu. Zkuste to znovu.",

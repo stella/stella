@@ -22,10 +22,10 @@ const ACCOUNT_EXPIRED_KEY: &str = "account:expired:v1";
 const ACCOUNT_DEVICE_KEY: &str = "account:device-key:pkcs8:v1";
 const ACCOUNT_ROTATION_KEY: &str = "account:rotation:v1";
 const ACCOUNT_KEYS_TO_DELETE: [&str; 4] = [
-  ACCOUNT_CONNECTION_KEY,
   LEGACY_REGISTRY_ACCOUNT_KEY,
-  ACCOUNT_EXPIRED_KEY,
   ACCOUNT_ROTATION_KEY,
+  ACCOUNT_EXPIRED_KEY,
+  ACCOUNT_CONNECTION_KEY,
 ];
 
 fn delete_named_credential(key: &str) -> Result<(), String> {
@@ -39,7 +39,12 @@ fn delete_account_keys(
   mut delete: impl FnMut(&str) -> Result<(), String>,
 ) -> Result<(), String> {
   let mut failure = None;
+  // Retain the owner for a retry if any other deletion failed. The
+  // device key has already been removed by device_proof::unlink.
   for key in ACCOUNT_KEYS_TO_DELETE {
+    if key == ACCOUNT_CONNECTION_KEY && failure.is_some() {
+      break;
+    }
     if let Err(error) = delete(key)
       && failure.is_none()
     {
@@ -229,6 +234,10 @@ fn set_platform_default_store(
 
 /// Store a session token in the OS keychain.
 pub fn store_token(session_id: &str, token: &str) -> Result<(), String> {
+  // A test never writes to the keychain of the person running it.
+  if cfg!(test) {
+    return Ok(());
+  }
   entry(session_id)?
     .set_password(token)
     .map_err(|e| format!("keychain store error: {e}"))
@@ -485,14 +494,20 @@ pub async fn clear_account_expired() -> Result<(), String> {
     .map_err(with_cause_logged("Account Keychain task failed"))?
 }
 
+pub(crate) fn account_device_key_present() -> Result<bool, String> {
+  read_device_key().map(|value| value.map(zeroize::Zeroizing::new).is_some())
+}
+
+fn read_device_key() -> Result<Option<String>, String> {
+  match named_entry(ACCOUNT_DEVICE_KEY)?.get_password() {
+    Ok(value) => Ok(Some(value)),
+    Err(Error::NoEntry) => Ok(None),
+    Err(_) => Err("Desktop device Keychain read failed".into()),
+  }
+}
+
 pub(crate) async fn get_account_device_key() -> Result<Option<String>, String> {
-  let read = tokio::task::spawn_blocking(|| {
-    match named_entry(ACCOUNT_DEVICE_KEY)?.get_password() {
-      Ok(value) => Ok(Some(value)),
-      Err(Error::NoEntry) => Ok(None),
-      Err(_) => Err("Desktop device Keychain read failed".into()),
-    }
-  });
+  let read = tokio::task::spawn_blocking(read_device_key);
   tokio::time::timeout(std::time::Duration::from_secs(5), read)
     .await
     .map_err(with_cause_logged("Desktop device Keychain read timed out"))?
@@ -558,7 +573,7 @@ mod tests {
   }
 
   #[test]
-  fn account_cleanup_attempts_the_legacy_key_after_a_current_key_failure() {
+  fn account_cleanup_attempts_the_legacy_key_before_a_current_key_failure() {
     let mut deleted = Vec::new();
     let error = delete_account_keys(|key| {
       deleted.push(key.to_string());
@@ -572,6 +587,32 @@ mod tests {
     assert_eq!(error, "current key failure");
     assert_eq!(deleted, ACCOUNT_KEYS_TO_DELETE);
   }
+  #[test]
+  fn every_failed_key_deletion_keeps_the_owner_until_the_retry_succeeds() {
+    for failing in ACCOUNT_KEYS_TO_DELETE {
+      let mut stored = ACCOUNT_KEYS_TO_DELETE.to_vec();
+      let result = delete_account_keys(|key| {
+        if key == failing {
+          return Err("unavailable".into());
+        }
+        stored.retain(|saved| *saved != key);
+        Ok(())
+      });
+      assert!(result.is_err());
+      let expected: Vec<_> = ACCOUNT_KEYS_TO_DELETE
+        .into_iter()
+        .filter(|key| *key == failing || *key == ACCOUNT_CONNECTION_KEY)
+        .collect();
+      assert_eq!(stored, expected);
+      delete_account_keys(|key| {
+        stored.retain(|saved| *saved != key);
+        Ok(())
+      })
+      .unwrap();
+      assert!(stored.is_empty());
+    }
+  }
+
   #[test]
   fn expiry_marker_is_durable_before_secret_cleanup_and_survives_its_failure() {
     let marked = std::cell::Cell::new(false);

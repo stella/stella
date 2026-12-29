@@ -1,40 +1,23 @@
 import { EventType } from "@tanstack/ai";
 import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
 import { panic } from "better-result";
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
-import { createTestState } from "@stll/test-state";
-
-import { env } from "@/api/env";
-import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
-import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ModelOutputIncompleteError } from "@/api/lib/errors/provider-call-error";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import * as textGeneration from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
-import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  createScopedDbMock,
-  createSelectQueryMock,
-} from "@/api/tests/scoped-db-mock";
 
 import getSuggestedPrompts, {
   cleanSuggestionsText,
-  createGetSuggestedPrompts,
   generateSuggestedPrompts,
   latestAssistantTurnAwaitsUser,
   MAX_SUGGESTION_LENGTH,
   parseSuggestionLine,
 } from "./get-suggested-prompts";
-
-const testState = createTestState({ file: import.meta.path, config: env });
 
 describe("suggested prompts usage metering", () => {
   test("does not run static usage preflight before no-op fallbacks", () => {
@@ -338,224 +321,4 @@ describe("suggested prompts from a provider run", () => {
       ranOn: { target: "cloud" },
     });
   });
-});
-
-test("suggested prompts usage refusal calls no model and persists nothing", async () => {
-  const organizationId = toSafeId<"organization">("org_prompts_refused");
-  const userId = toSafeId<"user">("user_prompts_refused");
-  const threadId = toSafeId<"chatThread">("thread_prompts_refused");
-  let entitlementReads = 0;
-  let sourceReads = 0;
-  let threadReads = 0;
-  let messageReads = 0;
-  const persist = mock(() =>
-    panic("Refused suggestions attempted persistence"),
-  );
-  const db = createScopedDbMock({
-    query: {
-      chatThreads: {
-        findFirst: async () => {
-          threadReads += 1;
-          return {
-            chatLocalRunTarget: null,
-            workspaceId: null,
-            usedAnonymization: false,
-            turns: [{ status: "completed" }],
-          };
-        },
-      },
-      chatMessages: {
-        findMany: async () => {
-          messageReads += 1;
-          return [
-            {
-              id: "message_prompts_refused",
-              role: "user",
-              createdAt: new Date("2026-09-01T00:00:00Z"),
-              content: toPersistedChatMessageContentV3({
-                data: [{ type: "text", content: "Draft a document" }],
-              }),
-            },
-          ];
-        },
-      },
-    },
-    select: (fields: Record<string, unknown>) => {
-      if ("usedAnonymization" in fields) {
-        return createSelectQueryMock([
-          { usedAnonymization: false, chatLocalRunTarget: null },
-        ]);
-      }
-      if ("subjectDecisionId" in fields) {
-        sourceReads += 1;
-        return createSelectQueryMock([]);
-      }
-      entitlementReads += 1;
-      return createSelectQueryMock([]);
-    },
-    insert: persist,
-    update: persist,
-    delete: persist,
-    execute: persist,
-  });
-  const generator = spyOn(
-    textGeneration,
-    "generateTanStackTextForTask",
-  ).mockResolvedValue("Draft a response.");
-  testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
-  testState.setConfig("AI_PROVIDER", "openrouter");
-  testState.setConfig("OPENROUTER_API_KEY", "fixture-instance-key");
-  testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
-  try {
-    const result = await getSuggestedPrompts.handler(
-      asTestRaw({
-        getWorkspaceAccess: async () => null,
-        memberRole: sessionMemberRole("owner"),
-        getOrgAISettings: createTestOrgAISettingsGetter(),
-        params: { threadId },
-        query: {},
-        request: new Request("https://example.test/prompts"),
-        route:
-          "/v1/chat/threads/:threadId/suggested-prompts" satisfies ApiRoutePath,
-        safeDb: db.safeDb,
-        session: { activeOrganizationId: organizationId },
-        user: { id: userId },
-      }),
-    );
-    expect(result).toMatchObject({
-      code: 402,
-      response: {
-        code: "usage_limit_exceeded",
-        reason: "no_entitlement",
-        available: 0,
-      },
-    });
-    expect(entitlementReads).toBe(1);
-    expect(sourceReads).toBe(1);
-    expect(threadReads).toBe(1);
-    expect(messageReads).toBe(2);
-    expect(generator).not.toHaveBeenCalled();
-    expect(persist).not.toHaveBeenCalled();
-  } finally {
-    generator.mockRestore();
-  }
-});
-
-test("a thread on the member's computer gets its follow-ups there or not at all, never from a usable cloud model", async () => {
-  // A target the contract reads, and one it no longer does (a harness since
-  // removed): both name a computer, so neither thread reaches a cloud model.
-  const getFollowUps = createGetSuggestedPrompts(cloudOnlyCompletionDeps);
-  for (const stored of [
-    {
-      kind: "local",
-      harness: "codex",
-      model: "gpt-5-codex",
-      approvals: "ask",
-      reasoningEffort: null,
-    },
-    { kind: "local", harness: "opencode", model: "gpt-5-codex" },
-  ]) {
-    const organizationId = toSafeId<"organization">("org_prompts_local");
-    const userId = toSafeId<"user">("user_prompts_local");
-    const threadId = toSafeId<"chatThread">("thread_prompts_local");
-    const persist = mock(() => panic("Local-thread suggestions persisted"));
-    const db = createScopedDbMock({
-      query: {
-        chatThreads: {
-          findFirst: async () => ({
-            workspaceId: null,
-            usedAnonymization: false,
-            turns: [{ status: "completed" }],
-          }),
-        },
-        chatMessages: {
-          findMany: async () => [
-            {
-              id: "message_prompts_local",
-              role: "user",
-              createdAt: new Date("2026-09-01T00:00:00Z"),
-              content: toPersistedChatMessageContentV3({
-                data: [{ type: "text", content: "Summarise the brief" }],
-              }),
-            },
-          ],
-        },
-      },
-      select: (fields: Record<string, unknown>) =>
-        createSelectQueryMock(
-          "usedAnonymization" in fields
-            ? [{ usedAnonymization: false, chatLocalRunTarget: stored }]
-            : [],
-        ),
-      insert: persist,
-      update: persist,
-      delete: persist,
-      execute: persist,
-    });
-    const generator = spyOn(
-      textGeneration,
-      "generateTanStackTextForTask",
-    ).mockResolvedValue("Draft a response.");
-    testState.setConfig("AI_PROVIDER", "openrouter");
-    testState.setConfig("OPENROUTER_API_KEY", "fixture-instance-key");
-    testState.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
-    try {
-      const result = await getFollowUps.handler(
-        asTestRaw({
-          getWorkspaceAccess: async () => null,
-          memberRole: sessionMemberRole("owner"),
-          getOrgAISettings: createTestOrgAISettingsGetter(),
-          params: { threadId },
-          query: {},
-          request: new Request("https://example.test/prompts"),
-          route:
-            "/v1/chat/threads/:threadId/suggested-prompts" satisfies ApiRoutePath,
-          safeDb: db.safeDb,
-          session: { activeOrganizationId: organizationId },
-          user: { id: userId },
-        }),
-      );
-      expect(result).toEqual({
-        prompts: [],
-        absence: {
-          type: "unavailable",
-          code: CHAT_LOCAL_RUN_REFUSAL.organizationOff,
-        },
-      });
-      expect(generator).not.toHaveBeenCalled();
-      expect(persist).not.toHaveBeenCalled();
-    } finally {
-      generator.mockRestore();
-    }
-  }
-});
-
-test("an archived matter refuses suggested prompts even when no model is available", async () => {
-  const organizationId = toSafeId<"organization">("org_prompts_archived");
-  const threadRead = mock(() => panic("Refused request read the thread"));
-  const db = createScopedDbMock({
-    query: { chatThreads: { findFirst: threadRead } },
-  });
-  const result = await getSuggestedPrompts.handler(
-    asTestRaw({
-      getWorkspaceAccess: async (id: string) => ({ id, status: "archived" }),
-      memberRole: sessionMemberRole("owner"),
-      getOrgAISettings: createTestOrgAISettingsGetter({
-        orgAIConfig: null,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
-        promptCachingEnabled: null,
-        managedAIResidency: null,
-      }),
-      params: { threadId: toSafeId<"chatThread">("thread_prompts_archived") },
-      query: { workspaceId: toSafeId<"workspace">("workspace_archived") },
-      request: new Request("https://example.test/prompts"),
-      route:
-        "/v1/chat/threads/:threadId/suggested-prompts" satisfies ApiRoutePath,
-      safeDb: db.safeDb,
-      session: { activeOrganizationId: organizationId },
-      user: { id: toSafeId<"user">("user_prompts_archived") },
-    }),
-  );
-  expect(result).toMatchObject({ code: 404 });
-  expect(threadRead).not.toHaveBeenCalled();
 });

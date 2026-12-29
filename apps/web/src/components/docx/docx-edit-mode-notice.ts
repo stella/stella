@@ -70,6 +70,17 @@ const EDIT_MODE_BLOCKED_MESSAGES = {
   }
 >;
 
+/** Tells the person why their draft did not open; no change was asked for. */
+export const notifyDraftNotOpened = (
+  reason: DocxEditModeBlockReason,
+  t: ReturnType<typeof useTranslations<never>>,
+) => {
+  stellaToast.add({
+    type: "info",
+    title: t(EDIT_MODE_BLOCKED_MESSAGES[reason].description),
+  });
+};
+
 /** Tells the person why the change they asked for did not go in. */
 export const notifyEditModeBlocked = (
   reason: DocxEditModeBlockReason,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -33,8 +33,8 @@ describe("locateDeadlineQuote", () => {
     expect(locateDeadlineQuote("do 15 dnů", "   ")).toBeNull();
   });
 
-  test("every exact substring is found where its text matches", () => {
-    assertProperty(
+  test("every exact substring is found where its text matches", async () => {
+    await assertProperty(
       "every exact substring is found where its text matches",
       fc.property(prose, fc.nat(), fc.nat(), (text, from, length) => {
         const start = from % text.length;
@@ -46,8 +46,8 @@ describe("locateDeadlineQuote", () => {
     );
   });
 
-  test("a quote whose whitespace differs from the text still finds the same words", () => {
-    assertProperty(
+  test("a quote whose whitespace differs from the text still finds the same words", async () => {
+    await assertProperty(
       "a quote whose whitespace differs from the text still finds the same words",
       fc.property(
         fc.array(word, { minLength: 1, maxLength: 12 }),

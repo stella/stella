@@ -273,7 +273,7 @@ describe("concurrent skill edits", () => {
     );
   });
 
-  test("a member who may not manage the skill is refused before anything is written", async () => {
+  test("an unpublished team skill stays hidden from readers on update", async () => {
     const skillId = await seedSkill({ publication: "unpublished" });
 
     const result = await updateSkill.handler(
@@ -290,7 +290,7 @@ describe("concurrent skill edits", () => {
       }),
     );
 
-    expect(handlerFailure(result)?.code).toBe(403);
+    expect(handlerFailure(result)?.code).toBe(404);
     const [row] = await testDb
       .select({ description: agentSkills.description })
       .from(agentSkills)

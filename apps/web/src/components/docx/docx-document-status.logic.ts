@@ -12,7 +12,9 @@ export type DocxDocumentStatus =
   | "loading"
   | "saving"
   | "saved"
+  | "synced"
   | "saveFailed"
+  | "storageFull"
   | "copyKept"
   | "reconnecting"
   | "viewOnly";
@@ -23,8 +25,10 @@ const NEEDS_ATTENTION = {
   loading: false,
   reconnecting: true,
   saved: false,
+  synced: false,
   saveFailed: true,
   saving: false,
+  storageFull: true,
   viewOnly: false,
 } as const satisfies Record<DocxDocumentStatus, boolean>;
 
@@ -35,6 +39,7 @@ const STATUS_BY_AUTOSAVE = {
   failed: "saveFailed",
   kept: "copyKept",
   pending: "saving",
+  storageFull: "storageFull",
   synced: "saved",
   syncing: "saving",
 } as const satisfies Record<AutosaveStatus, DocxDocumentStatus>;
@@ -48,7 +53,7 @@ const STATUS_BY_ROOM = {
   kept: "viewOnly",
   readOnly: "viewOnly",
   reconnecting: "reconnecting",
-  synced: "saved",
+  synced: "synced",
 } as const satisfies Record<RoomStatus, DocxDocumentStatus>;
 
 type ResolveDocxDocumentStatusOptions = {
@@ -83,7 +88,7 @@ type ShownDocxDocumentStatusOptions = {
   surface: DocxEditorSurface;
 };
 
-const HEADER_BY_SURFACE = {
+export const HEADER_BY_SURFACE = {
   fullView: DOCX_EDITOR_SLOT.main,
   inspector: DOCX_EDITOR_SLOT.inspector,
 } as const satisfies Record<DocxEditorSurface, DocxEditorSlotName>;

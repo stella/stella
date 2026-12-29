@@ -126,6 +126,10 @@ impl Default for DesktopNotificationPreferences {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedAccountSnapshot {
+  /// Display only. Older saved links have no organization label.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(test, ts(optional))]
+  pub organization_name: Option<String>,
   pub email: String,
   pub name: Option<String>,
   pub verified_at: String,
@@ -248,6 +252,11 @@ pub struct OpenFileRemoteSession {
   pub file_type: DesktopEditFileType,
   pub file_name: String,
   pub last_checkpoint_at: Option<String>,
+  /// The current version, when it is newer than the one these edits started
+  /// from. A server older than this field sends nothing.
+  #[serde(default)]
+  #[cfg_attr(test, ts(type = "number | null"))]
+  pub newer_version_number: Option<i64>,
   pub resumed_from_checkpoint: bool,
   pub session_id: String,
   pub session_token: String,
@@ -286,7 +295,7 @@ pub struct TrustedSelfHostConnection {
 /// Monotonic bridge contract revision. Increment whenever the bridge
 /// surface changes so the web app can require a minimum revision without
 /// coupling to the desktop's literal app version.
-pub const BRIDGE_VERSION: u32 = 71;
+pub const BRIDGE_VERSION: u32 = 82;
 
 /// Versioned contracts advertised to the web app. A client requires the
 /// capability it uses; breaking semantics receive a new capability id.
@@ -535,6 +544,7 @@ mod tests {
   #[test]
   fn linked_account_validation_accepts_authenticated_snapshot() {
     assert!(is_valid_linked_account(&LinkedAccountSnapshot {
+      organization_name: None,
       email: "user@example.com".to_string(),
       name: Some("Test User".to_string()),
       verified_at: "2026-08-31T10:00:00Z".to_string(),
@@ -545,16 +555,19 @@ mod tests {
   fn linked_account_validation_rejects_unbounded_or_invalid_fields() {
     let invalid_accounts = [
       LinkedAccountSnapshot {
+        organization_name: None,
         email: "not-an-email".to_string(),
         name: None,
         verified_at: "2026-08-31T10:00:00Z".to_string(),
       },
       LinkedAccountSnapshot {
+        organization_name: None,
         email: "user@example.com".to_string(),
         name: Some("x".repeat(MAX_LINKED_ACCOUNT_NAME_LENGTH + 1)),
         verified_at: "2026-08-31T10:00:00Z".to_string(),
       },
       LinkedAccountSnapshot {
+        organization_name: None,
         email: "user@example.com".to_string(),
         name: None,
         verified_at: "not-a-time".to_string(),
@@ -630,6 +643,7 @@ mod tests {
         file_type: DesktopEditFileType::Docx,
         file_name: "motion.docx".into(),
         last_checkpoint_at: None,
+        newer_version_number: None,
         resumed_from_checkpoint: false,
         session_id: "rs-1".into(),
         session_token: "tok-abc".into(),
@@ -860,6 +874,45 @@ mod rpc_codegen_tests {
 #[cfg(test)]
 mod fixture_tests {
   use super::*;
+
+  #[test]
+  fn desktop_edit_responses_decode_current_and_legacy_payloads() {
+    #[derive(Deserialize)]
+    struct Replies {
+      stored: CheckpointResponse,
+      replay: CheckpointResponse,
+      legacy: CheckpointResponse,
+      finalized: FinalizeResponse,
+      unchanged: FinalizeResponse,
+    }
+
+    let replies: Replies = serde_json::from_str(include_str!(
+      "../../../../packages/api-contract/src/desktop-edit-responses.fixtures.json"
+    ))
+    .expect("desktop edit replies match the API fixtures");
+    assert!(!replies.stored.noop);
+    assert!(replies.replay.noop);
+    assert_eq!(
+      replies.stored.checkpointed_at,
+      replies.replay.checkpointed_at
+    );
+    assert_eq!(replies.stored.rotated_session_token, Some("a".repeat(64)));
+    assert_eq!(
+      replies.stored.rotated_session_token,
+      replies.replay.rotated_session_token
+    );
+    assert!(replies.legacy.rotated_session_token.is_none());
+    let FinalizeResponse::Finalized {
+      entity_id,
+      version_number,
+    } = replies.finalized
+    else {
+      panic!("expected a published version");
+    };
+    assert_eq!(entity_id, "01930d31-0b22-7000-8000-0123456789ab");
+    assert_eq!(version_number, 2);
+    assert!(matches!(replies.unchanged, FinalizeResponse::NoChanges));
+  }
 
   const APP_SNAPSHOT: &str = include_str!("../../fixtures/rpc/app-snapshot.json");
   const SESSION_SYNCING: &str =

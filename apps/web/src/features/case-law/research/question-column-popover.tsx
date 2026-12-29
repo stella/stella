@@ -227,34 +227,35 @@ export const QuestionColumnPopover = ({
               </div>
             </>
           )}
-          {(may("remove") || may("delete")) && (
+          {may("remove") && (
             <>
               <Separator />
-              {/* Off this search, or out of the organization: two ends of one
-                decision, so they sit together. */}
               <div className="flex flex-col p-1">
-                {may("remove") && (
-                  <Button
-                    className="w-full justify-start"
-                    onClick={() => act("remove")}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <ListMinusIcon />
-                    {t("caseLaw.research.removeFromSearch")}
-                  </Button>
-                )}
-                {may("delete") && (
-                  <Button
-                    className="text-destructive w-full justify-start"
-                    onClick={() => act("delete")}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <Trash2Icon />
-                    {t("workspaces.properties.deleteProperty")}
-                  </Button>
-                )}
+                <Button
+                  className="w-full justify-start"
+                  onClick={() => act("remove")}
+                  size="sm"
+                  variant="ghost"
+                >
+                  <ListMinusIcon />
+                  {t("caseLaw.research.removeFromSearch")}
+                </Button>
+              </div>
+            </>
+          )}
+          {may("delete") && (
+            <>
+              <Separator />
+              <div className="flex flex-col p-1">
+                <Button
+                  className="text-destructive w-full justify-start"
+                  onClick={() => act("delete")}
+                  size="sm"
+                  variant="ghost"
+                >
+                  <Trash2Icon />
+                  {t("folio.deleteColumn")}
+                </Button>
               </div>
             </>
           )}

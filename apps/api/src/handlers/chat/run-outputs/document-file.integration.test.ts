@@ -23,6 +23,7 @@ import {
   type StartedRun,
   startRunDocumentsApi,
 } from "@/api/tests/helpers/run-documents";
+import { runStandingAnswers } from "@/api/tests/helpers/run-standing-answers";
 
 // timeout: a migrated embedded PostgreSQL with forced row-level security.
 setDefaultTimeout(120_000);
@@ -107,6 +108,19 @@ describe("a document's original file for a run", () => {
         metadata: { destination: "local_run", runId: run.runId },
       },
     ]);
+  });
+
+  test("is sent while the run is going, and not once it is stopping or ended", async () => {
+    const run = await api.startRun();
+    const { entityId } = await api.addDocument();
+    const answers = await runStandingAnswers({
+      ask: async () => await ask(run, entityId),
+      owner: { organizationId: api.ids.orgA, userId: api.ids.userA1 },
+      runId: run.runId,
+      testDb: api.testDb,
+    });
+    expect(answers).toEqual({ going: 200, stopping: 404, ended: 404 });
+    expect(await api.deliveriesOf(entityId)).toHaveLength(1);
   });
 
   test("is described and neither sent nor recorded when the computer holds it", async () => {

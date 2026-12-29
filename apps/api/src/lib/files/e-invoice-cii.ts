@@ -1,22 +1,21 @@
 import type { EInvoice } from "@stll/api-contract/e-invoice";
-
 import {
   addressLines,
   amountInCurrency,
   at,
-  attributeOf,
   capLines,
   childrenOf,
   documentTypeFromUnCode,
   type EmbeddedInvoiceFile,
+  invoiceAttribute,
+  type InvoiceXmlNode,
   joined,
   type ParsedEInvoice,
   statedQuantity,
   statedValues,
   textAt,
   textOf,
-} from "@/api/lib/files/e-invoice-nodes";
-import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
+} from "@stll/invoicing/e-invoice-nodes";
 
 // UN/CEFACT Cross Industry Invoice D16B as bound to EN 16931 by
 // CEN/TS 16931-3-3 (Factur-X / ZUGFeRD XML, XRechnung CII).
@@ -24,13 +23,13 @@ import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
 // UNTDID 2379 format 102 is a calendar date written CCYYMMDD.
 const CALENDAR_DATE = /^(\d{4})(\d{2})(\d{2})$/u;
 
-const dateOf = (node: DocumentXmlNode | undefined): string | null => {
+const dateOf = (node: InvoiceXmlNode | undefined): string | null => {
   const value = at(node, "DateTimeString") ?? at(node, "DateString");
   const text = textOf(value);
   if (text === null) {
     return null;
   }
-  if (attributeOf(value, "format") !== "102") {
+  if (invoiceAttribute(value, "format") !== "102") {
     return text;
   }
   const match = CALENDAR_DATE.exec(text);
@@ -46,7 +45,7 @@ const dateOf = (node: DocumentXmlNode | undefined): string | null => {
 const taxIdentifierKind = (scheme: string | null) =>
   scheme === "VA" ? ("vat" as const) : ("tax" as const);
 
-const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
+const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   const address = at(node, "PostalTradeAddress");
   const legal = at(node, "SpecifiedLegalOrganization", "ID");
   return {
@@ -56,7 +55,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
         (registration) => {
           const id = at(registration, "ID");
           const value = textOf(id);
-          const scheme = attributeOf(id, "schemeID");
+          const scheme = invoiceAttribute(id, "schemeID");
           return value === null
             ? []
             : [{ kind: taxIdentifierKind(scheme), scheme, value }];
@@ -67,7 +66,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
         : [
             {
               kind: "registration" as const,
-              scheme: attributeOf(legal, "schemeID"),
+              scheme: invoiceAttribute(legal, "schemeID"),
               value: textOf(legal) ?? "",
             },
           ]),
@@ -79,7 +78,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
             : [
                 {
                   kind: "other" as const,
-                  scheme: attributeOf(id, "schemeID"),
+                  scheme: invoiceAttribute(id, "schemeID"),
                   value,
                 },
               ];
@@ -97,7 +96,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
-export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
+export const readCiiInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const document = at(root, "ExchangedDocument");
   const transaction = at(root, "SupplyChainTradeTransaction");
   const agreement = at(transaction, "ApplicableHeaderTradeAgreement");
@@ -142,7 +141,7 @@ export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
           description:
             textAt(product, "Name") ?? textAt(product, "Description"),
           quantity: textOf(quantity),
-          unitCode: attributeOf(quantity, "unitCode"),
+          unitCode: invoiceAttribute(quantity, "unitCode"),
           unitPrice: textAt(
             line,
             "SpecifiedLineTradeAgreement",
@@ -238,7 +237,7 @@ export const readCiiInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
         return [
           {
             fileName:
-              attributeOf(object, "filename") ??
+              invoiceAttribute(object, "filename") ??
               textAt(reference, "IssuerAssignedID") ??
               "attachment",
             description:

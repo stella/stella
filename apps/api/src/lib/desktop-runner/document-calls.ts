@@ -22,9 +22,9 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import { transitionLifecycle } from "@/api/lib/db/transitions";
 import { exactArgumentsText } from "@/api/lib/desktop-runner/app-calls";
+import { goingChatRun } from "@/api/lib/desktop-runner/run-standing";
 import { DESKTOP_RUNNER_DOCUMENT_CALL_TRANSITIONS } from "@/api/lib/desktop-runner/run-transitions";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
-import { goingChatRun } from "@/api/lib/desktop-runner/tool-grants";
 import { brandPersistedChatThreadId } from "@/api/lib/safe-id-boundaries";
 
 /**

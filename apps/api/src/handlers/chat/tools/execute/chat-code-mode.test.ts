@@ -223,8 +223,8 @@ describe("buildChatCodeMode", () => {
     expect(serialized).not.toContain(WS_UUID);
   });
 
-  test("uses current matter authority for a delayed projected read", async () => {
-    const staleRows = [
+  test("uses current matter authority for each delayed projected read", async () => {
+    const matterRows = [
       {
         id: WS_UUID,
         name: "Revoked matter",
@@ -234,15 +234,20 @@ describe("buildChatCodeMode", () => {
         createdAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     ];
-    const props = buildProps(selectScopedDb(staleRows));
-    const currentScopedDb = selectScopedDb([]);
+    const props = buildProps(selectScopedDb(matterRows));
+    let current = {
+      accessibleWorkspaces: [
+        { id: toSafeId<"workspace">(WS_UUID), status: "active" as const },
+      ],
+      scopedDb: selectScopedDb(matterRows),
+    };
     const codeMode = buildChatCodeMode({
       ...props,
       resolveCurrentExecutionContext: async () =>
         await Promise.resolve(
           Result.ok({
             billingAccess: false,
-            accessibleWorkspaces: [],
+            accessibleWorkspaces: current.accessibleWorkspaces,
             featureAccessSnapshot: createFeatureAccessSnapshot({
               organizationId: props.organizationId,
               userId: props.userId,
@@ -250,8 +255,8 @@ describe("buildChatCodeMode", () => {
             }),
             pinServerValidatedWorkspaceId: () => false,
             role: "owner",
-            safeDb: toSafeDbMock(currentScopedDb),
-            scopedDb: currentScopedDb,
+            safeDb: toSafeDbMock(current.scopedDb),
+            scopedDb: current.scopedDb,
             userEmail: props.userEmail,
           }),
         ),
@@ -260,13 +265,19 @@ describe("buildChatCodeMode", () => {
     if (execute === undefined) {
       throw new Error("execute_typescript tool has no server execute");
     }
+    const listMatters = async (): Promise<unknown> =>
+      await execute({
+        typescriptCode: `const r = await external_list_matters({}); return r.matters;`,
+      });
 
-    const output = await execute({
-      typescriptCode: `const r = await external_list_matters({}); return r.matters;`,
-    });
+    const readable = await listMatters();
+    expect(readable).toMatchObject({ success: true });
+    expect(JSON.stringify(readable)).toContain("Revoked matter");
 
-    expect(output).toMatchObject({ success: true });
-    expect(JSON.stringify(output)).not.toContain("Revoked matter");
+    current = { accessibleWorkspaces: [], scopedDb: selectScopedDb([]) };
+    const afterwards = await listMatters();
+    expect(afterwards).toMatchObject({ success: true });
+    expect(JSON.stringify(afterwards)).not.toContain("Revoked matter");
   });
 
   test("surfaces a projected tool's ChatToolError as an execution failure", async () => {

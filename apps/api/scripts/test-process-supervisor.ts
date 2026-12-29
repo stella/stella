@@ -140,6 +140,7 @@ export class TestProcessSupervisor {
   private readonly deadline: ReturnType<typeof setTimeout>;
   private cancelEscalation: (() => void) | undefined;
   private failure: string | null = null;
+  private timedOutBatch: string | undefined;
   private sequence = 0;
   private readonly childTimeoutMs: number;
   private readonly stopGraceMs: number;
@@ -295,6 +296,7 @@ export class TestProcessSupervisor {
     // A process that never started wrote no JUnit report.
     const notStarted = {
       exitCode: TIMEOUT_EXIT_CODE,
+      timedOutBatch: undefined,
       junitPath: undefined,
       usage: undefined,
       output: "",
@@ -419,6 +421,11 @@ export class TestProcessSupervisor {
       }
     };
     const cancelWatchdog = this.schedule(() => {
+      // Only the first watchdog can own a stop. A sibling timer may
+      // still fire while the supervisor is draining the children.
+      if (!this.stopped() && identity.kind === "batch") {
+        this.timedOutBatch = identity.label;
+      }
       this.stop(
         `${identity.kind} ${identity.label} exceeded ${this.childTimeoutMs}ms wall-clock budget`,
       );
@@ -449,6 +456,7 @@ export class TestProcessSupervisor {
       // Finalize accounting before success is captured in the returned result.
       await memoryWatchdog.stop();
       const result = {
+        timedOutBatch: this.timedOutBatch,
         exitCode:
           this.failure === null ? childExitStatus(child) : TIMEOUT_EXIT_CODE,
         junitPath,

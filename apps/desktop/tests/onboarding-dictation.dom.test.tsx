@@ -396,7 +396,7 @@ test("a chosen stella AI model whose provider keeps the audio warns", async () =
   });
 
   await view.findByText(
-    dictation.destination.retainsDataTitle.replace("{provider}", "ElevenLabs"),
+    dictation.destination.retentionSummary.replace("{provider}", "ElevenLabs"),
   );
 });
 

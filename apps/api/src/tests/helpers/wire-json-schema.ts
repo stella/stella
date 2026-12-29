@@ -3,7 +3,7 @@ import type { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/valida
 import { Ajv } from "ajv";
 import type { ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { AGENT_INPUT_NORMALIZATION_KEY } from "@stll/agent-input";
 
@@ -227,6 +227,95 @@ const collectLiterals = (schema: unknown, into: Set<unknown>): void => {
     }
     collectLiterals(value, into);
   }
+};
+
+const countTexts = (value: unknown): number => {
+  if (typeof value === "string") {
+    return 1;
+  }
+  if (typeof value !== "object" || value === null) {
+    return 0;
+  }
+  let count = 0;
+  for (const nested of Object.values(value)) {
+    count += countTexts(nested);
+  }
+  return count;
+};
+
+/** `value` with its text number `index`, in reading order, made blank. */
+const withBlankText = (value: unknown, index: number): unknown => {
+  let seen = 0;
+  const visit = (node: unknown): unknown => {
+    if (typeof node === "string") {
+      seen += 1;
+      return seen - 1 === index ? " ".repeat(Math.max(node.length, 1)) : node;
+    }
+    if (isUnknownArray(node)) {
+      return node.map(visit);
+    }
+    return isSchemaNode(node)
+      ? Object.fromEntries(
+          Object.entries(node).map(([key, nested]) => [key, visit(nested)]),
+        )
+      : node;
+  };
+  return visit(value);
+};
+
+/** Values a schema describes, each with one of its texts made blank. */
+export const blankTextArbitrary = (schema: unknown): fc.Arbitrary<unknown> =>
+  fc
+    .tuple(schemaValueArbitrary(schema), fc.nat())
+    .map(([value, position]) =>
+      withBlankText(value, position % Math.max(countTexts(value), 1)),
+    );
+
+/** `node` with the empty list at `path` read as an object without keys, or
+ * `undefined` when no empty list stands there. */
+const withListAsObject = (node: unknown, path: readonly string[]): unknown => {
+  const [key, ...rest] = path;
+  if (key === undefined) {
+    return isUnknownArray(node) && node.length === 0 ? {} : undefined;
+  }
+  if (isUnknownArray(node)) {
+    const nested = withListAsObject(node[Number(key)], rest);
+    return nested === undefined ? undefined : node.with(Number(key), nested);
+  }
+  if (!isSchemaNode(node)) {
+    return undefined;
+  }
+  const nested = withListAsObject(node[key], rest);
+  return nested === undefined ? undefined : { ...node, [key]: nested };
+};
+
+/**
+ * Whether the schema accepts `input` once every empty list it refuses in place
+ * of a nested object is read as an object without keys, as the parser reads it.
+ * Each reading is validated again, so any other refusal still counts.
+ */
+export const acceptsEmptyListAsObject = (
+  validate: ValidateFunction,
+  input: unknown,
+): boolean => {
+  let read = input;
+  while (!validate(read)) {
+    const refusal = validate.errors?.find(
+      ({ keyword, params }) =>
+        keyword === "type" && params["type"] === "object",
+    );
+    // A JSON Pointer (RFC 6901); the root itself has no segment.
+    const path = (refusal?.instancePath ?? "")
+      .split("/")
+      .slice(1)
+      .map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
+    const next = path.length === 0 ? undefined : withListAsObject(read, path);
+    if (next === undefined) {
+      return false;
+    }
+    read = next;
+  }
+  return true;
 };
 
 const REMOVE_KEY = Symbol("remove-key");

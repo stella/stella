@@ -3,8 +3,10 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { PlugIcon, ShieldCheckIcon, TriangleAlertIcon } from "@stll/ui/icons";
 
+import { isStellaClient } from "@/components/oauth-consent/client-identity.logic";
 import type { ConsentClientIdentity } from "@/components/oauth-consent/client-identity.logic";
 import { ConsentClientOriginShell } from "@/components/oauth-consent/consent-step.pending";
 import {
@@ -34,7 +36,9 @@ export const ConsentClientTitle = ({
   identity: ConsentClientIdentity;
 }) => {
   const t = useTranslations("consent");
-  const title = t("connectTitle", { clientName: identity.name });
+  const title = t(isStellaClient(identity) ? "signInTitle" : "connectTitle", {
+    clientName: identity.name,
+  });
   if (identity.type !== "verified") {
     return <span className="wrap-anywhere">{title}</span>;
   }
@@ -53,7 +57,16 @@ const ClientVouch = ({ identity }: { identity: ConsentClientIdentity }) => {
     case "verified":
       return <p>{t("verifiedPublisher", { publisher: identity.publisher })}</p>;
     case "unverified":
-      return <p className="font-medium">{t("unverifiedNamed")}</p>;
+      return (
+        <p className="font-medium">
+          <DottedDetail
+            title={t("unverifiedNamed")}
+            detail={t("unverifiedExplanation")}
+          >
+            <span className="text-foreground">{t("unverifiedNamed")}</span>
+          </DottedDetail>
+        </p>
+      );
     case "unknown":
     case "verified_unbranded":
       // The location is known, but it does not identify the publisher, so
@@ -84,24 +97,35 @@ export const ConsentClientOrigin = ({
 }) => {
   const t = useTranslations("consent");
   const format = useFormatter();
-  const loopback = classifyOAuthDestination(info, redirectUri) === "loopback";
+  const destination = classifyOAuthDestination(info, redirectUri);
+  // The server holds a verified app to its registered addresses, so the app's
+  // name says where it returns. Anyone else's app shows the address itself.
+  const returnsToKnownApp =
+    destination === "app" && identity.type === "verified";
   const addresses = oauthReturnAddresses(info, redirectUri);
   return (
     <ConsentClientOriginShell icon={CLIENT_ORIGIN_ICONS[identity.type]}>
       <ClientVouch identity={identity} />
-      {loopback && (
+      {destination === "loopback" && (
         <p className="text-muted-foreground wrap-anywhere">
           {t("returnsLocally", { clientName: identity.name })}
         </p>
       )}
-      {!loopback && addresses.length > 0 && (
+      {returnsToKnownApp && (
         <p className="text-muted-foreground wrap-anywhere">
-          {t.rich("returnsToAddress", {
-            address: format.list(addresses),
-            host: (chunks) => <bdi>{chunks}</bdi>,
-          })}
+          {t("returnsToClient", { clientName: identity.name })}
         </p>
       )}
+      {destination !== "loopback" &&
+        !returnsToKnownApp &&
+        addresses.length > 0 && (
+          <p className="text-muted-foreground wrap-anywhere">
+            {t.rich("returnsToAddress", {
+              address: format.list(addresses),
+              host: (chunks) => <bdi>{chunks}</bdi>,
+            })}
+          </p>
+        )}
       {info.clientIdHost !== null && identity.type !== "verified" && (
         <p className="text-muted-foreground wrap-anywhere">
           {t.rich("publishedBy", {

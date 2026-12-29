@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { panic } from "better-result";
 
 import { Button } from "../components/button";
+import { DecisionBar } from "../components/decision-bar";
 import { CheckIcon, RotateCcwIcon, XIcon } from "../icons";
 import { cn } from "../lib/utils";
 
@@ -109,7 +110,7 @@ export const ReviewDecisionActions = ({
 
   return (
     <div
-      className={cn("flex items-center gap-1.5", className)}
+      className={cn("min-w-0", className)}
       data-slot="review-decision-actions"
     >
       {controls}
@@ -148,72 +149,70 @@ const renderControls = ({
     case "pending":
     case "applying": {
       const acceptRefusal = disabledReason ?? acceptDisabledReason;
-      return (
-        <>
-          {onAccept === undefined ? null : (
-            <Button
-              aria-label={acceptName}
-              disabled={acceptRefusal !== undefined}
-              disabledReason={acceptRefusal}
-              onClick={onAccept}
-              size={size}
-              tooltip={acceptTooltip}
-              variant={ACCEPT_VARIANT[emphasis]}
-            >
-              <CheckIcon />
-              {acceptLabel}
-            </Button>
-          )}
-          {onReject === undefined ? null : (
-            <Button
-              aria-label={rejectName}
-              disabled={disabledReason !== undefined}
-              disabledReason={disabledReason}
-              onClick={onReject}
-              size={size}
-              tooltip={rejectTooltip}
-              variant={REJECT_VARIANT[emphasis]}
-            >
-              <XIcon />
-              {rejectLabel}
-            </Button>
-          )}
-        </>
+      const accept = onAccept && (
+        <Button
+          aria-label={acceptName}
+          disabled={acceptRefusal !== undefined}
+          disabledReason={acceptRefusal}
+          onClick={onAccept}
+          size={size}
+          tooltip={acceptTooltip}
+          variant={ACCEPT_VARIANT[emphasis]}
+        >
+          <CheckIcon />
+          {acceptLabel}
+        </Button>
       );
+      const reject = onReject && (
+        <Button
+          aria-label={rejectName}
+          disabled={disabledReason !== undefined}
+          disabledReason={disabledReason}
+          onClick={onReject}
+          size={size}
+          tooltip={rejectTooltip}
+          variant={REJECT_VARIANT[emphasis]}
+        >
+          <XIcon />
+          {rejectLabel}
+        </Button>
+      );
+      const main = accept ?? reject;
+      return main ? (
+        <DecisionBar main={main} others={[accept && reject]} />
+      ) : null;
     }
     case "accepted":
     case "rejected":
-    case "dismissed":
-      if (onRevert === undefined && onReopen === undefined) {
-        return null;
-      }
-      return (
-        <>
-          {onRevert === undefined ? null : (
-            <Button
-              disabled={disabledReason !== undefined}
-              disabledReason={disabledReason}
-              onClick={onRevert}
-              size={size}
-              variant="muted"
-            >
-              {revertLabel}
-            </Button>
-          )}
-          {onReopen === undefined ? null : (
-            <Button
-              aria-label={reopenLabel}
-              disabled={disabledReason !== undefined}
-              disabledReason={disabledReason}
-              onClick={onReopen}
-              size={size === "xs" ? "icon-xs" : "icon-sm"}
-              variant="ghost"
-            >
-              <RotateCcwIcon />
-            </Button>
-          )}
-        </>
+    case "dismissed": {
+      const undo = onRevert && (
+        <Button
+          disabled={disabledReason !== undefined}
+          disabledReason={disabledReason}
+          onClick={onRevert}
+          size={size}
+          variant="muted"
+        >
+          {revertLabel}
+        </Button>
       );
+      const reopen = onReopen && (
+        <Button
+          aria-label={reopenLabel}
+          disabled={disabledReason !== undefined}
+          disabledReason={disabledReason}
+          onClick={onReopen}
+          size={size === "xs" ? "icon-xs" : "icon-sm"}
+          variant="ghost"
+        >
+          <RotateCcwIcon />
+        </Button>
+      );
+      const main = reopen ?? undo;
+      return main ? (
+        <DecisionBar main={main} others={[undo !== main && undo]} />
+      ) : null;
+    }
     default:
       state satisfies never;
       return panic(`Unhandled state: ${String(state)}`);

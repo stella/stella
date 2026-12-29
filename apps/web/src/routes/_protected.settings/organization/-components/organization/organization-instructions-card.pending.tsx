@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
+import { SettingsRow } from "@stll/ui/settings";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
@@ -42,47 +42,34 @@ export const OrganizationInstructionsCardFrame = ({
   headingId,
   problem,
 }: OrganizationInstructionsCardFrameProps) => (
-  <SettingsSection
-    description={
-      <span id={descriptionId}>
-        <PendingText
-          barClassName="w-80 max-w-full"
-          id="organization.aiInstructions.summary"
-        />
-      </span>
-    }
-    title={
-      <span id={headingId}>
-        <PendingText
-          barClassName="w-36"
-          id="organization.aiInstructions.title"
-        />
-      </span>
-    }
-  >
-    <SettingsPanel inset="flush">
-      <div
-        aria-describedby={descriptionId}
-        aria-labelledby={headingId}
-        // The editor loads lazily into this box and fills it, so its
-        // arrival never changes the card's height.
-        className={cn("flex min-h-28 flex-col", INSTRUCTIONS_TEXT_INSET_CLASS)}
-        role={editor === undefined ? undefined : "group"}
-      >
-        {editor}
+  <section aria-labelledby={headingId}>
+    <span className="sr-only" id={headingId}>
+      <PendingText id="organization.aiInstructions.title" />
+    </span>
+    <p id={descriptionId} className="text-muted-foreground px-4 pb-2 text-sm">
+      <PendingText id="organization.aiInstructions.summary" />
+    </p>
+    <div
+      aria-describedby={descriptionId}
+      aria-labelledby={headingId}
+      // The editor loads lazily into this box and fills it, so its
+      // arrival never changes the card's height.
+      className={cn("flex min-h-28 flex-col", INSTRUCTIONS_TEXT_INSET_CLASS)}
+      role={editor === undefined ? undefined : "group"}
+    >
+      {editor}
+    </div>
+    {footer !== undefined && (
+      <div className="flex min-h-11 flex-wrap items-center justify-end gap-2 px-4 pb-2">
+        {footer}
       </div>
-      {footer !== undefined && (
-        <div className="flex min-h-11 flex-wrap items-center justify-end gap-2 px-4 pb-2">
-          {footer}
-        </div>
-      )}
-      {problem !== undefined && <div className="px-4 pb-3">{problem}</div>}
-    </SettingsPanel>
+    )}
+    {problem !== undefined && <div className="px-4 pb-3">{problem}</div>}
     {children}
-  </SettingsSection>
+  </section>
 );
 
 /** The instructions card while the settings load. */
 export const OrganizationInstructionsCardPending = () => (
-  <OrganizationInstructionsCardFrame />
+  <SettingsRow title={<PendingText id="organization.aiInstructions.title" />} />
 );

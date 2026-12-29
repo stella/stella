@@ -143,6 +143,9 @@ test(
 
     // A mistyped ID is refused on the page and not sent.
     await page.goto(SETTINGS, { waitUntil: "commit" });
+    await page
+      .getByRole("button", { name: "Data boxes", exact: true })
+      .click(ready);
     await field.fill("abc2", ready);
     await addBox();
     await expect(
@@ -178,9 +181,15 @@ test(
     await showsDirection("unknown");
 
     await page.goto(SETTINGS, { waitUntil: "commit" });
+    await page
+      .getByRole("button", { name: "Data boxes 2", exact: true })
+      .click(ready);
     await removeButton(COURT_BOX).click(ready);
     await shows([OWN_BOX]);
     await page.reload({ waitUntil: "commit" });
+    await page
+      .getByRole("button", { name: "Data boxes 1", exact: true })
+      .click(ready);
     await shows([OWN_BOX]);
 
     // The message filed before is shown as sent.

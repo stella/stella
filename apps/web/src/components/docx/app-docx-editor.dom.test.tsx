@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { TextSelection } from "@tiptap/pm/state";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { getCollator } from "@stll/collation";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -19,7 +19,10 @@ const { IntlProvider } = await import("use-intl");
 const { createEmptyDocument } = await import("@stll/folio-react");
 const { createDocx, FolioDocxReviewer, parseDocx } =
   await import("@stll/folio-core/server");
-const { DocxEditor } = await import("./app-docx-editor");
+const { CanonicalSessionRefusalError } =
+  await import("@stll/folio-core/controller/canonicalSessionRefusalError");
+const { getAnalytics } = await import("@/lib/analytics/provider");
+const { DocxEditor, handleDocxEditorError } = await import("./app-docx-editor");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { releaseUserStorage } =
@@ -49,6 +52,33 @@ afterEach(async () => {
 
 afterAll(async () => {
   await unregisterDomEnvironment();
+});
+
+test("only a folio refusal is handled by the editor alone", () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  const onError = mock((_error: Error) => undefined);
+  const message = "This change couldn't be made.";
+  try {
+    handleDocxEditorError(
+      new CanonicalSessionRefusalError({
+        ground: { condition: "invalidRequest" },
+        message,
+      }),
+      onError,
+    );
+    expect(capture).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+
+    const unexpected = new Error(message);
+    handleDocxEditorError(unexpected, onError);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(unexpected);
+  } finally {
+    capture.mockRestore();
+  }
 });
 
 type ReviewDocumentOptions = {

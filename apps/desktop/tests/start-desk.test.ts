@@ -140,7 +140,7 @@ describe("what the window may start", () => {
   // Native code as `transcribe_recording.rs` keeps it. Every announcement
   // and answer travels on its own, so each can arrive after later ones; only
   // a session outlasts the announcements made before it.
-  test("a file is offered or started only while native code holds it", () => {
+  test("a file is offered or started only while native code holds it", async () => {
     const operation = fc.record({
       kind: fc.constantFrom(
         "chooseReady",
@@ -169,7 +169,7 @@ describe("what the window may start", () => {
       queuedFileDropped: 0,
       startedNext: 0,
     };
-    assertProperty(
+    await assertProperty(
       "a file is offered or started only while native code holds it",
       fc.property(
         fc.array(operation, { maxLength: 80, size: "max" }),
@@ -339,7 +339,12 @@ describe("what the window may start", () => {
                 native.job = false;
                 break;
               case "endSession":
-                if (native.job || desk.getSnapshot().phase !== "session") {
+                if (
+                  native.job ||
+                  // The view that ends a live recording opens on its answer.
+                  wire.live === "started" ||
+                  desk.getSnapshot().phase !== "session"
+                ) {
                   break;
                 }
                 while (wire.announced.length > 0) {

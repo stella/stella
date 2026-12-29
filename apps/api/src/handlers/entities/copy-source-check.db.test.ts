@@ -38,6 +38,7 @@ import { AUTH_REJECTION_BODY } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
+import { editOnDocument } from "@/api/lib/desktop-edit-session-predicates";
 import { generateVerificationCode } from "@/api/lib/document-reference";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
@@ -632,6 +633,19 @@ const cleanUpWhenDue = async (f: Fixture) => {
     .update(bufferObjectCleanupIntents)
     .set({ nextAttemptAt: HOUR_AGO })
     .where(eq(bufferObjectCleanupIntents.organizationId, f.organizationId));
+  // A kept draft is due on the day its period ends, not before.
+  await db
+    .update(desktopEditSessions)
+    .set({ closedAt: dbClock.ago(UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS) })
+    .where(
+      and(
+        eq(desktopEditSessions.status, "revoked"),
+        inArray(desktopEditSessions.workspaceId, [
+          f.sourceWorkspaceId,
+          f.targetWorkspaceId,
+        ]),
+      ),
+    );
   await reconcileBufferObjectCleanupIntents({
     // The scheduler runs it as the owner of the table, not as a member.
     safeDb: asTestRaw<SafeDb>(async (run: (tx: unknown) => Promise<unknown>) =>
@@ -1139,6 +1153,76 @@ const keepRecoveryDraft = async (
   return { ...draft, closedAt, objectKey };
 };
 
+test.each([
+  {
+    meanwhile: "an edit is saved and ended",
+    before: async () => undefined,
+    during: async (f: Fixture) => {
+      await keepRecoveryDraft(f);
+    },
+  },
+  {
+    meanwhile: "a kept draft gets another file",
+    before: async (f: Fixture) => {
+      await keepRecoveryDraft(f);
+    },
+    during: async (f: Fixture) => {
+      const checkpointFileId = createSafeId<"userFile">();
+      const objectKey = createFileKey({
+        fileId: checkpointFileId,
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.sourceWorkspaceId,
+      });
+      f.fake.put(envBase.S3_BUCKET, objectKey, KEPT_TEXT, DOCX_MIME_TYPE);
+      await db
+        .update(desktopEditSessions)
+        .set({ checkpointFileId })
+        .where(eq(desktopEditSessions.workspaceId, f.sourceWorkspaceId));
+    },
+  },
+])(
+  "a move starts over when $meanwhile while the files are copied, and then takes that text along",
+  async ({ before, during }) => {
+    const f = await seed(false);
+    await before(f);
+    const hold = f.fake.holdNext({
+      method: "COPY",
+      keyIncludes: f.targetWorkspaceId,
+    });
+    const moving = f.run(true);
+    try {
+      await Promise.race([
+        hold.reached,
+        moving.then(() => panic("The move ended before its files were copied")),
+      ]);
+      await during(f);
+      hold.release();
+      expect(await moving).toMatchObject({
+        code: 409,
+        response: { code: "entity_transfer_source_changed", retryable: true },
+      });
+
+      expect(await f.run(true)).toHaveProperty("entityId");
+      const [carried] = await db
+        .select({ fileId: desktopEditSessions.checkpointFileId })
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.workspaceId, f.targetWorkspaceId));
+      const key = createFileKey({
+        fileId: carried?.fileId ?? panic("The kept draft did not travel"),
+        mimeType: DOCX_MIME_TYPE,
+        organizationId: f.organizationId,
+        workspaceId: f.targetWorkspaceId,
+      });
+      expect(f.fake.objects.has(`${envBase.S3_BUCKET}/${key}`)).toBe(true);
+    } finally {
+      hold.release();
+      await moving;
+      f.fake.stop();
+    }
+  },
+);
+
 test.each([false, true])(
   "a draft kept for recovery travels with its document and ends on the same day (folder: %p)",
   async (folder) => {
@@ -1158,8 +1242,10 @@ test.each([false, true])(
           closedAt: draft.closedAt,
         }),
       );
-      const { baseVersionId, checkpointFileId, entityId, propertyId } =
+      const { checkpointFileId, propertyId, ...onto } =
         carried ?? panic("The draft was removed");
+      const { baseVersionId, entityId } =
+        editOnDocument(onto) ?? panic("The draft lost its document");
       expect(
         await db
           .select({ name: entities.name })
@@ -1222,6 +1308,60 @@ test.each([false, true])(
   },
 );
 
+test("a draft kept from a withdrawn version travels with that version", async () => {
+  const f = await seed(false);
+  try {
+    const draft = await keepRecoveryDraft(f);
+    const [withdrawn] = await db
+      .update(entityVersions)
+      .set({ deletedAt: HOUR_AGO, deletedBy: f.userId })
+      .where(
+        and(
+          eq(entityVersions.entityId, f.documentId),
+          eq(entityVersions.versionNumber, 1),
+        ),
+      )
+      .returning({
+        id: entityVersions.id,
+        withdrawnAt: entityVersions.deletedAt,
+      });
+    await db
+      .update(desktopEditSessions)
+      .set({
+        baseVersionId: withdrawn?.id ?? panic("The first version is missing"),
+        closeReason: "version_withdrawn",
+      })
+      .where(eq(desktopEditSessions.id, draft.id));
+
+    expect(await f.run(true)).toHaveProperty("entityId");
+
+    expect(
+      await db
+        .select({
+          workspaceId: desktopEditSessions.workspaceId,
+          closeReason: desktopEditSessions.closeReason,
+          versionNumber: entityVersions.versionNumber,
+          withdrawnAt: entityVersions.deletedAt,
+        })
+        .from(desktopEditSessions)
+        .innerJoin(
+          entityVersions,
+          eq(entityVersions.id, desktopEditSessions.baseVersionId),
+        )
+        .where(eq(desktopEditSessions.id, draft.id)),
+    ).toEqual([
+      {
+        workspaceId: f.targetWorkspaceId,
+        closeReason: "version_withdrawn",
+        versionNumber: 1,
+        withdrawnAt: withdrawn?.withdrawnAt ?? panic("Nothing was withdrawn"),
+      },
+    ]);
+  } finally {
+    f.fake.stop();
+  }
+});
+
 test("the target matter alone decides who may recover a draft that travelled", async () => {
   const f = await seed(false);
   try {
@@ -1246,6 +1386,7 @@ test("the target matter alone decides who may recover a draft that travelled", a
         (
           await eligibleDrafts(testTransaction(tx), {
             entityId,
+            memberRole: sessionMemberRole("owner"),
             organizationId: f.organizationId,
             userId,
             workspaceId,

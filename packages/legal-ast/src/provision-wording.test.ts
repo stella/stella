@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -54,8 +54,16 @@ const permutations = <T>(items: readonly T[]): T[][] =>
         permutations(items.toSpliced(index, 1)).map((rest) => [item, ...rest]),
       );
 
-const until = (date: string | null) => ({ type: "until", date }) as const;
-const from = (date: string | null) => ({ type: "from", date }) as const;
+const until = (date: string | null) =>
+  ({
+    type: "until",
+    date,
+  }) as const;
+const from = (date: string | null) =>
+  ({
+    type: "from",
+    date,
+  }) as const;
 
 /** The one anchor a read settles on; a read that settles on none fails. */
 const applied = (
@@ -226,8 +234,8 @@ describe("any wordings on any day", () => {
     anchorId: string,
   ) => printed[Number(anchorId.split("~").at(1) ?? "1") - 1];
 
-  test("dated wordings: an applied wording covers the day and none covers it nearer", () => {
-    assertProperty(
+  test("dated wordings: an applied wording covers the day and none covers it nearer", async () => {
+    await assertProperty(
       "dated wordings: an applied wording covers the day and none covers it nearer",
       fc.property(wordings, day, (printed, on) => {
         const read = appliedAnchor(articlePrinted(printed), {
@@ -258,8 +266,8 @@ describe("any wordings on any day", () => {
     );
   });
 
-  test("dated wordings: an undetermined day states why no wording is settled", () => {
-    assertProperty(
+  test("dated wordings: an undetermined day states why no wording is settled", async () => {
+    await assertProperty(
       "dated wordings: an undetermined day states why no wording is settled",
       fc.property(wordings, day, (printed, on) => {
         const read = appliedAnchor(articlePrinted(printed), {
@@ -299,8 +307,8 @@ describe("any wordings on any day", () => {
     );
   });
 
-  test("dated wordings: the printed order never changes what a day reads", () => {
-    assertProperty(
+  test("dated wordings: the printed order never changes what a day reads", async () => {
+    await assertProperty(
       "dated wordings: the printed order never changes what a day reads",
       fc.property(
         wordings.chain((printed) =>

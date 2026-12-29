@@ -26,12 +26,20 @@ export class McpOrganizationAccessError extends TaggedError(
 }> {}
 
 /**
+ * A run's token after the run: it ended, or its member told it to stop. The
+ * token itself verifies, so signing in again or refreshing it helps nothing.
+ */
+export class McpRunEndedError extends TaggedError("McpRunEndedError")<{
+  message: string;
+}> {}
+
+/**
  * Every error that refuses a caller rather than reporting a server fault. The
  * transport answers each with the denial its total map names, so a refusal
  * added here cannot reach a client as a retryable server error.
  */
 export type McpAccessRefusalError =
-  McpAuthenticationError | McpOrganizationAccessError;
+  McpAuthenticationError | McpOrganizationAccessError | McpRunEndedError;
 
 /**
  * An infrastructure failure while verifying the bearer token (JWKS fetch/network
