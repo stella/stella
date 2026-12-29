@@ -380,9 +380,16 @@ const CorrespondenceList = ({
           }
         >
           <ListItemContent>
-            <ListItemTitle>
-              <OtherParty record={item} />
-            </ListItemTitle>
+            <span className="flex min-w-0 items-baseline gap-2">
+              <ListItemTitle className="min-w-0">
+                <OtherParty record={item} />
+              </ListItemTitle>
+              {isSenderOnlyStated(item) && (
+                <span className="text-muted-foreground shrink-0 text-xs">
+                  {t("correspondence.senderNotVerified")}
+                </span>
+              )}
+            </span>
             <ListItemDescription>
               {item.subject || t("emailViewer.noSubject")}
             </ListItemDescription>
@@ -418,19 +425,17 @@ const CorrespondenceList = ({
   );
 };
 
-/** Says that the name above it is only stated, or that the checks failed. */
+/** The opened message says in full what the row only marks. */
+const isSenderOnlyStated = (record: ListedCorrespondence) =>
+  record.channel !== "data_box" &&
+  correspondenceProvenancePresentation(record).originalSenderLabel !==
+    "emailViewer.from";
+
+/** Says that the checks on the sender named above it failed. */
 const SenderCaution = ({ record }: { record: ListedCorrespondence }) => {
   const t = useTranslations();
-  if (record.channel === "data_box") {
+  if (record.channel === "data_box" || isSenderOnlyStated(record)) {
     return null;
-  }
-  const { originalSenderLabel } = correspondenceProvenancePresentation(record);
-  if (originalSenderLabel !== "emailViewer.from") {
-    return (
-      <ListItemDescription variant="paragraph">
-        {t(originalSenderLabel)}
-      </ListItemDescription>
-    );
   }
   return (
     record.source === "delivery" &&
@@ -458,9 +463,9 @@ const SentWith = ({
   }
   return (
     <ListItemDescription>
-      {t.rich("correspondence.sentWithBy", {
-        name: (chunks) => <bdi>{chunks}</bdi>,
-        senders: format.list(
+      {t.rich("correspondence.forwardedBy", {
+        address: (chunks) => <bdi>{chunks}</bdi>,
+        sender: format.list(
           uniqueCorrespondenceAddresses(coverings.map(({ from }) => from)).map(
             ({ address, name }) => name || address,
           ),

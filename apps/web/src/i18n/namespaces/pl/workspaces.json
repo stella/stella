@@ -79,11 +79,11 @@
     "rotateAddress": "Zmień adres",
     "rotateConsequence": "Sprawa otrzyma nowy adres. Wiadomości wysłane na stary adres nie będą już trafiać do sprawy. Tej operacji nie można cofnąć.",
     "rotateTitle": "Zmienić adres {address}?",
+    "senderNotVerified": "niezweryfikowany",
     "senderUnconfirmed": "Ta wiadomość może w rzeczywistości nie pochodzić od <address>{sender}</address>.",
     "sentAt": "Wysłano",
     "sentTo": "Do: <name>{recipients}</name>",
     "sentToWithCopies": "Do: <name>{recipients}</name>, kopia: <name>{copies}</name>",
-    "sentWithBy": "Wiadomość dołączona przez <name>{senders}</name>",
     "sentWithShown": "Wyświetlono {shown, number} z {total, number}",
     "sharedMailboxFiler": "Wspólna skrzynka {address}, zatwierdzona przez {approver}",
     "states": {

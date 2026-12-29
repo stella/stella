@@ -79,11 +79,11 @@
     "rotateAddress": "تغيير العنوان",
     "rotateConsequence": "يحصل الملف القانوني على عنوان جديد. لن تصل الرسائل المرسلة إلى العنوان القديم إلى الملف القانوني بعد الآن. لا يمكن التراجع عن هذا الإجراء.",
     "rotateTitle": "تغيير العنوان {address}؟",
+    "senderNotVerified": "غير متحقق منه",
     "senderUnconfirmed": "قد لا تكون هذه الرسالة من <address>{sender}</address> فعلًا.",
     "sentAt": "أُرسل في",
     "sentTo": "إلى <name>{recipients}</name>",
     "sentToWithCopies": "إلى <name>{recipients}</name>، نسخة إلى <name>{copies}</name>",
-    "sentWithBy": "أُرسلت معها رسالة من <name>{senders}</name>",
     "sentWithShown": "عرض {shown, number} من {total, number}",
     "sharedMailboxFiler": "صندوق بريد مشترك {address}، وافق عليه {approver}",
     "states": {

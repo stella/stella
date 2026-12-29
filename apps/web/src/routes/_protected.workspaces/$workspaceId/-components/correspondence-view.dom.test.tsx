@@ -168,8 +168,8 @@ test("a message names once each person who sent something with it", async () => 
   const [covered, alone] = screen
     .getAllByRole("link")
     .map((row) => row.textContent);
-  expect(covered).toContain("Sent with it by Jana Weber and Paul Lindner");
-  expect(alone).not.toContain("Sent with it by");
+  expect(covered).toContain("Forwarded by Jana Weber and Paul Lindner");
+  expect(alone).not.toContain("Forwarded by");
 });
 
 test("a count of the first page says that there may be more", async () => {
@@ -298,7 +298,7 @@ test("a sender that is only stated, or failed the checks, is not listed as estab
   const [direct, forwarded, failed, uploaded] = screen
     .getAllByRole("link")
     .map((row) => row.textContent);
-  const stated = en.correspondence.originalSenderUnverified;
+  const stated = en.correspondence.senderNotVerified;
   expect(direct).not.toContain(stated);
   expect(direct).not.toContain("may not really come from");
   expect(forwarded).toContain(stated);

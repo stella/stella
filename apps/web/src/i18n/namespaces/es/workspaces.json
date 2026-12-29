@@ -79,11 +79,11 @@
     "rotateAddress": "Cambiar dirección",
     "rotateConsequence": "El asunto recibe una dirección nueva. Los correos enviados a la dirección anterior dejarán de llegar al asunto. Esta acción no se puede deshacer.",
     "rotateTitle": "¿Cambiar {address}?",
+    "senderNotVerified": "sin verificar",
     "senderUnconfirmed": "Puede que este mensaje no provenga realmente de <address>{sender}</address>.",
     "sentAt": "Enviado el",
     "sentTo": "Para <name>{recipients}</name>",
     "sentToWithCopies": "Para <name>{recipients}</name>, con copia a <name>{copies}</name>",
-    "sentWithBy": "Mensaje de acompañamiento de <name>{senders}</name>",
     "sentWithShown": "Se muestran {shown, number} de {total, number}",
     "sharedMailboxFiler": "Buzón compartido {address}, aprobado por {approver}",
     "states": {

@@ -69,27 +69,27 @@ const Covering = ({
         render={<Button className="w-full" variant="plain" />}
       >
         <span className="flex min-h-11 w-full items-center justify-between gap-4 py-3 text-start text-sm">
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="font-medium wrap-anywhere">
-              {t.rich("correspondence.sentWithBy", {
-                name: (chunks) => <bdi>{chunks}</bdi>,
-                senders: from.name || from.address,
-              })}
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-medium wrap-anywhere">
+                {t.rich("correspondence.forwardedBy", {
+                  address: (chunks) => <bdi>{chunks}</bdi>,
+                  sender: from.name || from.address,
+                })}
+              </span>
+              {excerpt.trim() !== "" && (
+                // Opening the row shows the whole text.
+                <TruncatedText
+                  className="text-muted-foreground in-data-panel-open:hidden"
+                  dir="auto"
+                  hint={false}
+                  render={<span />}
+                >
+                  {excerpt}
+                </TruncatedText>
+              )}
             </span>
-            {excerpt.trim() !== "" && (
-              // Opening the row shows the whole text.
-              <TruncatedText
-                className="text-muted-foreground in-data-panel-open:hidden"
-                dir="auto"
-                hint={false}
-                render={<span />}
-              >
-                {excerpt}
-              </TruncatedText>
-            )}
-          </span>
-          <span className="text-muted-foreground flex shrink-0 items-center gap-3 text-xs">
-            <span className="flex flex-col items-end gap-0.5 sm:flex-row-reverse sm:gap-3">
+            <span className="text-muted-foreground flex shrink-0 gap-3 text-xs sm:flex-row-reverse">
               <time dateTime={receivedAt}>
                 {format.dateTime(
                   new Date(receivedAt),
@@ -104,11 +104,11 @@ const Covering = ({
                 </span>
               )}
             </span>
-            <ChevronDownIcon
-              aria-hidden
-              className="size-4 shrink-0 transition-transform in-data-panel-open:rotate-180"
-            />
           </span>
+          <ChevronDownIcon
+            aria-hidden
+            className="text-muted-foreground size-4 shrink-0 transition-transform in-data-panel-open:rotate-180"
+          />
         </span>
       </CollapsibleTrigger>
       {/* Mounted only while open, so a closed row reads nothing. */}
