@@ -2083,7 +2083,9 @@ enum StartPhase {
   Warned {
     started: Duration,
   },
-  Done,
+  /// Sound arrived on the stream of this generation. One that replaces it
+  /// has yet to prove itself, even on the same microphone.
+  Heard(u64),
 }
 
 impl Startup {
@@ -2130,8 +2132,11 @@ impl Startup {
       self.phase = StartPhase::Listening;
     }
     let phase = &mut self.phase;
-    if matches!(phase, StartPhase::Done) {
-      return;
+    if let StartPhase::Heard(on) = phase {
+      if on == generation {
+        return;
+      }
+      *phase = StartPhase::Listening;
     }
     if signal {
       if let Some(id) = id {
@@ -2146,7 +2151,7 @@ impl Startup {
         );
         warn(false);
       }
-      *phase = StartPhase::Done;
+      *phase = StartPhase::Heard(*generation);
       return;
     }
     if matches!(phase, StartPhase::Warned { .. }) {
@@ -2349,7 +2354,7 @@ fn capture(
       ),
     },
   );
-  if metered && !matches!(startup.phase, StartPhase::Done) {
+  if metered && !matches!(startup.phase, StartPhase::Heard(_)) {
     let tape = lock(&opened.tape);
     let transport = tape.input.as_deref().and_then(Connection::of);
     let signal = tape.stream_signal;
@@ -3846,6 +3851,7 @@ mod tests {
     attempts: Vec<Format>,
     warning: bool,
     recorded: Vec<f32>,
+    returns_after_stall: bool,
   }
 
   impl FakeInput {
@@ -3875,6 +3881,7 @@ mod tests {
         attempts: Vec::new(),
         warning: false,
         recorded: Vec::new(),
+        returns_after_stall: false,
       }
     }
 
@@ -4024,12 +4031,14 @@ mod tests {
         |attempt| {
           assert_eq!(attempt.trouble, Trouble::Stalled);
           let replacement = stream(SYSTEM, attempt.generation, false);
-          lock(&mic.tape).input = Some(Arc::new(InputDevice {
-            name: "Second".to_owned(),
-            id: format!("second-{}", mic.looks.get()),
-            bluetooth: true,
-            built_in: false,
-          }));
+          if !self.returns_after_stall {
+            lock(&mic.tape).input = Some(Arc::new(InputDevice {
+              name: "Second".to_owned(),
+              id: format!("second-{}", mic.looks.get()),
+              bluetooth: true,
+              built_in: false,
+            }));
+          }
           Some(replacement)
         },
       );
@@ -4134,6 +4143,66 @@ mod tests {
     );
     assert!(lock(&input.opened.tape).signal);
     assert!(!input.warning);
+  }
+
+  #[test]
+  fn a_microphone_that_returns_silent_after_a_stall_is_probed_again() {
+    let mut input = FakeInput::new("same-after-stall", false);
+    input.returns_after_stall = true;
+    let mut returned = 0;
+    input.run(
+      true,
+      false,
+      |stream, tick| {
+        if tick == 1 {
+          stream.target.write(&[0.25_f32; 5], &mut stream.mixer);
+        } else if stream.target.generation > 0 {
+          returned += 1;
+          match returned {
+            1 | 2 => stream.target.write(&[0.0_f32; 10], &mut stream.mixer),
+            3 => stream.target.write(&[-0.5_f32; 20], &mut stream.mixer),
+            _ => stream.target.signals.send(CaptureSignal::Stop).unwrap(),
+          }
+        }
+      },
+      |_| true,
+    );
+    assert_eq!(input.attempts, [SYSTEM, STEREO]);
+    assert_eq!(
+      input.recorded,
+      [[0.25; 5].as_slice(), &[0.0; 20], &[-0.5; 5]].concat()
+    );
+    assert!(!input.warning);
+  }
+
+  #[test]
+  fn a_microphone_that_stays_silent_after_a_stall_is_reported() {
+    let mut input = FakeInput::new("silent-after-stall", false);
+    input.returns_after_stall = true;
+    let mut returned = 0;
+    input.run(
+      true,
+      false,
+      |stream, tick| {
+        if tick == 1 {
+          stream.target.write(&[0.25_f32; 5], &mut stream.mixer);
+        } else if stream.target.generation > 0 {
+          returned += 1;
+          if returned > 6 {
+            stream.target.signals.send(CaptureSignal::Stop).unwrap();
+          } else {
+            let one_second =
+              stream.target.source_channels * stream.target.source_rate as usize;
+            stream
+              .target
+              .write(&vec![0.0_f32; one_second], &mut stream.mixer);
+          }
+        }
+      },
+      |_| true,
+    );
+    assert!(input.warning);
+    assert!(!lock(&input.opened.tape).lost);
   }
 
   #[test]
