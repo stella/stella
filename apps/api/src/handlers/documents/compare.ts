@@ -48,6 +48,9 @@ import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryptio
 import { readFileHandler } from "@/api/lib/files/read-file";
 import { buildDocumentUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { brandPersistedUserFileId } from "@/api/lib/safe-id-boundaries";
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
@@ -352,17 +355,28 @@ type PreparedSide = { file: ScannedFile; unresolvedCount: number };
 const applyDisposition = async (
   file: ScannedFile,
   disposition: TrackedChangeDisposition,
-): Promise<PreparedSide> => {
+  operationSignal: AbortSignal,
+): Promise<Result<PreparedSide, unknown>> => {
   switch (disposition) {
     case "keep":
-      return { file, unresolvedCount: 0 };
+      return Result.ok({ file, unresolvedCount: 0 });
     case "accept":
     case "reject": {
-      const resolved = await resolveScannedTrackedChanges(file, disposition);
-      return {
-        file: resolved.file,
-        unresolvedCount: resolved.unresolved.length,
-      };
+      const resolved = await resolveScannedTrackedChanges(
+        file,
+        disposition,
+        () => {
+          operationSignal.throwIfAborted();
+          logger.warn("document_comparison.individual_rejection");
+        },
+      );
+      if (Result.isError(resolved)) {
+        return Result.err(resolved.error);
+      }
+      return Result.ok({
+        file: resolved.value.file,
+        unresolvedCount: resolved.value.unresolved.length,
+      });
     }
     default:
       disposition satisfies never;
@@ -407,6 +421,36 @@ const DEFAULT_DOCUMENT_COMPARE_DEPENDENCIES: DocumentCompareDependencies = {
   withTimeout,
 };
 
+const resolutionFailureSink = failureSink({
+  event: "documents.compare.tracked_change_resolution_failed",
+  expected: [],
+});
+
+const resolutionFailure = (cause: unknown, signal: AbortSignal) => {
+  // The overall deadline comes through the caller's signal, while the
+  // per-comparison timer uses the tagged error from withTimeout.
+  if (
+    TimeoutError.is(cause) ||
+    (signal.aborted &&
+      signal.reason instanceof DOMException &&
+      signal.reason.name === "TimeoutError")
+  ) {
+    return failure(
+      "timeout",
+      "The document comparison timed out.",
+      "Retry with a smaller or closer pair of versions.",
+    );
+  }
+  if (!signal.aborted) {
+    observeFailure(cause, { sink: resolutionFailureSink });
+  }
+  return failure(
+    "tracked_change_resolution_failed",
+    "Tracked changes in a source version could not be resolved.",
+    "Retry with tracked changes set to keep, or repair the source version.",
+  );
+};
+
 /**
  * One comparison, from two DOCX buffers to a redline or a typed failure. The
  * stored-version path below and the staged-upload path in
@@ -429,11 +473,32 @@ export const compareDocxBuffers = async (
   const comparedAttempt = await Result.tryPromise({
     try: async () =>
       await dependencies.withTimeout(
-        async () => {
-          const [preparedBase, preparedTarget] = await Promise.all([
-            dependencies.applyDisposition(base.file, base.trackedChanges),
-            dependencies.applyDisposition(target.file, target.trackedChanges),
-          ]);
+        async (operationSignal) => {
+          const inputs = [
+            dependencies.applyDisposition(
+              base.file,
+              base.trackedChanges,
+              operationSignal,
+            ),
+            dependencies.applyDisposition(
+              target.file,
+              target.trackedChanges,
+              operationSignal,
+            ),
+          ] as const;
+          // A refused side must finish the comparison immediately, even
+          // while the other input is still opening.
+          const first = await Promise.race(inputs);
+          operationSignal.throwIfAborted();
+          if (Result.isError(first)) {
+            return Result.err(resolutionFailure(first.error, signal));
+          }
+          const prepared = Result.all(await Promise.all(inputs));
+          operationSignal.throwIfAborted();
+          if (Result.isError(prepared)) {
+            return Result.err(resolutionFailure(prepared.error, signal));
+          }
+          const [preparedBase, preparedTarget] = prepared.value;
           const redline = await dependencies.compareDocx(
             preparedBase.file,
             preparedTarget.file,
@@ -445,7 +510,7 @@ export const compareDocxBuffers = async (
               onUnverified: mode === "best-effort" ? "emit" : "refuse",
             },
           );
-          return redline.map((value) => ({
+          return redline.mapError(mapCompareDocxError).map((value) => ({
             ...value,
             unresolvedTrackedChanges: {
               base: preparedBase.unresolvedCount,
@@ -462,25 +527,10 @@ export const compareDocxBuffers = async (
     catch: (cause) => cause,
   });
   if (Result.isError(comparedAttempt)) {
-    return Result.err(
-      TimeoutError.is(comparedAttempt.error)
-        ? failure(
-            "timeout",
-            "The document comparison timed out.",
-            "Retry with a smaller or closer pair of versions.",
-          )
-        : failure(
-            "tracked_change_resolution_failed",
-            "Tracked changes in a source version could not be resolved.",
-            "Retry with tracked changes set to keep, or repair the source version.",
-          ),
-    );
+    return Result.err(resolutionFailure(comparedAttempt.error, signal));
   }
 
-  const compared = comparedAttempt.value;
-  return Result.isError(compared)
-    ? Result.err(mapCompareDocxError(compared.error))
-    : Result.ok(compared.value);
+  return comparedAttempt.value;
 };
 
 const resolveVersion = (
