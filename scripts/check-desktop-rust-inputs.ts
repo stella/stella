@@ -74,7 +74,7 @@ import {
   WORKSPACE_DEPENDENCY_FIELDS,
 } from "./landing-deploy-scope.ts";
 import { sourceLineNumber } from "./source-line-number.ts";
-import { repositoryActionPath } from "./workflow-actions";
+import { isBunSetup, repositoryActionPath } from "./workflow-actions";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -457,7 +457,6 @@ const isDirectory = (root: string, target: string) => {
 };
 
 const BY_PATH_FIX = `call the file by path and add it to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}`;
-const SETUP_BUN = "oven-sh/setup-bun@";
 // setup-bun's `bun-version-file` reads Bun's version from these package.json
 // fields (src/utils.ts of the pinned release).
 const SETUP_BUN_MANIFEST_FIELDS = ["packageManager", "engines.bun"];
@@ -620,8 +619,7 @@ const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
   const inputs = step["with"];
   if (JSON.stringify(inputs ?? {}).includes("package.json")) {
     const setupBun =
-      typeof uses === "string" &&
-      uses.startsWith(SETUP_BUN) &&
+      isBunSetup(uses) &&
       isRecord(inputs) &&
       inputs["bun-version-file"] === "package.json";
     if (setupBun) {

@@ -608,7 +608,7 @@
       "Setup Bun",
       "Test migration safety rules and historical findings"
     ],
-    "steps": ["Checkout", "Post Checkout"]
+    "steps": ["Checkout", "Post Checkout", "Post Setup Bun", "Setup Bun"]
   },
   "database-migrations-apply-fresh": {
     "displayName": {
@@ -637,7 +637,9 @@
       "Checkout",
       "Post Checkout",
       "Post Retry checkout",
-      "Retry checkout"
+      "Post Setup Bun",
+      "Retry checkout",
+      "Setup Bun"
     ]
   },
   "migration-upgrade-rehearsal": {
@@ -776,7 +778,9 @@
       "Post Checkout",
       "Post Checkout workflow tooling",
       "Post Retry checkout",
-      "Retry checkout"
+      "Post Setup Bun",
+      "Retry checkout",
+      "Setup Bun"
     ]
   },
   "mobile-build": {
@@ -1094,7 +1098,9 @@
       "Checkout",
       "Checkout workflow tooling",
       "Post Checkout",
-      "Post Checkout workflow tooling"
+      "Post Checkout workflow tooling",
+      "Post Setup Bun",
+      "Setup Bun"
     ]
   },
   "legal-atlas-image": {
@@ -1117,13 +1123,16 @@
       "Post Checkout",
       "Post Checkout workflow tooling",
       "Post Retry checkout",
-      "Retry checkout"
+      "Post Setup Bun",
+      "Retry checkout",
+      "Setup Bun"
     ]
   },
   "desktop-windows-dry-run": {
     "displayName": { "prefix": "desktop-windows-dry-run (", "suffix": ")" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check that main still has the Rust build cache",
       "Check the executable delay-loads the Vulkan loader",
       "Checkout",
       "Checkout workflow actions",
@@ -1132,6 +1141,7 @@
       "Install dependencies",
       "Install the Vulkan SDK",
       "Look up successful queue dry-run receipt",
+      "Report the cache room after a lockfile change",
       "Resolve Windows build toolchain",
       "Restore Rust dependencies and build artifacts",
       "Retry checkout",
@@ -1319,7 +1329,7 @@
       "Install dependencies",
       "Setup Bun"
     ],
-    "steps": ["Checkout", "Post Checkout"]
+    "steps": ["Checkout", "Post Checkout", "Post Setup Bun", "Setup Bun"]
   },
   "dependency-review": {
     "displayName": { "prefix": "dependency-review", "suffix": "" },
@@ -1411,6 +1421,11 @@
       "Write CI outcome inputs",
       "Write required-jobs record"
     ],
-    "steps": ["Fetch GitHub API tooling", "Post Fetch GitHub API tooling"]
+    "steps": [
+      "Fetch GitHub API tooling",
+      "Post Fetch GitHub API tooling",
+      "Post Setup Bun for the failure digest",
+      "Setup Bun for the failure digest"
+    ]
   }
 }

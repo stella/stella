@@ -167,6 +167,37 @@ test("ordinary installs reject raw setup and accept the cached owner", () => {
   ).toEqual([]);
 });
 
+test("Windows and macOS jobs let main alone save the Bun executable", () => {
+  const problems = (runner: string, step: object, matrix?: object) =>
+    workflowCacheProblems({
+      on: ["pull_request"],
+      jobs: {
+        fixture: {
+          "runs-on": runner,
+          strategy: { matrix },
+          steps: [step, { uses: CI_INSTALL_ACTION }],
+        },
+      },
+    });
+  const warm = {
+    ...cached,
+    with: { ...cached.with, "executable-cache": "warm" },
+  };
+  const perRef = { uses: raw.uses };
+  const matrix = { include: [{ os: "windows-latest" }] };
+  for (const [runner, rows] of [
+    ["windows-latest"],
+    ["macos-15"],
+    ["xcode-27"],
+    [`\${{ matrix.os }}`, matrix],
+  ] as const) {
+    expect(problems(runner, perRef, rows), runner).toHaveLength(1);
+    expect(problems(runner, cached, rows), runner).toHaveLength(1);
+    expect(problems(runner, warm, rows), runner).toEqual([]);
+  }
+  expect(problems("ubuntu-latest", perRef)).toEqual([]);
+});
+
 test("raw pinned Bun setup is allowed only alongside the scoped install owner", () => {
   const pinnedRaw = {
     uses: "oven-sh/setup-bun@0123456789abcdef0123456789abcdef01234567",

@@ -123,18 +123,6 @@ jobs:
         with:
           toolchain: 1.100.1
 
-      - name: Restore the stand-in computer build
-        id: stand-in-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            apps/desktop/src-tauri/target
-          key: local-run-stand-in-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}-${{ hashFiles('apps/desktop/src-tauri/src/**', 'apps/desktop/src-tauri/examples/**', 'apps/desktop/src-tauri/build.rs') }}
-          restore-keys: |
-            local-run-stand-in-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}-
-
       - name: Fetch Rust dependencies
         timeout-minutes: 10
         run: bash scripts/retry.sh cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
@@ -154,16 +142,6 @@ jobs:
           overwrite: true
           retention-days: 1
           if-no-files-found: error
-
-      - name: Save the stand-in computer build
-        if: github.ref == 'refs/heads/main' && steps.stand-in-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            apps/desktop/src-tauri/target
-          key: ${{ steps.stand-in-cache.outputs.cache-primary-key }}
 
   # scripts/core-journeys-parts.ts finds a part by this name.
   local-runs:

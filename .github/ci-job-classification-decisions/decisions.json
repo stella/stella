@@ -467,6 +467,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/manual-checks.yml/install-cache-windows": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/marketing-screenshots-capture.yml/capture": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
@@ -498,6 +502,10 @@
   "candidate:.github/workflows/mirror-ci-service-images.yml/mirror": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
+  },
+  "candidate:.github/workflows/mobile-fingerprint-check.yml/fingerprint-macos": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
   },
   "candidate:.github/workflows/mobile-fingerprint-check.yml/label": {
     "kind": "ordinary",
