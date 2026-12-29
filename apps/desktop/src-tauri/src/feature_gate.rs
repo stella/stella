@@ -51,6 +51,8 @@ impl DesktopFeature {
 /// the API checks the same permission for what goes through it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AiUse {
+  /// A successful feature response predating the AI role field.
+  ServerUpdate,
   /// Nothing says so yet: not read, or not answered.
   #[default]
   Unknown,

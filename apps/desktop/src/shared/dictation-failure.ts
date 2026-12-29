@@ -3,6 +3,7 @@ import { DESKTOP_PLATFORM } from "./use-clipboard-shortcut";
 /** The failures `dictation.rs` reports, each with a text of its own. */
 const DICTATION_FAILURES = [
   "accessibility",
+  "aiNotPermitted",
   "cloudTranscription",
   "focusChanged",
   "focusUnconfirmed",
@@ -10,6 +11,7 @@ const DICTATION_FAILURES = [
   "modelMissing",
   "nothingHeard",
   "passwordField",
+  "serverUpdate",
   "shortcutHeld",
   "transcription",
 ] as const;

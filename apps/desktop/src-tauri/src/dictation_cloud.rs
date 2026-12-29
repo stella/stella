@@ -188,7 +188,13 @@ pub(crate) async fn before_capture(
   if local_fallback {
     return Ok(Destination::Local);
   }
-  Err(Failure::CloudTranscription)
+  Err(
+    match binding.and_then(|owner| gates.dictation_ai(owner, false)) {
+      Some(crate::feature_gate::AiUse::ServerUpdate) => Failure::ServerUpdate,
+      Some(crate::feature_gate::AiUse::Withheld) => Failure::AiNotPermitted,
+      _ => Failure::CloudTranscription,
+    },
+  )
 }
 
 /// One attempt at turning the audio into text.
@@ -1439,7 +1445,16 @@ mod tests {
     let binding = install(&gates, "a", AiUse::Withheld);
     assert!(matches!(
       before_capture(&gates, Some(&binding), false).await,
-      Err(Failure::CloudTranscription)
+      Err(Failure::AiNotPermitted)
+    ));
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), true).await,
+      Ok(Destination::Local)
+    ));
+    let binding = install(&gates, "a", AiUse::ServerUpdate);
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), false).await,
+      Err(Failure::ServerUpdate)
     ));
     assert!(matches!(
       before_capture(&gates, None, false).await,

@@ -916,6 +916,7 @@
         "notOffered": "„Claude Code“ jūsų paskyrai nepasiekiamas.",
         "notPermitted": "Jūsų vaidmuo organizacijoje neapima DI, todėl padiktuotas tekstas įvedamas toks, koks buvo atpažintas.",
         "notReady": "„Claude Code“ nebuvo laiku parengtas.",
+        "serverUpdate": "Kad veiktų taisymas, reikia atnaujinti jūsų kontoros „stella“ serverį. Iki tol padiktuotas tekstas įvedamas toks, koks buvo atpažintas.",
         "slower": "Debesis atsakė pirmas.",
         "usageLimit": "Jūsų „Claude“ planas pasiekė naudojimo limitą."
       },
@@ -1026,6 +1027,7 @@
     "downloading": "Atsisiunčiamas kalbos modelis: {percent} %",
     "failure": {
       "accessibility": "Leiskite prieigą prie pritaikymo neįgaliesiems funkcijų, kad „stella“ galėtų rašyti kitose programose.",
+      "aiNotPermitted": "Jūsų vaidmuo neleidžia diktuoti debesijoje.",
       "cloudTranscription": "stella DI nepavyko paversti šio diktavimo tekstu, o kalbos modelio šiame kompiuteryje nėra. Bandykite dar kartą arba ties „Paversti naudojant“ pasirinkite „Šį kompiuterį“ ir atsisiųskite modelį.",
       "focusChanged": "Perjungėte į kitą programą, kol tekstas dar nebuvo paruoštas, todėl nieko nebuvo įvesta. Bandykite dar kartą.",
       "focusUnconfirmed": "stella negalėjo patvirtinti, kuri programa yra aktyvi, todėl nieko nebuvo įvesta. Bandykite dar kartą.",
@@ -1034,6 +1036,7 @@
       "modelMissing": "Pirmiausia atsisiųskite kalbos modelį.",
       "nothingHeard": "„stella“ negirdėjo jokios kalbos. Patikrinkite įvesties įrenginį garso nustatymuose.",
       "passwordField": "Pasirinktas slaptažodžio laukas, todėl diktuotas tekstas nebuvo išsaugotas ar įvestas.",
+      "serverUpdate": "Kad galėtumėte diktuoti debesijoje, reikia atnaujinti jūsų kontoros „stella“ serverį.",
       "shortcutHeld": "Atleiskite sparčiųjų klavišų mygtukus, kad būtų galima įvesti tekstą. Nieko nebuvo įvesta; bandykite dar kartą.",
       "transcription": "Perrašyti nepavyko. Bandykite dar kartą."
     },

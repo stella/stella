@@ -45,7 +45,7 @@ impl<'a> Permission<'a> {
     refresh: impl Future<Output = ()>,
   ) -> Option<Self> {
     match gates.dictation_ai(binding, false)? {
-      AiUse::Withheld => return None,
+      AiUse::Withheld | AiUse::ServerUpdate => return None,
       AiUse::Permitted => {}
       AiUse::Unknown => {
         tokio::time::timeout(Duration::from_millis(500), refresh)
@@ -174,7 +174,11 @@ pub(crate) mod tests {
   #[tokio::test]
   async fn a_local_miss_can_start_one_cloud_request_only_when_permitted() {
     let gates = FeatureGates::default();
-    for (role, expected) in [(AiUse::Withheld, 0), (AiUse::Permitted, 1)] {
+    for (role, expected) in [
+      (AiUse::Withheld, 0),
+      (AiUse::ServerUpdate, 0),
+      (AiUse::Permitted, 1),
+    ] {
       let binding = install(&gates, "a", role);
       let local = Cell::new(0);
       let cloud = Cell::new(0);

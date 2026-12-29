@@ -916,6 +916,7 @@
         "notOffered": "A Claude Code az Ön fiókjában nem érhető el.",
         "notPermitted": "Az Ön szervezeti szerepköre nem terjed ki az AI használatára, ezért a diktált szöveg a felismert formában kerül beírásra.",
         "notReady": "A Claude Code nem készült el időben.",
+        "serverUpdate": "A javításhoz frissíteni kell az iroda stella-szerverét. Addig a diktált szöveg a felismert formában kerül beírásra.",
         "slower": "A felhő válaszolt előbb.",
         "usageLimit": "A Claude-előfizetése elérte a használati korlátját."
       },
@@ -1026,6 +1027,7 @@
     "downloading": "A beszédmodell letöltése: {percent}%",
     "failure": {
       "accessibility": "Engedélyezze a Kisegítő lehetőségek hozzáférést, hogy a stella más alkalmazásokba írhasson.",
+      "aiNotPermitted": "A szerepköre nem engedélyezi a felhőalapú diktálást.",
       "cloudTranscription": "A stella AI nem tudta átírni ezt a diktálást, és a beszédmodell nincs ezen a számítógépen. Próbálja újra, vagy az „Átírás ezzel” beállításnál válassza az „Ez a számítógép” lehetőséget, és töltse le a modellt.",
       "focusChanged": "Másik alkalmazásra váltott, mielőtt a szöveg elkészült, ezért semmi sem lett beírva. Próbálja újra.",
       "focusUnconfirmed": "A stella nem tudta megállapítani, melyik alkalmazás aktív, ezért semmi sem lett beírva. Próbálja újra.",
@@ -1034,6 +1036,7 @@
       "modelMissing": "Először töltse le a beszédmodellt.",
       "nothingHeard": "A stella nem hallott beszédet. Ellenőrizze a bemeneti eszközt a Hang beállításaiban.",
       "passwordField": "Jelszómező van kijelölve, ezért a diktálás nem lett megőrizve vagy beírva.",
+      "serverUpdate": "A felhőalapú diktáláshoz frissíteni kell az iroda stella-szerverét.",
       "shortcutHeld": "Engedje fel a billentyűparancs gombjait a gépeléshez. Semmi sem lett beírva; próbálja újra.",
       "transcription": "Az átírás nem sikerült. Próbálja újra."
     },

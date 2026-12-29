@@ -201,6 +201,8 @@ pub enum Failure {
   /// stella AI could not transcribe, and this computer has no speech model to
   /// fall back to.
   CloudTranscription,
+  ServerUpdate,
+  AiNotPermitted,
   /// A password field had focus at the press or before typing: the
   /// dictation was neither kept nor typed.
   PasswordField,
@@ -2775,6 +2777,8 @@ mod tests {
       (Failure::FocusUnconfirmed, "focusUnconfirmed"),
       (Failure::ShortcutHeld, "shortcutHeld"),
       (Failure::PasswordField, "passwordField"),
+      (Failure::ServerUpdate, "serverUpdate"),
+      (Failure::AiNotPermitted, "aiNotPermitted"),
       (Failure::CloudTranscription, "cloudTranscription"),
       (Failure::NothingHeard, "nothingHeard"),
     ] {

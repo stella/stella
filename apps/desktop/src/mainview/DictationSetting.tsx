@@ -1234,6 +1234,9 @@ const DictationCleanupSection = ({
   // With the place offered, its own row says where the text goes.
   const placed = offersCleanupPlace(snapshot);
   const description = () => {
+    if (!placed && snapshot.cleanupComputerMiss === "serverUpdate") {
+      return t("cleanupPlace.reason.serverUpdate");
+    }
     if (placed) {
       return `${t("cleanup.description")} ${t("cleanup.toldAppKind")}`;
     }

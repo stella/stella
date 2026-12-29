@@ -916,6 +916,7 @@
         "notOffered": "Claude Code ist für Ihr Konto nicht verfügbar.",
         "notPermitted": "Ihre Rolle in der Organisation umfasst keine KI, daher werden Diktate so eingefügt, wie sie erkannt wurden.",
         "notReady": "Claude Code war nicht rechtzeitig bereit.",
+        "serverUpdate": "Für die Überarbeitung muss der stella-Server Ihrer Kanzlei aktualisiert werden. Bis dahin werden Diktate so eingefügt, wie sie erkannt wurden.",
         "slower": "Die Cloud hat zuerst geantwortet.",
         "usageLimit": "Ihr Claude-Tarif hat sein Nutzungslimit erreicht."
       },
@@ -1026,6 +1027,7 @@
     "downloading": "Sprachmodell wird geladen: {percent} %",
     "failure": {
       "accessibility": "Erlauben Sie den Zugriff auf die Bedienungshilfen, damit stella in andere Apps schreiben kann.",
+      "aiNotPermitted": "Ihre Rolle erlaubt kein Diktieren in der Cloud.",
       "cloudTranscription": "stella KI konnte dieses Diktat nicht umwandeln, und das Sprachmodell ist nicht auf diesem Computer. Versuchen Sie es erneut, oder wählen Sie bei „Umwandeln mit“ die Option „Diesem Computer“ und laden Sie das Modell herunter.",
       "focusChanged": "Sie haben zu einer anderen App gewechselt, bevor der Text fertig war, daher wurde nichts eingegeben. Versuchen Sie es erneut.",
       "focusUnconfirmed": "stella konnte nicht feststellen, welche App den Fokus hat, daher wurde nichts eingegeben. Versuchen Sie es erneut.",
@@ -1034,6 +1036,7 @@
       "modelMissing": "Laden Sie zuerst das Sprachmodell herunter.",
       "nothingHeard": "stella hat keine Sprache gehört. Prüfen Sie das Eingabegerät in den Ton-Einstellungen.",
       "passwordField": "Ein Passwortfeld ist ausgewählt, daher wurde das Diktat weder behalten noch eingegeben.",
+      "serverUpdate": "Für das Diktieren in der Cloud braucht der stella-Server Ihrer Kanzlei ein Update.",
       "shortcutHeld": "Lassen Sie die Tasten des Tastenkürzels los, damit getippt werden kann. Es wurde nichts eingegeben; versuchen Sie es erneut.",
       "transcription": "Die Umwandlung ist fehlgeschlagen. Versuchen Sie es erneut."
     },
