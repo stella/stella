@@ -123,6 +123,7 @@ export const invoiceExportFixture = async () => {
     userId,
     target,
     older,
+    sellerProfileId,
     hidden,
   };
 };

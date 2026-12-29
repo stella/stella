@@ -12,6 +12,7 @@ import {
   INVOICE_STATUS,
   invoicePayments,
   invoices,
+  sellerProfiles,
 } from "@/api/db/schema";
 import exportMonthly from "@/api/handlers/invoice-reports/monthly/export";
 import previewMonthly from "@/api/handlers/invoice-reports/monthly/get";
@@ -34,6 +35,7 @@ testWriteWorkflow(
       userId,
       target,
       older,
+      sellerProfileId,
       testDb,
       ids,
     } = await invoiceExportFixture();
@@ -56,7 +58,18 @@ testWriteWorkflow(
             }),
           ),
         );
+      const beforeBank = await preview("issue");
+      const iban = "DE89370400440532013000";
+      await context.scopedDb(async (tx) => {
+        await tx
+          .update(sellerProfiles)
+          .set({ iban })
+          .where(eq(sellerProfiles.id, sellerProfileId));
+      });
       const initial = await preview("issue");
+      deepStrictEqual(initial.groups, beforeBank.groups);
+      ok(initial.revision !== beforeBank.revision);
+      ok(!JSON.stringify(initial).includes(iban));
       deepStrictEqual(
         initial.groups.map(({ received, outstanding }) => ({
           received,
@@ -122,13 +135,13 @@ testWriteWorkflow(
         amount: cents(2500),
         recordedBy: userId,
       });
-      const refreshed = await preview("issue");
+      const beforeRegistration = await preview("issue");
       deepStrictEqual(
-        refreshed.groups.map((group) => group.legacySettlements),
+        beforeRegistration.groups.map((group) => group.legacySettlements),
         [[marker]],
       );
       deepStrictEqual(
-        refreshed.groups.map(
+        beforeRegistration.groups.map(
           ({ issued, outstanding, received, documents, payments }) => ({
             issued,
             outstanding,
@@ -150,8 +163,9 @@ testWriteWorkflow(
           },
         ],
       );
+      const cashOnly = await preview("supply");
       deepStrictEqual(
-        (await preview("supply")).groups.map(({ documents, received }) => ({
+        cashOnly.groups.map(({ documents, received }) => ({
           documents,
           received,
         })),
@@ -167,13 +181,24 @@ testWriteWorkflow(
           ),
           body: { month, basis: "issue", format: "none", revision },
         });
+      const stale = await exportMonthly.handler(request(initial.revision));
+      ok("code" in stale && stale.code === 409);
+      await context.scopedDb(async (tx) => {
+        await tx
+          .update(sellerProfiles)
+          .set({ registrationId: "87654321" })
+          .where(eq(sellerProfiles.id, sellerProfileId));
+      });
+      deepStrictEqual(await preview("supply"), cashOnly);
+      const refreshed = await preview("issue");
+      deepStrictEqual(refreshed.groups, beforeRegistration.groups);
       await verify({
         read: async () => ({
           actions: events.map((event) => event.action),
           files: store.objects.size,
         }),
         before: { actions: [], files: 0 },
-        refused: request(initial.revision),
+        refused: request(beforeRegistration.revision),
         refusal: {
           code: 409,
           response: {

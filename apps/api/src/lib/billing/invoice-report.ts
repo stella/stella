@@ -7,6 +7,7 @@ import type {
 } from "@stll/api-contract/invoice-report";
 import { signedInvoicePayment } from "@stll/invoicing/payment-amounts";
 import { sha256Hex } from "@stll/sha256/bun";
+import { stableStringify } from "@stll/stable-stringify";
 import { Temporal } from "@stll/time";
 
 import { INVOICE_PAYMENT_ORIGIN } from "@/api/db/schema";
@@ -199,9 +200,19 @@ export const loadInvoiceReport = async (
     }
   }
   const summary = { month, basis, groups: [...groups.values()] };
+  // Only document sellers supply profile details to the archive. Key them by
+  // ID so the order of the profile query cannot invalidate a preview.
+  const documentSellerIds = new Set(
+    summary.groups
+      .filter((group) => group.documents.length > 0)
+      .map((group) => group.sellerId),
+  );
+  const sellers = Object.fromEntries(
+    [...loaded.sellers].filter(([id]) => documentSellerIds.has(id)),
+  );
   const report = {
     ...summary,
-    revision: sha256Hex(JSON.stringify(summary)),
+    revision: sha256Hex(stableStringify({ summary, sellers })),
   } satisfies InvoiceReport;
   return Result.ok({ report, loaded, documents });
 };
