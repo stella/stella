@@ -7,9 +7,11 @@ import { apiGet, apiPost, apiPut } from "../helpers/api";
 import {
   BILLING_CURRENCY,
   BILLING_TIME_ZONE,
+  createApprovedTime,
   createBilledClient,
   createBilledMatter,
   createIncompleteSeller,
+  createIssuedInvoice,
   HOURLY_RATE,
   pressNext,
   setUpBilling,
@@ -29,7 +31,7 @@ const VAT = 113_400;
 const TOTAL = 653_400;
 
 test(
-  "approved time becomes one issued invoice after a refusal and a lost reply",
+  "approved time becomes one issued invoice, and deleting it gives its number to the next one",
   { tag: CORE_WORKFLOW.invoiceIssue },
   async ({ page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
@@ -238,9 +240,90 @@ test(
     ).toBeVisible(ready);
     await expect(page.getByText("6,534.00").first()).toBeVisible(ready);
     expect(await read()).toEqual(issued);
-    const billed = await apiGet<
-      ApiOk<"v1/time-entries/:workspaceId/:id", "get">
-    >(request, `/time-entries/${matter.id}/${entry.id}`);
-    expect(billed.status).toBe("billed");
+    const readTime = async () =>
+      await apiGet<ApiOk<"v1/time-entries/:workspaceId/:id", "get">>(
+        request,
+        `/time-entries/${matter.id}/${entry.id}`,
+      );
+    expect((await readTime()).status).toBe("billed");
+
+    // The last number of the series goes to the next invoice.
+    const deletion = page.getByRole("dialog", {
+      name: `Delete invoice ${number}?`,
+    });
+    const openDeletion = async () => {
+      // The sidebar lists the matter with actions of its own.
+      await page
+        .getByRole("main")
+        .getByRole("button", { name: "Actions", exact: true })
+        .click(ready);
+      await page
+        .getByRole("menuitem", { name: "Delete invoice", exact: true })
+        .click(ready);
+    };
+    const confirmDeletion = deletion.getByRole("button", {
+      name: "Delete invoice",
+      exact: true,
+    });
+    await openDeletion();
+    await expect(
+      deletion.getByText(
+        `The next invoice in the series will reuse number ${number}.`,
+        { exact: true },
+      ),
+    ).toBeVisible(ready);
+    await expect(confirmDeletion).toBeDisabled();
+    await deletion
+      .getByRole("textbox", { name: "Reason", exact: true })
+      .fill("Billed to the wrong period");
+    await confirmDeletion.click(ready);
+    await page.waitForURL(`**/workspaces/${matter.id}/invoices`, ready);
+    expect((await invoices()).items).toEqual([]);
+    expect(
+      (await readTime()).status,
+      "the time of a deleted invoice can be billed again",
+    ).toBe("approved");
+
+    const next = await createIssuedInvoice(request, matter.id, [entry.id]);
+    expect(next.id).not.toBe(id);
+    const later = await createApprovedTime(request, matter.id, {
+      narrative: "Reviewed the signed agreement",
+      durationMinutes: 60,
+    });
+    const last = await createIssuedInvoice(request, matter.id, [later.id]);
+    const numbers = async () =>
+      new Map(
+        (await invoices()).items.map((invoice) => [
+          invoice.id,
+          invoice.invoiceNumber,
+        ]),
+      );
+    const given = new Map([
+      [next.id, number],
+      [last.id, `${invoiceDate.slice(0, 4)}-0002`],
+    ]);
+    expect(await numbers()).toEqual(given);
+    await page.goto(`/workspaces/${matter.id}/invoices/${next.id}`, {
+      waitUntil: "commit",
+    });
+    await page.reload({ waitUntil: "commit" });
+    await expect(
+      page.getByRole("heading", { name: number, exact: true }),
+    ).toBeVisible(ready);
+
+    // Now it is no longer the last one: the dialog says that its number stays
+    // a gap, and leaving it deletes nothing.
+    await openDeletion();
+    await expect(
+      deletion.getByText(
+        `Number ${number} will not be issued again, so the series keeps a gap.`,
+        { exact: true },
+      ),
+    ).toBeVisible(ready);
+    await deletion
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click(ready);
+    await expect(deletion).toBeHidden(ready);
+    expect(await numbers()).toEqual(given);
   },
 );
