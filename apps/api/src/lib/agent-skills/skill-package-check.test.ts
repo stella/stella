@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty } from "@stll/property-testing";
@@ -156,7 +156,7 @@ describe("checkSkillPackage", () => {
     );
     await assertProperty(
       "an import keeps exactly the text files a save accepts",
-      fc.asyncProperty(fc.tuple(folder, name), async (parts) => {
+      fc.property(fc.tuple(folder, name), async (parts) => {
         const path = parts.join("");
         const instructions = skillMd({ body: "No references." });
         const check = checkSkillPackage({

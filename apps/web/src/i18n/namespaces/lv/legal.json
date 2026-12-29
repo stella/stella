@@ -578,7 +578,7 @@
             "when": "Ieslēdziet, kad tekstā ir personas dati un atbilde nav atkarīga no tā, kas ir puses. Atstājiet izslēgtu, kad svarīga ir tieši identitāte, piemēram, interešu konflikta pārbaudē: vietturi aizvāc tieši to, par ko jautājat."
           },
           "attach": {
-            "body": "Augšupielādē failu no šīs ierīces sarunā. To izlasa tikai šai sarakstei, un tas netiek iekļauts lietā.",
+            "body": "Augšupielādē failu no šīs ierīces tērzēšanā. To izlasa tikai šai tērzēšanai, un tas netiek iekļauts lietā.",
             "title": "Pievienot failu",
             "when": "Der vienreizējam dokumentam, kas nav jāsaglabā: tikko pa e-pastu saņemtam projektam, skenējumam vai izklājlapai, no kuras vēlaties tikai kopsavilkumu."
           },
@@ -613,7 +613,7 @@
             "when": "Ieslēdziet, kad atbildei vajadzīgi aktuāli dati no ārpuses. Pārējos atstājiet izslēgtus: jo mazāk rīku spēlē, jo šaurāka un paredzamāka atbilde."
           },
           "models": {
-            "body": "Maina modeli tikai šajā sarunā. Visas pārējās sarakstes paliek pie jūsu darbvietas noklusējuma modeļa.",
+            "body": "Maina modeli tikai šajā tērzēšanā. Visas pārējās tērzēšanas paliek pie jūsu darbvietas noklusējuma modeļa.",
             "title": "Kurš modelis"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Nospiežot Augšupielādēt, tiek atvērts failu atlasītājs; failus varat arī ievilkt lietā. Katrs fails kļūst par šīs lietas dokumentu, ko jūsu komanda var atrast un stella var izmantot pārskatīšanā.",
             "title": "Pievienot dokumentu lietai",
-            "when": "Augšupielādējiet šeit, ja fails pieder pie lietas un tam jāpaliek pieejamam. Pievienojiet to tieši tērzēšanā tikai tad, ja tas ir pagaidu konteksts vienai sarunai."
+            "when": "Augšupielādējiet šeit, ja fails pieder pie lietas un tam jāpaliek pieejamam. Pievienojiet to tieši tērzēšanā tikai tad, ja tas ir pagaidu konteksts vienai tērzēšanai."
           }
         },
         "title": "Darbs ar dokumentiem"
@@ -900,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Pievienot personas vai grupas",
+      "accessAdminHelp": "Pārvalda piekļuvi un var dzēst prasmi.",
+      "accessAll": "Visas prasmes",
+      "accessAsIs": "Kopīgot bez izmaiņām",
+      "accessChoose": "Izvēlēties prasmes",
+      "accessEdit": "Var rediģēt",
+      "accessEditFirst": "Vispirms rediģēt prasmi",
+      "accessEditHelp": "Rediģē, pieņem ieteikumus un publicē.",
+      "accessInherited": "Mantots no visām prasmēm",
+      "accessNotChanged": "Piekļuvi neizdevās mainīt",
+      "accessOwners": "Organizācijas īpašnieki un administratori",
+      "accessPendingDraft": "Administratori un redaktori redz arī iepriekšējās versijas un nepublicēto melnrakstu.",
+      "accessThrough": "Ar {source} starpniecību. Tiešā piekļuve: {level}.",
+      "accessView": "Var skatīt",
+      "accessViewHelp": "Lasa failus un tekstu un iesaka izmaiņas.",
+      "accessWarning": "Administratori un redaktori redz arī iepriekšējās versijas un melnrakstus.",
+      "addSkills": "Pievienot prasmes",
       "availabilityClient": "Viens klients",
       "availabilityClientBadgeHelp": "Pieejama tikai viena klienta lietās.",
       "availabilityClientHelp": "Izmantojama tikai šī klienta lietās. Vēlāk to nevarēs mainīt.",
       "availabilityFixedHelp": "Iestatīts, veidojot prasmi. To nevar mainīt.",
-      "availabilityLabel": "Pieejama",
+      "availabilityLabel": "Kur izmanto",
       "availabilityMatter": "Viena lieta",
       "availabilityMatterBadgeHelp": "Pieejama tikai vienā lietā.",
       "availabilityMatterHelp": "Izmantojama tikai šajā lietā. Vēlāk to nevarēs mainīt.",
-      "availabilityOrganization": "Visi klienti un lietas",
       "availabilityTeamNeedsMatter": "Lai kopīgotu prasmi ar komandu, izvēlieties lietu, kurai tā paredzēta. Vēlāk to nevarēs mainīt.",
       "blindTests": {
         "addPoint": "Pievienot punktu",
@@ -1274,11 +1290,11 @@
       "newFolder": "Jauna mape",
       "newSkill": "Jauna prasme",
       "overview": {
-        "audienceClient": "To var izmantot visi, kam ir piekļuve kādai šī klienta lietai",
-        "audienceMatter": "To var izmantot visi, kam ir piekļuve tās lietai",
+        "audienceClient": "Personas ar piekļuvi prasmei un kādai šī klienta lietai",
+        "audienceMatter": "Personas ar piekļuvi prasmei un lietai",
         "audienceNone": "Nav publicēta, tāpēc neviens cits to nevar izmantot",
         "audiencePrivate": "To varat izmantot tikai jūs",
-        "audienceTeam": "To var izmantot viss birojs",
+        "audienceTeam": "Iestatījumos varat redzēt, kam ir piekļuve",
         "byLine": "Salīdzināt rindu pa rindai",
         "citationsAtBuild": "Atsauces pārbaudītas, veidojot prasmi",
         "citationsChanged": "Mainīts kopš pēdējās pārbaudes",
@@ -1356,7 +1372,6 @@
       },
       "reviewFiles": "Pārskatīt failu izmaiņas",
       "scopePrivate": "Tikai es",
-      "scopeTeam": "Visi komandā",
       "selectFiles": "Atlasīt failus",
       "selectSkillToImport": "Atlasiet vismaz vienu prasmi.",
       "selectionLimit": "Vienlaikus atlasiet ne vairāk kā {count, plural, zero {# prasmes} one {# prasmi} other {# prasmes}}.",
@@ -1373,11 +1388,32 @@
         "switchOff": "Izslēgt",
         "switchOn": "Ieslēgt",
         "who": "Kas to drīkst izmantot",
-        "whoClient": "Tie, kam ir piekļuve kādai šī klienta lietai",
-        "whoFixed": "To vēl nevar mainīt.",
-        "whoMatter": "Tie, kam ir piekļuve šai lietai",
         "whoPrivate": "Tikai es",
         "whoTeam": "Viss birojs"
+      },
+      "share": {
+        "alternativeText": "attēlu apraksti ekrāna lasītājiem",
+        "asIsWarning": "Tiks kopīgots viss fails.",
+        "authors": "autora vārds",
+        "changes": "{count, plural, zero {# reģistrēto izmaiņu} one {# reģistrēta izmaiņa} other {# reģistrētas izmaiņas}}",
+        "clean": "Nav komentāru vai slēpta satura",
+        "clientNames": "stella tekstā nemeklē klientu vārdus vai nosaukumus.",
+        "comments": "{count, plural, zero {# komentāru} one {# komentārs} other {# komentāri}}",
+        "directChanged": "Citviet mainīta {name} piekļuve no „{before}” uz „{current}”. Jūs izvēlējāties „{choice}”.",
+        "embedded": "{count, plural, zero {# iegulto failu} one {# iegults fails} other {# iegulti faili}}",
+        "failed": "Pirms kopīgošanas vēlreiz pārbaudiet prasmi un failus.",
+        "hidden": "slēpts teksts",
+        "keepChange": "Mainīt uz „{level}”",
+        "noDirect": "Nav tiešas piekļuves",
+        "notes": "{count, plural, zero {# piezīmju} one {# piezīme} other {# piezīmes}}",
+        "parallelAccess": "Šeit mainās tikai tiešā piekļuve. Izmantojot „{source}”, ir spēkā arī „{level}”.",
+        "properties": "dokumenta rekvizīti",
+        "reviewAgain": "Kaut kas ir mainījies. Pārbaudiet failus vēlreiz.",
+        "reviewCount": "Vispirms pārbaudiet {count, plural, zero {# failus} one {# failu} other {# failus}}",
+        "reviewUpdated": "Pārbaude ir atjaunināta. Nav failu, kas jāpārbauda.",
+        "title": "Kopīgot „{name}“",
+        "unchecked": "Failu nevarēja pārbaudīt.",
+        "useCurrent": "Paturēt „{level}”"
       },
       "skippedFiles": "{count, plural, zero {# faili netika importēti} one {# fails netika importēts} other {# faili netika importēti}}",
       "skippedReasonNotUtf8Text": "Nav UTF-8 teksts",
@@ -1661,7 +1697,7 @@
       "optionsLabel": "Iespējas",
       "outline": "Struktūra",
       "pendingPane": {
-        "description": "Atbildiet uz jautājumiem tērzēšanā. Kad apstiprināsiet pirmo saglabāšanu, pārbaudes ceļvedis tiks atvērts šeit, un to varēsiet rediģēt līdzās sarunai.",
+        "description": "Atbildiet uz jautājumiem tērzēšanā. Kad apstiprināsiet pirmo saglabāšanu, pārbaudes ceļvedis tiks atvērts šeit, un to varēsiet rediģēt līdzās tērzēšanai.",
         "title": "Jūsu pārbaudes ceļvedis parādīsies šeit"
       },
       "positionOfTotal": "Pozīcija {index} no {total}",
@@ -1804,14 +1840,14 @@
       "commandConflict": "Prasme ar šo / komandu jau pastāv",
       "commandHelp": "Ierakstiet to tērzēšanā, lai palaistu šo prasmi.",
       "commandLabel": "Tērzēšanas komanda (nav obligāta)",
+      "commandName": "Tērzēšanas komanda",
       "commandPlaceholder": "piem. apkopot",
       "errors": {
         "commandInvalid": "Izmantojiet tikai mazos burtus, ciparus, defises un pasvītras"
       },
       "form": {
         "scope": "Redzamība",
-        "scopePrivate": "Tikai es",
-        "scopeTeam": "Visi komandā"
+        "scopePrivate": "Tikai es"
       }
     }
   },

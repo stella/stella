@@ -1,0 +1,1 @@
+export const MAX_REPLAY_ROW_READMISSIONS = 3;

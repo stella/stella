@@ -16,6 +16,7 @@ import {
   caseLawSources,
   corpusIndexGenerationRouteModes,
   corpusIndexGenerations,
+  corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
   systemAuditRuns,
 } from "@/api/db/schema";
@@ -262,6 +263,7 @@ beforeAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
+  await db.delete(corpusIndexProjectionIntents).where(sql`true`);
   await db.delete(corpusIndexProjectionStates).where(sql`true`);
   await db.delete(corpusIndexGenerations).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);

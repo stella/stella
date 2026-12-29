@@ -7,12 +7,12 @@ Keep arbitraries beside the code under test.
 
 ```ts
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-test("normalization is idempotent", () => {
-  assertProperty(
+test("normalization is idempotent", async () => {
+  await assertProperty(
     "normalization is idempotent",
     fc.property(arbitrary, (value) => {
       expect(normalize(normalize(value))).toBe(normalize(value));
@@ -23,10 +23,10 @@ test("normalization is idempotent", () => {
 ```
 
 Use an explicit stable id matching the literal test title so `bun test -t`
-selects the property. Async properties return a promise: await it or return it
-from the test. Custom reporters are unsupported because this API owns failure
-reporting. Pass raw run parameters to `assertProperty`: it applies
-`propertyConfig` once internally. Do not wrap its parameters in `propertyConfig`.
+selects the property. Every run returns a promise: await it or return it from
+the test. This API owns failure reporting. Pass raw run parameters to
+`assertProperty`: it applies `propertyConfig` once internally. Do not wrap its
+parameters in `propertyConfig`.
 `no-raw-property-assert` confines fast-check's `assert` export to this runner.
 
 Every workspace with properties needs a `test:property` script preloading
@@ -34,7 +34,7 @@ Every workspace with properties needs a `test:property` script preloading
 `assertProperty`; the convention guard checks workspace/script agreement. A
 workspace whose unit run isolates its test files isolates its property run too.
 
-Low-level `fc.check` calls that inspect run details must pass parameters through
+`runDetails` calls, which return a run's details without failing the test, must pass parameters through
 `propertyConfig`, directly or through a configured helper. The convention guard
 checks each call, including files that already import the configuration helper.
 

@@ -95,10 +95,10 @@
         "title": "Un agent IA qui travaille dans vos dossiers, vos fichiers et vos outils."
       },
       "anonymization": {
-        "blurb": "Supprimez les noms, les organisations et les éléments identifiants avant qu’un document n’atteigne l’IA, directement depuis la conversation IA et la revue de documents, avec un résultat caviardé à vérifier avant d’aller plus loin.",
+        "blurb": "Remplace les noms, organisations et éléments identifiants qu’elle trouve. Vous vérifiez avant l’envoi.",
         "discover": "Découvrir l’anonymisation",
         "eyebrow": "Anonymisation",
-        "title": "Préparez vos documents pour l’IA sans exposer les éléments identifiants."
+        "title": "Remplacez les noms et autres données avant que l’IA ne les voie."
       },
       "cli-mcp": {
         "blurb": "Cherchez, lisez et travaillez avec stella depuis la ligne de commande ou depuis n’importe quel client compatible MCP. Les deux surfaces partagent le même registre de capacités, les mêmes permissions et les mêmes données d’espace de travail.",
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Supprime les noms, les organisations et les éléments identifiants avant qu’un document n’atteigne une étape IA.",
-          "title": "Aucun élément identifiant ne passe"
+          "body": "Remplace les noms, organisations et éléments identifiants qu’elle trouve.",
+          "title": "Remplace les noms et autres données"
         },
         "1": {
           "body": "S’exécute directement dans la conversation IA et dans la revue de documents, pas dans un outil à part.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Gardez les éléments identifiants hors de vos flux IA."
+        "heading": "D’abord l’anonymisation, ensuite l’IA."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "L’anonymisation est-elle déjà disponible ?"
         },
         "1": {
-          "answer": "À préparer vos documents pour les flux IA sans exposer de noms, d’organisations ni d’éléments identifiants, tout en gardant le résultat caviardé disponible pour vérification.",
+          "answer": "À préparer vos documents pour l’IA. Elle remplace les noms et autres données qu’elle trouve, et vous vérifiez le résultat avant l’envoi.",
           "question": "À quoi sert-elle ?"
         }
       },
-      "metaDescription": "Supprimez noms, organisations et éléments identifiants avant l’envoi à l’IA, depuis la conversation IA et la revue, avec un résultat caviardé vérifiable.",
+      "metaDescription": "Remplace les noms, organisations et éléments identifiants qu’elle trouve. Dans la conversation IA et la revue de documents. Vous vérifiez avant l’envoi.",
       "metaTitle": "Anonymisation de documents pour l’IA juridique | stella",
       "quickAnswer": {
-        "answer": "Elle supprime les noms, les organisations et les éléments identifiants avant que vos documents n’entrent dans un flux IA, et vous montre le résultat caviardé pour que vous confirmiez ce qui sort du dossier. Elle est intégrée directement à la conversation IA et à la revue de documents.",
+        "answer": "Avant que vos documents ne partent vers l’IA, stella remplace les noms, organisations et éléments identifiants qu’elle trouve et vous montre le résultat à vérifier. Tout se fait dans la conversation IA et la revue de documents.",
         "question": "Qu’est-ce que l’anonymisation dans stella ?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Noms, organisations et éléments identifiants restent hors des étapes IA",
+            "0": "Remplace les noms, organisations et éléments identifiants qu’elle trouve",
             "1": "Pensée pour les flux juridiques, pas pour un masquage générique",
             "2": "Laisse un document caviardé à vérifier avant l’étape suivante"
           },
@@ -511,7 +511,7 @@
           "body": "Dialoguez avec vos dossiers, vos fichiers et vos sources, avec validation et citations."
         },
         "product:anonymization": {
-          "body": "Préparez les documents sensibles pour l’IA sans exposer les éléments identifiants."
+          "body": "Remplacez les noms et autres données de vos documents sensibles avant que l’IA ne les voie."
         },
         "product:tabular-review": {
           "body": "Transformez un ensemble de documents en tableau de revue rattaché au dossier."
@@ -602,7 +602,7 @@
           "body": "Dialoguez avec vos dossiers, vos fichiers et vos sources connectées, avec validation et aperçu des sources."
         },
         "product:anonymization": {
-          "body": "Préparez les documents sensibles pour l’IA sans exposer les éléments identifiants."
+          "body": "Remplacez les noms et autres données de vos documents sensibles avant que l’IA ne les voie."
         },
         "product:public-data": {
           "body": "Jurisprudence officielle et registres d’entreprises, versés au dossier."

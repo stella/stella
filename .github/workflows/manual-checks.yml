@@ -67,7 +67,7 @@ jobs:
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
 
       # A refused input still produces a result: its exit code and errors are
       # recorded for the result step like a failed check.

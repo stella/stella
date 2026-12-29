@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import type { KanbanGroupOption, KanbanSchema } from "@stll/ui/kanban";
@@ -51,8 +51,8 @@ const rowArb: fc.Arbitrary<Row> = fc.record({
 });
 
 describe("kanban grouping invariants", () => {
-  test("the board scope is a subsequence of its input: no row is invented, duplicated, or reordered", () => {
-    assertProperty(
+  test("the board scope is a subsequence of its input: no row is invented, duplicated, or reordered", async () => {
+    await assertProperty(
       "the board scope is a subsequence of its input: no row is invented, duplicated, or reordered",
       fc.property(
         fc.array(rowArb),
@@ -75,8 +75,8 @@ describe("kanban grouping invariants", () => {
     );
   });
 
-  test("the group-by id round-trips through the resolved grouping", () => {
-    assertProperty(
+  test("the group-by id round-trips through the resolved grouping", async () => {
+    await assertProperty(
       "the group-by id round-trips through the resolved grouping",
       fc.property(fc.constantFrom(...GROUP_BY_IDS), (groupBy) => {
         const resolved = getKanbanGroupingPropertyId(
@@ -90,8 +90,8 @@ describe("kanban grouping invariants", () => {
     );
   });
 
-  test("the uncategorized bucket comes last, exactly once, after every option in order", () => {
-    assertProperty(
+  test("the uncategorized bucket comes last, exactly once, after every option in order", async () => {
+    await assertProperty(
       "the uncategorized bucket comes last, exactly once, after every option in order",
       fc.property(
         fc.array(fc.string({ minLength: 1 }).map(option)),

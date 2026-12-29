@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -22,9 +22,9 @@ import {
 describe("MCP input contracts", () => {
   const validator = createWireSchemaValidator();
 
-  test("map inputs retain their declared shape", () => {
+  test("map inputs retain their declared shape", async () => {
     const schema = plainRecord(v.unknown());
-    assertProperty(
+    await assertProperty(
       "map inputs retain their declared shape",
       fc.property(fc.jsonValue(), (input) => {
         const parsed = v.safeParse(schema, input);
@@ -93,13 +93,13 @@ describe("MCP input contracts", () => {
     describe(`${index}: ${definition.name}`, () => {
       test(
         "wire and runtime acceptance agree",
-        () => {
+        async () => {
           const property = wireRuntimeAgreement(definition);
           expect(property).toBeDefined();
           if (property === undefined) {
             return;
           }
-          assertProperty("wire and runtime acceptance agree", property, {
+          await assertProperty("wire and runtime acceptance agree", property, {
             numRuns: 20,
             seed: propertySeed(),
           });
@@ -111,7 +111,7 @@ describe("MCP input contracts", () => {
 
   test(
     "preview_template_conditions replays its recorded counterexample",
-    () => {
+    async () => {
       const definition = ALL_MCP_TOOL_DEFINITIONS.find(
         ({ name }) => name === "preview_template_conditions",
       );
@@ -121,7 +121,7 @@ describe("MCP input contracts", () => {
       if (property === undefined) {
         return;
       }
-      assertProperty(
+      await assertProperty(
         "preview_template_conditions replays its recorded counterexample",
         property,
         {

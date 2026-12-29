@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Příloha byla odmítnuta",
         "authenticationFailed": "Ověření doručení selhalo",
+        "checkUnavailable": "Zatím se nepodařilo zkontrolovat",
         "malformedMessage": "Zprávu se nepodařilo přečíst",
         "messageTooLarge": "Zpráva je příliš velká",
         "revokedAddress": "E-mailová adresa byla zrušena",
         "unauthorizedSender": "Odesílatel nemá oprávnění",
         "unknownRecipient": "Neznámý příjemce"
-      },
-      "title": "Odmítnutá doručení"
+      }
     },
     "emptyDescription": "E-maily poslané do tohoto spisu zůstávají zde i s přílohami, takže je nikdo nemusí hledat ve schránce.",
     "filers": "Podavatelé",
@@ -591,7 +591,9 @@
     "hardDeadline": "Pevná lhůta",
     "hardDeadlineOverdue": "Pevná lhůta překročena",
     "linkEntity": "Propojit položku",
+    "linkFailed": "Položku se nepodařilo propojit",
     "linkedEntities": "Propojené položky",
+    "links": "Odkazy",
     "markDone": "Označit jako hotový",
     "myTasksTitle": "Moje úkoly",
     "myWorkTitle": "Moje práce",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# aktivita} few {# aktivity} other {# aktivit} many {# aktivity}}",
         "sources": {
-          "chat": "Konverzace v chatu",
           "mcp": "Připojený nástroj"
         },
         "targetDeleted": "odstraněno",

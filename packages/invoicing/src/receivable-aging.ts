@@ -31,46 +31,51 @@ export const invoiceReceivableAging = <T extends OpenReceivable>(
   if (!totals) {
     return null;
   }
-  const dueToday: { items: T[]; amounts: MoneyTotals } = {
-    items: [],
-    amounts: new MoneyTotals(),
-  };
-  const periodsWithTotals = periods.map(({ key, through }) => {
-    const items: T[] = [];
-    return { key, through, items, amounts: new MoneyTotals() };
-  });
-  for (const balance of balances) {
-    if (balance.dueDate === null) {
-      continue;
+  type Group = { items: T[]; amounts: MoneyTotals };
+  const group = (): Group => ({ items: [], amounts: new MoneyTotals() });
+  const dueToday = group();
+  const dueLater = group();
+  const withoutDueDate = group();
+  const periodsWithTotals = periods.map((period) => ({
+    ...period,
+    ...group(),
+  }));
+  const groupFor = (dueDate: string | null) => {
+    if (dueDate === null) {
+      return withoutDueDate;
     }
-    const due = parsePlainDate(balance.dueDate);
-    if (!due || due.year < 1 || due.toString() !== balance.dueDate) {
+    const due = parsePlainDate(dueDate);
+    if (!due || due.year < 1 || due.toString() !== dueDate) {
       return null;
     }
     const days = due.until(asOf, { largestUnit: "day" }).days;
     if (days < 0) {
-      continue;
+      return dueLater;
     }
-    const period =
-      days === 0
-        ? dueToday
-        : periodsWithTotals.find(({ through }) => days <= through);
+    return days === 0
+      ? dueToday
+      : periodsWithTotals.find(({ through }) => days <= through);
+  };
+  for (const balance of balances) {
+    const period = groupFor(balance.dueDate);
     if (!period) {
       return null;
     }
     period.items.push(balance);
     period.amounts.add(balance.currency, cents(balance.outstandingAmount));
   }
+  const summary = ({ items, amounts }: Group) => ({
+    items,
+    amounts: amounts.entries(),
+  });
   const bands = periodsWithTotals
     .filter(({ items }) => items.length > 0)
-    .map(({ key, items, amounts }) => ({
-      key,
-      items,
-      amounts: amounts.entries(),
-    }));
+    .map((period) => ({ key: period.key, ...summary(period) }));
   return {
     ...totals,
-    dueToday: { items: dueToday.items, amounts: dueToday.amounts.entries() },
+    dueToday: summary(dueToday),
+    dueLater: summary(dueLater),
+    withoutDueDate: summary(withoutDueDate),
     bands,
   };
 };

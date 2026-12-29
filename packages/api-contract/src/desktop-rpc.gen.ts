@@ -32,7 +32,12 @@ export type LinkAccountRequest = { apiBaseUrl: string, credential: DesktopAccoun
 
 export type LinkedAccountSnapshot = { email: string, name: string | null, verifiedAt: string, };
 
-export type OpenFileRemoteSession = { baseVersionNumber: number, downloadUrl: string, fileType: DesktopEditFileType, fileName: string, lastCheckpointAt: string | null, resumedFromCheckpoint: boolean, sessionId: string, sessionToken: string, tookOverExistingSession: boolean, };
+export type OpenFileRemoteSession = { baseVersionNumber: number, downloadUrl: string, fileType: DesktopEditFileType, fileName: string, lastCheckpointAt: string | null,
+/**
+ * The current version, when it is newer than the one these edits started
+ * from. A server older than this field sends nothing.
+ */
+newerVersionNumber: number | null, resumedFromCheckpoint: boolean, sessionId: string, sessionToken: string, tookOverExistingSession: boolean, };
 
 export type OpenFileRequest = { apiBaseUrl: string, entityId: string, handoffId?: string | null, linkedAccount: LinkedAccountSnapshot | null, propertyId: string, remoteSession: OpenFileRemoteSession, workspaceId: string, };
 

@@ -899,9 +899,11 @@ test.each([
           return null;
       }
     });
-    const { result } = testing.renderHook(
-      () =>
-        useActivityDaySession({
+    let renders = 0;
+    const { result, rerender } = testing.renderHook(
+      () => {
+        renders += 1;
+        return useActivityDaySession({
           onOpenDayTime: noop,
           onReviewStatusChange: noop,
           snapshot: {
@@ -916,7 +918,8 @@ test.each([
               },
             ],
           },
-        }),
+        });
+      },
       {
         wrapper: ({ children }: { children: React.ReactNode }) => (
           <DesktopIntlProvider language="en" messages={defaultMessages}>
@@ -940,6 +943,10 @@ test.each([
         defaultMessages.activity[message],
       );
     });
+    const settled = renders;
+    rerender();
+    expect(renders - settled).toBe(1);
+    expect(result.current.errorMessage).toBe(defaultMessages.activity[message]);
     expect(result.current.submission.type).toBe("editing");
   },
 );

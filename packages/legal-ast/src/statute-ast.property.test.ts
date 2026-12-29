@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -63,8 +63,8 @@ const statute = fc
   }));
 
 describe("statute AST properties", () => {
-  test("JSON round-trips generated localized statute trees", () => {
-    assertProperty(
+  test("JSON round-trips generated localized statute trees", async () => {
+    await assertProperty(
       "JSON round-trips generated localized statute trees",
       fc.property(statute, (ast) => {
         expect(parseStatuteAst(JSON.stringify(ast))).toEqual(ast);
@@ -73,8 +73,8 @@ describe("statute AST properties", () => {
     );
   });
 
-  test("rejects every generated duplicate identity", () => {
-    assertProperty(
+  test("rejects every generated duplicate identity", async () => {
+    await assertProperty(
       "rejects every generated duplicate identity",
       fc.property(statute, inlineRun, (ast, inlines) => {
         const duplicate = {

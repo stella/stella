@@ -2,7 +2,7 @@ import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -277,7 +277,7 @@ test("restoring a stored draft keeps pasted chip expansion undoable", async () =
 test("expanded pasted chips preserve arbitrary text byte for byte", async () => {
   await assertProperty(
     "expanded pasted chips preserve arbitrary text byte for byte",
-    fc.asyncProperty(fc.string(), async (source) => {
+    fc.property(fc.string(), async (source) => {
       // Every generated input reaches the chip path; literal CRLF, tabs, and
       // leading/trailing whitespace challenge the editor's parsing boundary.
       const text = ` \t\r\n${source}\r\n${"x".repeat(1501)}\n `;

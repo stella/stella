@@ -1,7 +1,15 @@
 import { type Ref, useImperativeHandle, useRef } from "react";
 
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -15,10 +23,12 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { sha256Hex } from "@stll/sha256/browser";
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
+import { SAVE_RETRY_MAX_MS } from "./checkpoint-retry.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { SnapshotEditor } from "./editor-snapshot";
 import {
@@ -42,6 +52,7 @@ const {
   RouterContextProvider,
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useComposedRefs } = await import("@stll/ui/effects-refs");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
@@ -256,6 +267,7 @@ const mount = (
     resumedFromCheckpoint: boolean;
     read: () => Promise<Response>;
     heldSuggestions?: { id: string; appliedMode: "direct" }[];
+    newerVersionNumber?: number | null;
   },
   editor: SnapshotEditor | null = null,
   onSaved?: (fieldId: string) => void,
@@ -291,6 +303,8 @@ const mount = (
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
           resumedFromCheckpoint: download?.resumedFromCheckpoint ?? false,
+          baseVersionNumber: 2,
+          newerVersionNumber: download?.newerVersionNumber,
           downloadUrl: DOWNLOAD_URL,
           fileName: "Engagement letter.docx",
           heldSuggestions: download?.heldSuggestions ?? [],
@@ -416,18 +430,20 @@ const mount = (
             wordEditShortcut: null,
           }}
         >
-          <RouterContextProvider router={router}>
-            <Editor
-              editor={editor}
-              leave={leave}
-              onClose={onClose}
-              onSaved={onSaved}
-              sessionRef={sessionRef}
-              setAutosaveStatus={(status) => {
-                autosaveStatuses.push(status);
-              }}
-            />
-          </RouterContextProvider>
+          <FormattingProvider locale="en" timeZone="UTC">
+            <RouterContextProvider router={router}>
+              <Editor
+                editor={editor}
+                leave={leave}
+                onClose={onClose}
+                onSaved={onSaved}
+                sessionRef={sessionRef}
+                setAutosaveStatus={(status) => {
+                  autosaveStatuses.push(status);
+                }}
+              />
+            </RouterContextProvider>
+          </FormattingProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -653,6 +669,36 @@ test("credentials cannot write or seal a resumed draft before its bytes arrive",
   });
   expect(server.checkpoints).toHaveLength(1);
 });
+
+// `undefined` is a server of the release before this field.
+test.each([
+  {
+    newerVersionNumber: 4,
+    told: [
+      "Your saved edits started from version 2; version 4 is now current.",
+    ],
+  },
+  { newerVersionNumber: null, told: [] },
+  { newerVersionNumber: undefined, told: [] },
+])(
+  "a resumed draft names the current version when it is newer: $newerVersionNumber",
+  async ({ newerVersionNumber, told }) => {
+    const addToast = jest.spyOn(stellaToast, "add");
+    try {
+      const server = mount(FINALIZED, {
+        resumedFromCheckpoint: true,
+        read: async () => new Response(new Uint8Array([80, 75, 3, 4])),
+        ...(newerVersionNumber !== undefined && { newerVersionNumber }),
+      });
+      await server.opened();
+      expect(addToast.mock.calls).toEqual(
+        told.map((title) => [expect.objectContaining({ title })]),
+      );
+    } finally {
+      addToast.mockRestore();
+    }
+  },
+);
 
 test("unmount leaves a persisted browser draft available for recovery", async () => {
   const server = mount();
@@ -1236,6 +1282,44 @@ test("leaving a document edited elsewhere asks about a copy with all that was ty
   expect(hasUnsavedWork()).toBe(true);
 });
 
+test("text typed before the edit ended stays on screen, and leaving offers all of it as a copy", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  server.checkpointAnswers.push(
+    Response.json(
+      {
+        code: "desktop_edit_session_ended",
+        message: "Desktop edit session not found.",
+      },
+      { status: 404 },
+    ),
+  );
+  type(EARLIER);
+  await act(async () => await session().flushPendingChanges());
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  expect(session().state.status).toBe("editing");
+  expect(hasUnsavedWork()).toBe(true);
+  expect(asksBeforeClosing()).toBe(true);
+
+  type(LATE);
+  let finished = Promise.resolve(true);
+  act(() => {
+    finished = session().handleFinalize();
+  });
+  await waitFor(() => expect(session().conflict).not.toBeNull());
+  const { file, resolve } =
+    session().conflict ?? panic("The person was not asked");
+  expect(await file.text()).toBe(`${EARLIER}${LATE}`);
+  await act(async () => {
+    resolve(false);
+    expect(await finished).toBe(false);
+  });
+  expect(session().state.status).toBe("editing");
+  expect(hasUnsavedWork()).toBe(true);
+  expect(await sentTexts()).toEqual([EARLIER]);
+  expect(server.releases).toEqual([]);
+  expect(server.onClose).not.toHaveBeenCalled();
+});
+
 test.each([
   { moment: "before the server answers", isAsking: false },
   { moment: "while it asks", isAsking: true },
@@ -1410,6 +1494,222 @@ test("a save that fails as a leave waits is sent again before the document close
   expect(server.finalizedRequests).toHaveLength(1);
 });
 
+const serverError = () =>
+  Response.json({ message: "Unexpected" }, { status: 500 });
+
+const CLOCK_STEP_MS = 1000;
+
+/** Lets time pass; the digest lets the answers of each step arrive. */
+const passTime = async (ms: number) => {
+  for (let elapsed = 0; elapsed < ms; elapsed += CLOCK_STEP_MS) {
+    await act(async () => {
+      jest.advanceTimersByTime(CLOCK_STEP_MS);
+      await sha256Hex(new Uint8Array(1));
+    });
+  }
+};
+
+describe("a save the server ended with an error", () => {
+  afterEach(() => restoreRealTimers());
+
+  /** The page asks once more at once, so both have to fail. */
+  const failedSave = async () => {
+    const editor = await openLateEditor();
+    jest.useFakeTimers();
+    const { server, session, type } = editor;
+    type(EARLIER);
+    server.checkpointAnswers.push(serverError(), serverError());
+    await act(async () => await session().flushPendingChanges());
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    expect(asksBeforeClosing()).toBe(true);
+    return editor;
+  };
+
+  test("is sent again without another edit", async () => {
+    const { sentTexts, server, session } = await failedSave();
+    // Whether the first one was stored only the server knows: it answers the
+    // same bytes under the same token as the save they were.
+    server.checkpointAnswers.push(confirmed("recovered"));
+    await passTime(SAVE_RETRY_MAX_MS);
+
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    expect(asksBeforeClosing()).toBe(false);
+    expect(session().conflict).toBeNull();
+    expect(new Set(await sentTexts())).toEqual(new Set([EARLIER]));
+    expect((await sentCheckpoints(server)).map(([token]) => token)).toEqual([
+      "session-token",
+      "session-token",
+      "session-token",
+      "recovered",
+    ]);
+
+    const sent = server.checkpoints.length;
+    await passTime(10 * SAVE_RETRY_MAX_MS);
+    expect(server.checkpoints).toHaveLength(sent);
+  });
+
+  test("is followed by what was typed since", async () => {
+    const { sentTexts, server, type } = await failedSave();
+    type(LATE);
+    await passTime(SAVE_RETRY_MAX_MS);
+    expect((await sentTexts()).slice(2)).toEqual([
+      EARLIER,
+      `${EARLIER}${LATE}`,
+    ]);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+  });
+
+  test("is tried for as long as the document is open", async () => {
+    const { server, leavePage } = await failedSave();
+    server.checkpointAnswers.push(
+      ...Array.from({ length: 1000 }, () => serverError()),
+    );
+    for (let minute = 0; minute < 10; minute++) {
+      const sent = server.checkpoints.length;
+      await passTime(SAVE_RETRY_MAX_MS);
+      expect(server.checkpoints.length).toBeGreaterThan(sent);
+      expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    }
+    leavePage();
+    const sent = server.checkpoints.length;
+    await passTime(10 * SAVE_RETRY_MAX_MS);
+    expect(server.checkpoints).toHaveLength(sent);
+  });
+
+  test("is sent again after a leave it stopped", async () => {
+    const { sentTexts, server, session, type } = await openLateEditor();
+    type(LATE);
+    jest.useFakeTimers();
+    server.checkpointAnswers.push(
+      ...Array.from({ length: 4 }, () => serverError()),
+    );
+    await act(async () => {
+      expect(await session().handleFinalize()).toBe(false);
+    });
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    expect(server.releases).toEqual([]);
+    server.checkpointAnswers.length = 0;
+
+    await passTime(SAVE_RETRY_MAX_MS);
+    expect((await sentTexts()).at(-1)).toBe(LATE);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    // Leaving again stays the person's decision.
+    expect(server.releases).toEqual([]);
+  });
+
+  test.each([
+    { status: 401, requests: 1 },
+    { status: 403, requests: 1 },
+    { status: 404, requests: 1 },
+    { status: 409, requests: 1 },
+    // Too large says nothing about the newest text, which is asked about once.
+    { status: 413, requests: 2 },
+  ])(
+    "is not tried again once the server refuses it ($status)",
+    async ({ status, requests }) => {
+      const { server } = await failedSave();
+      server.checkpointAnswers.push(
+        ...Array.from({ length: 10 }, () =>
+          Response.json({ message: "Refused" }, { status }),
+        ),
+      );
+      await passTime(11 * SAVE_RETRY_MAX_MS);
+      expect(server.checkpoints).toHaveLength(2 + requests);
+      expect(server.autosaveStatuses.at(-1)).toBe("failed");
+      expect(asksBeforeClosing()).toBe(true);
+    },
+  );
+});
+
+describe("a save turned away for too many requests", () => {
+  afterEach(() => restoreRealTimers());
+
+  /** The answer of the API's limiter, which refuses before the save is read. */
+  const tooMany = (retryAfter?: string) =>
+    new Response("rate-limit reached", {
+      status: 429,
+      headers: {
+        "content-type": "text/plain",
+        ...(retryAfter !== undefined && { "retry-after": retryAfter }),
+      },
+    });
+
+  const reconnect = () => {
+    window.dispatchEvent(new Event("online"));
+  };
+
+  test("waits its time out also when the connection comes back", async () => {
+    const { server, session, type } = await openLateEditor();
+    type(EARLIER);
+    jest.useFakeTimers();
+    const answer = Promise.withResolvers<Response>();
+    server.checkpointAnswers.push(answer.promise);
+    await act(async () => {
+      const flushed = session().flushPendingChanges();
+      reconnect();
+      answer.resolve(tooMany("40"));
+      await flushed;
+    });
+    expect(server.checkpoints).toHaveLength(1);
+    await passTime(1000);
+    act(reconnect);
+    await passTime(38_000);
+    expect(server.checkpoints).toHaveLength(1);
+    await passTime(6000);
+    expect(server.checkpoints).toHaveLength(2);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+  });
+
+  test("leaves no wait behind for a later save that fails otherwise", async () => {
+    const { sentTexts, server, session, type } = await openLateEditor();
+    type(EARLIER);
+    jest.useFakeTimers();
+    server.checkpointAnswers.push(tooMany("300"), serverError(), serverError());
+    await act(async () => await session().flushPendingChanges());
+    await act(async () => await session().flushPendingChanges());
+    expect(server.checkpoints).toHaveLength(3);
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+
+    // The second failure in a row waits four seconds, a quarter more at most.
+    await passTime(5000);
+    expect(new Set(await sentTexts())).toEqual(new Set([EARLIER]));
+    expect(server.checkpoints.length).toBeGreaterThan(3);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+  });
+
+  // Up to five seconds later than asked, and never earlier.
+  test.each([
+    { retryAfter: "40", quietMs: 39_000, spreadMs: 6000 },
+    { retryAfter: undefined, quietMs: 1000, spreadMs: 4000 },
+    { retryAfter: "soon", quietMs: 1000, spreadMs: 4000 },
+  ])(
+    "is sent again once, when the server allows it (Retry-After: $retryAfter)",
+    async ({ retryAfter, quietMs, spreadMs }) => {
+      const { sentTexts, server, session, type } = await openLateEditor();
+      type(EARLIER);
+      jest.useFakeTimers();
+      server.checkpointAnswers.push(tooMany(retryAfter));
+      await act(async () => await session().flushPendingChanges());
+      expect(server.checkpoints).toHaveLength(1);
+      expect(server.autosaveStatuses.at(-1)).toBe("failed");
+      expect(asksBeforeClosing()).toBe(true);
+
+      await passTime(quietMs);
+      expect(server.checkpoints).toHaveLength(1);
+      expect(server.autosaveStatuses.at(-1)).toBe("failed");
+
+      await passTime(spreadMs);
+      expect(await sentTexts()).toEqual([EARLIER, EARLIER]);
+      expect((await sentCheckpoints(server)).map(([token]) => token)).toEqual([
+        "session-token",
+        "session-token",
+      ]);
+      expect(server.autosaveStatuses.at(-1)).toBe("synced");
+      expect(asksBeforeClosing()).toBe(false);
+    },
+  );
+});
+
 test("text whose save failed before a leave is sent as the leave begins", async () => {
   const { leavePage, sentTexts, server, session, type } =
     await openLateEditor();
@@ -1566,7 +1866,7 @@ const draftOf = (session: OpenedSession) =>
 const accept = (session: OpenedSession, id: string) => {
   const draft = draftOf(session);
   const { noteApply } = createDraftHistoryFollower(() => draft);
-  const draftApply = noteApply([acceptedDirectly(id)]);
+  const draftApply = noteApply([acceptedDirectly(id)], "inserted");
   showRows(reviewRow(id, { status: "accepted", draftApply }));
 };
 const sentSuggestions = async (

@@ -1020,6 +1020,7 @@ pub struct ClipboardSnapshot {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardSettingsSnapshot {
+  pub encrypted_history: bool,
   pub revision: u32,
   pub capture_status: ClipboardCaptureStatus,
   pub group_limit: usize,
@@ -1765,6 +1766,7 @@ impl ClipboardManager {
     _caller: &ClipboardSettingsCaller,
   ) -> ClipboardSettingsSnapshot {
     ClipboardSettingsSnapshot {
+      encrypted_history: matches!(self.persistence, ClipboardPersistence::Encrypted(_)),
       revision: self.revision,
       capture_status: self.capture_status,
       group_limit: MAX_GROUPS,
@@ -8831,6 +8833,7 @@ mod tests {
       keys,
       [
         "captureStatus",
+        "encryptedHistory",
         "groupLimit",
         "groups",
         "retention",
@@ -8843,6 +8846,14 @@ mod tests {
     assert!(!json.to_string().contains(clip_text));
     assert_eq!(json["retention"], "week");
     assert_eq!(json["captureStatus"], "paused");
+    assert_eq!(json["encryptedHistory"], false);
+    let store = ClipboardStore::new([7; 32], temp_test_path("settings"));
+    manager.persistence = ClipboardPersistence::Encrypted(store);
+    assert!(
+      manager
+        .settings_snapshot(&ClipboardSettingsCaller::for_test())
+        .encrypted_history
+    );
     assert_eq!(json["groupLimit"], MAX_GROUPS);
     assert_eq!(json["groups"][0]["name"], "Prompts");
     assert_eq!(json["sourceAppExclusionLimit"], MAX_CAPTURE_EXCLUSIONS);

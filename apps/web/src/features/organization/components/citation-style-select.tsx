@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { cn } from "@stll/ui/utils";
 
 import { citationStyleExample } from "@/features/organization/components/citation-style-example.logic";
 import type { CitationStyleExample } from "@/features/organization/components/citation-style-example.logic";
@@ -49,6 +50,7 @@ export const CitationStyleExampleLine = ({
 };
 
 type CitationStyleSelectProps = {
+  variant?: "field" | "row";
   /** The `CitationStyleExampleLine` that describes the select, where one does. */
   exampleId: string | undefined;
   /** The element that names the select. */
@@ -69,6 +71,7 @@ type CitationStyleSelectProps = {
 
 /** The organization's citation style; each choice shows a source cited in it. */
 export const CitationStyleSelect = ({
+  variant = "field",
   choices,
   country,
   disabled,
@@ -99,10 +102,10 @@ export const CitationStyleSelect = ({
       <SelectTrigger
         aria-describedby={exampleId}
         aria-labelledby={labelledBy}
-        className="w-full"
+        variant={variant}
+        className={cn(variant === "field" && "w-full")}
         title={disabled ? disabledReason : undefined}
       >
-        {/* The name alone: the example of the style in use stands below. */}
         <SelectValue>{t(CITATION_STYLE_NAMES[style])}</SelectValue>
       </SelectTrigger>
       <SelectPopup>

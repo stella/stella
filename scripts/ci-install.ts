@@ -67,7 +67,11 @@ const INSTALL_HTTP_ENV = {
   BUN_CONFIG_HTTP_RETRY_BACKOFF: "500",
   BUN_CONFIG_MAX_HTTP_REQUESTS: "32",
 };
-const INSTALL_STALL_RETRY_BACKOFF_MS = 1000;
+const INSTALL_RETRY_BACKOFF_MS = {
+  stall: 1000,
+  // Bun's own retries end within seconds; give a rate limit time to pass.
+  transport: 15_000,
+} as const;
 
 export type InstallRestoreOutcome = "hit" | "cold" | "partial" | "uncached";
 
@@ -87,19 +91,53 @@ export const parseInstallRestoreOutcome = (
   }
 };
 
-export type InstallAttemptResult = { exitCode: number; stalled: boolean };
+type RetryableInstallFailure = keyof typeof INSTALL_RETRY_BACKOFF_MS;
 
-export const retryStalledInstall = async (
+export type InstallAttemptResult = {
+  exitCode: number;
+  failure: "none" | RetryableInstallFailure | "final";
+};
+
+// The errors Bun ends an install with once its own request retries are spent.
+const TRANSPORT_ERROR =
+  /^error: (?:(?:ConnectionClosed|ConnectionRefused|DNSResolveFailed|Timeout) downloading |GET \S+ - (?:429|5\d\d)$)/u;
+
+/**
+ * Whether the registry could not be reached or refused to serve. Any other
+ * error (integrity, lock, missing package, script) fails the same way again.
+ */
+export const isTransportFailure = (log: string): boolean => {
+  const errors = log
+    .split(/\r?\n/u)
+    .filter((line) => line.startsWith("error:"));
+  return (
+    errors.length > 0 && errors.every((line) => TRANSPORT_ERROR.test(line))
+  );
+};
+
+export const retryInstall = async (
   run: (attempt: number) => Promise<InstallAttemptResult>,
-  beforeRetry?: () => Promise<void>,
+  beforeRetry?: (failure: RetryableInstallFailure) => Promise<void>,
 ) => {
   const first = await run(1);
-  if (!first.stalled) {
-    return { ...first, retried: false };
+  if (first.failure === "none" || first.failure === "final") {
+    return { ...first, retriedAfter: undefined };
   }
-  await beforeRetry?.();
+  await beforeRetry?.(first.failure);
   const second = await run(2);
-  return { ...second, retried: true };
+  return { ...second, retriedAfter: first.failure };
+};
+
+const retryAnnotation = ({
+  failure,
+  retriedAfter,
+}: Awaited<ReturnType<typeof retryInstall>>) => {
+  if (failure === "stall" || failure === "transport") {
+    return { level: "error", title: `install-${failure}` };
+  }
+  return retriedAfter !== undefined && failure === "none"
+    ? { level: "warning", title: `install-${retriedAfter}-retried` }
+    : undefined;
 };
 
 type InstallWatchdogOptions = {
@@ -204,7 +242,7 @@ const installTerminationSignal = (signal: string | number | null | undefined) =>
 type LoggedInstallOptions = {
   command: readonly string[];
   env?: NodeJS.ProcessEnv;
-  beforeRetry?: () => Promise<void>;
+  beforeRetry?: (failure: RetryableInstallFailure) => Promise<void>;
   logFile: string;
   budgetMs?: number;
   stallMs?: number;
@@ -335,6 +373,36 @@ const spawnInstallAttempt = (
   };
 };
 
+const readLogFrom = (descriptor: number, start: number) => {
+  const log = Buffer.alloc(fstatSync(descriptor).size - start);
+  readSync(descriptor, log, 0, log.length, start);
+  return log.toString();
+};
+
+type AttemptFailureOptions = {
+  exitCode: number;
+  stalled: boolean;
+  signal: string | number | undefined;
+  readLog: () => string;
+};
+
+const attemptFailure = ({
+  exitCode,
+  stalled,
+  signal,
+  readLog,
+}: AttemptFailureOptions): InstallAttemptResult["failure"] => {
+  if (exitCode === 0) {
+    return "none";
+  }
+  if (stalled) {
+    return "stall";
+  }
+  return signal === undefined && isTransportFailure(readLog())
+    ? "transport"
+    : "final";
+};
+
 export const runLoggedInstall = async ({
   command,
   env,
@@ -388,6 +456,7 @@ export const runLoggedInstall = async ({
       attempt: number,
     ): Promise<InstallAttemptResult> => {
       const attemptStarted = now();
+      const attemptLogStart = fstatSync(descriptor).size;
       const attemptScope = spawnInstallAttempt(command, spawn);
       const { child, completion } = attemptScope;
       try {
@@ -513,19 +582,24 @@ export const runLoggedInstall = async ({
         summary(
           `Install finished; exit ${exitCode}; signal ${signal ?? "none"}; ${telemetry()}\n`,
         );
-        return { exitCode, stalled };
+        return {
+          exitCode,
+          failure: attemptFailure({
+            exitCode,
+            stalled,
+            signal,
+            readLog: () => readLogFrom(descriptor, attemptLogStart),
+          }),
+        };
       } finally {
         await attemptScope.dispose();
       }
     };
-    const result = await retryStalledInstall(runAttempt, beforeRetry);
-    if (result.retried && !result.stalled && result.exitCode === 0) {
+    const result = await retryInstall(runAttempt, beforeRetry);
+    const annotation = retryAnnotation(result);
+    if (annotation !== undefined) {
       summary(
-        `::warning title=install-stall-retried::kind=infra class=install-stall-retried restore=${restoreOutcome} key=${storeKey} install_ms=${now() - started}\n`,
-      );
-    } else if (result.stalled) {
-      summary(
-        `::error title=install-stall::kind=infra class=install-stall restore=${restoreOutcome} key=${storeKey} install_ms=${now() - started}\n`,
+        `::${annotation.level} title=${annotation.title}::kind=infra class=${annotation.title} restore=${restoreOutcome} key=${storeKey} install_ms=${now() - started}\n`,
       );
     }
     return result.exitCode;
@@ -549,8 +623,8 @@ if (import.meta.main) {
   process.exitCode = await runLoggedInstall({
     command: [process.execPath, "install", "--verbose", ...flags],
     env: { ...process.env, ...INSTALL_HTTP_ENV },
-    beforeRetry: async () => {
-      await Bun.sleep(INSTALL_STALL_RETRY_BACKOFF_MS);
+    beforeRetry: async (failure) => {
+      await Bun.sleep(INSTALL_RETRY_BACKOFF_MS[failure]);
     },
     logFile,
     restoreOutcome: parseInstallRestoreOutcome(

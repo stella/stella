@@ -806,8 +806,13 @@ export const ENUM_COLUMN_ROLES = {
     local_run_network_mode: ATTRIBUTE,
     managed_ai_residency: ATTRIBUTE,
     personal_api_key_policy: ATTRIBUTE,
+    read_service: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
+    search_service: ATTRIBUTE,
     sharepoint_access_policy: ATTRIBUTE,
+  },
+  organization_tool_credentials: {
+    region: ATTRIBUTE,
   },
   owed_work: {
     kind: ATTRIBUTE,

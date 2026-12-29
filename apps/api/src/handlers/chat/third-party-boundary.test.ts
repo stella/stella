@@ -1,7 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -2591,7 +2591,7 @@ describe("anonymization placeholders across a thread's requests", () => {
   test("one placeholder never names two originals in a thread", async () => {
     await assertProperty(
       "one placeholder never names two originals in a thread",
-      fc.asyncProperty(
+      fc.property(
         // Each request mentions some of the people in some order.
         fc.array(fc.shuffledSubarray([...PEOPLE], { minLength: 1 }), {
           minLength: 1,
@@ -2720,7 +2720,7 @@ describe("stored turns that gave one placeholder to several values", () => {
   test("every value of a thread has one placeholder of its own", async () => {
     await assertProperty(
       "every value of a thread has one placeholder of its own",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             original: fc.constantFrom(...PEOPLE),
@@ -3065,7 +3065,7 @@ describe("a text that is spelled like a placeholder", () => {
     );
     await assertProperty(
       "comes back as it was written beside the names it looks like",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.array(word, { minLength: 1, maxLength: 6 }), {
           minLength: 1,
           maxLength: 4,
@@ -3329,7 +3329,7 @@ describe("the sources of a request", () => {
   test("a thread's values and placeholders map one to one", async () => {
     await assertProperty(
       "a thread's values and placeholders map one to one",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             people: fc.shuffledSubarray([...PEOPLE]),

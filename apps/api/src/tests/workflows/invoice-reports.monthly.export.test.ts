@@ -7,7 +7,12 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { cents } from "@stll/money";
 
 import { member } from "@/api/db/auth-schema";
-import { INVOICE_PAYMENT_ORIGIN, invoicePayments } from "@/api/db/schema";
+import {
+  INVOICE_PAYMENT_ORIGIN,
+  INVOICE_STATUS,
+  invoicePayments,
+  invoices,
+} from "@/api/db/schema";
 import exportMonthly from "@/api/handlers/invoice-reports/monthly/export";
 import previewMonthly from "@/api/handlers/invoice-reports/monthly/get";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
@@ -53,20 +58,75 @@ testWriteWorkflow(
         );
       const initial = await preview("issue");
       deepStrictEqual(
-        initial.groups.map((group) => group.received),
-        [0],
+        initial.groups.map(({ received, outstanding }) => ({
+          received,
+          outstanding,
+        })),
+        [{ received: 0, outstanding: 10_000 }],
       );
+      await testDb
+        .update(invoices)
+        .set({
+          status: INVOICE_STATUS.PAID,
+          paidAt: new Date("2026-02-28T10:00:00Z"),
+        })
+        .where(eq(invoices.id, target));
+      const markerId = createSafeId<"invoicePayment">();
+      await testDb.insert(invoicePayments).values({
+        id: markerId,
+        organizationId,
+        invoiceId: target,
+        paidOn: "2026-02-28",
+        method: "other",
+        origin: INVOICE_PAYMENT_ORIGIN.LEGACY,
+        amount: cents(10_000),
+        recordedBy: null,
+      });
+      await testDb.insert(invoicePayments).values({
+        id: createSafeId<"invoicePayment">(),
+        organizationId,
+        invoiceId: older,
+        paidOn: "2026-02-26",
+        method: "other",
+        origin: INVOICE_PAYMENT_ORIGIN.LEGACY,
+        amount: cents(10_000),
+        recordedBy: null,
+        voidedBy: userId,
+        voidedAt: new Date("2026-02-27T10:00:00Z"),
+      });
+      // Both supply dates are in January. Only the active legacy marker
+      // identifies the seller and currency in the February supply report.
+      const legacy = await preview("supply");
+      const marker = {
+        id: markerId,
+        invoiceId: target,
+        number: "RE-2026-01",
+        recordDate: "2026-02-28",
+        amount: 10_000,
+      };
+      const legacyGroup = legacy.groups.at(0);
+      ok(legacyGroup && legacy.groups.length === 1);
+      deepStrictEqual(legacyGroup.currency, "USD");
+      deepStrictEqual(legacyGroup.received, 0);
+      deepStrictEqual(legacyGroup.refunded, 0);
+      deepStrictEqual(legacyGroup.documents, []);
+      deepStrictEqual(legacyGroup.payments, []);
+      deepStrictEqual(legacyGroup.legacySettlements, [marker]);
       await testDb.insert(invoicePayments).values({
         id: createSafeId<"invoicePayment">(),
         organizationId,
         invoiceId: older,
         paidOn: "2026-02-28",
-        method: "bank_transfer",
+        method: "other",
         origin: INVOICE_PAYMENT_ORIGIN.RECORDED,
         amount: cents(2500),
         recordedBy: userId,
       });
       const refreshed = await preview("issue");
+      deepStrictEqual(
+        refreshed.groups.map((group) => group.legacySettlements),
+        [[marker]],
+      );
       deepStrictEqual(
         refreshed.groups.map(
           ({ issued, outstanding, received, documents, payments }) => ({
@@ -83,7 +143,7 @@ testWriteWorkflow(
         [
           {
             issued: 10_000,
-            outstanding: 10_000,
+            outstanding: 0,
             received: 2500,
             documents: [{ id: target }],
             payments: [{ invoiceId: older, amount: 2500 }],
@@ -144,12 +204,26 @@ testWriteWorkflow(
             const folder = row?.at(2);
             ok(folder);
             const pdf = await zip.entry(`${folder}/1-RE-2026-01.pdf`)?.text();
+            const receipts = await zip.entry(`${folder}/payments.csv`)?.text();
+            const settlements = await zip
+              .entry(`${folder}/legacy-settlements.csv`)
+              ?.text();
             return {
+              receipts: receipts
+                ?.trim()
+                .split("\n")
+                .slice(1)
+                .map((line) => line.split(",").slice(1)),
+              settlements: settlements?.trim().split("\n").slice(1),
               amounts: row?.slice(5),
               pdf: pdf?.slice(0, 5),
             };
           },
           expectedContents: {
+            receipts: [
+              ["RE-2026-02", "2026-02-28", "USD", "25.00", "other", ""],
+            ],
+            settlements: [`${markerId},RE-2026-01,2026-02-28,USD,100.00`],
             amounts: [
               "100.00",
               "0.00",
@@ -157,7 +231,7 @@ testWriteWorkflow(
               "0.00",
               "25.00",
               "0.00",
-              "100.00",
+              "0.00",
             ],
             pdf: "%PDF-",
           },

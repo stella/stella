@@ -10,11 +10,11 @@ name: Sign in to the local simulator fixture in the system browser
     text: "Continue"
     optional: true
 - extendedWaitUntil:
-    visible: "Don.t Allow|No conversations yet"
+    visible: "Don.t Allow|Ask about your matters and documents, and come back to each answer later[.]"
     timeout: 60000
 - tapOn:
     text: "Don.t Allow"
     optional: true
 - extendedWaitUntil:
-    visible: "No conversations yet"
+    visible: "Ask about your matters and documents, and come back to each answer later[.]"
     timeout: 30000

@@ -8,7 +8,7 @@ import { panic, Result } from "better-result";
  * from a captured file.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { BlockContent, Paragraph, Run } from "@stll/docx-core/model";
 import { assertProperty } from "@stll/property-testing";
@@ -53,8 +53,8 @@ const paragraphsOf = (rtf: string): string[] =>
 
 const HEADER = String.raw`{\rtf1\ansi\ansicpg1250\deff0{\fonttbl{\f0\froman Times;}}{\colortbl ;\red0\green0\blue0;\red0\green0\blue0;}\viewkind4\uc1\pard\qj\f0\fs24 `;
 
-test("invalid Unicode code points fail RTF parsing instead of publishing partial text", () => {
-  assertProperty(
+test("invalid Unicode code points fail RTF parsing instead of publishing partial text", async () => {
+  await assertProperty(
     "invalid Unicode code points fail RTF parsing instead of publishing partial text",
     fc.property(
       fc.oneof(
@@ -71,7 +71,7 @@ test("invalid Unicode code points fail RTF parsing instead of publishing partial
   );
 });
 
-test("generated RTF retains plain text without markup residue", () => {
+test("generated RTF retains plain text without markup residue", async () => {
   const plainText = fc
     .array(fc.constantFrom("alpha", "beta", "gamma", "delta", "šťáva😀"), {
       minLength: 1,
@@ -96,7 +96,7 @@ test("generated RTF retains plain text without markup residue", () => {
     String.raw`\uc2\u225??\uc1 `,
   );
 
-  assertProperty(
+  await assertProperty(
     "generated RTF retains plain text without markup residue",
     fc.property(
       plainText,
@@ -165,7 +165,7 @@ describe("code pages", () => {
     ).toEqual(["Győr, next"]);
   });
 
-  test("every byte reads in the font active when it was written", () => {
+  test("every byte reads in the font active when it was written", async () => {
     // Font switches, resets and groups in any order: the reader's text must
     // equal what a model of the font state says each byte was written in.
     const FONTS = [
@@ -250,7 +250,7 @@ describe("code pages", () => {
       ({ charset }, index) =>
         String.raw`{\f${String(index)}\fcharset${String(charset)} F;}`,
     ).join("");
-    assertProperty(
+    await assertProperty(
       "every byte reads in the font active when it was written",
       fc.property(
         fc.integer({ min: 0, max: FONTS.length - 1 }),
@@ -347,7 +347,7 @@ describe("code pages", () => {
     }
   });
 
-  test("Shift-JIS text reads as the decoder reads its bytes whole", () => {
+  test("Shift-JIS text reads as the decoder reads its bytes whole", async () => {
     // Any sequence of valid Shift-JIS characters, written byte by byte, in
     // runs split at character boundaries by group and font changes.
     const decoder = new TextDecoder("shift_jis", { fatal: true });
@@ -369,7 +369,7 @@ describe("code pages", () => {
       pairs: fc.array(character, { minLength: 1, maxLength: 6 }),
       grouped: fc.boolean(),
     });
-    assertProperty(
+    await assertProperty(
       "Shift-JIS text reads as the decoder reads its bytes whole",
       fc.property(fc.array(piece, { minLength: 1, maxLength: 6 }), (pieces) => {
         const written = pieces
@@ -428,8 +428,8 @@ describe("code pages", () => {
     }
   });
 
-  test("no byte under any code page decodes to a C1 control character", () => {
-    assertProperty(
+  test("no byte under any code page decodes to a C1 control character", async () => {
+    await assertProperty(
       "no byte under any code page decodes to a C1 control character",
       fc.property(
         fc.constantFrom(1250, 1251, 1252, 1253, 1254, 1257, 874, 932, 949),
@@ -772,8 +772,8 @@ test("Unicode transport emits literal characters as complete Unicode controls", 
   ).toEqual(["Literal šťáva áá"]);
 });
 
-test("RTF line boundaries never merge a heading or word with following body text", () => {
-  assertProperty(
+test("RTF line boundaries never merge a heading or word with following body text", async () => {
+  await assertProperty(
     "RTF line boundaries never merge a heading or word with following body text",
     fc.property(
       fc.constantFrom("Odůvodnění", "Odlišné stanovisko", "Indokolás", "alpha"),

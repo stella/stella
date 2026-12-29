@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { parseTimeZoneId, Temporal } from "@stll/time";
@@ -177,7 +177,7 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "the lock-month check closes a month once the organization's day has left it",
-        fc.asyncProperty(
+        fc.property(
           moment,
           fc.boolean(),
           async ({ zone, at, oracle }, previous) => {
@@ -216,8 +216,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the LEDES invoice is dated on the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the LEDES invoice is dated on the organization's day",
         fc.property(moment, ({ zone, at, oracle }) => {
           const ledes = renderLedes({
@@ -236,8 +236,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the PDF timesheet is generated on the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the PDF timesheet is generated on the organization's day",
         fc.property(moment, ({ zone, at, oracle }) => {
           const pdf = renderTimesheetPdf({
@@ -260,7 +260,7 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "work without an asOf is due on the organization's day",
-        fc.asyncProperty(moment, async ({ zone, at, oracle }) => {
+        fc.property(moment, async ({ zone, at, oracle }) => {
           const asOf = await resolveWorkAsOf({
             asOf: undefined,
             safeDb: await settingsDb({
@@ -280,8 +280,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the attention scout counts deadline days from the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the attention scout counts deadline days from the organization's day",
         fc.property(
           moment,
@@ -305,7 +305,7 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "an organization without a stored zone takes its primary jurisdiction's day",
-        fc.asyncProperty(
+        fc.property(
           moment,
           fc.constantFrom("CZ", "SK", "DE", "US", "GB", "PL"),
           async ({ at }, countryCode) => {

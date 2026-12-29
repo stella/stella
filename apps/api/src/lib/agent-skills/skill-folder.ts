@@ -32,11 +32,17 @@ import {
   publishedCopyVersion,
   workingCopyVersion,
 } from "@/api/lib/agent-skills/copy-version";
+import {
+  type CallerSkillTier,
+  callerSkillTier,
+  permitsSkillDrafts,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 /** The `state` query of a skill read. */
 export const skillStateQuery = () =>
@@ -94,9 +100,20 @@ export type SkillFolder = {
   published: SkillRow;
   /** The skill in the state asked for, dated by its last change. */
   skill: SkillRow;
+  /** What the reader may do to the skill, whichever state was asked for. */
+  tier: CallerSkillTier;
 };
 
+export const skillReadOptions = (
+  memberRole: AuthorizedMemberRole,
+  state: SkillState,
+) => ({
+  state: permitsSkillDrafts(memberRole) ? state : ("published" as const),
+  publicationOnly: !permitsSkillDrafts(memberRole),
+});
+
 type ReadSkillFolderOptions = {
+  publicationOnly?: boolean;
   organizationId: SafeId<"organization">;
   skillId: SafeId<"agentSkill">;
   state: SkillState;
@@ -136,16 +153,24 @@ export const skillNotPublished = () =>
  */
 export const readSkillFolder = async (
   tx: Transaction,
-  { organizationId, skillId, state }: ReadSkillFolderOptions,
+  { organizationId, skillId, state, publicationOnly }: ReadSkillFolderOptions,
 ): Promise<Result<SkillFolder, HandlerError<404>>> => {
   const rows = await tx
     .select({
-      changedFiles: sql<boolean>`EXISTS (SELECT 1 FROM ${agentSkillDraftFiles} WHERE ${agentSkillDraftFiles.skillId} = ${agentSkills.id})`,
+      changedFiles: publicationOnly
+        ? sql<boolean>`false`
+        : sql<boolean>`EXISTS (SELECT 1 FROM ${agentSkillDraftFiles} WHERE ${agentSkillDraftFiles.skillId} = ${agentSkills.id})`,
       draft: agentSkillDrafts,
       skill: agentSkills,
+      tier: callerSkillTier,
     })
     .from(agentSkills)
-    .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
+    .leftJoin(
+      agentSkillDrafts,
+      publicationOnly
+        ? sql`false`
+        : eq(agentSkillDrafts.skillId, agentSkills.id),
+    )
     .where(
       and(
         eq(agentSkills.id, skillId),
@@ -157,7 +182,7 @@ export const readSkillFolder = async (
   if (row === undefined) {
     return Result.err(skillNotFound());
   }
-  const { changedFiles, draft, skill } = row;
+  const { changedFiles, draft, skill, tier } = row;
   if (state === "published" && skill.publication === "unpublished") {
     return Result.err(skillNotPublished());
   }
@@ -179,12 +204,14 @@ export const readSkillFolder = async (
                 ? draft.updatedAt
                 : skill.updatedAt,
           },
+          tier,
         }
       : {
           copyVersion: publishedCopyVersion({ ...counts, pending }),
           draft: pending ? draft : null,
           published: skill,
           skill,
+          tier,
         },
   );
 };

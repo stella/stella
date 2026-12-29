@@ -335,6 +335,13 @@ fn whole_minute_passed(before_ms: u64, after_ms: u64) -> bool {
 }
 
 impl Inner {
+  fn close_window(&mut self) -> Option<Job> {
+    self.clear();
+    self.shown_model = None;
+    self.window_open = false;
+    self.job.take()
+  }
+
   fn tray(&self) -> Option<TrayTranscription> {
     if !self.window_open {
       return None;
@@ -682,12 +689,7 @@ pub(crate) fn window_opened(app: &AppHandle) {
 
 /// Ends any transcription when the window closes, and forgets the file.
 pub(crate) fn window_closed(app: &AppHandle) {
-  let job = app.state::<TranscribeState>().update(|inner| {
-    inner.clear();
-    inner.shown_model = None;
-    inner.window_open = false;
-    inner.job.take()
-  });
+  let job = app.state::<TranscribeState>().update(Inner::close_window);
   if let Some(job) = job {
     job.end_now();
   }
@@ -2407,6 +2409,35 @@ mod tests {
       workers: Arc::new(LocalWorkers::new(Seat::Recording)),
       task: tauri::async_runtime::spawn(async {}),
     }
+  }
+
+  #[test]
+  fn renewal_keeps_live_and_file_jobs_and_unsaved_audio_in_the_open_window() {
+    use crate::account::AccountNotice;
+    for file in [None, Some(chosen(1))] {
+      let mut inner = Inner {
+        window_open: true,
+        file,
+        job: Some(running(7)),
+        ..Inner::default()
+      };
+      AccountNotice::CredentialRenewed.deliver(|| drop(inner.close_window()));
+      assert!(inner.progressed(7, 61_000));
+      assert_eq!(inner.transcribed_ms, 61_000);
+      assert!(inner.window_open);
+      AccountNotice::AccountChanged.deliver(|| drop(inner.close_window()));
+      assert!(!inner.window_open);
+      assert!(!inner.progressed(7, 62_000));
+    }
+    let path = std::env::temp_dir().join(format!("{}.wav", uuid::Uuid::new_v4()));
+    let mut inner = Inner {
+      window_open: true,
+      live_audio: Some(path.clone()),
+      ..Inner::default()
+    };
+    AccountNotice::CredentialRenewed.deliver(|| drop(inner.close_window()));
+    assert!(inner.window_open);
+    assert_eq!(inner.live_audio.take(), Some(path));
   }
 
   #[test]

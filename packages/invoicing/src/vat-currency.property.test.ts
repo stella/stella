@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -48,8 +48,8 @@ const expectHalfAwayFromZero = (
 };
 
 describe("normalizeVatExchangeRate invariants", () => {
-  test("normalizeVatExchangeRate satisfies the exact half-up rational specification and trims trailing zeros", () => {
-    assertProperty(
+  test("normalizeVatExchangeRate satisfies the exact half-up rational specification and trims trailing zeros", async () => {
+    await assertProperty(
       "normalizeVatExchangeRate satisfies the exact half-up rational specification and trims trailing zeros",
       fc.property(
         positiveDecimalArb,
@@ -81,8 +81,8 @@ describe("normalizeVatExchangeRate invariants", () => {
     );
   });
 
-  test("normalizeVatExchangeRate is invariant when quote and units scale by 10 together", () => {
-    assertProperty(
+  test("normalizeVatExchangeRate is invariant when quote and units scale by 10 together", async () => {
+    await assertProperty(
       "normalizeVatExchangeRate is invariant when quote and units scale by 10 together",
       fc.property(
         fc.integer({ min: 1, max: 50_000 }),
@@ -118,8 +118,8 @@ describe("homeCurrencyVat invariants", () => {
       .map(cents),
   });
 
-  test("homeCurrencyVat converts each bucket half-away-from-zero, sums to total, and is odd-symmetric", () => {
-    assertProperty(
+  test("homeCurrencyVat converts each bucket half-away-from-zero, sums to total, and is odd-symmetric", async () => {
+    await assertProperty(
       "homeCurrencyVat converts each bucket half-away-from-zero, sums to total, and is odd-symmetric",
       fc.property(
         fc.constantFrom(...COUNTRIES),
@@ -191,8 +191,8 @@ describe("VAT date selection invariants", () => {
         `${String(year)}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
     );
 
-  test("vatRateReferenceDate never follows vatTaxPointDate and tax point stays within its input dates", () => {
-    assertProperty(
+  test("vatRateReferenceDate never follows vatTaxPointDate and tax point stays within its input dates", async () => {
+    await assertProperty(
       "vatRateReferenceDate never follows vatTaxPointDate and tax point stays within its input dates",
       fc.property(
         fc.constantFrom(...COUNTRIES),

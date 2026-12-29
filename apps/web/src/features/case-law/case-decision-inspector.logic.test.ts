@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { extractCaseLawDecisionIdFromIdRouteParam } from "@stll/api-contract/case-law-decision-route";
 import { CASE_LAW_BROWSER_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -227,8 +227,8 @@ describe("case decision inspector", () => {
   // details tab opened from a reader tab) must name the same decision the
   // same way, never its URL segments, and route to the same decision. It
   // carries no route identity of its own, so a rebuild states that as nulls.
-  test("a tab rebuilt from its own payload names and routes the same decision", () => {
-    assertProperty(
+  test("a tab rebuilt from its own payload names and routes the same decision", async () => {
+    await assertProperty(
       "a tab rebuilt from its own payload names and routes the same decision",
       fc.property(
         fc.record({

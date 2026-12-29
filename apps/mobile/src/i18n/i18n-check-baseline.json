@@ -132,9 +132,6 @@
       "it",
       "sk"
     ],
-    "chat.threadTitle": [
-      "fr"
-    ],
     "document.details": [
       "de"
     ],
@@ -258,7 +255,9 @@
       "fr"
     ],
     "search.type.chat": [
-      "de"
+      "de",
+      "es",
+      "pt-BR"
     ],
     "search.type.document": [
       "fr"

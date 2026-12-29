@@ -93,6 +93,7 @@ const config = {
 type OrganizationSettingsRow = {
   documentProcessingMode: DocumentProcessingMode;
   matterNumberingEnabled: boolean;
+  protectAiActivity: boolean;
   notificationDetailsHidden: boolean;
   matterNumberPadding: number;
   matterNumberPattern: string;
@@ -182,6 +183,7 @@ export const projectOrganizationSettingsRow = (
     matterNumberPadding:
       row?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING,
     matterNumberingEnabled: row?.matterNumberingEnabled ?? false,
+    protectAiActivity: row?.protectAiActivity ?? false,
     notificationDetailsHidden: row?.notificationDetailsHidden ?? false,
     documentNamePattern: row?.documentNamePattern ?? null,
     citationStyle: row?.citationStyle ?? null,
@@ -213,6 +215,7 @@ const readOrganizationSettings = createSafeRootHandler(
                 matterNumberPattern: true,
                 matterNumberPadding: true,
                 matterNumberingEnabled: true,
+                protectAiActivity: true,
                 notificationDetailsHidden: true,
                 documentNamePattern: true,
                 citationStyle: true,

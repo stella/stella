@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
 import * as identities from "@stll/legal-atlas/provision-key";
@@ -136,8 +136,8 @@ test("what a text leaves open gives no key and is counted", () => {
   });
 });
 
-test("a page links the works a decision is keyed by", () => {
-  assertProperty(
+test("a page links the works a decision is keyed by", async () => {
+  await assertProperty(
     "a page links the works a decision is keyed by",
     fc.property(
       fc.constantFrom(

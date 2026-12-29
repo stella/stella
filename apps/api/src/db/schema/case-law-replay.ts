@@ -5,12 +5,12 @@ import type { Verdict } from "@stll/db-load-gate/health";
 
 import {
   type BackgroundReplaySource,
-  MAX_REPLAY_ROW_READMISSIONS,
   REPLAY_FAILURE_CODES,
   type ReplayFailure,
   type ReplayPreviewFailure,
   type ReplayRowOutcome,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
+import { MAX_REPLAY_ROW_READMISSIONS } from "@/api/lib/case-law/replay-limits";
 
 import { caseLawSources } from "./case-law";
 import { jsonb, safeUuid, sql, timestamptz } from "./common";

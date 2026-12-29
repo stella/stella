@@ -10,7 +10,8 @@ import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 
-const UTC_ZONE = parseTimeZoneId("UTC") ?? panic("Runtime does not know UTC");
+export const UTC_ZONE =
+  parseTimeZoneId("UTC") ?? panic("Runtime does not know UTC");
 const PRAGUE_ZONE =
   parseTimeZoneId("Europe/Prague") ??
   panic("Runtime does not know Europe/Prague");

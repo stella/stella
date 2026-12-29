@@ -100,7 +100,24 @@ testPostgresWriteWorkflow(
           refused: input(locked.task.id),
           refusal: { code: 409, response: { message: "Task is read-only" } },
           retry: input(writable.task.id),
-          success: { success: true },
+          // The answer carries the version stored, for the caller's next change.
+          storedSuccess: async () => ({
+            success: true,
+            updatedAt: await scopedDb(
+              async (tx) =>
+                (
+                  await tx
+                    .select({ updatedAt: entities.updatedAt })
+                    .from(entities)
+                    .where(
+                      and(
+                        eq(entities.workspaceId, workspaceId),
+                        eq(entities.id, writable.task.id),
+                      ),
+                    )
+                ).at(0)?.updatedAt,
+            ),
+          }),
           after: {
             ...before,
             tasks: new Set([

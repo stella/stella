@@ -11,7 +11,7 @@ import {
   text,
 } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -107,6 +107,7 @@ const OPAQUE_CREDENTIAL_COLUMNS = new Set([
   "sharepoint_oauth_state.state",
   "mcp_oauth_clients.registration_response",
   "business_registry_credentials.ciphertext",
+  "organization_tool_credentials.ciphertext",
   "request_idempotency_receipts.response_body",
 ]);
 
@@ -434,8 +435,8 @@ describe("stored credential column classifications", () => {
     }
   });
 
-  test("requires decisions for every newly named credential column", () => {
-    assertProperty(
+  test("requires decisions for every newly named credential column", async () => {
+    await assertProperty(
       "requires decisions for every newly named credential column",
       fc.property(
         fc.constantFrom(...CREDENTIAL_NAME_TERMS),

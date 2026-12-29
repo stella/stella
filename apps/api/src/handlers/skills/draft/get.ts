@@ -16,7 +16,9 @@ import {
 import {
   readSkillCopy,
   requireReadableSkill,
+  skillNotFound,
 } from "@/api/lib/agent-skills/skill-folder";
+import { permitsSkillDrafts } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -49,6 +51,9 @@ const versionOf = (compared: unknown) => sha256Hex(JSON.stringify(compared));
 const reviewSkillDraft = createSafeRootHandler(
   config,
   async function* ({ memberRole, params: { skillId }, safeDb, session, user }) {
+    if (!permitsSkillDrafts(memberRole)) {
+      return Result.err(skillNotFound());
+    }
     const read = yield* Result.await(
       safeDb(
         async (tx) =>
@@ -78,7 +83,7 @@ const reviewSkillDraft = createSafeRootHandler(
       ),
     );
     const folder = yield* read;
-    const { copyVersion, published, skill } = folder;
+    const { copyVersion, published, skill, tier } = folder;
     const { files, summary } = folder.contents;
     const details = comparedSkillDetails(folder);
     return Result.ok({
@@ -90,8 +95,7 @@ const reviewSkillDraft = createSafeRootHandler(
       /** Whether the caller may publish or discard what they review. */
       editAccess: skillEditAccess({
         memberRole,
-        skill: published,
-        userId: user.id,
+        skill: { origin: published.origin, tier },
       }),
       /** Names what is reviewed here: every edit makes another one. */
       copyVersion,

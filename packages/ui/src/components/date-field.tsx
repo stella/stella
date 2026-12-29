@@ -24,33 +24,63 @@ type DateFieldProps = DatePickerPopoverProps & {
 
 type Draft = { text: string; editing: boolean };
 
+type DateReader = ReturnType<typeof dateReader>;
+
+export const dateInputProblem = (
+  reading: ReturnType<DateReader["read"]> | null,
+  {
+    fieldLabels,
+    hideClear,
+    minDate,
+    maxDate,
+    isDateDisabled,
+    outOfRangeLabel,
+  }: DatePickerPopoverProps,
+) => {
+  if (!reading) {
+    return null;
+  }
+  const invalid = fieldLabels?.invalid ?? "Enter a valid date.";
+  if (reading.type === "empty") {
+    return hideClear ? invalid : null;
+  }
+  if (reading.type === "invalid") {
+    return invalid;
+  }
+  if (reading.type === "monthLimit") {
+    return fieldLabels?.monthLimit(reading) ?? invalid;
+  }
+  const next = reading.value;
+  return (minDate && next < minDate) ||
+    (maxDate && next > maxDate) ||
+    isDateDisabled?.(next)
+    ? (outOfRangeLabel ?? "Choose a date within the allowed range.")
+    : null;
+};
+
 /** The owning form only receives a calendar day. A partial or refused edit
  * lives here until corrected, cancelled or replaced from the calendar. */
-export const DateField = ({
-  date,
-  today,
-  yearlessDate,
-  locale,
-  children,
-  fieldLabels,
-  disabled,
-  id,
-  labelledBy,
-  dateInputLabel,
-  placeholderLabel,
-  onChange,
-  onOpenChange,
-  open,
-  defaultOpen,
-  className,
-  hideClear,
-  isOverdue,
-  overdueLabel,
-  minDate,
-  maxDate,
-  isDateDisabled,
-  outOfRangeLabel,
-}: DateFieldProps) => {
+export const DateField = (props: DateFieldProps) => {
+  const {
+    date,
+    today,
+    yearlessDate,
+    locale,
+    children,
+    fieldLabels,
+    disabled,
+    id,
+    labelledBy,
+    dateInputLabel,
+    placeholderLabel,
+    onChange,
+    onOpenChange,
+    open,
+    defaultOpen,
+    className,
+    isOverdue,
+    overdueLabel,
+  } = props;
   const input = useRef<HTMLInputElement>(null);
   const noteId = useId();
   const [picking, setPicking] = useKeyedState(
@@ -65,28 +95,7 @@ export const DateField = ({
   );
   const text = active?.text ?? (date ? reader.format(date) : "");
   const reading = active ? reader.read(active.text, today, yearlessDate) : null;
-  const problem = () => {
-    if (!reading) {
-      return null;
-    }
-    const invalid = fieldLabels?.invalid ?? "Enter a valid date.";
-    if (reading.type === "empty") {
-      return hideClear ? invalid : null;
-    }
-    if (reading.type === "invalid") {
-      return invalid;
-    }
-    if (reading.type === "monthLimit") {
-      return fieldLabels?.monthLimit(reading) ?? invalid;
-    }
-    const next = reading.value;
-    return (minDate && next < minDate) ||
-      (maxDate && next > maxDate) ||
-      isDateDisabled?.(next)
-      ? (outOfRangeLabel ?? "Choose a date within the allowed range.")
-      : null;
-  };
-  const error = problem();
+  const error = dateInputProblem(reading, props);
   const failed = error !== null && !active?.editing;
   const showPicker = (next: boolean) => {
     setPicking(next);

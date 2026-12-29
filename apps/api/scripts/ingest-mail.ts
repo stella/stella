@@ -54,6 +54,8 @@ const run = async () => {
   const { receiveInboundMail } =
     await import("@/api/lib/email/inbound/runtime");
   const result = await receiveInboundMail({
+    // The caller keeps the file and runs the command again.
+    attempt: "retryable",
     raw,
     envelope: input.value.envelope,
     inboundDomain: input.value.inboundDomain,

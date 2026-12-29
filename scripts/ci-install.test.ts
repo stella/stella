@@ -18,7 +18,7 @@ import {
   installStoreProgress,
   installWarningBudgetMs,
   parseInstallRestoreOutcome,
-  retryStalledInstall,
+  retryInstall,
   runLoggedInstall,
 } from "./ci-install";
 
@@ -86,30 +86,38 @@ test("a failed installer records both output streams and exits without retrying"
 
 test("a stalled attempt waits for backoff before retrying once", async () => {
   const events: string[] = [];
-  const result = await retryStalledInstall(
+  const result = await retryInstall(
     async (attempt) => {
       events.push(`attempt ${attempt}`);
       return attempt === 1
-        ? { exitCode: 137, stalled: true }
-        : { exitCode: 0, stalled: false };
+        ? { exitCode: 137, failure: "stall" }
+        : { exitCode: 0, failure: "none" };
     },
-    async () => {
+    async (failure) => {
       await Promise.resolve();
-      events.push("backoff complete");
+      events.push(`${failure} backoff complete`);
     },
   );
-  expect(events).toEqual(["attempt 1", "backoff complete", "attempt 2"]);
-  expect(result).toEqual({ exitCode: 0, stalled: false, retried: true });
+  expect(events).toEqual(["attempt 1", "stall backoff complete", "attempt 2"]);
+  expect(result).toEqual({
+    exitCode: 0,
+    failure: "none",
+    retriedAfter: "stall",
+  });
 });
 
 test("two stalled fake children produce a typed terminal stall", async () => {
   const attempts: number[] = [];
-  const result = await retryStalledInstall(async (attempt) => {
+  const result = await retryInstall(async (attempt) => {
     attempts.push(attempt);
-    return { exitCode: 137, stalled: true };
+    return { exitCode: 137, failure: "stall" };
   });
   expect(attempts).toEqual([1, 2]);
-  expect(result).toEqual({ exitCode: 137, stalled: true, retried: true });
+  expect(result).toEqual({
+    exitCode: 137,
+    failure: "stall",
+    retriedAfter: "stall",
+  });
 });
 
 test("initial recording failures clean up before install monitoring starts", async () => {

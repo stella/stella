@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -144,8 +144,8 @@ const listsWithFront = lists.chain(([holder, text]) =>
 
 test(
   "an alignment matches the most words any can, the fewest in the front, in the fewest runs",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "an alignment matches the most words any can, the fewest in the front, in the fewest runs",
       fc.property(listsWithFront, ([holder, text, frontWords]) => {
         const partings = align(holder, text, frontWords);
@@ -163,8 +163,8 @@ test(
 
 test(
   "between its partings the two lists print the same words",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "between its partings the two lists print the same words",
       fc.property(listsWithFront, ([holder, text, frontWords]) => {
         const partings = align(holder, text, frontWords);
@@ -191,8 +191,8 @@ test(
 
 test(
   "shared words before a place are the words less those skipped before it",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "shared words before a place are the words less those skipped before it",
       fc.property(
         lists,

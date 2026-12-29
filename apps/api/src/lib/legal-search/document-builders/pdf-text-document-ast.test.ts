@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -585,8 +585,8 @@ const render = ({
 };
 
 describe("PDF text builder output", () => {
-  test("preserves every unseparated numeric fact with arbitrary indentation", () => {
-    assertProperty(
+  test("preserves every unseparated numeric fact with arbitrary indentation", async () => {
+    await assertProperty(
       "preserves every unseparated numeric fact with arbitrary indentation",
       fc.property(
         fc.array(fc.tuple(fc.integer({ min: 1, max: 999 }), fc.boolean()), {
@@ -613,8 +613,8 @@ describe("PDF text builder output", () => {
     );
   });
 
-  test("recovers the structure a text layer prints", () => {
-    assertProperty(
+  test("recovers the structure a text layer prints", async () => {
+    await assertProperty(
       "recovers the structure a text layer prints",
       fc.property(layout, (generated) => {
         const { expected, text } = render(generated);
@@ -647,8 +647,8 @@ describe("PDF text builder output", () => {
     );
   });
 
-  test("is a valid document that round-trips through the persisted reader", () => {
-    assertProperty(
+  test("is a valid document that round-trips through the persisted reader", async () => {
+    await assertProperty(
       "is a valid document that round-trips through the persisted reader",
       fc.property(layout, (generated) => {
         const ast = build(render(generated).text);

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { extractNssPublisherMetadata } from "@stll/case-law-adapters/cz-nss-publisher-metadata";
 import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-nss.metadata-urls";
@@ -85,8 +85,8 @@ test.each([641_750, 641_220])(
   },
 );
 
-test("NSS review tuples retain their occurrences under arbitrary repeated proceedings", () => {
-  assertProperty(
+test("NSS review tuples retain their occurrences under arbitrary repeated proceedings", async () => {
+  await assertProperty(
     "NSS review tuples retain their occurrences under arbitrary repeated proceedings",
     fc.property(
       fc.array(

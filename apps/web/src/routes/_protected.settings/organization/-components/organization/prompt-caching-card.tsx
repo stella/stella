@@ -9,6 +9,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
+import { AIFirmRule, useRuleValue } from "./ai-firm-rule";
 import { AISettingsSectionFeedback } from "./ai-settings-section";
 import type { ToggleSettingsSectionProps } from "./ai-settings-section";
 import {
@@ -24,6 +25,7 @@ export const PromptCachingCard = ({
   feedback,
 }: ToggleSettingsSectionProps) => {
   const t = useTranslations();
+  const ruleValue = useRuleValue();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const settingsQuery = useQuery(
     organizationSettingsOptions({
@@ -50,31 +52,40 @@ export const PromptCachingCard = ({
   const ids = settingsRowIds(PROMPT_CACHING_CARD.id);
 
   return (
-    <AIToggleCardFrame
-      description={PROMPT_CACHING_CARD.description}
-      id={PROMPT_CACHING_CARD.id}
+    <AIFirmRule
+      title={t(PROMPT_CACHING_CARD.title)}
+      detail={t("settings.organization.promptCaching.description")}
+      status={ruleValue(enabled)}
       notice={
-        settingsView.type === "items" &&
-        settingsView.refetchError !== undefined ? (
-          <QueryViewFeedback view={settingsView} />
-        ) : undefined
-      }
-      title={PROMPT_CACHING_CARD.title}
-      toggle={
-        <Switch
-          aria-describedby={ids.description}
-          aria-labelledby={ids.label}
-          id={ids.control}
-          checked={enabled}
-          disabled={disabled}
-          disabledReason={t("common.saving")}
-          onCheckedChange={onChange}
-        />
+        feedback.status === "idle" ? undefined : (
+          <AISettingsSectionFeedback feedback={feedback} />
+        )
       }
     >
-      {feedback.status === "idle" ? undefined : (
-        <AISettingsSectionFeedback feedback={feedback} />
-      )}
-    </AIToggleCardFrame>
+      <ul>
+        <AIToggleCardFrame
+          description={PROMPT_CACHING_CARD.description}
+          id={PROMPT_CACHING_CARD.id}
+          notice={
+            settingsView.type === "items" &&
+            settingsView.refetchError !== undefined ? (
+              <QueryViewFeedback view={settingsView} />
+            ) : undefined
+          }
+          title={PROMPT_CACHING_CARD.title}
+          toggle={
+            <Switch
+              aria-describedby={ids.description}
+              aria-labelledby={ids.label}
+              id={ids.control}
+              checked={enabled}
+              disabled={disabled}
+              disabledReason={t("common.saving")}
+              onCheckedChange={onChange}
+            />
+          }
+        />
+      </ul>
+    </AIFirmRule>
   );
 };

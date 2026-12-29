@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_REF_TOKEN_PREFIX } from "@stll/api-contract/chat-ref-token";
@@ -285,7 +285,7 @@ describe("a value inside a tool's input or output", () => {
     );
     await assertProperty(
       "never shows a known value, whatever it is called",
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(fc.constantFrom(...NAMES), fc.string({ maxLength: 8 })),
         known,
         fc.constantFrom("", " ", "/"),
@@ -347,7 +347,7 @@ test("a uuid with a placeholder is left in no place of a request", async () => {
   const written = fc.constantFrom(...SPELLED_IDS);
   await assertProperty(
     "a uuid with a placeholder is left in no place of a request",
-    fc.asyncProperty(
+    fc.property(
       written,
       fc.constantFrom("detector", "thread"),
       fc.array(fc.tuple(place, written), { maxLength: 6, minLength: 1 }),

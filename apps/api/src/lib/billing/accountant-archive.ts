@@ -88,7 +88,14 @@ export const buildAccountantArchive = async ({
     ],
   ];
   for (const [index, group] of report.groups.entries()) {
-    const { sellerName, currency, documents, payments, vatBreakdown } = group;
+    const {
+      sellerName,
+      currency,
+      documents,
+      payments,
+      legacySettlements,
+      vatBreakdown,
+    } = group;
     const amount = (minor: number) => exportAmountText(minor, currency);
     // Ordinals keep sanitized names unique even on case-insensitive filesystems.
     const folder = sanitizeFilename(
@@ -170,6 +177,24 @@ export const buildAccountantArchive = async ({
       ]);
     }
     if (!add(`${folder}/documents.csv`, csv(documentRows))) {
+      return tooLarge();
+    }
+    if (
+      legacySettlements.length > 0 &&
+      !add(
+        `${folder}/legacy-settlements.csv`,
+        csv([
+          ["settlement_id", "number", "record_date", "currency", "amount"],
+          ...legacySettlements.map((entry) => [
+            entry.id,
+            entry.number,
+            entry.recordDate,
+            currency,
+            amount(entry.amount),
+          ]),
+        ]),
+      )
+    ) {
       return tooLarge();
     }
     if (

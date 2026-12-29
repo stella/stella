@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
@@ -93,8 +93,8 @@ describe("what a check without an answer means", () => {
     );
   });
 
-  test("a server that could not answer now can be asked again, whatever code it sends", () => {
-    assertProperty(
+  test("a server that could not answer now can be asked again, whatever code it sends", async () => {
+    await assertProperty(
       "a server that could not answer now can be asked again, whatever code it sends",
       fc.property(
         transientStatus,
@@ -108,8 +108,8 @@ describe("what a check without an answer means", () => {
     );
   });
 
-  test("on any other status the code alone decides", () => {
-    assertProperty(
+  test("on any other status the code alone decides", async () => {
+    await assertProperty(
       "on any other status the code alone decides",
       fc.property(
         decidedStatus,

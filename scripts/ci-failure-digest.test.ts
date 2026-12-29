@@ -370,7 +370,7 @@ test("at most the first lines are kept, deduplicated", () => {
   expect(failureLines(many)).toHaveLength(MAX_LINES_PER_STEP);
 });
 
-test.each(["stall", "signal"])(
+test.each(["stall", "signal", "transport"])(
   "typed install %s failures remain infrastructure failures through the digest",
   (failureClass) => {
     const lines = failureLines([

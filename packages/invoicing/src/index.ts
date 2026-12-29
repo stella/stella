@@ -73,6 +73,7 @@ export {
   buildEso9Table,
   buildFlexibeeXml,
   buildInvoiceLinesTable,
+  buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   buildIsdocFiles,
   buildKsefFa3Files,

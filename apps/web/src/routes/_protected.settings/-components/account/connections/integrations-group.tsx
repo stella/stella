@@ -20,14 +20,16 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { PlusIcon } from "@stll/ui/icons";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { ChevronRightIcon } from "@stll/ui/icons";
 import {
   ItemRow,
   type RowAction,
-  RowsEmpty,
   RowsSection,
   type RowStatusTone,
 } from "@stll/ui/rows";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { getCatalogueIconImageSrc } from "@/components/catalogue/catalogue-entry-icon.logic";
 import { McpAuthorizationReview } from "@/components/mcp-authorization-review";
@@ -150,14 +152,15 @@ export const useIntegrations = (query: string): IntegrationsData => {
  * its entry there.
  */
 export const IntegrationsGroup = ({
+  showAdd,
   integrations: {
-    installed,
     visible,
     connectionBySlug,
     authorizationStatusBySlug,
     authorizationReviewBySlug,
   },
 }: {
+  showAdd: boolean;
   integrations: IntegrationsData;
 }) => {
   const t = useTranslations();
@@ -168,6 +171,11 @@ export const IntegrationsGroup = ({
   });
 
   const link = useToolsLink({ kind: "mcp" });
+  const rank = (item: CatalogueMcp) =>
+    connectionBySlug.get(item.installedConnectorSlug ?? item.slug)?.status ===
+    "connected"
+      ? 0
+      : 1;
   const connectedCount = [...connectionBySlug.values()].filter(
     ({ suppliesTools }) => suppliesTools,
   ).length;
@@ -179,47 +187,57 @@ export const IntegrationsGroup = ({
           ? t("settings.connections.integrationsOverLimit", {
               max: format.number(MCP_GATEWAY_CONNECTORS_MAX),
             })
-          : t("settings.connections.integrationsDescription")
+          : undefined
       }
-      count={installed.length > 0 ? format.number(visible.length) : undefined}
-      action={{
-        kind: "link",
-        ...link,
-        icon: PlusIcon,
-        label: t("settings.connections.browseIntegrations"),
-      }}
     >
-      {visible.map((entry) => {
-        const connectorSlug = entry.installedConnectorSlug ?? entry.slug;
-        const authorizationStatus =
-          authorizationStatusBySlug.get(connectorSlug);
-        const review = authorizationReviewBySlug.get(connectorSlug);
-        const approval =
-          canApproveIntegrationAuthorization(
-            canManageOrganizationSettings,
-            authorizationStatus,
-          ) &&
-          review !== undefined &&
-          review !== null &&
-          review.issuer !== null
-            ? { ...review, issuer: review.issuer }
-            : undefined;
-        return (
-          <IntegrationRow
-            key={connectorSlug}
-            entry={entry}
-            connectorSlug={connectorSlug}
-            connection={connectionBySlug.get(connectorSlug)}
-            authorizationStatus={authorizationStatus}
-            approval={approval}
-          />
-        );
-      })}
-      {installed.length === 0 && (
-        <RowsEmpty
-          message={t("settings.connections.integrationsEmpty")}
-          link={link}
-        />
+      {visible
+        .toSorted((a, b) => rank(a) - rank(b))
+        .map((entry) => {
+          const connectorSlug = entry.installedConnectorSlug ?? entry.slug;
+          const authorizationStatus =
+            authorizationStatusBySlug.get(connectorSlug);
+          const review = authorizationReviewBySlug.get(connectorSlug);
+          const approval =
+            canApproveIntegrationAuthorization(
+              canManageOrganizationSettings,
+              authorizationStatus,
+            ) &&
+            review !== undefined &&
+            review !== null &&
+            review.issuer !== null
+              ? { ...review, issuer: review.issuer }
+              : undefined;
+          return (
+            <IntegrationRow
+              key={connectorSlug}
+              entry={entry}
+              connectorSlug={connectorSlug}
+              connection={connectionBySlug.get(connectorSlug)}
+              authorizationStatus={authorizationStatus}
+              approval={approval}
+            />
+          );
+        })}
+      {showAdd && (
+        <SettingsRow
+          title={
+            <DottedDetail
+              title={t("settings.connections.browseIntegrations")}
+              detail={t("settings.connections.integrationsDescription")}
+            >
+              {t("settings.connections.browseIntegrations")}
+            </DottedDetail>
+          }
+        >
+          <Button
+            render={<a {...link} />}
+            aria-label={t("settings.connections.browseIntegrations")}
+            variant="ghost"
+            size="icon"
+          >
+            <DirectionalIcon icon={ChevronRightIcon} className="size-4" />
+          </Button>
+        </SettingsRow>
       )}
     </RowsSection>
   );
@@ -364,9 +382,18 @@ const IntegrationRow = ({
         }
       : undefined;
 
-  const primaryAction = canReconnect ? reconnectAction : writePolicyAction;
+  const initialAction =
+    connection === undefined &&
+    entry.authType !== "none" &&
+    authorizationStatus !== "needs_reapproval"
+      ? ({
+          kind: "link",
+          label: t("settings.connections.connectAccount"),
+          ...link,
+        } as const)
+      : writePolicyAction;
   const actions = buildIntegrationRowActions(
-    primaryAction,
+    canReconnect ? reconnectAction : initialAction,
     approveAction,
     approval !== undefined,
   );
@@ -382,7 +409,9 @@ const IntegrationRow = ({
         }
         description={entry.description || undefined}
         status={
-          status === null
+          status === null ||
+          (status.labelKey === "common.notConnected" &&
+            connection === undefined)
             ? undefined
             : { tone: STATUS_TONES[status.tone], label: t(status.labelKey) }
         }

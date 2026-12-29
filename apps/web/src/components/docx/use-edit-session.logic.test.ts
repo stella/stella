@@ -22,7 +22,7 @@ describe("checkpoint API failures", () => {
     const client = createApiClient<WebRoutes>("https://example.test", {
       fetcher,
     }).v1;
-    const { error } = await client["desktop-edit-sessions"]({
+    const { error, headers } = await client["desktop-edit-sessions"]({
       sessionId: "019a0000-0000-7000-8000-000000000008",
     }).checkpoint.post({
       file: new File(["draft"], "draft.docx", { type: DOCX_MIME_TYPE }),
@@ -30,6 +30,7 @@ describe("checkpoint API failures", () => {
     });
     return resolveCheckpointFailure(
       toAPIError(error ?? panic("Expected a failed checkpoint")),
+      headers,
     );
   };
 
@@ -68,11 +69,16 @@ describe("checkpoint API failures", () => {
   });
 
   test.each([
+    { status: 408, expected: "unreachable" },
+    { status: 500, expected: "unreachable" },
+    { status: 503, expected: "unreachable" },
+    { status: 401, expected: "refused" },
     { status: 403, expected: "refused" },
-    { status: 503, expected: "refused" },
+    { status: 413, expected: "refused" },
+    { status: 429, expected: "busy" },
     { status: 404, expected: "recover" },
     { status: 409, expected: "recover" },
-  ])("HTTP $status does not arm a reconnect", async ({ status, expected }) => {
+  ])("HTTP $status is $expected", async ({ status, expected }) => {
     const failure = await checkpointFailure(async () =>
       Response.json({ message: "Checkpoint not accepted" }, { status }),
     );

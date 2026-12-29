@@ -16,6 +16,10 @@ import { AIProviderIcon } from "@/components/ai-provider-icons";
 import { AIProviderKeyFields } from "@/components/ai-provider-key-fields";
 import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
 import { AIProviderRefusal } from "@/components/ai-provider-refusal";
+import {
+  keyRefusalId,
+  providerRefusalId,
+} from "@/components/ai-provider-refusal.logic";
 import { KEY_ROW_PROVIDER_KEYS } from "@/components/ai-providers.logic";
 import type { ProviderValue } from "@/components/ai-providers.logic";
 import { api } from "@/lib/api";
@@ -71,7 +75,7 @@ export const AIStep = ({
   const latest = useLatest({ choice, draft });
   // Back leaves a check behind, which must not then move the wizard.
   const isMounted = useIsMounted();
-  const refusalId = useId();
+  const formId = useId();
   const fieldsRef = useRef<HTMLDivElement>(null);
 
   /** What the provider says about `checked`. */
@@ -218,9 +222,12 @@ export const AIStep = ({
                   >
                     <AIProviderKeyFields
                       draft={draft}
-                      refusalId={
-                        check.status === "invalid" ? refusalId : undefined
-                      }
+                      refusalId={keyRefusalId({
+                        formId,
+                        provider: draft.provider,
+                        refusals:
+                          check.status === "invalid" ? [check.refusal] : [],
+                      })}
                       onChange={changeDraft}
                       options={KEY_ROW_PROVIDER_KEYS}
                     />
@@ -233,7 +240,13 @@ export const AIStep = ({
                     />
                   ) : null}
                   {check.status === "invalid" ? (
-                    <AIProviderRefusal id={refusalId} {...check.refusal} />
+                    <AIProviderRefusal
+                      id={providerRefusalId({
+                        formId,
+                        provider: check.refusal.provider,
+                      })}
+                      {...check.refusal}
+                    />
                   ) : null}
                 </div>
               }

@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Priedas atmestas",
         "authenticationFailed": "Pristatymo autentiškumo patvirtinti nepavyko",
+        "checkUnavailable": "Dar nepavyko patikrinti",
         "malformedMessage": "Laiško nepavyko perskaityti",
         "messageTooLarge": "Laiškas per didelis",
         "revokedAddress": "El. pašto adresas panaikintas",
         "unauthorizedSender": "Siuntėjas neturi leidimo",
         "unknownRecipient": "Nežinomas gavėjas"
-      },
-      "title": "Atmesti laiškai"
+      }
     },
     "emptyDescription": "Į šią bylą siųsti el. laiškai su priedais laikomi čia, todėl niekam nereikia ieškoti pašto dėžutėje.",
     "filers": "Pateikėjai",
@@ -591,7 +591,9 @@
     "hardDeadline": "Galutinis terminas",
     "hardDeadlineOverdue": "Galutinis terminas praleistas",
     "linkEntity": "Susieti elementą",
+    "linkFailed": "Nepavyko susieti elemento",
     "linkedEntities": "Susieti elementai",
+    "links": "Nuorodos",
     "markDone": "Pažymėti kaip atliktą",
     "myTasksTitle": "Mano užduotys",
     "myWorkTitle": "Mano darbai",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# veikla} few {# veiklos} other {# veiklų} many {# veiklų}}",
         "sources": {
-          "chat": "Pokalbis",
           "mcp": "Prijungtas įrankis"
         },
         "targetDeleted": "ištrinta",

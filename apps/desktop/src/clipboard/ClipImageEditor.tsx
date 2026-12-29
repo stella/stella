@@ -10,6 +10,7 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { useElementSize } from "@stll/ui/effects-dom";
+import { formatFileSize } from "@stll/ui/file-size";
 import {
   CropIcon,
   HighlighterIcon,
@@ -164,6 +165,7 @@ const MarkupToolbar = ({
           return (
             <ToggleGroupItem
               aria-label={labels[value]}
+              size={value === "redact" ? "sm" : "icon-sm"}
               key={value}
               value={value}
             >
@@ -172,13 +174,7 @@ const MarkupToolbar = ({
                 className={cn("size-4", value === "redact" && "fill-current")}
               />
               {/* A filled square alone does not say what it does. */}
-              <span
-                className={
-                  value === "redact" ? undefined : "hidden @3xl:inline"
-                }
-              >
-                {labels[value]}
-              </span>
+              {value === "redact" ? labels[value] : null}
             </ToggleGroupItem>
           );
         })}
@@ -195,11 +191,7 @@ const MarkupToolbar = ({
             <span aria-hidden="true">·</span>
             <bdi>
               {t("imageSize", {
-                size: formatter.number(item.byteSize, {
-                  style: "unit",
-                  unit: "byte",
-                  unitDisplay: "short",
-                }),
+                size: formatFileSize(item.byteSize, formatter),
               })}
             </bdi>
           </>

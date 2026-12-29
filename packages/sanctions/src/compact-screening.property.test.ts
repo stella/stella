@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -68,7 +68,7 @@ test("full-scale compact and cooperative screening preserve complete screening r
 test("small random lists and queries preserve complete screening results", async () => {
   await assertProperty(
     "small random lists and queries preserve complete screening results",
-    fc.asyncProperty(
+    fc.property(
       fc.tuple(
         fc.array(fc.integer({ min: 1, max: 12 }), {
           minLength: 3,

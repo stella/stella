@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
 import { panic } from "better-result";
-import { View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useWindowDimensions, View } from "react-native";
+import { useFormatter, useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import type {
   E_INVOICE_DOCUMENT_TYPES,
   E_INVOICE_IDENTIFIER_KINDS,
@@ -180,6 +181,35 @@ const useAmounts = (currency: string | null) => {
   return { amount, rate };
 };
 
+const InvoiceField = ({
+  heading = false,
+  label,
+  children,
+}: {
+  heading?: boolean;
+  label: string;
+  children: ReactNode;
+}) => {
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 350;
+  return (
+    <View className={stacked ? "gap-1 py-2" : "flex-row gap-2 py-3"}>
+      <Text
+        accessibilityRole={heading ? "header" : undefined}
+        variant="caption"
+        style={stacked ? undefined : { width: 86 }}
+      >
+        {label}
+      </Text>
+      <View
+        className={stacked ? "items-start gap-1" : "flex-1 items-start gap-1"}
+      >
+        {children}
+      </View>
+    </View>
+  );
+};
+
 const PartyDetails = ({
   party,
   title,
@@ -196,7 +226,7 @@ const PartyDetails = ({
     return null;
   }
   return (
-    <Section title={title}>
+    <InvoiceField heading label={title}>
       {party.name !== null && (
         <Text selectable variant="rowTitle">
           {party.name}
@@ -212,10 +242,10 @@ const PartyDetails = ({
       )}
       {party.address.length > 0 && (
         <Text selectable variant="caption">
-          {party.address.join("\n")}
+          {party.address.join(", ")}
         </Text>
       )}
-    </Section>
+    </InvoiceField>
   );
 };
 
@@ -232,16 +262,42 @@ const InvoiceDetails = ({
   const { amount, rate } = useAmounts(invoice.currency);
   const { quantity } = useInvoiceWording();
   const documentType = DOCUMENT_TYPES[invoice.documentType];
-  const totals = TOTAL_LABELS.map(([total, label]) => ({
-    label: t(label),
-    value: amount(invoice.totals[total]),
-  }));
+  const format = useFormatter();
+  const day = (raw: string) => {
+    if (
+      raw.length !== 10 ||
+      raw.startsWith("0000-") ||
+      !/^\d{4}-\d{2}-\d{2}$/u.test(raw)
+    ) {
+      return raw;
+    }
+    const date = new Date(raw);
+    if (
+      !Number.isFinite(date.getTime()) ||
+      !date.toISOString().startsWith(raw)
+    ) {
+      return raw;
+    }
+    return format.dateTime(date, {
+      dateStyle: "long",
+      timeZone: "UTC",
+      calendar: "gregory",
+    });
+  };
+  const payable = amount(invoice.totals.payableAmount);
+  const totals = TOTAL_LABELS.flatMap(([key, label]) => {
+    const value = amount(invoice.totals[key]);
+    return value === null ? [] : [{ key, label: t(label), value }];
+  });
   const payments = keyed(invoice.payments)
     .map(({ item: payment, key }) => ({
       key,
       rows: [
         { label: t("paymentMeansCode"), value: payment.meansCode },
-        { label: t("paymentDueDate"), value: payment.dueDate },
+        {
+          label: t("paymentDueDate"),
+          value: payment.dueDate === null ? null : day(payment.dueDate),
+        },
         { label: t("paymentAmount"), value: amount(payment.amount) },
         { label: t("iban"), value: payment.iban },
         { label: t("bic"), value: payment.bic },
@@ -260,25 +316,61 @@ const InvoiceDetails = ({
             {t("batchPosition", { count, position })}
           </Text>
         )}
-        <Text accessibilityRole="header" selectable variant="headline">
+        <Text
+          accessibilityRole="header"
+          selectable
+          variant={payable === null ? "headline" : "caption"}
+        >
           {invoice.number === null
             ? t("documentTitle", { documentType })
             : t("documentTitleNumbered", {
                 documentType,
-                number: invoice.number,
+                number: isolatedText(invoice.number),
               })}
         </Text>
+
+        {payable !== null ? (
+          <Text
+            accessibilityLabel={t("payableAmount")}
+            accessibilityValue={{ text: payable }}
+            selectable
+            className="self-start"
+            variant="display"
+          >
+            {payable}
+          </Text>
+        ) : null}
+        {invoice.dueDate !== null ? (
+          <Text selectable>
+            {t("dueOn", { date: isolatedText(day(invoice.dueDate)) })}
+          </Text>
+        ) : null}
       </View>
-      <Rows
-        rows={[
-          { label: t("issueDate"), value: invoice.issueDate },
-          { label: t("taxPointDate"), value: invoice.taxPointDate },
-          { label: t("paymentDueDate"), value: invoice.dueDate },
-          { label: t("currency"), value: invoice.currency },
-        ]}
-      />
-      <PartyDetails party={invoice.seller} title={t("supplier")} />
-      <PartyDetails party={invoice.buyer} title={t("customer")} />
+      <View className="border-border border-t border-b py-1">
+        <PartyDetails party={invoice.seller} title={t("supplier")} />
+        <PartyDetails party={invoice.buyer} title={t("customer")} />
+        {invoice.issueDate !== null ? (
+          <InvoiceField label={t("issueDate")}>
+            <Text selectable variant="rowTitle">
+              {day(invoice.issueDate)}
+            </Text>
+          </InvoiceField>
+        ) : null}
+        {invoice.taxPointDate !== null ? (
+          <InvoiceField label={t("taxPointDate")}>
+            <Text selectable variant="rowTitle">
+              {day(invoice.taxPointDate)}
+            </Text>
+          </InvoiceField>
+        ) : null}
+        {invoice.currency !== null && payable === null ? (
+          <InvoiceField label={t("currency")}>
+            <Text selectable variant="rowTitle">
+              {invoice.currency}
+            </Text>
+          </InvoiceField>
+        ) : null}
+      </View>
       {invoice.lines.length > 0 && (
         <Section title={t("lineItems")}>
           {keyed(invoice.lines).map(({ item: line, key }) => (
@@ -341,11 +433,44 @@ const InvoiceDetails = ({
           ))}
         </Section>
       )}
-      {totals.some(({ value }) => value !== null) && (
-        <Section title={t("totals")}>
-          <Rows rows={totals} />
-        </Section>
-      )}
+      {totals.length > 0 ? (
+        <View>
+          {totals.map(({ key, label, value }, index) => {
+            const due = key === "payableAmount";
+            return (
+              <View
+                key={key}
+                className={
+                  due
+                    ? "border-border flex-row flex-wrap justify-between gap-2 border-t py-2"
+                    : "flex-row flex-wrap justify-between gap-2 py-2"
+                }
+              >
+                <Text
+                  accessibilityRole={index === 0 ? "header" : undefined}
+                  accessibilityLabel={
+                    index === 0 ? `${t("totals")}\n${label}` : label
+                  }
+                  variant={due ? "rowTitle" : "body"}
+                >
+                  {label}
+                </Text>
+                <View
+                  style={{
+                    flexGrow: 1,
+                    alignItems: "flex-end",
+                    maxWidth: "100%",
+                  }}
+                >
+                  <Text selectable variant={due ? "rowTitle" : "body"}>
+                    {value}
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
       {payments.length > 0 && (
         <Section title={t("paymentDetails")}>
           {payments.map(({ key, rows }) => (
@@ -367,7 +492,7 @@ const InvoiceDetails = ({
 };
 
 /**
- * A structured invoice as its file states it: every value verbatim, nothing
+ * A structured invoice as its file states it: amounts and codes verbatim, nothing
  * recomputed. Its attached files are listed as every container lists its
  * parts.
  */
@@ -376,11 +501,6 @@ export const EInvoiceDetails = ({ preview }: { preview: EInvoicePreview }) => {
   const syntax = SYNTAX_LABELS[preview.syntax];
   return (
     <View className="gap-6">
-      <Text variant="caption">
-        {preview.version === null
-          ? syntax
-          : t("formatVersion", { format: syntax, version: preview.version })}
-      </Text>
       {keyed(preview.invoices, (invoice) => [
         invoice.documentType,
         invoice.number,
@@ -399,6 +519,11 @@ export const EInvoiceDetails = ({ preview }: { preview: EInvoicePreview }) => {
           detail: description,
         }))}
       />
+      <Text className="self-start" variant="caption">
+        {preview.version === null
+          ? syntax
+          : t("formatVersion", { format: syntax, version: preview.version })}
+      </Text>
     </View>
   );
 };

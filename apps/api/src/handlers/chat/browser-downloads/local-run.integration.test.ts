@@ -18,6 +18,7 @@ import {
 import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   desktopRunnerRuns,
@@ -37,6 +38,7 @@ import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { largeScannedPdf } from "@/api/tests/helpers/large-pdf";
+import { runStandingAnswers } from "@/api/tests/helpers/run-standing-answers";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -172,6 +174,7 @@ beforeAll(async () => {
   ids = fixture.ids;
   pdf = await largeScannedPdf({ minBytes: 2048, text: "Judgment 42" });
   const handler = createFileLocalRunBrowserDownload({
+    admissionDb: asTestRaw<Pick<typeof rootDb, "select">>(testDb),
     verifyToken: async (token) => {
       const claims = tokens.get(token);
       if (claims === undefined) {
@@ -280,6 +283,24 @@ describe("a run filing a download its chat's tab made", () => {
     );
     expect(again).toEqual({ ...filed, duplicate: true });
     expect(await documentsIn(ids.wsA1)).toBe(before + 1);
+  });
+
+  test("is taken from a run that is stopping, and not from one that ended", async () => {
+    const runId = await insertRun(ids.chatThreadWorkspaceA1);
+    const token = tokenFor(runId, [ids.wsA1]);
+    // Its own file: the matter keeps one document per content.
+    const bytes = await largeScannedPdf({ minBytes: 2048, text: "Standing 9" });
+    const answers = await runStandingAnswers({
+      ask: async () => await post(runId, token, { bytes }),
+      owner: { organizationId: ids.orgA, userId: ids.userA1 },
+      runId,
+      testDb,
+    });
+    expect(answers).toEqual({
+      going: 200,
+      stopping: 200,
+      ended: 404,
+    });
   });
 
   test("the same new file filed twice at once makes one document, and both name it", async () => {

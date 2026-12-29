@@ -14,7 +14,8 @@ GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
 const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
-const { refuseInApply } = await import("./docx-draft-suggestions");
+const { nameStoredSuggestions, refuseInApply } =
+  await import("./docx-draft-suggestions");
 const { acceptedDirectly, openTestDraft } =
   await import("./docx-draft-suggestions.test-fixtures");
 const { useDocxCheckpointAutosave } =
@@ -551,6 +552,46 @@ test("an acceptance made during a save goes out with the next one", async () => 
   );
   await act(async () => jest.advanceTimersByTime(10_000));
   expect(saveCheckpoint).toHaveBeenLastCalledWith(expect.any(ArrayBuffer), []);
+});
+
+test("text the server has a row for only now is named by a save that does not wait", async () => {
+  jest.useFakeTimers();
+  const { apply, draft } = openTestDraft({ entityId: "document" });
+  const saveCheckpoint = mock(
+    async (
+      ..._args: Parameters<EditSession["saveCheckpoint"]>
+    ): Promise<CheckpointOutcome> => ({ type: "saved" }),
+  );
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: { current: editorOf(async () => new ArrayBuffer(4)) },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      keepUnwritten: neverUnwritten,
+      record: UNWATCHED,
+      saveCheckpoint,
+      draft,
+      setAutosaveStatus: () => {},
+      timingSurface: "full-view",
+    }),
+  );
+  await act(async () => {
+    apply({ id: "local", persisted: false, appliedMode: "direct" });
+    await result.current.flushPendingChanges();
+  });
+  expect(saveCheckpoint.mock.calls.at(-1)?.[1]).toEqual([]);
+  const before = saveCheckpoint.mock.calls.length;
+
+  // No time passes from here on.
+  await act(async () =>
+    nameStoredSuggestions("document", { local: "suggestion" }),
+  );
+  expect(saveCheckpoint.mock.calls.slice(before)).toEqual([
+    [expect.any(ArrayBuffer), [{ id: "suggestion", appliedMode: "direct" }]],
+  ]);
+  await act(async () => jest.advanceTimersByTime(10_000));
+  expect(saveCheckpoint).toHaveBeenCalledTimes(before + 1);
 });
 
 const unwritable = (keepUnwritten: () => Promise<UnwrittenText>) => {

@@ -12,6 +12,7 @@ type DetailBreadcrumbProps = {
   label: string;
   /** The open item published by the detail view, or null on the list. */
   open: OpenDetail | null;
+  listOnly?: boolean;
 };
 
 /**
@@ -24,6 +25,7 @@ export const DetailBreadcrumb = ({
   to,
   label,
   open,
+  listOnly = false,
 }: DetailBreadcrumbProps) => {
   if (!open) {
     return <BreadcrumbLink to={to}>{label}</BreadcrumbLink>;
@@ -32,17 +34,26 @@ export const DetailBreadcrumb = ({
   return (
     <>
       <BreadcrumbItem>
-        <Button onClick={open.exit} size="inline" variant="muted">
+        <Button
+          {...open.exitAttributes}
+          onClick={open.exit}
+          size="inline"
+          variant="muted"
+        >
           {label}
         </Button>
       </BreadcrumbItem>
-      <BreadcrumbSeparator className="shrink-0" />
-      <BreadcrumbItem
-        className="text-foreground max-w-64 min-w-0 font-semibold"
-        dir="auto"
-      >
-        <TruncatedText>{open.name}</TruncatedText>
-      </BreadcrumbItem>
+      {!listOnly && (
+        <>
+          <BreadcrumbSeparator className="shrink-0" />
+          <BreadcrumbItem
+            className="text-foreground max-w-64 min-w-0 font-semibold"
+            dir="auto"
+          >
+            <TruncatedText>{open.name}</TruncatedText>
+          </BreadcrumbItem>
+        </>
+      )}
     </>
   );
 };

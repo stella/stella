@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   RESOURCE_TYPE,
@@ -87,8 +87,8 @@ const otherLinkArbitrary = fc.oneof(
 );
 
 describe("entity mentions of the latest user message", () => {
-  test("every rendered entity link resolves to its own (matter, item) pair, once, in order", () => {
-    assertProperty(
+  test("every rendered entity link resolves to its own (matter, item) pair, once, in order", async () => {
+    await assertProperty(
       "every rendered entity link resolves to its own (matter, item) pair, once, in order",
       fc.property(
         fc.array(mentionArbitrary, { minLength: 1, maxLength: 6 }),

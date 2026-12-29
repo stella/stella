@@ -42,7 +42,11 @@ import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 
-import { type ResolveRunContext, verifyRunCallerWith } from "./upload";
+import {
+  type ResolveRunContext,
+  type RunCallerDependencies,
+  verifyRunCallerWith,
+} from "./upload";
 
 const STORAGE_OPEN_TIMEOUT_MS = 30_000;
 const READ_SCOPE = "stella:read";
@@ -65,6 +69,7 @@ export type RunDocumentDependencies = {
   verifyToken?: VerifyBearerToken;
   resolveContext?: ResolveRunContext<RunDocumentContext>;
   readRunThread?: typeof readOpenLocalRunThread;
+  admissionDb?: RunCallerDependencies["admissionDb"];
   openObject?: typeof openS3ObjectStreamWithSignal;
 };
 
@@ -171,7 +176,11 @@ export const createReadRunDocumentFile = ({
         ),
       }),
     },
-    verifyRunCallerWith<RunDocumentContext>({ ...caller, resolveContext }),
+    verifyRunCallerWith<RunDocumentContext>({
+      ...caller,
+      resolveContext,
+      runTokenUse: "call",
+    }),
     async function* ({ caller: run, params, query, request }) {
       const { organizationId, recordAuditEvent, safeDb, scopedDb, threadId } =
         run;

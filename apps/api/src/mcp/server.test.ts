@@ -71,6 +71,7 @@ import {
   McpAuthenticationError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
+  McpRunEndedError,
   McpTokenVerificationError,
 } from "@/api/mcp/errors";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
@@ -1115,6 +1116,12 @@ describe("handleMcpHttpRequest", () => {
         error: () => new McpAuthenticationError({ message: "Token revoked" }),
         status: 401,
         message: "Invalid or expired token",
+      },
+      // Its own words reach the caller, which is told not to call again.
+      McpRunEndedError: {
+        error: () => new McpRunEndedError({ message: "This run has ended" }),
+        status: 403,
+        message: "This run has ended",
       },
       McpOrganizationAccessError: {
         error: () =>

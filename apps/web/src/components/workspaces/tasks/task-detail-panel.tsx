@@ -22,6 +22,7 @@ import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DatePickerPopover as InlineDatePicker } from "@/components/date-picker-popover";
 import {
   InspectorPhoneNavigation,
   InspectorTabSwitcherTrigger,
@@ -31,7 +32,15 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
+import { MatterRef } from "@/components/matter-ref";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
+import {
+  TaskActionRow,
+  TaskAddMenu,
+  TaskFacts,
+  TaskLinkPicker,
+} from "@/components/workspaces/tasks/task-add-menu";
 import { TaskComments } from "@/components/workspaces/tasks/task-comments";
 import { notifyTaskCompletion } from "@/components/workspaces/tasks/task-completion-toast";
 import {
@@ -69,6 +78,7 @@ import {
 import { TaskNameField } from "@/components/workspaces/tasks/task-name-field";
 import { SubtasksSection } from "@/components/workspaces/tasks/task-subtasks";
 import { env } from "@/env";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -88,11 +98,13 @@ import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit"
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
-import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
+import { useOrganizationToday } from "@/lib/organization/organization-today";
+import { queryView } from "@/lib/query-view.logic";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
+import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { workspacesKeys } from "@/lib/workspaces/queries";
+import { workspaceOptions, workspacesKeys } from "@/lib/workspaces/queries";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { legalListKeys } from "@/lib/workspaces/queries/legal-lists";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
@@ -114,6 +126,64 @@ type TaskDetailPanelProps = {
 export const TaskDetailPanel = (props: TaskDetailPanelProps) => (
   <TaskDetailPanelContent key={getTaskDetailInstanceKey(props)} {...props} />
 );
+
+const TaskDueDate = ({
+  value,
+  status,
+  onChange,
+  disabled,
+}: {
+  value: string | null;
+  status: TaskStatus;
+  onChange: (value: string | null) => void;
+  disabled: boolean;
+}) => {
+  const today = useOrganizationToday();
+  const t = useTranslations();
+  const date = toISODate(value);
+  const active = status !== "done" && status !== "cancelled";
+  const dueToday = active && today.type === "items" && date === today.items;
+  return (
+    <MetadataRow label={t("inbox.evidence.dueAt")}>
+      <div className="-ms-1.5 flex items-center">
+        <InlineDatePicker
+          overdueLabel={t("tasks.overdue")}
+          disabled={disabled}
+          day="organization"
+          dateInputLabel={t("tasks.dueDate")}
+          yearlessDate="next"
+          isOverdue={
+            active &&
+            date.length > 0 &&
+            today.type === "items" &&
+            date < today.items
+          }
+          isToday={dueToday}
+          onChange={onChange}
+          value={value}
+          showIcon={false}
+          showChevron
+          placeholderLabel={t("workspaces.lists.addDate")}
+          {...(dueToday ? { triggerLabel: t("common.today") } : {})}
+        />
+      </div>
+    </MetadataRow>
+  );
+};
+
+const isHardDeadlineOverdue = (
+  date: string,
+  status: string | undefined,
+  today: ReturnType<typeof useOrganizationToday>,
+) =>
+  date.length > 0 &&
+  status !== "completed" &&
+  status !== "cancelled" &&
+  today.type === "items" &&
+  date < today.items;
+
+const taskMissing = (error: unknown) =>
+  APIError.is(error) && error.status === 404;
 
 const TaskDetailPanelContent = ({
   workspaceId,
@@ -141,21 +211,27 @@ const TaskDetailPanelContent = ({
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const { id: userId, activeOrganizationId } = useAuthenticatedUser();
-  const isPast = useIsPastOrganizationDay();
+  const today = useOrganizationToday();
+  const canUpdate = usePermissions({ entity: ["update"] });
+  const labels = useTranslations();
+  const matter = queryView(useQuery(workspaceOptions(workspaceId)));
+  useQueryViewError(matter, "TaskDetailPanel:matter");
+  const [section, setSection] = useState<
+    "subtasks" | "links" | "details" | "pickLink" | null
+  >(null);
+  const toggle = (next: NonNullable<typeof section>) =>
+    setSection((current) => (current === next ? null : next));
 
-  const {
-    data: task,
-    error: taskError,
-    isLoading,
-  } = useQuery(
+  const taskQuery = useQuery(
     taskTabDetailOptions(
       { creationStatus, id: taskId, workspaceId },
       activeOrganizationId,
     ),
   );
 
+  const { data: task, error: taskError, isLoading } = taskQuery;
   useExternalSyncEffect(() => {
-    if (APIError.is(taskError) && taskError.status === 404) {
+    if (taskMissing(taskError)) {
       closeInspectorTabsForEntities([taskId]);
     }
   }, [taskError, taskId]);
@@ -165,13 +241,49 @@ const TaskDetailPanelContent = ({
   const captureReason = (update: TaskUpdate | WorkflowUpdate) =>
     captureReasonDraft(update, reasonDraft);
 
+  const versionForEdit = async (update: TaskUpdate) => {
+    if (update.expectedUpdatedAt !== undefined) {
+      return update.expectedUpdatedAt;
+    }
+    if (update.taskId === taskId) {
+      return (
+        task?.updatedAt ??
+        task?.createdAt ??
+        panic("Task must be open before editing")
+      );
+    }
+    const child = task?.children.find((item) => item.id === update.taskId);
+    if (!child) {
+      return panic("Subtask must belong to this task");
+    }
+    if (child.updatedAt) {
+      return child.updatedAt;
+    }
+    // During a rolling upgrade older detail responses omit the child version.
+    const current = await queryClient.query({
+      ...taskDetailOptions({
+        workspaceId,
+        taskId: child.id,
+        organizationId: activeOrganizationId,
+      }),
+      staleTime: 0,
+    });
+    if (current.parentId !== taskId || current.status !== child.status) {
+      await taskQuery.refetch();
+      return null;
+    }
+    return current.updatedAt ?? current.createdAt;
+  };
+
   const saveTask = resourceMutation({
     mutation: "updateTask",
     queryClient,
     mutationFn: async ({
       update,
+      expectedUpdatedAt,
     }: {
       update: TaskUpdate;
+      expectedUpdatedAt: string;
       workspaceId: string;
       entityId: string;
     }) => {
@@ -179,19 +291,25 @@ const TaskDetailPanelContent = ({
         .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .patch({
           ...taskUpdateBody(update),
-          expectedUpdatedAt:
-            update.expectedUpdatedAt ??
-            task?.updatedAt ??
-            task?.createdAt ??
-            panic("Task must be open before editing"),
+          expectedUpdatedAt,
           taskId: toSafeId<"entity">(update.taskId),
         });
       return unwrapApiResponse(response);
     },
   });
   const updateMutation = useMutation({
-    mutationFn: async (update: TaskUpdate) =>
-      await saveTask({ update, workspaceId, entityId: update.taskId }),
+    mutationFn: async (update: TaskUpdate) => {
+      const expectedUpdatedAt = await versionForEdit(update);
+      if (expectedUpdatedAt === null) {
+        return null;
+      }
+      return await saveTask({
+        update,
+        workspaceId,
+        entityId: update.taskId,
+        expectedUpdatedAt,
+      });
+    },
     meta: { showsAhead: [] },
     onMutate: captureReason,
     onSuccess: async (_data, _variables, submitted) => {
@@ -214,7 +332,15 @@ const TaskDetailPanelContent = ({
         }),
       ]);
     },
-    onError: (error) => {
+    onError: async (error) => {
+      if (
+        APIError.is(error) &&
+        (error.status === 409 || error.status === 404)
+      ) {
+        await queryClient.invalidateQueries({
+          queryKey: taskKeys.detail(workspaceId, taskId),
+        });
+      }
       analytics.captureError(error, {
         fingerprintKey: "TaskDetailPanelContent:failure",
         scope: { type: "handler", handlerId: "TaskDetailPanelContent:failure" },
@@ -572,9 +698,13 @@ const TaskDetailPanelContent = ({
             className="-ms-1"
             switcher={<InspectorTabSwitcherTrigger />}
           />
-          <span className="text-muted-foreground flex-1 text-xs">
-            {t("notFound")}
-          </span>
+          <div className="text-muted-foreground flex-1 text-xs">
+            {taskMissing(taskError) ? (
+              t("notFound")
+            ) : (
+              <QueryViewFeedback view={queryView(taskQuery)} />
+            )}
+          </div>
           <Button
             aria-label={tCommon("close")}
             onClick={handleClose}
@@ -597,12 +727,11 @@ const TaskDetailPanelContent = ({
     ? task.listItemType
     : "task";
 
-  const dueDateISO = toISODate(task.dueDate);
-  const isOverdue =
-    dueDateISO &&
-    currentStatus !== "done" &&
-    currentStatus !== "cancelled" &&
-    isPast(dueDateISO);
+  const dueDate =
+    chosen.workingTargetDate === undefined
+      ? task.dueDate
+      : chosen.workingTargetDate;
+  const editable = canUpdate && !task.readOnly;
 
   // Drop assignees/links whose related record is null (e.g. a deleted user or
   // entity) so downstream components can rely on a non-null relation.
@@ -627,12 +756,15 @@ const TaskDetailPanelContent = ({
   const workflow = env.VITE_FEATURE_GOVERNED_WORKFLOW
     ? task.workObligation
     : null;
-  const hardDeadlineDate = toISODate(workflow?.hardDeadlineDate);
-  const hardDeadlineOverdue =
-    hardDeadlineDate.length > 0 &&
-    workflow?.status !== "completed" &&
-    workflow?.status !== "cancelled" &&
-    isPast(hardDeadlineDate);
+  const shownHardDeadline =
+    chosen.hardDeadline === undefined
+      ? (workflow?.hardDeadlineDate ?? null)
+      : chosen.hardDeadline.hardDeadlineDate;
+  const hardDeadlineOverdue = isHardDeadlineOverdue(
+    toISODate(shownHardDeadline),
+    workflow?.status,
+    today,
+  );
   const sourceLabel = (() => {
     if (!workflow) {
       return "";
@@ -678,7 +810,7 @@ const TaskDetailPanelContent = ({
           switcher={<InspectorTabSwitcherTrigger />}
         />
         <TruncatedText className="flex-1 text-xs font-medium">
-          {isNewTask ? t("newTask") : <TaskName name={task.name} />}
+          {isNewTask ? t("newTask") : t("workTypeValues.task")}
         </TruncatedText>
         <Button
           aria-label={tCommon("close")}
@@ -692,143 +824,57 @@ const TaskDetailPanelContent = ({
       </div>
 
       <ScrollArea className="flex-1">
+        {taskQuery.isRefetchError && (
+          <QueryViewFeedback view={queryView(taskQuery)} />
+        )}
         {/* Editable task name */}
         <div className="px-4 pt-3 pb-2">
-          <TaskNameField
-            autoEdit={isNewTask}
-            name={task.name}
-            updatedAt={task.updatedAt ?? task.createdAt}
-            onRename={handleRename}
-          />
+          {editable ? (
+            <TaskNameField
+              autoEdit={isNewTask || (!!task.parentId && !task.name.trim())}
+              name={task.name}
+              updatedAt={task.updatedAt ?? task.createdAt}
+              onRename={handleRename}
+            />
+          ) : (
+            <TaskName className="wrap-anywhere" name={task.name} />
+          )}
         </div>
 
-        {/* Metadata */}
-        <div className="space-y-3 px-4 py-3">
-          {legalListsEnabled && openedFromList && (
-            <MetadataRow label={tCommon("type")}>
-              <ItemTypeSelect
-                placement="inspector"
-                ariaLabel={tCommon("type")}
-                onChange={handleItemTypeChange}
-                value={currentItemType}
-              />
-            </MetadataRow>
-          )}
-
-          <MetadataRow label={t("status")}>
-            <StatusSelect onChange={handleStatusChange} value={currentStatus} />
+        <div className="flex flex-wrap gap-2 px-4 pb-4">
+          <StatusSelect
+            disabled={!editable}
+            onChange={handleStatusChange}
+            value={currentStatus}
+          />
+          <PrioritySelect
+            disabled={!editable}
+            onChange={handlePriorityChange}
+            value={currentPriority}
+          />
+        </div>
+        <TaskFacts>
+          <TaskDueDate
+            disabled={!editable}
+            value={dueDate}
+            status={currentStatus}
+            onChange={handleDueDateChange}
+          />
+          <MetadataRow label={tCommon("matter")}>
+            {matter.type === "items" && (
+              <MatterRef matter={matter.items} className="flex text-sm" />
+            )}
+            <QueryViewFeedback view={matter} />
           </MetadataRow>
-
-          <MetadataRow label={t("priority")}>
-            <PrioritySelect
-              onChange={handlePriorityChange}
-              value={currentPriority}
-            />
-          </MetadataRow>
-
-          <MetadataRow label={t("dueDate")}>
-            <DatePickerPopover
-              day="organization"
-              dateInputLabel={t("dueDate")}
-              isOverdue={isOverdue === true}
-              onChange={handleDueDateChange}
-              value={
-                chosen.workingTargetDate === undefined
-                  ? task.dueDate
-                  : chosen.workingTargetDate
-              }
-              yearlessDate="next"
-              variant="field"
-            />
-          </MetadataRow>
-
-          {workflow && (
-            <>
-              <MetadataRow label={tCommon("type")}>
-                <WorkTypeSelect
-                  onChange={(type) => {
-                    if (type) {
-                      workflowMutation.mutate({ type: "type", value: type });
-                    }
-                  }}
-                  value={chosen.type ?? workflow.type}
-                />
-              </MetadataRow>
-
-              <MetadataRow label={t("owner")}>
-                <OwnerPicker
-                  disabled={workflowMutation.isPending}
-                  onChange={(ownerUserId) => {
-                    const reason = workflowReason.trim();
-                    workflowMutation.mutate({
-                      type: "owner",
-                      value: {
-                        ownerUserId,
-                        ...(reason ? { reason } : {}),
-                      },
-                    });
-                  }}
-                  owner={shownOwner(chosen.owner, workflow.owner)}
-                  reason={workflowReason}
-                  workspaceId={workspaceId}
-                />
-              </MetadataRow>
-
-              <MetadataRow label={t("hardDeadline")}>
-                <DatePickerPopover
-                  day="organization"
-                  dateInputLabel={t("hardDeadline")}
-                  isOverdue={hardDeadlineOverdue}
-                  onChange={(next) =>
-                    workflowMutation.mutate(
-                      hardDeadlineUpdate({
-                        saved: workflow.hardDeadlineDate ?? null,
-                        chosen: chosen.hardDeadline,
-                        next,
-                        reason: workflowReason,
-                      }),
-                    )
-                  }
-                  value={
-                    chosen.hardDeadline === undefined
-                      ? workflow.hardDeadlineDate
-                      : chosen.hardDeadline.hardDeadlineDate
-                  }
-                  yearlessDate="next"
-                  variant="field"
-                />
-              </MetadataRow>
-
-              <MetadataRow label={tCommon("source")}>
-                <span className="text-muted-foreground px-1.5 text-sm">
-                  <span dir="auto">{sourceLabel}</span>
-                </span>
-              </MetadataRow>
-
-              <MetadataRow label={t("delegationReason")}>
-                <Input
-                  aria-label={t("delegationReason")}
-                  className="min-h-11"
-                  maxLength={WORKFLOW_REASON_MAX_LENGTH}
-                  onChange={(event) =>
-                    setReasonDraft({ text: event.target.value })
-                  }
-                  placeholder={t("delegationReason")}
-                  value={workflowReason}
-                />
-              </MetadataRow>
-            </>
-          )}
-
-          <MetadataRow label={t("assignees")}>
+          <MetadataRow label={labels("internalLibrary.contributors.people")}>
             <AssigneePicker
+              readOnly={!editable}
               assignees={assignees}
               taskId={taskId}
               workspaceId={workspaceId}
             />
           </MetadataRow>
-        </div>
-
+        </TaskFacts>
         {workflow &&
           ((workflow.status === "awaiting_acknowledgement" &&
             workflow.ownerUserId === userId) ||
@@ -890,95 +936,221 @@ const TaskDetailPanelContent = ({
             </div>
           )}
 
-        {workflow && (
-          <div className="border-t px-4 py-3">
-            <div className="mb-2 flex items-center gap-1.5">
-              <HistoryIcon className="size-3.5" />
-              <Heading level={3} variant="note">
-                {t("activity")}
-              </Heading>
-            </div>
-            <div className="flex flex-col gap-2">
-              {workflow.events.length === 0 && (
-                <p className="text-muted-foreground text-xs">
-                  {t("noActivity")}
-                </p>
-              )}
-              {workflow.events.slice(0, 10).map((event) => {
-                const eventLabel = (() => {
-                  switch (event.type) {
-                    case "created":
-                      return t("activityTypes.created");
-                    case "owner_assigned":
-                      return t("activityTypes.ownerAssigned");
-                    case "acknowledged":
-                      return t("activityTypes.acknowledged");
-                    case "delegated":
-                      return t("activityTypes.delegated");
-                    case "working_target_changed":
-                      return t("activityTypes.workingTargetChanged");
-                    case "hard_deadline_changed":
-                      return t("activityTypes.hardDeadlineChanged");
-                    case "type_changed":
-                      return t("activityTypes.typeChanged");
-                    case "provenance_changed":
-                      return t("activityTypes.provenanceChanged");
-                    case "completed":
-                      return t("activityTypes.completed");
-                    case "reopened":
-                      return t("activityTypes.reopened");
-                    case "cancelled":
-                      return t("activityTypes.cancelled");
-                    default: {
-                      event.type satisfies never;
-                      return panic(`Unhandled type: ${String(event.type)}`);
-                    }
-                  }
-                })();
-                return (
-                  <div className="flex gap-2 text-xs" key={event.id}>
-                    <span className="bg-muted mt-1 size-1.5 shrink-0 rounded-full" />
-                    <div className="min-w-0 flex-1">
-                      <p>
-                        {eventLabel}
-                        {event.actor?.name && (
-                          <>
-                            {" · "}
-                            <bdi>{event.actor.name}</bdi>
-                          </>
-                        )}
-                      </p>
-                      {event.reason && (
-                        <p
-                          className="text-muted-foreground wrap-break-word"
-                          dir="auto"
-                        >
-                          {event.reason}
-                        </p>
-                      )}
-                    </div>
-                    <time className="text-muted-foreground shrink-0">
-                      {format.dateTime(
-                        new Date(event.occurredAt).getTime(),
-                        DAY_AND_MONTH_FORMAT,
-                      )}
-                    </time>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+        <TaskActionRow
+          subtasks={task.children.length}
+          links={linkedFrom.length + linkedTo.length}
+          section={section}
+          toggle={toggle}
+        >
+          {!task.readOnly && (
+            <TaskAddMenu
+              workspaceId={workspaceId}
+              taskId={taskId}
+              onPickLink={() => setSection("pickLink")}
+            />
+          )}
+        </TaskActionRow>
+        {section === "pickLink" && editable && (
+          <TaskLinkPicker
+            workspaceId={workspaceId}
+            taskId={taskId}
+            linkedIds={
+              new Set([
+                ...linkedFrom.map((link) => link.targetEntity.id),
+                ...linkedTo.map((link) => link.sourceEntity.id),
+              ])
+            }
+            onLinked={() => setSection("links")}
+            onCancel={() => setSection(null)}
+          />
         )}
+        {section === "subtasks" && (
+          <SubtasksSection
+            workspaceId={workspaceId}
+            onToggle={handleSubtaskToggle}
+            editable={editable}
+            subtasks={task.children}
+          />
+        )}
+        {section === "links" && (
+          <LinksSection linkedFrom={linkedFrom} linkedTo={linkedTo} />
+        )}
+        {section === "details" && (
+          <>
+            <div className="space-y-2 border-t px-4 py-3">
+              <MetadataRow label={tCommon("lastUpdated")}>
+                <time className="text-sm">
+                  {format.dateTime(
+                    new Date(task.updatedAt ?? task.createdAt).getTime(),
+                    {
+                      dateStyle: "medium",
+                    },
+                  )}
+                </time>
+              </MetadataRow>
+              {legalListsEnabled && openedFromList && (
+                <MetadataRow label={tCommon("type")}>
+                  <ItemTypeSelect
+                    placement="inspector"
+                    ariaLabel={tCommon("type")}
+                    onChange={handleItemTypeChange}
+                    value={currentItemType}
+                  />
+                </MetadataRow>
+              )}
 
-        {/* Subtasks */}
-        <SubtasksSection
-          onToggle={handleSubtaskToggle}
-          subtasks={task.children}
-        />
+              {workflow && (
+                <>
+                  <MetadataRow label={tCommon("type")}>
+                    <WorkTypeSelect
+                      onChange={(type) => {
+                        if (type) {
+                          workflowMutation.mutate({
+                            type: "type",
+                            value: type,
+                          });
+                        }
+                      }}
+                      value={chosen.type ?? workflow.type}
+                    />
+                  </MetadataRow>
 
-        {/* Links */}
-        <LinksSection linkedFrom={linkedFrom} linkedTo={linkedTo} />
+                  <MetadataRow label={t("owner")}>
+                    <OwnerPicker
+                      disabled={workflowMutation.isPending}
+                      onChange={(ownerUserId) => {
+                        const reason = workflowReason.trim();
+                        workflowMutation.mutate({
+                          type: "owner",
+                          value: {
+                            ownerUserId,
+                            ...(reason ? { reason } : {}),
+                          },
+                        });
+                      }}
+                      owner={shownOwner(chosen.owner, workflow.owner)}
+                      reason={workflowReason}
+                      workspaceId={workspaceId}
+                    />
+                  </MetadataRow>
 
+                  <MetadataRow label={t("hardDeadline")}>
+                    <DatePickerPopover
+                      day="organization"
+                      dateInputLabel={t("hardDeadline")}
+                      isOverdue={hardDeadlineOverdue}
+                      onChange={(next) =>
+                        workflowMutation.mutate(
+                          hardDeadlineUpdate({
+                            saved: workflow.hardDeadlineDate ?? null,
+                            chosen: chosen.hardDeadline,
+                            next,
+                            reason: workflowReason,
+                          }),
+                        )
+                      }
+                      value={shownHardDeadline}
+                      yearlessDate="next"
+                      variant="field"
+                    />
+                  </MetadataRow>
+
+                  <MetadataRow label={tCommon("source")}>
+                    <span className="text-muted-foreground px-1.5 text-sm">
+                      <span dir="auto">{sourceLabel}</span>
+                    </span>
+                  </MetadataRow>
+
+                  <MetadataRow label={t("delegationReason")}>
+                    <Input
+                      aria-label={t("delegationReason")}
+                      className="min-h-11"
+                      maxLength={WORKFLOW_REASON_MAX_LENGTH}
+                      onChange={(event) =>
+                        setReasonDraft({ text: event.target.value })
+                      }
+                      value={workflowReason}
+                    />
+                  </MetadataRow>
+                </>
+              )}
+            </div>
+            {workflow && workflow.events.length > 0 && (
+              <div className="border-t px-4 py-3">
+                <div className="mb-2 flex items-center gap-1.5">
+                  <HistoryIcon className="size-3.5" />
+                  <Heading level={3} variant="note">
+                    {t("activity")}
+                  </Heading>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {workflow.events.slice(0, 10).map((event) => {
+                    const eventLabel = (() => {
+                      switch (event.type) {
+                        case "created":
+                          return t("activityTypes.created");
+                        case "owner_assigned":
+                          return t("activityTypes.ownerAssigned");
+                        case "acknowledged":
+                          return t("activityTypes.acknowledged");
+                        case "delegated":
+                          return t("activityTypes.delegated");
+                        case "working_target_changed":
+                          return t("activityTypes.workingTargetChanged");
+                        case "hard_deadline_changed":
+                          return t("activityTypes.hardDeadlineChanged");
+                        case "type_changed":
+                          return t("activityTypes.typeChanged");
+                        case "provenance_changed":
+                          return t("activityTypes.provenanceChanged");
+                        case "completed":
+                          return t("activityTypes.completed");
+                        case "reopened":
+                          return t("activityTypes.reopened");
+                        case "cancelled":
+                          return t("activityTypes.cancelled");
+                        default: {
+                          event.type satisfies never;
+                          return panic(`Unhandled type: ${String(event.type)}`);
+                        }
+                      }
+                    })();
+                    return (
+                      <div className="flex gap-2 text-xs" key={event.id}>
+                        <span className="bg-muted mt-1 size-1.5 shrink-0 rounded-full" />
+                        <div className="min-w-0 flex-1">
+                          <p>
+                            {eventLabel}
+                            {event.actor?.name && (
+                              <>
+                                {" · "}
+                                <bdi>{event.actor.name}</bdi>
+                              </>
+                            )}
+                          </p>
+                          {event.reason && (
+                            <p
+                              className="text-muted-foreground wrap-break-word"
+                              dir="auto"
+                            >
+                              {event.reason}
+                            </p>
+                          )}
+                        </div>
+                        <time className="text-muted-foreground shrink-0">
+                          {format.dateTime(
+                            new Date(event.occurredAt).getTime(),
+                            DAY_AND_MONTH_FORMAT,
+                          )}
+                        </time>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
+        )}
         <TaskComments taskId={taskId} workspaceId={workspaceId} />
       </ScrollArea>
     </div>

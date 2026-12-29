@@ -40,10 +40,11 @@ import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { MeasuredPdfProvider } from "@/components/inspector/measured-pdf-provider";
 import { useProxiedIconSrc } from "@/components/proxied-icon";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { apiUrl } from "@/lib/api-url";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { createChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
+import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { PDFPage } from "@/lib/pdf/pdf-page";
@@ -296,7 +297,7 @@ const GenericExternalReferencePanel = ({
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   // Stable fallback chat-thread id, generated once per mount. useState (not a
   // ref) so it can be read during render without a ref-access warning.
-  const [fallbackChatThreadId] = useState(() => createChatThreadId());
+  const [fallbackChatThreadId] = useState(() => startChatThread());
   const safeHref = sanitizeHref(tab.url);
   const [confirmHref, setConfirmHref] = useState<string | undefined>();
   const canPreview =

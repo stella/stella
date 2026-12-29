@@ -43,6 +43,7 @@ import {
   SKILL_SUMMARY_SECRET,
   skillSummaryMessage,
 } from "@/api/tests/helpers/skill-summary-fixture";
+import { withFreeStoredContentEgress } from "@/api/tests/helpers/stored-content-egress";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -248,14 +249,6 @@ type RecordedRun = {
   queries: { params: unknown[]; query: string }[];
 };
 
-const withTestStoredContentEgress = async <T>({
-  work,
-}: {
-  signal: AbortSignal;
-  threadId: SafeId<"chatThread">;
-  work: () => Promise<T>;
-}): Promise<Result<T, never>> => Result.ok(await work());
-
 /**
  * Run the compactor with the model replaced by a recording stub, capturing
  * both what it asked the model to summarize and every statement it issued.
@@ -305,7 +298,7 @@ const runCompaction = async ({
     threadId,
     triggerTokens,
     userId: ids.userA1,
-    withStoredContentEgress: withTestStoredContentEgress,
+    withStoredContentEgress: withFreeStoredContentEgress,
   });
 
   if (Result.isError(result)) {
@@ -972,7 +965,7 @@ describe("chat thread compaction retry semantics", () => {
       threadId,
       triggerTokens: 1,
       userId: ids.userA1,
-      withStoredContentEgress: withTestStoredContentEgress,
+      withStoredContentEgress: withFreeStoredContentEgress,
     });
 
     expect(Result.isError(result)).toBe(true);

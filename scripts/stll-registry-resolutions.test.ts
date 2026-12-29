@@ -46,7 +46,6 @@ const EXPECTED_REGISTRY_RESOLVED = [
   "@stll/regex-set-darwin-x64",
   "@stll/regex-set-linux-arm64-gnu",
   "@stll/regex-set-linux-x64-gnu",
-  "@stll/regex-set-wasm",
   "@stll/regex-set-wasm32-wasi",
   "@stll/regex-set-win32-x64-msvc",
   "@stll/stdnum",

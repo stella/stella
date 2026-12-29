@@ -8,6 +8,12 @@ import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
 import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 
+import {
+  NO_SKILL_BINDING_SCOPE,
+  readSkillBindingScope,
+  skillBindingCondition,
+} from "./binding";
+
 /**
  * Linked skills one extraction batch carries. Each body rides in the batch
  * request next to the documents, so the bound keeps prompts that link many
@@ -33,6 +39,7 @@ export type TeamSkillRefs = {
 type ResolveTeamSkillRefsOptions = {
   organizationId: SafeId<"organization">;
   prompts: readonly string[];
+  workspaceId?: SafeId<"workspace">;
 };
 
 /**
@@ -43,31 +50,35 @@ type ResolveTeamSkillRefsOptions = {
  */
 export const resolveTeamSkillRefs = async (
   scopedDb: ScopedDb,
-  { organizationId, prompts }: ResolveTeamSkillRefsOptions,
+  { organizationId, prompts, workspaceId }: ResolveTeamSkillRefsOptions,
 ): Promise<TeamSkillRefs> => {
   const referenced = [...new Set(prompts.flatMap(extractSkillRefSlugs))];
   if (referenced.length === 0) {
     return { loaded: [], notPreloaded: [], unavailable: [] };
   }
 
-  const rows = await scopedDb(
-    async (tx) =>
-      await tx
-        .select({
-          body: agentSkills.body,
-          name: agentSkills.name,
-          slug: agentSkills.slug,
-        })
-        .from(agentSkills)
-        .where(
-          and(
-            eq(agentSkills.organizationId, organizationId),
-            eq(agentSkills.scope, "team"),
-            eq(agentSkills.enabled, true),
-            inArray(agentSkills.slug, referenced),
-          ),
+  const rows = await scopedDb(async (tx) => {
+    const scope =
+      workspaceId === undefined
+        ? NO_SKILL_BINDING_SCOPE
+        : await readSkillBindingScope(tx, workspaceId);
+    return await tx
+      .select({
+        body: agentSkills.body,
+        name: agentSkills.name,
+        slug: agentSkills.slug,
+      })
+      .from(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.organizationId, organizationId),
+          eq(agentSkills.scope, "team"),
+          eq(agentSkills.enabled, true),
+          skillBindingCondition(scope),
+          inArray(agentSkills.slug, referenced),
         ),
-  );
+      );
+  });
   const bySlug = new Map(rows.map((row) => [row.slug, row]));
   const available = referenced.flatMap((slug) => {
     const row = bySlug.get(slug);

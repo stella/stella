@@ -534,14 +534,18 @@ describe("an address that points at a setting", () => {
 
   test.each([
     { hash: "memory.tabs.mine", initial: "firm", name: en.common.you },
-    { hash: "memory.tabs.firm", initial: "mine", name: en.memory.tabs.firm },
+    {
+      hash: "memory.tabs.firm",
+      initial: "mine",
+      name: en.settings.menu.yourFirm,
+    },
   ])("opens the tab named by $hash", async ({ hash, initial, name }) => {
     const { view } = await open(
       `/settings/account/memory#${hash}`,
       <Tabs defaultValue={initial}>
         <TabsList>
           <TabsTab value="mine">{en.common.you}</TabsTab>
-          <TabsTab value="firm">{en.memory.tabs.firm}</TabsTab>
+          <TabsTab value="firm">{en.settings.menu.yourFirm}</TabsTab>
         </TabsList>
         <TabsPanel value="mine">{en.common.you}</TabsPanel>
         <TabsPanel value="firm">{en.common.members}</TabsPanel>

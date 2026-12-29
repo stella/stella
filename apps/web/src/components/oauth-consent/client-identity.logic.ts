@@ -6,7 +6,7 @@ import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
 
 /** Product and publisher names are proper nouns: never translated. */
-const VERIFIED_CLIENT_IDENTITY = {
+export const VERIFIED_CLIENT_IDENTITY = {
   stella: { name: "stella", publisher: "stella" },
   stella_cli: { name: "stella CLI", publisher: "stella" },
   stella_ios: { name: "stella for iOS", publisher: "stella" },

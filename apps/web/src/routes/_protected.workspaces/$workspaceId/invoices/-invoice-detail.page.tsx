@@ -45,7 +45,10 @@ import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-docum
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { PageBackBar } from "@/components/page-back";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { CorrectedInvoiceLink } from "@/features/billing/invoice-removal-action";
+import {
+  CorrectedInvoiceLink,
+  CorrectionNextStep,
+} from "@/features/billing/invoice-removal-action";
 import {
   InvoiceActionButton,
   InvoiceActionGate,
@@ -589,7 +592,7 @@ const InvoiceLead = ({
     invoice.reference,
   ].filter((fact) => fact !== null && fact !== "");
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 grow basis-full flex-col gap-1 sm:basis-64">
       <BillingLead
         detail={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -624,6 +627,7 @@ const InvoiceLead = ({
         corrected={invoice.correctedInvoice}
         workspaceId={workspaceId}
       />
+      <CorrectionNextStep invoice={invoice} workspaceId={workspaceId} />
       {invoice.refundedAmount > 0 && (
         <p className="text-muted-foreground text-sm">
           {t("billing.refunds.summary", {
@@ -895,7 +899,8 @@ const InvoiceCreditLinks = ({
           params={{ workspaceId, invoiceId: credit.id }}
           to="/workspaces/$workspaceId/invoices/$invoiceId"
         >
-          {credit.invoiceNumber ?? t("billing.invoices.statuses.draft")}
+          {credit.invoiceNumber !== null && <>{credit.invoiceNumber} · </>}
+          {t(`billing.invoices.statuses.${credit.status}`)}
           {credit.refundedAmount > 0 && (
             <>
               {" "}

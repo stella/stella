@@ -140,6 +140,7 @@ export {
   UNPRICED_TIME_ENTRY_CURRENCY,
 } from "./billing";
 export type {
+  CreditNoteReplacement,
   ExpenseCategory,
   InvoiceLanguage,
   InvoiceLineCreditType,
@@ -149,6 +150,7 @@ export type {
   InvoiceRemoval,
   InvoiceRemovalBlocker,
   InvoiceRemovalType,
+  InvoiceReplacementIssue,
   InvoiceWorkOnRemoval,
   InvoicePaymentMethod,
   InvoiceStatus,
@@ -657,6 +659,7 @@ export {
   RESOURCE_ID_TYPE,
   RESOURCE_NAME_PREFIX,
   RESOURCE_TYPE,
+  SKILL_ACCESS_RESOURCE_TYPES,
   toResourceName,
 } from "./resource-ref";
 export type { ResourceName, ResourceRef, ResourceType } from "./resource-ref";

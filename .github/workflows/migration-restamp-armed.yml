@@ -68,7 +68,7 @@ jobs:
       - name: Setup selection tooling
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: package.json
 
       - name: List armed pull requests

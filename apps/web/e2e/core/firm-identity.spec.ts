@@ -154,6 +154,9 @@ test(
 
     // The owner comes back later: the page shows what was stored.
     await openGeneral();
+    await page
+      .getByRole("button", { name: "Handle and ID", exact: true })
+      .click(ready);
     await expect(
       page.getByText(newHandle, { exact: true }),
       "the page shows the handle the firm took",

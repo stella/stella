@@ -68,6 +68,36 @@ const scopedDb: ScopedDb = async (fn) => await transactionScopedDb(testDb)(fn);
 const ref = (slug: string) => `[${slug}](#stella-skill-ref=${slug})`;
 
 describe("skill refs in property prompts", () => {
+  test("a linked skill applies only in its matter or client", async () => {
+    const matter = `matter-${suffix}`;
+    const client = `client-${suffix}`;
+    for (const [slug, binding] of [
+      [matter, { boundWorkspaceId: ids.wsA1, boundClientId: null }],
+      [client, { boundWorkspaceId: null, boundClientId: ids.contactA }],
+    ] as const) {
+      skillIds.push(
+        await insertTestSkill(testDb, {
+          organizationId: ids.orgA,
+          userId: ids.userAdmin,
+          scope: "team",
+          slug,
+          binding,
+        }),
+      );
+    }
+    const load = async (workspaceId: typeof ids.wsA1) =>
+      await resolveTeamSkillRefs(scopedDb, {
+        organizationId: ids.orgA,
+        prompts: [ref(matter), ref(client)],
+        workspaceId,
+      });
+    expect((await load(ids.wsA1)).loaded.map((row) => row.slug)).toEqual([
+      matter,
+      client,
+    ]);
+    expect((await load(ids.wsA2)).unavailable).toEqual([matter, client]);
+  });
+
   test("load only the organization's enabled team skills", async () => {
     const refs = await resolveTeamSkillRefs(scopedDb, {
       organizationId: ids.orgA,

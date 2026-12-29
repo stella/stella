@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { MEMORY_CONTENT_MAX_CHARS } from "@stll/api-contract/memory-search";
+
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -23,7 +25,11 @@ const config = {
   mcp: { type: "internal", reason: "assistant_chat" },
   body: v.object({
     kind: v.picklist(["preference", "instruction"]),
-    content: v.pipe(v.string(), v.minLength(1), v.maxLength(4000)),
+    content: v.pipe(
+      v.string(),
+      v.minLength(1),
+      v.maxLength(MEMORY_CONTENT_MAX_CHARS),
+    ),
     pinned: v.optional(v.boolean()),
     language: v.optional(v.pipe(v.string(), v.maxLength(10))),
   }),

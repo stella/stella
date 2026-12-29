@@ -76,6 +76,7 @@
   "pushAlert.chatComment": "There is a new comment in a chat",
   "pushAlert.chatShared": "A chat was shared with you",
   "pushAlert.comment": "There is a new comment on a task",
+  "pushAlert.inboundEmailRefused": "An email sent to a matter was not filed",
   "pushAlert.inboxItemPassedOn": "An item was passed on to you",
   "pushAlert.localRunLimitReset": "The coding agent on your computer can continue your chat",
   "pushAlert.mention": "You were mentioned in a comment",

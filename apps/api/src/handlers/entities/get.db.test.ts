@@ -335,7 +335,7 @@ test("of two readings asked for at the same moment, the later id decides", async
 });
 
 test("a refused e-mail filing is reported on the file it was about, while that file is there", async () => {
-  const document = await seedDocument({ files: 2 });
+  const document = await seedDocument({ files: 2, emptiedCell: true });
   const refused = fileOf(document.current, 1);
   const refuse = async (sourceFileId: string) =>
     await testDb

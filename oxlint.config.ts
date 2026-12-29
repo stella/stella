@@ -2142,7 +2142,6 @@ const config = {
     // Changed lines only until its rollout in scripts/guard-rollouts ends.
     "third-party-notices/third-party-notices": "error",
     "no-unsafe-inner-html/no-unsafe-inner-html": "error",
-    "no-static-devtools-import/no-static-devtools-import": "error",
     "no-static-catalogue-route-import/no-static-catalogue-route-import": [
       "error",
       {
@@ -2467,6 +2466,7 @@ const config = {
     "./.oxlint-plugins/tooltip-provider-owner.ts",
     "./.oxlint-plugins/copy-feedback-owner.ts",
     "./.oxlint-plugins/sql-client-owner.ts",
+    "./.oxlint-plugins/skill-access-owner.ts",
     "./.oxlint-plugins/no-direct-unsaved-work-guard.ts",
     "./.oxlint-plugins/require-cn-for-classname-composition.ts",
     "./.oxlint-plugins/no-ref-mirror.ts",
@@ -2667,7 +2667,6 @@ const config = {
     "./.oxlint-plugins/public-site-links.ts",
     "./.oxlint-plugins/no-hover-only-reveal.ts",
     "./.oxlint-plugins/no-imported-class-constant.ts",
-    "./.oxlint-plugins/no-static-devtools-import.ts",
     "./.oxlint-plugins/no-static-catalogue-route-import.ts",
     "./.oxlint-plugins/require-json-import-attribute.ts",
     "./.oxlint-plugins/require-stable-geometry.ts",
@@ -3694,6 +3693,14 @@ const config = {
       rules: { "sql-client-owner/sql-client-owner": "error" },
     },
     {
+      // What somebody may do to a skill is read from its grants by one module.
+      files: [
+        "apps/api/src/**/*.ts",
+        ".oxlint-plugins/__fixtures__/skill-access-owner.fixture.ts",
+      ],
+      rules: { "skill-access-owner/skill-access-owner": "error" },
+    },
+    {
       files: [
         ".oxlint-plugins/__fixtures__/tooltip-provider-owner.fixture.tsx",
       ],
@@ -3847,14 +3854,6 @@ const config = {
             ],
           },
         ],
-      },
-    },
-    {
-      files: [
-        ".oxlint-plugins/__fixtures__/no-static-devtools-import.fixture.tsx",
-      ],
-      rules: {
-        "no-static-devtools-import/no-static-devtools-import": "error",
       },
     },
     {

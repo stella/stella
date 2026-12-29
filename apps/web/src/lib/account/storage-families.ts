@@ -452,14 +452,15 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     owner: "scoped",
     retention: "cleared",
   },
-  // Shared chat threads this tab opened as a participant, so reloading after
-  // sharing ends still announces that sharing ended instead of an empty draft.
+  // Chats this browser named that have no accepted message yet
+  // (`chat-started-here`): ids only. They wait for their owner, whom signing in
+  // again brings back to the chat they had not sent yet.
   {
-    area: "session",
-    prefix: "stella.chat.sharedThreadAccess:",
+    area: "local",
+    prefix: "stella.chat.startedHere:",
     restoration: "data",
-    owner: "carried",
-    retention: "cleared",
+    owner: "scoped",
+    retention: "kept-for-owner",
   },
 ];
 

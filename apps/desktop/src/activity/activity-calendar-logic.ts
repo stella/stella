@@ -744,49 +744,17 @@ export const reviewSuggestions = (
     .map(toSuggestion)
     .sort(inDayOrder);
 
-/** The parts of `range` no drafted entry covers, in time order; an empty or
- * backwards range has none. */
-export const undraftedParts = (
-  range: DayCalendarRange,
-  drafted: readonly DayCalendarRange[],
-): DayCalendarRange[] => {
-  const parts: DayCalendarRange[] = [];
-  let cursorMs = range.startMs;
-  for (const taken of [...drafted].sort(
-    (left, right) => left.startMs - right.startMs,
-  )) {
-    if (
-      taken.endMs <= taken.startMs ||
-      taken.endMs <= cursorMs ||
-      taken.startMs >= range.endMs
-    ) {
-      continue;
-    }
-    if (taken.startMs > cursorMs) {
-      parts.push({ endMs: taken.startMs, startMs: cursorMs });
-    }
-    cursorMs = taken.endMs;
-  }
-  if (cursorMs < range.endMs) {
-    parts.push({ endMs: range.endMs, startMs: cursorMs });
-  }
-  return parts;
-};
-
 type ManualSuggestionOptions = {
   /** Stays the same while the user moves the range, so the card keeps what
    * was typed into it. */
   id: string;
   range: DayCalendarRange;
   segments: readonly MatchedSegment[];
-  /** Ranges entries already cover; a new entry never claims them again. */
-  drafted: readonly { start: string; end: string }[];
 };
 
 /**
- * An entry for exactly the range the user selected, less any time an entry
- * already covers: the range is the claim, whether or not activity was
- * recorded in it. The recorded time inside it is the evidence. A matter is
+ * The selection determines the entry, even where another entry already
+ * exists. Only the recorded time inside it is evidence. A matter is
  * the starting choice only when it holds at least half that time, the rule
  * that names Activity blocks; a minority matter never claims the range.
  */
@@ -794,30 +762,18 @@ export const manualSuggestion = ({
   id,
   range,
   segments,
-  drafted,
 }: ManualSuggestionOptions): Extract<
   ActivitySuggestion,
   { type: "manual" }
 > => {
-  const parts = undraftedParts(
-    range,
-    drafted.map(({ start, end }) => ({
-      endMs: Temporal.Instant.from(end).epochMilliseconds,
-      startMs: Temporal.Instant.from(start).epochMilliseconds,
-    })),
-  );
-  const clipped = segments.flatMap((segment) =>
-    parts.flatMap((part) => {
-      const startMs = Math.max(segment.startMs, part.startMs);
-      const endMs = Math.min(segment.endMs, part.endMs);
-      return endMs > startMs ? [{ ...segment, endMs, startMs }] : [];
-    }),
-  );
+  const durationMs = Math.max(0, range.endMs - range.startMs);
+  const parts = durationMs > 0 ? [range] : [];
+  const clipped = segments.flatMap((segment) => {
+    const startMs = Math.max(segment.startMs, range.startMs);
+    const endMs = Math.min(segment.endMs, range.endMs);
+    return endMs > startMs ? [{ ...segment, endMs, startMs }] : [];
+  });
   const { basis, matter } = rangeMatter(clipped);
-  const durationMs = parts.reduce(
-    (sum, part) => sum + part.endMs - part.startMs,
-    0,
-  );
   return {
     apps: appTotals(clipped),
     confidence: "manual",
@@ -1117,15 +1073,17 @@ function shareOf(durationMs: number, totalMs: number) {
 
 type DraftedBlock = DayCalendarRange & {
   entryId: string;
-  matter: DesktopTimeEntryMatterCandidate | null;
+  matter: Pick<DesktopTimeEntryMatterCandidate, "id" | "name" | "color"> | null;
 };
 
-/** Created drafts in the Time entries column: one block per contiguous
- * stretch of each entry, named after the matter its time was matched to. */
+/** Several entries can cover exactly the same recording. Their matter comes
+ * from the saved entry, never from a guess about that recording. */
 export const draftedBlocks = (
   draftedEntries: readonly { start: string; end: string; entryId: string }[],
-  segments: readonly MatchedSegment[],
+  entries: readonly { id: string; matterId: string; matterName: string }[],
+  matters: ReadonlyMap<string, DesktopTimeEntryMatterCandidate>,
 ): DraftedBlock[] => {
+  const saved = new Map(entries.map((entry) => [entry.id, entry]));
   const byEntry = new Map<string, DayCalendarRange[]>();
   for (const { start, end, entryId } of draftedEntries) {
     const ranges = byEntry.get(entryId) ?? [];
@@ -1136,15 +1094,15 @@ export const draftedBlocks = (
     byEntry.set(entryId, ranges);
   }
   return [...byEntry].flatMap(([entryId, ranges]) => {
+    const entry = saved.get(entryId);
     const matter =
-      segments.find(
-        (segment) =>
-          segment.matter !== null &&
-          ranges.some(
-            ({ startMs, endMs }) =>
-              segment.startMs >= startMs && segment.endMs <= endMs,
-          ),
-      )?.matter ?? null;
+      entry === undefined
+        ? null
+        : {
+            id: entry.matterId,
+            name: entry.matterName,
+            color: matters.get(entry.matterId)?.color ?? null,
+          };
     return contiguousRuns(ranges).map((run) => ({ ...run, entryId, matter }));
   });
 };

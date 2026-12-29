@@ -18,7 +18,7 @@ import { describe, expect, test } from "bun:test";
  * foreign names look like, and is below what the detector claims to find
  * from letters alone; garbled words need fewer (`detect.test.ts`).
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import {
@@ -308,8 +308,8 @@ describe("typographic punctuation in otherwise ASCII text", () => {
 
   for (const [label, texts] of TEXTS) {
     describe(label, () => {
-      test("read correctly, is clean", () => {
-        assertProperty(
+      test("read correctly, is clean", async () => {
+        await assertProperty(
           "read correctly, is clean",
           fc.property(texts, (written) => {
             expect(checkTextEncoding(written, "en")).toEqual({
@@ -320,8 +320,8 @@ describe("typographic punctuation in otherwise ASCII text", () => {
         );
       });
 
-      test("written in UTF-8 and read as windows-1252 or Latin-1, is reported", () => {
-        assertProperty(
+      test("written in UTF-8 and read as windows-1252 or Latin-1, is reported", async () => {
+        await assertProperty(
           "written in UTF-8 and read as windows-1252 or Latin-1, is reported",
           fc.property(
             texts,
@@ -394,8 +394,8 @@ describe("a native capital before a mark", () => {
     expect(AMBIGUOUS.map(({ tag }) => tag)).not.toContain("en");
   });
 
-  test("in a language that writes the capital, text is clean", () => {
-    assertProperty(
+  test("in a language that writes the capital, text is clean", async () => {
+    await assertProperty(
       "in a language that writes the capital, text is clean",
       fc.property(
         fc.constantFrom(...AMBIGUOUS).chain(({ tag, sequences }) => {
@@ -525,8 +525,8 @@ describe("a native capital before a mark", () => {
     expect(NATIVE_LEAD.map(({ tag }) => tag)).toContain("pt");
   });
 
-  test("where the language does not write the lead, the word is found", () => {
-    assertProperty(
+  test("where the language does not write the lead, the word is found", async () => {
+    await assertProperty(
       "where the language does not write the lead, the word is found",
       fc.property(
         fc.constantFrom(...FOREIGN_LEAD).chain(({ tag, ascii, foreign }) =>
@@ -555,8 +555,8 @@ describe("a native capital before a mark", () => {
     );
   });
 
-  test("where the language writes the lead, a capital bound to a word is clean", () => {
-    assertProperty(
+  test("where the language writes the lead, a capital bound to a word is clean", async () => {
+    await assertProperty(
       "where the language writes the lead, a capital bound to a word is clean",
       fc.property(
         fc.constantFrom(...NATIVE_LEAD).chain(({ tag, ascii, native }) =>
@@ -590,9 +590,9 @@ describe("damage next to foreign names", () => {
     "Þórður",
   ];
 
-  test("six or more damaged native words are found beside two or three foreign names typed in later", () => {
+  test("six or more damaged native words are found beside two or three foreign names typed in later", async () => {
     let asserted = 0;
-    assertProperty(
+    await assertProperty(
       "six or more damaged native words are found beside two or three foreign names typed in later",
       fc.property(
         fc.constantFrom(...LANGUAGES),
@@ -654,8 +654,8 @@ describe("damage next to foreign names", () => {
 });
 
 describe("generated text", () => {
-  test("a repair the detector proposes never writes a wrong word", () => {
-    assertProperty(
+  test("a repair the detector proposes never writes a wrong word", async () => {
+    await assertProperty(
       "a repair the detector proposes never writes a wrong word",
       fc.property(
         fc.constantFrom(...LANGUAGES).chain((language) =>
@@ -673,7 +673,7 @@ describe("generated text", () => {
     );
   });
 
-  test("text in the language's own letters, symbols apart or attached as notation, and two foreign names however punctuated is clean", () => {
+  test("text in the language's own letters, symbols apart or attached as notation, and two foreign names however punctuated is clean", async () => {
     const symbols = [
       "¾",
       "½",
@@ -710,7 +710,7 @@ describe("generated text", () => {
       (name: string) => `„${name}“`,
       (name: string) => `«${name}»`,
     ];
-    assertProperty(
+    await assertProperty(
       "text in the language's own letters, symbols apart or attached as notation, and two foreign names however punctuated is clean",
       fc.property(
         fc.constantFrom(...LANGUAGES).chain((language) =>
@@ -820,8 +820,8 @@ describe("bounded work", () => {
 
   test(
     "work grows linearly with the text, whatever its shape",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "work grows linearly with the text, whatever its shape",
         fc.property(
           fc.constantFrom(...SHAPES),
@@ -861,8 +861,8 @@ describe("bounded work", () => {
 
   test(
     "distinct words examined and pair evaluations never exceed the documented bounds, at every size",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "distinct words examined and pair evaluations never exceed the documented bounds, at every size",
         fc.property(fc.integer({ min: 0, max: 30_000 }), (wordCount) => {
           const counters: EncodingCheckCounters = {
@@ -894,8 +894,8 @@ describe("bounded work", () => {
 
   test(
     "characters classified and read back never exceed the code-unit budget, however long the words",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "characters classified and read back never exceed the code-unit budget, however long the words",
         fc.property(
           fc.integer({ min: 1, max: 40 }),
@@ -934,8 +934,8 @@ describe("bounded work", () => {
 
   test(
     "past the distinct-word bound, the most frequent words are the ones weighed",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "past the distinct-word bound, the most frequent words are the ones weighed",
         fc.property(
           fc.integer({
@@ -977,8 +977,8 @@ describe("bounded work", () => {
 
   test(
     "a distinct-word count past the bound is never called clean",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a distinct-word count past the bound is never called clean",
         fc.property(
           fc.integer({

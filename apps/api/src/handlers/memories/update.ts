@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { MEMORY_CONTENT_MAX_CHARS } from "@stll/api-contract/memory-search";
 import type { PermissionInput } from "@stll/permissions";
 
 import { aiMemories } from "@/api/db/schema";
@@ -55,7 +56,9 @@ const config = {
     // "suggested" is a machine-only state.
     status: v.optional(v.picklist(["active", "archived"])),
     pinned: v.optional(v.boolean()),
-    content: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(4000))),
+    content: v.optional(
+      v.pipe(v.string(), v.minLength(1), v.maxLength(MEMORY_CONTENT_MAX_CHARS)),
+    ),
   }),
   aggregateMutation: {
     type: "aggregate",

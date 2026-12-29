@@ -83,6 +83,7 @@ const parkedState = (playbookId: string, dirty = false): ParkedPlaybookPane => {
     updatedAt: "2026-10-08T08:00:00.000Z",
     status: "approved",
     approvedAt: "2026-10-08T08:00:00.000Z",
+    detailsOpen: false,
     openIds: new Set(),
     revealedIds: new Set(),
     scrollTop: 42,

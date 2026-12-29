@@ -123,6 +123,11 @@ type AddedUnsavedText = { entityId: string; documentName: string } & (
 // release ignores them and shows the refusal's message.
 type AddedRefusalFields = {
   providerRefusals?: ProviderDiagnostic[];
+  creditLimit?: {
+    line: "changed" | "last";
+    netAmountMinor: number;
+    currency: string;
+  };
   taskLinks?: { count: number };
   unsavedText?: AddedUnsavedText;
 };

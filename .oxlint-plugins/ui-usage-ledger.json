@@ -113,6 +113,7 @@
     "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-card.tsx": 1,
     "apps/web/src/routes/_protected.settings/organization/-components/organization/seller-profiles-card.tsx": 1,
     "apps/web/src/routes/_protected.settings/organization/-components/organization/vat-rates-card.tsx": 1,
+    "apps/web/src/routes/_protected.settings/organization/-components/sso/sso-domains.tsx": 1,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel.tsx": 3,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/ai-cell-source-card.tsx": 2,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/bottom-row.tsx": 1,

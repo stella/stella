@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -7,7 +7,7 @@ import { assertProperty } from "@stll/property-testing";
 import { responseByteBound } from "./response-byte-bound";
 import { boundedString, truncateTextBytes } from "./response-text-bounds";
 
-test("finite schema bounds cover JSON escaping, nullable values, arrays and records", () => {
+test("finite schema bounds cover JSON escaping, nullable values, arrays and records", async () => {
   const textSchema = boundedString(128);
   const schema = v.object({
     label: textSchema,
@@ -18,7 +18,7 @@ test("finite schema bounds cover JSON escaping, nullable values, arrays and reco
     metadata: v.pipe(v.record(textSchema, textSchema), v.maxEntries(1)),
     kind: v.picklist(["first", "second"]),
   });
-  assertProperty(
+  await assertProperty(
     "finite schema bounds cover JSON escaping, nullable values, arrays and records",
     fc.property(
       fc.array(fc.constantFrom("😀", "ř", "\u0000", "\\", '"', "\ud800"), {

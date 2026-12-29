@@ -175,9 +175,11 @@ const codePoints = countDictationCodePoints;
  */
 export const DictationCleanupInstructionsRow = ({
   instructions,
+  onDiscard,
   onSave,
 }: {
   instructions: string | null;
+  onDiscard: () => void;
   onSave: (instructions: string | null) => Promise<boolean>;
 }) => {
   const t = useTranslations("dictation.cleanupInstructions");
@@ -195,6 +197,7 @@ export const DictationCleanupInstructionsRow = ({
   const save = async () => {
     const next = draft.trim() === "" ? null : draft;
     if ((next ?? "") === (instructions ?? "")) {
+      onDiscard();
       return;
     }
     setFailed(!(await onSave(next)));

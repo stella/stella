@@ -23,7 +23,7 @@ stella is built for firms that need control. Matters, documents, and search are 
 ## Product
 
 - [Public data](https://stll.app/product/public-data/): Case law and company registries from official public sources.
-- [Anonymization](https://stll.app/product/anonymization/): Remove identifying details before material reaches AI.
+- [Anonymization](https://stll.app/product/anonymization/): Replaces the names, organisations, and identifying details it finds.
 - [Tabular review](https://stll.app/product/tabular-review/): Ask one question across a document set, get a structured table back.
 - [AI agent](https://stll.app/product/agent/): Chat over matters, documents, registries, and connected tools.
 - [Templates](https://stll.app/product/templates/): Templates with fields and conditional clauses, filled by hand or drafted from a matter.

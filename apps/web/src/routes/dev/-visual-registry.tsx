@@ -387,6 +387,13 @@ const visualLoaders = {
       return { default: InspectorPhoneHeaderPlayground };
     },
   },
+  "task-add-menu": {
+    load: async () => {
+      const { TaskAddMenuPlayground } =
+        await import("./-components/task-add-menu-playground");
+      return { default: TaskAddMenuPlayground };
+    },
+  },
   "playbook-editor": {
     load: async () => {
       const { PlaybookEditorPlayground } =

@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "SK_COURTS",
   "key": "sk-courts",
-  "parserVersion": 43,
+  "parserVersion": 45,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."
+    "reason": "Darkline 1.8 lists text a page draws twice in one place once. Stored decisions do not index which pages this affects."
   }
 }

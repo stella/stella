@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { COUNTRY_ALPHA3_BY_CODE, COUNTRY_CODES } from "@stll/country-codes";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -77,8 +77,8 @@ const rendered = (
   }).format(new Date(Date.UTC(year, month - 1, day)));
 
 describe("date values", () => {
-  test("every unambiguous numeric spelling round-trips to the ISO date", () => {
-    assertProperty(
+  test("every unambiguous numeric spelling round-trips to the ISO date", async () => {
+    await assertProperty(
       "every unambiguous numeric spelling round-trips to the ISO date",
       fc.property(isoDateArb, ({ iso, year, month, day }) => {
         const spellings = [
@@ -100,8 +100,8 @@ describe("date values", () => {
     );
   });
 
-  test("a date round-trips as every locale the field may render in writes it", () => {
-    assertProperty(
+  test("a date round-trips as every locale the field may render in writes it", async () => {
+    await assertProperty(
       "a date round-trips as every locale the field may render in writes it",
       fc.property(
         isoDateArb,
@@ -123,8 +123,8 @@ describe("date values", () => {
     );
   });
 
-  test("a day/month pair that reads two ways is always asked about", () => {
-    assertProperty(
+  test("a day/month pair that reads two ways is always asked about", async () => {
+    await assertProperty(
       "a day/month pair that reads two ways is always asked about",
       fc.property(
         fc.integer({ min: 1, max: 12 }),
@@ -151,8 +151,8 @@ describe("date values", () => {
     );
   });
 
-  test("a two-digit year is never read as a date", () => {
-    assertProperty(
+  test("a two-digit year is never read as a date", async () => {
+    await assertProperty(
       "a two-digit year is never read as a date",
       fc.property(
         fc.integer({ min: 1, max: 28 }),
@@ -168,8 +168,8 @@ describe("date values", () => {
     );
   });
 
-  test("reading an ISO date again is a fixed point with nothing to report", () => {
-    assertProperty(
+  test("reading an ISO date again is a fixed point with nothing to report", async () => {
+    await assertProperty(
       "reading an ISO date again is a fixed point with nothing to report",
       fc.property(isoDateArb, ({ iso }) => {
         const first = normalizeDateValue(iso);
@@ -184,8 +184,8 @@ describe("date values", () => {
 describe("numbers", () => {
   const NUMBER_LOCALES = ["en-US", "en-GB", "cs", "de", "pl", "fr"] as const;
 
-  test("a number formatted in a locale reads back as that number", () => {
-    assertProperty(
+  test("a number formatted in a locale reads back as that number", async () => {
+    await assertProperty(
       "a number formatted in a locale reads back as that number",
       fc.property(
         fc.integer({ min: -99_999_999, max: 99_999_999 }),
@@ -206,8 +206,8 @@ describe("numbers", () => {
     );
   });
 
-  test("a plain JSON number spelled as a string reads back unchanged", () => {
-    assertProperty(
+  test("a plain JSON number spelled as a string reads back unchanged", async () => {
+    await assertProperty(
       "a plain JSON number spelled as a string reads back unchanged",
       fc.property(
         fc.double({
@@ -230,14 +230,14 @@ describe("numbers", () => {
     );
   });
 
-  test("no spelling reads as a number a field cannot carry", () => {
+  test("no spelling reads as a number a field cannot carry", async () => {
     const exponentialArb = fc
       .tuple(
         fc.integer({ min: -9999, max: 9999 }),
         fc.integer({ min: -9999, max: 9999 }),
       )
       .map(([mantissa, exponent]) => `${mantissa}e${exponent}`);
-    assertProperty(
+    await assertProperty(
       "no spelling reads as a number a field cannot carry",
       fc.property(fc.oneof(exponentialArb, fc.string()), (spelling) => {
         const read = normalizeNumber(spelling);
@@ -247,8 +247,8 @@ describe("numbers", () => {
     );
   });
 
-  test("currency and grouping around the digits never change the value", () => {
-    assertProperty(
+  test("currency and grouping around the digits never change the value", async () => {
+    await assertProperty(
       "currency and grouping around the digits never change the value",
       fc.property(
         fc.integer({ min: 0, max: 999 }),
@@ -302,8 +302,8 @@ describe("booleans", () => {
     "unchecked",
   ] as const;
 
-  test("every accepted word reads the same however it is cased or spaced", () => {
-    assertProperty(
+  test("every accepted word reads the same however it is cased or spaced", async () => {
+    await assertProperty(
       "every accepted word reads the same however it is cased or spaced",
       fc.property(
         fc.constantFrom(...TRUE_WORDS, ...FALSE_WORDS),
@@ -318,8 +318,8 @@ describe("booleans", () => {
     );
   });
 
-  test("a word outside the set is asked about rather than read as truthy", () => {
-    assertProperty(
+  test("a word outside the set is asked about rather than read as truthy", async () => {
+    await assertProperty(
       "a word outside the set is asked about rather than read as truthy",
       fc.property(fc.string({ minLength: 1, maxLength: 12 }), (candidate) => {
         // The reader folds diacritics, so the precondition has to fold too:
@@ -336,8 +336,8 @@ describe("booleans", () => {
 });
 
 describe("locales and date format specs", () => {
-  test("a tag round-trips through every spelling of the same tag", () => {
-    assertProperty(
+  test("a tag round-trips through every spelling of the same tag", async () => {
+    await assertProperty(
       "a tag round-trips through every spelling of the same tag",
       fc.property(fc.constantFrom(...READING_LOCALES), (tag: string) => {
         for (const spelling of [
@@ -356,8 +356,8 @@ describe("locales and date format specs", () => {
     );
   });
 
-  test("a bare style is read only when its output carries no locale", () => {
-    assertProperty(
+  test("a bare style is read only when its output carries no locale", async () => {
+    await assertProperty(
       "a bare style is read only when its output carries no locale",
       fc.property(
         fc.constantFrom("long", "medium", "short", "iso", "full", "numeric"),
@@ -376,8 +376,8 @@ describe("locales and date format specs", () => {
     );
   });
 
-  test("a spec round-trips through its canonical spelling", () => {
-    assertProperty(
+  test("a spec round-trips through its canonical spelling", async () => {
+    await assertProperty(
       "a spec round-trips through its canonical spelling",
       fc.property(
         fc.constantFrom(...READING_LOCALES),
@@ -405,8 +405,8 @@ describe("closed vocabularies", () => {
     { minLength: 2, maxLength: 6 },
   );
 
-  test("an allowed value is read however it is cased or spaced", () => {
-    assertProperty(
+  test("an allowed value is read however it is cased or spaced", async () => {
+    await assertProperty(
       "an allowed value is read however it is cased or spaced",
       fc.property(allowedArb, fc.nat(), (allowed, index) => {
         const value = allowed[index % allowed.length] ?? "";
@@ -420,8 +420,8 @@ describe("closed vocabularies", () => {
     );
   });
 
-  test("a value the set does not carry is never read as a member", () => {
-    assertProperty(
+  test("a value the set does not carry is never read as a member", async () => {
+    await assertProperty(
       "a value the set does not carry is never read as a member",
       fc.property(
         allowedArb,
@@ -455,8 +455,8 @@ describe("countries", () => {
       fallback: "none",
     }).of(region);
 
-  test("both ISO codes of a country read as the same country", () => {
-    assertProperty(
+  test("both ISO codes of a country read as the same country", async () => {
+    await assertProperty(
       "both ISO codes of a country read as the same country",
       fc.property(countryArb, (alpha2) => {
         const alpha3 = COUNTRY_ALPHA3_BY_CODE[alpha2];
@@ -474,8 +474,8 @@ describe("countries", () => {
   // ambiguous, so it is held to the weaker claim that it is never read as some
   // other country. Asserting both under one conditional would let the codes go
   // unchecked.
-  test("every case and padding of a country's codes reads as that country", () => {
-    assertProperty(
+  test("every case and padding of a country's codes reads as that country", async () => {
+    await assertProperty(
       "every case and padding of a country's codes reads as that country",
       fc.property(
         countryArb,
@@ -501,8 +501,8 @@ describe("countries", () => {
     );
   });
 
-  test("a country's name is never read as a different country", () => {
-    assertProperty(
+  test("a country's name is never read as a different country", async () => {
+    await assertProperty(
       "a country's name is never read as a different country",
       fc.property(countryArb, nameLocaleArb, (alpha2, locale) => {
         const name = displayName(alpha2, locale);
@@ -528,8 +528,8 @@ describe("countries", () => {
     );
   });
 
-  test("a canonical code is a fixed point that reports no coercion", () => {
-    assertProperty(
+  test("a canonical code is a fixed point that reports no coercion", async () => {
+    await assertProperty(
       "a canonical code is a fixed point that reports no coercion",
       fc.property(countryArb, (alpha2) => {
         const read = normalizeCountry(COUNTRY_ALPHA3_BY_CODE[alpha2]);
@@ -543,8 +543,8 @@ describe("countries", () => {
     );
   });
 
-  test("a country's name in any read language names that country", () => {
-    assertProperty(
+  test("a country's name in any read language names that country", async () => {
+    await assertProperty(
       "a country's name in any read language names that country",
       fc.property(countryArb, nameLocaleArb, (alpha2, locale) => {
         const name = displayName(alpha2, locale);
@@ -561,8 +561,8 @@ describe("countries", () => {
     );
   });
 
-  test("an absent value asks and never resolves to a country", () => {
-    assertProperty(
+  test("an absent value asks and never resolves to a country", async () => {
+    await assertProperty(
       "an absent value asks and never resolves to a country",
       fc.property(
         fc.constantFrom(undefined, null, "", " ", "   ", "\t\n"),
@@ -585,7 +585,7 @@ describe("countries", () => {
   // cannot walk it to a different country. Drawn from real spellings rather
   // than from random strings, which the reader rejects almost always and which
   // would make this a test of the generator's skip tolerance.
-  test("reading a country the reader accepted again returns the same country", () => {
+  test("reading a country the reader accepted again returns the same country", async () => {
     const spellingArb = fc
       .tuple(countryArb, nameLocaleArb, fc.integer({ min: 0, max: 3 }))
       .map(([alpha2, locale, form]) => {
@@ -601,7 +601,7 @@ describe("countries", () => {
             return name ?? alpha2;
         }
       });
-    assertProperty(
+    await assertProperty(
       "reading a country the reader accepted again returns the same country",
       fc.property(spellingArb, (spelling) => {
         const read = normalizeCountry(spelling);
@@ -617,8 +617,8 @@ describe("countries", () => {
     );
   });
 
-  test("a value that names no country is never read as one", () => {
-    assertProperty(
+  test("a value that names no country is never read as one", async () => {
+    await assertProperty(
       "a value that names no country is never read as one",
       fc.property(
         fc.constantFrom(
@@ -639,8 +639,8 @@ describe("countries", () => {
     );
   });
 
-  test("a non-string is always asked about", () => {
-    assertProperty(
+  test("a non-string is always asked about", async () => {
+    await assertProperty(
       "a non-string is always asked about",
       fc.property(
         fc.oneof(fc.integer(), fc.boolean(), fc.array(fc.string())),

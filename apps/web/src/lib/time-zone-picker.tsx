@@ -12,7 +12,8 @@ import {
   ComboboxPopup,
   ComboboxTrigger,
 } from "@stll/ui/combobox";
-import { ChevronsUpDownIcon } from "@stll/ui/icons";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { ChevronRightIcon, ChevronsUpDownIcon } from "@stll/ui/icons";
 
 import { SearchFindsRest } from "@/components/search-finds-rest";
 import { useLikelyFirst } from "@/hooks/use-likely-first";
@@ -26,6 +27,7 @@ import { jurisdictionTimeZones } from "@/lib/timezones";
 const NO_COUNTRIES: readonly string[] = [];
 
 type TimeZonePickerProps = {
+  variant?: "field" | "row";
   id: string;
   label: string;
   value: string;
@@ -37,6 +39,7 @@ type TimeZonePickerProps = {
 
 export const TimeZonePicker = ({
   id,
+  variant = "field",
   label,
   value,
   onValueChange,
@@ -100,12 +103,19 @@ export const TimeZonePicker = ({
       <ComboboxTrigger
         aria-label={`${label}: ${selected.label}`}
         id={id}
-        variant="field"
+        variant={variant}
       >
         <span className="min-w-0 flex-1 wrap-break-word whitespace-normal">
           {selected.label}
         </span>
-        <ChevronsUpDownIcon className="-me-1" />
+        {variant === "row" ? (
+          <DirectionalIcon
+            icon={ChevronRightIcon}
+            className="size-4 shrink-0"
+          />
+        ) : (
+          <ChevronsUpDownIcon className="-me-1" />
+        )}
       </ComboboxTrigger>
       <ComboboxPopup>
         <ComboboxInput

@@ -51,6 +51,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
 import { DotScope } from "../dictation/DotScope";
+import { AudioRetentionWarning } from "../shared/AudioRetentionWarning";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
@@ -1268,33 +1269,28 @@ const DestinationNote = ({
   if (model.status === "loading") {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
-        {t("destination.cloudDescription")}
+        {t("destination.loadingModel")}
       </p>
     );
   }
   const { displayName, provider, retainsData } = model.model;
   return (
     <>
-      <p className="text-muted-foreground text-xs text-pretty">
-        {provider?.trim()
-          ? t("destination.cloudDescriptionProvider", {
-              model: displayName,
-              provider,
-            })
-          : t("destination.cloudDescriptionModel", { model: displayName })}
-      </p>
+      {retainsData ? (
+        <AudioRetentionWarning model={model.model} recording />
+      ) : (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {provider?.trim()
+            ? t("destination.cloudDescriptionProvider", {
+                model: displayName,
+                provider,
+              })
+            : t("destination.cloudDescriptionModel", { model: displayName })}
+        </p>
+      )}
       {!localReady ? (
         <p className="text-muted-foreground text-xs text-pretty">
           {t("destination.localMissing")}
-        </p>
-      ) : null}
-      {retainsData ? (
-        <p className="text-destructive-foreground mt-1 flex gap-1.5 text-xs text-pretty">
-          <TriangleAlertIcon
-            aria-hidden="true"
-            className="mt-px size-3.5 shrink-0"
-          />
-          {t("destination.retainsData", { provider: provider ?? displayName })}
         </p>
       ) : null}
     </>

@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Archivo adjunto rechazado",
         "authenticationFailed": "Error de autenticación de la entrega",
+        "checkUnavailable": "Aún no se ha podido comprobar",
         "malformedMessage": "No se pudo leer el mensaje",
         "messageTooLarge": "Mensaje demasiado grande",
         "revokedAddress": "Dirección de correo revocada",
         "unauthorizedSender": "Remitente no autorizado",
         "unknownRecipient": "Destinatario desconocido"
-      },
-      "title": "Entregas rechazadas"
+      }
     },
     "emptyDescription": "Los correos enviados a este asunto se guardan aquí con sus adjuntos, para que nadie tenga que buscar en un buzón.",
     "filers": "Remitentes",
@@ -591,7 +591,9 @@
     "hardDeadline": "Fecha límite firme",
     "hardDeadlineOverdue": "Fecha límite firme vencida",
     "linkEntity": "Vincular elemento",
+    "linkFailed": "No se pudo vincular el elemento",
     "linkedEntities": "Elementos vinculados",
+    "links": "Enlaces",
     "markDone": "Marcar como hecha",
     "myTasksTitle": "Mis tareas",
     "myWorkTitle": "Mi trabajo",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# actividad} other {# actividades} many {# actividades}}",
         "sources": {
-          "chat": "Conversación de chat",
           "mcp": "Herramienta conectada"
         },
         "targetDeleted": "eliminado",

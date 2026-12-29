@@ -56,6 +56,7 @@ export const TaskRow = ({
     source,
     status: task.status ?? TASK_STATUS.OPEN,
     taskId: task.id,
+    version: task.updatedAt,
   });
   const statusLabel = closed ? t("reopen") : t("markDone");
   // A role that cannot edit tasks sees them, without the change.

@@ -14,27 +14,25 @@ import { PendingText } from "@/components/pending-text";
 
 /** The row in both phases. */
 export const OrganizationJurisdictionsRow = ({
+  title,
   children,
 }: {
+  title?: ReactNode;
   /** The field that opens the picker, or its face. */
   children: ReactNode;
 }) => (
   <SettingsRow
-    control="fill"
-    description={
-      <PendingText
-        barClassName="w-72 max-w-full"
-        id="settings.organization.practiceJurisdictionsDescription"
-      />
-    }
+    control="value"
     title={
-      <PendingText
-        barClassName="w-24"
-        id="settings.organization.practiceJurisdictions"
-      />
+      title ?? (
+        <PendingText
+          barClassName="w-24"
+          id="settings.organization.practiceJurisdictions"
+        />
+      )
     }
   >
-    <div className="w-64 max-w-full">{children}</div>
+    {children}
   </SettingsRow>
 );
 

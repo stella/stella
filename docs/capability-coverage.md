@@ -478,6 +478,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `number-series.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series archive` | `POST /v1/number-series/:numberSeriesId/archive` |
 | `number-series.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series create` | `POST /v1/number-series` |
 | `number-series.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series default-update` | `POST /v1/number-series/:numberSeriesId/default` |
+| `number-series.draft.preview` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series draft-preview` | `GET /v1/number-series/preview` |
 | `number-series.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series get` | `GET /v1/number-series/:numberSeriesId` |
 | `number-series.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series list` | `GET /v1/number-series` |
 | `number-series.preview` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series preview` | `GET /v1/number-series/:numberSeriesId/preview` |
@@ -676,6 +677,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 | Capability | Access | Scope | Feature | Reachable via | Route |
 | --- | --- | --- | --- | --- | --- |
+| `skills.access.list` | read | stella:skills | — | generic invoke → `stella capability skills access-list` | `GET /v1/skills/access/list` |
+| `skills.access.remove` | write, destructive | stella:skills | — | generic invoke → `stella capability skills access-remove` | `POST /v1/skills/access/remove` |
+| `skills.access.update` | write | stella:skills | — | generic invoke → `stella capability skills access-update` | `POST /v1/skills/access/set` |
 | `skills.commands.list` | read | stella:skills | — | generic invoke → `stella capability skills commands-list` | `GET /v1/skills/commands` |
 | `skills.comments.create` | write | stella:skills | — | generic invoke → `stella capability skills comments-create` | `POST /v1/skills/:skillId/comments` |
 | `skills.comments.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills comments-delete` | `DELETE /v1/skills/:skillId/comments/:commentId` |
@@ -936,7 +940,7 @@ mechanics, and similar), not gaps in coverage.
 | account_lifecycle | 8 |
 | agent_autonomy_ceiling | 8 |
 | assistant_chat | 31 |
-| auth_plumbing | 69 |
+| auth_plumbing | 70 |
 | billing_ui | 2 |
 | chat_thread_ui | 65 |
 | compound_consent | 1 |
@@ -944,12 +948,12 @@ mechanics, and similar), not gaps in coverage.
 | document_processing | 35 |
 | health_infra | 2 |
 | hosted_billing | 9 |
-| human_confirmation | 6 |
+| human_confirmation | 8 |
 | mcp_transport | 12 |
 | native_device | 6 |
 | native_tool_ui | 28 |
 | organization_export | 2 |
-| provider_secret | 49 |
+| provider_secret | 50 |
 | public_indexing | 15 |
 | realtime_stream | 13 |
 | search_ui | 28 |

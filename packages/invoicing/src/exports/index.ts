@@ -18,6 +18,7 @@ export {
 export {
   buildEso9Table,
   buildInvoiceLinesTable,
+  buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   type InvoiceTable,
   type InvoiceTableCell,

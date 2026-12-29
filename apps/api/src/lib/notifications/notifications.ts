@@ -135,6 +135,11 @@ type NotificationEntityRefByKind = TotalEntityRefMap<{
   // The chat the member asked to hear about; a chat outside a matter has no
   // workspace, and the link opens it from the chat list.
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: ChatRef;
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: {
+    entityType: typeof NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP;
+    entityId: SafeId<"correspondenceDropLog">;
+    workspaceId: SafeId<"workspace">;
+  };
   [NOTIFICATION_KIND.ANNOUNCEMENT]: {
     entityType: null;
     entityId: null;

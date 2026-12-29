@@ -792,6 +792,7 @@ const copyVerifySources = (fixture: string) => {
     "scripts/ci-check-pool-registry.ts",
     "packages/scripts/src/child-exit-status.ts",
     "packages/scripts/src/code-quality-partition.ts",
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/git-tracked-paths.ts",
     "packages/scripts/src/generated-files.ts",
   ]) {

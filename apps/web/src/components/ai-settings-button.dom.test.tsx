@@ -330,6 +330,11 @@ for (const { kind, reason } of FAILURES) {
     { may: allowed, diagnostic: REFUSED_BY_OPENAI, text: named },
     { may: permissionRequired, diagnostic: REFUSED_BY_OPENAI, text: reason },
     { may: allowed, diagnostic: undefined, text: reason },
+    {
+      may: allowed,
+      diagnostic: { ...REFUSED_BY_OPENAI, provider: "some-new-provider" },
+      text: reason,
+    },
   ])(
     `${kind} in a chat names the provider only to whom may act on it ($may)`,
     async ({ may, diagnostic, text }) => {

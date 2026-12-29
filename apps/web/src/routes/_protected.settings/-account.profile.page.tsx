@@ -6,11 +6,13 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CONFIRMATION_OTP_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
+import { Collapsible, CollapsiblePanel } from "@stll/ui/collapsible";
 import {
   DestructiveActionConfirmation,
   useDestructiveActionConfirmation,
@@ -28,10 +30,14 @@ import {
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
-import { ActionRow, SelectRow, TextFieldRow } from "@stll/ui/rows";
+import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { env } from "@/env";
+import { usePermissions } from "@/hooks/use-permissions";
 import { setLang } from "@/i18n/client-document-locale";
+import { useFormatter } from "@/i18n/formatting-context";
 import {
   LANG_ENDONYMS,
   REGIONAL_FORMAT_LABELS,
@@ -61,6 +67,7 @@ import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
   LOCALE_PREFERENCE_LABELS,
   PROFILE_FIELDS,
+  ProfileActivityLine,
   ProfilePageShell,
 } from "@/routes/_protected.settings/-account.profile.pending";
 import { BetaFeaturesSection } from "@/routes/_protected.settings/-components/account/beta-features-section";
@@ -73,6 +80,26 @@ import {
   accountDeletionLeavesTasksUnassigned,
   validAccountDeletionReassignments,
 } from "./-components/account/deletion-reassignments.logic";
+import {
+  ProfileChoice,
+  ProfileHint,
+  ProfileTextField,
+} from "./-components/account/profile-controls";
+import { SettingsFoldTrigger } from "./-components/settings-fold";
+
+function ProfileActivityLink() {
+  const allowed = usePermissions({ chat: ["create"] });
+  return allowed ? (
+    <SettingsPanel inset="flush">
+      <Link
+        className="hover:bg-muted/50 focus-visible:ring-ring block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset"
+        to="/settings/account/activity"
+      >
+        <ProfileActivityLine />
+      </Link>
+    </SettingsPanel>
+  ) : null;
+}
 
 /** The profile page: its shell (`ProfilePageShell`) with the live forms. */
 export function ProfilePage() {
@@ -152,13 +179,12 @@ function ProfileField({
     }
   };
   return (
-    <TextFieldRow
+    <ProfileTextField
       controlId={field.controlId}
       title={t(field.title)}
       description={t(field.description)}
       value={savedValue}
       maxLength={name === "wordEditShortcut" ? 16 : 120}
-      dir={name === "wordEditShortcut" ? "ltr" : "auto"}
       placeholder={placeholder}
       requiredMessage={
         name === "name" ? t("settings.account.displayNameRequired") : undefined
@@ -349,42 +375,39 @@ function ProfilePageBody() {
 
   return (
     <ProfilePageShell
+      activity={env.VITE_FEATURE_USAGE && <ProfileActivityLink />}
       betaFeatures={betaFeaturesAvailable() && <BetaFeaturesSection />}
       chatPreferences={<ChatTechnicalDetailsRow />}
       deleteAccount={
-        <ActionRow
-          title={t("settings.account.deleteAccount")}
-          description={t("settings.account.deleteAccountWarning")}
-          action={{
-            kind: "destructive-dialog",
-            label: t("common.delete"),
-            onOpen: () => setIsDeleteDialogOpen(true),
-          }}
-        />
+        <DeleteAccountRow onOpen={() => setIsDeleteDialogOpen(true)} />
       }
       displayName={
         <ProfileField name="name" savedValue={session?.user.name ?? ""} />
       }
+      language={<ProfileLanguage />}
       localePreferences={<LocalePreferences />}
       timeZone={
-        <TimeZonePicker
-          id="timezone-select"
-          label={t("settings.organization.timeZone.title")}
-          disabled={updateTimezone.isPending}
-          jurisdictionCountries={
-            organizationSettings.type === "items"
-              ? organizationSettings.items.practiceJurisdictions.map(
-                  ({ countryCode }) => countryCode,
-                )
-              : []
-          }
-          onValueChange={(tz) => {
-            if (tz !== storedTz) {
-              updateTimezone.mutate(tz);
+        <ProfileTimeZone>
+          <TimeZonePicker
+            variant="row"
+            id="timezone-select"
+            label={t("settings.organization.timeZone.title")}
+            disabled={updateTimezone.isPending}
+            jurisdictionCountries={
+              organizationSettings.type === "items"
+                ? organizationSettings.items.practiceJurisdictions.map(
+                    ({ countryCode }) => countryCode,
+                  )
+                : []
             }
-          }}
-          value={storedTz}
-        />
+            onValueChange={(tz) => {
+              if (tz !== storedTz) {
+                updateTimezone.mutate(tz);
+              }
+            }}
+            value={storedTz}
+          />
+        </ProfileTimeZone>
       }
       documentPreferences={
         <>
@@ -610,10 +633,76 @@ function ProfilePageBody() {
   );
 }
 
-const LocalePreferences = () => {
+function DeleteAccountRow({ onOpen }: { onOpen: () => void }) {
+  const t = useTranslations();
+  const warning = t("settings.account.deleteAccountWarning");
+  return (
+    <SettingsRow
+      title={
+        <ProfileHint
+          title={t("settings.account.deleteAccount")}
+          detail={warning}
+        />
+      }
+      description={t("common.cannotBeUndone")}
+      control="end"
+    >
+      <Button
+        className="relative -end-2.5"
+        variant="destructive-ghost"
+        size="sm"
+        onClick={onOpen}
+        aria-haspopup="dialog"
+      >
+        {t("common.delete")}
+      </Button>
+    </SettingsRow>
+  );
+}
+
+function ProfileTimeZone({ children }: { children: React.ReactNode }) {
+  const t = useTranslations();
+  const detail = t("settings.account.timezoneDescription");
+  return (
+    <SettingsRow
+      control="value"
+      title={
+        <ProfileHint
+          title={t("settings.organization.timeZone.title")}
+          detail={detail}
+        />
+      }
+    >
+      {children}
+    </SettingsRow>
+  );
+}
+
+const ProfileLanguage = () => {
   const queryClient = useQueryClient();
   const t = useTranslations();
   const lang = useI18nStore(selectLang);
+  return (
+    <ProfileChoice
+      controlId="language-select"
+      title={t(LOCALE_PREFERENCE_LABELS.language)}
+      value={lang}
+      options={supportedLanguages.map((value) => ({
+        value,
+        label: LANG_ENDONYMS[value],
+      }))}
+      onChange={(value) => {
+        detached(
+          setLang(queryClient, value),
+          "settings-account-profile.set-lang",
+        );
+      }}
+    />
+  );
+};
+const LocalePreferences = () => {
+  const t = useTranslations();
+  const format = useFormatter();
   const regionalFormat = useI18nStore((s) => s.regionalFormat);
   const setRegionalFormat = useI18nStore((s) => s.setRegionalFormat);
   const calendar = useI18nStore((s) => s.calendar);
@@ -628,74 +717,90 @@ const LocalePreferences = () => {
   // own Auto option can round-trip.
   const activeCalendar = calendar === "auto" ? "gregory" : calendar;
 
+  const formats = [
+    { value: "auto", label: t("appearance.regionalFormatAuto") },
+    ...REGIONAL_FORMATS.map((value) => ({
+      value,
+      label: REGIONAL_FORMAT_LABELS[value],
+    })),
+  ] as const;
+  const calendars = [
+    { value: "gregory", label: t("appearance.calendarGregorian") },
+    {
+      value: "islamic-umalqura",
+      label: t("appearance.calendarHijri"),
+    },
+  ] as const;
+  const starts = [
+    { value: "auto", label: t("appearance.weekStartAuto") },
+    { value: "saturday", label: t("appearance.weekStartSaturday") },
+    { value: "sunday", label: t("appearance.weekStartSunday") },
+    { value: "monday", label: t("appearance.weekStartMonday") },
+  ] as const;
+  const numbers = [
+    { value: "auto", label: t("appearance.numbersAuto") },
+    { value: "latn", label: t("appearance.numbersWestern") },
+    { value: "arab", label: t("appearance.numbersEastern") },
+  ] as const;
+  const summary = (
+    options: readonly { value: string; label: string }[],
+    selected: string,
+  ) =>
+    selected === "auto"
+      ? undefined
+      : options.find((item) => item.value === selected)?.label;
+  const custom = [
+    summary(formats, regionalFormat),
+    summary(calendars, calendar),
+    summary(starts, weekStart),
+    summary(numbers, numberingSystem),
+  ].filter((value) => value !== undefined);
   return (
-    <>
-      <SelectRow
-        controlId="language-select"
-        title={t(LOCALE_PREFERENCE_LABELS.language)}
-        presentation="menu"
-        value={lang}
-        options={supportedLanguages.map((value) => ({
-          value,
-          label: LANG_ENDONYMS[value],
-        }))}
-        onChange={(value) => {
-          detached(
-            setLang(queryClient, value),
-            "settings-account-profile.set-lang",
-          );
-        }}
-      />
-      <SelectRow
-        controlId="regional-format-select"
-        title={t(LOCALE_PREFERENCE_LABELS.regionalFormat)}
-        presentation="menu"
-        value={regionalFormat}
-        options={[
-          { value: "auto", label: t("appearance.regionalFormatAuto") },
-          ...REGIONAL_FORMATS.map((value) => ({
-            value,
-            label: REGIONAL_FORMAT_LABELS[value],
-          })),
-        ]}
-        onChange={setRegionalFormat}
-      />
-      <SelectRow
-        controlId="calendar-select"
-        title={t(LOCALE_PREFERENCE_LABELS.calendar)}
-        presentation="menu"
-        value={activeCalendar}
-        options={[
-          { value: "gregory", label: t("appearance.calendarGregorian") },
-          { value: "islamic-umalqura", label: t("appearance.calendarHijri") },
-        ]}
-        onChange={setCalendar}
-      />
-      <SelectRow
-        controlId="week-start-select"
-        title={t(LOCALE_PREFERENCE_LABELS.weekStart)}
-        presentation="menu"
-        value={weekStart}
-        options={[
-          { value: "auto", label: t("appearance.weekStartAuto") },
-          { value: "saturday", label: t("appearance.weekStartSaturday") },
-          { value: "sunday", label: t("appearance.weekStartSunday") },
-          { value: "monday", label: t("appearance.weekStartMonday") },
-        ]}
-        onChange={setWeekStart}
-      />
-      <SelectRow
-        controlId="numbers-select"
-        title={t(LOCALE_PREFERENCE_LABELS.numbers)}
-        presentation="menu"
-        value={numberingSystem}
-        options={[
-          { value: "auto", label: t("appearance.numbersAuto") },
-          { value: "latn", label: t("appearance.numbersWestern") },
-          { value: "arab", label: t("appearance.numbersEastern") },
-        ]}
-        onChange={setNumberingSystem}
-      />
-    </>
+    <SettingsPanel inset="flush">
+      <Collapsible>
+        <SettingsFoldTrigger
+          label={t("settings.account.datesAndNumbers")}
+          status={
+            <TruncatedText className="max-w-1/2 min-w-0 font-normal">
+              {custom.length
+                ? format.list(custom)
+                : t("appearance.regionalFormatAuto")}
+            </TruncatedText>
+          }
+        />
+        <CollapsiblePanel hiddenUntilFound>
+          <ul className="divide-border divide-y border-t">
+            <ProfileChoice
+              controlId="regional-format-select"
+              title={t(LOCALE_PREFERENCE_LABELS.regionalFormat)}
+              value={regionalFormat}
+              options={formats}
+              onChange={setRegionalFormat}
+            />
+            <ProfileChoice
+              controlId="calendar-select"
+              title={t(LOCALE_PREFERENCE_LABELS.calendar)}
+              value={activeCalendar}
+              options={calendars}
+              onChange={setCalendar}
+            />
+            <ProfileChoice
+              controlId="week-start-select"
+              title={t(LOCALE_PREFERENCE_LABELS.weekStart)}
+              value={weekStart}
+              options={starts}
+              onChange={setWeekStart}
+            />
+            <ProfileChoice
+              controlId="numbers-select"
+              title={t(LOCALE_PREFERENCE_LABELS.numbers)}
+              value={numberingSystem}
+              options={numbers}
+              onChange={setNumberingSystem}
+            />
+          </ul>
+        </CollapsiblePanel>
+      </Collapsible>
+    </SettingsPanel>
   );
 };

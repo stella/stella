@@ -168,6 +168,7 @@ export type ActivityDaySnapshot = ActivityRecordingState & {
   /** Local calendar dates as `YYYY-MM-DD`. */
   date: string;
   deletionStatus: ActivityDeletionStatus;
+  closedBatches?: NonNullable<ActivityDaySnapshot["pendingBatch"]>[];
   pendingBatch: {
     idempotencyKey: string;
     entries: DesktopTimeEntryBatch["entries"];
@@ -238,7 +239,7 @@ const isPendingEntry = (
     typeof billable === "boolean"
   );
 };
-const isPendingBatch = (value: unknown) => {
+const isPendingBatch = (value: unknown, closed = false) => {
   if (value === null) {
     return true;
   }
@@ -249,11 +250,12 @@ const isPendingBatch = (value: unknown) => {
   return (
     typeof idempotencyKey === "string" &&
     Array.isArray(entries) &&
-    entries.length > 0 &&
+    (closed || entries.length > 0) &&
     entries.length <= 100 &&
     entries.every(isPendingEntry) &&
     Array.isArray(ranges) &&
-    ranges.length === entries.length &&
+    (ranges.length === entries.length ||
+      (closed && entries.length === 0 && ranges.length > 0)) &&
     ranges.every(
       (group) =>
         Array.isArray(group) && group.length > 0 && group.every(isRange),
@@ -334,11 +336,17 @@ const isDraftedEntry = (value: unknown) => {
 
 const isReviewState = ({
   pendingBatch,
+  closedBatches,
   manualAssignments,
   skipped,
   draftedEntries,
 }: Record<string, unknown>) =>
   isPendingBatch(pendingBatch) &&
+  (closedBatches === undefined ||
+    (Array.isArray(closedBatches) &&
+      closedBatches.every(
+        (batch) => batch !== null && isPendingBatch(batch, true),
+      ))) &&
   Array.isArray(manualAssignments) &&
   manualAssignments.every(isAssignment) &&
   Array.isArray(skipped) &&

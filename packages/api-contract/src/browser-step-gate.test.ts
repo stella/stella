@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -471,8 +471,8 @@ describe("why a step on an element asks", () => {
       visitedOrigins: new Set(),
     });
 
-  test("a website approval answers a step only on the very page, frame and field the browser reported", () => {
-    assertProperty(
+  test("a website approval answers a step only on the very page, frame and field the browser reported", async () => {
+    await assertProperty(
       "a website approval answers a step only on the very page, frame and field the browser reported",
       fc.property(step, reported, granted, (command, report, grants) => {
         if (!("target" in command)) {
@@ -499,8 +499,8 @@ describe("why a step on an element asks", () => {
     );
   });
 
-  test("always allowing the website changes the answer exactly when the question said the website is not allowed", () => {
-    assertProperty(
+  test("always allowing the website changes the answer exactly when the question said the website is not allowed", async () => {
+    await assertProperty(
       "always allowing the website changes the answer exactly when the question said the website is not allowed",
       fc.property(step, reported, granted, (command, report, grants) => {
         const decision = decide(command, report, grants);

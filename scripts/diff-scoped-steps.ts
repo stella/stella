@@ -232,6 +232,11 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-plan#Check completed suite depth": operational(
     "Reuses a completed run for the same change.",
   ),
+  "ci.yml:ci-plan#Check queue bridge version and select added migrations":
+    expands("The bridge surface includes modules called from bridge.rs."),
+  "ci.yml:ci-plan#Check queue migration order": diffComplete(
+    "Checks new migrations against the entries ahead of this one.",
+  ),
   "ci.yml:ci-plan#Check changed file scope": expands(
     "The plan maps changed files to job scopes, widening through declared inputs.",
   ),

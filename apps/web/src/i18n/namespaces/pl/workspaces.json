@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Załącznik został odrzucony",
         "authenticationFailed": "Uwierzytelnienie dostarczenia nie powiodło się",
+        "checkUnavailable": "Nie udało się jeszcze sprawdzić",
         "malformedMessage": "Nie udało się odczytać wiadomości",
         "messageTooLarge": "Wiadomość jest zbyt duża",
         "revokedAddress": "Adres e-mail został unieważniony",
         "unauthorizedSender": "Nadawca nie ma uprawnień",
         "unknownRecipient": "Nieznany odbiorca"
-      },
-      "title": "Odrzucone wiadomości"
+      }
     },
     "emptyDescription": "E-maile wysłane do tej sprawy są przechowywane tutaj wraz z załącznikami, więc nikt nie musi szukać w skrzynce.",
     "filers": "Nadawcy",
@@ -591,7 +591,9 @@
     "hardDeadline": "Nieprzekraczalny termin",
     "hardDeadlineOverdue": "Nieprzekraczalny termin minął",
     "linkEntity": "Powiąż element",
+    "linkFailed": "Nie udało się powiązać elementu",
     "linkedEntities": "Powiązane elementy",
+    "links": "Linki",
     "markDone": "Oznacz jako ukończone",
     "myTasksTitle": "Moje zadania",
     "myWorkTitle": "Moja praca",
@@ -1264,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# aktywność} few {# aktywności} many {# aktywności} other {# aktywności}}",
         "sources": {
-          "chat": "Rozmowa na czacie",
           "mcp": "Połączone narzędzie"
         },
         "targetDeleted": "usunięto",

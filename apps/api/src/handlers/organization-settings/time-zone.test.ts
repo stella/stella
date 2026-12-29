@@ -353,6 +353,7 @@ describe("reading the organization time zone", () => {
         citationStyle: null,
         matterNumberingEnabled: false,
         notificationDetailsHidden: false,
+        protectAiActivity: false,
         practiceJurisdictions,
         promptCachingEnabled: true,
         aiInstructions: "",

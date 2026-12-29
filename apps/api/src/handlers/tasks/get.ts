@@ -129,6 +129,7 @@ const readTaskById = createSafeHandler(
                   readOnly: true,
                   sortOrder: true,
                   createdAt: true,
+                  updatedAt: true,
                 },
                 with: {
                   assignees: {

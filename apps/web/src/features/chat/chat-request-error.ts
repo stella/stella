@@ -6,13 +6,13 @@ import {
   parseChatTransportErrorMessage,
 } from "@stll/anonymize-chat";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
-import { AI_FAILURE_CODES } from "@stll/api-contract";
+import {
+  AI_FAILURE_CODES,
+  aiErrorKindFromMessage,
+} from "@stll/api-contract/ai-errors";
 
 import type { TranslationKey } from "@/i18n/types";
-import {
-  AI_FAILURE_ERROR_KEYS,
-  aiErrorKindFromMessage,
-} from "@/lib/errors/ai-failure";
+import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
 import type { AIFailureTranslationKey } from "@/lib/errors/ai-failure";
 import { CHAT_TRANSPORT_ERROR_KEYS, chatRefusal } from "@/lib/errors/api";
 

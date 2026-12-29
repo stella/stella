@@ -84,6 +84,7 @@
     "scripts/check-duplicate-raster-assets.test.ts": [
       "apps/**/*.{png,jpg,jpeg,webp,gif}"
     ],
+    "scripts/check-generated-test-dependencies.test.ts": ["**"],
     "scripts/check-gh-retry.test.ts": ["**"],
     "scripts/check-grant-release-order.test.ts": ["**"],
     "scripts/check-hadolint.test.sh": [

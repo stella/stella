@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import type { ReleasedCitationStyleId } from "@stll/api-contract/citation-styles";
 import { organizationStyleChoices } from "@stll/citations/citation-style";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 
 import {
   CITATION_STYLE_LABEL_ID,
@@ -78,18 +79,29 @@ export const OrganizationCitationStyleCard = () => {
     practiceJurisdictions: view.items.practiceJurisdictions,
   });
   const example = citationStyleExample({ country, style });
+  const title = t("settings.organization.citationStyle.title");
   return (
     <OrganizationCitationStyleRow
-      example={
-        example && <CitationStyleExampleLine example={example} id={exampleId} />
+      title={
+        example && (
+          <DottedDetail
+            title={title}
+            detail={
+              <CitationStyleExampleLine example={example} id={exampleId} />
+            }
+          >
+            {title}
+          </DottedDetail>
+        )
       }
     >
       <CitationStyleSelect
+        variant="row"
         choices={choices}
         country={country}
         disabled={!canEdit || mutation.isPending}
         disabledReason={t("errors.api.forbidden")}
-        exampleId={example === null ? undefined : exampleId}
+        exampleId={undefined}
         labelledBy={CITATION_STYLE_LABEL_ID}
         onChange={(next) => {
           mutation.mutate(next);

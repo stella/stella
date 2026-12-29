@@ -473,6 +473,8 @@ const TABLE_CLASSIFICATIONS = {
   organizationLetterheads: FORMAT_SCOPE_EXCLUSION,
   organizationProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   organizationSettings: FORMAT_SCOPE_EXCLUSION,
+  // Supplier keys never enter exports. Service choices follow organizationSettings.
+  organizationToolCredentials: FORMAT_SCOPE_EXCLUSION,
   outboundActions: FORMAT_SCOPE_EXCLUSION,
   owedWork: FORMAT_SCOPE_EXCLUSION,
   pdfHiddenTextChecks: FORMAT_SCOPE_EXCLUSION,
@@ -732,6 +734,7 @@ type ArchiveRows = {
 const readArchiveRows = async (
   zip: ZipArchive,
   part: PartManifest,
+  userId: DataExportCompletenessFixture["userId"],
 ): Promise<ArchiveRows> => {
   const organization = required(
     part.organizationRecords,
@@ -785,6 +788,21 @@ const readArchiveRows = async (
   const versions = documents.flatMap((document) => document.versions);
   const fileRefs = versions.flatMap((version) => version.files);
   const clauses = organizationRows.clauses;
+  const attributedClause = required(
+    clauses.find((row) => row["title"] === "Categorized clause"),
+    "clause with an attributed edit",
+  );
+  expect(attributedClause).toMatchObject({
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: "2026-01-02T10:00:00.000Z",
+  });
+  const history = nestedRows([attributedClause], "versions");
+  expect(history.find((row) => row["version"] === -1)).toMatchObject({
+    kind: "autosave",
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: "2026-01-02T09:00:00.000Z",
+    body: [{ text: "Earlier working text" }],
+  });
   const templates = organizationRows.templates;
   const taskAssignees = nestedRows(taskRows, "assignees");
   const matterContacts = matters.flatMap(
@@ -1342,7 +1360,7 @@ describe("database-backed export archive completeness", () => {
       firstPlannedPart.matterIds.toSorted(),
     );
     const [archiveRows, databaseRows] = await Promise.all([
-      readArchiveRows(zip, part),
+      readArchiveRows(zip, part, activeFixture.userId),
       readDatabaseRows(testDb, activeFixture),
     ]);
     assertArchiveCompleteness({

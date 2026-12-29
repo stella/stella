@@ -1,5 +1,4 @@
 import { useId } from "react";
-import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
@@ -7,7 +6,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { SettingsPanel } from "@stll/ui/settings";
+import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
 
 import {
   hasUsableOpenAIKey,
@@ -33,11 +32,11 @@ import { AIConfigAdvanced } from "./ai-config-advanced";
 import {
   AIConfigCardPending,
   AIConfigFormLayout,
-  HowAIWorksSection,
 } from "./ai-config-card.pending";
-import { hasCustomAIModels, sameProviderSet } from "./ai-config-form.logic";
+import { countCustomAIModels, sameProviderSet } from "./ai-config-form.logic";
 import type { AIConfigFeedback } from "./ai-config-form.logic";
 import { AIProviderRowsFrame } from "./ai-provider-rows.pending";
+import { ProviderRules } from "./ai-provider-rules";
 import { AIProviderSettingsBoundary } from "./ai-provider-settings-boundary";
 import {
   DOCUMENT_PROCESSING_CARD,
@@ -55,28 +54,17 @@ import { useAIConfigForm } from "./use-ai-config-form";
 import type { AIConfigReadState } from "./use-ai-config-form";
 import { useProviderKeyNeed } from "./use-organization-models-source";
 import { VerificationDecisionModelCard } from "./verification-decision-model-card";
-import { WhereAIRunsRows } from "./where-ai-runs-rows";
 
 export const AIConfigCard = () => (
-  // Where AI runs is every administrator's to set, with or without the
-  // provider settings it stands among.
   <AIProviderSettingsBoundary
-    pending={<AIConfigCardPending />}
-    withheld={
-      <HowAIWorksSection>
-        <WhereAIRunsRows />
-      </HowAIWorksSection>
-    }
+    pending={<AIConfigCardPending Rules={ProviderRules} />}
+    withheld={null}
   >
-    {({ hidden }) => (
-      <AIConfigCardContent
-        whereAIRuns={hidden ? undefined : <WhereAIRunsRows />}
-      />
-    )}
+    {() => <AIConfigCardContent />}
   </AIProviderSettingsBoundary>
 );
 
-const AIConfigCardContent = ({ whereAIRuns }: { whereAIRuns: ReactNode }) => {
+const AIConfigCardContent = () => {
   const activeOrganizationId = useRouteContext({
     from: "/_protected",
     select: (ctx) => ctx.user.activeOrganizationId,
@@ -96,13 +84,12 @@ const AIConfigCardContent = ({ whereAIRuns }: { whereAIRuns: ReactNode }) => {
           status: "unreadable",
           onRetry: () => detached(refetch(), "ai-config-card.refetch"),
         }}
-        whereAIRuns={whereAIRuns}
       />
     );
   }
 
   if (!config) {
-    return <AIConfigCardPending />;
+    return <AIConfigCardPending Rules={ProviderRules} />;
   }
 
   return (
@@ -110,7 +97,6 @@ const AIConfigCardContent = ({ whereAIRuns }: { whereAIRuns: ReactNode }) => {
       readState={{ status: "ready", config }}
       key={activeOrganizationId}
       organizationId={activeOrganizationId}
-      whereAIRuns={whereAIRuns}
     />
   );
 };
@@ -118,8 +104,6 @@ const AIConfigCardContent = ({ whereAIRuns }: { whereAIRuns: ReactNode }) => {
 type AIConfigFormProps = {
   readState: AIConfigReadState;
   organizationId: string;
-  /** The rows of where AI runs, among "How AI works". */
-  whereAIRuns?: ReactNode;
 };
 
 type AIConfigFormState = ReturnType<typeof useAIConfigForm>;
@@ -203,7 +187,7 @@ type UnsavedSectionName = Extract<
 const useSaveBarStatus = () => {
   const t = useTranslations();
   const names = {
-    providers: t("organization.aiConfig.providersPanel"),
+    providers: t("organization.aiConfig.yourAI"),
     deepl: DEEPL_KEY.name,
     search: WEB_SEARCH_KEYS.search.name,
     fetch: WEB_SEARCH_KEYS.fetch.name,
@@ -242,7 +226,6 @@ const VerificationDecisionModelSection = ({
 export const AIConfigForm = ({
   readState,
   organizationId,
-  whereAIRuns,
 }: AIConfigFormProps) => {
   const common = useTranslations("common");
   const { id: userId } = useAuthenticatedUser();
@@ -277,6 +260,7 @@ export const AIConfigForm = ({
     return t("resolveErrorsBeforeSaving");
   };
 
+  const automatic = useTranslations("appearance");
   const providerDetails = (
     <>
       {readState.status === "ready" &&
@@ -299,9 +283,16 @@ export const AIConfigForm = ({
             decisionInstanceProvisioned={
               form.config?.decisionInstanceProvisioned ?? false
             }
-            custom={hasCustomAIModels(form)}
+            changed={countCustomAIModels(form)}
           />
         )}
+      {keyNeed === "builtIn" && !requiresRolePicks && (
+        <SettingsRow title={t("modelsByTask")}>
+          <span className="text-muted-foreground text-sm">
+            {automatic("regionalFormatAuto")}
+          </span>
+        </SettingsRow>
+      )}
       {settingsError && (
         <SettingsPanel>
           <SettingsError error={settingsError} formId={formId} />
@@ -312,6 +303,7 @@ export const AIConfigForm = ({
 
   return (
     <AIConfigFormLayout
+      Rules={ProviderRules}
       documentProcessing={
         <DocumentProcessingCard
           {...toggleSections.documentProcessing}
@@ -376,7 +368,6 @@ export const AIConfigForm = ({
           />
         ) : undefined
       }
-      whereAIRuns={whereAIRuns}
     >
       {form.saveBar.type !== "hidden" && (
         <SettingsSaveBar status={saveBarStatus(form.saveBar)}>

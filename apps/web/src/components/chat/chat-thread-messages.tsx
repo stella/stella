@@ -13,7 +13,10 @@ import { panic } from "better-result";
 import type { PluggableList } from "unified";
 import { useTranslations } from "use-intl";
 
-import { isFixedInDesktopSettings } from "@stll/api-contract/ai-errors";
+import {
+  aiErrorKindFromMessage,
+  isFixedInDesktopSettings,
+} from "@stll/api-contract/ai-errors";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
 import {
@@ -330,7 +333,6 @@ import { dedupeById } from "@/lib/dedupe-by-id";
 import { openDesktopUrl } from "@/lib/desktop-bridge";
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
-import { aiErrorKindFromMessage } from "@/lib/errors/ai-failure";
 import {
   aiSettingsFailureKind,
   chatRefusal,

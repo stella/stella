@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as fc from "fast-check";
 import * as Y from "yjs";
 
-import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
+import {
+  createDocx,
+  createEmptyDocument,
+  FolioDocxReviewer,
+} from "@stll/folio-core/server";
 import { assertProperty } from "@stll/property-testing";
 import { createTestClock } from "@stll/test-kit";
 
@@ -897,22 +901,41 @@ const perform = async (world: World, step: Step) => {
 
 describe("room authority lease", () => {
   test("instances sharing one Redis follow the room authority lease laws", async () => {
-    await assertProperty(
-      "instances sharing one Redis follow the room authority lease laws",
-      fc.asyncProperty(
-        fc.integer({ min: 2, max: 3 }),
-        timingArbitrary,
-        fc.array(stepArbitrary, { minLength: 1, maxLength: 60 }),
-        async (count, timing, steps) => {
-          const world = createWorld(count, timing);
-          for (const step of steps) {
-            await perform(world, step);
-          }
-          await world.settle();
-        },
-      ),
-      { numRuns: 150 },
-    );
+    // Only the read-only revision zero is shared. Each start still opens
+    // asynchronously, with its own lease state and the instance's Y.Doc.
+    const open = FolioDocxReviewer.openRoomBase.bind(FolioDocxReviewer);
+    const base = await open(SEED_DOCX.slice().buffer);
+    const opener = spyOn(FolioDocxReviewer, "openRoomBase");
+    try {
+      opener.mockImplementation(async (buffer) => {
+        if (!Bun.deepEquals(new Uint8Array(buffer), SEED_DOCX)) {
+          return await open(buffer);
+        }
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
+        return base;
+      });
+
+      await assertProperty(
+        "instances sharing one Redis follow the room authority lease laws",
+        fc.property(
+          fc.integer({ min: 2, max: 3 }),
+          timingArbitrary,
+          fc.array(stepArbitrary, { minLength: 1, maxLength: 60 }),
+          async (count, timing, steps) => {
+            const world = createWorld(count, timing);
+            for (const step of steps) {
+              await perform(world, step);
+            }
+            await world.settle();
+          },
+        ),
+        { numRuns: 150 },
+      );
+    } finally {
+      opener.mockRestore();
+    }
     // A replayed counterexample is one history; it cannot reach them all.
     if (process.env["PROPERTY_TEST_PATH"] === undefined) {
       const unreached = REACHES.filter((reach) => !reached.has(reach));
