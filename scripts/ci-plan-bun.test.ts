@@ -268,6 +268,24 @@ test("queue guards share the planner install only when an entry adds a migration
   ).toBe(false);
 });
 
+test("queue migration order requires a successful planner install", () => {
+  const condition =
+    plan.steps.find((step) => step.name === "Check queue migration order")
+      ?.if ?? panic("Missing queue migration order condition");
+  for (const outcome of ["success", "skipped", "failure", "cancelled"]) {
+    expect(
+      evaluate(condition, {
+        values: {
+          "github.event_name": "merge_group",
+          "steps.queue-guards.outputs.migration_added": "true",
+          "steps.planner-deps.outcome": outcome,
+        },
+      }),
+      outcome,
+    ).toBe(outcome === "success");
+  }
+});
+
 test("ci-plan sets up Bun exactly once before every Bun consumer across event, depth, trust and arming branches", () => {
   let consumingPaths = 0;
   let skippedPaths = 0;

@@ -1147,7 +1147,10 @@ jobs:
           NPM_TOKEN: ""
 
       - name: Check queue migration order
-        if: github.event_name == 'merge_group' && steps.queue-guards.outputs.migration_added == 'true'
+        if: >-
+          github.event_name == 'merge_group'
+          && steps.queue-guards.outputs.migration_added == 'true'
+          && steps.planner-deps.outcome == 'success'
         timeout-minutes: 5
         env:
           BASE_REF: ${{ steps.target-base.outputs.base_sha }}
