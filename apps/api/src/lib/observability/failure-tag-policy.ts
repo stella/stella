@@ -291,6 +291,7 @@ export const TAGGED_FAILURE_REASON = {
   DocxReviewError: "tagged_failure",
   DocxStampError: "tagged_failure",
   DocxTranslationError: "tagged_failure",
+  DraftUploadUncertainError: "tagged_failure",
   // The turn's model did not answer the draft check in time or in schema.
   DraftVerificationError: "upstream_unavailable",
   EbookError: "request_invalid",
