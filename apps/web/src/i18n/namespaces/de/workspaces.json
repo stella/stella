@@ -93,6 +93,7 @@
     "uploadedFile": "Hochgeladene E-Mail-Datei"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Bereits angerechnet inkl. MwSt.",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Angehängte Dateien",
     "bankCode": "Bankleitzahl",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Befreiungsgrund",
     "formatVersion": "{format}, Version {version}",
+    "grossDifference": "Differenz inkl. MwSt.",
     "grossTotal": "Gesamtbetrag inkl. USt.",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Ausstellungsdatum",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "Der Vergleich wurde gespeichert, seine Datei konnte jedoch nicht geöffnet werden. Aktualisieren Sie den Versionsverlauf, um es erneut zu versuchen.",
     "compareRequestFailed": "Die Versionen konnten nicht verglichen werden.",
     "compareTo": "Vergleichen mit",
+    "compareUnresolvedBase": "{count, plural, one {# nachverfolgte Änderung in der Basisversion konnte weder angenommen noch abgelehnt werden und ist dort noch enthalten.} other {# nachverfolgte Änderungen in der Basisversion konnten weder angenommen noch abgelehnt werden und sind dort noch enthalten.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# nachverfolgte Änderung in der Zielversion konnte weder angenommen noch abgelehnt werden und ist dort noch enthalten.} other {# nachverfolgte Änderungen in der Zielversion konnten weder angenommen noch abgelehnt werden und sind dort noch enthalten.}}",
     "compareUnsupported": "{count, plural, one {# Teil nicht verglichen} other {# Teile nicht verglichen}}",
     "compareUnsupportedDescription": "Diese Dokumentteile wurden nicht verglichen:",
     "compareUnsupportedReasons": {
@@ -399,6 +403,7 @@
       "choose": "Auswählen",
       "compareDescription": "Einen Vergleich der SharePoint-Version mit der hier gespeicherten Version als Version zur Prüfung speichern. Die aktuelle Version ändert sich nicht.",
       "compared": "Vergleich als Version {versionNumber, number} gespeichert.",
+      "comparedUnresolved": "{count, plural, one {# nachverfolgte Änderung konnte weder angenommen noch abgelehnt werden und ist in den verglichenen Versionen noch enthalten.} other {# nachverfolgte Änderungen konnten weder angenommen noch abgelehnt werden und sind in den verglichenen Versionen noch enthalten.}}",
       "copyNotSaved": "Die Kopie wurde nicht in SharePoint gespeichert",
       "dismiss": "Aktuelle Version behalten",
       "dismissDescription": "Das Dokument bleibt, wie es jetzt ist. Ihre Version bleibt im Versionsverlauf.",

@@ -48,6 +48,9 @@ import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryptio
 import { readFileHandler } from "@/api/lib/files/read-file";
 import { buildDocumentUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { brandPersistedUserFileId } from "@/api/lib/safe-id-boundaries";
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
@@ -168,6 +171,21 @@ export type CompareFailure = {
   hint: string;
 };
 
+/**
+ * How many tracked changes of each version could be neither accepted nor
+ * rejected, so the comparison read them as they stand in the file.
+ */
+export type UnresolvedTrackedChanges = { base: number; target: number };
+
+export const hasUnresolvedTrackedChanges = ({
+  base,
+  target,
+}: UnresolvedTrackedChanges): boolean => base > 0 || target > 0;
+
+export type DocumentComparison = CompareResult & {
+  unresolvedTrackedChanges: UnresolvedTrackedChanges;
+};
+
 type CreatedComparison = {
   status: "created";
   baseVersionId: SafeId<"entityVersion">;
@@ -188,6 +206,7 @@ type CreatedComparison = {
   verification: CompareResult["verification"];
   unsupported: CompareResult["unsupported"];
   compatibility: CompareResult["compatibility"];
+  unresolvedTrackedChanges: UnresolvedTrackedChanges;
 };
 
 type PreviewedComparison = {
@@ -198,6 +217,7 @@ type PreviewedComparison = {
   verification: CompareResult["verification"];
   unsupported: CompareResult["unsupported"];
   compatibility: CompareResult["compatibility"];
+  unresolvedTrackedChanges: UnresolvedTrackedChanges;
 };
 
 /** The redline exists only as an expiring object; the document is untouched. */
@@ -211,6 +231,7 @@ type DownloadableComparison = {
   verification: CompareResult["verification"];
   unsupported: CompareResult["unsupported"];
   compatibility: CompareResult["compatibility"];
+  unresolvedTrackedChanges: UnresolvedTrackedChanges;
 };
 
 type FailedComparison = {
@@ -329,16 +350,34 @@ export const mapCompareDocxError = (
   }
 };
 
+type PreparedSide = { file: ScannedFile; unresolvedCount: number };
+
 const applyDisposition = async (
   file: ScannedFile,
   disposition: TrackedChangeDisposition,
-): Promise<ScannedFile> => {
+  operationSignal: AbortSignal,
+): Promise<Result<PreparedSide, unknown>> => {
   switch (disposition) {
     case "keep":
-      return file;
+      return Result.ok({ file, unresolvedCount: 0 });
     case "accept":
-    case "reject":
-      return await resolveScannedTrackedChanges(file, disposition);
+    case "reject": {
+      const resolved = await resolveScannedTrackedChanges(
+        file,
+        disposition,
+        () => {
+          operationSignal.throwIfAborted();
+          logger.warn("document_comparison.individual_rejection");
+        },
+      );
+      if (Result.isError(resolved)) {
+        return Result.err(resolved.error);
+      }
+      return Result.ok({
+        file: resolved.value.file,
+        unresolvedCount: resolved.value.unresolved.length,
+      });
+    }
     default:
       disposition satisfies never;
       return panic("Unhandled tracked-change disposition");
@@ -382,6 +421,36 @@ const DEFAULT_DOCUMENT_COMPARE_DEPENDENCIES: DocumentCompareDependencies = {
   withTimeout,
 };
 
+const resolutionFailureSink = failureSink({
+  event: "documents.compare.tracked_change_resolution_failed",
+  expected: [],
+});
+
+const resolutionFailure = (cause: unknown, signal: AbortSignal) => {
+  // The overall deadline comes through the caller's signal, while the
+  // per-comparison timer uses the tagged error from withTimeout.
+  if (
+    TimeoutError.is(cause) ||
+    (signal.aborted &&
+      signal.reason instanceof DOMException &&
+      signal.reason.name === "TimeoutError")
+  ) {
+    return failure(
+      "timeout",
+      "The document comparison timed out.",
+      "Retry with a smaller or closer pair of versions.",
+    );
+  }
+  if (!signal.aborted) {
+    observeFailure(cause, { sink: resolutionFailureSink });
+  }
+  return failure(
+    "tracked_change_resolution_failed",
+    "Tracked changes in a source version could not be resolved.",
+    "Retry with tracked changes set to keep, or repair the source version.",
+  );
+};
+
 /**
  * One comparison, from two DOCX buffers to a redline or a typed failure. The
  * stored-version path below and the staged-upload path in
@@ -400,22 +469,54 @@ export const compareDocxBuffers = async (
     timestamp,
   }: CompareDocxBuffersOptions,
   dependencies: CompareDocxBuffersDependencies = DEFAULT_DOCUMENT_COMPARE_DEPENDENCIES,
-): Promise<Result<CompareResult, CompareFailure>> => {
+): Promise<Result<DocumentComparison, CompareFailure>> => {
   const comparedAttempt = await Result.tryPromise({
     try: async () =>
       await dependencies.withTimeout(
-        async () => {
-          const [preparedBase, preparedTarget] = await Promise.all([
-            dependencies.applyDisposition(base.file, base.trackedChanges),
-            dependencies.applyDisposition(target.file, target.trackedChanges),
-          ]);
-          return await dependencies.compareDocx(preparedBase, preparedTarget, {
-            author,
-            revisionFormat: "folio-exact",
-            timestamp,
-            granularity,
-            onUnverified: mode === "best-effort" ? "emit" : "refuse",
-          });
+        async (operationSignal) => {
+          const inputs = [
+            dependencies.applyDisposition(
+              base.file,
+              base.trackedChanges,
+              operationSignal,
+            ),
+            dependencies.applyDisposition(
+              target.file,
+              target.trackedChanges,
+              operationSignal,
+            ),
+          ] as const;
+          // A refused side must finish the comparison immediately, even
+          // while the other input is still opening.
+          const first = await Promise.race(inputs);
+          operationSignal.throwIfAborted();
+          if (Result.isError(first)) {
+            return Result.err(resolutionFailure(first.error, signal));
+          }
+          const prepared = Result.all(await Promise.all(inputs));
+          operationSignal.throwIfAborted();
+          if (Result.isError(prepared)) {
+            return Result.err(resolutionFailure(prepared.error, signal));
+          }
+          const [preparedBase, preparedTarget] = prepared.value;
+          const redline = await dependencies.compareDocx(
+            preparedBase.file,
+            preparedTarget.file,
+            {
+              author,
+              revisionFormat: "folio-exact",
+              timestamp,
+              granularity,
+              onUnverified: mode === "best-effort" ? "emit" : "refuse",
+            },
+          );
+          return redline.mapError(mapCompareDocxError).map((value) => ({
+            ...value,
+            unresolvedTrackedChanges: {
+              base: preparedBase.unresolvedCount,
+              target: preparedTarget.unresolvedCount,
+            },
+          }));
         },
         {
           label: "documents.compare.folio",
@@ -426,25 +527,10 @@ export const compareDocxBuffers = async (
     catch: (cause) => cause,
   });
   if (Result.isError(comparedAttempt)) {
-    return Result.err(
-      TimeoutError.is(comparedAttempt.error)
-        ? failure(
-            "timeout",
-            "The document comparison timed out.",
-            "Retry with a smaller or closer pair of versions.",
-          )
-        : failure(
-            "tracked_change_resolution_failed",
-            "Tracked changes in a source version could not be resolved.",
-            "Retry with tracked changes set to keep, or repair the source version.",
-          ),
-    );
+    return Result.err(resolutionFailure(comparedAttempt.error, signal));
   }
 
-  const compared = comparedAttempt.value;
-  return Result.isError(compared)
-    ? Result.err(mapCompareDocxError(compared.error))
-    : Result.ok(compared.value);
+  return comparedAttempt.value;
 };
 
 const resolveVersion = (
@@ -895,7 +981,7 @@ export const createDocumentCompareGenerator = (
     };
 
     type PersistComparisonArgs = {
-      compared: CompareResult;
+      compared: DocumentComparison;
       expectedCurrentVersionId: SafeId<"entityVersion">;
       pair: ResolvedPair;
     };
@@ -927,7 +1013,17 @@ export const createDocumentCompareGenerator = (
                 fileName: redlineFileName(pair.target.file.fileName),
                 mimeType: DOCX_MIME_TYPE,
                 encryption: serverBuiltFileEncryption(),
-                source,
+                // An outcome, not an input: it is stored beside the inputs but
+                // stays out of the id below, which names the same comparison.
+                source: hasUnresolvedTrackedChanges(
+                  compared.unresolvedTrackedChanges,
+                )
+                  ? {
+                      ...source,
+                      unresolvedTrackedChanges:
+                        compared.unresolvedTrackedChanges,
+                    }
+                  : source,
                 writePolicy: {
                   type: "append-derived-file-from-version",
                   comparisonVersionId: comparisonVersionId({
@@ -1033,6 +1129,7 @@ export const createDocumentCompareGenerator = (
           verification: compared.value.verification,
           unsupported: compared.value.unsupported,
           compatibility: compared.value.compatibility,
+          unresolvedTrackedChanges: compared.value.unresolvedTrackedChanges,
         });
         continue;
       }
@@ -1074,6 +1171,7 @@ export const createDocumentCompareGenerator = (
           verification: compared.value.verification,
           unsupported: compared.value.unsupported,
           compatibility: compared.value.compatibility,
+          unresolvedTrackedChanges: compared.value.unresolvedTrackedChanges,
         });
         continue;
       }
@@ -1182,6 +1280,7 @@ export const createDocumentCompareGenerator = (
         verification: compared.value.verification,
         unsupported: compared.value.unsupported,
         compatibility: compared.value.compatibility,
+        unresolvedTrackedChanges: compared.value.unresolvedTrackedChanges,
       });
     }
 

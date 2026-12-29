@@ -93,6 +93,7 @@
     "uploadedFile": "Üles laaditud e-kirja fail"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Varem maha arvatud koos käibemaksuga",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Lisatud failid",
     "bankCode": "Panga kood",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Maksuvabastuse põhjus",
     "formatVersion": "{format}, versioon {version}",
+    "grossDifference": "Vahe koos käibemaksuga",
     "grossTotal": "Kokku koos käibemaksuga",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Väljastamise kuupäev",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "Võrdlus salvestati, kuid selle faili ei saanud avada. Uuesti proovimiseks värskendage versiooniajalugu.",
     "compareRequestFailed": "Versioone ei saanud võrrelda.",
     "compareTo": "Võrdle versiooniga",
+    "compareUnresolvedBase": "{count, plural, one {# jälgitud muudatust baasversioonis ei saanud vastu võtta ega tagasi lükata ja see on seal alles.} other {# jälgitud muudatust baasversioonis ei saanud vastu võtta ega tagasi lükata ja need on seal alles.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# jälgitud muudatust sihtversioonis ei saanud vastu võtta ega tagasi lükata ja see on seal alles.} other {# jälgitud muudatust sihtversioonis ei saanud vastu võtta ega tagasi lükata ja need on seal alles.}}",
     "compareUnsupported": "{count, plural, one {# osa pole võrreldud} other {# osi ei võrrelda}}",
     "compareUnsupportedDescription": "Neid dokumendiosi ei võrreldud:",
     "compareUnsupportedReasons": {
@@ -399,6 +403,7 @@
       "choose": "Vali",
       "compareDescription": "Salvestage SharePointi versiooni ja siin salvestatud versiooni võrdlus ülevaatamiseks versioonina. Kehtiv versioon ei muutu.",
       "compared": "Võrdlus salvestati versioonina {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja see on võrreldud versioonides alles.} other {# jälgitud muudatust ei saanud vastu võtta ega tagasi lükata ja need on võrreldud versioonides alles.}}",
       "copyNotSaved": "Koopiat ei salvestatud SharePointi",
       "dismiss": "Säilita praegune versioon",
       "dismissDescription": "Dokument jääb praegusele kujule. Teie versioon jääb versiooniajalukku.",

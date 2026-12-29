@@ -93,6 +93,7 @@
     "uploadedFile": "Įkeltas el. laiško failas"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Jau išskaičiuota su PVM",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pridėti failai",
     "bankCode": "Banko kodas",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Atleidimo priežastis",
     "formatVersion": "{format}, versija {version}",
+    "grossDifference": "Skirtumas su PVM",
     "grossTotal": "Iš viso su PVM",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Išrašymo data",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "Palyginimas buvo išsaugotas, bet jo failo atidaryti nepavyko. Atnaujinkite versijų istoriją ir bandykite dar kartą.",
     "compareRequestFailed": "Versijų lyginti nepavyko.",
     "compareTo": "Palyginti su",
+    "compareUnresolvedBase": "{count, plural, one {# sekamo pakeitimo pagrindinėje versijoje nepavyko nei priimti, nei atmesti, todėl joje liko.} few {# sekamų pakeitimų pagrindinėje versijoje nepavyko nei priimti, nei atmesti, todėl jie joje liko.} many {# sekamo pakeitimo pagrindinėje versijoje nepavyko nei priimti, nei atmesti, todėl jie joje liko.} other {# sekamų pakeitimų pagrindinėje versijoje nepavyko nei priimti, nei atmesti, todėl jie joje liko.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# sekamo pakeitimo tikslinėje versijoje nepavyko nei priimti, nei atmesti, todėl joje liko.} few {# sekamų pakeitimų tikslinėje versijoje nepavyko nei priimti, nei atmesti, todėl jie joje liko.} many {# sekamo pakeitimo tikslinėje versijoje nepavyko nei priimti, nei atmesti, todėl jie joje liko.} other {# sekamų pakeitimų tikslinėje versijoje nepavyko nei priimti, nei atmesti, todėl jie joje liko.}}",
     "compareUnsupported": "{count, plural, one {# dalis nepalyginta} few {# dalys nepalygintos} other {# dalių nepalyginta} many {# dalių nepalyginta}}",
     "compareUnsupportedDescription": "Šios dokumento dalys nebuvo lyginamos:",
     "compareUnsupportedReasons": {
@@ -399,6 +403,7 @@
       "choose": "Pasirinkti",
       "compareDescription": "Išsaugoti SharePoint versijos ir čia išsaugotos versijos palyginimą kaip versiją peržiūrai. Dabartinė versija nesikeičia.",
       "compared": "Palyginimas išsaugotas kaip versija {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# sekamo pakeitimo nepavyko nei priimti, nei atmesti, todėl liko palygintose versijose.} few {# sekamų pakeitimų nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.} many {# sekamo pakeitimo nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.} other {# sekamų pakeitimų nepavyko nei priimti, nei atmesti, todėl jie liko palygintose versijose.}}",
       "copyNotSaved": "Kopija neišsaugota SharePoint",
       "dismiss": "Palikti dabartinę versiją",
       "dismissDescription": "Dokumentas lieka toks, koks yra dabar. Jūsų versija lieka versijų istorijoje.",

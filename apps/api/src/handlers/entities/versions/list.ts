@@ -356,6 +356,10 @@ export const readVersionsHandler = async function* ({
               downloadedAt: version.source.downloadedAt,
             }
           : null,
+      unresolvedTrackedChanges:
+        version.source?.kind === "comparison"
+          ? (version.source.unresolvedTrackedChanges ?? null)
+          : null,
       createdAt: version.createdAt.toISOString(),
       author: authorUser
         ? { id: authorUser.id, name: authorUser.name, image: authorUser.image }
@@ -386,7 +390,9 @@ const config = {
     "system, its importOrigin (source, id, original dates and author), and, " +
     "for a file the member's browser downloaded for a chat, its " +
     "browserDownload (the file's address, the page it came from when known, " +
-    "and when it arrived); " +
+    "and when it arrived), and, for a saved comparison, its " +
+    "unresolvedTrackedChanges (per compared version, the tracked changes that " +
+    "could not be accepted or rejected and are still in its text); " +
     "tombstoned versions are left out. " +
     "The response also names the entity's current version.",
   permissions: { workspace: ["read"] },
