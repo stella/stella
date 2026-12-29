@@ -1534,6 +1534,7 @@
     },
     "priorityTitle": "Priorytet",
     "readOnly": "To zadanie pochodzi z połączonego kalendarza i nie można go tu zmienić.",
+    "renamedMeanwhile": "W międzyczasie zmieniono nazwę zadania: {name}. Aby użyć swojej nazwy, spróbuj ponownie.",
     "reopen": "Otwórz ponownie",
     "reopened": "Zadanie otwarte ponownie",
     "retry": "Spróbuj ponownie",

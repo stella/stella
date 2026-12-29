@@ -1534,6 +1534,7 @@
     },
     "priorityTitle": "Prioritás",
     "readOnly": "Ez a feladat egy csatlakoztatott naptárból származik, itt nem módosítható.",
+    "renamedMeanwhile": "A feladatot időközben átnevezték: {name}. Ha a saját nevét szeretné használni, próbálja újra.",
     "reopen": "Újranyitás",
     "reopened": "Feladat újranyitva",
     "retry": "Újra",

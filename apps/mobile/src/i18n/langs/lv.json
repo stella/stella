@@ -1534,6 +1534,7 @@
     },
     "priorityTitle": "Prioritāte",
     "readOnly": "Šis uzdevums ir no pievienota kalendāra, un to šeit nevar mainīt.",
+    "renamedMeanwhile": "Uzdevums pa šo laiku tika pārdēvēts: {name}. Lai izmantotu savu nosaukumu, mēģiniet vēlreiz.",
     "reopen": "Atvērt atkārtoti",
     "reopened": "Uzdevums atvērts no jauna",
     "retry": "Mēģināt vēlreiz",

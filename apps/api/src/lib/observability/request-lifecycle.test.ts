@@ -63,7 +63,10 @@ import {
 } from "@/api/lib/observability/failure-shadow";
 import type { LogRecord } from "@/api/lib/observability/logger";
 import { ownedMessage } from "@/api/lib/observability/owned-message";
-import { openRequestContext } from "@/api/lib/observability/request-context";
+import {
+  enrichRequestContext,
+  openRequestContext,
+} from "@/api/lib/observability/request-context";
 import {
   errorBoundary,
   flushAnalytics,
@@ -498,6 +501,37 @@ describe("the request lifecycle", () => {
       }
     },
   );
+
+  test("a request a route refuses is captured only from stella's own apps", async () => {
+    const refuse = async (nativeApp: boolean) => {
+      const mark: Middleware = async (_ctx, inner) => {
+        enrichRequestContext({ nativeApp });
+        return await inner();
+      };
+      const app = serve(
+        createHttpApp({
+          middleware: [...LIFECYCLE, mark],
+          routes: routes({
+            "/v1/signals/requests": {
+              POST: defineEndpoint.public(
+                { effect: "write", body: v.object({ name: v.string() }) },
+                () => "ok",
+              ),
+            },
+          }),
+        }),
+      );
+      const response = await app.fetch(
+        post("/v1/signals/requests", '{"private":"content"}')(),
+      );
+      expect(response.status).toBe(422);
+    };
+    await refuse(false);
+    expect(analytics.exceptions()).toHaveLength(0);
+    await refuse(true);
+    expect(analytics.exceptions()).toHaveLength(1);
+    expect(JSON.stringify(analytics.exceptions())).not.toContain("content");
+  });
 
   test("framework errors retain declared route scope across moved source lines", async () => {
     let sourceLine = 10;

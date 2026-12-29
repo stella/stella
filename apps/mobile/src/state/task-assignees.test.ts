@@ -69,6 +69,8 @@ describe("task assignees", () => {
   test("a task's assignees are read with their names, and none is an empty list", async () => {
     const withPeople = recording({
       id: "task-1",
+      createdAt: "2028-03-01T10:00:00.000Z",
+      updatedAt: null,
       status: "open",
       assignees: [
         { userId: "user-2", user: { id: "user-2", name: "Eva Nováková" } },
@@ -86,7 +88,12 @@ describe("task assignees", () => {
       { userId: "user-3", user: null },
     ]);
 
-    const without = recording({ id: "task-1", status: "open" });
+    const without = recording({
+      id: "task-1",
+      createdAt: "2028-03-01T10:00:00.000Z",
+      updatedAt: null,
+      status: "open",
+    });
     const bare = await readTask({
       fetch: without.fetch,
       matterId: "matter-1",

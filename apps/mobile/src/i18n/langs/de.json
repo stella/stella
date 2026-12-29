@@ -1534,6 +1534,7 @@
     },
     "priorityTitle": "Priorität",
     "readOnly": "Diese Aufgabe stammt aus einem verbundenen Kalender und kann hier nicht geändert werden.",
+    "renamedMeanwhile": "Die Aufgabe wurde inzwischen umbenannt: {name}. Versuchen Sie es erneut, um Ihren Namen zu verwenden.",
     "reopen": "Wieder öffnen",
     "reopened": "Aufgabe wieder geöffnet",
     "retry": "Erneut versuchen",

@@ -155,6 +155,7 @@ import {
 import {
   admitApiAccessTokenRoute,
   authenticateApiAccessToken,
+  NativeAppRouteClosedError,
   readAccessTokenBearer,
 } from "@/api/lib/auth/api-access-token";
 import { withAppleFormPostOrigin } from "@/api/lib/auth/apple-callback";
@@ -906,6 +907,11 @@ const signInReviewUrl = (sessionId: string): string => {
 
 const accountSecuritySettingsUrl = (): string =>
   new URL(ACTIVE_SESSIONS_FRONTEND_PATH, env.FRONTEND_URL).toString();
+
+const NATIVE_APP_ROUTE_CLOSED = failureSink({
+  event: "auth.native_app_route_closed",
+  expected: [],
+});
 
 const ACCOUNT_SECURITY_ALERT_FAILED = failureSink({
   event: "email.account_security_alert.failed",
@@ -5307,6 +5313,7 @@ const resolveAccessTokenIdentity = async ({
     responseHeaders["www-authenticate"] = 'Bearer error="invalid_token"';
     return { ok: false, statusCode: 401, refused: "token" };
   }
+  enrichRequestContext({ nativeApp: true });
   const admission = admitApiAccessTokenRoute({
     client: isMobileAppClient(tokenSession.clientId) ? "mobile" : undefined,
     method: request.method,
@@ -5314,6 +5321,24 @@ const resolveAccessTokenIdentity = async ({
     scopes: tokenSession.scopes,
   });
   if (!admission.admitted) {
+    // A missing scope is the person's to grant; a closed route is ours.
+    if (admission.reason !== "scope" && route !== undefined) {
+      observeFailure(
+        new NativeAppRouteClosedError({
+          message: "A stella app called a route closed to its token",
+        }),
+        {
+          sink: NATIVE_APP_ROUTE_CLOSED,
+          ctx: { method: request.method, route },
+          request,
+          scope: {
+            type: "request",
+            method: request.method,
+            routeTemplate: route,
+          },
+        },
+      );
+    }
     responseHeaders["www-authenticate"] = 'Bearer error="insufficient_scope"';
     return { ok: false, statusCode: 403 };
   }

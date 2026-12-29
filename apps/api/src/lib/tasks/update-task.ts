@@ -88,7 +88,9 @@ export const updateTaskBodySchema = v.object({
 type UpdateTaskBody = Omit<
   v.InferOutput<typeof updateTaskBodySchema>,
   "expectedUpdatedAt"
-> & { expectedUpdatedAt?: string };
+> & {
+  expectedUpdatedAt?: string;
+};
 
 const toDateOrNull = (value: string | null | undefined): Date | null =>
   value ? new Date(value) : null;
@@ -863,7 +865,7 @@ const applyTaskUpdate = async function* ({
             eq(entities.readOnly, false),
           ),
         )
-        .returning({ id: entities.id });
+        .returning({ id: entities.id, updatedAt: entities.updatedAt });
 
       let searchNameChanged = false;
       if (rows.length > 0) {
@@ -925,9 +927,9 @@ const applyTaskUpdate = async function* ({
     }),
   );
 
-  const updated = txResult.rows;
+  const updated = txResult.rows.at(0);
 
-  if (updated.length === 0) {
+  if (updated === undefined) {
     const [task] = yield* Result.await(
       safeDb((tx) =>
         tx
@@ -956,5 +958,9 @@ const applyTaskUpdate = async function* ({
   }
 
   flushTaskNameAfterCommit(body.taskId, txResult.searchNameChanged);
-  return Result.ok({ success: true });
+  // The caller's next change to the task sends this back.
+  return Result.ok({
+    success: true,
+    updatedAt: updated.updatedAt ?? panic("An updated task has no version"),
+  });
 };

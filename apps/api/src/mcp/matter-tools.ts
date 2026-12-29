@@ -1811,7 +1811,10 @@ const handleListTasksTool: TypedMcpToolHandler<
     );
   }
 
-  let tasks: ListedTask[] = listed.value.items.map((task) => ({ ...task }));
+  let tasks: ListedTask[] = listed.value.items.map(
+    // The version an update needs is in `detail.updatedAt`.
+    ({ updatedAt: _version, ...task }) => task,
+  );
   if (selection.full !== undefined) {
     // A full read answers the one task it names, or says it is not there.
     const found = fullReadPage(tasks, selection.full);

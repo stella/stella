@@ -1534,6 +1534,7 @@
     },
     "priorityTitle": "Prioridad",
     "readOnly": "Esta tarea procede de un calendario conectado y no se puede cambiar aquí.",
+    "renamedMeanwhile": "Alguien ha cambiado entretanto el nombre de la tarea: {name}. Inténtelo de nuevo para usar el suyo.",
     "reopen": "Reabrir",
     "reopened": "Tarea reabierta",
     "retry": "Reintentar",

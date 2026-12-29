@@ -219,6 +219,7 @@ const task = (name: string, dueDate: string | null) => ({
   matterName: "Harbour lease",
   name,
   status: "open",
+  updatedAt: "2026-10-01T08:00:00.000Z",
 });
 
 const DOCUMENT = {
