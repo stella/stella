@@ -876,10 +876,15 @@ export const decisionIdsNamedBy = (options: DecisionIdsNamedByOptions) =>
  * decision that is not published names nothing; the retired copy does not
  * stand in for it. Every public read of decisions by identity filters
  * through this.
+ *
+ * The ids are gathered into an array before the decisions are read, so the
+ * rows are probed by id. As a set to join, an overestimate of how many rows
+ * one ECLI holds makes reading every decision of the country look cheaper.
  */
 export const namedPublishedDecisionsCondition = (
   options: DecisionIdsNamedByOptions,
-): SQL => inArray(publishedCaseLawDecisions.id, decisionIdsNamedBy(options));
+): SQL =>
+  sql`${publishedCaseLawDecisions.id} = ANY(ARRAY(${decisionIdsNamedBy(options)}))`;
 
 /**
  * The sheet a decision sits on, as the source's adapter recorded it when it
