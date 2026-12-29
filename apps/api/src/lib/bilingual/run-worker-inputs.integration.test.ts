@@ -94,7 +94,7 @@ const sourceKey = createFileKey({
   fileId: ids.fileObjectA1,
   mimeType: DOCX_MIME_TYPE,
 });
-const sourceBytes = await sourceDocument.loadBuffer();
+const sourceBytes = new Uint8Array(await sourceDocument.loadBuffer()).buffer;
 const reviewer = await FolioDocxReviewer.fromBuffer(sourceBytes);
 const sourceBlock =
   reviewer.snapshot().blocks.find(isFolioAIContentBlock) ??
@@ -337,7 +337,9 @@ describe("bilingual run", () => {
     ]);
     const output =
       writeSpy.mock.calls.at(0)?.[0].buffer ?? panic("Missing output");
-    const saved = await FolioDocxReviewer.fromBuffer(output);
+    const saved = await FolioDocxReviewer.fromBuffer(
+      new Uint8Array(output).buffer,
+    );
     expect(saved.getContentAsText()).toContain("[target] The parties agree.");
   });
 
