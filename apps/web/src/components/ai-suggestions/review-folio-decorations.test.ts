@@ -128,11 +128,12 @@ describe("buildFolioReviewDecorations", () => {
     );
   });
 
-  test("omits resolved and structurally unrepresentable operations", () => {
+  test("omits refused, resolved and structurally unrepresentable operations", () => {
     expect(
       buildFolioReviewDecorations(
         [
           suggestion({ status: "accepted" }),
+          suggestion({ previewRefused: true }),
           suggestion({
             pendingOperation: {
               blockId: "A1",

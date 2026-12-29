@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Opening an edit, which is audited, also notes on the edit until when the download link it gives out is good. Ending an edit, which is audited as well, moves the recorded removal of its draft file to that time. Both only decide when a draft file may be removed; they change nothing a person sees or decides."
+}

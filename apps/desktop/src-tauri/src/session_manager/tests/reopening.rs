@@ -14,6 +14,7 @@ fn account() -> crate::account::LinkedAccount {
     api_base_url: "https://api.example.test".into(),
     web_origin: "https://example.test".into(),
     account: LinkedAccountSnapshot {
+      organization_name: None,
       email: "desktop@example.test".into(),
       name: None,
       verified_at: "2026-01-01T00:00:00Z".into(),

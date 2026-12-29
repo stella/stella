@@ -274,6 +274,7 @@ export const FAILURE_TAGS = [
   "DocxReviewError",
   "DocxStampError",
   "DocxTranslationError",
+  "DraftUploadUncertainError",
   "DraftVerificationError",
   "EbookError",
   "EbsBalanceReadError",

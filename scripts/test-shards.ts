@@ -241,8 +241,7 @@ type AssertApiModelsExecutedOptions = Pick<
 > & { models: readonly string[] };
 
 /**
- * The first API shard runs the Tear models for all of them, so its log has to
- * show that each one ran and passed.
+ * Verify the first shard when it owns the models. The queue host checks the same proof.
  */
 export const assertApiModelsExecuted = ({
   shard,
@@ -253,6 +252,14 @@ export const assertApiModelsExecuted = ({
   if (shard !== API_TEST_SHARD_IDS[0] || !taskIds.includes("@stll/api#test")) {
     return;
   }
+  assertTearLog(shard, output, models);
+};
+
+const assertTearLog = (
+  shard: string,
+  output: string,
+  models: readonly string[],
+) => {
   const passed = new Set(
     [
       ...Bun.stripANSI(output).matchAll(
@@ -283,7 +290,13 @@ export const taskWarnings = (output: string): readonly string[] => [
   ),
 ];
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "--verify-tear") {
+  const output = readFileSync(
+    process.argv[3] ?? panic("Missing Tear output"),
+    "utf-8",
+  );
+  assertTearLog("code-quality-api (lib)", output, apiTearModels());
+} else if (import.meta.main) {
   const shard = parseShard(process.argv.slice(2));
   const count = Number(
     process.env["API_TEST_SHARD_COUNT"] || API_TEST_SHARD_IDS.length,
@@ -301,12 +314,14 @@ if (import.meta.main) {
     }
     const taskIds = plan.tasks.map(({ taskId }) => taskId);
     assertApiShardExecuted({ shard, count, taskIds, output });
-    assertApiModelsExecuted({
-      shard,
-      taskIds,
-      output,
-      models: apiTearModels(),
-    });
+    if (process.env["API_TEAR_MODELS"] !== "other-shard") {
+      assertApiModelsExecuted({
+        shard,
+        taskIds,
+        output,
+        models: apiTearModels(),
+      });
+    }
   } else {
     process.stdout.write(
       process.argv[2] === "--api-shard"

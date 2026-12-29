@@ -368,7 +368,15 @@ impl PendingLinkedAccount {
     self,
     config: &serde_json::Value,
   ) -> Result<LinkedAccount, String> {
-    let account = server_account(config)?;
+    let mut account = server_account(config)?;
+    // Only the organization label from this authenticated link belongs to
+    // this identity. Never carry a previous label or trust one on the profile.
+    account.organization_name = config
+      .get("organizationName")
+      .and_then(serde_json::Value::as_str)
+      .map(str::trim)
+      .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))
+      .map(str::to_owned);
     let identity: DesktopAccountIdentity = config
       .get("identity")
       .cloned()
@@ -2023,12 +2031,41 @@ pub(crate) enum ConnectionStart {
 
 /// Read just the owner of the saved link. Its device proof may be missing;
 /// never use the old credential to start or redeem this challenge.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 struct ReconnectTarget {
   current: crate::account_switch::CurrentAccount,
   current_email: String,
+  labels: SwitchLabels,
   web_origin: String,
   revision: u64,
+}
+
+// A change of display labels is not a change of link.
+impl PartialEq for ReconnectTarget {
+  fn eq(&self, other: &Self) -> bool {
+    self.current == other.current
+      && self.current_email == other.current_email
+      && self.web_origin == other.web_origin
+      && self.revision == other.revision
+  }
+}
+impl Eq for ReconnectTarget {}
+
+#[derive(Clone)]
+struct SwitchLabels {
+  name: Option<String>,
+  organization: Option<String>,
+  namespace: String,
+}
+
+impl From<&LinkedAccount> for SwitchLabels {
+  fn from(saved: &LinkedAccount) -> Self {
+    Self {
+      name: saved.account.name.clone(),
+      organization: saved.account.organization_name.clone(),
+      namespace: saved.local_data_namespace(),
+    }
+  }
 }
 
 impl ReconnectTarget {
@@ -2038,6 +2075,7 @@ impl ReconnectTarget {
     )?;
     Ok(Self {
       current: saved.current_account(),
+      labels: SwitchLabels::from(&saved),
       current_email: saved.account.email,
       web_origin: saved.web_origin,
       revision,
@@ -2560,6 +2598,7 @@ enum Redemption<'a> {
     fresh: &'a crate::device_proof::FreshDeviceKey,
     current: crate::account_switch::CurrentAccount,
     current_email: String,
+    labels: SwitchLabels,
   },
 }
 
@@ -2581,6 +2620,7 @@ fn plan_redemption<'a>(
       fresh,
       current: target.current.clone(),
       current_email: target.current_email.clone(),
+      labels: target.labels.clone(),
     }),
     ChallengeKey::Switch(fresh) => Ok(match saved {
       None => Redemption::Fresh(fresh),
@@ -2589,6 +2629,7 @@ fn plan_redemption<'a>(
         fresh,
         current: saved.current_account(),
         current_email: saved.account.email.clone(),
+        labels: SwitchLabels::from(saved),
       },
     }),
   }
@@ -2716,6 +2757,7 @@ async fn redeem_browser_connection(
       fresh,
       current,
       current_email,
+      labels,
     } => {
       return crate::account_switch::switch_account(
         &AccountSwitch {
@@ -2727,6 +2769,10 @@ async fn redeem_browser_connection(
         &crate::account_switch::SwitchOffer {
           current: &current,
           current_email: &current_email,
+          current_name: labels.name.as_deref(),
+          current_organization: labels.organization.as_deref(),
+          namespace: &labels.namespace,
+          name: account.name.as_deref(),
           email: &account.email,
           organization_name: &organization_name,
         },
@@ -2847,6 +2893,14 @@ impl crate::account_switch::SwitchHost for AccountSwitch<'_> {
     } else {
       ConnectionConfirmation::Switch {
         current_email: offer.current_email,
+        current_name: offer.current_name,
+        current_organization: offer.current_organization,
+        name: offer.name,
+        days: crate::transcribe_history::switch_retention(
+          self.issued.app,
+          offer.namespace,
+        )
+        .await,
         email: offer.email,
         organization_name: offer.organization_name,
       }
@@ -3492,6 +3546,7 @@ mod tests {
         organization_id: "org_fixture".into(),
       },
       account: LinkedAccountSnapshot {
+        organization_name: None,
         email: "desktop@example.test".into(),
         name: None,
         verified_at: chrono::Utc::now().to_rfc3339(),
@@ -3803,11 +3858,52 @@ mod tests {
   }
 
   #[test]
+  fn older_links_round_trip_the_new_profile_without_its_display_label() {
+    // The old record and identity reject unknown fields. Only the nested
+    // account profile accepts a label it does not yet know.
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct OldLink {
+      api_base_url: String,
+      web_origin: String,
+      account: OldProfile,
+      identity: DesktopAccountIdentity,
+      credential: DesktopAccountCredential,
+    }
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct OldProfile {
+      email: String,
+      name: Option<String>,
+      verified_at: String,
+    }
+
+    let mut linked = fixture("stella_dr_fixture", 60);
+    let namespace = linked.local_data_namespace();
+    let original = serde_json::to_string(&linked).unwrap();
+    let owner = ReconnectTarget::read(&original, 7).unwrap();
+    linked.account.organization_name = Some("Aster Legal".into());
+    let record = serde_json::to_string(&linked).unwrap();
+    let target = ReconnectTarget::read(&record, 7).unwrap();
+    assert!(target == owner);
+    assert_eq!(target.labels.organization.as_deref(), Some("Aster Legal"));
+    assert_eq!(target.labels.namespace, namespace);
+    let old: OldLink = serde_json::from_str(&record).unwrap();
+    let rewritten = serde_json::to_string(&old).unwrap();
+    assert_eq!(rewritten, original);
+    let restored: LinkedAccount = serde_json::from_str(&rewritten).unwrap();
+    assert!(restored.account.organization_name.is_none());
+    assert_eq!(restored.local_data_namespace(), namespace);
+  }
+
+  #[test]
   fn authenticated_config_is_the_only_saved_profile_source() {
     let account = pending("stella_dr_fixture")
       .with_server_account(&serde_json::json!({
         "identity": {"userId": "user_server", "organizationId": "org_server"},
+        "organizationName": "Aster Legal",
         "account": {
+          "organizationName": "Other",
           "email": "server@example.test",
           "name": "Server Profile",
           "verifiedAt": "2026-09-12T20:00:00Z"
@@ -3815,6 +3911,10 @@ mod tests {
       }))
       .unwrap();
     assert_eq!(account.account.email, "server@example.test");
+    assert_eq!(
+      account.account.organization_name.as_deref(),
+      Some("Aster Legal")
+    );
     assert_eq!(account.identity.user_id, "user_server");
     assert_eq!(account.identity.organization_id, "org_server");
 

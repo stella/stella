@@ -316,23 +316,33 @@ describe.skipIf(!enabled)("a repeated edit-session request", () => {
 
   test("stores concurrent duplicates once and gives both the same token", async () => {
     const opened = await openBrowser();
-    const { session } = await fixture.read();
-    // The first writer holds the session row while its upload is in flight.
-    const upload = fixture.store.holdNext({
-      method: "PUT",
-      keyIncludes: session.checkpointFileId,
-    });
+    // Both requests are accepted before either has stored its file.
+    const uploads = [1, 2].map(() =>
+      fixture.store.holdNext({
+        method: "PUT",
+        keyIncludes: fixture.f.workspaceId,
+      }),
+    );
     const requests = [fixture.save(opened, first), fixture.save(opened, first)];
-    await upload.reached;
-    upload.release();
+    await Promise.all(uploads.map(async ({ reached }) => await reached));
+    for (const upload of uploads) {
+      upload.release();
+    }
     const [one, other] = await Promise.all(requests);
 
     expect(one?.rotatedSessionToken).toBe(
       other?.rotatedSessionToken ?? panic("A duplicate got no token"),
     );
     const state = await fixture.read();
-    expect(state.draftWrites).toBe(1);
     expect(state.session.checkpointSha256Hex).toBe(sha256Hex(first));
+    // One of the two files is the draft, and the other is gone.
+    const drafts = [...fixture.store.objects.keys()].filter(
+      (path) =>
+        path.includes(fixture.f.workspaceId) &&
+        !path.endsWith(fixture.document.key),
+    );
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toContain(state.session.checkpointFileId);
   });
 
   test("refuses other content, and a delayed copy, under a consumed token", async () => {

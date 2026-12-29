@@ -1,3 +1,4 @@
+import type { useTransition } from "react";
 import { Suspense, use, useRef, useState } from "react";
 
 import { Result } from "better-result";
@@ -27,6 +28,9 @@ const LANDING_MARGIN = 96;
 export const EntityDetailSheet = ({
   commentId,
   entityId,
+  fallbackHeader,
+  inline = false,
+  transition,
   onDeleted,
   source,
   workspaceId,
@@ -34,6 +38,9 @@ export const EntityDetailSheet = ({
   /** The comment to open a task at. */
   commentId?: string | undefined;
   entityId: string;
+  fallbackHeader?: React.ReactNode;
+  inline?: boolean;
+  transition: ReturnType<typeof useTransition>;
   onDeleted: () => void;
   source: AccessTokenSource;
   workspaceId: string;
@@ -81,11 +88,21 @@ export const EntityDetailSheet = ({
       keyboardShouldPersistTaps="handled"
       style={[styles.sheet, { backgroundColor: colors.card }]}
     >
-      <Suspense fallback={<Loader style={styles.loading} />}>
+      <Suspense
+        fallback={
+          <>
+            {fallbackHeader}
+            <Loader style={styles.loading} />
+          </>
+        }
+      >
         <LoadedEntity
           commentId={commentId}
           load={load}
           onCommentShown={landOnComment}
+          fallbackHeader={fallbackHeader}
+          inline={inline}
+          transition={transition}
           onDeleted={onDeleted}
           source={source}
           workspaceId={workspaceId}
@@ -99,6 +116,9 @@ const LoadedEntity = ({
   commentId,
   load,
   onCommentShown,
+  fallbackHeader,
+  inline = false,
+  transition,
   onDeleted,
   source,
   workspaceId,
@@ -106,6 +126,9 @@ const LoadedEntity = ({
   commentId: string | undefined;
   load: Promise<Result<EntityDetail, ApiError>>;
   onCommentShown: (row: React.ComponentRef<typeof View>) => void;
+  fallbackHeader?: React.ReactNode;
+  inline?: boolean;
+  transition: ReturnType<typeof useTransition>;
   onDeleted: () => void;
   source: AccessTokenSource;
   workspaceId: string;
@@ -118,9 +141,12 @@ const LoadedEntity = ({
 
   if (Result.isError(result)) {
     return result.error._tag === "SignedOutError" ? null : (
-      <Text style={[styles.failed, { color: colors.muted }]}>
-        {t("loadFailed")}
-      </Text>
+      <>
+        {fallbackHeader}
+        <Text style={[styles.failed, { color: colors.muted }]}>
+          {t("loadFailed")}
+        </Text>
+      </>
     );
   }
 
@@ -132,7 +158,10 @@ const LoadedEntity = ({
         commentId={commentId}
         matterId={workspaceId}
         onCommentShown={onCommentShown}
-        onDeleted={onDeleted}
+        fallbackHeader={fallbackHeader}
+        inline={inline}
+        transition={transition}
+        onClose={onDeleted}
         source={source}
         taskId={entity.entityId}
       />
@@ -163,6 +192,7 @@ const LoadedEntity = ({
 
   return (
     <>
+      {fallbackHeader}
       <Text
         accessibilityRole="header"
         style={[

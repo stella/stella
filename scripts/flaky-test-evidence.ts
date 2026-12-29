@@ -50,12 +50,14 @@ export const flakeReportFileSchema = v.object({
 });
 export type FlakeReportFile = v.InferInput<typeof flakeReportFileSchema>;
 
+const quarantineJobs = [...FULL_TEST_JOB_SHARDS, "api-tear"] as const;
+
 export const quarantineArtifactName = (
-  shard: (typeof FULL_TEST_JOB_SHARDS)[number],
+  shard: (typeof quarantineJobs)[number],
 ): string => `flaky-test-quarantine-${shard}`;
 
-/** The outcomes of quarantined tests: one artifact per ci-tests matrix job. */
-export const QUARANTINE_EVIDENCE = FULL_TEST_JOB_SHARDS.map((shard) => ({
+/** The outcomes of quarantined tests: one per test shard and one for queue models. */
+export const QUARANTINE_EVIDENCE = quarantineJobs.map((shard) => ({
   workflows: [CI_WORKFLOW],
   artifact: quarantineArtifactName(shard),
   file: ".jsonl",
