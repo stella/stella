@@ -144,7 +144,10 @@ describe("which routes an API access token opens", () => {
           client,
           method,
           route,
-          scopes: [entry.scope],
+          scopes: [
+            entry.scope,
+            ...("alsoScope" in entry ? [entry.alsoScope] : []),
+          ],
         }),
       ).toEqual({ admitted: true });
       expect(
@@ -200,7 +203,9 @@ describe("which routes an API access token opens", () => {
 
   test("the mobile app asks for every scope a listed route requires", () => {
     const routeScopes = new Set(
-      Object.values(API_OAUTH_ROUTES).map(({ scope }) => scope),
+      Object.values(API_OAUTH_ROUTES).flatMap((entry) =>
+        "alsoScope" in entry ? [entry.scope, entry.alsoScope] : [entry.scope],
+      ),
     );
     expect(
       [...routeScopes].filter((scope) => !MOBILE_SCOPES.includes(scope)),
@@ -429,7 +434,8 @@ describe("which routes an API access token opens", () => {
         scopes: MOBILE_SCOPES.filter((scope) => scope !== "stella:chat"),
       }),
     ).toEqual({ admitted: false, reason: "scope" });
-    // Attaching opens no chat route beyond the conversation the app holds.
+    // Every chat route a token opens. Deleting or renaming a chat, rewriting a
+    // queued message and the organization's chat settings stay closed.
     expect(
       Object.keys(API_OAUTH_ROUTES).filter((key) => key.includes(" /v1/chat")),
     ).toEqual([
@@ -449,6 +455,28 @@ describe("which routes an API access token opens", () => {
       "POST /v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer",
       "GET /v1/chat/threads/:threadId/messages/:messageId/local-files/undo",
       "POST /v1/chat/threads/:threadId/messages/:messageId/local-files/undo",
+      "POST /v1/chat/threads/:threadId/shares/messages/:messageId/comments",
+      "GET /v1/chat/threads/:threadId/shares",
+      "POST /v1/chat/threads/:threadId/shares",
+      "PATCH /v1/chat/threads/:threadId/shares/members/:userId",
+      "DELETE /v1/chat/threads/:threadId/shares/members/:userId",
+      "PUT /v1/chat/threads/:threadId/shares/matter",
+      "DELETE /v1/chat/threads/:threadId/shares/matter",
+      "DELETE /v1/chat/threads/:threadId/shares/me",
+      "POST /v1/chat/threads/:threadId/fork",
+      "GET /v1/chat/threads/:threadId/queue",
+      "POST /v1/chat/threads/:threadId/queue",
+      "PUT /v1/chat/threads/:threadId/queue/hold",
+      "DELETE /v1/chat/threads/:threadId/queue/hold",
+      "GET /v1/chat/threads/:threadId/queue/:messageId",
+      "DELETE /v1/chat/threads/:threadId/queue/:messageId",
+      "POST /v1/chat/threads/:threadId/queue/:messageId/move",
+      "POST /v1/chat/threads/:threadId/queue/:messageId/send-now",
+      "GET /v1/chat/threads/:threadId/limit-reminder",
+      "PUT /v1/chat/threads/:threadId/limit-reminder",
+      "DELETE /v1/chat/threads/:threadId/limit-reminder",
+      "GET /v1/chat/threads/:threadId/file-documents",
+      "POST /v1/chat/threads/:threadId/files/:fileId/document",
       "GET /v1/chat/threads/:threadId/people",
       "GET /v1/chat/threads/:threadId/comments",
       "POST /v1/chat/threads/:threadId/messages/:messageId/comments",
@@ -670,7 +698,7 @@ describe("which routes an API access token opens", () => {
     }
   });
 
-  test("the person's event stream opens at the read scope, its siblings never", () => {
+  test("the person's event stream opens at the read scope, announcing never", () => {
     const events = {
       method: "GET",
       route: "/v1/notifications/events",
@@ -685,16 +713,59 @@ describe("which routes an API access token opens", () => {
       }),
     ).toEqual({ admitted: false, reason: "scope" });
     for (const [method, route] of [
-      ["GET", "/v1/notifications"],
-      ["POST", "/v1/notifications/read-all"],
       ["POST", "/v1/notifications/announcements"],
-      ["PATCH", "/v1/notifications/:notificationId/read"],
       ["GET", "/workspaces/:workspaceId/events"],
     ] as const) {
       expect(
         admitApiAccessTokenRoute({ method, route, scopes: MOBILE_SCOPES }),
       ).toEqual({ admitted: false, reason: "route" });
     }
+  });
+
+  test("the person's notifications open to the mobile app alone", () => {
+    for (const [method, route, scope] of [
+      ["GET", "/v1/notifications", "stella:read"],
+      [
+        "PATCH",
+        "/v1/notifications/:notificationId/read",
+        "stella:matters_write",
+      ],
+      ["POST", "/v1/notifications/read-all", "stella:matters_write"],
+    ] as const) {
+      expect(
+        admitApiAccessTokenRoute({
+          client: "mobile",
+          method,
+          route,
+          scopes: [scope],
+        }),
+      ).toEqual({ admitted: true });
+      expect(
+        admitApiAccessTokenRoute({ method, route, scopes: MOBILE_SCOPES }),
+      ).toEqual({ admitted: false, reason: "client" });
+    }
+  });
+
+  test("saving a chat's file to a matter needs the chat and the documents scope", () => {
+    const save = {
+      client: "mobile",
+      method: "POST",
+      route: "/v1/chat/threads/:threadId/files/:fileId/document",
+    } as const;
+    for (const missing of ["stella:chat", "stella:documents_write"]) {
+      expect(
+        admitApiAccessTokenRoute({
+          ...save,
+          scopes: MOBILE_SCOPES.filter((scope) => scope !== missing),
+        }),
+      ).toEqual({ admitted: false, reason: "scope" });
+    }
+    expect(
+      admitApiAccessTokenRoute({
+        ...save,
+        scopes: ["stella:chat", "stella:documents_write"],
+      }),
+    ).toEqual({ admitted: true });
   });
 
   test("search results open at the read scope", () => {
