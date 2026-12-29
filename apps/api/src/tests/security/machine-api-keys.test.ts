@@ -32,13 +32,9 @@ import { McpAuthenticationError } from "@/api/mcp/errors";
 const verifyApiKey = mock();
 const resolveMemberAuthorization = mock();
 
-/** A key table without the presented key. */
+/** A key store without the presented key. */
 const noStoredKey = {
-  select: () => ({
-    from: () => ({
-      where: () => ({ limit: async () => await Promise.resolve([]) }),
-    }),
-  }),
+  adapter: { findOne: async () => await Promise.resolve(null) },
 };
 
 const resolveMachineApiKeySession = async (
@@ -48,7 +44,7 @@ const resolveMachineApiKeySession = async (
   await resolveMachineApiKeySessionWithDependencies(credential, {
     ...options,
     verifyApiKey,
-    db: noStoredKey,
+    getAuthContext: async () => await Promise.resolve(noStoredKey),
     resolveAuthorization: resolveMemberAuthorization,
   });
 

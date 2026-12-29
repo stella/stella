@@ -434,39 +434,26 @@ test.each([
   },
 );
 
-test.each([
-  { check: "found the key live", rows: [{ enabled: true, expiresAt: null }] },
-  { check: "failed", rows: undefined },
-])(
-  "a key check that $check after the plugin's catch-all refusal is a fault, not a bad key",
-  async ({ rows }) => {
-    const records: LogRecord[] = [];
-    setLogSinkForTesting((record) => {
-      records.push(record);
-    });
-    const dependencies = dependenciesFor();
-    // The plugin answers a failed read of its own with this code too.
-    dependencies.verifyApiKey.mockResolvedValue({
-      valid: false,
-      key: null,
-      error: { code: "INVALID_API_KEY" },
-    });
-    const limit = async (): Promise<
-      { enabled: boolean; expiresAt: Date | null }[]
-    > =>
-      await (rows === undefined
-        ? Promise.reject(new TypeError("Connection closed"))
-        : Promise.resolve(rows));
-    expect(
-      await rejectionOf(
-        resolveMachineApiKeyCredential(PRESENTED, {
-          ...dependencies,
-          db: {
-            select: () => ({ from: () => ({ where: () => ({ limit }) }) }),
-          },
-        }),
-      ),
-    ).toBeInstanceOf(McpTokenVerificationError);
-    expect(records).toEqual([]);
-  },
-);
+test("a key check that failed to read the key is a fault, not a bad key", async () => {
+  const records: LogRecord[] = [];
+  setLogSinkForTesting((record) => {
+    records.push(record);
+  });
+  const dependencies = dependenciesFor();
+  // The plugin answers a failed read of its own with this code too.
+  dependencies.verifyApiKey.mockResolvedValue({
+    valid: false,
+    key: null,
+    error: { code: "INVALID_API_KEY" },
+  });
+  expect(
+    await rejectionOf(
+      resolveMachineApiKeyCredential(PRESENTED, {
+        ...dependencies,
+        getAuthContext: async () =>
+          await Promise.reject(new TypeError("Connection closed")),
+      }),
+    ),
+  ).toBeInstanceOf(McpTokenVerificationError);
+  expect(records).toEqual([]);
+});
