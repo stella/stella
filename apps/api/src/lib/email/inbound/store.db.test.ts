@@ -89,6 +89,7 @@ const candidate = (sender: string): Candidate => {
     sender,
     authentication,
     attachments: [],
+    covering: null,
     message: {
       direction: "out",
       channel: "email",

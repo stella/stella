@@ -112,13 +112,18 @@ type ClassifiedDelivery =
   | { status: "unverified"; sender: string }
   | ({ status: "refused"; reason: InboundRefusalReason } & UnfiledDelivery)
   | ({ status: "unchecked" } & UnfiledDelivery)
-  | {
+  | ({
       status: "candidate";
       sender: string;
-      message: Extract<ParsedCorrespondence, { source: "delivery" }>;
-      attachments: InboundAttachment[];
       authentication: MailAuthentication;
-    };
+      /** What a forwarder sent with the original, a record of its own. */
+      covering: DeliveredMessage | null;
+    } & DeliveredMessage);
+
+type DeliveredMessage = {
+  message: Extract<ParsedCorrespondence, { source: "delivery" }>;
+  attachments: InboundAttachment[];
+};
 
 /**
  * Whether the transport will offer the message again by itself. On its `last`
@@ -450,12 +455,13 @@ const classifyMessage = async ({
     });
   }
   const message = { ...parsed.value.message, from };
+  const authenticatedSender = {
+    address: outerSender,
+    ...projectAuthentication(authentication),
+  };
   const provenance = await projectProvenance({
     parsed: parsed.value,
-    authenticatedSender: {
-      address: outerSender,
-      ...projectAuthentication(authentication),
-    },
+    authenticatedSender,
     verifyOriginal,
   });
   if (provenance.isErr()) {
@@ -467,6 +473,8 @@ const classifyMessage = async ({
       unchecked: { status: "unchecked", ...unfiled },
     });
   }
+  const covering =
+    parsed.value.forwardSource === "none" ? null : parsed.value.covering;
   return Result.ok({
     status: "candidate",
     sender: outerSender,
@@ -478,6 +486,20 @@ const classifyMessage = async ({
       sender: outerSender,
       receivedAt,
     }),
+    covering: covering && {
+      attachments: covering.attachments,
+      message: correspondenceFromMessage({
+        message: { ...covering, from: outerSender },
+        provenance: {
+          source: "delivery",
+          intake: INTAKE.none,
+          authenticatedSender,
+          originalSignature: null,
+        },
+        sender: outerSender,
+        receivedAt,
+      }),
+    },
   });
 };
 

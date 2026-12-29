@@ -88,6 +88,7 @@ if (!databaseUrl || !runPostgresTests) {
           sender,
           authentication,
           attachments: [],
+          covering: null,
           message: {
             direction: "out",
             channel: "email",

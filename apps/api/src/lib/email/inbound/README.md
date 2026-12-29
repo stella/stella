@@ -55,7 +55,18 @@ failed filing. The development command leaves source-file retention to its calle
 The record and each filer converge under unique keys. Matching extracts forwarded
 by colleagues share one record, retaining the initial delivery's authentication
 and recording each distinct filer. Intake is part of the key, so a direct delivery
-cannot merge with an extracted original. Attachment completion
+cannot merge with an extracted original.
+
+What a forwarder sent with an original (own text, further files) is a record of its
+own, filed in the original's transaction and linked to it in
+`correspondence_coverings`: both are filed or neither. An attached original leaves
+the covering's files; with a quoted original the files stay with the original,
+because the message does not say whose they are. The attachment limit counts both
+records together. A covering is always a direct delivery and an original never is,
+so links do not chain. The matter's list and activity show the original; the
+covering stays, as an entry of its own, once its original is gone.
+
+Attachment completion
 commits each document and ordinal link atomically through `createEntityFromBuffer`.
 A replay resumes missing ordinals, including after an uncertain commit. MIME parts
 are sorted by their content fingerprint, so reordered deliveries converge. A

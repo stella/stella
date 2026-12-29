@@ -397,6 +397,9 @@ export const ENUM_COLUMN_ROLES = {
   correspondence_drop_logs: {
     reason: ATTRIBUTE,
   },
+  correspondence_coverings: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   correspondence_filers: {
     entity_feature_gate: ATTRIBUTE,
   },

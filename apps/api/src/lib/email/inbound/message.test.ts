@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import assert from "node:assert/strict";
 import PostalMime from "postal-mime";
 
+import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
@@ -662,6 +663,159 @@ describe("inbound MIME normalization", () => {
     const first = await parseValidInboundMessage(forwarded("Please file"));
     const second = await parseValidInboundMessage(forwarded("FYI"));
     expect(first.message.contentHash).toBe(second.message.contentHash);
+  });
+
+  const originalLines = [
+    "From: Author <author@outside.test>",
+    "To: Member <member@example.test>",
+    "Subject: Original subject",
+    "Date: Fri, 25 Sep 2026 11:00:00 +0000",
+    "Message-ID: <original@outside.test>",
+  ];
+  const part = (...lines: string[]) => ["--outer", ...lines];
+  const note = part("Content-Type: text/plain", "", "Note the deadline.");
+  const file = (name: string) =>
+    part(
+      "Content-Type: application/pdf",
+      `Content-Disposition: attachment; filename="${name}"`,
+      "",
+      `Bytes of ${name}`,
+    );
+  const attachedMail = (...files: string[]) =>
+    part(
+      "Content-Type: message/rfc822",
+      'Content-Disposition: attachment; filename="original.eml"',
+      "",
+      ...originalLines,
+      "Content-Type: multipart/mixed; boundary=inner",
+      "",
+      "--inner",
+      "Content-Type: text/plain",
+      "",
+      "Original body.",
+      ...files.flatMap((name) => ["--inner", ...file(name).slice(1)]),
+      "--inner--",
+    );
+  const quotedMail = [
+    "",
+    "---------- Forwarded message ---------",
+    ...originalLines.slice(0, 4),
+    "",
+    "Original body.",
+  ];
+  const forward = async (...parts: string[][]) =>
+    await parseInboundMessage(
+      message(
+        `${baseHeaders}\nContent-Type: multipart/mixed; boundary=outer`,
+        [...parts.flat(), "--outer--"].join("\r\n"),
+      ),
+    );
+  const names = (attachments: { fileName: string }[]) =>
+    attachments
+      .map(({ fileName }) => String(fileName))
+      .toSorted(compareCodeUnit);
+
+  type ForwardCase = {
+    name: string;
+    parts: string[][];
+    original: string[];
+    covering: { text: string; files: string[] } | null;
+  };
+  test.each<ForwardCase>([
+    {
+      name: "an attached original keeps the note and the other files with their sender",
+      parts: [note, attachedMail("brief.pdf"), file("contract.pdf")],
+      original: ["brief.pdf"],
+      covering: { text: "Note the deadline.", files: ["contract.pdf"] },
+    },
+    {
+      name: "an attached original with only another file beside it",
+      parts: [attachedMail(), file("contract.pdf")],
+      original: [],
+      covering: { text: "", files: ["contract.pdf"] },
+    },
+    {
+      name: "a quoted original keeps the files, whose place is unknown",
+      parts: [[...note, ...quotedMail], file("contract.pdf")],
+      original: ["contract.pdf"],
+      covering: { text: "Note the deadline.", files: [] },
+    },
+    {
+      name: "a bare attached original has nothing sent with it",
+      parts: [attachedMail("brief.pdf")],
+      original: ["brief.pdf"],
+      covering: null,
+    },
+    {
+      name: "a bare quoted original has nothing sent with it",
+      parts: [part("Content-Type: text/plain", "", ...quotedMail)],
+      original: [],
+      covering: null,
+    },
+  ])("$name", async ({ parts, original, covering }) => {
+    const parsed = (await forward(...parts)).unwrap();
+    assert.ok(parsed.forwardSource !== "none");
+    expect(parsed.message).toMatchObject({
+      messageId:
+        parsed.forwardSource === "attached" ? "<original@outside.test>" : null,
+      text: "Original body.",
+    });
+    expect(names(parsed.message.attachments)).toEqual(original);
+    expect(
+      parsed.covering && {
+        from: parsed.covering.from,
+        messageId: parsed.covering.messageId,
+        text: parsed.covering.text,
+        files: names(parsed.covering.attachments),
+      },
+    ).toEqual(
+      covering && {
+        from: "member@example.test",
+        messageId: "<wrapper@example.test>",
+        ...covering,
+      },
+    );
+  });
+
+  test("a covering note written as a web page is kept, an empty one is not", async () => {
+    const page = (body: string) => part("Content-Type: text/html", "", body);
+    const noted = (
+      await forward(page("<p>Note the <b>deadline</b>.</p>"), attachedMail())
+    ).unwrap();
+    assert.ok(noted.forwardSource === "attached");
+    expect(noted.covering?.html).toContain("<b>deadline</b>");
+    const empty = (
+      await forward(page("<div><br></div>"), attachedMail())
+    ).unwrap();
+    assert.ok(empty.forwardSource === "attached");
+    expect(empty.covering).toBeNull();
+  });
+
+  test("several attached mails all stay as files of the member's message", async () => {
+    const parsed = (
+      await forward(note, attachedMail("one.pdf"), attachedMail("two.pdf"))
+    ).unwrap();
+    expect(parsed.forwardSource).toBe("none");
+    expect(parsed.message.text).toBe("Note the deadline.");
+    expect(names(parsed.message.attachments)).toEqual([
+      "original.eml",
+      "original.eml",
+    ]);
+  });
+
+  test("the attachment limit counts the original and what came with it together", async () => {
+    const files = Array.from(
+      { length: INBOUND_MAIL_LIMITS.attachmentCount },
+      (_, index) => `file-${index}.pdf`,
+    );
+    const split = async (beside: string[]) =>
+      await forward(note, attachedMail(...files.slice(1)), ...beside.map(file));
+    expect((await split(["beside.pdf"])).isOk()).toBe(true);
+    const refused = await split(["beside.pdf", "one-too-many.pdf"]);
+    expect(refused.isErr() && refused.error).toMatchObject({
+      reason: "tooManyAttachments",
+      outerSender: "member@example.test",
+    });
   });
 
   test("two filers forwarding the same attached message yield one content identity", async () => {

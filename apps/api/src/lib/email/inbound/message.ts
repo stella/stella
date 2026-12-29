@@ -81,9 +81,15 @@ export type ParsedInboundMessage = {
   outerSender: string | null;
   message: NormalizedInboundMessage;
 } & (
-  | { forwardSource: "none" | "inline" }
-  | { forwardSource: "attached"; originalRaw: Uint8Array }
+  | { forwardSource: "none" }
+  | ({ forwardSource: "inline" } & ForwardedWith)
+  | ({ forwardSource: "attached"; originalRaw: Uint8Array } & ForwardedWith)
 );
+
+type ForwardedWith = {
+  /** What the forwarder sent with the original; null when that is nothing. */
+  covering: NormalizedInboundMessage | null;
+};
 
 export type InboundMessageErrorReason =
   | "invalidMime"
@@ -780,9 +786,20 @@ const parseForwardHeaders = (lines: string[], marker: number) => {
   return { headers, index };
 };
 
+const coveringOf = (
+  message: NormalizedInboundMessage,
+): NormalizedInboundMessage | null =>
+  message.text !== "" ||
+  message.attachments.length > 0 ||
+  (message.html !== null && load(message.html).text().trim() !== "")
+    ? message
+    : null;
+
+type InlineForward = ForwardedWith & { message: NormalizedInboundMessage };
+
 const parseInlineForward = (
   outer: NormalizedInboundMessage,
-): NormalizedInboundMessage | null => {
+): InlineForward | null => {
   const lines = outer.text.split("\n");
   const marker = forwardMarkerIndex(lines, outer.subject);
   if (marker === null) {
@@ -829,9 +846,19 @@ const parseInlineForward = (
     messageId: null,
     inReplyTo: null,
     references: [],
+    // Nothing says which of the two a file came with.
     attachments: outer.attachments,
   };
-  return { ...message, contentHash: contentHash(message) };
+  const note = {
+    ...outer,
+    text: normalizeText(lines.slice(0, marker).join("\n")),
+    html: null,
+    attachments: [],
+  };
+  return {
+    message: { ...message, contentHash: contentHash(message) },
+    covering: coveringOf({ ...note, contentHash: contentHash(note) }),
+  };
 };
 
 export const parseInboundMessage = async (
@@ -910,11 +937,32 @@ export const parseInboundMessage = async (
       if (original.isErr()) {
         return original;
       }
+      const outerFields = mimeMessageFields(outerEmail);
+      const beside = normalizeMessage({
+        fields: {
+          ...outerFields,
+          attachments: outerFields.attachments.filter(
+            (attachment) => attachment !== part,
+          ),
+        },
+        date: outerDate,
+        policy: ATTACHMENT_POLICY_BY_SOURCE.delivery,
+      }).mapError(statedBySender);
+      if (beside.isErr()) {
+        return beside;
+      }
+      if (
+        original.value.attachments.length + beside.value.attachments.length >
+        INBOUND_MAIL_LIMITS.attachmentCount
+      ) {
+        return refuse("tooManyAttachments").mapError(statedBySender);
+      }
       return Result.ok({
         outerSender: outerSender.value,
         message: original.value,
         forwardSource: "attached",
         originalRaw: bytes,
+        covering: coveringOf(beside.value),
       } satisfies ParsedInboundMessage);
     }
   }
@@ -930,7 +978,7 @@ export const parseInboundMessage = async (
     forwarded
       ? ({
           outerSender: outerSender.value,
-          message: forwarded,
+          ...forwarded,
           forwardSource: "inline",
         } satisfies ParsedInboundMessage)
       : ({

@@ -10,6 +10,7 @@ import {
   correspondenceAllowedSenderMatters,
   correspondenceAllowedSenders,
   correspondenceAttachments,
+  correspondenceCoverings,
   correspondenceDropLogs,
   correspondenceFilers,
   entities,
@@ -23,6 +24,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { generateInboundAddressToken } from "@/api/lib/email/inbound/address";
 import type { MailVerifier } from "@/api/lib/email/inbound/authentication";
 import {
+  type InboundDeliveryStore,
   InboundPersistenceError,
   ingestInboundMail,
 } from "@/api/lib/email/inbound/ingest";
@@ -43,6 +45,10 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
+
+type InboundPersistenceOptions = Parameters<
+  typeof createInboundMailPersistence
+>[0];
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -83,10 +89,62 @@ const verify: MailVerifier = async ({ fromAddress }) => {
     dmarc: "pass",
   });
 };
+const scopedDbForMatter: InboundPersistenceOptions["scopedDbForMatter"] = (
+  scope,
+) =>
+  createScopedDb(
+    markRlsDatabase(db),
+    [scope.workspaceId],
+    scope.organizationId,
+    scope.userId,
+  );
+/** Files attachments as real rows; `beforeWrite` may fail one of them. */
+const persistWithDocuments = (beforeWrite: () => void) =>
+  createInboundMailPersistence({
+    database: db,
+    scopedDbForMatter,
+    scanAttachment: async ({ bytes, declaredMimeType, fileName }) =>
+      Result.ok(
+        testScannedFile({
+          bytes:
+            bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).buffer,
+          mimeType: declaredMimeType,
+          path: fileName,
+        }),
+      ),
+    createDocument: async ({
+      scopedDb,
+      workspaceId: documentWorkspaceId,
+      fileName,
+      afterCreate,
+    }) => {
+      beforeWrite();
+      const document = {
+        entityId: createSafeId<"entity">(),
+        entityVersionId: createSafeId<"entityVersion">(),
+        fieldId: createSafeId<"field">(),
+        fileName,
+        renamed: false,
+      };
+      await scopedDb(async (tx) => {
+        await tx.insert(entities).values({
+          id: document.entityId,
+          workspaceId: documentWorkspaceId,
+          name: fileName,
+        });
+        await afterCreate?.(tx, document);
+      });
+      return Result.ok(document);
+    },
+  });
 const deliver = async (
   raw: Uint8Array,
   recipientToken = token,
   verifier = verify,
+  persist: InboundDeliveryStore = createInboundMailPersistence({
+    database: db,
+    scopedDbForMatter,
+  }),
 ) =>
   await ingestInboundMail({
     attempt: "retryable",
@@ -101,17 +159,16 @@ const deliver = async (
     inboundDomain: "inbound.example.test",
     verify: verifier,
     scan: "pass",
-    persist: createInboundMailPersistence({
-      database: db,
-      scopedDbForMatter: (scope) =>
-        createScopedDb(
-          markRlsDatabase(db),
-          [scope.workspaceId],
-          scope.organizationId,
-          scope.userId,
-        ),
-    }),
+    persist,
   });
+const coverings = async () =>
+  await fixtureScoped()(
+    async (tx) =>
+      await tx
+        .select()
+        .from(correspondenceCoverings)
+        .where(eq(correspondenceCoverings.organizationId, organizationId)),
+  );
 const records = async () =>
   await fixtureScoped()(
     async (tx) =>
@@ -604,27 +661,197 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await drops()).toHaveLength(0);
     });
 
-    test("authenticated outsider reply is rejected without a record", async () => {
-      const raw = encode(
-        decode(await fixture("member-cc.eml")).replaceAll(
-          "member@example.test",
-          "outsider@outside.test",
-        ),
-      );
-      const result = await deliver(raw);
-      expect(result.isOk() && result.value).toEqual([
-        { status: "dropped", reason: "unauthorized_sender" },
-      ]);
-      expect(await records()).toHaveLength(0);
-      expect(await drops()).toMatchObject([
-        {
-          senderAddress: "outsider@outside.test",
-          reason: "unauthorized_sender",
-        },
-      ]);
+    test.each(["member-cc.eml", "attached-forward.eml"])(
+      "an authenticated outsider's %s is rejected without a record",
+      async (name) => {
+        const raw = encode(
+          decode(await fixture(name)).replaceAll(
+            "member@example.test",
+            "outsider@outside.test",
+          ),
+        );
+        const result = await deliver(raw);
+        expect(result.isOk() && result.value).toEqual([
+          { status: "dropped", reason: "unauthorized_sender" },
+        ]);
+        expect(await records()).toHaveLength(0);
+        expect(await coverings()).toHaveLength(0);
+        expect(await drops()).toMatchObject([
+          {
+            senderAddress: "outsider@outside.test",
+            reason: "unauthorized_sender",
+          },
+        ]);
+      },
+    );
+
+    test("one forward delivered twice at once files its original and its covering once", async () => {
+      const raw = await fixture("attached-forward.eml");
+      const outcomes = await Promise.all([deliver(raw), deliver(raw)]);
+      expect(outcomes.every((outcome) => outcome.isOk())).toBe(true);
+      expect(await records()).toHaveLength(2);
+      expect(await coverings()).toHaveLength(1);
     });
 
-    test("forwarded original converges to one record and two filers", async () => {
+    test("a covering that cannot be filed leaves no original either, and the next try files both", async () => {
+      const raw = await fixture("attached-forward.eml");
+      const persist = createInboundMailPersistence({
+        database: db,
+        scopedDbForMatter,
+      });
+      const refusing: InboundDeliveryStore = async (options) => {
+        const { delivery } = options;
+        if (delivery.status !== "candidate" || delivery.covering === null) {
+          return await persist(options);
+        }
+        const { covering } = delivery;
+        return await persist({
+          ...options,
+          delivery: {
+            ...delivery,
+            covering: {
+              ...covering,
+              message: { ...covering.message, contentHash: "not a hash" },
+            },
+          },
+        });
+      };
+      expect((await deliver(raw, token, verify, refusing)).isErr()).toBe(true);
+      expect(await records()).toHaveLength(0);
+      expect(await coverings()).toHaveLength(0);
+
+      expect((await deliver(raw)).isOk()).toBe(true);
+      expect(await records()).toHaveLength(2);
+      expect(await coverings()).toHaveLength(1);
+    });
+
+    test("a stored covering forwarded again becomes an original of its own, never a chain", async () => {
+      const first = await fixture("attached-forward.eml");
+      const note = [
+        "From: Member <member@example.test>",
+        "To: Matter <matter@example.test>",
+        "Subject: Fwd: Original subject",
+        "Date: Sat, 26 Sep 2026 12:00:00 +0000",
+        "Message-ID: <forward-wrapper@example.test>",
+        "Content-Type: text/plain; charset=UTF-8",
+        "",
+        "Please file this message.",
+      ].join("\r\n");
+      const again = encode(
+        [
+          "From: Colleague <colleague@example.test>",
+          "To: Matter <matter@example.test>",
+          "Subject: Fwd: Fwd: Original subject",
+          "Date: Sat, 26 Sep 2026 13:00:00 +0000",
+          "Message-ID: <forwarded-covering@example.test>",
+          'Content-Type: multipart/mixed; boundary="again"',
+          "",
+          "--again",
+          "Content-Type: text/plain; charset=UTF-8",
+          "",
+          "What the member wrote.",
+          "--again",
+          "Content-Type: message/rfc822",
+          "",
+          note,
+          "--again--",
+          "",
+        ].join("\r\n"),
+      );
+      for (const raw of [first, again, first, again]) {
+        expect((await deliver(raw)).isOk()).toBe(true);
+      }
+      const stored = await records();
+      expect(stored).toHaveLength(4);
+      // The first covering and the second original hold one and the same message.
+      expect(new Set(stored.map(({ contentHash }) => contentHash)).size).toBe(
+        3,
+      );
+      const links = await coverings();
+      expect(links).toHaveLength(2);
+      const originals = new Set(links.map(({ originalId }) => originalId));
+      expect(originals.size).toBe(2);
+      expect(
+        links.filter(({ coveringId }) => originals.has(coveringId)),
+      ).toEqual([]);
+    });
+
+    test("a covering's missing file is completed by the next try, each file on its own record", async () => {
+      const file = (name: string) =>
+        [
+          `Content-Type: text/plain; name=${name}`,
+          `Content-Disposition: attachment; filename="${name}"`,
+          "",
+          name,
+        ].join("\r\n");
+      const raw = encode(
+        [
+          "From: Member <member@example.test>",
+          "To: Matter <matter@example.test>",
+          "Subject: Fwd: Original",
+          "Date: Sat, 26 Sep 2026 12:00:00 +0000",
+          "Message-ID: <covering-files@example.test>",
+          'Content-Type: multipart/mixed; boundary="outer"',
+          "",
+          "--outer",
+          file("from-the-forwarder.txt"),
+          "--outer",
+          "Content-Type: message/rfc822",
+          "",
+          "From: Author <author@outside.test>",
+          "To: Member <member@example.test>",
+          "Subject: Original",
+          "Message-ID: <covered-files@outside.test>",
+          'Content-Type: multipart/mixed; boundary="inner"',
+          "",
+          "--inner",
+          file("from-the-author.txt"),
+          "--inner--",
+          "--outer--",
+          "",
+        ].join("\r\n"),
+      );
+      let writes = 0;
+      const persist = persistWithDocuments(() => {
+        writes += 1;
+        if (writes === 2) {
+          throw new Error("injected document failure");
+        }
+      });
+      const filed = async () =>
+        await fixtureScoped()(
+          async (tx) =>
+            await tx
+              .select({
+                filename: correspondenceAttachments.filename,
+                intake: correspondence.intake,
+              })
+              .from(correspondenceAttachments)
+              .innerJoin(
+                correspondence,
+                eq(
+                  correspondence.id,
+                  correspondenceAttachments.correspondenceId,
+                ),
+              )
+              .orderBy(correspondenceAttachments.filename),
+        );
+      const original = {
+        filename: "from-the-author.txt",
+        intake: "forwarded_attachment" as const,
+      };
+      expect((await deliver(raw, token, verify, persist)).isErr()).toBe(true);
+      expect(await filed()).toEqual([original]);
+      for (let again = 0; again < 2; again += 1) {
+        expect((await deliver(raw, token, verify, persist)).isOk()).toBe(true);
+        expect(await filed()).toEqual([
+          original,
+          { filename: "from-the-forwarder.txt", intake: "direct" },
+        ]);
+      }
+    });
+
+    test("forwarded original converges to one record and two filers, each with their own covering", async () => {
       const original = await fixture("attached-forward.eml");
       const colleague = encode(
         decode(original).replace(
@@ -636,7 +863,10 @@ if (!databaseUrl || !runPostgresTests) {
       for (const raw of [original, colleague, original, colleague]) {
         expect((await deliver(raw)).isOk()).toBe(true);
       }
-      expect(await records()).toMatchObject([
+      const filed = (await records()).toSorted((left, right) =>
+        compareCodeUnit(left.from.address, right.from.address),
+      );
+      expect(filed).toMatchObject([
         {
           direction: "in",
           intake: "forwarded_attachment",
@@ -645,10 +875,23 @@ if (!databaseUrl || !runPostgresTests) {
           from: { address: "author@outside.test" },
           bodyText: "Original body.",
         },
+        ...["colleague@example.test", "member@example.test"].map((address) => ({
+          intake: "direct",
+          authenticatedSenderAddress: address,
+          originalSignature: null,
+          from: { address },
+          bodyText: "Please file this message.",
+        })),
       ]);
-      const filedUserIds = (await filers()).map(
-        ({ filedByUserId }) => filedByUserId,
+      const [covered, ...sent] = filed.map(({ id }) => id);
+      const links = await coverings();
+      expect(links).toMatchObject(sent.map(() => ({ originalId: covered })));
+      expect(links.map(({ coveringId }) => coveringId).toSorted()).toEqual(
+        sent.toSorted(),
       );
+      const filedUserIds = (await filers())
+        .filter(({ correspondenceId }) => correspondenceId === covered)
+        .map(({ filedByUserId }) => filedByUserId);
       expect(filedUserIds).toHaveLength(2);
       expect(new Set(filedUserIds)).toEqual(new Set([colleagueId, memberId]));
     });
@@ -666,7 +909,11 @@ if (!databaseUrl || !runPostgresTests) {
       expect(result.isOk() && result.value).toMatchObject([
         { status: "filed" },
       ]);
-      expect(await records()).toMatchObject([
+      expect(
+        (await records()).toSorted((left, right) =>
+          compareCodeUnit(left.from.address, right.from.address),
+        ),
+      ).toMatchObject([
         {
           intake: "forwarded_inline",
           from: { address: "judge@court.example" },
@@ -676,8 +923,17 @@ if (!databaseUrl || !runPostgresTests) {
           alignedIdentifier: "example.test",
           dmarc: "pass",
         },
+        {
+          intake: "direct",
+          from: { address: "member@example.test" },
+          bodyText: "Prosím založit.",
+          originalSignature: null,
+        },
       ]);
-      expect(await filers()).toMatchObject([{ filedByUserId: memberId }]);
+      expect(await filers()).toMatchObject([
+        { filedByUserId: memberId },
+        { filedByUserId: memberId },
+      ]);
     });
 
     test("direct mail and a matching asserted original keep distinct delivery provenance", async () => {
@@ -766,70 +1022,13 @@ if (!databaseUrl || !runPostgresTests) {
       expect(expectedAttachments).toHaveLength(2);
       let writes = 0;
       let failSecond = true;
-      const persist = createInboundMailPersistence({
-        database: db,
-        scopedDbForMatter: (scope) =>
-          createScopedDb(
-            markRlsDatabase(db),
-            [scope.workspaceId],
-            scope.organizationId,
-            scope.userId,
-          ),
-        scanAttachment: async ({ bytes, declaredMimeType, fileName }) =>
-          Result.ok(
-            testScannedFile({
-              bytes:
-                bytes instanceof ArrayBuffer
-                  ? bytes
-                  : new Uint8Array(bytes).buffer,
-              mimeType: declaredMimeType,
-              path: fileName,
-            }),
-          ),
-        createDocument: async ({
-          scopedDb,
-          workspaceId: documentWorkspaceId,
-          fileName,
-          afterCreate,
-        }) => {
-          writes += 1;
-          if (failSecond && writes === 2) {
-            throw new Error("injected document failure");
-          }
-          const document = {
-            entityId: createSafeId<"entity">(),
-            entityVersionId: createSafeId<"entityVersion">(),
-            fieldId: createSafeId<"field">(),
-            fileName,
-            renamed: false,
-          };
-          await scopedDb(async (tx) => {
-            await tx.insert(entities).values({
-              id: document.entityId,
-              workspaceId: documentWorkspaceId,
-              name: fileName,
-            });
-            await afterCreate?.(tx, document);
-          });
-          return Result.ok(document);
-        },
+      const persist = persistWithDocuments(() => {
+        writes += 1;
+        if (failSecond && writes === 2) {
+          throw new Error("injected document failure");
+        }
       });
-      const ingest = async () =>
-        await ingestInboundMail({
-          attempt: "retryable",
-          raw,
-          envelope: {
-            mailFrom: "member@example.test",
-            recipients: [`${token}@inbound.example.test`],
-            remoteIp: "192.0.2.1",
-            helo: "mail.example.test",
-          },
-          receivedAt,
-          inboundDomain: "inbound.example.test",
-          verify,
-          scan: "pass",
-          persist,
-        });
+      const ingest = async () => await deliver(raw, token, verify, persist);
       expect((await ingest()).isErr()).toBe(true);
       const firstPersisted = await fixtureScoped()(
         async (tx) => await tx.select().from(correspondenceAttachments),
@@ -843,25 +1042,9 @@ if (!databaseUrl || !runPostgresTests) {
       );
       expect(decode(reordered)).not.toBe(decode(raw));
       failSecond = false;
-      expect(
-        (
-          await ingestInboundMail({
-            attempt: "retryable",
-            raw: reordered,
-            envelope: {
-              mailFrom: "member@example.test",
-              recipients: [`${token}@inbound.example.test`],
-              remoteIp: "192.0.2.1",
-              helo: "mail.example.test",
-            },
-            receivedAt,
-            inboundDomain: "inbound.example.test",
-            verify,
-            scan: "pass",
-            persist,
-          })
-        ).isOk(),
-      ).toBe(true);
+      expect((await deliver(reordered, token, verify, persist)).isOk()).toBe(
+        true,
+      );
       expect((await ingest()).isOk()).toBe(true);
       const completedAttachments = await fixtureScoped()(
         async (tx) =>
