@@ -1,6 +1,6 @@
 {
   "name": "@stll/html",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "String-only HTML parsing with Cheerio traversal",
   "keywords": [
     "cheerio",

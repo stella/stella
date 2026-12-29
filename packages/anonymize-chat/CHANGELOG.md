@@ -1,5 +1,11 @@
 # @stll/anonymize-chat
 
+## 0.10.0
+
+### Minor Changes
+
+- [#13235](https://github.com/stella/stella/pull/13235) [`daa7cda`](https://github.com/stella/stella/commit/daa7cda4ce422345b3dc92c34bf9fe9716a7583a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the `anonymization_limit_reached` transport error code for a chat that holds as many values as it can keep anonymous.
+
 ## 0.9.0
 
 ### Minor Changes

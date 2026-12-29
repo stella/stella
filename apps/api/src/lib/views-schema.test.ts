@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { VIEW_SORTS_MAX } from "@stll/api-contract";
@@ -10,6 +10,7 @@ import { assertProperty } from "@stll/property-testing";
 import { tConditionNode } from "@/api/lib/conditions/contract";
 import { brandPersistedLegalListId } from "@/api/lib/safe-id-boundaries";
 import {
+  applyViewLayoutPatch,
   parseStoredViewLayout,
   parseViewLayout,
   parseViewLayoutSafe,
@@ -75,6 +76,70 @@ describe("parseViewLayout", () => {
 });
 
 describe("parseViewLayoutSafe", () => {
+  test("a future field leaves the stored filters and columns intact", () => {
+    const base = {
+      version: 1,
+      type: "filesystem",
+      filters: [
+        {
+          type: "predicate",
+          operand: { type: "kind" },
+          op: "in",
+          value: ["task"],
+        },
+      ],
+      sorts: [{ propertyId: "_created-at", desc: true }],
+      hiddenProperties: ["_version"],
+      calculations: [],
+    } satisfies ViewLayout;
+    for (const layout of [
+      base,
+      { ...base, type: "filesystem", columnOrder: ["notes", "_updated-at"] },
+      {
+        ...base,
+        type: "table",
+        columnOrder: ["notes"],
+        columnPinning: ["notes"],
+      },
+    ] satisfies ReturnType<typeof parseStoredViewLayout>[]) {
+      const newer = { ...layout, futureDisplay: { mode: "wide" } };
+      expect(parseViewLayoutSafe(newer)).toEqual(layout);
+      expect(
+        parseViewLayoutSafe({
+          ...newer,
+          sorts: layout.sorts.map((sort) => ({ ...sort, futureOption: true })),
+        }),
+      ).toEqual(layout);
+      expect(() => parseStoredViewLayout(newer)).toThrow(v.ValiError);
+      expect(() => parseViewLayout(newer)).toThrow(v.ValiError);
+    }
+  });
+
+  test("Files keeps its stored order on a separate edit but accepts no order writes", () => {
+    const layout = {
+      version: 1,
+      type: "filesystem",
+      filters: [],
+      sorts: [],
+      hiddenProperties: [],
+      calculations: [],
+    } satisfies ViewLayout;
+    const ordered = { ...layout, columnOrder: ["notes", "_created-by"] };
+    expect(parseStoredViewLayout(layout)).toEqual(layout);
+    expect(
+      applyViewLayoutPatch(parseStoredViewLayout(ordered), {
+        type: "filesystem",
+        hiddenProperties: ["notes"],
+      }),
+    ).toEqual({ ...ordered, hiddenProperties: ["notes"] });
+    expect(
+      v.is(tUpdateViewBodySchema, {
+        layout: { type: "filesystem", columnOrder: ["notes"] },
+      }),
+    ).toBe(false);
+    expect(v.is(tViewLayoutSchema, ordered)).toBe(false);
+  });
+
   test("returns a well-formed layout unchanged", () => {
     const layout = {
       version: 1,
@@ -436,8 +501,8 @@ const declaredLayoutKeys = new Set([
 ]);
 
 describe("conditionNodeSchema — properties", () => {
-  test("the stored and wire schemas agree on every well-formed condition node", () => {
-    assertProperty(
+  test("the stored and wire schemas agree on every well-formed condition node", async () => {
+    await assertProperty(
       "the stored and wire schemas agree on every well-formed condition node",
       fc.property(arbFilter, (filter) => {
         expect(v.is(conditionNodeSchema, filter)).toBe(true);
@@ -449,8 +514,8 @@ describe("conditionNodeSchema — properties", () => {
 });
 
 describe("viewLayoutSchema — properties", () => {
-  test("the stored and wire schemas agree on every well-formed layout", () => {
-    assertProperty(
+  test("the stored and wire schemas agree on every well-formed layout", async () => {
+    await assertProperty(
       "the stored and wire schemas agree on every well-formed layout",
       fc.property(arbLayout, (layout) => {
         expect(v.is(viewLayoutSchema, layout)).toBe(true);
@@ -460,8 +525,8 @@ describe("viewLayoutSchema — properties", () => {
     );
   });
 
-  test("parseViewLayout is identity on well-formed layouts", () => {
-    assertProperty(
+  test("parseViewLayout is identity on well-formed layouts", async () => {
+    await assertProperty(
       "parseViewLayout is identity on well-formed layouts",
       fc.property(arbLayout, (layout) => {
         expect(parseViewLayout(layout)).toEqual(layout as ViewLayout);
@@ -472,8 +537,8 @@ describe("viewLayoutSchema — properties", () => {
 
   // Both contracts are closed: the stored schema and the wire schema refuse an
   // undeclared key, so a request carrying one never reaches its handler.
-  test("an undeclared extra key is refused when stored and on the wire", () => {
-    assertProperty(
+  test("an undeclared extra key is refused when stored and on the wire", async () => {
+    await assertProperty(
       "an undeclared extra key is refused when stored and on the wire",
       fc.property(
         arbLayout,

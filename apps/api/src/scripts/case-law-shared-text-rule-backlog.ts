@@ -16,12 +16,12 @@ import {
 import { caseLawSources } from "@/api/db/schema";
 import { readSharedRuleReplayProgress } from "@/api/handlers/case-law/ingestion/background-replay-store";
 import { buildFailureEvidenceRetryBacklogQuery } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
-import { REPLAY_ENROLMENT } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import {
   buildSharedTextRuleBacklogQuery,
   sharedTextRuleReplayStrategy,
 } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
+import { REPLAY_ENROLMENT } from "@/api/lib/case-law/replay-policy";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 

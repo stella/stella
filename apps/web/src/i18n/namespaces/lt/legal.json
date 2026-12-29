@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Pokalbyje nesiūloma. Reikia įrankio, kuris ten nepasiekiamas: {tools}",
     "toolDescriptions": {
-      "anonymize": "Prieš ką nors išsiunčiant DI paslaugų teikėjui, paslepia klientų vardus, sąskaitų numerius ir adresus, o jums juos atkuria.",
+      "anonymize": "Prieš ką nors išsiunčiant DI paslaugų teikėjui, pakeičia vardus, sąskaitų numerius ir adresus, o atsakyme juos atkuria. Prieš siųsdami patikrinkite tekstą: tikslumas nėra šimtaprocentinis.",
       "ares": "Raskite Čekijos įmonę valstybės registre pagal pavadinimą arba kodą (IČO).",
       "boe": "Raskite galiojančius Ispanijos įstatymus, kasdienius oficialaus valstybės leidinio numerius ir jame skelbiamus įmonių pranešimus.",
       "brreg": "Raskite Norvegijos įmonę valstybės registre pagal pavadinimą arba kodą (organisasjonsnummer).",
@@ -573,12 +573,12 @@
         "examplePrompt": "Apibendrinkite pagrindines šios sutarties prievoles",
         "steps": {
           "anonymize": {
-            "body": "Prieš siunčiant paslepia asmens duomenis, o atsakyme juos atkuria.",
+            "body": "Prieš siunčiant pakeičia asmens duomenis, o atsakyme juos atkuria. Pirmiausia patikrinkite tekstą: tikslumas nėra šimtaprocentinis.",
             "title": "Siųsti nuasmenintai",
             "when": "Įjunkite, kai tekste yra asmens duomenų, o klausimas nepriklauso nuo to, kas yra šalys. Palikite išjungtą, kai svarbiausia būtent tapatybė, pavyzdžiui, tikrinant interesų konfliktą: vietaženkliai pašalina būtent tai, ko klausiate."
           },
           "attach": {
-            "body": "Įkelia failą iš šio įrenginio į pokalbį. Jis perskaitomas tik šioje gijoje ir į bylą neįsegamas.",
+            "body": "Įkelia failą iš šio įrenginio į pokalbį. Jis perskaitomas tik šiame pokalbyje ir į bylą neįsegamas.",
             "title": "Prisegti failą",
             "when": "Tinka vienkartiniam dokumentui, kurio nereikia saugoti: ką tik el. paštu gautam projektui, skenuotai kopijai ar skaičiuoklei, kurios tenorite santraukos."
           },
@@ -613,7 +613,7 @@
             "when": "Įjunkite, kai atsakymui reikia gyvų duomenų iš už darbo srities ribų. Kitus palikite išjungtus: kuo mažiau įrankių žaidime, tuo siauresnis ir nuspėjamesnis atsakymas."
           },
           "models": {
-            "body": "Pakeičia modelį tik šiame pokalbyje. Visos kitos gijos lieka su jūsų darbo srities numatytuoju modeliu.",
+            "body": "Pakeičia modelį tik šiame pokalbyje. Visi kiti pokalbiai lieka su jūsų darbo srities numatytuoju modeliu.",
             "title": "Kuris modelis"
           },
           "plusMenu": {
@@ -900,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Pridėti žmonių arba grupių",
+      "accessAdminHelp": "Valdo prieigą ir gali ištrinti įgūdį.",
+      "accessAll": "Visi įgūdžiai",
+      "accessAsIs": "Bendrinti be pakeitimų",
+      "accessChoose": "Pasirinkti įgūdžius",
+      "accessEdit": "Gali redaguoti",
+      "accessEditFirst": "Pirmiausia redaguoti įgūdį",
+      "accessEditHelp": "Redaguoja, priima pasiūlymus ir skelbia.",
+      "accessInherited": "Paveldėta iš visų įgūdžių",
+      "accessNotChanged": "Prieigos pakeisti nepavyko",
+      "accessOwners": "Organizacijos savininkai ir administratoriai",
+      "accessPendingDraft": "Administratoriai ir redaktoriai taip pat mato ankstesnes versijas ir nepaskelbtą juodraštį.",
+      "accessThrough": "Per {source}. Tiesioginė prieiga: {level}.",
+      "accessView": "Gali peržiūrėti",
+      "accessViewHelp": "Skaito failus ir tekstą, siūlo pakeitimus.",
+      "accessWarning": "Administratoriai ir redaktoriai taip pat mato ankstesnes versijas ir juodraščius.",
+      "addSkills": "Pridėti įgūdžių",
       "availabilityClient": "Vienas klientas",
       "availabilityClientBadgeHelp": "Prieinamas tik vieno kliento bylose.",
       "availabilityClientHelp": "Naudojamas tik šio kliento bylose. Vėliau to pakeisti negalima.",
       "availabilityFixedHelp": "Nustatyta kuriant įgūdį. To pakeisti negalima.",
-      "availabilityLabel": "Prieinama",
+      "availabilityLabel": "Kur naudojamas",
       "availabilityMatter": "Viena byla",
       "availabilityMatterBadgeHelp": "Prieinamas tik vienoje byloje.",
       "availabilityMatterHelp": "Naudojamas tik šioje byloje. Vėliau to pakeisti negalima.",
-      "availabilityOrganization": "Visi klientai ir bylos",
       "availabilityTeamNeedsMatter": "Norėdami bendrinti įgūdį su komanda, pasirinkite bylą, kuriai jis skirtas. Vėliau to pakeisti negalima.",
       "blindTests": {
         "addPoint": "Pridėti punktą",
@@ -1274,11 +1290,11 @@
       "newFolder": "Naujas aplankas",
       "newSkill": "Naujas įgūdis",
       "overview": {
-        "audienceClient": "Jį gali naudoti visi, turintys prieigą prie kurios nors šio kliento bylos",
-        "audienceMatter": "Jį gali naudoti visi, turintys prieigą prie jo bylos",
+        "audienceClient": "Žmonės, turintys prieigą prie įgūdžio ir bent vienos šio kliento bylos",
+        "audienceMatter": "Žmonės, turintys prieigą prie įgūdžio ir bylos",
         "audienceNone": "Nepaskelbtas, todėl niekas kitas negali jo naudoti",
         "audiencePrivate": "Jį galite naudoti tik jūs",
-        "audienceTeam": "Jį gali naudoti visa kontora",
+        "audienceTeam": "Nustatymuose matysite, kas turi prieigą",
         "byLine": "Palyginti eilutę po eilutės",
         "citationsAtBuild": "Citatos patikrintos kuriant įgūdį",
         "citationsChanged": "Pakeista nuo paskutinės patikros",
@@ -1356,7 +1372,6 @@
       },
       "reviewFiles": "Peržiūrėti failų pakeitimus",
       "scopePrivate": "Tik man",
-      "scopeTeam": "Visiems komandoje",
       "selectFiles": "Pasirinkti failus",
       "selectSkillToImport": "Pasirinkite bent vieną įgūdį.",
       "selectionLimit": "Vienu metu pasirinkite iki {count, plural, one {# įgūdžio} few {# įgūdžių} many {# įgūdžio} other {# įgūdžių}}.",
@@ -1373,11 +1388,32 @@
         "switchOff": "Išjungti",
         "switchOn": "Įjungti",
         "who": "Kas gali jį naudoti",
-        "whoClient": "Turintys prieigą prie kurios nors to kliento bylos",
-        "whoFixed": "To dar negalima pakeisti.",
-        "whoMatter": "Turintys prieigą prie tos bylos",
         "whoPrivate": "Tik aš",
         "whoTeam": "Visa kontora"
+      },
+      "share": {
+        "alternativeText": "vaizdų aprašai ekrano skaitytuvams",
+        "asIsWarning": "Bendrinamas visas failas.",
+        "authors": "autoriaus vardas",
+        "changes": "{count, plural, one {# sekamas keitimas} few {# sekami keitimai} many {# sekamo keitimo} other {# sekamų keitimų}}",
+        "clean": "Nėra komentarų ar paslėpto turinio",
+        "clientNames": "stella tekste neieško klientų vardų ar pavadinimų.",
+        "comments": "{count, plural, one {# komentaras} few {# komentarai} many {# komentaro} other {# komentarų}}",
+        "directChanged": "{name} prieiga kitur pakeista iš „{before}“ į „{current}“. Pasirinkote „{choice}“.",
+        "embedded": "{count, plural, one {# įdėtasis failas} few {# įdėtieji failai} many {# įdėtojo failo} other {# įdėtųjų failų}}",
+        "failed": "Prieš bendrindami dar kartą patikrinkite įgūdį ir failus.",
+        "hidden": "paslėptas tekstas",
+        "keepChange": "Keisti į „{level}“",
+        "noDirect": "Nėra tiesioginės prieigos",
+        "notes": "{count, plural, one {# pastaba} few {# pastabos} many {# pastabos} other {# pastabų}}",
+        "parallelAccess": "Čia keičiama tik tiesioginė prieiga. Per „{source}“ taip pat taikoma „{level}“.",
+        "properties": "dokumento ypatybės",
+        "reviewAgain": "Kažkas pasikeitė. Dar kartą patikrinkite failus.",
+        "reviewCount": "Pirmiausia patikrinkite {count, plural, one {# failą} few {# failus} many {# failo} other {# failų}}",
+        "reviewUpdated": "Patikra atnaujinta. Nėra failų, kuriuos reikėtų patikrinti.",
+        "title": "Bendrinti „{name}“",
+        "unchecked": "Failo nepavyko patikrinti.",
+        "useCurrent": "Palikti „{level}“"
       },
       "skippedFiles": "{count, plural, one {# failas nebuvo importuotas} few {# failai nebuvo importuoti} many {# failo nebuvo importuota} other {# failų nebuvo importuota}}",
       "skippedReasonNotUtf8Text": "Ne UTF-8 tekstas",
@@ -1804,14 +1840,14 @@
       "commandConflict": "Įgūdis su šia / komanda jau yra",
       "commandHelp": "Įveskite komandą pokalbyje, kad paleistumėte šį įgūdį.",
       "commandLabel": "Pokalbio komanda (neprivaloma)",
+      "commandName": "Pokalbio komanda",
       "commandPlaceholder": "pvz. apibendrinti",
       "errors": {
         "commandInvalid": "Naudokite tik mažąsias raides, skaitmenis, brūkšnelius ir pabraukimus"
       },
       "form": {
         "scope": "Matomumas",
-        "scopePrivate": "Tik aš",
-        "scopeTeam": "Visi komandoje"
+        "scopePrivate": "Tik aš"
       }
     }
   },

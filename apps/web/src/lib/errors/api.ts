@@ -1,11 +1,13 @@
 import {
   isTaggedError,
   panic,
+  Result,
   TaggedError,
   UnhandledException,
 } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat/transport-error";
 import { ApiProtocolFailure, type ApiTransportError } from "@stll/api-client";
@@ -19,6 +21,13 @@ import {
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "@stll/api-contract/agent-skills";
+import {
+  AI_ERROR_KINDS,
+  AI_FAILURE_CODES,
+  aiErrorKindFromMessage,
+  isFixedInAISettings,
+} from "@stll/api-contract/ai-errors";
+import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
@@ -50,6 +59,7 @@ import {
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "@stll/api-contract/error";
+import { creditLimitSchema } from "@stll/api-contract/handler-refusal";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import {
@@ -79,6 +89,7 @@ import {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
+  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
   MEMBER_ACCESS_LOST_CODE,
   MEMBER_AI_REFUSAL_CODE,
   REQUEST_OUT_OF_TIME_CODE,
@@ -96,13 +107,22 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import {
+  BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,
+  SKILL_ACCESS_ERROR,
+} from "@stll/api-contract/skill-access";
+import {
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   type SsoSettingsRefusalCode,
 } from "@stll/api-contract/sso-entry";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
+import { formatMoneyCents } from "@stll/money/display";
 
-import { getCoreTranslator, getTranslator } from "@/i18n/translator";
+import {
+  getCoreTranslator,
+  getTranslator,
+  getTranslatorLocale,
+} from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
 import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
@@ -263,6 +283,14 @@ const DEFAULT_RETRY_BASE_MS = 1000;
 const DEFAULT_RETRY_MAX_MS = 30_000;
 /** The body field a refusal's `Retry-After` is carried in. */
 export const RETRY_AFTER_MS_DETAIL = "retryAfterMs";
+
+/** A `Retry-After` in seconds as a delay, or nothing when it says no such thing. */
+export const retryAfterMsFrom = (headers: Headers): number | undefined => {
+  const seconds = parseIntegerToken(headers.get("retry-after"), {
+    sign: "unsigned",
+  });
+  return Result.isOk(seconds) ? seconds.value * 1000 : undefined;
+};
 
 /** How long a 503 said to wait before asking again, when it said. */
 export const serviceBusyRetryAfterMs = (error: unknown): number | undefined => {
@@ -709,6 +737,8 @@ export const CHAT_TRANSPORT_ERROR_KEYS = {
     "errors.apiCodes.localRunAnonymizedRefusal",
   [CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed]:
     "chat.sendErrorAnonymizationFailed",
+  [CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached]:
+    "chat.sendErrorAnonymizationLimit",
 } as const satisfies Record<ChatTransportErrorCode, TranslationKey>;
 
 const CODE_ERROR_KEYS = {
@@ -768,7 +798,21 @@ const CODE_ERROR_KEYS = {
   advance_deduction_refused: "billing.invoices.deduction.refused",
   invoice_transition_unavailable:
     "errors.apiCodes.invoiceTransitionUnavailable",
+  invoice_number_in_other_series: "errors.apiCodes.invoiceNumberInOtherSeries",
+  invoice_number_taken: "errors.apiCodes.invoiceNumberTaken",
+  invoice_number_taken_in_matter: "errors.apiCodes.invoiceNumberTakenInMatter",
+  invoice_series_numbers_taken: "errors.apiCodes.invoiceSeriesNumbersTaken",
   invoice_replacement_live: "billing.invoices.removal.replacementLive",
+  correction_credit_note_first:
+    "billing.invoices.removal.replacementAfterCreditNote",
+  [CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE]:
+    "billing.invoices.credit.exceedsOriginal",
+  credit_note_lines_mixed: "billing.invoices.removal.creditNoteLinesMixed",
+  credit_note_replacement_issued: "billing.invoices.removal.replacementIssued",
+  credit_note_replacement_reopened:
+    "billing.invoices.removal.replacementReopened",
+  credit_note_seller_differs:
+    "billing.invoices.removal.creditNoteSellerDiffers",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:
@@ -861,6 +905,18 @@ const CODE_ERROR_KEYS = {
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",
+  [BILLING_GUIDELINE_RESTRICTED_SKILL_CODE]:
+    "errors.apiCodes.billingGuidelineRestrictedSkill",
+  [SKILL_ACCESS_ERROR.billingGuideline]:
+    "errors.apiCodes.skillAccessBillingGuideline",
+  [SKILL_ACCESS_ERROR.forbidden]: "errors.apiCodes.skillAccessForbidden",
+  [SKILL_ACCESS_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
+  [SKILL_ACCESS_ERROR.reviewRequired]:
+    "knowledge.agentSkills.share.reviewAgain",
+  [SKILL_ACCESS_ERROR.pendingDraft]: "errors.apiCodes.skillAccessPendingDraft",
+  [SKILL_ACCESS_ERROR.lastAdmin]: "errors.apiCodes.skillAccessLastAdmin",
+  [SKILL_ACCESS_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
+  [SKILL_ACCESS_ERROR.privateSkill]: "errors.apiCodes.skillAccessPrivateSkill",
   [ORGANIZATION_GROUP_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.memberNotFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.nameTaken]:
@@ -1026,6 +1082,21 @@ export const internalToolErrorMessage = (error: APIError): string => {
   return error.message;
 };
 
+/** What the organization fixes in its AI settings, or null for any other
+ *  failure: a refused request says so by its code, a failed chat turn by its
+ *  kind. */
+export const aiSettingsFailureKind = (
+  error: unknown,
+): AISettingsFailureKind | null => {
+  const code = chatRefusal(error)?.code;
+  const kind =
+    AI_ERROR_KINDS.find((known) => AI_FAILURE_CODES[known] === code) ??
+    (error instanceof Error
+      ? aiErrorKindFromMessage(error.message)
+      : undefined);
+  return isFixedInAISettings(kind) ? kind : null;
+};
+
 /** The names of the matters a refusal lists in its `matters` detail. */
 export const namedMatters = (
   details: Record<string, unknown> | undefined,
@@ -1042,6 +1113,34 @@ export const namedMatters = (
       ? [matter.name]
       : [],
   );
+};
+
+const CREDIT_LIMIT_KEYS = {
+  changed: "billing.invoices.credit.exceedsOriginalChangedLine",
+  last: "billing.invoices.credit.exceedsOriginalLastLine",
+} as const satisfies Record<
+  v.InferOutput<typeof creditLimitSchema>["line"],
+  TranslationKey
+>;
+
+/** The net amount a refused credit note could still have, when it names one. */
+const creditLimitMessage = (
+  details: Record<string, unknown> | undefined,
+): string | undefined => {
+  const limit = v.safeParse(creditLimitSchema, details?.["creditLimit"]);
+  if (!limit.success) {
+    return undefined;
+  }
+  const { line, netAmountMinor, currency } = limit.output;
+  return netAmountMinor === 0
+    ? translateError("billing.invoices.credit.exceedsOriginalNothingLeft")
+    : getTranslator()(CREDIT_LIMIT_KEYS[line], {
+        amount: formatMoneyCents({
+          amountCents: netAmountMinor,
+          currency,
+          locale: getTranslatorLocale(),
+        }),
+      });
 };
 
 type LocalizeAPIErrorInput = {
@@ -1083,6 +1182,13 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
   }
   if (isActionAdmissionCode(code)) {
     return translateError(ACTION_ADMISSION_ERROR_KEYS[code]);
+  }
+  const creditLimit =
+    code === CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE
+      ? creditLimitMessage(details)
+      : undefined;
+  if (creditLimit !== undefined) {
+    return creditLimit;
   }
   // Only a rejected request (4xx) is a validation answer. An outage that
   // carries the code must keep the unavailable/retry message.

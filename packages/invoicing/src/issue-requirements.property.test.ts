@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { InvoiceParticularCode } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
@@ -183,8 +183,8 @@ const kindArbitrary = fc.record({
   documentType: fc.constantFrom(...DOCUMENT_TYPES),
 });
 
-test("removing any one required particular reports exactly that blocker", () => {
-  assertProperty(
+test("removing any one required particular reports exactly that blocker", async () => {
+  await assertProperty(
     "removing any one required particular reports exactly that blocker",
     fc.property(kindArbitrary, (kind) => {
       const document = completeDocument(kind);
@@ -326,8 +326,8 @@ const recordOf = (
 const issuable = (document: InvoiceIssueDocument) =>
   invoiceIssueBlockers(document).length === 0;
 
-test("a document the evaluator issues passes UBL and ISDOC", () => {
-  assertProperty(
+test("a document the evaluator issues passes UBL and ISDOC", async () => {
+  await assertProperty(
     "a document the evaluator issues passes UBL and ISDOC",
     fc.property(
       fc.constantFrom(...INVOICE_COUNTRIES).chain((country) =>
@@ -351,8 +351,8 @@ test("a document the evaluator issues passes UBL and ISDOC", () => {
   );
 });
 
-test("a Slovak VAT payer's document the evaluator issues passes Peppol", () => {
-  assertProperty(
+test("a Slovak VAT payer's document the evaluator issues passes Peppol", async () => {
+  await assertProperty(
     "a Slovak VAT payer's document the evaluator issues passes Peppol",
     fc.property(
       variedDocument({
@@ -382,8 +382,8 @@ test("a Slovak VAT payer's document the evaluator issues passes Peppol", () => {
   );
 });
 
-test("a Polish document the evaluator issues passes KSeF FA(3)", () => {
-  assertProperty(
+test("a Polish document the evaluator issues passes KSeF FA(3)", async () => {
+  await assertProperty(
     "a Polish document the evaluator issues passes KSeF FA(3)",
     fc.property(
       variedDocument({

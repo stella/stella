@@ -15,6 +15,7 @@ import type { Transaction } from "@/api/db/types";
 import {
   CHAT_THREAD_SHARE_EVENT,
   type OwnedThread,
+  requiredShareMatterIds,
   shareAuditEvent,
 } from "@/api/handlers/chat/thread-shares/shared";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -95,15 +96,7 @@ export const shareThreadWithMemberOnTx = async ({
     );
   }
 
-  const requiredMatterIds = [
-    ...new Set(
-      [
-        owned.workspaceId,
-        ...owned.dataWorkspaceIds,
-        ...owned.contextMatterIds,
-      ].filter((id) => id !== null),
-    ),
-  ];
+  const requiredMatterIds = requiredShareMatterIds(owned);
   const reachable = await memberReachableMatterIds(tx, {
     organizationId,
     userId: inviteeId,

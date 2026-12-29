@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldToAscii } from "@stll/text-normalize";
@@ -149,14 +149,14 @@ describe("stemSlovak", () => {
     ]);
   });
 
-  test("short words pass through, and no stem ends shorter than three", () => {
+  test("short words pass through, and no stem ends shorter than three", async () => {
     for (const word of ["mu", "ju", "tu", "psu", "súd", "dom", "ním", "tým"]) {
       expect(stemSlovak(word), word).toBe(word);
     }
     expect(stemSlovak("domu")).toBe("dom");
 
     const letters = "aáäbcčdďeéfghiíjklĺľmnňoóôpqrŕsštťuúvwxyýzž".split("");
-    assertProperty(
+    await assertProperty(
       "short words pass through, and no stem ends shorter than three",
       fc.property(
         fc.string({

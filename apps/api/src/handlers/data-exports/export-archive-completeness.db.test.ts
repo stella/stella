@@ -270,6 +270,7 @@ const TABLE_CLASSIFICATIONS = {
   chatSubagentRuns: FORMAT_SCOPE_EXCLUSION,
   chatThreadCompactions: FORMAT_SCOPE_EXCLUSION,
   chatThreadNames: FORMAT_SCOPE_EXCLUSION,
+  chatThreadPlaceholders: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchPreviewPassages: FORMAT_SCOPE_EXCLUSION,
   chatThreadReaderStates: FORMAT_SCOPE_EXCLUSION,
@@ -731,6 +732,7 @@ type ArchiveRows = {
 const readArchiveRows = async (
   zip: ZipArchive,
   part: PartManifest,
+  userId: DataExportCompletenessFixture["userId"],
 ): Promise<ArchiveRows> => {
   const organization = required(
     part.organizationRecords,
@@ -784,6 +786,21 @@ const readArchiveRows = async (
   const versions = documents.flatMap((document) => document.versions);
   const fileRefs = versions.flatMap((version) => version.files);
   const clauses = organizationRows.clauses;
+  const attributedClause = required(
+    clauses.find((row) => row["title"] === "Categorized clause"),
+    "clause with an attributed edit",
+  );
+  expect(attributedClause).toMatchObject({
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: "2026-01-02T10:00:00.000Z",
+  });
+  const history = nestedRows([attributedClause], "versions");
+  expect(history.find((row) => row["version"] === -1)).toMatchObject({
+    kind: "autosave",
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: "2026-01-02T09:00:00.000Z",
+    body: [{ text: "Earlier working text" }],
+  });
   const templates = organizationRows.templates;
   const taskAssignees = nestedRows(taskRows, "assignees");
   const matterContacts = matters.flatMap(
@@ -1341,7 +1358,7 @@ describe("database-backed export archive completeness", () => {
       firstPlannedPart.matterIds.toSorted(),
     );
     const [archiveRows, databaseRows] = await Promise.all([
-      readArchiveRows(zip, part),
+      readArchiveRows(zip, part, activeFixture.userId),
       readDatabaseRows(testDb, activeFixture),
     ]);
     assertArchiveCompleteness({

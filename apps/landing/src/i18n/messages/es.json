@@ -207,7 +207,7 @@
       "sections": {
         "0": {
           "bullets": {
-            "0": "Conversa sobre asuntos, documentos y contactos en una sola conversación",
+            "0": "Asuntos, documentos y contactos en un solo chat",
             "1": "Trae datos de empresas y registros al mismo hilo",
             "2": "Pasa una revisión tabular al agente de IA para las preguntas de seguimiento"
           },
@@ -256,11 +256,11 @@
           "title": "Funciona en el chat y en la revisión"
         },
         "2": {
-          "body": "Añade los términos y las listas de nombres de tu organización para que los nombres que te importan se detecten siempre.",
+          "body": "Añade los nombres y las palabras que stella debe buscar siempre.",
           "title": "Con tus propios términos"
         },
         "3": {
-          "body": "Muestra el documento anonimizado en contexto, para que confirmes qué sale del asunto.",
+          "body": "Puedes revisar el documento anonimizado antes de enviarlo. La precisión no es del 100 %.",
           "title": "Un resultado que puedes comprobar"
         }
       },
@@ -618,7 +618,7 @@
           "title": "Citada hasta la fuente"
         },
         "2": {
-          "body": "Las revisiones viven dentro de un asunto, junto a los documentos, contactos y conversaciones con los que se relacionan.",
+          "body": "Las revisiones viven dentro de un asunto, junto a los documentos, contactos y chats con los que se relacionan.",
           "title": "Dentro del asunto"
         },
         "3": {
@@ -877,10 +877,10 @@
     "controlBody": "stella es software legal de <gh>código abierto</gh> que puedes autoalojar: inspecciona el código, ejecútalo a tu manera y exporta todo en formatos estándar.",
     "controlTitle": "Mantén el control de la infraestructura.",
     "dataBody": "Lee jurisprudencia checa con notas de IA sobre cuestiones jurídicas, resaltados, subrayados, comentarios de un abogado y respuestas con citas. Busca sociedades en los registros oficiales conectados y consulta las fuentes desde un asunto.",
-    "dataConstitutionalAlt": "Resolución del Tribunal Constitucional checo IV.ÚS 1394/24 con párrafos numerados, una nota de IA sobre la cuestión jurídica, un resaltado, un subrayado, un comentario de un abogado y una conversación con dos preguntas y respuestas con citas.",
+    "dataConstitutionalAlt": "Resolución del Tribunal Constitucional checo IV.ÚS 1394/24 con párrafos numerados, una nota de IA sobre la cuestión jurídica, un resaltado, un subrayado, un comentario de un abogado y un chat con dos preguntas y respuestas con citas.",
     "dataEyebrow": "Datos jurídicos",
-    "dataMainAlt": "Resolución del Tribunal Supremo checo 27 Cdo 59/2022 con párrafos numerados, una nota de IA sobre la cuestión jurídica, un resaltado, un subrayado, un comentario de un abogado y una conversación con dos preguntas y respuestas con citas.",
-    "dataSupremeAlt": "Resolución del Tribunal Supremo checo 27 Cdo 1525/2025 con párrafos numerados, una nota de IA sobre la cuestión jurídica, un resaltado, un subrayado, un comentario de un abogado y una conversación con dos preguntas y respuestas con citas.",
+    "dataMainAlt": "Resolución del Tribunal Supremo checo 27 Cdo 59/2022 con párrafos numerados, una nota de IA sobre la cuestión jurídica, un resaltado, un subrayado, un comentario de un abogado y un chat con dos preguntas y respuestas con citas.",
+    "dataSupremeAlt": "Resolución del Tribunal Supremo checo 27 Cdo 1525/2025 con párrafos numerados, una nota de IA sobre la cuestión jurídica, un resaltado, un subrayado, un comentario de un abogado y un chat con dos preguntas y respuestas con citas.",
     "dataTitle": "Jurisprudencia y registros al alcance.",
     "exploreAgent": "Explorar el agente de IA",
     "exploreAnonymization": "Explorar la anonimización",

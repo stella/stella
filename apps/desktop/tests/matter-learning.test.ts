@@ -133,8 +133,8 @@ describe("site matter rules", () => {
 });
 
 describe("learned weights", () => {
-  test("decay never raises a weight and halves it every half-life", () => {
-    assertProperty(
+  test("decay never raises a weight and halves it every half-life", async () => {
+    await assertProperty(
       "decay never raises a weight and halves it every half-life",
       fc.property(
         fc.double({ min: 0, max: 1e6, noNaN: true }),
@@ -161,10 +161,10 @@ describe("learned weights", () => {
     );
   });
 
-  test("a correction never raises the wrong pair and always credits the right one", () => {
+  test("a correction never raises the wrong pair and always credits the right one", async () => {
     const matterIds = ["a", "b", "c"];
     const token = fc.constantFrom("pristavba", "lease", "riverside", "draft");
-    assertProperty(
+    await assertProperty(
       "a correction never raises the wrong pair and always credits the right one",
       fc.property(
         fc.array(
@@ -435,14 +435,14 @@ describe("member rules", () => {
     expect(unsignalled.segments.at(0)?.matter).toBeNull();
   });
 
-  test("rules and learning only ever resolve to matters the same read can open", () => {
+  test("rules and learning only ever resolve to matters the same read can open", async () => {
     const ids = ["a", "b", "c", "d"];
     const pooledId = fc.constantFrom(...ids);
     const word = fc.constantFrom("alpha", "bravo", "charlie", "delta", "echo");
     const text = fc
       .array(word, { minLength: 1, maxLength: 3 })
       .map((words) => words.join(" "));
-    assertProperty(
+    await assertProperty(
       "rules and learning only ever resolve to matters the same read can open",
       fc.property(
         fc.array(

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -199,9 +199,9 @@ test("tables retain headers, spans, cell anchors, and inline formatting", () => 
   expect(markup).toContain("<em");
 });
 
-test("paragraph rendering preserves arbitrary long Unicode wording", () => {
+test("paragraph rendering preserves arbitrary long Unicode wording", async () => {
   const character = fc.constantFrom("a", "Z", " ", "ž", "界", "ا", "א", "😀");
-  assertProperty(
+  await assertProperty(
     "paragraph rendering preserves arbitrary long Unicode wording",
     fc.property(
       fc.array(character, { minLength: 256, maxLength: 4096 }),

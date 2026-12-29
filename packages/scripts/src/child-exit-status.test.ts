@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 
@@ -7,8 +7,8 @@ import { assertProperty } from "@stll/property-testing";
 
 import { childExitStatus } from "./child-exit-status";
 
-test("child exit normalization preserves ordinary exit codes and rejects signals", () => {
-  assertProperty(
+test("child exit normalization preserves ordinary exit codes and rejects signals", async () => {
+  await assertProperty(
     "child exit normalization preserves ordinary exit codes and rejects signals",
     fc.property(fc.integer({ min: 0, max: 255 }), (code) => {
       expect(childExitStatus(code)).toBe(code);

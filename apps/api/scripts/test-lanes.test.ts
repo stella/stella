@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { OVER_MEMORY_EXIT_CODE } from "@stll/scripts/src/test-batch-output-markers";
@@ -274,8 +274,8 @@ describe("orderBatchesForLanes", () => {
     expect(orderBatchesForLanes(batches, {})).toEqual(batches);
   });
 
-  test("lane ordering preserves every batch and file, descending weights and stable ties", () => {
-    assertProperty(
+  test("lane ordering preserves every batch and file, descending weights and stable ties", async () => {
+    await assertProperty(
       "lane ordering preserves every batch and file, descending weights and stable ties",
       fc.property(laneWorkload, ({ batches, durations }) => {
         const original = [...batches];
@@ -305,7 +305,7 @@ describe("orderBatchesForLanes", () => {
   test("lanes never start shorter work while longer startable work waits", async () => {
     await assertProperty(
       "lanes never start shorter work while longer startable work waits",
-      fc.asyncProperty(
+      fc.property(
         laneWorkload,
         fc.integer({ min: 1, max: 4 }),
         fc.integer({ min: 1, max: 3 }),
@@ -391,6 +391,41 @@ describe("orderBatchesForLanes", () => {
           expect(outcomes.every(({ exitCode }) => exitCode === 0)).toBe(true);
         },
       ),
+      {
+        examples: [
+          [
+            {
+              batches: [
+                {
+                  kind: TEST_BATCH_KIND.db,
+                  name: "batch-0",
+                  testFiles: ["0-0.test.ts"],
+                  seconds: 0,
+                },
+                {
+                  kind: TEST_BATCH_KIND.heavyDb,
+                  name: "batch-1",
+                  testFiles: ["1-0.test.ts"],
+                  seconds: 1,
+                },
+                {
+                  kind: TEST_BATCH_KIND.heavyDb,
+                  name: "batch-2",
+                  testFiles: ["2-0.test.ts"],
+                  seconds: 1,
+                },
+              ],
+              durations: {
+                "0-0.test.ts": 0,
+                "1-0.test.ts": 1,
+                "2-0.test.ts": 1,
+              },
+            },
+            2,
+            2,
+          ],
+        ],
+      },
     );
   });
 });

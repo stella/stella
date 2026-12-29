@@ -46,7 +46,7 @@ testRlsWriteWorkflow(
       { input: input("stranger"), refusal: PROPOSAL_NOT_FOUND },
       {
         input: input("lawyer", theirs, theirsReadAt),
-        refusal: { code: 403, response: { message: "Forbidden" } },
+        refusal: PROPOSAL_NOT_FOUND,
       },
     ]);
     const beside = skill.proposal(theirs, "owner", "draft");

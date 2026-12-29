@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { STATUTE_ALIASES } from "@stll/api-contract/statute-aliases";
 import { assertProperty } from "@stll/property-testing";
@@ -962,7 +962,7 @@ const oversizedUnicode = fc
   .map((atoms) => atoms.join("").repeat(6000));
 
 const oversizedDisplayFieldProperty = (provider: "pg-fts" | "corpus-index") =>
-  fc.asyncProperty(oversizedUnicode, async (text) => {
+  fc.property(oversizedUnicode, async (text) => {
     expect(Buffer.byteLength(text, "utf-8")).toBeGreaterThan(
       LIMITS.legislationSearchTextBytes.title,
     );

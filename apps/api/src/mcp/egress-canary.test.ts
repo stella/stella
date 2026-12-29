@@ -6,7 +6,11 @@ import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 import { cents } from "@stll/money";
 
-import { BILLING_STATUS, INVOICE_BILLING_PURPOSE } from "@/api/db/schema";
+import {
+  BILLING_STATUS,
+  type clauseVersions,
+  INVOICE_BILLING_PURPOSE,
+} from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import type { ClauseParagraph, ClauseRun } from "@/api/lib/clauses/types";
@@ -2294,12 +2298,19 @@ describe("MCP anonymization canary corpus", () => {
             }),
           },
           clauseVersions: {
-            findFirst: async () => ({
-              id: "00000000-0000-4000-8000-000000040001",
-              version: 1,
-              body: [wholeParagraph(seed)],
-              createdAt: new Date("2026-01-01"),
-            }),
+            findFirst: async () =>
+              ({
+                id: toSafeId<"clauseVersion">(
+                  "00000000-0000-4000-8000-000000040001",
+                ),
+                version: 1,
+                kind: null,
+                body: [wholeParagraph(seed)],
+                createdAt: new Date("2026-01-01"),
+              }) satisfies Pick<
+                typeof clauseVersions.$inferSelect,
+                "id" | "version" | "kind" | "body" | "createdAt"
+              >,
           },
         },
       };

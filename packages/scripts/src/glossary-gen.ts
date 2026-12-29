@@ -327,7 +327,7 @@ export const parseGlossary = (json: string): Glossary => {
     return panic("glossary.json: `nouns` must be an array when present");
   }
 
-  return {
+  const glossary = {
     verbs: parsed["verbs"].map((v: unknown) => parseTerm(v, "verbs")),
     legalConcepts: parsed["legalConcepts"].map((v: unknown) =>
       parseTerm(v, "legalConcepts"),
@@ -335,6 +335,30 @@ export const parseGlossary = (json: string): Glossary => {
     nouns: (rawNouns ?? []).map((v: unknown) => parseTerm(v, "nouns")),
     ptBR: parsed["ptBR"].map((v: unknown) => parsePtBrTerm(v)),
   };
+  const labels = new Map<string, string>();
+  const concepts = new Map<string, string>();
+  for (const { id, en } of [
+    ...glossary.verbs,
+    ...glossary.legalConcepts,
+    ...glossary.nouns,
+  ]) {
+    const label = normalizeUnicode(en.trim(), "NFC").toLowerCase();
+    const previous = labels.get(id);
+    if (previous !== undefined) {
+      return panic(
+        `glossary.json: concept "${id}" already has English label "${previous}", found "${en}"`,
+      );
+    }
+    const owner = concepts.get(label);
+    if (owner !== undefined) {
+      return panic(
+        `glossary.json: English label "${en}" belongs to both "${owner}" and "${id}"`,
+      );
+    }
+    labels.set(id, en);
+    concepts.set(label, id);
+  }
+  return glossary;
 };
 
 // Code-point padding provides a readable table before the canonical formatter

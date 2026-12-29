@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { DictationLearnedFixChange } from "@stll/api-contract/dictation-learned-fixes";
 import { assertProperty } from "@stll/property-testing";
@@ -69,8 +69,8 @@ const send = (
   changes: readonly DictationLearnedFixChange[],
 ): LearnedFixesState => withDeviceChanges(state, device, changes) ?? state;
 
-test("retried, repeated and reordered requests end as if each change arrived once", () => {
-  assertProperty(
+test("retried, repeated and reordered requests end as if each change arrived once", async () => {
+  await assertProperty(
     "retried, repeated and reordered requests end as if each change arrived once",
     fc.property(
       fc.array(fc.array(done, { maxLength: 12 }), {

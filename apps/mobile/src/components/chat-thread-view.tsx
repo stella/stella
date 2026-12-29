@@ -67,6 +67,7 @@ import {
 import { ThreadDrafts, useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
+import { useChatFailureText } from "@/components/use-chat-failure-text";
 import { useAppReturn, useChatPlace } from "@/components/use-chat-place";
 import { useChatTurn } from "@/components/use-chat-turn";
 import type { LiveTurn } from "@/components/use-chat-turn";
@@ -81,7 +82,7 @@ import type { Load } from "@/state/api-request";
 import { steersDraft } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
 import { shownBeforeEdit } from "@/state/chat-edit";
-import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
+import { chatFailureStepsKey } from "@/state/chat-failure";
 import { createChatFileDocuments } from "@/state/chat-file-save";
 import {
   prependOlderPage,
@@ -293,15 +294,18 @@ const LoadedThread = ({
   source: AccessTokenSource;
   threadId: string;
 }) => {
-  const t = useTranslations("chat");
+  const t = useTranslations();
   const { loadedAt, result } = use(load);
 
   if (Result.isError(result)) {
     // The session provider is already returning to sign-in.
     return result.error._tag === "SignedOutError" ? null : (
       <View style={styles.padded}>
-        <EmptyCard description={t("threadLoadFailed")} title={t("threadTitle")}>
-          <RetryButton label={t("retry")} onPress={onReload} />
+        <EmptyCard
+          description={t("chat.threadLoadFailed")}
+          title={t("tabs.chat")}
+        >
+          <RetryButton label={t("chat.retry")} onPress={onReload} />
         </EmptyCard>
       </View>
     );
@@ -1264,6 +1268,14 @@ const LiveTurnView = ({
 }) => {
   const colors = useAppColors();
   const t = useTranslations("chat");
+  const failureText = useChatFailureText();
+  const failed =
+    turn.answer.failure === undefined
+      ? null
+      : failureText({
+          failure: turn.answer.failure,
+          provider: turn.answer.failureProvider,
+        });
   const answer: ChatEntry = answerEntry(turn.answer, turn.startedAt);
   const { status } = turn.answer;
   const note = {
@@ -1272,15 +1284,14 @@ const LiveTurnView = ({
     stopped: t("answerStopped"),
     // The stored thread is read next, and says what the turn waits for.
     "needs-input": t("answerAwaitingInput"),
-    failed:
-      turn.answer.failure === undefined
-        ? t("answerFailed")
-        : t(`failure.${CHAT_FAILURE_KEYS[turn.answer.failure]}`),
+    failed: failed === null ? t("answerFailed") : failed.reason,
   }[status];
   const steps =
     status === "failed" && turn.answer.failure !== undefined
       ? chatFailureStepsKey(turn.answer.failure)
       : null;
+  const whereToChange =
+    status === "failed" && failed !== null ? failed.whereToChange : null;
   const uploading =
     !accepted &&
     status === "streaming" &&
@@ -1318,6 +1329,11 @@ const LiveTurnView = ({
       {steps === null ? null : (
         <Text style={[styles.notice, { color: colors.muted }]}>
           {t(`localRun.${steps}`)}
+        </Text>
+      )}
+      {whereToChange === null ? null : (
+        <Text style={[styles.notice, { color: colors.muted }]}>
+          {whereToChange}
         </Text>
       )}
     </View>

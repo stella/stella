@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -53,7 +53,7 @@ describe("term decision counts shared by a call's phrasings", () => {
   test("phrasings sharing their counts answer as each reading its own, and a query is read once unless a read of it failed", async () => {
     await assertProperty(
       "phrasings sharing their counts answer as each reading its own, and a query is read once unless a read of it failed",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.subarray(QUERIES, { minLength: 1 }), {
           minLength: 1,
           maxLength: 5,

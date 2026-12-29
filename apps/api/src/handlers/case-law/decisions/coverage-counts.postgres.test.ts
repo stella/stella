@@ -2,7 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getViewConfig, PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -939,7 +939,7 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
       try {
         await assertProperty(
           "maintained coverage counts equal fresh aggregation after arbitrary decision writes",
-          fc.asyncProperty(
+          fc.property(
             fc.array(operation, { minLength: 5, maxLength: 25 }),
             async (operations) => {
               await db

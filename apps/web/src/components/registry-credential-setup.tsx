@@ -223,7 +223,7 @@ export const RegistryCredentialSetup = ({
         {source === "organization" ? (
           <DestructiveConfirm
             cancelLabel={t("common.cancel")}
-            confirmLabel={t("search.registryCredentialRemove")}
+            confirmLabel={t("common.removeAccess")}
             description={t("search.registryCredentialRemoveConsequence")}
             describeFailure={(error) =>
               describeUserError(error, t("common.somethingWentWrong"))

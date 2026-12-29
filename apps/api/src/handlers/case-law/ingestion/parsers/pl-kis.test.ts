@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fileURLToPath } from "node:url";
 
 import { plKisCategoryById } from "@stll/case-law-adapters/pl-kis";
@@ -217,9 +217,9 @@ describe("source whitespace", () => {
     ]);
   });
 
-  test("rendered prose spacing is independent of surrounding wraps and inline markup", () => {
+  test("rendered prose spacing is independent of surrounding wraps and inline markup", async () => {
     const padding = fc.constantFrom("", " ", " <br>", "<br> ", " \n\t  ");
-    assertProperty(
+    await assertProperty(
       "rendered prose spacing is independent of surrounding wraps and inline markup",
       fc.property(padding, padding, (before, after) => {
         const { documentAst } = parse(
@@ -689,8 +689,8 @@ const SET_APART = [
 const paragraph = (line: string) => `<p class="TekstpismaKAS">${line}</p>`;
 
 describe("the template's layout, whatever the document", () => {
-  test("title, ruling, then each heading over its section of the body", () => {
-    assertProperty(
+  test("title, ruling, then each heading over its section of the body", async () => {
+    await assertProperty(
       "title, ruling, then each heading over its section of the body",
       fc.property(
         fc.constantFrom(...TITLES),
@@ -744,8 +744,8 @@ describe("the template's layout, whatever the document", () => {
     );
   });
 
-  test("a line set apart that the next line goes on from stays its paragraph", () => {
-    assertProperty(
+  test("a line set apart that the next line goes on from stays its paragraph", async () => {
+    await assertProperty(
       "a line set apart that the next line goes on from stays its paragraph",
       fc.property(
         fc.constantFrom(

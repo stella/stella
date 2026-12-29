@@ -95,6 +95,12 @@ translation that uses a `forbidden` rendering when the English
 source is about that concept (concept-gated, so a common word only
 fires in the right context).
 
+Use one word per concept on every surface and reserve it for that meaning.
+Before adding a noun, check the glossary and existing labels. Follow the
+page's own word in each language. Memory remembers. Never call what it
+remembers a note. Scope bans on ambiguous words to the relevant keys in
+`glossary.json`. [check: i18n:check]
+
 When introducing a NEW concept (or changing a preferred term):
 
 1. **Research it first.** Confirm the sector-standard term and the

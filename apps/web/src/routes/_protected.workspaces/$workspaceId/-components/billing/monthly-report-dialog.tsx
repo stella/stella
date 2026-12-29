@@ -9,7 +9,8 @@ import {
   type InvoiceReport,
   type InvoiceReportFormat,
 } from "@stll/api-contract/invoice-report";
-import { invoicePaymentBreakdown } from "@stll/invoicing/payment-amounts";
+import { invoicePaymentDays } from "@stll/invoicing/payment-amounts";
+import { parsePlainDate } from "@stll/time";
 import {
   Accordion,
   AccordionItem,
@@ -46,6 +47,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -114,15 +116,31 @@ type MonthlyReportOptions = {
 const reconcileReport = (report: InvoiceReport) => {
   const groups = [];
   for (const group of report.groups) {
-    const payments = invoicePaymentBreakdown(group.payments);
+    const payments = invoicePaymentDays(group.payments);
     if (
       !payments ||
+      !Array.isArray(group.legacySettlements) ||
+      payments.days.some(({ paidOn }) => paidOn.slice(0, 7) !== report.month) ||
       payments.received !== group.received ||
       payments.refunded !== group.refunded
     ) {
       return null;
     }
-    groups.push({ ...group, paymentMethods: payments.methods });
+    const ids = new Set(group.payments.map(({ id }) => id));
+    for (const { id, recordDate, amount } of group.legacySettlements) {
+      if (
+        !id ||
+        ids.has(id) ||
+        !Number.isSafeInteger(amount) ||
+        amount === 0 ||
+        !parsePlainDate(recordDate) ||
+        recordDate.slice(0, 7) !== report.month
+      ) {
+        return null;
+      }
+      ids.add(id);
+    }
+    groups.push({ ...group, paymentSummary: payments });
   }
   return { ...report, groups };
 };
@@ -229,7 +247,12 @@ const MonthlyReport = ({
     }
     return t("workspaces.views.exportFailed");
   };
-  const preview = report.isSuccess ? report.data : null;
+  const preview =
+    report.isSuccess &&
+    report.data?.month === month &&
+    report.data.basis === basis
+      ? report.data
+      : null;
   const busy = download.isPending;
   return (
     <>
@@ -381,6 +404,24 @@ const ReportGroup = ({
   const money = (value: number) => formatCurrencyAmount(value, group.currency);
   const date = (value: string) =>
     formatter.dateTime(plainDateEpoch(value), MEDIUM_DATE);
+  const byMethod = (
+    label: string,
+    methods: typeof group.paymentSummary.methods,
+  ) =>
+    methods.map(({ method, received, refunded }) => (
+      <TableRow key={method}>
+        <TableCell>{label}</TableCell>
+        <TableCell>
+          {t(`billing.invoices.payments.methods.${method}`)}
+        </TableCell>
+        <TableCell numeric align="end">
+          {money(received)}
+        </TableCell>
+        <TableCell numeric align="end">
+          {money(refunded)}
+        </TableCell>
+      </TableRow>
+    ));
   const totals = [
     [t("common.invoices"), group.issued],
     [t("billing.accountant.advances"), group.advances],
@@ -465,6 +506,9 @@ const ReportGroup = ({
                 <TableHeader>
                   <TableRow>
                     <TableHead>
+                      {t("billing.invoices.payments.paidOn")}
+                    </TableHead>
+                    <TableHead>
                       {t("billing.invoices.payments.method")}
                     </TableHead>
                     <TableHead align="end">
@@ -475,23 +519,16 @@ const ReportGroup = ({
                     </TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
-                  {group.paymentMethods.map(
-                    ({ method, received, refunded }) => (
-                      <TableRow key={method}>
-                        <TableCell>
-                          {t(`billing.invoices.payments.methods.${method}`)}
-                        </TableCell>
-                        <TableCell numeric align="end">
-                          {money(received)}
-                        </TableCell>
-                        <TableCell numeric align="end">
-                          {money(refunded)}
-                        </TableCell>
-                      </TableRow>
-                    ),
-                  )}
-                </TableBody>
+                {group.paymentSummary.days.map(({ paidOn, methods }) => (
+                  <TableBody key={paidOn}>
+                    {byMethod(date(paidOn), methods)}
+                  </TableBody>
+                ))}
+                {group.paymentSummary.days.length > 1 && (
+                  <TableFooter>
+                    {byMethod(t("billing.total"), group.paymentSummary.methods)}
+                  </TableFooter>
+                )}
               </Table>
               <Table>
                 <TableHeader>
@@ -520,6 +557,39 @@ const ReportGroup = ({
                       <TableCell dir="auto">{payment.reference}</TableCell>
                       <TableCell numeric align="end">
                         {money(payment.amount)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
+      )}
+      {group.legacySettlements.length > 0 && (
+        <Accordion>
+          <AccordionItem value="legacy">
+            <AccordionTrigger size="compact">
+              {t("billing.accountant.legacySettlements")} (
+              {formatter.number(group.legacySettlements.length)})
+            </AccordionTrigger>
+            <AccordionPanel size="compact">
+              <p>{t("billing.accountant.legacyHint")}</p>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("billing.numberSeries.invoice")}</TableHead>
+                    <TableHead>{t("billing.accountant.recordDate")}</TableHead>
+                    <TableHead align="end">{t("billing.amount")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {group.legacySettlements.map((entry) => (
+                    <TableRow key={entry.id}>
+                      <TableCell dir="auto">{entry.number}</TableCell>
+                      <TableCell>{date(entry.recordDate)}</TableCell>
+                      <TableCell numeric align="end">
+                        {money(entry.amount)}
                       </TableCell>
                     </TableRow>
                   ))}

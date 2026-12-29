@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Temporal } from "temporal-polyfill/full";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
@@ -49,8 +49,8 @@ const company = fc
   .map((raw) => raw satisfies GcisRawCompany);
 const now = new Date("2026-09-30T00:00:00.000Z");
 
-test("company projections expose validated dates and finite capital with explicit status", () => {
-  assertProperty(
+test("company projections expose validated dates and finite capital with explicit status", async () => {
+  await assertProperty(
     "company projections expose validated dates and finite capital with explicit status",
     fc.property(company, (raw) => {
       const output = expectRegistryOutcome(() => parseCompany(raw, now));
@@ -121,7 +121,7 @@ const expectTypedOutput = (output: GcisCompany) => {
 test("company response mutations retain typed dates and capital or registry failures", async () => {
   await assertProperty(
     "company response mutations retain typed dates and capital or registry failures",
-    fc.asyncProperty(
+    fc.property(
       company,
       fc.nat(),
       registryMutation,

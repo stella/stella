@@ -171,6 +171,10 @@ describe("managing who can read a chat", () => {
   test("reads the owner's shares, a matter share included", async () => {
     const fetch: Fetch = async () =>
       Response.json({
+        requiredMatters: {
+          visible: [{ id: "matter-1", name: "Lease", color: null }],
+          unavailableCount: 1,
+        },
         participants: [
           {
             userId: "user-2",
@@ -195,6 +199,10 @@ describe("managing who can read a chat", () => {
       threadId: "t1",
     });
     expect(shares.isOk() ? shares.value : shares.error._tag).toEqual({
+      requiredMatters: {
+        visible: [{ id: "matter-1", name: "Lease", color: null }],
+        unavailableCount: 1,
+      },
       participants: [
         {
           userId: "user-2",
@@ -205,6 +213,20 @@ describe("managing who can read a chat", () => {
       ],
       matterShare: { workspaceId: "matter-1", role: "view" },
     });
+  });
+
+  test("an earlier response leaves the matter audience unknown", async () => {
+    const fetch: Fetch = async () =>
+      Response.json({ participants: [], matterShare: null });
+    const result = await readChatThreadShares({
+      fetch,
+      matterId: "matter-1",
+      source: sourceFor(fetch),
+      threadId: "t1",
+    });
+    expect(
+      result.isOk() ? result.value.requiredMatters : result.error._tag,
+    ).toBeUndefined();
   });
 
   test("sends each change to its own route, naming the chat's matter", async () => {

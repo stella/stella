@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { installDesignLintFixture } from "./design-lint-fixture";
 import { lintCommand } from "./lint-command";
 import { bunLintDecisions } from "./oxlint-presets/bun-lint-decisions";
 import { builtinRules } from "./oxlint-rule-ids";
@@ -51,7 +52,7 @@ test("the repository config activates native syntax, JSX and test rules in one p
       file,
       [
         'import {test, expect} from "bun:test";',
-        'import fc from "fast-check";',
+        'import * as fc from "fast-check";',
         'import {spawn} from "node:child_process";',
         "fc.assert(fc.property(fc.integer(), n => n < Math.random()));",
         'const padding = " ".repeat(width - label.length);',
@@ -122,22 +123,9 @@ test("every narrow config runs Bun's Oxlint reader on a real file", () => {
 });
 
 test("the nested design config still enforces repository-relative overrides", async () => {
-  const root = path.resolve(import.meta.dirname, "..");
   const dir = await mkdtemp(path.join(tmpdir(), "lint-policy-"));
   try {
-    await Promise.all([
-      mkdir(path.join(dir, "lint/design"), { recursive: true }),
-      mkdir(path.join(dir, "apps/desktop/src"), { recursive: true }),
-      symlink(
-        path.join(root, ".oxlint-plugins"),
-        path.join(dir, ".oxlint-plugins"),
-      ),
-      symlink(path.join(root, "node_modules"), path.join(dir, "node_modules")),
-    ]);
-    await Bun.write(
-      path.join(dir, "lint/design/oxlint.config.ts"),
-      `export { default } from ${JSON.stringify(path.join(root, "lint/design/oxlint.config.ts"))};\n`,
-    );
+    await installDesignLintFixture(dir);
     await Bun.write(
       path.join(dir, "apps/desktop/src/example.tsx"),
       'export const content = <div className="overflow-auto" />;',

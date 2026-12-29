@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "No se ofrece en el chat. Necesita una herramienta que allí no está disponible: {tools}",
     "toolDescriptions": {
-      "anonymize": "Oculta nombres de clientes, números de cuenta y direcciones antes de enviar nada a un proveedor de IA y después los restituye para ti.",
+      "anonymize": "Sustituye nombres, números de cuenta y direcciones antes de enviar nada a un proveedor de IA y después los restituye en la respuesta. Revisa el texto antes de enviarlo: la precisión no es del 100 %.",
       "ares": "Busca una empresa checa por su nombre o número (IČO) en el registro oficial.",
       "boe": "Encuentra legislación española vigente, el boletín de cada día y anuncios de empresas en el Boletín Oficial del Estado.",
       "brreg": "Busca una empresa noruega por su nombre o número (organisasjonsnummer) en el registro oficial.",
@@ -573,12 +573,12 @@
         "examplePrompt": "Resume las obligaciones clave de este contrato",
         "steps": {
           "anonymize": {
-            "body": "Oculta los datos personales antes del envío y vuelve a mostrarlos en la respuesta.",
+            "body": "Sustituye los datos personales antes del envío y los restituye en la respuesta. Revisa antes el texto: la precisión no es del 100 %.",
             "title": "Enviar anonimizado",
             "when": "Actívalo cuando el texto contenga datos personales y la pregunta no dependa de quiénes son las partes. Déjalo apagado cuando lo que importa es la identidad, por ejemplo en una comprobación de conflictos: los marcadores quitan justo aquello por lo que preguntas."
           },
           "attach": {
-            "body": "Sube un archivo desde este dispositivo a la conversación. Se lee solo para este hilo y no queda archivado en un asunto.",
+            "body": "Sube un archivo de este dispositivo al chat. El archivo se lee solo para este chat y no se guarda en ningún asunto.",
             "title": "Adjuntar un archivo",
             "when": "Ideal para un documento puntual que no necesitas conservar: un borrador recién llegado por correo, un escaneo, una hoja de cálculo de la que solo quieres un resumen."
           },
@@ -613,7 +613,7 @@
             "when": "Activa uno cuando la respuesta necesite datos actualizados de fuera del espacio de trabajo. Deja el resto apagado: cuantas menos herramientas en juego, más acotada y previsible es la respuesta."
           },
           "models": {
-            "body": "Cambia el modelo solo en esta conversación. El resto de hilos mantiene el modelo predeterminado de tu espacio de trabajo.",
+            "body": "Cambia el modelo solo en este chat. El resto de chats mantiene el modelo predeterminado de tu espacio de trabajo.",
             "title": "Qué modelo"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "«Subir» abre el selector de archivos; también puedes arrastrarlos al asunto. Cada archivo se convierte en un documento de este asunto, donde tu equipo puede encontrarlo y stella puede utilizarlo en la revisión.",
             "title": "Archiva un documento en el asunto",
-            "when": "Sube aquí el archivo cuando pertenezca al asunto y deba seguir disponible. Adjúntalo directamente en el chat solo si sirve como contexto temporal para una única conversación."
+            "when": "Sube aquí el archivo cuando pertenezca al asunto y deba seguir disponible. Adjúntalo directamente en el chat solo si sirve como contexto temporal para un único chat."
           }
         },
         "title": "Trabaja con documentos"
@@ -900,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Añadir personas o grupos",
+      "accessAdminHelp": "Gestiona el acceso y puede eliminar la habilidad.",
+      "accessAll": "Todas las habilidades",
+      "accessAsIs": "Compartir tal cual",
+      "accessChoose": "Elegir habilidades",
+      "accessEdit": "Puede editar",
+      "accessEditFirst": "Editar primero la habilidad",
+      "accessEditHelp": "Edita, acepta sugerencias y publica.",
+      "accessInherited": "Heredado de todas las habilidades",
+      "accessNotChanged": "No se pudo cambiar el acceso",
+      "accessOwners": "Propietarios y administradores de la organización",
+      "accessPendingDraft": "Los administradores y editores también pueden ver las versiones anteriores y el borrador sin publicar.",
+      "accessThrough": "A través de {source}. Acceso directo: {level}.",
+      "accessView": "Puede ver",
+      "accessViewHelp": "Lee los archivos y el texto y sugiere cambios.",
+      "accessWarning": "Los administradores y editores también ven versiones anteriores y borradores.",
+      "addSkills": "Añadir habilidades",
       "availabilityClient": "Un cliente",
       "availabilityClientBadgeHelp": "Disponible solo en los asuntos de un cliente.",
       "availabilityClientHelp": "Solo se puede usar en los asuntos de este cliente. No se puede cambiar después.",
       "availabilityFixedHelp": "Se fijó al crear la habilidad. No se puede cambiar.",
-      "availabilityLabel": "Disponible en",
+      "availabilityLabel": "Se usa en",
       "availabilityMatter": "Un asunto",
       "availabilityMatterBadgeHelp": "Disponible solo en un asunto.",
       "availabilityMatterHelp": "Solo se puede usar en este asunto. No se puede cambiar después.",
-      "availabilityOrganization": "Todos los clientes y asuntos",
       "availabilityTeamNeedsMatter": "Para compartir una habilidad con el equipo, elija el asunto al que está destinada. No se puede cambiar después.",
       "blindTests": {
         "addPoint": "Añadir un punto",
@@ -1274,11 +1290,11 @@
       "newFolder": "Nueva carpeta",
       "newSkill": "Nueva habilidad",
       "overview": {
-        "audienceClient": "Puede usarla quien tenga acceso a un asunto de su cliente",
-        "audienceMatter": "Puede usarla quien tenga acceso a su asunto",
+        "audienceClient": "Personas con acceso a la habilidad y a un asunto de este cliente",
+        "audienceMatter": "Personas con acceso a la habilidad y al asunto",
         "audienceNone": "No está publicada, así que nadie más puede usarla",
         "audiencePrivate": "Solo tú puedes usarla",
-        "audienceTeam": "Todo el despacho puede usarla",
+        "audienceTeam": "Consulta quién tiene acceso en Configuración",
         "byLine": "Comparar línea por línea",
         "citationsAtBuild": "Las citas se comprobaron al crear la habilidad",
         "citationsChanged": "Cambios desde la última comprobación",
@@ -1356,7 +1372,6 @@
       },
       "reviewFiles": "Revisar cambios en archivos",
       "scopePrivate": "Solo yo",
-      "scopeTeam": "Todos en el equipo",
       "selectFiles": "Seleccionar archivos",
       "selectSkillToImport": "Seleccione al menos una habilidad.",
       "selectionLimit": "Selecciona hasta {count, plural, one {# habilidad} many {# habilidades} other {# habilidades}} a la vez.",
@@ -1373,11 +1388,32 @@
         "switchOff": "Desactivar",
         "switchOn": "Activar",
         "who": "Quién puede usarla",
-        "whoClient": "Quien tenga acceso a un asunto de ese cliente",
-        "whoFixed": "Todavía no se puede cambiar.",
-        "whoMatter": "Quien tenga acceso a ese asunto",
         "whoPrivate": "Solo yo",
         "whoTeam": "Todo el despacho"
+      },
+      "share": {
+        "alternativeText": "descripciones de imágenes para lectores de pantalla",
+        "asIsWarning": "Se comparte el archivo completo.",
+        "authors": "nombre del autor",
+        "changes": "{count, plural, one {# cambio registrado} many {# cambios registrados} other {# cambios registrados}}",
+        "clean": "Sin comentarios ni contenido oculto",
+        "clientNames": "stella no busca nombres de clientes en el texto.",
+        "comments": "{count, plural, one {# comentario} many {# comentarios} other {# comentarios}}",
+        "directChanged": "El acceso de {name} se cambió en otro lugar de «{before}» a «{current}». Elegiste «{choice}».",
+        "embedded": "{count, plural, one {# archivo incrustado} many {# archivos incrustados} other {# archivos incrustados}}",
+        "failed": "Vuelve a revisar la habilidad y los archivos antes de compartir.",
+        "hidden": "texto oculto",
+        "keepChange": "Cambiar a «{level}»",
+        "noDirect": "Sin acceso directo",
+        "notes": "{count, plural, one {# nota} many {# notas} other {# notas}}",
+        "parallelAccess": "Aquí solo cambia el acceso directo. También se aplica «{level}» a través de «{source}».",
+        "properties": "propiedades del documento",
+        "reviewAgain": "Algo ha cambiado. Vuelve a revisar los archivos.",
+        "reviewCount": "Revisa primero {count, plural, one {# archivo} many {# de archivos} other {# archivos}}",
+        "reviewUpdated": "Se actualizó la revisión. No hay archivos que revisar.",
+        "title": "Compartir «{name}»",
+        "unchecked": "No se pudo comprobar el archivo.",
+        "useCurrent": "Mantener «{level}»"
       },
       "skippedFiles": "{count, plural, one {# archivo no se importó} other {# archivos no se importaron} many {# archivos no se importaron}}",
       "skippedReasonNotUtf8Text": "No es texto UTF-8",
@@ -1661,7 +1697,7 @@
       "optionsLabel": "Opciones",
       "outline": "Esquema",
       "pendingPane": {
-        "description": "Responde a las preguntas del chat. Cuando apruebes el primer guardado, el playbook se abrirá aquí y podrás editarlo junto a la conversación.",
+        "description": "Responde a las preguntas del chat. Cuando apruebes el primer guardado, el playbook se abrirá aquí y podrás editarlo junto al chat.",
         "title": "Tu playbook aparecerá aquí"
       },
       "positionOfTotal": "Posición {index} de {total}",
@@ -1804,14 +1840,14 @@
       "commandConflict": "Ya existe una habilidad con este comando /",
       "commandHelp": "Escríbelo en el chat para ejecutar esta habilidad.",
       "commandLabel": "Comando del chat (opcional)",
+      "commandName": "Comando del chat",
       "commandPlaceholder": "p. ej. resumir",
       "errors": {
         "commandInvalid": "Usa solo letras minúsculas, dígitos, guiones y guiones bajos"
       },
       "form": {
         "scope": "Visibilidad",
-        "scopePrivate": "Solo yo",
-        "scopeTeam": "Todos en el equipo"
+        "scopePrivate": "Solo yo"
       }
     }
   },

@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createStore } from "zustand";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
@@ -108,7 +108,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { cleanup, fireEvent, render, act, waitFor } =
+const { cleanup, fireEvent, render, act, waitFor, within } =
   await import("@testing-library/react");
 const { createRootRoute, createRouter, createBrowserHistory, RouterProvider } =
   await import("@tanstack/react-router");
@@ -119,6 +119,16 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useStore } = await import("zustand");
 const { createInspectorTabsSlice } =
   await import("@/components/inspector/inspector-tabs-slice");
+const savedRule = (sourceId: string, issue: string) => ({
+  mode: "extract" as const,
+  sourceId,
+  issue,
+  enabled: true,
+  ask: {
+    question: issue,
+    content: { version: 1 as const, type: "text" as const },
+  },
+});
 const { roleOptions } = await import("@/lib/auth-queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { playbookDetailOptions, documentTypesOptions } =
@@ -161,6 +171,7 @@ const mountEditor = async (
   hostMode: "pane" | "page" = "pane",
 ) => {
   fixtureDetail = detail(status);
+  let departures = 0;
   const tabId = `lifecycle-${status}`;
   const client = new QueryClient({
     defaultOptions: {
@@ -212,7 +223,9 @@ const mountEditor = async (
                 ? {
                     type: "page",
                     onBack: () => store.getState().closeTab(tabId),
-                    onSaved: () => undefined,
+                    onSaved: () => {
+                      departures += 1;
+                    },
                     tourAnchors: {
                       back: () => ({}),
                       basics: {},
@@ -253,7 +266,7 @@ const mountEditor = async (
   await waitFor(() =>
     expect(view.getByDisplayValue(detail(status).name)).toBeDefined(),
   );
-  return { view, store, tabId, client };
+  return { view, store, tabId, client, departures: () => departures };
 };
 
 afterEach(async () => {
@@ -274,6 +287,151 @@ afterEach(async () => {
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
+});
+
+test("fallback wording follows its handle and removal waits for confirmation", async () => {
+  const { view } = await mountEditor("draft", "page");
+  const labels = messages.knowledge.playbooks;
+  fireEvent.click(view.getByRole("button", { name: labels.addPosition }));
+  fireEvent.click(await view.findByText(labels.addGradedPosition));
+  const section = (await view.findByText(labels.tier.fallback)).closest(
+    "section",
+  );
+  if (!section) {
+    throw new Error("expected fallback rules");
+  }
+  const list = within(section);
+  const fields = () =>
+    list.getAllByLabelText<HTMLTextAreaElement>(labels.entryPlaceholder);
+  for (const text of ["First wording", "Second wording"]) {
+    fireEvent.click(list.getByText(`+ ${labels.addRule}`));
+    const field = fields().at(-1);
+    if (!field) {
+      throw new Error("expected new fallback");
+    }
+    fireEvent.change(field, { target: { value: text } });
+  }
+  fireEvent.click(
+    list.getByRole("button", {
+      name: `First wording, ${messages.common.moveUp} / ${messages.common.moveDown}`,
+    }),
+  );
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: messages.common.moveDown }),
+  );
+  expect(fields().map((field) => field.value)).toEqual([
+    "Second wording",
+    "First wording",
+  ]);
+  const remove = list.getAllByRole("button", {
+    name: messages.common.remove,
+  })[0];
+  if (!remove) {
+    throw new Error("expected remove action");
+  }
+  fireEvent.click(remove);
+  await view.findByRole("alertdialog");
+  const current = fields()[0];
+  if (!current) {
+    throw new Error("expected fallback wording");
+  }
+  fireEvent.change(current, { target: { value: "Replacement wording" } });
+  await waitFor(() =>
+    expect(view.queryByRole("alertdialog") === null).toBe(true),
+  );
+  expect(fields().map((field) => field.value)).toEqual([
+    "Replacement wording",
+    "First wording",
+  ]);
+  const replacement = list.getAllByRole("button", {
+    name: messages.common.remove,
+  })[0];
+  if (!replacement) {
+    throw new Error("expected replacement action");
+  }
+  fireEvent.click(replacement);
+  const dialog = within(await view.findByRole("alertdialog"));
+  expect(fields()).toHaveLength(2);
+  fireEvent.click(dialog.getByRole("button", { name: messages.common.remove }));
+  await waitFor(() =>
+    expect(fields().map((field) => field.value)).toEqual(["First wording"]),
+  );
+  expect(
+    list.queryByRole("button", {
+      name: `First wording, ${messages.common.moveUp} / ${messages.common.moveDown}`,
+    }),
+  ).toBeNull();
+});
+
+test("position status stays accessible and the outline marks an inactive position", async () => {
+  const { view } = await mountEditor("draft", "page");
+  const labels = messages.knowledge.playbooks;
+  fireEvent.click(view.getByRole("button", { name: labels.addPosition }));
+  fireEvent.click(await view.findByText(labels.addGradedPosition));
+  const toggle = view.getByRole("switch", { name: labels.enablePosition });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(
+    view.getByText(messages.knowledge.mcp.on).classList.contains("sr-only"),
+  ).toBe(true);
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  const outline = within(
+    view.getByRole("navigation", { name: labels.outline }),
+  );
+  const off = outline.getByText(messages.knowledge.mcp.off);
+  expect(off.classList.contains("sr-only")).toBe(false);
+});
+
+test("moving an issue from the outline also reorders the editable positions", async () => {
+  const { view, client } = await mountEditor("draft", "page");
+  const labels = messages.knowledge.playbooks;
+  const outline = () =>
+    within(view.getByRole("navigation", { name: labels.outline }));
+  const issues = () =>
+    view
+      .getAllByLabelText(labels.issueLabel)
+      .filter((field) => field instanceof HTMLInputElement);
+  for (const issue of ["Rent", "Renewal", "Deposit"]) {
+    fireEvent.click(view.getByRole("button", { name: labels.addPosition }));
+    fireEvent.click(await view.findByText(labels.addGradedPosition));
+    const field = issues().at(-1);
+    if (!field) {
+      throw new Error("expected an issue");
+    }
+    fireEvent.change(field, { target: { value: issue } });
+  }
+  fireEvent.click(
+    outline().getByRole("button", {
+      name: `${labels.reorderPosition} Renewal`,
+    }),
+  );
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: messages.common.moveUp }),
+  );
+  expect(issues().map((input) => input.value)).toEqual([
+    "Renewal",
+    "Rent",
+    "Deposit",
+  ]);
+  expect(
+    outline()
+      .getAllByRole("listitem")
+      .map((row) => row.textContent),
+  ).toEqual([
+    expect.stringContaining("Renewal"),
+    expect.stringContaining("Rent"),
+    expect.stringContaining("Deposit"),
+  ]);
+  client.setQueryData(roleOptions.queryKey, "intern");
+  await waitFor(() => {
+    const handles = view.getAllByRole("button", {
+      name: `${labels.reorderPosition} Renewal`,
+    });
+    expect(handles).toHaveLength(2);
+    for (const handle of handles) {
+      expect(handle.matches(":disabled, [aria-disabled=true]")).toBe(true);
+    }
+  });
 });
 
 test("a failed real editor autosave and failed close-save keep the tab and its draft recoverable", async () => {
@@ -353,7 +511,12 @@ test("deleting an edited real draft before autosave closes the tab without parki
   });
   await act(async () => {
     fireEvent.click(
-      view.getByRole("button", {
+      view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("menuitem", {
         name: messages.knowledge.playbooks.deletePlaybook,
       }),
     );
@@ -367,12 +530,19 @@ test("deleting an edited real draft before autosave closes the tab without parki
   expect(usePlaybookPaneLeave.getState()).toEqual({ type: "idle" });
   expect(readParkedPlaybookPane(tabId, PLAYBOOK_ID)).toBeNull();
   await waitFor(() => expect(hasUnsavedWork()).toBe(false));
-  expect(view.queryByRole("alertdialog")).toBeNull();
+  expect(view.queryByRole("alertdialog") === null).toBe(true);
 });
 
 test("saving a reopened approved editor clears parked and global unload guards", async () => {
   const { view, store, tabId } = await mountEditor("approved");
   const draftName = "Approved edit to save after reopening";
+  const details = () =>
+    view.getByRole("button", { name: messages.common.details });
+  fireEvent.click(details());
+  const description = "Review after returning to this pane";
+  fireEvent.change(view.getByLabelText(messages.common.description), {
+    target: { value: description },
+  });
   fireEvent.change(view.getByLabelText(messages.common.name), {
     target: { value: draftName },
   });
@@ -390,6 +560,8 @@ test("saving a reopened approved editor clears parked and global unload guards",
     store.getState().setMinimized(false);
   });
   await waitFor(() => expect(view.getByDisplayValue(draftName)).toBeDefined());
+  expect(details().getAttribute("aria-expanded")).toBe("true");
+  expect(view.getByDisplayValue(description)).toBeDefined();
   saveResult = "saved";
   await act(async () => {
     fireEvent.click(view.getByRole("button", { name: messages.common.save }));
@@ -437,6 +609,7 @@ type PropertyRequest = {
   committedVersion: number | null;
 };
 type PropertyBackend = {
+  refuseRead?: boolean;
   clock: number;
   rows: Map<string, PlaybookDetailData>;
   pending: PropertyRequest[];
@@ -504,6 +677,9 @@ const handlePropertyRequest = async ({
     return Response.json({ message: "Playbook not found" }, { status: 404 });
   }
   if (method === "GET") {
+    if (backend.refuseRead) {
+      return Response.json({ message: "unavailable" }, { status: 503 });
+    }
     backend.reads.push({
       playbookId,
       fields: { name: row.name, description: row.description ?? "" },
@@ -1138,7 +1314,12 @@ const persistentFailureLifecycle = async (
 const deleteLifecycle = async (model: LifecycleModel, real: LifecycleReal) => {
   await act(async () => {
     fireEvent.click(
-      real.view.getByRole("button", {
+      real.view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      real.view.getByRole("menuitem", {
         name: messages.knowledge.playbooks.deletePlaybook,
       }),
     );
@@ -2039,7 +2220,7 @@ test.each([{ result: "failed" }, { result: "rejected" }] as const)(
 test("real editor lifecycle preserves user intent and rejects stale writes across generated commands", async () => {
   await assertProperty(
     "real editor lifecycle preserves user intent and rejects stale writes across generated commands",
-    fc.asyncProperty(
+    fc.property(
       lifecycleText,
       fc.commands(lifecycleCommandArbitraries, { maxCommands: 8 }),
       async (localName, commands) => {
@@ -2121,3 +2302,177 @@ test("real editor lifecycle preserves user intent and rejects stale writes acros
     { numRuns: 12 },
   );
 });
+
+test.each([
+  "third edit",
+  "take after refresh",
+  "typing during keep",
+  "settings",
+  "refresh failure",
+  "permission",
+])(
+  "a page keeps the draft until a displayed playbook revision is chosen: %s",
+  async (scenario) => {
+    const backend: PropertyBackend = {
+      clock: 0,
+      rows: new Map([[PLAYBOOK_ID, detail("draft")]]),
+      pending: [],
+      putCount: 0,
+      missingMethods: [],
+      reads: [],
+      writes: [],
+    };
+    propertyBackend = backend;
+    const mounted = await mountEditor("draft", "page");
+    const real: LifecycleReal = { ...mounted, backend };
+    jest.useFakeTimers();
+    try {
+      const click = async (name: string) => {
+        await act(async () => {
+          fireEvent.click(mounted.view.getByRole("button", { name }));
+        });
+        await settleLifecycle();
+      };
+      const refuse = async (name: string, clock: number) => {
+        const request = backend.pending.shift();
+        if (!request) {
+          throw new Error("Missing playbook save");
+        }
+        backend.rows.set(PLAYBOOK_ID, {
+          ...detail("draft"),
+          ...(scenario === "settings"
+            ? {
+                scope: {
+                  documentTypeKey: "unknown-type",
+                  perspective: "buyer" as const,
+                  trigger: "onClassified" as const,
+                },
+                positions: {
+                  version: 3 as const,
+                  items: [
+                    savedRule("b94afcd7-3df0-480d-8681-adb7c949efa1", "Rent"),
+                    savedRule(
+                      "9f439892-20a5-4c41-8de0-d125c3df376d",
+                      "Deposit",
+                    ),
+                  ],
+                },
+              }
+            : {}),
+          name,
+          updatedAt: versionToken(clock),
+        });
+        backend.clock = clock;
+        await act(async () =>
+          request.response.resolve(
+            Response.json(
+              {
+                code: API_VERSION_CONFLICT_ERROR_CODE,
+                message: "Playbook changed",
+              },
+              { status: 409 },
+            ),
+          ),
+        );
+        await settleLifecycle();
+        expect(mounted.view.getByDisplayValue("My draft")).toBeTruthy();
+        if (scenario !== "refresh failure") {
+          expect(mounted.view.getByRole("alert").textContent).toContain(name);
+        }
+        expect(backend.pending).toHaveLength(0);
+        return request.expectedUpdatedAt;
+      };
+      await editLifecycleField(real, "name", "My draft");
+      await click(messages.common.save);
+      backend.refuseRead = scenario === "refresh failure";
+      await refuse("Someone else", 1);
+      if (scenario === "refresh failure") {
+        expect(mounted.view.getByRole("alert").textContent).toContain(
+          messages.common.loading,
+        );
+        await click(messages.common.save);
+        expect(backend.pending).toHaveLength(0);
+        for (const delay of [1000, 2000, 4000]) {
+          await act(async () => {
+            jest.advanceTimersByTime(delay);
+          });
+          await settleLifecycle();
+        }
+        backend.refuseRead = false;
+        await click(messages.common.retry);
+        expect(mounted.view.getByRole("alert").textContent).toContain(
+          "Someone else",
+        );
+        return;
+      }
+      if (scenario === "settings") {
+        const preview = mounted.view.getByRole("alert").textContent;
+        expect(preview).toContain("Rules: 2 changed");
+        expect(preview).toContain("Perspective");
+        expect(preview).toContain("Trigger");
+        expect(preview).toContain("Document type changed");
+        expect(preview).toContain("\u2068Someone else\u2069");
+        expect(preview).not.toContain("Type: All");
+        expect(preview).not.toContain("Saved description");
+        return;
+      }
+      if (scenario === "permission") {
+        await act(async () => {
+          mounted.client.setQueryData(roleOptions.queryKey, "external");
+        });
+        await settleLifecycle();
+        await click(messages.clauses.keepMyText);
+        expect(backend.pending).toHaveLength(0);
+        return;
+      }
+      if (scenario === "take after refresh") {
+        const next = {
+          ...detail("draft"),
+          name: "Newer text",
+          updatedAt: versionToken(2),
+        };
+        backend.rows.set(PLAYBOOK_ID, next);
+        await act(async () => {
+          mounted.client.setQueryData(
+            playbookDetailOptions(ORGANIZATION_ID, PLAYBOOK_ID).queryKey,
+            next,
+          );
+        });
+        await settleLifecycle();
+        await click(messages.clauses.takeTheirs);
+        expect(mounted.view.getByDisplayValue("My draft")).toBeTruthy();
+        expect(mounted.view.getByRole("alert").textContent).toContain(
+          "Newer text",
+        );
+        await click(messages.clauses.takeTheirs);
+        expect(mounted.view.getByDisplayValue("Newer text")).toBeTruthy();
+        return;
+      }
+      await click(messages.clauses.keepMyText);
+      if (scenario === "typing during keep") {
+        const pending = backend.pending.shift();
+        if (!pending) {
+          throw new Error("Missing keep");
+        }
+        await editLifecycleField(real, "name", "Even later");
+        const next = {
+          ...detail("draft"),
+          name: "My draft",
+          updatedAt: versionToken(2),
+        };
+        backend.rows.set(PLAYBOOK_ID, next);
+        await act(async () => pending.response.resolve(Response.json(next)));
+        await settleLifecycle();
+        expect(mounted.departures()).toBe(0);
+        expect(mounted.view.getByDisplayValue("Even later")).toBeTruthy();
+        return;
+      }
+      expect(await refuse("Third text", 2)).toBe(versionToken(1));
+      await click(messages.clauses.takeTheirs);
+      expect(mounted.view.getByDisplayValue("Third text")).toBeTruthy();
+      expect(backend.pending).toHaveLength(0);
+    } finally {
+      await disposeLifecycleFixture(real);
+    }
+  },
+);

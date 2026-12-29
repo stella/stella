@@ -8,7 +8,7 @@ import {
 import type { BackendFactory, RedisQueueBackend, WorkerListener } from "bullmq";
 import { RedisClient } from "bun";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { assertProperty } from "@stll/property-testing";
@@ -189,7 +189,7 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
   test("every registered queue stores fixed failure records", async () => {
     await assertProperty(
       "every registered queue stores fixed failure records",
-      fc.asyncProperty(fc.string({ maxLength: 64 }), async (suffix) => {
+      fc.property(fc.string({ maxLength: 64 }), async (suffix) => {
         const marker = `SENTINEL_QUEUE_TEXT_${suffix}`;
         const failures = failureCases(marker);
         for (const queueName of Object.keys(BULLMQ_QUEUE_HOSTS)) {

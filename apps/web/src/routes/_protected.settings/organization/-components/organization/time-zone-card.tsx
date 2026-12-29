@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
+
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -74,13 +76,22 @@ export const OrganizationTimeZoneCard = () => {
       return panic("Unhandled organization settings query state");
   }
   const settings = view.items;
+  const title = t("settings.organization.timeZone.title");
+  const description = t("settings.organization.timeZone.description");
   const selected = timeZonePickerValue(settings);
 
   return (
-    <OrganizationTimeZoneRow>
+    <OrganizationTimeZoneRow
+      title={
+        <DottedDetail title={title} detail={description}>
+          {title}
+        </DottedDetail>
+      }
+    >
       <TimeZonePicker
+        variant="row"
         id={selectId}
-        label={t("settings.organization.timeZone.title")}
+        label={title}
         disabled={!canEdit || mutation.isPending}
         jurisdictionCountries={settings.practiceJurisdictions.map(
           ({ countryCode }) => countryCode,

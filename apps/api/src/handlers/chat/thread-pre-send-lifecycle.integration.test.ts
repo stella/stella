@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -270,7 +270,7 @@ const expectSkillSection = (
 const sameSet = (values: readonly string[]) => [...new Set(values)].toSorted();
 
 const lifecycleProperty = () =>
-  fc.asyncProperty(
+  fc.property(
     fc.constantFrom(...THREAD_ORIGINS),
     preSendCommands,
     firstSendArbitrary(),

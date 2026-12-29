@@ -30,14 +30,6 @@ import type {
   BackgroundReplayTickReport,
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import {
-  BACKGROUND_REPLAY_LIMITS,
-  REPLAY_ENROLMENT,
-  type ReplayEnrolment,
-  type ReplayEnrolmentBySource,
-  replayHealthConfig,
-  replayKillRequested,
-} from "@/api/handlers/case-law/ingestion/replay-enrolment";
-import {
   classifyReplayFailure,
   replayFailure,
   replayFailurePgLogFields,
@@ -51,6 +43,14 @@ import {
   enterCaseLawMaintenanceLane,
   failOverranMaintenancePass,
 } from "@/api/lib/case-law/maintenance-lane";
+import {
+  BACKGROUND_REPLAY_LIMITS,
+  REPLAY_ENROLMENT,
+  type ReplayEnrolment,
+  type ReplayEnrolmentBySource,
+  replayHealthConfig,
+  replayKillRequested,
+} from "@/api/lib/case-law/replay-policy";
 import type {
   CaseLawSourceIngestionLease,
   holdCaseLawSourceIngestionLease,

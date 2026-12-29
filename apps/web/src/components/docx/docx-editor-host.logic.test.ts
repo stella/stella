@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, jest, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createStore } from "zustand";
 
 import { assertProperty } from "@stll/property-testing";
@@ -150,8 +150,8 @@ const changedClaim = (
 };
 
 describe("hosted DOCX editor: claiming", () => {
-  test("equal claims preserve the registry while changed claims replace it", () => {
-    assertProperty(
+  test("equal claims preserve the registry while changed claims replace it", async () => {
+    await assertProperty(
       "equal claims preserve the registry while changed claims replace it",
       fc.property(
         fc.constantFrom(DOCX_EDITOR_SLOT.main, DOCX_EDITOR_SLOT.inspector),
@@ -480,8 +480,8 @@ const slotOperations = fc.array(
 );
 
 describe("hosted DOCX editor: any order of claims and releases", () => {
-  test("a slot that still holds a claim always drives the instance", () => {
-    assertProperty(
+  test("a slot that still holds a claim always drives the instance", async () => {
+    await assertProperty(
       "a slot that still holds a claim always drives the instance",
       fc.property(slotOperations, (operations) => {
         let registry = EMPTY_DOCX_EDITOR_REGISTRY;

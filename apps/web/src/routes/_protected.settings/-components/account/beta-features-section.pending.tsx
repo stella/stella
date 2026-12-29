@@ -2,10 +2,15 @@ import type { ReactNode } from "react";
 
 import { SELF_SERVE_FEATURE_IDS } from "@stll/api-contract/feature-enrolments";
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
-import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
+import { SwitchFace } from "@stll/ui/control-face";
+import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 
-import { useRowsLabel } from "@/components/pending-text";
+import { usePendingCache } from "@/components/pending-cache";
+import { newestCachedData } from "@/components/pending-cache-reads.logic";
+import { PendingText, PendingTextBar } from "@/components/pending-text";
 import type { PendingTextKey } from "@/components/pending-text";
+import { cachedSessionCaller } from "@/lib/organization/cached-permissions.logic";
+import { featureEnrolmentsKey } from "@/queries/feature-enrolments-key.logic";
 
 /** The previews in order, by name and line; the toggles are the page's. */
 export const BETA_FEATURES = {
@@ -40,28 +45,54 @@ export const SELF_SERVE_BETA_FEATURES = {
 } as const satisfies Record<SelfServeFeatureId, BetaFeature>;
 
 const BetaFeatureRowPending = ({ feature }: { feature: BetaFeature }) => {
-  const label = useRowsLabel();
-  const { description, title } = BETA_FEATURES[feature];
+  const { title } = BETA_FEATURES[feature];
   return (
-    <RowsSkeleton
-      control="toggle"
-      description={label(description)}
-      title={label(title)}
-    />
+    <SettingsRow control="end" title={<PendingText id={title} />}>
+      <SwitchFace />
+    </SettingsRow>
   );
 };
 
 /** The self-serve previews while their enrolment loads. */
-export const SelfServeFeaturePanelsPending = () => (
-  <>
-    {SELF_SERVE_FEATURE_IDS.map((featureId) => (
-      <BetaFeatureRowPending
-        feature={SELF_SERVE_BETA_FEATURES[featureId]}
-        key={featureId}
-      />
-    ))}
-  </>
-);
+export const SelfServeFeaturePanelsPending = () => {
+  const client = usePendingCache();
+  const caller = client && cachedSessionCaller(client);
+  const saved =
+    client && caller
+      ? newestCachedData(
+          client,
+          client.getQueriesData<{
+            features: { featureId: SelfServeFeatureId }[];
+          }>({ queryKey: featureEnrolmentsKey(caller), exact: true }),
+        )
+      : undefined;
+  if (saved === undefined) {
+    return (
+      <>
+        {SELF_SERVE_FEATURE_IDS.map((id) => (
+          <SettingsRow
+            key={id}
+            control="end"
+            title={<PendingTextBar className="w-24" />}
+          >
+            <SwitchFace />
+          </SettingsRow>
+        ))}
+      </>
+    );
+  }
+  const ids = saved.features.map((item) => item.featureId);
+  return (
+    <>
+      {ids.map((featureId) => (
+        <BetaFeatureRowPending
+          feature={SELF_SERVE_BETA_FEATURES[featureId]}
+          key={featureId}
+        />
+      ))}
+    </>
+  );
+};
 
 type BetaFeaturesSectionShellProps = {
   /** The browser-held preview. */
@@ -74,15 +105,12 @@ type BetaFeaturesSectionShellProps = {
 export const BetaFeaturesSectionShell = ({
   inbox,
   selfServe,
-}: BetaFeaturesSectionShellProps) => {
-  const label = useRowsLabel();
-  return (
-    <RowsSection title={label("settings.account.beta")}>
-      {selfServe}
-      {inbox}
-    </RowsSection>
-  );
-};
+}: BetaFeaturesSectionShellProps) => (
+  <SettingsSection title={<PendingText id="settings.account.beta" />}>
+    {selfServe}
+    {inbox}
+  </SettingsSection>
+);
 
 /** The section while the page mounts: every preview with its switch at rest. */
 export const BetaFeaturesSectionPending = () => (

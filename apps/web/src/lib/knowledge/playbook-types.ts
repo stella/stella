@@ -303,27 +303,23 @@ export const duplicatePosition = (position: Position): Position => {
 };
 
 // ── Reorder ───────────────────────────────────────────
-// Bounds-checked adjacent swap: returns a new array with item[index] moved one
-// slot up/down, or null when the move would fall off either end so callers can
-// skip the state update entirely (no spurious re-render / dirty flag).
-export const moveAdjacent = <T>(
+/** Both lists use the destination's final index. A no-op leaves the draft clean. */
+export const movePlaybookItem = <T>(
   items: readonly T[],
-  index: number,
-  direction: "up" | "down",
+  from: number,
+  to: number,
 ): T[] | null => {
-  const target = direction === "up" ? index - 1 : index + 1;
-  if (index < 0 || target < 0 || target >= items.length) {
+  const item = items[from];
+  if (
+    item === undefined ||
+    from === to ||
+    !Number.isInteger(to) ||
+    to < 0 ||
+    to >= items.length
+  ) {
     return null;
   }
-  const next = items.slice();
-  const current = next[index];
-  const swap = next[target];
-  if (current === undefined || swap === undefined) {
-    return null;
-  }
-  next[index] = swap;
-  next[target] = current;
-  return next;
+  return items.toSpliced(from, 1).toSpliced(to, 0, item);
 };
 
 // ── Validation (mirrors positions-validation.ts, surfaced inline) ──

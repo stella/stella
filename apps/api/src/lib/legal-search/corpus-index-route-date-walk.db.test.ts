@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -606,7 +606,7 @@ test(
   async () => {
     await assertProperty(
       "a walk killed at any page numbers every decision once, in the same date order as a walk never killed",
-      fc.asyncProperty(walkPlans, async ({ decisions, pages }) => {
+      fc.property(walkPlans, async ({ decisions, pages }) => {
         const expected = dateOrder(decisions);
 
         // The walk never killed.

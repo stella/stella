@@ -26,12 +26,17 @@ import {
   computeCatalogueInstallState,
 } from "@/api/handlers/catalogue/install-state";
 import {
-  canManageSkill,
   canOpenPublishedSkillChat,
   canReadActiveSkillBody,
 } from "@/api/lib/agent-skills/access";
 import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
+import {
+  type CallerSkillTier,
+  callerSkillTier,
+  managesTeamSkills,
+  mayWriteSkill,
+} from "@/api/lib/agent-skills/skill-tier";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -40,7 +45,6 @@ import { isBusinessRegistryNativeToolDeployAvailable } from "@/api/lib/business-
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { LIMITS } from "@/api/lib/limits";
 import { NATIVE_TOOL_SLUGS } from "@/api/lib/mcp-connectors/catalog-metadata";
-import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
 
@@ -114,10 +118,11 @@ type CatalogueEntryResponse = LoadedCatalogueEntry extends infer Entry
          * uninstall via `backendSlug` so they don't need a handle here.
          */
         installedSkillId: string | null;
+        /** Skill id for a caller who may change the skill, if not delete it. */
+        editableSkillId: string | null;
         /**
-         * Skill id that is safe to pass as active chat context. This is
-         * separate from `installedSkillId`, which is an edit/delete handle
-         * and is intentionally null for member-visible team skills.
+         * Skill id that is safe to pass as active chat context, also for a
+         * caller who may neither change nor delete the skill.
          */
         chatSkillId: string | null;
         installedConnectorSlug: string | null;
@@ -162,12 +167,9 @@ const listCatalogue = createSafeRootHandler(
         entry.kind !== "skill" ||
         entry.source !== "github",
     );
-    const skillSlugs: string[] = [];
-    for (const entry of entries) {
-      if (entry.kind === "skill") {
-        skillSlugs.push(entry.slug);
-      }
-    }
+    const skillSlugs = entries
+      .filter((entry) => entry.kind === "skill")
+      .map((entry) => entry.slug);
     const mcpUrls = filterCatalogueByKind("mcp").map((entry) => entry.url);
 
     // One shared scoped transaction for the catalogue's read-only sequence:
@@ -213,6 +215,7 @@ const listCatalogue = createSafeRootHandler(
                   userId: agentSkills.userId,
                   boundWorkspaceId: agentSkills.boundWorkspaceId,
                   boundClientId: agentSkills.boundClientId,
+                  tier: callerSkillTier,
                 })
                 .from(agentSkills)
                 .where(
@@ -248,6 +251,7 @@ const listCatalogue = createSafeRootHandler(
             name: agentSkills.name,
             description: agentSkills.description,
             license: agentSkills.license,
+            tier: callerSkillTier,
           })
           .from(agentSkills)
           .where(
@@ -419,6 +423,10 @@ const listCatalogue = createSafeRootHandler(
         entry.kind === "skill" && installState === "installed"
           ? (skillHandles.installedSkillIdBySlug.get(entry.slug) ?? null)
           : null;
+      const editableSkillId =
+        entry.kind === "skill" && installState === "installed"
+          ? (skillHandles.editableSkillIdBySlug.get(entry.slug) ?? null)
+          : null;
       const chatSkillId =
         entry.kind === "skill" && installState === "installed"
           ? (skillHandles.chatSkillIdBySlug.get(entry.slug) ?? null)
@@ -446,6 +454,7 @@ const listCatalogue = createSafeRootHandler(
           installState !== "unavailable" && recommendedSlugs.has(entry.slug),
         installState,
         installedSkillId,
+        editableSkillId,
         chatSkillId,
         installedConnectorSlug,
         enabled,
@@ -583,6 +592,7 @@ const buildCustomMcpCatalogueEntry = (
     isRecommendedForOrg: false,
     installState: "installed",
     installedSkillId: null,
+    editableSkillId: null,
     chatSkillId: null,
     installedConnectorSlug: connector.slug,
     enabled: null,
@@ -609,7 +619,7 @@ type CustomSkillRow = Pick<
   | "name"
   | "description"
   | "license"
->;
+> & { tier: CallerSkillTier };
 
 type CatalogueSkillBinding = "matter" | "client";
 
@@ -647,24 +657,13 @@ export const appendCustomSkillEntries = ({
   // coexist (different uniqueness gates), but the catalogue surface
   // is keyed by slug. Management role ranks visible team rows first;
   // row permissions independently decide visibility and handles.
-  const preferTeam = hasManagementPermission(memberRole, {
-    agentSkill: ["delete"],
-  });
+  const preferTeam = managesTeamSkills(memberRole, "delete");
   const bySlug = new Map<string, CustomSkillRow>();
   for (const row of skills) {
     if (
       curatedSlugs.has(row.slug) ||
-      (!canReadActiveSkillBody({
-        boundClientId: row.boundClientId,
-        boundWorkspaceId: row.boundWorkspaceId,
-        enabled: row.enabled,
-        memberRole,
-        origin: row.origin,
-        scope: row.scope,
-        skillUserId: row.userId,
-        userId,
-      }) &&
-        !canManageSkill({ memberRole, skill: row, spends: "delete", userId }))
+      (!canReadActiveSkillBody({ memberRole, skill: row, userId }) &&
+        !mayWriteSkill({ memberRole, skill: row, write: "delete" }))
     ) {
       continue;
     }
@@ -717,20 +716,13 @@ const buildCustomSkillCatalogueEntry = ({
   isLocked: false,
   isRecommendedForOrg: false,
   installState: "installed",
-  installedSkillId: canManageSkill({
-    memberRole,
-    skill,
-    spends: "delete",
-    userId,
-  })
+  installedSkillId: mayWriteSkill({ memberRole, skill, write: "delete" })
     ? skill.id
     : null,
-  chatSkillId: canOpenPublishedSkillChat({
-    ...skill,
-    memberRole,
-    skillUserId: skill.userId,
-    userId,
-  })
+  editableSkillId: mayWriteSkill({ memberRole, skill, write: "edit" })
+    ? skill.id
+    : null,
+  chatSkillId: canOpenPublishedSkillChat({ memberRole, skill, userId })
     ? skill.id
     : null,
   installedConnectorSlug: null,

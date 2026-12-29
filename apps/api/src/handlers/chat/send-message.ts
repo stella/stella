@@ -149,6 +149,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type {
   ChatTurnExecution,
+  ChatTurnLoss,
   ChatTurnSource,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import {
@@ -190,7 +191,7 @@ import { ChatError } from "@/api/handlers/chat/errors";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import {
   chatMessageExistsForThread,
-  readThreadRestorations,
+  readThreadPlaceholders,
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import type { TruncationTarget } from "@/api/handlers/chat/history-window";
@@ -231,6 +232,7 @@ import {
   type QueuedSendAnswer,
   queuedSendAnswerSchema,
 } from "@/api/handlers/chat/queue/chat-queue-store";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
   chatSkillUseOperationKey,
@@ -758,6 +760,13 @@ const CHECKPOINT_RESTORATION_FAILED = failureSink({
 const CHAT_SEND_ACTION_KIND = "chat.send";
 
 /**
+ * What failing a turn before its run started left: the stored failure, the
+ * wait on the member it goes back to, a failure still to store (`cleanup`
+ * tries again), or nothing, as the turn was lost.
+ */
+type FailedPreflightEnd = "awaiting-user" | "pending" | "stored" | ChatTurnLoss;
+
+/**
  * Owns every resource that must be settled when a send stops before its run
  * starts. Starting the run hands the claimed turn over for good.
  */
@@ -916,10 +925,14 @@ export class ChatSendLifecycle {
           }),
       cause: error,
     });
-    if (
-      this.claimedTurn.status === "preflight" &&
-      !(await this.restorePreExecutionCheckpoint())
-    ) {
+    if (this.claimedTurn.status !== "preflight") {
+      return Result.err(refusal);
+    }
+    const restored = await this.restorePreExecutionCheckpoint();
+    if (restored === "chat-gone") {
+      return Result.err(chatThreadNotFound());
+    }
+    if (restored === "not-restorable") {
       const settled = await this.refuseCurrentTurn(refusal);
       if (Result.isError(settled)) {
         return settled;
@@ -928,18 +941,38 @@ export class ChatSendLifecycle {
     return Result.err(refusal);
   }
 
-  private async restorePreExecutionCheckpoint(): Promise<boolean> {
+  /**
+   * How the turn was lost, if `error` says that settling it found it no longer
+   * this send's: another owner's outcome stands, or the turn went with its
+   * chat. The send then lets go of it, with nothing left to store or report.
+   */
+  private releaseLostTurn(error: unknown): ChatTurnLoss | undefined {
+    if (!ChatTurnNotOwnedError.is(error)) {
+      return undefined;
+    }
+    this.claimedTurn = { status: "unclaimed" };
+    return error.loss;
+  }
+
+  /**
+   * Put a continuation that lost its admission back to the wait on the member
+   * it answered, and say what became of the turn; `not-restorable` for any
+   * other turn, which is still to be settled.
+   */
+  private async restorePreExecutionCheckpoint(): Promise<
+    Exclude<FailedPreflightEnd, "stored"> | "not-restorable"
+  > {
     if (
       (this.claimedTurn.status !== "preflight" &&
         this.claimedTurn.status !== "failure-pending") ||
       !this.admission?.signal.aborted ||
       this.checkpoint === undefined
     ) {
-      return false;
+      return "not-restorable";
     }
     const interaction = memberWaitsOf(this.checkpoint).at(0);
     if (interaction === undefined) {
-      return false;
+      return "not-restorable";
     }
     // No tools have executed before handoff. Restore only this original
     // awaiting snapshot, through the same execution fence as normal settlement.
@@ -959,18 +992,22 @@ export class ChatSendLifecycle {
         },
       },
     );
-    if (Result.isError(restored)) {
-      observeFailure(restored.error, {
-        sink: CHECKPOINT_RESTORATION_FAILED,
-        ctx: {
-          source: "chat-admission-checkpoint-restoration",
-          threadId: this.options.threadId,
-        },
-      });
-    } else {
+    if (Result.isOk(restored)) {
       this.claimedTurn = { status: "unclaimed" };
+      return "awaiting-user";
     }
-    return true;
+    const loss = this.releaseLostTurn(restored.error);
+    if (loss !== undefined) {
+      return loss;
+    }
+    observeFailure(restored.error, {
+      sink: CHECKPOINT_RESTORATION_FAILED,
+      ctx: {
+        source: "chat-admission-checkpoint-restoration",
+        threadId: this.options.threadId,
+      },
+    });
+    return "pending";
   }
 
   /**
@@ -1016,15 +1053,17 @@ export class ChatSendLifecycle {
     return run;
   }
 
+  /** Store the claimed turn as failed, and say what became of it. */
   async failCurrentTurn(
     code: ChatTurnFailureCode,
     retryable: boolean,
-  ): Promise<void> {
+  ): Promise<FailedPreflightEnd> {
     if (this.claimedTurn.status !== "preflight") {
       panic("Cannot fail a chat turn this send does not hold");
     }
-    if (await this.restorePreExecutionCheckpoint()) {
-      return;
+    const restored = await this.restorePreExecutionCheckpoint();
+    if (restored !== "not-restorable") {
+      return restored;
     }
     const failureResult = await persistFailedChatTurn({
       code,
@@ -1041,6 +1080,10 @@ export class ChatSendLifecycle {
     });
     this.countPreflightSettlement("failed", code, failureResult);
     if (Result.isError(failureResult)) {
+      const loss = this.releaseLostTurn(failureResult.error);
+      if (loss !== undefined) {
+        return loss;
+      }
       this.claimedTurn = {
         status: "failure-pending",
         execution: this.claimedTurn.execution,
@@ -1057,9 +1100,10 @@ export class ChatSendLifecycle {
           threadId: this.options.threadId,
         }),
       );
-      return;
+      return "pending";
     }
     this.claimedTurn = { status: "unclaimed" };
+    return "stored";
   }
 
   async refuseCurrentTurn(
@@ -1102,13 +1146,19 @@ export class ChatSendLifecycle {
       flushSearchRepairs: this.options.flushSearchRepairs,
     });
     if (Result.isError(settled)) {
-      return Result.err(
-        new HandlerError({
-          status: 500,
-          message: "Failed to store the refused chat turn",
-          cause: settled.error,
-        }),
-      );
+      const loss = this.releaseLostTurn(settled.error);
+      if (loss === "chat-gone") {
+        return Result.err(chatThreadNotFound());
+      }
+      if (loss === undefined) {
+        return Result.err(
+          new HandlerError({
+            status: 500,
+            message: "Failed to store the refused chat turn",
+            cause: settled.error,
+          }),
+        );
+      }
     }
     this.claimedTurn = { status: "unclaimed" };
     return Result.ok(undefined);
@@ -1133,6 +1183,8 @@ export class ChatSendLifecycle {
     if (Result.isOk(settlementResult)) {
       this.countPreflightSettlement("cancelled", null, settlementResult);
       this.claimedTurn = { status: "unclaimed" };
+    } else {
+      this.releaseLostTurn(settlementResult.error);
     }
     return settlementResult;
   }
@@ -1141,7 +1193,7 @@ export class ChatSendLifecycle {
     if (this.claimedTurn.status !== "preflight") {
       return panic("Cannot interrupt a chat turn this send does not hold");
     }
-    if (await this.restorePreExecutionCheckpoint()) {
+    if ((await this.restorePreExecutionCheckpoint()) !== "not-restorable") {
       return Result.ok(undefined);
     }
     const settlementResult = await persistInterruptedChatTurn({
@@ -1158,11 +1210,17 @@ export class ChatSendLifecycle {
     if (Result.isOk(settlementResult)) {
       this.countPreflightSettlement("interrupted", null, settlementResult);
       this.claimedTurn = { status: "unclaimed" };
+      return Result.ok(undefined);
     }
-    // The request answers a settlement refusal as the unhandled failure it
-    // reached the handler as before the refusal was typed.
-    return settlementResult.mapError((error) =>
-      ChatTurnNotOwnedError.is(error) || ChatTurnStopRequestedError.is(error)
+    const { error } = settlementResult;
+    if (ChatTurnNotOwnedError.is(error)) {
+      this.releaseLostTurn(error);
+      return Result.ok(undefined);
+    }
+    // The request answers a refused stop as the unhandled failure it reached
+    // the handler as before the refusal was typed.
+    return Result.err(
+      ChatTurnStopRequestedError.is(error)
         ? new UnhandledException({ cause: error })
         : error,
     );
@@ -1173,7 +1231,7 @@ export class ChatSendLifecycle {
       const failureToPersist = await (async () => {
         // Admission can be lost while a failed settlement write is in flight.
         // Its original pending interaction still owns the turn in that case.
-        if (await this.restorePreExecutionCheckpoint()) {
+        if ((await this.restorePreExecutionCheckpoint()) !== "not-restorable") {
           return undefined;
         }
         switch (this.claimedTurn.status) {
@@ -1218,7 +1276,10 @@ export class ChatSendLifecycle {
           failureToPersist.failure.code,
           failureResult,
         );
-        if (Result.isError(failureResult)) {
+        if (
+          Result.isError(failureResult) &&
+          this.releaseLostTurn(failureResult.error) === undefined
+        ) {
           captureError(
             failureResult.error,
             handlerErrorContext("chat.cleanup.failureResult_error", {
@@ -1260,6 +1321,16 @@ export class ChatSendLifecycle {
   }
 }
 
+/** Answers a send whose turn was lost before its run started. */
+const lostTurnRefusal = (end: FailedPreflightEnd): HandlerError<404 | 409> =>
+  end === "chat-gone"
+    ? chatThreadNotFound()
+    : new HandlerError({
+        code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
+        status: 409,
+        message: "Chat turn lost its durable execution owner",
+      });
+
 /**
  * Establish durable run ownership before pre-dispatch work, then recheck the
  * connection and execution owner immediately before streaming. A stop during
@@ -1279,7 +1350,7 @@ const prepareDispatch = async ({
   lifecycle: ChatSendLifecycle;
   runId: string;
   safeDb: SafeDb;
-}): Promise<Result<void, HandlerError<400 | 409 | 500>>> => {
+}): Promise<Result<void, HandlerError<400 | 404 | 409 | 500>>> => {
   if (isClientConnectionAborted()) {
     await lifecycle.failCurrentTurn("internal", true);
     return Result.err(
@@ -1314,6 +1385,9 @@ const prepareDispatch = async ({
     case "stop-requested": {
       const stopped = await lifecycle.stopCurrentTurn();
       if (Result.isError(stopped)) {
+        if (ChatTurnNotOwnedError.is(stopped.error)) {
+          return Result.err(lostTurnRefusal(stopped.error.loss));
+        }
         await lifecycle.failCurrentTurn("internal", true);
         return Result.err(
           new HandlerError({
@@ -1332,12 +1406,8 @@ const prepareDispatch = async ({
       );
     }
     case "lost":
-      await lifecycle.failCurrentTurn("internal", true);
       return Result.err(
-        new HandlerError({
-          status: 409,
-          message: "Chat turn lost its durable execution owner",
-        }),
+        lostTurnRefusal(await lifecycle.failCurrentTurn("internal", true)),
       );
     case "run-taken":
       await lifecycle.failCurrentTurn("internal", false);
@@ -2482,10 +2552,10 @@ const prepareValidatedIncomingMessage = async ({
       accessibleWorkspaceIds,
     });
 
-    const threadRestorations =
+    const threadPlaceholders =
       body.sendMode === CHAT_SEND_MODE.anonymized
         ? yield* Result.await(
-            readThreadRestorations({
+            readThreadPlaceholders({
               history: {
                 messages: thread.data.messages,
                 snapshot: thread.data.historySnapshot,
@@ -2494,13 +2564,19 @@ const prepareValidatedIncomingMessage = async ({
               threadId: thread.data.id,
             }),
           )
-        : [];
+        : { listed: [], stored: [] };
     const thirdPartyBoundary = createChatThirdPartyBoundary({
       anonymizationScopeId: workspaceId ?? body.threadId,
       organizationId,
+      placeholderStore: {
+        type: "thread",
+        safeDb,
+        stored: threadPlaceholders.stored,
+        threadId: thread.data.id,
+      },
       scopedDb,
       sendMode: body.sendMode,
-      threadRestorations,
+      threadRestorations: threadPlaceholders.listed,
       workspaceId: workspaceId ?? undefined,
     });
 

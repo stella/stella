@@ -117,6 +117,7 @@ export type CommentMarginItem = {
    * Saves an edit of the words and visibility in one call, so the owner can
    * order the writes; absent where a comment is not editable.
    */
+  onSavePrivate?: ((body: string) => CommentWrite) | undefined;
   onEdit?: ((edit: CommentEdit) => CommentWrite) | undefined;
   onToggleVisibility: () => void;
 };
@@ -830,7 +831,7 @@ const CommentNote = ({
   presence,
 }: NoteProps<CommentMarginItem>) => {
   const t = useTranslations();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   // Leaving the editor hands focus back to the Edit button it came from; the
   // button mounts again only once the editor has gone.
   const refocusEdit = useRef(false);
@@ -841,15 +842,18 @@ const CommentNote = ({
   const controllable = item.mine && !isPendingAnnotationId(item.id);
   const onEdit = controllable ? item.onEdit : undefined;
 
-  if (editing && onEdit !== undefined) {
+  if (editing !== null && onEdit !== undefined) {
     const stopEditing = () => {
       refocusEdit.current = true;
-      setEditing(false);
+      setEditing(null);
     };
     return (
       <SelectionCommentComposer
         draft={{
           type: "edit",
+          changedRevision:
+            editing === item.updatedAt ? undefined : item.updatedAt,
+          onSavePrivate: item.onSavePrivate,
           body: item.text,
           visibility: item.visibility,
           // Emptying the words first is the author's own confirmation.
@@ -932,7 +936,7 @@ const CommentNote = ({
               aria-label={t("legalReader.annotations.editComment")}
               // The ref only returns focus; an icon has no portaled
               // descendants to contain.
-              onClick={containedHandler(null, () => setEditing(true))}
+              onClick={containedHandler(null, () => setEditing(item.updatedAt))}
               ref={(button) => {
                 if (button !== null && refocusEdit.current) {
                   refocusEdit.current = false;

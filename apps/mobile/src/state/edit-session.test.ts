@@ -136,6 +136,7 @@ describe("opening a document for editing", () => {
       ...EDITING,
       downloadUrl: "https://storage.example.com/working-copy?signature=abc",
       baseVersionNumber: 3,
+      newerVersionNumber: null,
     });
     expect(sent.map(({ url, method }) => [method, url])).toEqual([
       [
@@ -235,6 +236,7 @@ describe("closing the session that owns the working copy", () => {
             baseVersionNumber: 3,
             downloadUrl: "https://storage.example.com/working-copy",
             fileName: EDITING.fileName,
+            newerVersionNumber: 5,
             resumedFromCheckpoint: true,
             sessionId: EDITING.sessionId,
             sessionToken: EDITING.sessionToken,
@@ -243,6 +245,7 @@ describe("closing the session that owns the working copy", () => {
     const caller = { fetch, source: sourceFor(fetch) };
     const session = (await openEditSession({ ...caller, ...TARGET })).unwrap();
     expect(session.draft).toBe("stored");
+    expect(session.newerVersionNumber).toBe(5);
     expect(
       await closeEditSession({ ...caller, session, reason: "interrupted" }),
     ).toBe("retained");

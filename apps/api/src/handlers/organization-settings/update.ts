@@ -100,6 +100,7 @@ const updateOrganizationSettingsBodySchema = v.object({
     ),
   ),
   matterNumberingEnabled: v.optional(v.boolean()),
+  protectAiActivity: v.optional(v.boolean()),
   notificationDetailsHidden: v.optional(
     v.pipe(
       v.boolean(),
@@ -283,6 +284,7 @@ type ExistingGeneralSettings = ExistingTimePolicy &
     | "timeZone"
     | "practiceJurisdictions"
     | "matterNumberingEnabled"
+    | "protectAiActivity"
     | "notificationDetailsHidden"
     | "documentNamePattern"
     | "citationStyle"
@@ -329,6 +331,10 @@ const generalSettingAuditChanges = (
     body.matterNumberingEnabled,
     existing?.matterNumberingEnabled ?? false,
   );
+  const protectAiActivity = settingChange(
+    body.protectAiActivity,
+    existing?.protectAiActivity ?? false,
+  );
   const notificationDetailsHidden = settingChange(
     body.notificationDetailsHidden,
     existing?.notificationDetailsHidden ?? false,
@@ -359,6 +365,7 @@ const generalSettingAuditChanges = (
   );
   return {
     ...(matterNumberingEnabled ? { matterNumberingEnabled } : {}),
+    ...(protectAiActivity ? { protectAiActivity } : {}),
     ...(notificationDetailsHidden ? { notificationDetailsHidden } : {}),
     ...(documentNamePattern ? { documentNamePattern } : {}),
     ...(citationStyle ? { citationStyle } : {}),
@@ -563,41 +570,41 @@ export const updateOrganizationSettingsHandler = async function* ({
 
   const timePolicyUpdate = timePolicyValues(body);
   const matterNumberingUpdate = pickDefined(body, ["matterNumberingEnabled"]);
-  const notificationDetailsUpdate = pickDefined(body, [
+  const privacyUpdate = pickDefined(body, [
+    "protectAiActivity",
     "notificationDetailsHidden",
   ]);
   const documentNamingUpdate = pickDefined(body, ["documentNamePattern"]);
   const citationStyleUpdate = pickDefined(body, ["citationStyle"]);
 
+  // Only touch optional settings when the body carries them; omission
+  // keeps a concurrent toggle request from being clobbered by a stale read.
+  const wantsManagedAIResidencyUpdate = body.managedAIResidency !== undefined;
+  const wantsAIInstructionsUpdate = body.aiInstructions !== undefined;
+  const wantsPromptCachingUpdate = body.promptCachingEnabled !== undefined;
+  const wantsDocumentProcessingUpdate =
+    body.documentProcessingMode !== undefined;
+  const wantsMemoryExtractionUpdate =
+    body.memoryExtractionEnabled !== undefined;
+  const wantsTimeZoneUpdate = body.timeZone !== undefined;
+  const needsSerializedSettingsRead = [
+    wantsManagedAIResidencyUpdate,
+    wantsPromptCachingUpdate,
+    wantsAIInstructionsUpdate,
+    wantsDocumentProcessingUpdate,
+    wantsMemoryExtractionUpdate,
+    wantsTimeZoneUpdate,
+    Object.keys({
+      ...timePolicyUpdate,
+      ...matterNumberingUpdate,
+      ...privacyUpdate,
+      ...documentNamingUpdate,
+      ...citationStyleUpdate,
+    }).length > 0,
+  ].some(Boolean);
+
   const updateOutcome = yield* Result.await(
     safeDb(async (tx) => {
-      // Only touch optional settings when the body carries them; omission
-      // keeps a concurrent toggle request from being clobbered by a stale read.
-      const wantsManagedAIResidencyUpdate =
-        body.managedAIResidency !== undefined;
-      const wantsAIInstructionsUpdate = body.aiInstructions !== undefined;
-      const wantsPromptCachingUpdate = body.promptCachingEnabled !== undefined;
-      const wantsDocumentProcessingUpdate =
-        body.documentProcessingMode !== undefined;
-      const wantsMemoryExtractionUpdate =
-        body.memoryExtractionEnabled !== undefined;
-      const wantsTimeZoneUpdate = body.timeZone !== undefined;
-      const needsSerializedSettingsRead = [
-        wantsManagedAIResidencyUpdate,
-        wantsPromptCachingUpdate,
-        wantsAIInstructionsUpdate,
-        wantsDocumentProcessingUpdate,
-        wantsMemoryExtractionUpdate,
-        wantsTimeZoneUpdate,
-        Object.keys({
-          ...timePolicyUpdate,
-          ...matterNumberingUpdate,
-          ...notificationDetailsUpdate,
-          ...documentNamingUpdate,
-          ...citationStyleUpdate,
-        }).length > 0,
-      ].some(Boolean);
-
       // Coordinate extraction consent changes with the background worker's
       // persistence transaction as well as concurrent settings requests.
       if (wantsMemoryExtractionUpdate) {
@@ -638,6 +645,7 @@ export const updateOrganizationSettingsHandler = async function* ({
                       organizationSettings.memoryExtractionEnabled,
                     matterNumberingEnabled:
                       organizationSettings.matterNumberingEnabled,
+                    protectAiActivity: organizationSettings.protectAiActivity,
                     notificationDetailsHidden:
                       organizationSettings.notificationDetailsHidden,
                     documentNamePattern:
@@ -724,6 +732,7 @@ export const updateOrganizationSettingsHandler = async function* ({
           ...timePolicyUpdate,
           ...(wantsTimeZoneUpdate ? { timeZone: body.timeZone } : {}),
           matterNumberingEnabled: body.matterNumberingEnabled,
+          protectAiActivity: body.protectAiActivity,
           notificationDetailsHidden: body.notificationDetailsHidden,
           documentNamePattern: body.documentNamePattern,
           citationStyle: body.citationStyle,
@@ -763,6 +772,7 @@ export const updateOrganizationSettingsHandler = async function* ({
             timeNarrativeRequired: timePolicyUpdate.timeNarrativeRequired,
             ...(wantsTimeZoneUpdate ? { timeZone: body.timeZone } : {}),
             matterNumberingEnabled: body.matterNumberingEnabled,
+            protectAiActivity: body.protectAiActivity,
             notificationDetailsHidden: body.notificationDetailsHidden,
             documentNamePattern: body.documentNamePattern,
             citationStyle: body.citationStyle,
@@ -831,7 +841,7 @@ export const updateOrganizationSettingsHandler = async function* ({
     ...timePolicyUpdate,
     ...(body.timeZone !== undefined ? { timeZone: body.timeZone } : {}),
     ...matterNumberingUpdate,
-    ...notificationDetailsUpdate,
+    ...privacyUpdate,
     ...documentNamingUpdate,
     ...citationStyleUpdate,
   });

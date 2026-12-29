@@ -5,13 +5,15 @@ import {
 } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { ToggleRow } from "@stll/ui/rows";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { Switch } from "@stll/ui/switch";
 
 import { createUserUpdateMutation } from "@/lib/account/update-user";
 import { accountSessionOptions } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 
 /** The account's "Use memory in answers": off, chat reads no memory and
  *  saves or suggests none. */
@@ -39,13 +41,29 @@ export const MemoryInAnswersRow = () => {
   const saved = session?.user.memoryInAnswers ?? true;
   const checked = update.isPending ? update.variables : saved;
 
+  const label = t("memory.useInAnswers");
   return (
-    <ToggleRow
-      checked={checked}
-      description={t("memory.useInAnswersDescription")}
-      onChange={(next) => update.mutate(next)}
-      state={update.isPending ? { type: "pending" } : undefined}
-      title={t("memory.useInAnswers")}
+    <SettingsPageHeader
+      page="/settings/account/memory"
+      step={t("memory.pageTitle")}
+      action={
+        <div className="flex items-center gap-2 text-sm">
+          <DottedDetail
+            title={t("memory.pageTitle")}
+            detail={t("memory.useInAnswersDescription")}
+          >
+            {label}
+          </DottedDetail>
+          <Switch
+            aria-label={label}
+            checked={checked}
+            disabled={update.isPending}
+            disabledReason={t("common.saving")}
+            onCheckedChange={(next) => update.mutate(next)}
+          />
+        </div>
+      }
+      description={checked ? undefined : t("memory.off")}
     />
   );
 };

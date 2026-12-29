@@ -127,9 +127,21 @@ pub enum TokenRetirement {
   Deleted,
 }
 
+/// Whether the person has been told that this copy is kept, and where. Setting
+/// it aside may wait for an editor, long after the edit ended.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeptNotice {
+  #[default]
+  Due,
+  Given,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetiredSession {
+  #[serde(default)]
+  pub notice: KeptNotice,
   pub editor_state: EditorState,
   pub id: String,
   pub account_owner: Option<AccountOwner>,
@@ -161,6 +173,7 @@ impl RetiredSession {
       .map_or("unassigned", AccountOwner::as_str);
     let destination = quarantine.join(namespace).join(&id).join(name);
     Ok(Self {
+      notice: KeptNotice::Due,
       editor_state: session.editor_state,
       id,
       account_owner: session.account_owner,

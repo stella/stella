@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { FOLIO_COLLAB_RECORD_REFUSAL } from "@stll/api-contract/folio-collab";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -672,7 +672,7 @@ if (databaseUrl && postgresGate === "true") {
     test("interleaved appends only store contiguous sequence numbers under the current term", async () => {
       await assertProperty(
         "interleaved appends only store contiguous sequence numbers under the current term",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.oneof(
               fc.constant({ type: "takeOver" } as const),

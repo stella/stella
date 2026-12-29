@@ -25,12 +25,14 @@
 
 import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
+import * as fc from "fast-check";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import {
   decodeSourceRawEnvelope,
   EMPTY_AST,
+  encodeSourceRawEnvelope,
   PLAIN_TEXT_FIELD_DEBT,
   PLAIN_TEXT_RESULT_FIELDS,
   SOURCE_EXCLUSION_REASONS,
@@ -38,6 +40,7 @@ import {
 import type {
   IngestionResult,
   SourceFieldDisposition,
+  SourceFieldInventory,
   SourceFieldTarget,
   SourceRawParts,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -47,6 +50,10 @@ import {
 } from "@stll/case-law-ingestion-core/metadata-urls";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
+  inspectPublisherFieldCoverage,
+  PUBLISHER_FIELD_COVERAGE_EVENT,
+} from "@stll/case-law-ingestion-core/publisher-field-coverage";
+import {
   publisherFieldRetentionAudit,
   sourceExclusionCensus,
 } from "@stll/case-law-ingestion-core/source-exclusion-census";
@@ -55,6 +62,7 @@ import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { droppedBreaksIn } from "@stll/case-law-parsers/publisher-cell-text";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   getSourceRegistration,
@@ -131,6 +139,82 @@ const plainTextFixtureFor = (key: SourceRegistrationKey) => {
   }
   return CASE_LAW_CONFORMANCE_FIXTURES[key];
 };
+
+const pageLabelReaders: ReadonlySet<SourceRegistrationKey> = new Set([
+  ADAPTER_KEYS.CZ_NS,
+  ADAPTER_KEYS.CZ_NS_SBIRKA,
+  ADAPTER_KEYS.CZ_US,
+  ADAPTER_KEYS.PL_KIO,
+  ADAPTER_KEYS.PL_TK,
+]);
+
+test("publisher fields: every inventory reports added identifiers or label shapes without values", async () => {
+  const fixtures: {
+    key: SourceRegistrationKey;
+    sourceFields: SourceFieldInventory;
+    fields: readonly string[];
+  }[] = [];
+  for (const key of DECLARED_ADAPTER_KEYS) {
+    const { sourceFields } = adapterFor(key);
+    // db-await-in-loop: fixture builders share the test fetch interceptor.
+    const decision = await guardParser(
+      plainTextFixtureFor(key)().buildDecision,
+    )();
+    const parts = storedPartsOf(key, decision);
+    // db-await-in-loop: read the fixture before the next builder installs its interceptor.
+    const fields = await sourceFields.listSourceFields(parts);
+    fixtures.push({ key, sourceFields, fields });
+  }
+
+  await assertProperty(
+    "publisher fields: every inventory reports added identifiers or label shapes without values",
+    fc.property(fc.uuid(), fc.uuid(), async (suffix, value) => {
+      await Promise.all(
+        fixtures.map(async ({ key, sourceFields, fields }) => {
+          const name = `extra_${suffix}`;
+          const pageLabel = pageLabelReaders.has(key);
+          const extra = { [pageLabel ? value : name]: value };
+          const reports: unknown[] = [];
+          // Extend the reader's actual observation with a generated publisher part.
+          const sourceRaw = encodeSourceRawEnvelope({
+            extra: JSON.stringify(extra),
+          });
+          await inspectPublisherFieldCoverage({
+            adapterKey: key,
+            result: { sourceRaw, sourceDocumentId: "12345" },
+            inventory: {
+              ...sourceFields,
+              listSourceFields(parts) {
+                const added: unknown = JSON.parse(parts["extra"] ?? "null");
+                if (!isRecord(added)) {
+                  return panic("Missing generated publisher part");
+                }
+                return [...fields, ...Object.keys(added)];
+              },
+            },
+            report: (...args) => {
+              reports.push(args);
+            },
+          });
+          expect(reports, key).toEqual([
+            [
+              PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
+              {
+                adapterKey: key,
+                sourceDocumentId: "12345",
+                recordCount: 1,
+                unmappedFieldCount: 1,
+                unmappedFields: [pageLabel ? "<label:36>" : name],
+                retainedRaw: true,
+              },
+            ],
+          ]);
+        }),
+      );
+    }),
+    { numRuns: 10 },
+  );
+});
 
 test("the plain-text census rejects an unaccounted adapter", () => {
   expect(Object.keys(PLAIN_TEXT_FIELD_DEBT)).toEqual([]);

@@ -44,9 +44,12 @@ const readSource = (file: string): string =>
 /**
  * A property that names a column rather than writing one: a projection flag
  * (`caseNumber: true`), a column type tag (`caseNumber: "text"`), or the
- * column itself in a select (`caseNumber: caseLawDecisions.caseNumber`).
+ * column itself in a select (`caseNumber: caseLawDecisions.caseNumber`), or a
+ * policy for the column (`caseNumber: { mode: "content" }`): the reference is
+ * text, so no write gives it an object.
  */
 const namesColumn = (initializer: Expression): boolean =>
+  initializer.type === "ObjectExpression" ||
   (initializer.type === "Literal" &&
     (initializer.value === true || typeof initializer.value === "string")) ||
   (initializer.type === "MemberExpression" &&
@@ -100,6 +103,18 @@ describe("writers of a decision's reference", () => {
       .filter((file) => file !== BUILDER_FILE && !file.startsWith(SCHEMA_DIR))
       .flatMap((file) => referenceLiterals(file, readSource(file)));
     expect(literals).toEqual([]);
+  });
+
+  test("a policy for the columns is no write, a value is", () => {
+    const found = (text: string) => referenceLiterals("fixture.ts", text);
+    expect(
+      found(
+        `const policy = { caseNumber: { mode: "a" }, citationKey: { mode: "b" } };`,
+      ),
+    ).toEqual([]);
+    expect(
+      found(`const row = { caseNumber: docket, citationKey: keyOf(docket) };`),
+    ).toEqual(["fixture.ts:1"]);
   });
 
   test("raw SQL that sets case_number also sets the case-file key", () => {

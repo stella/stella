@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import {
   completeInstallStoreKey,
+  installStoreArchive,
   installStorePath,
   installStoreRestorePrefix,
   parseGlobalStoreMode,
@@ -808,6 +809,22 @@ test("the manual install-cache benchmark is dispatch-only and reports measured p
   }
   measure(windows, workflowCiInstallFlags(windowsInstall));
   measure(linux, ["--frozen-lockfile", "--ignore-scripts"]);
+});
+
+test("only a full Linux x64 install has no archive", () => {
+  const full = ["--frozen-lockfile", "--ignore-scripts"];
+  const archive = (platform: string, arch: string, scope = full) =>
+    installStoreArchive({ flags: scope, platform, arch });
+  expect(archive("linux", "x64")).toBe("none");
+  expect(archive("linux", "x64", [...full, "--filter", "@stll/api"])).toBe(
+    "cached",
+  );
+  expect(archive("linux", "x64", [...full, "--filter=@stll/api"])).toBe(
+    "cached",
+  );
+  expect(archive("linux", "arm64")).toBe("cached");
+  expect(archive("darwin", "arm64")).toBe("cached");
+  expect(archive("win32", "x64")).toBe("cached");
 });
 
 // Astro (vite-plugin-utils normalizeFilename) treats an absolute id as

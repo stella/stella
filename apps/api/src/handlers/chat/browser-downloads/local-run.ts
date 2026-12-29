@@ -10,6 +10,7 @@ import {
 import type { readOpenLocalRunThread } from "@/api/handlers/chat/local-run-plan";
 import {
   type ResolveRunContext,
+  type RunCallerDependencies,
   verifyRunCallerWith,
 } from "@/api/handlers/chat/run-outputs/upload";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
@@ -41,6 +42,7 @@ export type LocalRunBrowserDownloadDependencies = {
   verifyToken?: VerifyBearerToken;
   resolveContext?: ResolveRunContext<BrowserDownloadRunContext>;
   readRunThread?: typeof readOpenLocalRunThread;
+  admissionDb?: RunCallerDependencies["admissionDb"];
   filing?: FileBrowserDownloadDependencies;
 };
 
@@ -75,6 +77,7 @@ export const createFileLocalRunBrowserDownload = (
     },
     verifyRunCallerWith<BrowserDownloadRunContext>({
       ...dependencies,
+      runTokenUse: "result",
       resolveContext: dependencies.resolveContext ?? resolveMcpSessionContext,
     }),
     async function* ({ body, caller }) {

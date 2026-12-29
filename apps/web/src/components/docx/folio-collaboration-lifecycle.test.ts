@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Awareness } from "y-protocols/awareness";
 import { Doc } from "yjs";
 
@@ -134,8 +134,8 @@ const follow = (
 const statusOf = (state: RoomLifecycle) =>
   publicRoomState(state)?.status ?? "left";
 
-test("a room that is over stays over", () => {
-  assertProperty(
+test("a room that is over stays over", async () => {
+  await assertProperty(
     "a room that is over stays over",
     fc.property(
       history,
@@ -167,8 +167,8 @@ test("a room that is over stays over", () => {
   );
 });
 
-test("a room takes edits only after an editable grant and a stored seed", () => {
-  assertProperty(
+test("a room takes edits only after an editable grant and a stored seed", async () => {
+  await assertProperty(
     "a room takes edits only after an editable grant and a stored seed",
     fc.property(history, (events) => {
       // Kept apart from the state: what the server itself said last.
@@ -221,8 +221,8 @@ test("a room takes edits only after an editable grant and a stored seed", () => 
   );
 });
 
-test("a refusal stays shown until the server accepts or the room is over", () => {
-  assertProperty(
+test("a refusal stays shown until the server accepts or the room is over", async () => {
+  await assertProperty(
     "a refusal stays shown until the server accepts or the room is over",
     fc.property(history, (events) => {
       for (const { event, from, to } of follow(events).steps) {
@@ -244,8 +244,8 @@ const recovery: LaterEvent[] = [
   { type: "seedAcknowledged" },
 ];
 
-test("every room that is not over has an event that leads out and can take edits again", () => {
-  assertProperty(
+test("every room that is not over has an event that leads out and can take edits again", async () => {
+  await assertProperty(
     "every room that is not over has an event that leads out and can take edits again",
     fc.property(
       opened,
@@ -270,8 +270,8 @@ test("every room that is not over has an event that leads out and can take edits
   );
 });
 
-test("a rejoin ends only once it was granted and its socket closed", () => {
-  assertProperty(
+test("a rejoin ends only once it was granted and its socket closed", async () => {
+  await assertProperty(
     "a rejoin ends only once it was granted and its socket closed",
     fc.property(history, (events) => {
       let isGranted = false;
@@ -295,8 +295,8 @@ test("a rejoin ends only once it was granted and its socket closed", () => {
   );
 });
 
-test("a document on screen leaves it only when its room is over", () => {
-  assertProperty(
+test("a document on screen leaves it only when its room is over", async () => {
+  await assertProperty(
     "a document on screen leaves it only when its room is over",
     fc.property(history, (events) => {
       for (const { from, to } of follow(events).steps) {
@@ -354,8 +354,8 @@ const unsentHistory = fc
     ...rest,
   ]);
 
-test("unconfirmed text is never replaced without the click", () => {
-  assertProperty(
+test("unconfirmed text is never replaced without the click", async () => {
+  await assertProperty(
     "unconfirmed text is never replaced without the click",
     fc.property(unsentHistory, (events) => {
       // Kept apart from the state: what the editor on screen said last.

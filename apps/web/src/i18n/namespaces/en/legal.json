@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Not offered in chat. It needs a tool that isn't available there: {tools}",
     "toolDescriptions": {
-      "anonymize": "Hides client names, account numbers and addresses before anything goes to an AI provider, and puts them back for you.",
+      "anonymize": "Replaces names, account numbers and addresses before anything goes to an AI provider, and puts them back for you. Check your text before you send it: accuracy is not 100%.",
       "ares": "Look up a Czech company by its name or number (IČO) in the state register.",
       "boe": "Find Spanish laws in force, the daily gazette and company notices in the official state gazette.",
       "brreg": "Look up a Norwegian company by its name or number (organisasjonsnummer) in the state register.",
@@ -573,12 +573,12 @@
         "examplePrompt": "Summarize the key obligations in this contract",
         "steps": {
           "anonymize": {
-            "body": "Hides personal data before sending, then restores it in the answer.",
+            "body": "Replaces personal data before sending, then restores it in the answer. Check your text first: accuracy is not 100%.",
             "title": "Send anonymized",
             "when": "Turn it on when the text carries personal data and the question does not turn on who the parties are. Leave it off when identity is the point, such as a conflict check, because placeholders take away exactly what you are asking about."
           },
           "attach": {
-            "body": "Uploads a file from this device into the conversation. It is read for this thread only and is not filed into a matter.",
+            "body": "Uploads a file from this device to the chat. The file is read only for this chat and is not saved to a matter.",
             "title": "Attach a file",
             "when": "Best for a one-off document you do not need to keep: a draft that just arrived by email, a scan, a spreadsheet you only want summarized."
           },
@@ -613,7 +613,7 @@
             "when": "Turn one on when the answer needs live data from outside the workspace. Leave the rest off: the fewer tools in play, the narrower and more predictable the answer."
           },
           "models": {
-            "body": "Switches the model for this conversation only. Every other thread keeps the default set for your workspace.",
+            "body": "Switches the model for this chat only. Every other chat keeps the default set for your workspace.",
             "title": "Which model"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Upload opens the file picker; you can also drag files onto the matter. Each file becomes a document in this matter, where your team can find it and stella can use it in review.",
             "title": "File a document in the matter",
-            "when": "Upload here when the file belongs to the matter and should remain available. Attach it directly in chat only when it is temporary context for one conversation."
+            "when": "Upload here when the file belongs to the matter and should remain available. Attach it directly in chat only when it is temporary context for one chat."
           }
         },
         "title": "Work with documents"
@@ -900,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Add people or groups",
+      "accessAdminHelp": "Manages access and can delete the skill.",
+      "accessAll": "All skills",
+      "accessAsIs": "Share as it is",
+      "accessChoose": "Choose skills",
+      "accessEdit": "Can edit",
+      "accessEditFirst": "Edit the skill first",
+      "accessEditHelp": "Edits, accepts suggestions and publishes.",
+      "accessInherited": "Inherited from all skills",
+      "accessNotChanged": "Access could not be changed",
+      "accessOwners": "Organization owners and admins",
+      "accessPendingDraft": "Admins and editors can also see earlier versions and the unpublished draft.",
+      "accessThrough": "Through {source}. Own access: {level}.",
+      "accessView": "Can see",
+      "accessViewHelp": "Reads files and text, suggests changes.",
+      "accessWarning": "Admins and editors can also see earlier versions and drafts.",
+      "addSkills": "Add skills",
       "availabilityClient": "One client",
       "availabilityClientBadgeHelp": "Available only in one client's matters.",
       "availabilityClientHelp": "Usable only in this client's matters. This can't be changed later.",
       "availabilityFixedHelp": "Set when the skill was created. It can't be changed.",
-      "availabilityLabel": "Available in",
+      "availabilityLabel": "Used in",
       "availabilityMatter": "One matter",
       "availabilityMatterBadgeHelp": "Available only in one matter.",
       "availabilityMatterHelp": "Usable only in this matter. This can't be changed later.",
-      "availabilityOrganization": "All clients and matters",
       "availabilityTeamNeedsMatter": "To share a skill with the team, choose the matter it is for. This can't be changed later.",
       "blindTests": {
         "addPoint": "Add a point",
@@ -1274,11 +1290,11 @@
       "newFolder": "New folder",
       "newSkill": "New skill",
       "overview": {
-        "audienceClient": "People who can open a matter of its client can use it",
-        "audienceMatter": "People who can open its matter can use it",
+        "audienceClient": "People with access to the skill and a matter for this client",
+        "audienceMatter": "People with access to the skill and the matter",
         "audienceNone": "Not published, so nobody else can use it",
         "audiencePrivate": "Only you can use it",
-        "audienceTeam": "Everyone in the firm can use it",
+        "audienceTeam": "See who has access in Settings",
         "byLine": "Compare line by line",
         "citationsAtBuild": "Citations were checked when the skill was built",
         "citationsChanged": "Changed since the last check",
@@ -1356,7 +1372,6 @@
       },
       "reviewFiles": "Review file changes",
       "scopePrivate": "Only me",
-      "scopeTeam": "Everyone in the team",
       "selectFiles": "Select files",
       "selectSkillToImport": "Select at least one skill.",
       "selectionLimit": "Select up to {count, plural, one {# skill} other {# skills}} at once.",
@@ -1373,11 +1388,32 @@
         "switchOff": "Switch off",
         "switchOn": "Switch on",
         "who": "Who may use it",
-        "whoClient": "People who can open a matter of that client",
-        "whoFixed": "This cannot be changed yet.",
-        "whoMatter": "People who can open that matter",
         "whoPrivate": "Only me",
         "whoTeam": "Everyone in the firm"
+      },
+      "share": {
+        "alternativeText": "image descriptions for screen readers",
+        "asIsWarning": "The whole file is shared.",
+        "authors": "an author name",
+        "changes": "{count, plural, one {# tracked change} other {# tracked changes}}",
+        "clean": "No comments or hidden content",
+        "clientNames": "stella does not look for client names in the text.",
+        "comments": "{count, plural, one {# comment} other {# comments}}",
+        "directChanged": "{name}’s access was changed elsewhere from {before} to {current}. You chose {choice}.",
+        "embedded": "{count, plural, one {# embedded file} other {# embedded files}}",
+        "failed": "Review the skill and its files again before sharing.",
+        "hidden": "hidden text",
+        "keepChange": "Change to {level}",
+        "noDirect": "No direct access",
+        "notes": "{count, plural, one {# note} other {# notes}}",
+        "parallelAccess": "Only direct access changes here. {level} also applies through {source}.",
+        "properties": "document properties",
+        "reviewAgain": "Review the files again. Something changed.",
+        "reviewCount": "Review {count, plural, one {# file} other {# files}} first",
+        "reviewUpdated": "The review was updated. No files need review.",
+        "title": "Share “{name}”",
+        "unchecked": "It couldn’t be checked.",
+        "useCurrent": "Leave {level}"
       },
       "skippedFiles": "{count, plural, one {# file was not imported} other {# files were not imported}}",
       "skippedReasonNotUtf8Text": "Not UTF-8 text",
@@ -1661,7 +1697,7 @@
       "optionsLabel": "Options",
       "outline": "Outline",
       "pendingPane": {
-        "description": "Answer the questions in the chat. After you approve the first save, the playbook opens here and you can edit it next to the conversation.",
+        "description": "Answer the questions in the chat. After you approve the first save, the playbook opens here and you can edit it next to the chat.",
         "title": "Your playbook will appear here"
       },
       "positionOfTotal": "Position {index} of {total}",
@@ -1804,14 +1840,14 @@
       "commandConflict": "A skill with this / command already exists",
       "commandHelp": "Type it in chat to run this skill.",
       "commandLabel": "Chat command (optional)",
+      "commandName": "Chat command",
       "commandPlaceholder": "e.g. summarize",
       "errors": {
         "commandInvalid": "Use only lowercase letters, digits, hyphens and underscores"
       },
       "form": {
         "scope": "Visibility",
-        "scopePrivate": "Only me",
-        "scopeTeam": "Everyone in the team"
+        "scopePrivate": "Only me"
       }
     }
   },

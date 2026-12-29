@@ -3,7 +3,7 @@ import { createMistralText } from "@tanstack/ai-mistral";
 import { createOpenaiChat } from "@tanstack/ai-openai";
 import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -19,51 +19,48 @@ test(
   async () => {
     await assertProperty(
       "OpenAI and Mistral remove only provider-synthesized nulls across nested shapes",
-      fc.asyncProperty(
-        normalizationCaseArbitrary,
-        async (normalizationCase) => {
-          const providerInput = {
-            requiredText: normalizationCase.requiredText,
+      fc.property(normalizationCaseArbitrary, async (normalizationCase) => {
+        const providerInput = {
+          requiredText: normalizationCase.requiredText,
+          optionalText: null,
+          nullableText: null,
+          optionalObject: normalizationCase.optionalObjectPresent
+            ? {
+                requiredText: normalizationCase.nestedRequiredText,
+                optionalText: null,
+                nullableText: null,
+              }
+            : null,
+          rows: normalizationCase.rows.map((requiredText) => ({
+            requiredText,
             optionalText: null,
             nullableText: null,
-            optionalObject: normalizationCase.optionalObjectPresent
-              ? {
+          })),
+        };
+        const expectedInput = {
+          requiredText: normalizationCase.requiredText,
+          nullableText: null,
+          ...(normalizationCase.optionalObjectPresent
+            ? {
+                optionalObject: {
                   requiredText: normalizationCase.nestedRequiredText,
-                  optionalText: null,
                   nullableText: null,
-                }
-              : null,
-            rows: normalizationCase.rows.map((requiredText) => ({
-              requiredText,
-              optionalText: null,
-              nullableText: null,
-            })),
-          };
-          const expectedInput = {
-            requiredText: normalizationCase.requiredText,
+                },
+              }
+            : {}),
+          rows: normalizationCase.rows.map((requiredText) => ({
+            requiredText,
             nullableText: null,
-            ...(normalizationCase.optionalObjectPresent
-              ? {
-                  optionalObject: {
-                    requiredText: normalizationCase.nestedRequiredText,
-                    nullableText: null,
-                  },
-                }
-              : {}),
-            rows: normalizationCase.rows.map((requiredText) => ({
-              requiredText,
-              nullableText: null,
-            })),
-          };
+          })),
+        };
 
-          expect(await streamOpenAiToolInput(providerInput)).toEqual(
-            expectedInput,
-          );
-          expect(await streamMistralToolInput(providerInput)).toEqual(
-            expectedInput,
-          );
-        },
-      ),
+        expect(await streamOpenAiToolInput(providerInput)).toEqual(
+          expectedInput,
+        );
+        expect(await streamMistralToolInput(providerInput)).toEqual(
+          expectedInput,
+        );
+      }),
       { numRuns: 40 },
     );
   },

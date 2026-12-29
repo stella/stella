@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -305,7 +305,7 @@ test(
   async () => {
     await assertProperty(
       "the calendar counts answer every level as the walk does through every state change",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stateArbitrary, { minLength: 1, maxLength: 8 }),
         fc.array(changeArbitrary, { maxLength: 8 }),
         fc.boolean(),
@@ -418,7 +418,7 @@ test(
   async () => {
     await assertProperty(
       "the backfill projects earlier decisions once, while writers change them",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stateArbitrary, { minLength: 1, maxLength: 12 }),
         fc.array(fc.tuple(fc.nat({ max: 11 }), stateArbitrary), {
           maxLength: 6,

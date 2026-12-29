@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseExpansionDictionary } from "@stll/legal-morphology/dictionary";
 import { assertProperty } from "@stll/property-testing";
@@ -119,8 +119,8 @@ const leafCount = (clause: string): number => {
   return leaves;
 };
 
-test("no dictionary can produce a clause that escapes its own quoting", () => {
-  assertProperty(
+test("no dictionary can produce a clause that escapes its own quoting", async () => {
+  await assertProperty(
     "no dictionary can produce a clause that escapes its own quoting",
     fc.property(dictionaryText, queryText, (text, query) => {
       const { entries } = parseExpansionDictionary(text);
@@ -140,8 +140,8 @@ test("no dictionary can produce a clause that escapes its own quoting", () => {
 // more than 24 words already carries more than 24 leaves before any expansion,
 // and the builder must not drop the reader's own terms to fit. So the ceiling
 // is the budget or the unexpanded clause, whichever is larger.
-test("expansion never pushes a clause past the leaf budget it started under", () => {
-  assertProperty(
+test("expansion never pushes a clause past the leaf budget it started under", async () => {
+  await assertProperty(
     "expansion never pushes a clause past the leaf budget it started under",
     fc.property(dictionaryText, queryText, (text, query) => {
       const { entries } = parseExpansionDictionary(text);
@@ -165,8 +165,8 @@ test("expansion never pushes a clause past the leaf budget it started under", ()
   );
 });
 
-test("expansion only ever adds leaves to the unexpanded clause", () => {
-  assertProperty(
+test("expansion only ever adds leaves to the unexpanded clause", async () => {
+  await assertProperty(
     "expansion only ever adds leaves to the unexpanded clause",
     fc.property(dictionaryText, queryText, (text, query) => {
       const { entries } = parseExpansionDictionary(text);

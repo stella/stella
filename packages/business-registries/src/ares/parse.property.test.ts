@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -57,8 +57,8 @@ const record = fc.record(
 
 test(
   "RES and search records preserve source identifiers and optional fields",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "RES and search records preserve source identifiers and optional fields",
       fc.property(record, registryExtras, (raw, extra) => {
         const company = expectRegistryOutcome(() =>
@@ -90,7 +90,7 @@ test(
   async () => {
     await assertProperty(
       "response boundaries return typed entities or registry failures for nested mutations",
-      fc.asyncProperty(record, registryString, async (raw, text) => {
+      fc.property(record, registryString, async (raw, text) => {
         const base = {
           icoId: "00006947",
           zaznamy: [{ ...raw, primarniZaznam: true }],
@@ -193,8 +193,8 @@ test(
 
 test(
   "VR enrichment retains unknown currencies and Unicode source values",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "VR enrichment retains unknown currencies and Unicode source values",
       fc.property(
         record,
@@ -253,7 +253,7 @@ test(
   async () => {
     await assertProperty(
       "search boundaries retain typed projections for every response field mutation",
-      fc.asyncProperty(record, async (raw) => {
+      fc.property(record, async (raw) => {
         const searchEntry = { ...raw, ico: raw.ico || "00006947" };
         const payload = { pocetCelkem: 1, ekonomickeSubjekty: [searchEntry] };
         const operation = async () =>

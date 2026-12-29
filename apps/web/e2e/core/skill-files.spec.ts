@@ -37,7 +37,7 @@ test(
       .getByRole("combobox", { name: "Visibility", exact: true })
       .click(ready);
     await page
-      .getByRole("option", { name: "Everyone in the team", exact: true })
+      .getByRole("option", { name: "Everyone in the firm", exact: true })
       .click(ready);
     await templates
       .getByRole("button", { name: /^Check against rules/u })
@@ -62,7 +62,7 @@ test(
 
     const readSkill = async (state: "" | "?state=draft" = "") =>
       await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
-        colleague.api,
+        state === "?state=draft" ? ownOrganization.api : colleague.api,
         `/skills/${skillId}${state}`,
       );
     const pathsOf = async (state: "" | "?state=draft" = "") =>
@@ -126,6 +126,16 @@ test(
         RENAMED_FILE,
         MOVED_CHECKLIST,
       ].toSorted(),
+    );
+    const reader = await apiGet<ApiOk<"v1/skills/:skillId", "get">>(
+      colleague.api,
+      `/skills/${skillId}?state=draft`,
+    );
+    expect(reader.editAccess).toBe("none");
+    expect(reader.draft).toBeNull();
+    expect(reader.body).toBe(first.body);
+    expect(reader.resources.map(({ path }) => path).toSorted()).toEqual(
+      firstPaths,
     );
     expect(await pathsOf(), "a draft leaves the published files alone").toEqual(
       firstPaths,

@@ -498,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Non proposée dans les conversations. Elle nécessite un outil qui n'y est pas disponible : {tools}",
     "toolDescriptions": {
-      "anonymize": "Masque les noms de clients, les numéros de compte et les adresses avant tout envoi à un fournisseur d’IA, puis les rétablit pour vous.",
+      "anonymize": "Remplace les noms, les numéros de compte et les adresses avant tout envoi à un fournisseur d’IA, puis les rétablit dans la réponse. Vérifiez votre texte avant de l’envoyer : la précision n’est pas de 100 %.",
       "ares": "Recherche une entreprise tchèque par nom ou numéro (IČO) dans le registre officiel.",
       "boe": "Trouve dans le journal officiel espagnol les lois en vigueur, les éditions quotidiennes et les annonces relatives aux sociétés.",
       "brreg": "Recherche une entreprise norvégienne par nom ou numéro (organisasjonsnummer) dans le registre officiel.",
@@ -573,12 +573,12 @@
         "examplePrompt": "Résumez les principales obligations de ce contrat",
         "steps": {
           "anonymize": {
-            "body": "Masque les données personnelles avant l’envoi, puis les réaffiche dans la réponse.",
+            "body": "Remplace les données personnelles avant l’envoi, puis les rétablit dans la réponse. Vérifiez d’abord votre texte : la précision n’est pas de 100 %.",
             "title": "Envoyer en mode anonymisé",
             "when": "Activez-le quand le texte contient des données personnelles et que la question ne dépend pas de l'identité des parties. Laissez-le désactivé quand l'identité est précisément l'objet, par exemple un contrôle de conflits d'intérêts : les marqueurs retirent exactement ce sur quoi vous interrogez."
           },
           "attach": {
-            "body": "Téléverse un fichier depuis cet appareil dans la conversation. Il est lu pour ce fil uniquement et n'est pas classé dans un dossier.",
+            "body": "Téléverse un fichier depuis cet appareil dans la conversation. Il est lu uniquement pour cette conversation et n'est pas classé dans un dossier.",
             "title": "Joindre un fichier",
             "when": "Idéal pour un document ponctuel que vous n'avez pas besoin de conserver : un projet reçu à l'instant par courriel, un scan, un tableur dont vous voulez seulement un résumé."
           },
@@ -613,7 +613,7 @@
             "when": "Activez-en un quand la réponse a besoin de données à jour venant de l'extérieur de l'espace de travail. Laissez les autres désactivés : moins il y a d'outils en jeu, plus la réponse est ciblée et prévisible."
           },
           "models": {
-            "body": "Change de modèle pour cette conversation seulement. Tous les autres fils gardent le modèle par défaut de votre espace de travail.",
+            "body": "Change de modèle pour cette conversation seulement. Toutes les autres conversations gardent le modèle par défaut de votre espace de travail.",
             "title": "Quel modèle"
           },
           "plusMenu": {
@@ -900,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Ajouter des personnes ou des groupes",
+      "accessAdminHelp": "Gère les accès et peut supprimer la compétence.",
+      "accessAll": "Toutes les compétences",
+      "accessAsIs": "Partager tel quel",
+      "accessChoose": "Choisir des compétences",
+      "accessEdit": "Peut modifier",
+      "accessEditFirst": "Modifier d’abord la compétence",
+      "accessEditHelp": "Modifie, accepte les suggestions et publie.",
+      "accessInherited": "Hérité de toutes les compétences",
+      "accessNotChanged": "L’accès n’a pas pu être modifié",
+      "accessOwners": "Propriétaires et administrateurs de l’organisation",
+      "accessPendingDraft": "Les administrateurs et les éditeurs peuvent aussi voir les versions précédentes et le brouillon non publié.",
+      "accessThrough": "Via {source}. Accès direct : {level}.",
+      "accessView": "Peut consulter",
+      "accessViewHelp": "Lit les fichiers et le texte et suggère des modifications.",
+      "accessWarning": "Les administrateurs et les éditeurs voient aussi les versions antérieures et les brouillons.",
+      "addSkills": "Ajouter des compétences",
       "availabilityClient": "Un client",
       "availabilityClientBadgeHelp": "Disponible uniquement dans les dossiers d’un client.",
       "availabilityClientHelp": "Utilisable uniquement dans les dossiers de ce client. Ce choix ne pourra plus être modifié.",
       "availabilityFixedHelp": "Défini à la création de la compétence. Ce choix ne peut pas être modifié.",
-      "availabilityLabel": "Disponible dans",
+      "availabilityLabel": "Utilisée dans",
       "availabilityMatter": "Un dossier",
       "availabilityMatterBadgeHelp": "Disponible uniquement dans un dossier.",
       "availabilityMatterHelp": "Utilisable uniquement dans ce dossier. Ce choix ne pourra plus être modifié.",
-      "availabilityOrganization": "Tous les clients et dossiers",
       "availabilityTeamNeedsMatter": "Pour partager une compétence avec l’équipe, choisissez le dossier auquel elle est destinée. Ce choix ne pourra plus être modifié.",
       "blindTests": {
         "addPoint": "Ajouter un point",
@@ -1274,11 +1290,11 @@
       "newFolder": "Nouveau dossier",
       "newSkill": "Nouvelle compétence",
       "overview": {
-        "audienceClient": "Les personnes ayant accès à un dossier de son client peuvent l’utiliser",
-        "audienceMatter": "Les personnes ayant accès à son dossier peuvent l’utiliser",
+        "audienceClient": "Personnes ayant accès à la compétence et à un dossier de ce client",
+        "audienceMatter": "Personnes ayant accès à la compétence et au dossier",
         "audienceNone": "Non publiée, donc personne d’autre ne peut l’utiliser",
         "audiencePrivate": "Vous seul pouvez l’utiliser",
-        "audienceTeam": "Tout le cabinet peut l’utiliser",
+        "audienceTeam": "Consultez les accès dans les paramètres",
         "byLine": "Comparer ligne par ligne",
         "citationsAtBuild": "Les citations ont été vérifiées à la création de la compétence",
         "citationsChanged": "Modifié depuis la dernière vérification",
@@ -1356,7 +1372,6 @@
       },
       "reviewFiles": "Vérifier les modifications des fichiers",
       "scopePrivate": "Moi uniquement",
-      "scopeTeam": "Toute l’équipe",
       "selectFiles": "Sélectionner des fichiers",
       "selectSkillToImport": "Sélectionnez au moins une compétence.",
       "selectionLimit": "Sélectionnez jusqu’à {count, plural, one {# compétence} many {# compétences} other {# compétences}} à la fois.",
@@ -1373,11 +1388,32 @@
         "switchOff": "Désactiver",
         "switchOn": "Activer",
         "who": "Qui peut l’utiliser",
-        "whoClient": "Les personnes ayant accès à un dossier de ce client",
-        "whoFixed": "Ce choix ne peut pas encore être modifié.",
-        "whoMatter": "Les personnes ayant accès à ce dossier",
         "whoPrivate": "Moi uniquement",
         "whoTeam": "Tout le cabinet"
+      },
+      "share": {
+        "alternativeText": "descriptions des images pour les lecteurs d’écran",
+        "asIsWarning": "Le fichier entier est partagé.",
+        "authors": "nom de l’auteur",
+        "changes": "{count, plural, one {# modification suivie} many {# modifications suivies} other {# modifications suivies}}",
+        "clean": "Aucun commentaire ni contenu masqué",
+        "clientNames": "stella ne recherche pas les noms des clients dans le texte.",
+        "comments": "{count, plural, one {# commentaire} many {# commentaires} other {# commentaires}}",
+        "directChanged": "L’accès de {name} a été modifié ailleurs, passant de « {before} » à « {current} ». Vous avez choisi « {choice} ».",
+        "embedded": "{count, plural, one {# fichier intégré} many {# fichiers intégrés} other {# fichiers intégrés}}",
+        "failed": "Vérifiez à nouveau la compétence et ses fichiers avant le partage.",
+        "hidden": "texte masqué",
+        "keepChange": "Passer à « {level} »",
+        "noDirect": "Aucun accès direct",
+        "notes": "{count, plural, one {# note} many {# notes} other {# notes}}",
+        "parallelAccess": "Seul l’accès direct change ici. « {level} » s’applique aussi via « {source} ».",
+        "properties": "propriétés du document",
+        "reviewAgain": "Une modification a eu lieu. Vérifiez à nouveau les fichiers.",
+        "reviewCount": "Vérifiez d’abord {count, plural, one {# fichier} many {# de fichiers} other {# fichiers}}",
+        "reviewUpdated": "La vérification a été actualisée. Aucun fichier à vérifier.",
+        "title": "Partager « {name} »",
+        "unchecked": "Impossible de vérifier ce fichier.",
+        "useCurrent": "Garder « {level} »"
       },
       "skippedFiles": "{count, plural, one {# fichier n’a pas été importé} other {# fichiers n’ont pas été importés} many {# fichiers n’ont pas été importés}}",
       "skippedReasonNotUtf8Text": "Pas du texte UTF-8",
@@ -1804,14 +1840,14 @@
       "commandConflict": "Une compétence avec cette commande / existe déjà",
       "commandHelp": "Saisissez-la dans une conversation pour exécuter cette compétence.",
       "commandLabel": "Commande de conversation (facultatif)",
+      "commandName": "Commande de conversation",
       "commandPlaceholder": "p. ex. résumer",
       "errors": {
         "commandInvalid": "Utilisez uniquement des lettres minuscules, des chiffres, des traits d'union et des tirets bas"
       },
       "form": {
         "scope": "Visibilité",
-        "scopePrivate": "Moi uniquement",
-        "scopeTeam": "Tout le monde dans l’équipe"
+        "scopePrivate": "Moi uniquement"
       }
     }
   },

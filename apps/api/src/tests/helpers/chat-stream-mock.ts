@@ -1,16 +1,41 @@
 import { panic } from "better-result";
 import { afterEach, mock } from "bun:test";
 
+import { processChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
 import type { ChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
 import type { streamChat } from "@/api/handlers/chat/stream-chat";
 import { sseResponse } from "@/api/lib/sse";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 
+type StreamChat = typeof streamChat;
+
+/** An open response whose generation has already ended. */
+const respondWithClosedStream: StreamChat = async () => {
+  const source = new ReadableStream<Uint8Array>({
+    start: (controller) => controller.close(),
+  });
+  // Settle the source before handing reader ownership to the heartbeat.
+  const reader = source.getReader();
+  try {
+    await reader.closed;
+  } finally {
+    reader.releaseLock();
+  }
+  return {
+    type: "streaming",
+    response: sseResponse(source, HELD_TEST_STREAM_BINDING),
+  };
+};
+
 /**
  * A dispatch-only stub still owns the handed-over run until teardown, or until
- * the test calls `settleRuns`: before it deletes the run's chat, say.
+ * the test calls `settleRuns`: before it deletes the run's chat, say. A test
+ * that scripts the generation passes its own `respond`; the run is this
+ * stub's to end either way.
  */
-export const createChatStreamMock = () => {
+export const createChatStreamMock = (
+  respond: StreamChat = respondWithClosedStream,
+) => {
   const runs = new Set<ChatTurnRun>();
   const settleRuns = async () => {
     const handedOver = [...runs];
@@ -18,8 +43,11 @@ export const createChatStreamMock = () => {
     runs.clear();
     const settlements: Awaited<ChatTurnRun["settled"]>[] = [];
     for (const run of handedOver) {
-      // No producer exists to observe cancellation and settle this run.
-      await run.fail("provider-error", true);
+      // A scripted generation may have failed its run, which ended it.
+      if (processChatTurnOwnership.run(run.execution.executionId) === run) {
+        // No producer exists to observe cancellation and settle this run.
+        await run.fail("provider-error", true);
+      }
       settlements.push(await run.settled);
     }
     if (settlements.some((settlement) => settlement !== "stored")) {
@@ -27,22 +55,9 @@ export const createChatStreamMock = () => {
     }
   };
   afterEach(settleRuns);
-  const stream = mock(async ({ run }: Parameters<typeof streamChat>[0]) => {
-    runs.add(run);
-    const source = new ReadableStream<Uint8Array>({
-      start: (controller) => controller.close(),
-    });
-    // Settle the source before handing reader ownership to the heartbeat.
-    const reader = source.getReader();
-    try {
-      await reader.closed;
-    } finally {
-      reader.releaseLock();
-    }
-    return {
-      type: "streaming",
-      response: sseResponse(source, HELD_TEST_STREAM_BINDING),
-    } as const;
+  const stream = mock<StreamChat>(async (props) => {
+    runs.add(props.run);
+    return await respond(props);
   });
   return Object.assign(stream, { settleRuns });
 };

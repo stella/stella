@@ -229,6 +229,7 @@ describe("invoice export", () => {
   test.each([
     "xlsx",
     "xlsx_lines",
+    "xlsx_payments",
     "pohoda",
     "money_s3",
     "flexibee",

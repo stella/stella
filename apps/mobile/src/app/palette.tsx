@@ -10,43 +10,43 @@ import { Input } from "@stll/ui/input";
 import { MatterIcon, type MatterIdentity } from "@stll/ui/matter-icon";
 import { Text } from "@stll/ui/text";
 
+import { OnwardIcon } from "@/components/direction-icons";
 import { useNewChat } from "@/components/new-chat";
 import { useLayout, useSelection } from "@/components/selection";
+import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { usePaletteEntities } from "@/components/use-palette-entities";
 import { useScan } from "@/components/use-scan";
+import { useTextStart } from "@/components/use-text-start";
 import {
   AlarmClockIcon,
   CaseLawIcon,
   CogIcon,
-  FolderPlusIcon,
-  ListTodoIcon,
+  LayersIcon,
   MessageSquareIcon,
   NewChatIcon,
   ScanTextIcon,
+  SearchIcon,
   SquareCheckIcon,
 } from "@/icons.gen";
 import { canScan } from "@/native/document-scanner";
 import { KeyCommands } from "@/native/key-commands";
-import { filterPalette, nextPaletteIndex } from "@/state/palette";
+import {
+  filterPalette,
+  initialPaletteIndex,
+  nextPaletteIndex,
+} from "@/state/palette";
 import type { PaletteItem } from "@/state/palette";
 import { useUiColors } from "@/theme";
-
-type Glyph = ComponentType<{ color: string; size: number }>;
-
-type Runnable = PaletteItem & { readonly run: () => void } & (
-    | { kind: "action" | "chat"; glyph: Glyph }
-    | { kind: "matter"; matter: MatterIdentity }
-  );
 
 /**
  * The command palette, as t3code opens one with ⌘K on an iPad: a field to
  * type in, and under it what the app can do and the matters and chats that
- * match, the first of them chosen. The arrows move the choice and Return
+ * match. Typing selects the first result. The arrows move the choice and Return
  * runs it; Escape, or ⌘K again, closes the palette. A matter or chat opens
  * beside its tab's list where the window has two columns.
  */
 const PaletteScreen = () => {
-  const locale = useLocale();
+  const textAlign = useTextStart();
   const t = useTranslations();
   const router = useRouter();
   const layout = useLayout();
@@ -56,7 +56,7 @@ const PaletteScreen = () => {
   const ui = useUiColors();
   const { chats, matters } = usePaletteEntities();
   const [query, setQuery] = useState("");
-  const [chosen, setChosen] = useState(0);
+  const [chosen, setChosen] = useState(initialPaletteIndex(""));
 
   // Leaves the palette first, so what opens next opens over the tabs.
   const closeThen = (next: () => void) => () => {
@@ -69,19 +69,21 @@ const PaletteScreen = () => {
       glyph: NewChatIcon,
       key: "new-chat",
       kind: "action",
+      group: "create",
       run: closeThen(() => {
         newChat();
         if (layout.usesSplitView) {
           router.navigate("/");
         }
       }),
-      terms: [t("tabs.chat")],
+      terms: [t("tabs.chat"), t("palette.chatSearchAlias")],
       title: t("chat.newChat"),
     },
     {
       glyph: SquareCheckIcon,
       key: "new-task",
       kind: "action",
+      group: "create",
       run: closeThen(() => {
         router.push("/task/new");
       }),
@@ -89,9 +91,10 @@ const PaletteScreen = () => {
       title: t("tasks.newTask"),
     },
     {
-      glyph: FolderPlusIcon,
+      glyph: LayersIcon,
       key: "new-matter",
       kind: "action",
+      group: "create",
       run: closeThen(() => {
         router.push("/matter/new");
       }),
@@ -102,6 +105,7 @@ const PaletteScreen = () => {
       glyph: AlarmClockIcon,
       key: "start-timer",
       kind: "action",
+      group: "create",
       run: closeThen(() => {
         router.push("/timers/new");
       }),
@@ -114,6 +118,7 @@ const PaletteScreen = () => {
             glyph: ScanTextIcon,
             key: "scan",
             kind: "action",
+            group: "create",
             // The camera opens over the palette, which the scan's sheet then replaces.
             run: scan,
             terms: [],
@@ -122,9 +127,10 @@ const PaletteScreen = () => {
         ]
       : []),
     {
-      glyph: ListTodoIcon,
+      glyph: TimeGlyph,
       key: "timers",
       kind: "action",
+      group: "go",
       run: closeThen(() => {
         router.push("/timers");
       }),
@@ -135,6 +141,7 @@ const PaletteScreen = () => {
       glyph: CaseLawIcon,
       key: "law",
       kind: "action",
+      group: "go",
       run: closeThen(() => {
         router.push("/law");
       }),
@@ -145,6 +152,7 @@ const PaletteScreen = () => {
       glyph: CogIcon,
       key: "settings",
       kind: "action",
+      group: "go",
       run: closeThen(() => {
         router.push("/settings");
       }),
@@ -213,7 +221,16 @@ const PaletteScreen = () => {
   const results = filterPalette([...runnable.values()], query).flatMap(
     (item) => runnable.get(item.key) ?? [],
   );
-  const current = Math.min(chosen, Math.max(results.length - 1, 0));
+  const groupOf = (item: Runnable) =>
+    item.kind === "action" ? item.group : item.kind;
+  const titles = {
+    create: t("matters.create"),
+    go: t("palette.goTo"),
+    chat:
+      query.trim() === "" ? t("palette.recentChats") : t("search.type.chat"),
+    matter: t("tabs.matters"),
+  };
+  const current = Math.min(chosen, results.length - 1);
 
   return (
     <KeyCommands
@@ -245,30 +262,42 @@ const PaletteScreen = () => {
           router.back();
         } else {
           setChosen(
-            nextPaletteIndex(current, id === "next" ? 1 : -1, results.length),
+            nextPaletteIndex(
+              current,
+              id === "next" ? 1 : -1,
+              results.length,
+              query,
+            ),
           );
         }
       }}
     >
       <View className="bg-background flex-1">
-        <View className="border-border border-b px-4 pt-5 pb-3">
-          <Input
-            accessibilityLabel={t("palette.placeholder")}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoFocus
-            onChangeText={(text) => {
-              setQuery(text);
-              setChosen(0);
-            }}
-            onSubmitEditing={() => {
-              results[current]?.run();
-            }}
-            placeholder={t("palette.placeholder")}
-            returnKeyType="go"
-            value={query}
-            type="search"
-          />
+        <View className="px-5 pt-5">
+          <View className="bg-secondary flex-row items-center gap-2 rounded-xl px-3">
+            <SearchIcon size={17} color={ui.mutedForeground} />
+            <Input
+              style={{ textAlign }}
+              unstyled
+              className="min-h-11 flex-1"
+              accessibilityLabel={t("palette.placeholder")}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              onChangeText={(text) => {
+                setQuery(text);
+                setChosen(initialPaletteIndex(text));
+              }}
+              submitBehavior="submit"
+              onSubmitEditing={() => {
+                results[current]?.run();
+              }}
+              placeholder={t("header.search")}
+              returnKeyType="go"
+              value={query}
+              type="search"
+            />
+          </View>
         </View>
         <FlatList
           alwaysBounceVertical={false}
@@ -283,41 +312,92 @@ const PaletteScreen = () => {
               </Text>
             </View>
           }
-          renderItem={({ index, item }) => (
-            <View className="px-2">
-              <Button
-                accessibilityState={{ selected: index === current }}
-                onPress={item.run}
-                size="row"
-                variant="ghost"
-              >
-                <View className="flex-1 flex-row items-center gap-3 px-3 py-2.5">
-                  {item.kind === "matter" ? (
-                    <MatterIcon
-                      locale={locale}
-                      matter={item.matter}
-                      size={18}
-                    />
-                  ) : (
-                    <item.glyph color={ui.mutedForeground} size={18} />
-                  )}
-                  <View className="flex-1">
-                    <Text numberOfLines={1} variant="rowTitle">
-                      {item.title}
-                    </Text>
-                    {item.detail === undefined || item.detail === "" ? null : (
-                      <Text numberOfLines={1} variant="caption">
-                        {item.detail}
-                      </Text>
-                    )}
+          renderItem={({ index, item }) => {
+            const group = groupOf(item);
+            const prev = results[index - 1];
+            const next = results[index + 1];
+            const starts =
+              (query.trim() === "" || item.kind !== "action") &&
+              (!prev || groupOf(prev) !== group);
+            const divider =
+              group === "create" ||
+              group === "go" ||
+              (next && groupOf(next) === group);
+            return (
+              <View className="px-5">
+                {starts ? (
+                  <Text
+                    accessibilityRole="header"
+                    className="pt-4 pb-2"
+                    variant="label"
+                  >
+                    {titles[group]}
+                  </Text>
+                ) : null}
+                <View className={divider ? "border-border border-b" : ""}>
+                  <View style={{ marginHorizontal: -12 }}>
+                    <PaletteRow item={item} selected={index === current} />
                   </View>
                 </View>
-              </Button>
-            </View>
-          )}
+              </View>
+            );
+          }}
         />
       </View>
     </KeyCommands>
+  );
+};
+
+type Glyph = ComponentType<{ color: string; size: number }>;
+
+type Runnable = PaletteItem & { readonly run: () => void } & (
+    | { kind: "action"; group: "create" | "go"; glyph: Glyph }
+    | { kind: "chat"; glyph: Glyph }
+    | { kind: "matter"; matter: MatterIdentity }
+  );
+
+const TimeGlyph: Glyph = ({ color, size }) => (
+  <LucideGlyphs name="timer" color={color} size={size} />
+);
+const PaletteRow = ({
+  item,
+  selected,
+}: {
+  item: Runnable;
+  selected: boolean;
+}) => {
+  const locale = useLocale();
+  const textAlign = useTextStart();
+  const ui = useUiColors();
+  return (
+    <Button
+      accessibilityState={{ selected }}
+      onPress={item.run}
+      size="row"
+      className="min-h-12 rounded-xl px-3 py-2"
+      variant="ghost"
+    >
+      <View className="flex-1 flex-row items-center gap-3">
+        {item.kind === "matter" ? (
+          <MatterIcon locale={locale} matter={item.matter} size={18} />
+        ) : (
+          <item.glyph color={ui.mutedForeground} size={18} />
+        )}
+        <View className="flex-1 items-start">
+          <Text variant="rowTitle" style={{ textAlign }}>
+            {item.title}
+          </Text>
+          {item.detail === undefined || item.detail === "" ? null : (
+            <Text variant="caption" style={{ textAlign }}>
+              {item.detail}
+            </Text>
+          )}
+        </View>
+        {item.kind === "action" && item.group === "go" ? (
+          <OnwardIcon color={ui.mutedForeground} size={16} />
+        ) : null}
+      </View>
+    </Button>
   );
 };
 

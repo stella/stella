@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -211,13 +211,13 @@ describe("guest annotation store", () => {
     expect(storage.entries.has("case-law-guest-annotations:v1")).toBe(false);
   });
 
-  test("a mark is only ever read back on the document it was left on", () => {
+  test("a mark is only ever read back on the document it was left on", async () => {
     const targetArbitrary = fc.record({
       targetId: fc.uuid(),
       targetType: fc.constantFrom("decision" as const, "statute" as const),
     });
 
-    assertProperty(
+    await assertProperty(
       "a mark is only ever read back on the document it was left on",
       fc.property(
         fc.uniqueArray(targetArbitrary, {

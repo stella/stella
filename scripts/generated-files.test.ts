@@ -15,6 +15,7 @@ import { repoRelativePath } from "../packages/portable-path/src/index";
 import { API_TYPECHECK_REGENERATION_COMMANDS } from "../packages/scripts/src/api-typecheck-regenerate";
 import { ciGeneratedFiles } from "../packages/scripts/src/generated-file-inventory";
 import {
+  CAPABILITY_RUNTIME_RECORD,
   MCP_APP_DIRECTORY_OUTPUTS,
   MCP_CONNECT_WEIGHT_DIRECTORY,
 } from "../packages/scripts/src/generated-files";
@@ -463,7 +464,12 @@ test("capability runtime cache manifests cover every file the producer writes", 
         tasks["@stll/api#generate:capability-runtime"]?.outputs
           ?.filter((output) => !output.includes("*"))
           .toSorted(),
-      ).toEqual(outputs);
+      ).toEqual(
+        [
+          ...outputs,
+          CAPABILITY_RUNTIME_RECORD.replace("apps/api/", ""),
+        ].toSorted(),
+      );
       for (const output of outputs) {
         expect(tasks["@stll/api#typecheck:src"]?.dependsOn).toContain(
           "generate:capability-runtime",

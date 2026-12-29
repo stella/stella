@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -498,7 +498,7 @@ test(
     let run = 0;
     await assertProperty(
       "interleaved statute pages retain the newest successful observation per version",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.tuple(
             fc.shuffledSubarray([0, 1, 2], { minLength: 3 }),

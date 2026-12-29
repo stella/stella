@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { collapseSpacedLetters } from "@stll/text-normalize";
@@ -55,8 +55,8 @@ const escapeQuotes = (text: string): string =>
   text.replaceAll('"', () => '\\"');
 
 describe("the reader's display elisions", () => {
-  test("draw the text as the shared letter-spacing rule folds it", () => {
-    assertProperty(
+  test("draw the text as the shared letter-spacing rule folds it", async () => {
+    await assertProperty(
       "draw the text as the shared letter-spacing rule folds it",
       fc.property(textArb, (text) => {
         const spacing = ofKind(
@@ -70,8 +70,8 @@ describe("the reader's display elisions", () => {
     );
   });
 
-  test("are idempotent: drawn text has nothing left to elide", () => {
-    assertProperty(
+  test("are idempotent: drawn text has nothing left to elide", async () => {
+    await assertProperty(
       "are idempotent: drawn text has nothing left to elide",
       fc.property(textArb, (text) => {
         const once = squeeze(drawnText(text, displayElisions(text)));
@@ -80,8 +80,8 @@ describe("the reader's display elisions", () => {
     );
   });
 
-  test("leave text without a spaced run or an escaped quote unchanged", () => {
-    assertProperty(
+  test("leave text without a spaced run or an escaped quote unchanged", async () => {
+    await assertProperty(
       "leave text without a spaced run or an escaped quote unchanged",
       fc.property(
         fc.array(word, { maxLength: 12 }).map((words) => words.join(" ")),
@@ -92,8 +92,8 @@ describe("the reader's display elisions", () => {
     );
   });
 
-  test("map back: elided and drawn characters partition the source", () => {
-    assertProperty(
+  test("map back: elided and drawn characters partition the source", async () => {
+    await assertProperty(
       "map back: elided and drawn characters partition the source",
       fc.property(textArb, (text) => {
         const elisions = displayElisions(text);
@@ -124,8 +124,8 @@ describe("the reader's display elisions", () => {
     );
   });
 
-  test("draw an escaped text as it was before the escape", () => {
-    assertProperty(
+  test("draw an escaped text as it was before the escape", async () => {
+    await assertProperty(
       "draw an escaped text as it was before the escape",
       fc.property(
         rawTextArb.filter((text) => !text.includes('\\"')),
@@ -141,8 +141,8 @@ describe("the reader's display elisions", () => {
     );
   });
 
-  test("keep every backslash of a text that is not escaped throughout", () => {
-    assertProperty(
+  test("keep every backslash of a text that is not escaped throughout", async () => {
+    await assertProperty(
       "keep every backslash of a text that is not escaped throughout",
       fc.property(rawTextArb, (text) => {
         const quotes = ofKind(

@@ -449,6 +449,7 @@ const Panel = ({
                     day="organization"
                     className="min-w-36 flex-1"
                     variant="field"
+                    yearlessDate="next"
                     labelledBy={dateId}
                     value={date}
                     hideClear={Boolean(work.dueAt)}

@@ -4,7 +4,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import {
+  isSharedWorker,
+  trackClones,
+} from "@stll/scripts/src/shared-test-clones";
+
 import { createSqlClient } from "../src/db/sql-client";
+import { forceClosePool } from "../src/db/sql-close";
 import { buildApiTestCommand } from "./api-test-command";
 import {
   mergeJunitReports,
@@ -178,6 +184,14 @@ process.exitCode = await runGatedTests({
       files.length,
       temporaryDirectory,
     );
+    // A separate pool keeps a lost cleanup connection out of the test admin path.
+    const registry = isSharedWorker(templateUrl)
+      ? createSqlClient({
+          url: adminUrl.toString(),
+          max: 1,
+          connectionTimeout: 5,
+        })
+      : undefined;
     let invocation = 0;
     try {
       const pgliteSnapshot = await preparePgliteSnapshot(
@@ -188,6 +202,18 @@ process.exitCode = await runGatedTests({
         return pgliteSnapshot.exitCode;
       }
       const status = await runPostgresWorkers({
+        ...(registry
+          ? {
+              tracking: {
+                open: async () =>
+                  trackClones(
+                    await registry.reserve(),
+                    templateUrl.pathname.slice(1),
+                  ),
+                close: async () => forceClosePool(registry),
+              },
+            }
+          : {}),
         files,
         durations,
         ...isolation,

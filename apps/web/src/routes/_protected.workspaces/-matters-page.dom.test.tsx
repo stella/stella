@@ -27,8 +27,10 @@ const { notifyManager, onlineManager, QueryClient, QueryClientProvider } =
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const {
-  default: { matterImport },
+  default: { center, matterImport },
 } = await import("@/features/matter-import/i18n/langs/en.json");
+const { MIGRATION_PATH } =
+  await import("@/features/matter-import/worker-contract");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -310,12 +312,18 @@ describe("matters page empty states", () => {
     serve([]);
     const base = globalThis.fetch;
     const writes: unknown[] = [];
+    let workerProbes = 0;
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
         const path = new URL(request.url).pathname;
         if (path.endsWith("/contacts")) {
           return Response.json({ items: [], nextCursor: null });
+        }
+        // This deployment runs no import worker.
+        if (path === MIGRATION_PATH && request.method === "HEAD") {
+          workerProbes += 1;
+          return new Response(null, { status: 404 });
         }
         if (path.endsWith("/workspaces") && request.method === "PUT") {
           writes.push(await request.json());
@@ -332,6 +340,8 @@ describe("matters page empty states", () => {
     testing.fireEvent.click(
       await ui.findByRole("button", { name: matterImport.choose }),
     );
+    await testing.waitFor(() => expect(workerProbes).toBe(1));
+    expect(ui.queryAllByRole("button", { name: center.title }).length).toBe(0);
     const input =
       document.querySelector('input[type="file"]') ?? panic("Expected picker");
     testing.fireEvent.change(input, {

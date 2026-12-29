@@ -155,8 +155,7 @@ const reviewSkillProposal = createSafeRootHandler(
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
           memberRole,
-          userId: user.id,
-          spends: "update",
+          write: "edit",
         });
         if (loaded.isErr()) {
           return Result.err(loaded.error);
