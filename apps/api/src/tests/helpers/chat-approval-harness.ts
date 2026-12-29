@@ -363,6 +363,7 @@ export const createApprovalHarness = ({
   safeDb,
   scopedDb,
   sources = {},
+  usableMatterIds = [ids.wsA1, ids.wsA2],
   user,
   withDirectRefTool = false,
   workspaceId: homeWorkspaceId,
@@ -436,6 +437,8 @@ export const createApprovalHarness = ({
       ReturnType<SendMessageDependencies["loadWebSearchProviders"]>
     >;
   };
+  /** Every matter the route finds the sender can use as a send arrives. */
+  usableMatterIds?: SafeId<"workspace">[] | undefined;
   /** The organization's prompt caching setting; off by default. */
   promptCachingEnabled?: boolean | undefined;
   /** Registers `DIRECT_REF_TOOL_NAME` too. */
@@ -751,12 +754,10 @@ export const createApprovalHarness = ({
         return recordAuditEvent;
       },
       getAccessibleWorkspaces: async () =>
-        await Promise.resolve([
-          { id: ids.wsA1, status: "active" },
-          { id: ids.wsA2, status: "active" },
-        ]),
-      getActiveWorkspaceIds: async () =>
-        await Promise.resolve([ids.wsA1, ids.wsA2]),
+        await Promise.resolve(
+          usableMatterIds.map((id) => ({ id, status: "active" })),
+        ),
+      getActiveWorkspaceIds: async () => await Promise.resolve(usableMatterIds),
       getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
         workspaceId === homeWorkspaceId
           ? { id: workspaceId, status: "active" }

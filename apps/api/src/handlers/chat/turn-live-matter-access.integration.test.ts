@@ -155,10 +155,12 @@ const outputOf = async (
   { harness, threadId }: Chat,
   toolCallId: string,
 ): Promise<string> => {
-  const call = (await harness.lastAssistant(threadId)).parts.find(
-    (part) => part.type === "tool-call" && part.id === toolCallId,
+  const call = (await harness.lastAssistant(threadId)).parts
+    .filter((part) => part.type === "tool-call")
+    .find(({ id }) => id === toolCallId);
+  return JSON.stringify(
+    call?.output ?? panic(`The answer has no finished call ${toolCallId}`),
   );
-  return JSON.stringify(call ?? panic(`The answer has no call ${toolCallId}`));
 };
 
 /** A standing approval: the call runs without a card. */
@@ -302,6 +304,7 @@ describe("a chat turn whose sender leaves the matter while it runs", () => {
     });
     const chat = await openMatterChat({
       sources: { contextMatterIds: [ids.wsA1, ids.wsA2] },
+      usableMatterIds: [ids.wsA1, ids.wsA2, unchosen],
       workspaceId: ids.wsA2,
     });
     try {
@@ -358,10 +361,9 @@ describe("a chat turn whose sender leaves the matter while it runs", () => {
       await ask(chat, "Read the matter twice");
 
       const output = await outputOf(chat, "read-twice");
-      expect(output).toContain('"success":true');
       expect(accessReads).toBe(3);
       expect(output).toContain('"name":"entityA1"');
-      expect(output).toContain("refused");
+      expect(output).toContain('"second":"refused"');
     } finally {
       await chat.harness.close();
     }
