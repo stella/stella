@@ -42,6 +42,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys";
@@ -234,29 +235,36 @@ const readCatalog = async (
           ...contextMatterIds,
           ...(thread?.dataWorkspaceIds ?? []),
         ]);
-  const installedSkills = await tx
-    .select({
-      boundClientId: agentSkills.boundClientId,
-      boundWorkspaceId: agentSkills.boundWorkspaceId,
-      scope: agentSkills.scope,
-      enabled: agentSkills.enabled,
-      id: agentSkills.id,
-      metadata: agentSkills.metadata,
-      slug: agentSkills.slug,
-    })
-    .from(agentSkills)
-    .where(
-      and(
-        eq(agentSkills.organizationId, organizationId),
-        or(
-          eq(agentSkills.scope, AGENT_SKILL_SCOPES[0]), // "team"
-          eq(agentSkills.userId, userId),
+  // A truncated catalog could give a slug to the wrong skill.
+  const installed = await readBounded(
+    tx
+      .select({
+        boundClientId: agentSkills.boundClientId,
+        boundWorkspaceId: agentSkills.boundWorkspaceId,
+        scope: agentSkills.scope,
+        enabled: agentSkills.enabled,
+        id: agentSkills.id,
+        metadata: agentSkills.metadata,
+        slug: agentSkills.slug,
+      })
+      .from(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.organizationId, organizationId),
+          or(
+            eq(agentSkills.scope, AGENT_SKILL_SCOPES[0]), // "team"
+            eq(agentSkills.userId, userId),
+          ),
         ),
       ),
-    )
-    .limit(VISIBLE_SKILLS_MAX);
-
-  return { binding, installedSkills };
+    VISIBLE_SKILLS_MAX,
+  );
+  if (installed.type === "overflow") {
+    return panic(
+      "Visible skills exceed the team and private installation limits",
+    );
+  }
+  return { binding, installedSkills: installed.rows };
 };
 
 type PromptCatalogOptions = Pick<
