@@ -28,6 +28,7 @@ export const createDownloadVisit = (
   inspect = inspectDownload,
   save = downloadFile,
 ) => {
+  const fetching = new Map<string, Promise<void>>();
   const confirmed = new Set<string>();
   type Attempts = {
     identity: string;
@@ -184,6 +185,20 @@ export const createDownloadVisit = (
   };
   return {
     offer,
+    async once(key: string, start: () => Promise<void>) {
+      const previous = fetching.get(key);
+      if (previous) {
+        await previous;
+        return;
+      }
+      const request = start();
+      fetching.set(key, request);
+      try {
+        await request;
+      } finally {
+        fetching.delete(key);
+      }
+    },
     close: () => {
       live = false;
       cancel?.();
@@ -217,4 +232,20 @@ export const prepareDownload = (source: Destination) => {
     }
     return await owner.offer(source, blob, fileName);
   };
+};
+
+// Reserve the immutable version before the URL request. Separate fetches
+// would create distinct blobs, including for files too large to inspect.
+export const downloadVersionOnce = async (
+  version: { workspaceId: string; fieldId: string; variant: string },
+  start: () => Promise<void>,
+) => {
+  if (!visit) {
+    await start();
+    return;
+  }
+  await visit.once(
+    JSON.stringify([version.workspaceId, version.fieldId, version.variant]),
+    start,
+  );
 };

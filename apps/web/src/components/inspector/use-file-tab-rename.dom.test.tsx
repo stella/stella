@@ -851,18 +851,20 @@ describe("confirmed file rename state", () => {
   });
 });
 
-test("an unreadable DOCX waits for an explicit download decision", async () => {
+test("two simultaneous requests for an unreadable DOCX wait for one explicit download decision", async () => {
   const toast = spyOn(stellaToast, "warning").mockReturnValue("inspection");
   using downloads = observeDownloads();
   render(<WordDownloadHost />);
   try {
-    const pending = downloadTabFile({
-      fieldId: "field-A",
-      fileName: "draft.docx",
-      workspaceId: "matter",
-      variant: "original",
-      onError: (message) => panic(message),
-    });
+    const request = async () =>
+      await downloadTabFile({
+        fieldId: "field-A",
+        fileName: "draft.docx",
+        workspaceId: "matter",
+        variant: "original",
+        onError: (message) => panic(message),
+      });
+    const pending = Promise.all([request(), request()]);
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
     expect(downloads.clicks).toEqual([]);
     const warning = toast.mock.calls.at(0)?.[1];

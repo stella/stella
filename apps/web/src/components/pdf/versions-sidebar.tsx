@@ -365,12 +365,12 @@ export const VersionsSidebar = ({
                 workspaceId={workspaceId}
                 onDelete={handleDeleteVersion}
                 onDownload={(fid) => {
+                  const file = version.file;
+                  if (!file) {
+                    return;
+                  }
                   detached(
-                    handleDownload(
-                      fid,
-                      version.file?.uploadedFileName ??
-                        (isDocx ? "document.docx" : "document"),
-                    ),
+                    handleDownload(fid, file.uploadedFileName ?? file.fileName),
                     "versions-sidebar.download",
                   );
                 }}

@@ -49,7 +49,20 @@ const value = (node: Element | undefined, name = "val") =>
 const on = (node: Element | undefined) =>
   node && !["off", "0", "false"].includes(value(node) ?? "");
 
+const conditionalVisibility = (node: Element) =>
+  node.children.some((item) => {
+    if (
+      item.localName !== "tblStylePr" ||
+      item.namespaceURI !== node.namespaceURI
+    ) {
+      return false;
+    }
+    const props = child(item, "rPr");
+    return Boolean(on(child(props, "vanish")) || child(props, "webHidden"));
+  });
+
 type Style = {
+  conditional: boolean;
   base: string | undefined;
   hidden: boolean;
   web: boolean | undefined;
@@ -60,6 +73,7 @@ const hiddenByStyle = (
 ) => {
   let id = selected;
   const seen = new Set<string>();
+  let conditional = false;
   let hidden = false;
   let web: boolean | undefined;
   while (id && !seen.has(id)) {
@@ -68,10 +82,11 @@ const hiddenByStyle = (
     if (style?.hidden) {
       hidden = !hidden;
     }
+    conditional ||= style?.conditional === true;
     web ??= style?.web;
     id = style?.base;
   }
-  return { hidden, web };
+  return { hidden, web, conditional };
 };
 
 // Declarations alone can be unused. Resolve only styles actually selected by a
@@ -89,6 +104,7 @@ export const downloadFindings = (
     string,
     {
       place: WordPlace;
+      table: string | null | undefined;
       paragraph: string | undefined;
       character: string | undefined;
       visible: boolean;
@@ -98,6 +114,7 @@ export const downloadFindings = (
   let defaultHidden = false;
   let defaultWeb = false;
   let defaultCharacter: string | undefined;
+  let defaultTable: string | undefined;
   let defaultParagraph: string | undefined;
   let valid = true;
   const readText = (node: Element, story: WordPlace) => {
@@ -124,7 +141,12 @@ export const downloadFindings = (
     }
     const paragraph = value(child(child(p ?? undefined, "pPr"), "pStyle"));
     const character = value(child(properties, "rStyle"));
+    let table = p?.parentElement;
+    while (table && table.localName !== "tbl") {
+      table = table.parentElement;
+    }
     const style = {
+      table: table ? value(child(child(table, "tblPr"), "tblStyle")) : null,
       place,
       paragraph,
       character,
@@ -138,6 +160,7 @@ export const downloadFindings = (
     if (id) {
       const web = child(child(node, "rPr"), "webHidden");
       styles.set(id, {
+        conditional: conditionalVisibility(node),
         web: web ? Boolean(on(web)) : undefined,
         base: value(child(node, "basedOn")),
         hidden: Boolean(on(child(child(node, "rPr"), "vanish"))),
@@ -145,6 +168,9 @@ export const downloadFindings = (
       if (["1", "true", "on"].includes(value(node, "default") ?? "")) {
         if (value(node, "type") === "paragraph") {
           defaultParagraph = id;
+        }
+        if (value(node, "type") === "table") {
+          defaultTable = id;
         }
         if (value(node, "type") === "character") {
           defaultCharacter = id;
@@ -212,6 +238,15 @@ export const downloadFindings = (
   };
   const result = () => {
     for (const run of inherited.values()) {
+      const table = hiddenByStyle(
+        styles,
+        run.table === null ? undefined : (run.table ?? defaultTable),
+      );
+      // Conditional visibility depends on the cell and table layout. Do not
+      // describe a file as clean or assert a location we cannot establish.
+      if (table.conditional) {
+        return { status: "unavailable" as const };
+      }
       const paragraph = hiddenByStyle(
         styles,
         run.paragraph ?? defaultParagraph,
@@ -222,8 +257,10 @@ export const downloadFindings = (
       );
       // vanish toggles at each style layer. An explicit off on the run wins.
       const concealed =
-        defaultHidden !== (paragraph.hidden !== character.hidden);
-      const webHidden = character.web ?? paragraph.web ?? defaultWeb;
+        (defaultHidden !== table.hidden) !==
+        (paragraph.hidden !== character.hidden);
+      const webHidden =
+        character.web ?? paragraph.web ?? table.web ?? defaultWeb;
       if ((!run.visible && concealed) || (!run.webVisible && webHidden)) {
         hidden.add(run.place);
       }

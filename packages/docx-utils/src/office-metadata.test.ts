@@ -231,3 +231,37 @@ test("a run overrides inherited hidden text, comments without anchors still coun
   });
   expect(await inspect("<w:altChunk/>")).toEqual({ status: "unavailable" });
 });
+
+test("a table style can hide text and equations only inside a table that uses it", async () => {
+  const zip = new ZipArchive();
+  const xml = (tag: string, body: string) =>
+    `<w:${tag} xmlns:w="${OOXML_NS.w}">${body}</w:${tag}>`;
+  zip.set(
+    "word/styles.xml",
+    xml(
+      "styles",
+      '<w:style w:type="table" w:styleId="Silent"><w:rPr><w:vanish/></w:rPr></w:style><w:style w:type="table" w:styleId="Conditional"><w:tblStylePr w:type="firstRow"><w:rPr><w:vanish/></w:rPr></w:tblStylePr></w:style><w:style w:type="table" w:styleId="Based"><w:basedOn w:val="Conditional"/></w:style>',
+    ),
+  );
+  const inspect = async (style: string) => {
+    zip.set(
+      "word/document.xml",
+      xml(
+        "document",
+        `<w:body><w:tbl><w:tblPr><w:tblStyle w:val="${style}"/></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>Example</w:t></w:r><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath></w:p></w:tc></w:tr></w:tbl></w:body>`,
+      ),
+    );
+    return await inspectWordDownload(
+      (await zip.generate({ compression: "store" })).buffer,
+    );
+  };
+  expect(await inspect("Based")).toEqual({ status: "unavailable" });
+  expect(await inspect("Silent")).toMatchObject({
+    status: "checked",
+    hidden: ["body", "equation"],
+  });
+  expect(await inspect("Plain")).toMatchObject({
+    status: "checked",
+    hidden: [],
+  });
+});

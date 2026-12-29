@@ -16,7 +16,10 @@ import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
 import { toAPIError } from "@/lib/errors/api";
-import { prepareDownload } from "@/lib/files/word-download";
+import {
+  downloadVersionOnce,
+  prepareDownload,
+} from "@/lib/files/word-download";
 import { toSafeId } from "@/lib/safe-id";
 
 const DOWNLOAD_TIMEOUT_MS = 60_000;
@@ -115,7 +118,10 @@ const isBuiltRendition = (
  * point goes through here, so the inspector header and the matter row menu
  * cannot hand over different bytes for the same choice.
  */
-export const downloadTabFile = async ({
+export const downloadTabFile = async (props: DownloadTabFileProps) =>
+  await downloadVersionOnce(props, async () => await downloadVersion(props));
+
+const downloadVersion = async ({
   fieldId,
   fileName,
   variant,

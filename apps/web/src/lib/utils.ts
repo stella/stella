@@ -28,6 +28,7 @@ export const downloadFile = (
     | "received-attachment"
     | "review-export"
     | "user-attachment"
+    // A skill file is working material for its owner, not a document to send.
     | "skill-resource",
 ) => {
   if (kind === "non-word" && isDocxFile({ name: fileName, type: blob.type })) {
