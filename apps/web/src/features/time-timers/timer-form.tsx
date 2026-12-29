@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 
-import { useForm } from "@tanstack/react-form";
+import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useNow, useTranslations } from "use-intl";
@@ -19,7 +19,10 @@ import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
-import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
+import {
+  MissingRateNotice,
+  useTimeRateSave,
+} from "@/components/billing/missing-rate-notice";
 import {
   useMissingRateMessage,
   useTimeEntryRate,
@@ -113,6 +116,28 @@ const timerWorkDate = (timer: TimeTimer | null, timezoneId: string) =>
         .toZonedDateTimeISO(timezoneId)
         .toPlainDate()
         .toString();
+
+const canCompleteTimer = ({
+  hasTimer,
+  hasPolicy,
+  pending,
+  matterId,
+  values,
+  requiresNarrative,
+}: {
+  hasTimer: boolean;
+  hasPolicy: boolean;
+  pending: boolean;
+  matterId: string | undefined;
+  values: { matterId: string; description: string };
+  requiresNarrative: boolean;
+}) =>
+  hasTimer &&
+  hasPolicy &&
+  !pending &&
+  matterId === values.matterId &&
+  (!requiresNarrative || values.description.trim().length > 0) &&
+  values.description.length <= TIME_ENTRY_NARRATIVE_MAX_LENGTH;
 
 export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   const t = useTranslations();
@@ -211,10 +236,29 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
     mutation.isPending ||
     (timer !== null && (!policy.data || rate.status !== "ready"));
 
+  const values = useSelector(form.store, (state) => state.values);
+  const complete = canCompleteTimer({
+    hasTimer: timer !== null,
+    hasPolicy: !!policy.data,
+    pending: mutation.isPending,
+    matterId: matter?.id,
+    values,
+    requiresNarrative,
+  });
   const submission = useBlockingSubmission({
     busy: mutation.isPending,
-    validate: () => !submitBlocked,
-    onSubmit: async () => await form.handleSubmit(),
+    validate: () => (rate.status === "missing" ? complete : !submitBlocked),
+    onSubmit: async () => {
+      if (!submitBlocked) {
+        await form.handleSubmit();
+      }
+    },
+  });
+  const timeRate = useTimeRateSave({
+    rate,
+    entryKey: JSON.stringify([timer?.id, user.timezoneId, values]),
+    complete,
+    saveTime: async () => await form.handleSubmit(),
   });
   const submitDisabledReason = timerSubmitDisabledReason({
     isPending: mutation.isPending,
@@ -309,7 +353,6 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
             billable={billable}
             formattedElapsed={formattedElapsed}
             id={id}
-            matterId={matter?.id ?? null}
             missingRate={rate.status === "missing"}
             rateFeedback={
               rate.view === null ? null : <QueryViewFeedback view={rate.view} />
@@ -317,9 +360,9 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
             resolvedRate={rate.resolvedRate}
             roundedMinutes={roundedMinutes}
             onBillableChange={setBillable}
-            onRetryRate={rate.retry}
           />
         )}
+        {timeRate.message}
         {failure?.type === "error" && <TimerError error={failure.error} />}
         {timer !== null && policy.error !== null && (
           <div className="flex items-center gap-2">
@@ -337,28 +380,41 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
             </Button>
           </div>
         )}
-        <div className="flex justify-end gap-2">
-          <Button
-            disabled={mutation.isPending}
-            disabledReason={t("common.saving")}
-            onClick={onDone}
-            type="button"
-            variant="ghost"
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={submitBlocked}
-            disabledReason={submitDisabledReason}
-            type="submit"
-          >
-            {t(
-              timer === null
-                ? "billing.startTimer"
-                : "billing.globalTimer.confirm",
-            )}
-          </Button>
-        </div>
+        {rate.status === "missing" ? (
+          <MissingRateNotice
+            id={`${id}-rate-error`}
+            rate={rate}
+            action={submission.action}
+            write={timeRate.write}
+            complete={complete}
+            reason={submitDisabledReason}
+            onLogNonBillable={() => setBillable(false)}
+            onCancel={onDone}
+          />
+        ) : (
+          <div className="flex justify-end gap-2">
+            <Button
+              disabled={mutation.isPending}
+              disabledReason={t("common.saving")}
+              onClick={onDone}
+              type="button"
+              variant="ghost"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              disabled={submitBlocked}
+              disabledReason={submitDisabledReason}
+              type="submit"
+            >
+              {t(
+                timer === null
+                  ? "billing.startTimer"
+                  : "billing.globalTimer.confirm",
+              )}
+            </Button>
+          </div>
+        )}
       </BlockingFields>
     </Form>
   );
@@ -369,12 +425,10 @@ type TimerConfirmSummaryProps = {
   formattedElapsed: string;
   roundedMinutes: number;
   billable: boolean;
-  matterId: string | null;
   missingRate: boolean;
   resolvedRate: { hourlyRate: number; currency: string } | null;
   rateFeedback: ReactNode;
   onBillableChange: (billable: boolean) => void;
-  onRetryRate: () => Promise<void>;
 };
 
 const TimerConfirmSummary = ({
@@ -382,12 +436,10 @@ const TimerConfirmSummary = ({
   formattedElapsed,
   roundedMinutes,
   billable,
-  matterId,
   missingRate,
   resolvedRate,
   rateFeedback,
   onBillableChange,
-  onRetryRate,
 }: TimerConfirmSummaryProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -420,15 +472,6 @@ const TimerConfirmSummary = ({
         />
         <Label htmlFor={`${id}-billable`}>{t("billing.billable")}</Label>
       </div>
-      {missingRate && matterId !== null && (
-        <MissingRateNotice
-          id={`${id}-rate-error`}
-          matterId={matterId}
-          onLogNonBillable={() => onBillableChange(false)}
-          onRetry={onRetryRate}
-          size="sm"
-        />
-      )}
       {rateFeedback}
     </div>
   );

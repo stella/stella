@@ -571,6 +571,7 @@
       "effectiveFrom": "Galioja nuo",
       "effectiveRateRequired": "Šiai bylai, asmeniui ir datai nenustatytas galiojantis įkainis. Pridėkite įkainį arba registruokite laiką kaip neapmokestinamą.",
       "effectiveTo": "Galioja iki",
+      "entryAsk": "Šiai bylai, asmeniui ir datai nenustatytas įkainis. Paprašykite administratoriaus jį nustatyti.",
       "fallback": {
         "client": "Ši byla neturi savo įkainių lentelės. Jos laikas įkainojamas pagal kliento įkainių sąrašą ({clientCard}).",
         "clientAndTeam": "Ši byla neturi savo įkainių lentelės. Jos laikas įkainojamas pagal kliento įkainių sąrašą ({clientCard}), o paskui pagal komandos įkainių sąrašą ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "Pirmasis įkainių sąrašas yra numatytasis.",
       "firstTableIsDefault": "Pirmoji bylos įkainių lentelė yra numatytoji.",
       "hourlyRate": "Valandinis įkainis",
+      "inlineFrom": "Įkainis dar nenustatytas. Šioje byloje jis bus taikomas asmeniui {name} nuo {from}.",
+      "inlineUntil": "Įkainis dar nenustatytas. Šioje byloje jis bus taikomas asmeniui {name} nuo {from} iki {to}.",
       "logNonBillable": "Registruoti kaip neapmokestinamą",
       "noRateCards": "Įkainių sąrašų dar nėra",
       "noRateEntries": "Įkainių įrašų dar nėra",
@@ -595,8 +598,11 @@
       "rateCards": "Įkainių sąrašai",
       "rateCount": "{count, plural, one {# įkainis} few {# įkainiai} many {# įkainio} other {# įkainių}}",
       "rateResolved": "Įkainis nustatytas",
+      "rateSavedCheckEntry": "Tarifas išsaugotas. Prieš išsaugodami patikrinkite laiko įrašą.",
       "rateTables": "Įkainių lentelės",
       "rates": "Įkainiai",
+      "saveRateAndLogTime": "Išsaugoti tarifą ir įrašyti laiką",
+      "saveRateAndUpdateTime": "Išsaugoti tarifą ir atnaujinti laiką",
       "setAsDefault": "Nustatyti kaip numatytąjį",
       "source": {
         "client": "Iš kliento įkainių sąrašo",

@@ -571,6 +571,7 @@
       "effectiveFrom": "Valida dal",
       "effectiveRateRequired": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o registra questo tempo come non fatturabile.",
       "effectiveTo": "Valida fino al",
+      "entryAsk": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una.",
       "fallback": {
         "client": "Questa pratica non ha una propria tabella tariffe. Il suo tempo viene valorizzato in base al listino tariffe del cliente ({clientCard}).",
         "clientAndTeam": "Questa pratica non ha una propria tabella tariffe. Il suo tempo viene valorizzato in base al listino tariffe del cliente ({clientCard}), poi a quello del team ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "Il primo listino tariffe è quello predefinito.",
       "firstTableIsDefault": "La prima tabella tariffaria della pratica è quella predefinita.",
       "hourlyRate": "Tariffa oraria",
+      "inlineFrom": "Nessuna tariffa impostata. Si applicherà a {name} per questa pratica dal {from}.",
+      "inlineUntil": "Nessuna tariffa impostata. Si applicherà a {name} per questa pratica dal {from} al {to}.",
       "logNonBillable": "Registra come non fatturabile",
       "noRateCards": "Ancora nessun listino tariffe",
       "noRateEntries": "Ancora nessuna voce tariffaria",
@@ -595,8 +598,11 @@
       "rateCards": "Listini tariffe",
       "rateCount": "{count, plural, one {# tariffa} many {# tariffe} other {# tariffe}}",
       "rateResolved": "Tariffa applicata",
+      "rateSavedCheckEntry": "Tariffa salvata. Controlla la voce di tempo prima di salvarla.",
       "rateTables": "Tabelle tariffe",
       "rates": "Tariffe",
+      "saveRateAndLogTime": "Salva tariffa e registra tempo",
+      "saveRateAndUpdateTime": "Salva tariffa e aggiorna tempo",
       "setAsDefault": "Imposta come predefinita",
       "source": {
         "client": "Dal listino tariffe del cliente",

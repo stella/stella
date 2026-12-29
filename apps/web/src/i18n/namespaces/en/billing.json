@@ -571,6 +571,7 @@
       "effectiveFrom": "Effective from",
       "effectiveRateRequired": "No effective rate is set for this matter, person and date. Add a rate or log this time as non-billable.",
       "effectiveTo": "Effective to",
+      "entryAsk": "No rate is set for this matter, person and date. Ask an administrator to set one.",
       "fallback": {
         "client": "This matter has no rate table of its own. Its time is priced from the client's rate card ({clientCard}).",
         "clientAndTeam": "This matter has no rate table of its own. Its time is priced from the client's rate card ({clientCard}), then the team's rate card ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "The first rate card is the default.",
       "firstTableIsDefault": "The matter's first rate table is its default.",
       "hourlyRate": "Hourly rate",
+      "inlineFrom": "No rate is set yet. It will apply to {name} in this matter from {from}.",
+      "inlineUntil": "No rate is set yet. It will apply to {name} in this matter from {from} to {to}.",
       "logNonBillable": "Log as non-billable",
       "noRateCards": "No rate cards yet",
       "noRateEntries": "No rate entries yet",
@@ -595,8 +598,11 @@
       "rateCards": "Rate cards",
       "rateCount": "{count, plural, one {# rate} other {# rates}}",
       "rateResolved": "Rate resolved",
+      "rateSavedCheckEntry": "Rate saved. Check the time entry before saving it.",
       "rateTables": "Rate tables",
       "rates": "Rates",
+      "saveRateAndLogTime": "Save rate and log time",
+      "saveRateAndUpdateTime": "Save rate and update time",
       "setAsDefault": "Set as default",
       "source": {
         "client": "From the client's rate card",

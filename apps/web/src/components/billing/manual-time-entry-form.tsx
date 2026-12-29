@@ -12,6 +12,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { MAX_DAY_MINUTES } from "@stll/ui/duration-field";
+import { useKeyedState } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { Label } from "@stll/ui/label";
 
@@ -20,7 +21,10 @@ import {
   DurationInput,
 } from "@/components/billing/duration-input";
 import { isUnreadDuration } from "@/components/billing/manual-time-entry.logic";
-import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
+import {
+  MissingRateNotice,
+  useTimeRateSave,
+} from "@/components/billing/missing-rate-notice";
 import { StoredNow } from "@/components/billing/stored-now";
 import { TimeEntryDateField } from "@/components/billing/time-entry-date-field";
 import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrative-field";
@@ -228,16 +232,29 @@ export const ManualTimeEntryForm = ({
   });
   const tooLong =
     durationMinutes > MAX_DAY_MINUTES && durationMinutes !== storedMinutes;
-  const valid =
+  const complete =
     !tooLong &&
     refusal === undefined &&
-    rate.status === "ready" &&
     dateRefusal === null &&
     Number.isInteger(durationMinutes) &&
     durationMinutes > 0 &&
     (!narrativeRequired || narrative.trim().length > 0);
 
-  const submit = (action: ManualTimeEntryFormProps["onSubmit"]) => async () => {
+  const valid = complete && rate.status === "ready";
+  const actions = {
+    save: onSubmit,
+    next: onSaveAndNew,
+    expense: onSaveAndAddExpense,
+  };
+  const [resume, setResume] = useKeyedState<keyof typeof actions>(
+    JSON.stringify(rate.target),
+    "save",
+  );
+  const submit = (kind: keyof typeof actions) => async () => {
+    const action = actions[kind];
+    if (!action) {
+      return;
+    }
     const result = await action({
       dateWorked,
       durationMinutes,
@@ -249,16 +266,36 @@ export const ManualTimeEntryForm = ({
       return;
     }
     const failure = rate.saveFailure(result.error);
+    if (failure.type === "missing-rate") {
+      setResume(kind);
+    }
     if (failure.type === "error") {
       notifyUserError(failure.error, tErrors("actionFailed"));
     }
   };
   const submission = useBlockingSubmission({
     busy,
-    validate: () => valid,
-    onSubmit: submit(onSubmit),
+    validate: () => complete,
+    onSubmit: async () => {
+      if (valid) {
+        await submit("save")();
+      }
+    },
   });
   const { pending } = submission;
+  const timeRate = useTimeRateSave({
+    rate,
+    entryKey: JSON.stringify([
+      recordedDay,
+      timezoneId,
+      durationMinutes,
+      durationText,
+      narrative,
+      narrativeLanguage,
+    ]),
+    complete,
+    saveTime: submit(resume),
+  });
   const saveDisabledReason =
     refusal ??
     (tooLong
@@ -359,16 +396,8 @@ export const ManualTimeEntryForm = ({
             </Label>
           </div>
           <StoredNow change={stored.billable} />
+          {timeRate.message}
           {rate.view !== null && <QueryViewFeedback view={rate.view} />}
-          {missingRate && (
-            <MissingRateNotice
-              id={`${fieldId}-rate-error`}
-              matterId={workspaceId}
-              onLogNonBillable={() => setBillable(false)}
-              onRetry={rate.retry}
-              size="default"
-            />
-          )}
         </div>
 
         {refusal !== undefined && (
@@ -376,46 +405,60 @@ export const ManualTimeEntryForm = ({
             {refusal}
           </p>
         )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            disabled={pending}
-            disabledReason={tCommon("saving")}
-            onClick={onCancel}
-            type="button"
-            variant="ghost"
-          >
-            {tCommon("cancel")}
-          </Button>
-          {onSaveAndNew && (
+        {missingRate ? (
+          <MissingRateNotice
+            id={`${fieldId}-rate-error`}
+            rate={rate}
+            action={submission.action}
+            write={timeRate.write}
+            complete={complete}
+            editing={recordedDay !== null}
+            reason={saveDisabledReason}
+            onLogNonBillable={() => setBillable(false)}
+            onCancel={onCancel}
+          />
+        ) : (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              disabled={pending}
+              disabledReason={tCommon("saving")}
+              onClick={onCancel}
+              type="button"
+              variant="ghost"
+            >
+              {tCommon("cancel")}
+            </Button>
+            {onSaveAndNew && (
+              <Button
+                disabled={!valid || pending}
+                disabledReason={saveDisabledReason}
+                onClick={submission.action(submit("next"))}
+                type="button"
+                variant="outline"
+              >
+                {tBilling("quickEntry.saveAndNew")}
+              </Button>
+            )}
+            {onSaveAndAddExpense && (
+              <Button
+                disabled={!valid || pending}
+                disabledReason={saveDisabledReason}
+                onClick={submission.action(submit("expense"))}
+                type="button"
+                variant="outline"
+              >
+                {tBilling("quickEntry.saveAndAddExpense")}
+              </Button>
+            )}
             <Button
               disabled={!valid || pending}
               disabledReason={saveDisabledReason}
-              onClick={submission.action(submit(onSaveAndNew))}
-              type="button"
-              variant="outline"
+              type="submit"
             >
-              {tBilling("quickEntry.saveAndNew")}
+              {tCommon("save")}
             </Button>
-          )}
-          {onSaveAndAddExpense && (
-            <Button
-              disabled={!valid || pending}
-              disabledReason={saveDisabledReason}
-              onClick={submission.action(submit(onSaveAndAddExpense))}
-              type="button"
-              variant="outline"
-            >
-              {tBilling("quickEntry.saveAndAddExpense")}
-            </Button>
-          )}
-          <Button
-            disabled={!valid || pending}
-            disabledReason={saveDisabledReason}
-            type="submit"
-          >
-            {tCommon("save")}
-          </Button>
-        </div>
+          </div>
+        )}
       </BlockingFields>
     </Form>
   );

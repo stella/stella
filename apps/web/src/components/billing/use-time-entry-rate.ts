@@ -104,6 +104,21 @@ export const useTimeEntryRate = ({
 
   return {
     status,
+    refused,
+    target: { workspaceId, userId, date, activityCode, billable },
+    verify: async (saved: { hourlyRate: number; currency: string }) => {
+      const result = await query?.refetch();
+      if (
+        !result?.isSuccess ||
+        result.data.hourlyRate !== saved.hourlyRate ||
+        result.data.currency !== saved.currency ||
+        result.data.source !== "matter"
+      ) {
+        return false;
+      }
+      setRefusal(null);
+      return true;
+    },
     resolvedRate:
       query?.data !== undefined && query.data.hourlyRate !== null
         ? { hourlyRate: query.data.hourlyRate, currency: query.data.currency }

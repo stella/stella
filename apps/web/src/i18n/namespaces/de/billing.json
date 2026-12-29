@@ -571,6 +571,7 @@
       "effectiveFrom": "Gültig ab",
       "effectiveRateRequired": "Für diese Akte, diese Person und dieses Datum ist kein gültiger Stundensatz hinterlegt. Fügen Sie einen Stundensatz hinzu oder erfassen Sie die Zeit als nicht abrechenbar.",
       "effectiveTo": "Gültig bis",
+      "entryAsk": "Für diese Akte, diese Person und dieses Datum ist kein Stundensatz hinterlegt. Bitten Sie einen Administrator, einen Stundensatz zu hinterlegen.",
       "fallback": {
         "client": "Diese Akte hat keine eigene Tariftabelle. Ihre Zeit wird nach der Tarifliste des Klienten ({clientCard}) bewertet.",
         "clientAndTeam": "Diese Akte hat keine eigene Tariftabelle. Ihre Zeit wird nach der Tarifliste des Klienten ({clientCard}) bewertet, danach nach der Tarifliste des Teams ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "Die erste Tarifliste ist die Standardliste.",
       "firstTableIsDefault": "Die erste Tariftabelle der Akte ist ihre Standardtabelle.",
       "hourlyRate": "Stundensatz",
+      "inlineFrom": "Noch kein Stundensatz. Er gilt in dieser Akte für {name} ab {from}.",
+      "inlineUntil": "Noch kein Stundensatz. Er gilt in dieser Akte für {name} vom {from} bis {to}.",
       "logNonBillable": "Als nicht abrechenbar erfassen",
       "noRateCards": "Noch keine Tariflisten",
       "noRateEntries": "Noch keine Tarifeinträge",
@@ -595,8 +598,11 @@
       "rateCards": "Tariflisten",
       "rateCount": "{count, plural, one {# Tarif} other {# Tarife}}",
       "rateResolved": "Tarif ermittelt",
+      "rateSavedCheckEntry": "Satz gespeichert. Prüfen Sie den Zeiteintrag vor dem Speichern.",
       "rateTables": "Tariftabellen",
       "rates": "Tarife",
+      "saveRateAndLogTime": "Satz speichern und Zeit erfassen",
+      "saveRateAndUpdateTime": "Satz speichern und Zeit aktualisieren",
       "setAsDefault": "Als Standard festlegen",
       "source": {
         "client": "Aus der Tarifliste des Klienten",

@@ -1,66 +1,510 @@
-import { Link } from "@tanstack/react-router";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
+
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
+import * as v from "valibot";
 
+import {
+  CURRENCY_CODE_LENGTH,
+  currencyCodeSchema,
+} from "@stll/api-contract/currency-code";
+import {
+  EMPTY_LOCALE_INPUT_TEXT,
+  localeInputText,
+  parseLocaleMinorUnits,
+} from "@stll/money";
+import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
+import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import {
+  useIsMounted,
+  useKeyedState,
+  useLatestCallback,
+} from "@stll/ui/effects";
+import { Input } from "@stll/ui/input";
+import { Label } from "@stll/ui/label";
 
-import { useMissingRateMessage } from "@/components/billing/use-time-entry-rate";
+import { plainDateEpoch } from "@/components/billing/format-plain-date";
+import type { useTimeEntryRate } from "@/components/billing/use-time-entry-rate";
+import type { useBlockingSubmission } from "@/components/blocking-form";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
+import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import type { RateCardReadGrant } from "@/lib/organization/permissions/permission-grant";
+import { organizationOptions } from "@/lib/organization/queries";
+import { sellerProfilesOptions } from "@/lib/organization/seller-profiles";
+import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
+import {
+  rateEntriesOptions,
+  rateTablesOptions,
+} from "@/lib/workspaces/queries/rates";
 
-type MissingRateNoticeProps = {
-  id: string;
-  matterId: string;
-  size: "default" | "sm";
-  onLogNonBillable: () => void;
-  onRetry: () => Promise<void>;
+type DraftRate = {
+  workspaceId: string;
+  userId: string;
+  currency: string;
+  hourlyRate: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  tableId: string | null;
+  name: string;
 };
 
-export const MissingRateNotice = ({
-  id,
-  matterId,
-  size,
+const useRateWrite = () => {
+  const queryClient = useQueryClient();
+  return useIdempotentMutation({
+    mutationFn: resourceMutation({
+      mutation: "createRateEntry",
+      queryClient,
+      mutationFn: async (draft: DraftRate, replay: IdempotentRequest) => {
+        const {
+          workspaceId,
+          userId,
+          currency,
+          hourlyRate,
+          effectiveFrom,
+          effectiveTo,
+          tableId,
+          name,
+        } = draft;
+        const matter = api.rates({
+          workspaceId: toSafeId<"workspace">(workspaceId),
+        });
+        const body = {
+          userId: toSafeId<"user">(userId),
+          currency,
+          hourlyRate,
+          effectiveFrom,
+        };
+        if (tableId === null) {
+          return await invokeCapability("rates.first.create", async (request) =>
+            unwrapApiResponse(
+              await matter.first.put(
+                { ...body, name },
+                {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                },
+              ),
+            ),
+          );
+        }
+        return await invokeCapability("rates.entries.create", async (request) =>
+          unwrapApiResponse(
+            await matter({
+              rateTableId: toSafeId<"rateTable">(tableId),
+            }).entries.put(
+              { ...body, effectiveTo },
+              {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              },
+            ),
+          ),
+        );
+      },
+    }),
+  });
+};
+
+type Props = {
+  id: string;
+  rate: ReturnType<typeof useTimeEntryRate>;
+  onCancel: () => void;
+  onLogNonBillable: () => void;
+  action: ReturnType<typeof useBlockingSubmission>["action"];
+  write: (
+    draft: DraftRate,
+    create: () => Promise<unknown>,
+    failed: () => void,
+  ) => Promise<void>;
+  complete: boolean;
+  editing?: boolean;
+  reason?: string | undefined;
+};
+const Footer = ({
+  onCancel,
   onLogNonBillable,
-  onRetry,
-}: MissingRateNoticeProps) => {
+  children,
+}: Pick<Props, "onCancel" | "onLogNonBillable"> & { children: ReactNode }) => {
   const t = useTranslations();
-  const message = useMissingRateMessage();
-  const canManageRates = usePermissions({ rate: ["create"] });
   return (
-    <div className="flex flex-col gap-2" role="alert" id={id}>
-      <p className="text-destructive text-sm">{message}</p>
-      <div className="flex flex-wrap gap-2">
+    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+      <Button
+        className="w-full sm:w-auto"
+        variant="ghost"
+        size="sm"
+        type="button"
+        onClick={onCancel}
+      >
+        {t("common.cancel")}
+      </Button>
+      <Button
+        className="w-full sm:w-auto"
+        variant="outline"
+        size="sm"
+        type="button"
+        onClick={onLogNonBillable}
+      >
+        {t("billing.rates.logNonBillable")}
+      </Button>
+      {children}
+    </div>
+  );
+};
+const Retry = ({
+  form,
+  message,
+  retry,
+}: {
+  form: Props;
+  message: string;
+  retry: () => Promise<void>;
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="flex flex-col gap-2">
+      <p role="alert" id={form.id} className="text-sm">
+        {message}
+      </p>
+      <Footer {...form}>
         <Button
-          onClick={onLogNonBillable}
-          size={size}
-          type="button"
+          className="w-full sm:w-auto"
           variant="outline"
-        >
-          {t("billing.rates.logNonBillable")}
-        </Button>
-        <Button
-          onClick={() => detached(onRetry(), "missing-rate-notice.retry")}
-          size={size}
+          size="sm"
           type="button"
-          variant="ghost"
+          onClick={() => detached(retry(), "missing-rate-notice.retry")}
         >
-          {t("common.retry")}
+          {t("common.tryAgain")}
         </Button>
-        {canManageRates && (
-          <Button
-            render={
-              <Link
-                params={{ workspaceId: matterId }}
-                search={{ rates: "manage" }}
-                to="/workspaces/$workspaceId/timesheets"
-              />
-            }
-            size={size}
-            variant="outline"
-          >
-            {t("billing.rates.addRate")}
-          </Button>
+      </Footer>
+    </div>
+  );
+};
+type EditorProps = {
+  form: Props;
+  grant: RateCardReadGrant;
+  workspaceId: string;
+};
+const useFirstCurrency = (first: boolean) => {
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const profiles = useInfiniteQuery({
+    ...sellerProfilesOptions(activeOrganizationId),
+    enabled: first,
+  });
+  return {
+    loading: first && profiles.isLoading,
+    currency: profiles.isError
+      ? ""
+      : (profiles.data?.pages
+          .flatMap((page) => page.items)
+          .find((profile) => profile.isDefault)?.defaultCurrency ?? ""),
+  };
+};
+const beforeNextRate = (date: string | undefined) =>
+  date ? Temporal.PlainDate.from(date).subtract({ days: 1 }).toString() : null;
+const Editor = ({ form, grant, workspaceId }: EditorProps) => {
+  const t = useTranslations();
+  const { rate } = form;
+  const { userId, date } = rate.target;
+  const owner = { scope: RATE_OWNER_SCOPE.MATTER, workspaceId } as const;
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const org = useQuery(organizationOptions(activeOrganizationId));
+  const tables = useQuery(rateTablesOptions(grant, { owner }));
+  const table = tables.data?.find((row) => row.isDefault);
+  const lines = useQuery({
+    ...rateEntriesOptions(grant, { owner, rateTableId: table?.id ?? "" }),
+    enabled: !!table,
+  });
+  const first = tables.data?.length === 0;
+  const profiles = useFirstCurrency(first);
+  const person = org.data?.members.find((row) => row.userId === userId)?.user;
+  const retry = async () => {
+    await Promise.all([
+      org.refetch(),
+      tables.refetch(),
+      table ? lines.refetch() : undefined,
+    ]);
+  };
+  if (org.isError || tables.isError || (table && lines.isError)) {
+    return (
+      <Retry
+        form={form}
+        message={t("common.somethingWentWrong")}
+        retry={retry}
+      />
+    );
+  }
+  if (!tables.data || !org.data || (table && !lines.data) || profiles.loading) {
+    return (
+      <div role="status">
+        {t("common.loading")}
+        <Footer {...form}>{null}</Footer>
+      </div>
+    );
+  }
+  if (!person || (!first && !table)) {
+    return (
+      <Retry form={form} message={t("common.unavailable")} retry={retry} />
+    );
+  }
+  const general =
+    lines.data?.filter(
+      (line) => line.userId === userId && line.activityCodeId === null,
+    ) ?? [];
+  if (
+    general.some(
+      (line) =>
+        line.effectiveFrom <= date &&
+        (!line.effectiveTo || line.effectiveTo >= date),
+    )
+  ) {
+    return (
+      <Retry
+        form={form}
+        message={t("billing.rates.rateSavedCheckEntry")}
+        retry={rate.retry}
+      />
+    );
+  }
+  const next = general.find((line) => line.effectiveFrom > date);
+  const end = beforeNextRate(next?.effectiveFrom);
+  const currency = table?.currency ?? profiles.currency;
+  return (
+    <Price
+      form={form}
+      workspaceId={workspaceId}
+      key={JSON.stringify([table?.id, table?.currency])}
+      tableId={table?.id ?? null}
+      initialCurrency={currency}
+      name={person.name || person.email}
+      end={end}
+    />
+  );
+};
+type PriceProps = {
+  form: Props;
+  workspaceId: string;
+  tableId: string | null;
+  initialCurrency: string;
+  name: string;
+  end: string | null;
+};
+const Price = ({
+  form,
+  workspaceId,
+  tableId,
+  initialCurrency,
+  name,
+  end,
+}: PriceProps) => {
+  const { rate, editing, complete, reason, action } = form;
+  const { userId, date } = rate.target;
+  const t = useTranslations();
+  const format = useFormatter();
+  const locale = useFormattingLocale();
+  const [currency, setCurrency] = useState(initialCurrency);
+  const [amount, setAmount] = useState(EMPTY_LOCALE_INPUT_TEXT);
+  const [failed, setFailed] = useState(false);
+  const id = useId();
+  const from = format.dateTime(plainDateEpoch(date), {
+    dateStyle: "long",
+    timeZone: "UTC",
+  });
+  const parsed =
+    v.is(currencyCodeSchema, currency) && amount.trim()
+      ? parseLocaleMinorUnits({ amount, locale, currency })
+      : null;
+  const hourlyRate = parsed?.isOk() && parsed.value >= 0 ? parsed.value : null;
+  const mutation = useRateWrite();
+  const submit = async () => {
+    if (hourlyRate === null || !complete) {
+      return;
+    }
+    const draft = {
+      tableId,
+      workspaceId,
+      currency,
+      userId,
+      hourlyRate,
+      effectiveFrom: date,
+      effectiveTo: end,
+      name: t("billing.rates.rates"),
+    };
+    await form.write(
+      draft,
+      async () => await mutation.mutateAsync(draft),
+      () => setFailed(true),
+    );
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-end gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <Label htmlFor={id}>
+            {tableId
+              ? `${t("billing.rates.hourlyRate")} (${currency})`
+              : t("billing.rates.hourlyRate")}
+          </Label>
+          <Input
+            id={id}
+            dir="ltr"
+            inputMode="decimal"
+            aria-describedby={form.id}
+            value={amount}
+            autoFocus={rate.refused}
+            onChange={(event) => {
+              setFailed(false);
+              setAmount(localeInputText(event.currentTarget));
+            }}
+          />
+        </div>
+        {!tableId && (
+          <div className="flex w-24 flex-col gap-1.5">
+            <Label htmlFor={`${id}-currency`}>{t("common.currency")}</Label>
+            <Input
+              dir="ltr"
+              id={`${id}-currency`}
+              maxLength={CURRENCY_CODE_LENGTH}
+              value={currency}
+              onChange={(event) => {
+                setFailed(false);
+                setCurrency(event.currentTarget.value.toUpperCase());
+              }}
+            />
+          </div>
         )}
       </div>
+      <p className="text-muted-foreground text-sm" id={form.id}>
+        {end
+          ? t("billing.rates.inlineUntil", {
+              name,
+              from,
+              to: format.dateTime(plainDateEpoch(end), {
+                dateStyle: "long",
+                timeZone: "UTC",
+              }),
+            })
+          : t("billing.rates.inlineFrom", { name, from })}
+      </p>
+      {failed && (
+        <p role="alert" className="text-destructive text-sm">
+          {t("common.somethingWentWrong")}
+        </p>
+      )}
+      <Footer {...form}>
+        <Button
+          className="w-full sm:w-auto"
+          size="sm"
+          type="button"
+          disabled={!complete || hourlyRate === null}
+          disabledReason={!complete ? reason : t("billing.rates.hourlyRate")}
+          onClick={action(async () => await submit())}
+        >
+          {t(
+            editing
+              ? "billing.rates.saveRateAndUpdateTime"
+              : "billing.rates.saveRateAndLogTime",
+          )}
+        </Button>
+      </Footer>
     </div>
+  );
+};
+type Continuation = {
+  rate: Props["rate"];
+  entryKey: string;
+  complete: boolean;
+  saveTime: () => Promise<void>;
+};
+export const useTimeRateSave = ({
+  rate,
+  entryKey,
+  complete,
+  saveTime,
+}: Continuation) => {
+  const t = useTranslations();
+  const allowed = usePermissions({ rate: ["create"] });
+  const mounted = useIsMounted();
+  const key = JSON.stringify([rate.target, entryKey]);
+  const [message, setMessage] = useKeyedState<string | null>(key, null);
+  const current = useLatestCallback(() => ({
+    key,
+    complete,
+    allowed,
+    saveTime,
+  }));
+  const write = async (
+    draft: DraftRate,
+    create: () => Promise<unknown>,
+    failed: () => void,
+  ) => {
+    if (!complete || !allowed || rate.status !== "missing") {
+      return;
+    }
+    setMessage(null);
+    const result = await Result.tryPromise(create);
+    if (!mounted() || current().key !== key) {
+      return;
+    }
+    if (result.isErr()) {
+      failed();
+      return;
+    }
+    const verified = await rate.verify(draft);
+    const latest = current();
+    if (!mounted() || latest.key !== key) {
+      return;
+    }
+    if (!verified || !latest.complete || !latest.allowed) {
+      setMessage(t("billing.rates.rateSavedCheckEntry"));
+      return;
+    }
+    await latest.saveTime();
+  };
+  return { write, message: message && <p role="alert">{message}</p> };
+};
+export const MissingRateNotice = (form: Props) => {
+  const t = useTranslations();
+  const allowed = usePermissions({ rate: ["create"] });
+  const access = usePermissionGrant(RATE_CARD_READ_PERMISSION);
+  const { workspaceId } = form.rate.target;
+  if (!allowed || access.type !== "granted" || !workspaceId) {
+    return (
+      <Retry
+        form={form}
+        message={t("billing.rates.entryAsk")}
+        retry={form.rate.retry}
+      />
+    );
+  }
+  return (
+    <Editor
+      form={form}
+      key={JSON.stringify(form.rate.target)}
+      workspaceId={workspaceId}
+      grant={access.grant}
+    />
   );
 };

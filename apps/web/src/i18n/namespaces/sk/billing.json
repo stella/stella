@@ -571,6 +571,7 @@
       "effectiveFrom": "Platná od",
       "effectiveRateRequired": "Pre tento spis, osobu a dátum nie je nastavená platná sadzba. Pridajte sadzbu alebo zaznamenajte čas ako nefakturovateľný.",
       "effectiveTo": "Platná do",
+      "entryAsk": "Pre tento spis, osobu a dátum nie je nastavená sadzba. Požiadajte správcu o jej nastavenie.",
       "fallback": {
         "client": "Tento spis nemá vlastnú tabuľku sadzieb. Čas sa v ňom oceňuje podľa sadzobníka klienta ({clientCard}).",
         "clientAndTeam": "Tento spis nemá vlastnú tabuľku sadzieb. Čas sa v ňom oceňuje podľa sadzobníka klienta ({clientCard}), potom podľa sadzobníka tímu ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "Prvý sadzobník je predvolený.",
       "firstTableIsDefault": "Prvá tabuľka sadzieb v spise je predvolená.",
       "hourlyRate": "Hodinová sadzba",
+      "inlineFrom": "Sadzba zatiaľ nie je nastavená. V tomto spise bude pre {name} platiť od {from}.",
+      "inlineUntil": "Sadzba zatiaľ nie je nastavená. V tomto spise bude pre {name} platiť od {from} do {to}.",
       "logNonBillable": "Zaznamenať ako nefakturovateľný",
       "noRateCards": "Zatiaľ žiadne sadzobníky",
       "noRateEntries": "Zatiaľ žiadne sadzby",
@@ -595,8 +598,11 @@
       "rateCards": "Sadzobníky",
       "rateCount": "{count, plural, one {# sadzba} few {# sadzby} other {# sadzieb} many {# sadzby}}",
       "rateResolved": "Sadzba určená",
+      "rateSavedCheckEntry": "Sadzba je uložená. Pred uložením skontrolujte záznam času.",
       "rateTables": "Tabuľky sadzieb",
       "rates": "Sadzby",
+      "saveRateAndLogTime": "Uložiť sadzbu a zaznamenať čas",
+      "saveRateAndUpdateTime": "Uložiť sadzbu a upraviť záznam",
       "setAsDefault": "Nastaviť ako predvolenú",
       "source": {
         "client": "Zo sadzobníka klienta",

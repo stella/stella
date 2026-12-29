@@ -1,3 +1,5 @@
+import { createRef, useImperativeHandle, useState } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { Result } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
@@ -60,6 +62,12 @@ const TIMER = {
 type Role = "owner" | "member";
 
 type ServeOptions = {
+  refuseRate?: boolean;
+  beforeRate?: () => Promise<void>;
+  savedRate?: number;
+  first?: boolean;
+  later?: boolean;
+  loadError?: boolean;
   role: Role;
   matterHasRate: boolean;
   /** What a rate read answers, when it differs from what a save finds. */
@@ -74,8 +82,16 @@ const serve = ({
   role,
   matterHasRate,
   readsRate = matterHasRate,
+  refuseRate = false,
+  beforeRate,
+  savedRate = HOURLY_RATE,
+  first = false,
+  later = false,
+  loadError = false,
   beforeAnswer = async () => undefined,
 }: ServeOptions) => {
+  let added = false;
+  const rateWrites: unknown[] = [];
   const rateReads: string[] = [];
   const saves: { billable: boolean }[] = [];
   const save = async (body: unknown, saved: unknown) => {
@@ -86,7 +102,7 @@ const serve = ({
       body.billable === true;
     saves.push({ billable });
     await beforeAnswer();
-    return billable && !matterHasRate
+    return billable && !matterHasRate && !added
       ? Response.json(
           {
             code: TIME_ENTRY_RATE_REQUIRED_CODE,
@@ -101,6 +117,72 @@ const serve = ({
       const request =
         input instanceof Request ? input : new Request(input, init);
       const path = new URL(request.url).pathname.replace(/^.*\/v1/u, "");
+      if (path === "/seller-profiles") {
+        return Response.json({ items: [], nextCursor: null });
+      }
+      if (request.method === "GET" && path.endsWith("/entries")) {
+        return Response.json({
+          items: later
+            ? [
+                {
+                  userId: "user-1",
+                  activityCodeId: "call",
+                  effectiveFrom: "2027-01-03",
+                },
+                {
+                  userId: "user-1",
+                  activityCodeId: null,
+                  effectiveFrom: "2027-02-01",
+                },
+              ]
+            : [],
+        });
+      }
+      if (path === `/rates/${TIME_ENTRY_MATTER.id}`) {
+        if (loadError) {
+          return Response.json({ code: "forbidden" }, { status: 403 });
+        }
+        if (first) {
+          return Response.json({ items: [] });
+        }
+        return Response.json({
+          items: [
+            {
+              id: "table-1",
+              name: "Standard",
+              currency: "EUR",
+              isDefault: true,
+              entryCount: 0,
+            },
+          ],
+        });
+      }
+      if (path.includes("get-full-organization")) {
+        return Response.json({
+          members: [
+            {
+              id: "member-1",
+              userId: "user-1",
+              user: { name: "Timekeeper", email: "timekeeper@example.test" },
+            },
+          ],
+        });
+      }
+      if (path.startsWith("/billing-codes/")) {
+        return Response.json({ items: [] });
+      }
+      if (request.method === "PUT" && path.startsWith("/rates/")) {
+        rateWrites.push(await request.json());
+        await beforeRate?.();
+        if (refuseRate) {
+          return Response.json(
+            { code: "forbidden", message: "Forbidden" },
+            { status: 403 },
+          );
+        }
+        added = true;
+        return Response.json({ id: "rate-1" });
+      }
       if (/^\/rates\/[^/]+\/resolve$/u.test(path)) {
         rateReads.push(path);
         if (role === "member") {
@@ -110,8 +192,12 @@ const serve = ({
           );
         }
         return Response.json(
-          readsRate
-            ? { hourlyRate: HOURLY_RATE, currency: "EUR", source: "matter" }
+          readsRate || added
+            ? {
+                hourlyRate: added ? savedRate : HOURLY_RATE,
+                currency: "EUR",
+                source: "matter",
+              }
             : { hourlyRate: null, currency: null, source: null },
         );
       }
@@ -136,29 +222,48 @@ const serve = ({
     },
     { preconnect: () => undefined },
   );
-  return { rateReads, saves };
+  return { rateReads, saves, rateWrites };
 };
 
-const ManualForm = () => {
+const ManualForm = ({
+  workspaceId = TIME_ENTRY_MATTER.id,
+  edit,
+  minutes = 30,
+}: {
+  workspaceId?: string;
+  edit?: (text: string) => void;
+  minutes?: number;
+}) => {
   const create = useCreateTimeEntry();
   return (
     <ManualTimeEntryForm
-      recordedDay={null}
+      recordedDay={
+        edit
+          ? {
+              dateWorked: Temporal.Now.plainDateISO(TIMEZONE_ID).toString(),
+              timezoneId: TIMEZONE_ID,
+            }
+          : null
+      }
       timezoneId={TIMEZONE_ID}
       defaultValues={{
         dateWorked: Temporal.Now.plainDateISO(TIMEZONE_ID).toString(),
-        durationMinutes: 30,
+        durationMinutes: minutes,
         narrative: "Review lease schedule",
         narrativeLanguage: null,
         billable: true,
       }}
       onCancel={() => undefined}
       onSubmit={async (values) => {
+        if (edit) {
+          edit(values.narrative);
+          return Result.ok(undefined);
+        }
         const saved = await Result.tryPromise({
           try: async () =>
             await create.mutateAsync({
               ...values,
-              workspaceId: TIME_ENTRY_MATTER.id,
+              workspaceId,
               timezoneId: TIMEZONE_ID,
             }),
           catch: (cause: unknown): unknown => cause,
@@ -167,11 +272,115 @@ const ManualForm = () => {
       }}
       pending={create.isPending}
       userId="user-1"
-      workspaceId={TIME_ENTRY_MATTER.id}
+      workspaceId={workspaceId}
     />
   );
 };
 
+const showManual = async (element: React.ReactElement) => {
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+  );
+  render(
+    <TimeEntryFormsHost client={client} messages={messages}>
+      {element}
+    </TimeEntryFormsHost>,
+  );
+  const input = await screen.findByLabelText("Hourly rate (EUR)");
+  fireEvent.change(input, { target: { value: "100" } });
+  return screen;
+};
+
+test("a rate saved for the earlier matter cannot log time in the next one", async () => {
+  const started = Promise.withResolvers<undefined>();
+  const finish = Promise.withResolvers<undefined>();
+  const { saves } = serve({
+    role: "owner",
+    matterHasRate: false,
+    beforeRate: async () => {
+      started.resolve(undefined);
+      await finish.promise;
+    },
+  });
+  const matter = createRef<() => void>();
+  const MovingEntry = () => {
+    const [id, setId] = useState("matter-lease");
+    useImperativeHandle(matter, () => () => setId("matter-next"), []);
+    return <ManualForm workspaceId={id} />;
+  };
+  const editor = await showManual(<MovingEntry />);
+  fireEvent.click(
+    editor.getByRole("button", {
+      name: messages.billing.rates.saveRateAndLogTime,
+    }),
+  );
+  await started.promise;
+  await act(async () => matter.current?.());
+  await act(async () => finish.resolve(undefined));
+  await waitFor(() =>
+    expect(screen.queryAllByLabelText("Hourly rate (EUR)").length).toBe(0),
+  );
+  expect(screen.getByDisplayValue("Review lease schedule")).toBeTruthy();
+  expect(saves).toEqual([]);
+});
+
+test("the edit resumes with the changed narrative without creating a second entry", async () => {
+  const { saves } = serve({ role: "owner", matterHasRate: false });
+  const edits: string[] = [];
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+  );
+  render(
+    <TimeEntryFormsHost client={client} messages={messages}>
+      <ManualForm
+        edit={(text) => {
+          edits.push(text);
+        }}
+      />
+    </TimeEntryFormsHost>,
+  );
+  fireEvent.change(await screen.findByDisplayValue("Review lease schedule"), {
+    target: { value: "Edited narrative" },
+  });
+  fireEvent.change(await screen.findByLabelText("Hourly rate (EUR)"), {
+    target: { value: "100" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.billing.rates.saveRateAndUpdateTime,
+    }),
+  );
+  await waitFor(() => expect(edits).toEqual(["Edited narrative"]));
+  expect(saves).toEqual([]);
+});
+
+test("incomplete time keeps the rate typed and saves neither record", async () => {
+  const { rateWrites, saves } = serve({ role: "owner", matterHasRate: false });
+  await showManual(<ManualForm minutes={0} />);
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.billing.rates.saveRateAndLogTime,
+    }),
+  );
+  expect(screen.getByDisplayValue("100")).toBeTruthy();
+  expect(rateWrites).toEqual([]);
+  expect(saves).toEqual([]);
+});
+test("an invalid typed day cannot save a rate on the previous date", async () => {
+  const { rateWrites, saves } = serve({ role: "owner", matterHasRate: false });
+  await showManual(<ManualForm />);
+  const date = screen.getByRole("textbox", { name: messages.common.date });
+  fireEvent.change(date, { target: { value: "31/02/2026" } });
+  fireEvent.blur(date);
+  expect(Object.hasOwn(date.dataset, "dateDraft")).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.billing.rates.saveRateAndLogTime,
+    }),
+  );
+  expect(rateWrites).toEqual([]);
+  expect(saves).toEqual([]);
+});
 const FORMS = [
   {
     form: "manual entry",
@@ -247,13 +456,17 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     mount("member").show();
     await ready();
     await press(subject.submit);
-    await screen.findByText(messages.billing.rates.askForRate, {
+    await screen.findByText(messages.billing.rates.entryAsk, {
       selector: "p",
     });
+    expect(screen.queryByText(/No rate is set yet/u)).toBeNull();
+    expect(screen.queryByRole("button", { name: subject.submit })).toBeNull();
     expect(
-      screen.queryByText(messages.billing.rates.effectiveRateRequired),
+      screen.queryByText(messages.billing.rates.saveRateAndLogTime),
     ).toBeNull();
-    expect((await submitButton()).getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen.getByRole("button", { name: messages.common.tryAgain }),
+    ).toBeTruthy();
     await press(messages.billing.rates.logNonBillable);
     await ready();
     await press(subject.submit);
@@ -263,14 +476,145 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     expect(rateReads).toEqual([]);
   });
 
+  const openRate = async () =>
+    await screen.findByLabelText("Hourly rate (EUR)");
+  test("the field is inline and cancel creates neither a rate nor time", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+    });
+    mount("owner").show();
+    const field = await openRate();
+    expect(field.closest('[role="dialog"]')).toBeNull();
+    fireEvent.change(field, { target: { value: "100" } });
+    await press(messages.common.cancel);
+    expect(rateWrites).toEqual([]);
+    expect(saves).toEqual([]);
+  });
+  test("saving the rate rechecks it and logs this time only once", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+    });
+    mount("owner").show();
+    const input = await openRate();
+    fireEvent.change(input, { target: { value: "100" } });
+    const save = screen.getByRole("button", {
+      name: messages.billing.rates.saveRateAndLogTime,
+    });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(saves).toEqual([{ billable: true }]));
+    expect(rateWrites).toHaveLength(1);
+    expect(rateWrites[0]).toMatchObject({
+      effectiveFrom:
+        subject.form === "timer"
+          ? "2026-01-05"
+          : Temporal.Now.plainDateISO(TIMEZONE_ID).toString(),
+      userId: "user-1",
+      hourlyRate: HOURLY_RATE,
+    });
+  });
+  test("the first table requires currency and starts with a single rate", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      first: true,
+    });
+    mount("owner").show();
+    const input = await screen.findByLabelText(
+      messages.billing.rates.hourlyRate,
+    );
+    const currency = screen.getByLabelText(messages.common.currency);
+    expect(currency.getAttribute("value") ?? "").toBe("");
+    fireEvent.change(input, { target: { value: "100" } });
+    await press(messages.billing.rates.saveRateAndLogTime);
+    expect(rateWrites).toHaveLength(0);
+    fireEvent.change(currency, { target: { value: "EUR" } });
+    await press(messages.billing.rates.saveRateAndLogTime);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(rateWrites).toHaveLength(1);
+    expect(rateWrites[0]).toMatchObject({
+      currency: "EUR",
+      hourlyRate: HOURLY_RATE,
+      userId: "user-1",
+      name: messages.billing.rates.rates,
+    });
+  });
+  test("only the next general rate limits this period", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      later: true,
+    });
+    mount("owner").show();
+    fireEvent.change(await openRate(), { target: { value: "100" } });
+    expect(screen.getByText(/31 January 2027/u)).toBeTruthy();
+    await press(messages.billing.rates.saveRateAndLogTime);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(rateWrites[0]).toMatchObject({ effectiveTo: "2027-01-31" });
+    expect(rateWrites[0]).not.toHaveProperty("activityCodeId");
+  });
+  test("a failed rate read leaves the time draft in place", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      loadError: true,
+    });
+    mount("owner").show();
+    await screen.findByRole("button", { name: messages.common.tryAgain });
+    expect(
+      screen.getByDisplayValue(
+        subject.form === "timer" ? TIMER.description : "Review lease schedule",
+      ),
+    ).toBeTruthy();
+    expect(rateWrites).toEqual([]);
+    expect(saves).toEqual([]);
+  });
+  test("a refused rate keeps both drafts and does not log time", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      refuseRate: true,
+    });
+    mount("owner").show();
+    const input = await openRate();
+    fireEvent.change(input, { target: { value: "100" } });
+    await press(messages.billing.rates.saveRateAndLogTime);
+    await waitFor(() => expect(rateWrites).toHaveLength(1));
+    expect(screen.getByDisplayValue("100")).toBeTruthy();
+    expect(saves).toEqual([]);
+  });
+
+  test("a different resolved amount keeps the time for review", async () => {
+    const { rateWrites, saves } = serve({
+      role: "owner",
+      matterHasRate: false,
+      savedRate: 12_345,
+    });
+    mount("owner").show();
+    fireEvent.change(await openRate(), { target: { value: "100" } });
+    await press(messages.billing.rates.saveRateAndLogTime);
+    await screen.findByText(messages.billing.rates.rateSavedCheckEntry);
+    expect(rateWrites).toHaveLength(1);
+    expect(saves).toEqual([]);
+  });
+
   test("an owner sees a missing rate before saving", async () => {
     const { rateReads, saves } = serve({ role: "owner", matterHasRate: false });
     mount("owner").show();
-    await screen.findByText(messages.billing.rates.effectiveRateRequired, {
+    await screen.findByText(/No rate is set yet/u, {
       selector: "p",
     });
     expect(rateReads.length).toBeGreaterThan(0);
-    await press(subject.submit);
+    expect(screen.queryByRole("button", { name: subject.submit })).toBeNull();
+    const entry = screen
+      .getByRole("button", { name: messages.billing.rates.saveRateAndLogTime })
+      .closest("form");
+    if (!entry) {
+      throw new Error("Missing time form");
+    }
+    fireEvent.submit(entry);
     expect(saves).toEqual([]);
   });
 
@@ -300,22 +644,28 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
         });
       });
     await press(subject.submit);
-    await screen.findByText(messages.billing.rates.effectiveRateRequired, {
+    await screen.findByText(/No rate is set yet/u, {
       selector: "p",
     });
     expect(rateReads.length).toBeGreaterThan(readsBefore);
     expect(saves).toEqual([{ billable: true }]);
-    expect((await submitButton()).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("button", { name: subject.submit })).toBeNull();
 
     // Another read alone does not take the notice away; the person does.
     await reread.run();
     expect(
-      screen.getByText(messages.billing.rates.effectiveRateRequired, {
+      screen.getByText(/No rate is set yet/u, {
         selector: "p",
       }),
     ).toBeTruthy();
-    await press(messages.common.retry);
-    await ready();
+    expect(
+      screen.queryByRole("button", { name: messages.common.tryAgain }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: messages.billing.rates.saveRateAndLogTime,
+      }),
+    ).toBeTruthy();
   });
 
   test("an owner whose role is still loading cannot save past a missing rate", async () => {
@@ -336,7 +686,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
       role.resolve("owner");
       await reading;
     });
-    await screen.findByText(messages.billing.rates.effectiveRateRequired, {
+    await screen.findByText(/No rate is set yet/u, {
       selector: "p",
     });
     expect(saves).toEqual([]);

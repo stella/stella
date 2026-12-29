@@ -750,6 +750,11 @@ export const RESOURCE_MUTATION_WRITES = {
     {
       type: "handler-route",
       method: "PUT",
+      route: "/rates/:workspaceId/first",
+    },
+    {
+      type: "handler-route",
+      method: "PUT",
       route: "/rates/:workspaceId/:rateTableId/entries",
     },
   ],

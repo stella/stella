@@ -571,6 +571,7 @@
       "effectiveFrom": "Spēkā no",
       "effectiveRateRequired": "Šai lietai, personai un datumam nav noteikta spēkā esoša likme. Pievienojiet likmi vai reģistrējiet laiku kā neapmaksājamu.",
       "effectiveTo": "Spēkā līdz",
+      "entryAsk": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt.",
       "fallback": {
         "client": "Šai lietai nav savas likmju tabulas. Tās laiku novērtē pēc klienta likmju saraksta ({clientCard}).",
         "clientAndTeam": "Šai lietai nav savas likmju tabulas. Tās laiku novērtē pēc klienta likmju saraksta ({clientCard}), pēc tam pēc komandas likmju saraksta ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "Pirmais likmju saraksts ir noklusējuma saraksts.",
       "firstTableIsDefault": "Lietas pirmā likmju tabula ir noklusējuma tabula.",
       "hourlyRate": "Stundas likme",
+      "inlineFrom": "Likme vēl nav noteikta. Šajā lietā tā attieksies uz {name} no {from}.",
+      "inlineUntil": "Likme vēl nav noteikta. Šajā lietā tā attieksies uz {name} no {from} līdz {to}.",
       "logNonBillable": "Reģistrēt kā neapmaksājamu",
       "noRateCards": "Likmju sarakstu vēl nav",
       "noRateEntries": "Likmju ierakstu vēl nav",
@@ -595,8 +598,11 @@
       "rateCards": "Likmju saraksti",
       "rateCount": "{count, plural, zero {# likmes} one {# likme} other {# likmes}}",
       "rateResolved": "Likme noteikta",
+      "rateSavedCheckEntry": "Likme saglabāta. Pirms saglabāšanas pārbaudiet laika ierakstu.",
       "rateTables": "Likmju tabulas",
       "rates": "Likmes",
+      "saveRateAndLogTime": "Saglabāt likmi un reģistrēt laiku",
+      "saveRateAndUpdateTime": "Saglabāt likmi un atjaunināt laiku",
       "setAsDefault": "Iestatīt kā noklusējumu",
       "source": {
         "client": "No klienta likmju saraksta",

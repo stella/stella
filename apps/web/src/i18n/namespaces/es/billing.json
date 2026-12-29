@@ -571,6 +571,7 @@
       "effectiveFrom": "Vigente desde",
       "effectiveRateRequired": "No hay una tarifa vigente para este asunto, esta persona y esta fecha. Añada una tarifa o registre el tiempo como no facturable.",
       "effectiveTo": "Vigente hasta",
+      "entryAsk": "No hay ninguna tarifa establecida para este asunto, esta persona y esta fecha. Pida a un administrador que establezca una.",
       "fallback": {
         "client": "Este asunto no tiene tabla de tarifas propia. Su tiempo se valora con el tarifario del cliente ({clientCard}).",
         "clientAndTeam": "Este asunto no tiene tabla de tarifas propia. Su tiempo se valora con el tarifario del cliente ({clientCard}) y, después, con el del equipo ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "El primer tarifario es el predeterminado.",
       "firstTableIsDefault": "La primera tabla de tarifas del asunto es la predeterminada.",
       "hourlyRate": "Tarifa por hora",
+      "inlineFrom": "Aún no hay tarifa. Se aplicará a {name} en este asunto desde el {from}.",
+      "inlineUntil": "Aún no hay tarifa. Se aplicará a {name} en este asunto del {from} al {to}.",
       "logNonBillable": "Registrar como no facturable",
       "noRateCards": "Aún no hay tarifarios",
       "noRateEntries": "Aún no hay entradas de tarifa",
@@ -595,8 +598,11 @@
       "rateCards": "Tarifarios",
       "rateCount": "{count, plural, one {# tarifa} other {# tarifas} many {# tarifas}}",
       "rateResolved": "Tarifa resuelta",
+      "rateSavedCheckEntry": "Tarifa guardada. Revise el registro de tiempo antes de guardarlo.",
       "rateTables": "Tablas de tarifas",
       "rates": "Tarifas",
+      "saveRateAndLogTime": "Guardar tarifa y registrar tiempo",
+      "saveRateAndUpdateTime": "Guardar tarifa y actualizar tiempo",
       "setAsDefault": "Establecer como predeterminada",
       "source": {
         "client": "Del tarifario del cliente",

@@ -571,6 +571,7 @@
       "effectiveFrom": "Obowiązuje od",
       "effectiveRateRequired": "Nie ustawiono obowiązującej stawki dla tej sprawy, osoby i daty. Dodaj stawkę lub zapisz czas jako niepodlegający rozliczeniu.",
       "effectiveTo": "Obowiązuje do",
+      "entryAsk": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie.",
       "fallback": {
         "client": "Ta sprawa nie ma własnej tabeli stawek. Czas jest w niej wyceniany według cennika klienta ({clientCard}).",
         "clientAndTeam": "Ta sprawa nie ma własnej tabeli stawek. Czas jest w niej wyceniany według cennika klienta ({clientCard}), a następnie cennika zespołu ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "Pierwszy cennik jest domyślny.",
       "firstTableIsDefault": "Pierwsza tabela stawek w sprawie jest domyślna.",
       "hourlyRate": "Stawka godzinowa",
+      "inlineFrom": "Nie ustalono jeszcze stawki. W tej sprawie będzie obowiązywać dla {name} od {from}.",
+      "inlineUntil": "Nie ustalono jeszcze stawki. W tej sprawie będzie obowiązywać dla {name} od {from} do {to}.",
       "logNonBillable": "Zapisz jako niepodlegający rozliczeniu",
       "noRateCards": "Brak cenników",
       "noRateEntries": "Brak wpisów stawek",
@@ -595,8 +598,11 @@
       "rateCards": "Cenniki",
       "rateCount": "{count, plural, one {# stawka} few {# stawki} many {# stawek} other {# stawki}}",
       "rateResolved": "Stawka ustalona",
+      "rateSavedCheckEntry": "Stawka zapisana. Sprawdź wpis czasu przed zapisaniem.",
       "rateTables": "Tabele stawek",
       "rates": "Stawki",
+      "saveRateAndLogTime": "Zapisz stawkę i zarejestruj czas",
+      "saveRateAndUpdateTime": "Zapisz stawkę i zmień wpis czasu",
       "setAsDefault": "Ustaw jako domyślną",
       "source": {
         "client": "Z cennika klienta",

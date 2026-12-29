@@ -571,6 +571,7 @@
       "effectiveFrom": "Applicable à partir du",
       "effectiveRateRequired": "Aucun taux applicable n’est défini pour ce dossier, cette personne et cette date. Ajoutez un taux ou enregistrez ce temps comme non facturable.",
       "effectiveTo": "Applicable jusqu'au",
+      "entryAsk": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un.",
       "fallback": {
         "client": "Ce dossier n’a pas de barème propre. Son temps est valorisé selon la grille tarifaire du client ({clientCard}).",
         "clientAndTeam": "Ce dossier n’a pas de barème propre. Son temps est valorisé selon la grille tarifaire du client ({clientCard}), puis selon celle de l’équipe ({teamCard}).",
@@ -580,6 +581,8 @@
       "firstCardIsDefault": "La première grille tarifaire est celle par défaut.",
       "firstTableIsDefault": "Le premier barème du dossier est son barème par défaut.",
       "hourlyRate": "Taux horaire",
+      "inlineFrom": "Aucun tarif défini. Il s’appliquera à {name} dans ce dossier à partir du {from}.",
+      "inlineUntil": "Aucun tarif défini. Il s’appliquera à {name} dans ce dossier du {from} au {to}.",
       "logNonBillable": "Enregistrer comme non facturable",
       "noRateCards": "Aucune grille tarifaire",
       "noRateEntries": "Aucune entrée tarifaire",
@@ -595,8 +598,11 @@
       "rateCards": "Grilles tarifaires",
       "rateCount": "{count, plural, one {# tarif} other {# tarifs} many {# tarifs}}",
       "rateResolved": "Tarif résolu",
+      "rateSavedCheckEntry": "Tarif enregistré. Vérifiez la saisie du temps avant de l’enregistrer.",
       "rateTables": "Barèmes",
       "rates": "Tarifs",
+      "saveRateAndLogTime": "Enregistrer le tarif et le temps",
+      "saveRateAndUpdateTime": "Enregistrer le tarif et modifier le temps",
       "setAsDefault": "Définir par défaut",
       "source": {
         "client": "De la grille tarifaire du client",
