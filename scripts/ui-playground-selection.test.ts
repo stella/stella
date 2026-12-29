@@ -502,8 +502,9 @@ test("shared module text is parsed once and changed text is traced again", () =>
   const transform = spyOn(Bun.Transpiler.prototype, "transformSync");
   try {
     const directory = "apps/web/src/routes/dev";
-    const shared =
-      'import "./before"; export const parsingMarker = "shared-parse-fixture";';
+    // Parsed text is remembered for the whole process, so the text has to be
+    // new to it each time this test runs.
+    const shared = `import "./before"; export const parsingMarker = "${path.basename(root)}";`;
     write(
       `${directory}/first.ts`,
       'import "./shared"; export const entry = "first-parse-fixture";',
