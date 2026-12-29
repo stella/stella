@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import type { ReservedSQL, SQL } from "bun";
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { systemClock } from "@stll/test-kit";
@@ -9,6 +9,7 @@ import { systemClock } from "@stll/test-kit";
 import { member, organization, user } from "@/api/db/auth-schema";
 import { INVOICE_SELLER_NUMBER_UNIQUE_INDEXES } from "@/api/db/online-unique-indexes";
 import {
+  contacts,
   featureEnrolments,
   INVOICE_STATUS,
   invoices,
@@ -893,6 +894,119 @@ if (!databaseUrl || !runPostgres) {
           ).toMatchObject([refusal("invoice_number_taken")]);
         }
       });
+      await buildNumberIndex();
+    });
+
+    test("without any number index, a client's invoices issued at the same moment never share a number", async () => {
+      const firm = await seedFirm();
+      const clientId = createSafeId<"contact">();
+      await firm.scoped(
+        async (tx) =>
+          await tx.insert(contacts).values({
+            id: clientId,
+            organizationId: firm.orgId,
+            type: "organization",
+            displayName: "Client",
+          }),
+      );
+      await db
+        .update(workspaces)
+        .set({ clientId })
+        .where(eq(workspaces.id, firm.matter));
+      const seedClientInvoice = async (number: string | null) => {
+        const row = {
+          ...invoiceRow(firm, { number }),
+          workspaceId: null,
+          clientId,
+        };
+        await db.insert(invoices).values(row);
+        return row.id;
+      };
+      await dropNumberIndex();
+      await withRepairSession(async ({ connection }) => {
+        await connection.execute(
+          "DROP INDEX IF EXISTS public.invoices_client_number_uidx",
+        );
+      });
+      try {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const sessions = [openClient().db, openClient().db] as const;
+          const issueAtOnce = async (
+            numbers: readonly [string | null, string | null],
+          ) => {
+            const ids = await Promise.all(numbers.map(seedClientInvoice));
+            const outcomes = await Promise.all(
+              ids.map(
+                async (id, index) =>
+                  await transition(firm, id, {
+                    connection:
+                      sessions[index] ?? panic("Expected a session per draft"),
+                  }),
+              ),
+            );
+            return outcomes.map((outcome, index) => ({
+              id: ids[index] ?? panic("Expected an invoice per outcome"),
+              outcome,
+              issued: "id" in outcome,
+            }));
+          };
+          for (let race = 0; race < RACES; race += 1) {
+            const typed = await issueAtOnce([
+              `TYPED-${String(race)}`,
+              `TYPED-${String(race)}`,
+            ]);
+            expect(typed.filter(({ issued }) => issued)).toHaveLength(1);
+            expect(
+              typed
+                .filter(({ issued }) => !issued)
+                .map(({ outcome }) => outcome),
+            ).toMatchObject([refusal("invoice_number_taken")]);
+
+            // Both numbers come from the seller's series.
+            const given = await issueAtOnce([null, null]);
+            expect(given.every(({ issued }) => issued)).toBe(true);
+            const numbers = await Promise.all(
+              given.map(async ({ id }) => await numberOf(id)),
+            );
+            expect(new Set(numbers).size).toBe(2);
+
+            // One is typed as the very number the series gives next. Whichever
+            // comes second gives way: it is refused, or steps over.
+            const next = (await counterOf(firm, firm.series)) ?? 0;
+            const mixed = await issueAtOnce([
+              `INV-${String(next + 1).padStart(3, "0")}`,
+              null,
+            ]);
+            const [typedNext, fromSeries] = mixed;
+            expect(fromSeries?.issued).toBe(true);
+            if (typedNext?.issued !== true) {
+              expect(typedNext?.outcome).toMatchObject(
+                refusal("invoice_number_taken"),
+              );
+            }
+          }
+          const issued = await db
+            .select({ number: invoices.invoiceNumber })
+            .from(invoices)
+            .where(
+              and(
+                eq(invoices.sellerProfileId, firm.seller),
+                eq(invoices.status, INVOICE_STATUS.FINALIZED),
+              ),
+            );
+          expect(new Set(issued.map(({ number }) => number)).size).toBe(
+            issued.length,
+          );
+        });
+      } finally {
+        // The refused drafts keep their numbers, which the client index forbids.
+        await db.delete(invoices).where(eq(invoices.clientId, clientId));
+        await withRepairSession(async ({ connection }) => {
+          await connection.execute(
+            "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS invoices_client_number_uidx ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE workspace_id IS NULL",
+          );
+        });
+      }
       await buildNumberIndex();
     });
 
