@@ -1,7 +1,16 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import type { SkillLastChange } from "@/components/chat-editor-slash-items";
@@ -10,7 +19,7 @@ import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 
-const { cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { Button } = await import("@stll/ui/button");
@@ -18,7 +27,10 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { SkillPreviewCard } =
   await import("@/components/chat/skill-preview-card");
 
-afterEach(cleanup);
+afterEach(() => {
+  restoreRealTimers();
+  cleanup();
+});
 afterAll(async () => {
   await unregisterDomEnvironment();
 });
@@ -90,6 +102,25 @@ const hover = (element: HTMLElement) => {
   fireEvent.pointerEnter(element, { pointerType: "mouse" });
   fireEvent.mouseEnter(element);
   fireEvent.mouseMove(element);
+};
+
+const leave = (element: HTMLElement) => {
+  fireEvent.pointerLeave(element, { pointerType: "mouse" });
+  fireEvent.mouseLeave(element);
+};
+
+const focusByKeyboard = (element: HTMLElement) => {
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  act(() => {
+    element.focus();
+  });
+};
+
+const advance = async (ms: number) => {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+    await Promise.resolve();
+  });
 };
 
 const popup = () =>
@@ -187,6 +218,7 @@ describe("SkillPreviewCard", () => {
     fireEvent.click(trigger);
     expect(onSelect).toHaveBeenCalledTimes(1);
 
+    leave(trigger);
     hover(trigger);
     await waitFor(() => {
       expect(popup()).not.toBeNull();
@@ -197,5 +229,86 @@ describe("SkillPreviewCard", () => {
     await waitFor(() => {
       expect(popup()).toBeNull();
     });
+  });
+
+  test("clicking during the hover delay keeps the card closed until the pointer leaves and returns", async () => {
+    jest.useFakeTimers();
+    const onSelect = mock(() => undefined);
+    const { trigger } = renderCard({ onSelect });
+
+    hover(trigger);
+    await advance(100);
+    expect(popup()).toBeNull();
+
+    fireEvent.click(trigger);
+    act(() => {
+      trigger.blur();
+    });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    await advance(500);
+    expect(popup()).toBeNull();
+
+    leave(trigger);
+    hover(trigger);
+    await advance(500);
+    expect(popup()).not.toBeNull();
+  });
+
+  test("keyboard activation during focus delay keeps the card closed until focus leaves and returns", async () => {
+    jest.useFakeTimers();
+    const onSelect = mock(() => undefined);
+    const { trigger } = renderCard({ onSelect });
+
+    focusByKeyboard(trigger);
+    await advance(100);
+    expect(popup()).toBeNull();
+
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(trigger);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    await advance(500);
+    expect(popup()).toBeNull();
+
+    act(() => {
+      trigger.blur();
+    });
+    focusByKeyboard(trigger);
+    await advance(500);
+    expect(popup()).not.toBeNull();
+  });
+
+  test("Escape closes an open card", async () => {
+    jest.useFakeTimers();
+    const { trigger } = renderCard();
+
+    hover(trigger);
+    await advance(500);
+    expect(popup()).not.toBeNull();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await advance(50);
+    expect(popup()).toBeNull();
+  });
+
+  test("open card exposes the usage line to assistive tech via aria-describedby", async () => {
+    jest.useFakeTimers();
+    const { trigger } = renderCard();
+
+    expect(trigger.getAttribute("aria-describedby")).toBeNull();
+
+    focusByKeyboard(trigger);
+    await advance(500);
+    expect(popup()).not.toBeNull();
+
+    const describedBy = trigger.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const describedEl = describedBy
+      ? document.querySelector(`[id="${describedBy}"]`)
+      : null;
+    expect(describedEl?.textContent).toContain(
+      "14 uses by 4 people in the last 90 days",
+    );
   });
 });

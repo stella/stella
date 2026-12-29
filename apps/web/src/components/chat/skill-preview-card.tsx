@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { BidiText } from "@stll/ui/bidi-text";
@@ -7,6 +7,7 @@ import {
   PreviewCardPopup,
   PreviewCardTrigger,
 } from "@stll/ui/preview-card";
+import type { PreviewCardPrimitive } from "@stll/ui/preview-card";
 import type { SkillIconName } from "@stll/ui/skill-icon";
 import { SkillMark } from "@stll/ui/skill-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -43,6 +44,10 @@ export const SkillPreviewCard = ({
   usage,
 }: SkillPreviewCardProps) => {
   const [open, setOpen] = useState(false);
+  const actionsRef = useRef<PreviewCardPrimitive.Root.Actions | null>(null);
+  const suppressHoverRef = useRef(false);
+  const suppressFocusRef = useRef(false);
+  const popupId = useId();
   const formatRecentUsageLabel = useLibraryRecentUsageLabel();
 
   const trimmedDescription = description.trim();
@@ -51,18 +56,51 @@ export const SkillPreviewCard = ({
   const usageLabel = hasUsage ? formatRecentUsageLabel(usage) : null;
   const showFooter = hasAuthor || hasUsage;
 
+  const handleOpenChange: NonNullable<
+    PreviewCardPrimitive.Root.Props["onOpenChange"]
+  > = (nextOpen, eventDetails) => {
+    if (
+      nextOpen &&
+      ((eventDetails.reason === "trigger-hover" && suppressHoverRef.current) ||
+        (eventDetails.reason === "trigger-focus" && suppressFocusRef.current))
+    ) {
+      eventDetails.cancel();
+      return;
+    }
+    setOpen(nextOpen);
+  };
+
+  const handleActivate = () => {
+    suppressHoverRef.current = true;
+    suppressFocusRef.current = true;
+    actionsRef.current?.close();
+    setOpen(false);
+  };
+
   return (
-    <PreviewCard onOpenChange={setOpen} open={open}>
+    <PreviewCard
+      actionsRef={actionsRef}
+      onOpenChange={handleOpenChange}
+      open={open}
+    >
       <PreviewCardTrigger
+        aria-describedby={open ? popupId : undefined}
         closeDelay={PREVIEW_CLOSE_DELAY_MS}
         delay={PREVIEW_OPEN_DELAY_MS}
-        onClick={() => setOpen(false)}
+        onBlur={() => {
+          suppressFocusRef.current = false;
+        }}
+        onClick={handleActivate}
+        onMouseLeave={() => {
+          suppressHoverRef.current = false;
+        }}
         render={children}
       />
       <PreviewCardPopup
         align="start"
         className="max-h-72 w-80 max-w-[calc(100dvw-2rem)] overflow-hidden text-start"
         data-slot="skill-preview-card"
+        id={popupId}
         sideOffset={8}
       >
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
