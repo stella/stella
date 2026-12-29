@@ -726,6 +726,8 @@ type McpFactoryState = {
   signal: AbortSignal;
   context: McpRequestResources;
   registryVersion?: string;
+  /** Errors the SDK handler reports before its response is known. */
+  pendingReports?: Error[] | undefined;
   session: AdmittedMcpSession;
 };
 
@@ -1617,6 +1619,15 @@ export const createMcpHttpRequestHandler = ({
   // shape is a compatibility promise, not an implementation detail; legacy
   // traffic is served below instead.
   const handlers = new Map<McpMode, McpHttpHandler>();
+  const captureHandlerError = (error: Error, mode: McpMode): void => {
+    captureError(
+      error,
+      handlerErrorContext(
+        "createMcpHttpRequestHandler.handlerForMode.handler.error",
+        { phase: "transport", mode, source: "mcp" },
+      ),
+    );
+  };
   const handlerForMode = (mode: McpMode): McpHttpHandler => {
     const existing = handlers.get(mode);
     if (existing) {
@@ -1639,19 +1650,54 @@ export const createMcpHttpRequestHandler = ({
         // internally, so they never reach the outer transport catch. Preserve
         // the endpoint's observability contract through the handler's reporting
         // hook; the response is normalized to the retryable contract below.
+        // Reports are held until the response tells a refusal from a fault.
         onerror: (error) => {
-          captureError(
-            error,
-            handlerErrorContext(
-              "createMcpHttpRequestHandler.handlerForMode.handler.error",
-              { phase: "transport", mode, source: "mcp" },
-            ),
-          );
+          const pending = factoryState.getStore()?.pendingReports;
+          if (pending === undefined) {
+            captureHandlerError(error, mode);
+            return;
+          }
+          pending.push(error);
         },
       },
     );
     handlers.set(mode, handler);
     return handler;
+  };
+
+  const serveModernRequest = async ({
+    authInfo,
+    mode,
+    parsedBody,
+    request,
+    state,
+  }: {
+    authInfo: AuthInfo;
+    mode: McpMode;
+    parsedBody: unknown;
+    request: Request;
+    state: McpFactoryState;
+  }): Promise<Response> => {
+    const reports: Error[] = [];
+    state.pendingReports = reports;
+    try {
+      const response = await handlerForMode(mode).fetch(request, {
+        authInfo,
+        parsedBody,
+      });
+      // The SDK reports a refusal before anything else in its exchange, and
+      // the 4xx already carries it to the caller.
+      if (response.status >= 400 && response.status < 500) {
+        reports.shift();
+      }
+      return response;
+    } finally {
+      // Later reports (a stream, a teardown) have no response to wait for.
+      state.pendingReports = undefined;
+      for (const error of reports) {
+        captureHandlerError(error, mode);
+      }
+    }
   };
 
   /**
@@ -2030,9 +2076,12 @@ export const createMcpHttpRequestHandler = ({
                           request,
                           session,
                         })
-                      : await handlerForMode(mode).fetch(request, {
+                      : await serveModernRequest({
                           authInfo,
+                          mode,
                           parsedBody,
+                          request,
+                          state: requestFactoryState,
                         }),
                   ),
                 );
