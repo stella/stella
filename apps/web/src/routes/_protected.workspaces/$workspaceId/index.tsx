@@ -6,10 +6,7 @@ import {
 } from "@/route-search-params";
 import { redirectRouteComponent } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
-import {
-  loadTaskTarget,
-  useDefaultWorkspaceViewRedirect,
-} from "@/routes/_protected.workspaces/$workspaceId/-default-view-redirect";
+import { useDefaultWorkspaceViewRedirect } from "@/routes/_protected.workspaces/$workspaceId/-default-view-redirect";
 
 // While it resolves the matter's first view it shows that view's pending view.
 export const Route = createFileRoute("/_protected/workspaces/$workspaceId/")({
@@ -20,15 +17,21 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId/")({
   }),
   loaderDeps: ({ search }) => ({ task: search.task, comment: search.comment }),
   // Check access before every visit, even when the previous match is cached.
-  beforeLoad: async ({ context, params: { workspaceId }, search }) => ({
-    taskTarget: await loadTaskTarget({
-      workspaceId,
-      queryClient: context.queryClient,
-      organizationId: context.user.activeOrganizationId,
-      task: search.task,
-      comment: search.comment,
-    }),
-  }),
+  beforeLoad: async ({ context, params: { workspaceId }, search }) => {
+    if (!search.task) {
+      return { taskTarget: null };
+    }
+    const { loadTaskTarget } = await import("./-task-target");
+    return {
+      taskTarget: await loadTaskTarget({
+        workspaceId,
+        queryClient: context.queryClient,
+        organizationId: context.user.activeOrganizationId,
+        task: search.task,
+        comment: search.comment,
+      }),
+    };
+  },
   remountDeps: ({ params, loaderDeps }) => [
     params.workspaceId,
     loaderDeps.task,

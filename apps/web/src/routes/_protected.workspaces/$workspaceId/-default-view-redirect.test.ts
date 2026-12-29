@@ -77,7 +77,7 @@ describe("a copied task address", () => {
   test.each([403, 404])(
     "checks access again after a successful visit and maps %s to not found",
     async (status) => {
-      const { loadTaskTarget } = await import("./-default-view-redirect");
+      const { loadTaskTarget } = await import("./-task-target");
       const queryClient = new QueryClient({
         defaultOptions: { queries: { staleTime: Infinity } },
       });
