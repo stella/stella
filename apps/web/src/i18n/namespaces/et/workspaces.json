@@ -93,6 +93,7 @@
     "uploadedFile": "Üles laaditud e-kirja fail"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Varem maha arvatud koos käibemaksuga",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Lisatud failid",
     "bankCode": "Panga kood",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Maksuvabastuse põhjus",
     "formatVersion": "{format}, versioon {version}",
+    "grossDifference": "Vahe koos käibemaksuga",
     "grossTotal": "Kokku koos käibemaksuga",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Väljastamise kuupäev",

@@ -93,6 +93,7 @@
     "uploadedFile": "Feltöltött e-mail-fájl"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Már elszámolt bruttó összeg",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Csatolt fájlok",
     "bankCode": "Bankkód",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Mentesség oka",
     "formatVersion": "{format}, {version} verzió",
+    "grossDifference": "Bruttó különbözet",
     "grossTotal": "Bruttó végösszeg",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Kiállítás dátuma",
