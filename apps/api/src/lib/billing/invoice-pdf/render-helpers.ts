@@ -11,7 +11,7 @@ import {
   buildCzechQrPaymentPayload,
   buildEpcQrPaymentPayload,
   buildPolishQrPaymentPayload,
-  isSepaIban,
+  invoiceTransferScheme,
   parseIban,
   parseNip,
   variableSymbolOf,
@@ -208,8 +208,11 @@ export const buildInvoicePaymentPayload = ({
   if (account.isErr()) {
     return Result.err(account.error);
   }
-  const country = account.value.slice(0, 2);
-  if (country === "SK") {
+  const scheme = invoiceTransferScheme({
+    iban: account.value,
+    currency: invoice.currency,
+  });
+  if (scheme === "pay_by_square") {
     return buildPayBySquarePayload({
       ...payment,
       ...(seller.bic === null ? {} : { bic: seller.bic }),
@@ -220,7 +223,7 @@ export const buildInvoicePaymentPayload = ({
       scheme: "pay_by_square" as const,
     }));
   }
-  if (country === "CZ") {
+  if (scheme === "spayd") {
     return buildCzechQrPaymentPayload({
       ...payment,
       beneficiaryName: seller.legalName,
@@ -230,8 +233,7 @@ export const buildInvoicePaymentPayload = ({
       scheme: "spayd" as const,
     }));
   }
-  const currency = invoice.currency.toUpperCase();
-  if (country === "PL" && currency === POLISH_QR_CURRENCY) {
+  if (scheme === "zbp") {
     const nip = seller.vatId === null ? null : parseNip(seller.vatId);
     if (nip === null) {
       return null;
@@ -252,7 +254,7 @@ export const buildInvoicePaymentPayload = ({
   }
   // Any other SEPA account paid in euro takes the pan-European code; other
   // currencies and accounts outside SEPA print bank details only.
-  if (currency !== EPC_QR_CURRENCY || !isSepaIban(account.value)) {
+  if (scheme === null) {
     return null;
   }
   return buildEpcQrPaymentPayload({
@@ -269,9 +271,6 @@ export const buildInvoicePaymentPayload = ({
     scheme: "epc" as const,
   }));
 };
-
-const POLISH_QR_CURRENCY = "PLN";
-const EPC_QR_CURRENCY = "EUR";
 
 /**
  * Locale formatting for the Typst invoice data builder.
