@@ -1241,14 +1241,20 @@ const specificExtractors = (
   rawLines: readonly string[],
   lines: readonly LogLine[],
 ): (() => FailureLine[])[] => [
-  () =>
-    testFailures(rawLines).flatMap((failure) => [
+  () => [
+    ...lines.flatMap(({ text }) =>
+      /^API batch timeout: [\w-]+ batch \d+\/\d+; files: /u.test(text)
+        ? [{ message: truncate(text) }]
+        : [],
+    ),
+    ...testFailures(rawLines).flatMap((failure) => [
       testFailureLine(failure),
       ...testDetail(failure).map((message) => ({
         message: truncate(message),
         ...located(failure.file, failure.line?.toString()),
       })),
     ]),
+  ],
   () => tscLines(lines),
   () => oxlintLines(lines),
 ];
