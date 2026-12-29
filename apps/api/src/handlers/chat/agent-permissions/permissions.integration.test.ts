@@ -251,6 +251,7 @@ describe("agent permissions (database)", () => {
     expect(audits).toEqual([
       expect.objectContaining({
         action: "create",
+        resourceType: "chat_agent_permission",
         resourceId: first.id,
         metadata: {
           harness: "antigravity",
@@ -293,7 +294,11 @@ describe("agent permissions (database)", () => {
       deleted: false,
     });
     expect(audits).toEqual([
-      expect.objectContaining({ action: "delete", resourceId: own.id }),
+      expect.objectContaining({
+        action: "delete",
+        resourceType: "chat_agent_permission",
+        resourceId: own.id,
+      }),
     ]);
   });
 

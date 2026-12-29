@@ -136,6 +136,8 @@ export const CHAT_LOWEST_APPROVAL_CEILING =
  */
 export const CHAT_LOCAL_RUN_WEB_SEARCH = {
   unasked: "unasked",
+  /** Unasked, and it opens only pages its search index knows. */
+  indexed: "indexed",
   asks: "asks",
   off: "off",
 } as const;
@@ -177,9 +179,21 @@ const WEB_SEARCH_BY_LEVEL = {
   Record<DesktopRunnerApprovalMode, ChatLocalRunWebSearch>
 >;
 
+/**
+ * What Ask gives once the member lets the harness search the web without
+ * asking. Codex's search also opens pages, so there it keeps to those its
+ * index knows and cannot reach an address of its own making.
+ */
+const WEB_SEARCH_ALLOWED_AT_ASK = {
+  codex: CHAT_LOCAL_RUN_WEB_SEARCH.indexed,
+  "claude-code": CHAT_LOCAL_RUN_WEB_SEARCH.unasked,
+  antigravity: CHAT_LOCAL_RUN_WEB_SEARCH.unasked,
+} as const satisfies Record<ChatLocalRunHarness, ChatLocalRunWebSearch>;
+
 /** How each harness's web search can run at all. */
 export type ChatLocalRunWebSearchOf<THarness extends ChatLocalRunHarness> =
-  (typeof WEB_SEARCH_BY_LEVEL)[THarness][DesktopRunnerApprovalMode];
+  | (typeof WEB_SEARCH_BY_LEVEL)[THarness][DesktopRunnerApprovalMode]
+  | (typeof WEB_SEARCH_ALLOWED_AT_ASK)[THarness];
 
 /** The same table, keyed so that a harness's answer keeps its own type. */
 const WEB_SEARCH_OF: {
@@ -187,12 +201,16 @@ const WEB_SEARCH_OF: {
     Record<DesktopRunnerApprovalMode, ChatLocalRunWebSearchOf<THarness>>
   >;
 } = WEB_SEARCH_BY_LEVEL;
+const WEB_SEARCH_ALLOWED_OF: {
+  readonly [THarness in ChatLocalRunHarness]: ChatLocalRunWebSearchOf<THarness>;
+} = WEB_SEARCH_ALLOWED_AT_ASK;
 
 /**
  * How a run's own web search runs: by its harness and permission level, and
  * by what the member lets the harness do without asking. A standing
- * permission makes Ask search as Auto does, and changes no other level: Plan
- * allows nothing ahead, and Auto already searches. It never applies where the
+ * permission lets Ask search unasked (`WEB_SEARCH_ALLOWED_AT_ASK`), and
+ * changes no other level: Plan allows nothing ahead, and Auto already
+ * searches. It never applies where the
  * organization limits the network. The adapters configure each harness from
  * this and the turn's prompt tells the agent the same.
  */
@@ -212,7 +230,9 @@ export const localRunWebSearch = <THarness extends ChatLocalRunHarness>({
     approvals === "ask" &&
     network === "open" &&
     granted.map(({ type }) => type).includes("web_search");
-  return WEB_SEARCH_OF[harness][allowed ? "auto" : approvals];
+  return allowed
+    ? WEB_SEARCH_ALLOWED_OF[harness]
+    : WEB_SEARCH_OF[harness][approvals];
 };
 
 /** How a write to stella data runs at a permission level. */

@@ -108,11 +108,16 @@ const CODEX_LEVEL = {
 >;
 /**
  * Codex's `web_search` setting for each way its search runs: live search of
- * the web, or none. Codex cannot pause a search for approval, so the
- * contract's table never asks it to.
+ * the web, one that opens only pages its search index knows, or none. Codex
+ * cannot pause a search for approval, so the contract's table never asks it
+ * to. Codex has `indexed` from `CODEX_INDEXED_SEARCH_SINCE`; an earlier one
+ * would not open the thread, and stella launches none
+ * (`harness-compatibility.json`).
  */
+export const CODEX_INDEXED_SEARCH_SINCE = "0.142.0";
 const WEB_SEARCH_MODE = {
   unasked: "live",
+  indexed: "indexed",
   off: "disabled",
 } as const satisfies Record<ChatLocalRunWebSearchOf<"codex">, string>;
 /**
@@ -445,7 +450,8 @@ const threadParams = (
     config: {
       projects,
       // Codex's own web search: live rather than from its cached index where
-      // it runs without asking, and off where a search would need the
+      // the level runs it without asking, held to its index where only the
+      // member's permission does, and off where a search would need the
       // member's approval.
       web_search: WEB_SEARCH_MODE[webSearchOf("codex", input.policy)],
       ...(profile

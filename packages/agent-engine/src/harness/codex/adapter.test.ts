@@ -628,7 +628,9 @@ describe("Codex adapter over a stdio app-server", () => {
       offered: ["web_search"],
     });
     expect(without.webSearch).toBe("disabled");
-    expect(allowed).toEqual({ ...without, webSearch: "live" });
+    // Not `live`: its search opens pages, and at Ask only those its index
+    // knows.
+    expect(allowed).toEqual({ ...without, webSearch: "indexed" });
   });
 
   test("the levels are strictly ordered: each starts Codex differently, and Auto keeps the command gate", async () => {
@@ -3228,7 +3230,7 @@ describe("Codex background terminals after a turn", () => {
         ),
     ).toMatchObject([
       { config: { web_search: "disabled" } },
-      { config: { web_search: "live" } },
+      { config: { web_search: "indexed" } },
     ]);
   });
 

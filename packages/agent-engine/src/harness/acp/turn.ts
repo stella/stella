@@ -22,6 +22,7 @@ import {
 import { changeFields, saidFields, unshownFields } from "../approval-fields";
 import {
   type ApprovalField,
+  type ApprovalGrant,
   type AskedAbout,
   askedAbout,
   canShowAll,
@@ -128,6 +129,41 @@ const OPTION_PREFERENCE: Readonly<Record<string, number>> = {
 
 const preferenceOf = (kind: string) =>
   Object.hasOwn(OPTION_PREFERENCE, kind) ? (OPTION_PREFERENCE[kind] ?? 0) : 0;
+
+/** What the member may allow for the rest of the run, beside one step. */
+type RunWideAnswer = {
+  options: readonly HarnessApprovalOption[];
+  /** What it covers, which the card says beside that answer. */
+  grants: readonly ApprovalGrant[];
+  covers: ChatAgentPermissionSubjectType | null;
+  stored: Pick<HarnessApprovalRequest, "standingPermission">;
+};
+const NOTHING_RUN_WIDE: RunWideAnswer = {
+  options: [],
+  grants: [],
+  covers: null,
+  stored: {},
+};
+
+/**
+ * Allowing every search of the agent's own tool, which `state` is a call of.
+ * `once` is the option that lets one go on: the agent is only ever told that.
+ */
+const runWideSearch = (
+  state: AcpToolCallState,
+  once: string | null,
+  policy: HarnessRunPolicy,
+): RunWideAnswer => {
+  const standing = webSearchStandingPermission(policy);
+  return standing === null || once === null || state.name === null
+    ? NOTHING_RUN_WIDE
+    : {
+        options: [{ id: once, decision: "approve_for_session" }],
+        grants: [{ type: "tool", by: "approve_for_session", name: state.name }],
+        covers: standing.type,
+        stored: { standingPermission: standing },
+      };
+};
 
 /** One answer for each decision the agent offers, its preferred option first. */
 const approvalOptionsOf = (
@@ -1921,23 +1957,24 @@ export class AcpTurnSession {
     // ACP lets the agent decide what "always" covers.
     const lasting =
       always === undefined ? null : { option: always.name ?? null };
+    const once = optionOf("allow_once");
+    const runWide = searchesWeb
+      ? runWideSearch(state, once, this.options.policy)
+      : NOTHING_RUN_WIDE;
+    const { grants } = runWide;
     const showable = canShowAll(
-      { toolCall: asked, paths: touched, fields, grants: [], lasting },
+      { toolCall: asked, paths: touched, fields, grants, lasting },
       this.options.workspaceDir,
     );
     // stella allows one step at a time: what only a lasting answer allows is
     // the member's to give.
-    const wanted =
-      decided === "allow" && optionOf("allow_once") === null ? "ask" : decided;
+    const wanted = decided === "allow" && once === null ? "ask" : decided;
     if (wanted === "ask" && !showable) {
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
     }
     const disposition = wanted === "ask" && !showable ? "deny" : wanted;
     if (disposition !== "ask") {
-      const optionId =
-        disposition === "allow"
-          ? optionOf("allow_once")
-          : optionOf("reject_once");
+      const optionId = disposition === "allow" ? once : optionOf("reject_once");
       answer(
         optionId === null
           ? { outcome: "cancelled" }
@@ -1948,22 +1985,15 @@ export class AcpTurnSession {
       }
       return;
     }
-    const options = approvalOptionsOf(offered);
-    if (options.length === 0) {
+    const agentOptions = approvalOptionsOf(offered);
+    if (agentOptions.length === 0) {
       answer({ outcome: "cancelled" });
       this.declined(call);
       return;
     }
     // stella keeps the lasting answer itself: the agent is only ever told to
     // go on once, so nothing it holds outlives what the member may take back.
-    const once = optionOf("allow_once");
-    const standing =
-      searchesWeb && once !== null
-        ? webSearchStandingPermission(this.options.policy)
-        : null;
-    if (standing !== null && once !== null) {
-      options.push({ id: once, decision: "approve_for_session" });
-    }
+    const options = [...agentOptions, ...runWide.options];
     this.open(call);
     const requestId = `acp-permission-${String(this.nextPermission)}`;
     this.nextPermission += 1;
@@ -1985,7 +2015,7 @@ export class AcpTurnSession {
       jsonRpcId: id,
       call,
       options,
-      lasting: standing === null ? null : "web_search",
+      lasting: runWide.covers,
       rejectOnce: optionOf("reject_once"),
       about,
     });
@@ -1996,10 +2026,10 @@ export class AcpTurnSession {
         kind: approvalKindOf(state, asked),
         toolCall: asked,
         toolNamedBy: searchesWeb ? "harness" : "agent",
-        ...(standing === null ? {} : { standingPermission: standing }),
+        ...runWide.stored,
         paths: touched,
         fields,
-        grants: [],
+        grants,
         lasting,
         reason: null,
         options,
@@ -2070,8 +2100,9 @@ export class AcpTurnSession {
 
   /**
    * The other web searches still waiting go on once the member let the run
-   * search. Each is read again as it stands: a call that became something
-   * else keeps waiting.
+   * search. Each is read again as it stands, as a direct answer reads it: a
+   * call that is no longer what the member was shown keeps waiting, so none
+   * is recorded as approved with an earlier query.
    */
   private settleWebSearches() {
     for (const [requestId, waiting] of this.permissions) {
@@ -2080,6 +2111,7 @@ export class AcpTurnSession {
       );
       if (
         once !== undefined &&
+        isStillAsked(waiting.about) &&
         this.webSearchQuery(waiting.call.state) !== null &&
         this.webSearchDisposition() === "allow"
       ) {

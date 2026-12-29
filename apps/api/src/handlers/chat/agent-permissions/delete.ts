@@ -71,7 +71,7 @@ const deleteAgentPermission = createSafeRootHandler(
         const { id, harness, ...stored } = row;
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.CHAT_TOOL_GRANT,
+          resourceType: AUDIT_RESOURCE_TYPE.CHAT_AGENT_PERMISSION,
           resourceId: id,
           workspaceId: null,
           metadata: {

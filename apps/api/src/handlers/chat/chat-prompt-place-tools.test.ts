@@ -950,7 +950,7 @@ describe("a prompt names only the tools of its place", () => {
           if (now === written) {
             continue;
           }
-          changed.push(`${harness} at ${approvals}`);
+          changed.push(`${harness} at ${approvals}: ${written} to ${now}`);
           for (const scope of Object.values(MATTER_SCOPES)) {
             const promptFor = (webSearch: ChatLocalRunWebSearch) =>
               assemblePrompt({
@@ -977,9 +977,9 @@ describe("a prompt names only the tools of its place", () => {
         }
       }
       expect(changed.toSorted()).toEqual([
-        "antigravity at ask",
-        "claude-code at ask",
-        "codex at ask",
+        "antigravity at ask: asks to unasked",
+        "claude-code at ask: asks to unasked",
+        "codex at ask: off to indexed",
       ]);
       expect(analytics.exceptions()).toEqual([]);
     } finally {

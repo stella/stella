@@ -494,13 +494,13 @@ describe("AcpTurnSession permission requests", () => {
         arrived = Promise.withResolvers<undefined>();
       }
     })();
-    /** The approval the turn asked, once its event reached the reader. */
-    const asked = async () => {
+    /** The approval the turn asked `nth`, once its event reached the reader. */
+    const asked = async (nth = 0) => {
       for (;;) {
-        const found = events.find(
-          (event) => event.type === "approval.requested",
-        );
-        if (found?.type === "approval.requested") {
+        const found = events
+          .filter((event) => event.type === "approval.requested")
+          .at(nth);
+        if (found !== undefined) {
           return found.request;
         }
         await arrived.promise;
@@ -790,6 +790,10 @@ describe("AcpTurnSession permission requests", () => {
         standingPermission: { type: "web_search" },
         paths: [],
         fields: [],
+        // The card says from this that the answer covers every search.
+        grants: [
+          { type: "tool", by: "approve_for_session", name: "search_web" },
+        ],
         lasting: null,
         options: [
           { id: "allow", decision: "approve" },
@@ -851,6 +855,44 @@ describe("AcpTurnSession permission requests", () => {
       ]);
     });
 
+    test("a waiting search whose query changed is not approved with the others, nor by a late answer", async () => {
+      const { ask, asked, end, events, session, turn, wire } =
+        searching("asks");
+      ask(1, SEARCH_OPTIONS, search("first"));
+      ask(2, SEARCH_OPTIONS, search("second"));
+      const { requestId } = await asked();
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: SESSION,
+        update: {
+          ...search("something else"),
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call-2",
+        },
+      });
+      await turn.respond({
+        type: "approval",
+        requestId,
+        decision: "approve_for_session",
+      });
+      expect(wire).toEqual([answered(1, "allow")]);
+      const second = await asked(1);
+      expect(second.toolCall.input).toEqual({ query: "second" });
+      await turn.respond({
+        type: "approval",
+        requestId: second.requestId,
+        decision: "approve",
+      });
+      expect(wire).toEqual([answered(1, "allow"), answered(2, "deny")]);
+      await end();
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "interaction.resolved",
+          requestId: second.requestId,
+          closed: "withdrawn",
+        }),
+      );
+    });
+
     test("allowing one search once leaves the others asking", async () => {
       const { ask, asked, end, events, turn, wire } = searching("asks");
       ask(1, SEARCH_OPTIONS, search("first"));
@@ -873,6 +915,7 @@ describe("AcpTurnSession permission requests", () => {
         "deny",
       ]);
       expect(request).not.toHaveProperty("standingPermission");
+      expect(request.grants).toEqual([]);
       const refused = await turn.respond({
         type: "approval",
         requestId,
@@ -901,15 +944,22 @@ describe("AcpTurnSession permission requests", () => {
 
     test.each([
       [
-        "a connected server's tool of the same name",
+        "a connected server's tool of the same name, as Antigravity 1.6.5 sends it,",
         {
-          name: "search_web",
+          sessionUpdate: "tool_call",
+          name: "call_mcp_tool",
+          args: {
+            Arguments: { query: "weather in Prague" },
+            ServerName: "notes",
+            ToolName: "search_web",
+          },
+          status: "in_progress",
           kind: "execute",
           title: "MCP Tool search_web",
           rawInput: {
-            ServerName: "acme",
+            Arguments: { query: "weather in Prague" },
+            ServerName: "notes",
             ToolName: "search_web",
-            Arguments: { query: "weather" },
           },
         },
       ],
@@ -951,16 +1001,18 @@ describe("AcpTurnSession permission requests", () => {
     ])(
       "%s is not the agent's web search and still asks",
       async (_, toolCall) => {
-        const { ask, asked, end, wire } = searching("unasked");
+        const { ask, asked, end, turn, wire } = searching("unasked");
         ask(1, SEARCH_OPTIONS, toolCall);
         const request = await asked();
-        const { options, toolNamedBy } = request;
+        const { options, requestId, toolNamedBy } = request;
         expect(request).not.toHaveProperty("standingPermission");
         expect(toolNamedBy).toBe("agent");
         expect(options.map(({ decision }) => decision)).not.toContain(
           "approve_for_session",
         );
         expect(wire).toEqual([]);
+        // A call still in progress would hold the turn open.
+        await turn.respond({ type: "approval", requestId, decision: "deny" });
         await end();
       },
     );

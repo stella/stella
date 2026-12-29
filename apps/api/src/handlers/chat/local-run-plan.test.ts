@@ -571,7 +571,7 @@ describe("a send for the member's computer, before anything is stored", () => {
           granted: [{ type: "web_search" }],
           offered: ["web_search"],
         },
-        instructions: `Before. ${LOCAL_RUN_WEB_SEARCH.unasked} After.`,
+        instructions: `Before. ${LOCAL_RUN_WEB_SEARCH.indexed} After.`,
       });
     });
 

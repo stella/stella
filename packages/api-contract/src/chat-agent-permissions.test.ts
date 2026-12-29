@@ -41,7 +41,7 @@ const EXPECTED: Record<
     ask: "off",
     auto: "unasked",
     full_auto: "unasked",
-    allowed: "unasked",
+    allowed: "indexed",
   },
   "claude-code": {
     plan: "asks",

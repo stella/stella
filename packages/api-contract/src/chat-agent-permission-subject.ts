@@ -6,7 +6,9 @@ import * as v from "valibot";
  * call, never from words the agent wrote.
  *
  * - `web_search`: the agent's own web search, whatever it searches for.
- *   Opening a page and a connected server's search are other actions.
+ *   Opening a page and a connected server's search are other actions, except
+ *   that Codex's search opens pages itself: there it includes the pages its
+ *   search index knows, and no other address.
  */
 export const chatAgentPermissionSubjectSchema = v.variant("type", [
   v.strictObject({ type: v.literal("web_search") }),

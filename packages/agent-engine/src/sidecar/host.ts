@@ -655,7 +655,8 @@ const resolvedInteraction = (
 ): HarnessEvent => {
   const requestId = runnerRequestIdOf(run.requests, event.requestId);
   if (event.closed !== undefined) {
-    // The member answered, and the harness was not given that answer.
+    // The adapter closed it itself: the member's answer was not given to the
+    // harness, or an earlier answer of theirs covers this request too.
     return { ...event, requestId };
   }
   // A browser question the run's approvals let go on before it was

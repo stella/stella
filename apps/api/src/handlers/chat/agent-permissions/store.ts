@@ -82,7 +82,7 @@ export const storeAgentPermissionOnTx = async (
     ).at(0) ?? panic("An agent permission insert returned no row");
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.CREATE,
-    resourceType: AUDIT_RESOURCE_TYPE.CHAT_TOOL_GRANT,
+    resourceType: AUDIT_RESOURCE_TYPE.CHAT_AGENT_PERMISSION,
     resourceId: id,
     workspaceId: null,
     metadata: { harness, subject, scope: "always" },

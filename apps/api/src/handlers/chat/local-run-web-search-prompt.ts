@@ -12,6 +12,8 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
  */
 export const LOCAL_RUN_WEB_SEARCH = {
   unasked: "You can search and read the web with your own web tools.",
+  indexed:
+    "You can search the web with your own web search and open the pages its search index knows; it cannot open any other address. You can still fetch a page you have the address of with a command.",
   asks: "You can search and read the web with your own web tools; at the current permission setting each web search waits for the member's approval, which shows them your query.",
   off: "Your own web search is off at the current permission setting, because a search there cannot wait for the member's approval. You can still reach the web, for example by fetching a page you have the address of with a command. When a search would help, say that a higher permission setting turns web search on.",
 } as const satisfies Record<ChatLocalRunWebSearch, string>;
