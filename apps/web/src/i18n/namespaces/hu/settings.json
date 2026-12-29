@@ -656,6 +656,7 @@
         "downloadCodes": "Letöltés szöveges fájlként",
         "enable": "Kétfaktoros hitelesítés bekapcsolása",
         "enableOtpDescription": "Küldtünk egy ellenőrző kódot az e-mail címére. A kétfaktoros hitelesítés bekapcsolásának megerősítéséhez adja meg alább.",
+        "enableOtpIntro": "Kódot küldünk erre a címre: <email>{emailAddress}</email>. A kétfaktoros hitelesítés akkor lép életbe, amikor megerősíti a hitelesítő alkalmazás kódját.",
         "enabledSuccess": "Kétfaktoros hitelesítés bekapcsolva",
         "enterCodeToConfirm": "A beállítás megerősítéséhez adja meg a hitelesítő alkalmazásából származó ellenőrző kódot.",
         "manualSetupKey": "Beállítási kulcs",

@@ -656,6 +656,7 @@
         "downloadCodes": "Pobierz jako plik tekstowy",
         "enable": "Włącz uwierzytelnianie dwuskładnikowe",
         "enableOtpDescription": "Wysłaliśmy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić włączenie uwierzytelniania dwuskładnikowego.",
+        "enableOtpIntro": "Wyślemy kod na adres <email>{emailAddress}</email>. Uwierzytelnianie dwuskładnikowe włączy się po potwierdzeniu kodu z aplikacji uwierzytelniającej.",
         "enabledSuccess": "Uwierzytelnianie dwuskładnikowe włączone",
         "enterCodeToConfirm": "Aby potwierdzić konfigurację, wprowadź kod weryfikacyjny z aplikacji uwierzytelniającej.",
         "manualSetupKey": "Klucz konfiguracji",

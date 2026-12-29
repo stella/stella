@@ -656,6 +656,7 @@
         "downloadCodes": "Stáhnout jako textový soubor",
         "enable": "Zapnout dvoufaktorové ověření",
         "enableOtpDescription": "Na váš e-mail jsme odeslali ověřovací kód. Pro potvrzení zapnutí dvoufaktorového ověření jej zadejte níže.",
+        "enableOtpIntro": "Na adresu <email>{emailAddress}</email> pošleme kód. Dvoufaktorové ověření zapnete až potvrzením kódu z ověřovací aplikace.",
         "enabledSuccess": "Dvoufaktorové ověření zapnuto",
         "enterCodeToConfirm": "Pro potvrzení nastavení zadejte ověřovací kód z ověřovací aplikace.",
         "manualSetupKey": "Klíč nastavení",

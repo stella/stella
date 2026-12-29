@@ -656,6 +656,7 @@
         "downloadCodes": "Als Textdatei herunterladen",
         "enable": "Zwei-Faktor-Authentifizierung aktivieren",
         "enableOtpDescription": "Wir haben einen Bestätigungscode an Ihre E-Mail-Adresse gesendet. Geben Sie ihn unten ein, um die Aktivierung der Zwei-Faktor-Authentifizierung zu bestätigen.",
+        "enableOtpIntro": "Wir senden einen Code an <email>{emailAddress}</email>. Die Zwei-Faktor-Authentifizierung wird erst aktiv, wenn Sie den Code aus Ihrer Authenticator-App bestätigen.",
         "enabledSuccess": "Zwei-Faktor-Authentifizierung aktiviert",
         "enterCodeToConfirm": "Geben Sie den Bestätigungscode aus Ihrer Authenticator-App ein, um die Einrichtung zu bestätigen.",
         "manualSetupKey": "Einrichtungsschlüssel",

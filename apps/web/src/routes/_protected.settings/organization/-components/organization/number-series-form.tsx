@@ -8,6 +8,7 @@ import { NUMBER_SERIES_LIMITS } from "@stll/api-contract/billing";
 import { MAX_NUMBER_SEQUENCE } from "@stll/api-contract/number-sequence";
 import { Button } from "@stll/ui/button";
 import { DialogFooter, DialogPanel } from "@stll/ui/dialog";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
   Field,
   FieldDescription,
@@ -58,6 +59,7 @@ export const NumberSeriesForm = ({
 }: NumberSeriesFormProps) => {
   const t = useTranslations();
   const id = useId();
+  const patternLabel = t("billing.numberSeries.pattern");
   const format = useFormatter();
   const schema = numberSeriesFormSchema({
     required: t("common.required"),
@@ -163,11 +165,28 @@ export const NumberSeriesForm = ({
           <form.Field name="pattern">
             {(field) => (
               <Field name={field.name}>
-                <FieldLabel htmlFor={`${id}-pattern`}>
-                  {t("billing.numberSeries.pattern")}
-                </FieldLabel>
+                <div className="text-sm font-medium">
+                  <DottedDetail
+                    title={patternLabel}
+                    detail={
+                      <>
+                        {t("billing.numberSeries.patternHelp")}{" "}
+                        {t("organization.matterNumber.tokenHelp")}
+                        <span className="mt-1 block">
+                          {t("common.emptyScreen.example")}{" "}
+                          <code dir="ltr">
+                            {DEFAULT_NUMBER_SERIES_PATTERN} → 2026-0001
+                          </code>
+                        </span>
+                      </>
+                    }
+                  >
+                    {patternLabel}
+                  </DottedDetail>
+                </div>
                 <Input
                   id={`${id}-pattern`}
+                  aria-label={patternLabel}
                   dir="ltr"
                   maxLength={NUMBER_SERIES_LIMITS.patternMaxLength}
                   required
@@ -177,10 +196,6 @@ export const NumberSeriesForm = ({
                   }
                   value={field.state.value}
                 />
-                <FieldDescription>
-                  {t("billing.numberSeries.patternHelp")}{" "}
-                  <code dir="ltr">{"{SEQ}, {YYYY}, {YY}, {MM}"}</code>
-                </FieldDescription>
                 {series && (
                   <FieldDescription>
                     {t("billing.numberSeries.editRestriction")}

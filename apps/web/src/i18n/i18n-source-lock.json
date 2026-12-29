@@ -6953,6 +6953,7 @@
   "settings.account.twoFactor.downloadCodes": "Download as text file",
   "settings.account.twoFactor.enable": "Enable two-factor authentication",
   "settings.account.twoFactor.enableOtpDescription": "We sent a verification code to your email. Enter it below to confirm enabling two-factor authentication.",
+  "settings.account.twoFactor.enableOtpIntro": "We’ll send a code to <email>{emailAddress}</email>. Two-factor sign-in starts after you confirm the code from your authenticator app.",
   "settings.account.twoFactor.enabledSuccess": "Two-factor authentication enabled",
   "settings.account.twoFactor.enterCodeToConfirm": "Enter the verification code from your authenticator app to confirm setup.",
   "settings.account.twoFactor.manualSetupKey": "Setup key",

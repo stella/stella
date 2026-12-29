@@ -20,7 +20,7 @@ export const setUpAuthenticator = async (page: Page, email: string) => {
   });
   await dialog
     .getByRole("button", {
-      name: "Enable two-factor authentication",
+      name: "Send verification code",
       exact: true,
     })
     .click(ready);
