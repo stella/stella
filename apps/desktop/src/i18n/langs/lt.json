@@ -660,7 +660,6 @@
     },
     "plainText": "Paprastas tekstas",
     "plainTextPreview": "Paprasto teksto peržiūra",
-    "registryActiveTradeLicences": "Galiojantys veiklos leidimai",
     "registryAddCompanyFormat": "Pridėti įmonės rekvizitų šabloną",
     "registryAddRegistryFormat": "Pridėti registro rezultato šabloną",
     "registryClearDefaultFormat": "Išvalyti mano numatytąjį formatą",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formatuojamas registro rezultatas…",
     "registryIdentifierSearchHint": "Įveskite {identifiers}.",
     "registryLoading": "Įkeliami prisijungimai prie registrų…",
-    "registryNoActiveTradeLicences": "ARES sistemoje nenurodyta jokių galiojančių veiklos leidimų.",
     "registryPreview": "Įmonių registro peržiūra",
     "registryPreviewAddress": "Registruotas adresas",
     "registryPreviewCompact": "Glaustas",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Įmonės pavadinimas arba registracijos numeris",
     "registrySearching": "Ieškoma…",
     "registrySelect": "Pasirinkite registrą",
-    "registryTradeLicence": "Veiklos leidimas",
-    "registryTradeRegisterUnavailable": "Veiklos leidimų registro duomenys laikinai nepasiekiami.",
     "registryUnavailable": "Jūsų praktikos jurisdikcijose nėra įjungtų registrų.",
     "registryUseAsDefaultFormat": "Visada naudoti šį formatą",
     "removeSourceAppExclusion": "Vėl saugoti naujas iškarpas iš „<bdi>{source}</bdi>“",
@@ -883,6 +879,7 @@
       "title": "Formatuoti teisės aktų nuorodas"
     },
     "cleanup": {
+      "appType": "Bendrinamas programos tipas, o ne pavadinimas.",
       "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "title": "Taisyti su DI",
@@ -903,12 +900,13 @@
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "Tekstas siunčiamas „Claude Code“, kartais ir į debesiją.",
       "cloud": "Debesis",
       "cloudDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",
-      "computer": "Jūsų kompiuteris",
-      "computerDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per „Claude Code“ šiame kompiuteryje siunčiamas į jūsų paties „Claude“ paskyrą. Jei „Claude Code“ negalima naudoti arba tai trunka per ilgai, visa tai per stella siunčiama jūsų organizacijos DI teikėjui; stella to nesaugo.",
+      "computerDescription": "„Claude Code“ naudoja jūsų „Claude“ paskyrą. Jei per 1,5 sekundės neatsako arba praneša apie klaidą, „stella“ tekstą taip pat siunčia jūsų organizacijos DI paslaugų teikėjui. Tuomet tekstą gali gauti abi paslaugos. Siunčiamas tekstas be garso, kartu su jūsų žodžiais, nurodymais ir toliau bendrinamu kontekstu. „stella“ jo nesaugo.",
       "lastInCloud": "Paskutinis taisymas atliktas debesyje.",
-      "nowInCloud": "Kol kas taisoma debesyje.",
+      "modelCloud": "Su šiuo modeliu tekstas siunčiamas į debesiją.",
+      "nowInCloud": "Tekstas siunčiamas į debesiją.",
       "reason": {
         "answerRefused": "„Claude Code“ atsakymo nepavyko panaudoti.",
         "failed": "„Claude Code“ neatsakė.",
@@ -944,10 +942,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Iki {limit, number} simbolių iš dokumento, kuriame esate, kad diktuojamas tekstas derėtų prie to, ką rašote.",
+        "summary": "Iki {limit, number} simbolių.",
         "title": "Bendrinti tekstą prieš žymeklį"
       },
       "windowTitle": {
         "description": "Padeda atskirti sutartį nuo pastabos. Langų pavadinimuose gali būti klientų ar bylų pavadinimų.",
+        "summary": "Pavadinime gali būti kliento vardas ar bylos pavadinimas.",
         "title": "Bendrinti lango pavadinimą"
       }
     },
@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: ankstesnė kopija su neišsaugotais pakeitimais gali būti dar atidaryta. Ją uždarę, rasite ją skiltyje „Nustatymai › Atidėti pakeitimai“ ir galėsite įkelti į stella kaip naują versiją.",
     "earlierEditsKeptTitle": "Ankstesni pakeitimai išlaikyti",
     "editingEndedTitle": "Redagavimas stella baigtas",
-    "editsSetAsideBody": "Neišsaugoti pakeitimai laikomi šiame kompiuteryje, skiltyje „Nustatymai › Atidėti pakeitimai“. Atidarykite ten aplanką ir įkelkite kopiją į stella kaip naują versiją.",
+    "editsSetAsideBody": "Neišsaugoti pakeitimai laikomi šiame kompiuteryje, skiltyje „Nustatymai › Atidėti pakeitimai“, paskyroje, su kuria juos atlikote. Jei dokumentas tebėra stella, atidarykite ten aplanką ir įkelkite kopiją kaip naują versiją.",
     "editsSetAsideTitle": "Pakeitimai atidėti",
     "finalizeDelayedPreserved": "Jūsų kopija šiame kompiuteryje išsaugota, o stella bandys dar kartą",
     "finalizeDelayedResumed": "stella netrukus bandys dar kartą",

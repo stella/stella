@@ -660,7 +660,6 @@
     },
     "plainText": "Texto sin formato",
     "plainTextPreview": "Vista previa sin formato",
-    "registryActiveTradeLicences": "Licencias de actividad vigentes",
     "registryAddCompanyFormat": "Añadir una plantilla de datos de empresa",
     "registryAddRegistryFormat": "Añadir una plantilla de resultado del registro",
     "registryClearDefaultFormat": "Borrar mi formato predeterminado",
@@ -684,7 +683,6 @@
     "registryFormatting": "Dando formato al resultado del registro…",
     "registryIdentifierSearchHint": "Introduce {identifiers}.",
     "registryLoading": "Cargando las conexiones con los registros…",
-    "registryNoActiveTradeLicences": "ARES no recoge ninguna licencia de actividad vigente.",
     "registryPreview": "Vista previa del registro mercantil",
     "registryPreviewAddress": "Domicilio registrado",
     "registryPreviewCompact": "Compacto",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Nombre de la empresa o número de registro",
     "registrySearching": "Buscando…",
     "registrySelect": "Seleccionar registro",
-    "registryTradeLicence": "Licencia de actividad",
-    "registryTradeRegisterUnavailable": "Los datos del registro de licencias de actividad no están disponibles temporalmente.",
     "registryUnavailable": "No hay registros habilitados para las jurisdicciones donde ejerces.",
     "registryUseAsDefaultFormat": "Usar siempre este formato",
     "removeSourceAppExclusion": "Volver a guardar nuevos recortes de <bdi>{source}</bdi>",
@@ -883,6 +879,7 @@
       "title": "Dar formato a las citas legales"
     },
     "cleanup": {
+      "appType": "Se comparte el tipo de aplicación, nunca su nombre.",
       "description": "Corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo.",
       "descriptionCloud": "stella IA también corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo.",
       "title": "Corregir con IA",
@@ -903,12 +900,13 @@
       "withdrawn": "El modelo que elegiste ya no está disponible, así que la corrección usa Automático."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "El texto va a Claude Code y a veces a la nube.",
       "cloud": "Nube",
       "cloudDescription": "El texto, no el audio, se envía a través de stella al proveedor de IA de tu organización, junto con tus palabras propias, tus instrucciones y lo que compartas más abajo; stella no lo guarda.",
-      "computer": "Tu ordenador",
-      "computerDescription": "El texto, no el audio, va a tu propia cuenta de Claude a través de Claude Code en este ordenador, junto con tus palabras propias, tus instrucciones y lo que compartas más abajo. Si Claude Code no se puede usar o tarda demasiado, lo mismo se envía a través de stella al proveedor de IA de tu organización; stella no lo guarda.",
+      "computerDescription": "Claude Code usa tu cuenta de Claude. Si no responde en 1,5 segundos o da un error, stella también envía el texto al proveedor de IA de tu organización. Ambos servicios pueden recibirlo. Se envía el texto sin el audio, con tus palabras personalizadas, tus instrucciones y el contexto que compartas abajo. stella no lo guarda.",
       "lastInCloud": "La última corrección se hizo en la nube.",
-      "nowInCloud": "Por ahora, la corrección se hace en la nube.",
+      "modelCloud": "Con este modelo, el texto se envía a la nube.",
+      "nowInCloud": "El texto se envía a la nube.",
       "reason": {
         "answerRefused": "No se pudo usar la respuesta de Claude Code.",
         "failed": "Claude Code no respondió.",
@@ -944,10 +942,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Hasta {limit, number} caracteres del documento en el que estás, para que el dictado encaje con lo que escribes.",
+        "summary": "Hasta {limit, number} caracteres.",
         "title": "Compartir el texto antes del cursor"
       },
       "windowTitle": {
         "description": "Ayuda a distinguir un contrato de una nota interna. Los títulos de ventana pueden contener nombres de clientes o asuntos.",
+        "summary": "El título puede incluir nombres de clientes o asuntos.",
         "title": "Compartir el título de la ventana"
       }
     },
@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: es posible que siga abierta una copia anterior con ediciones sin guardar. Cuando la cierres, la encontrarás en Configuración › Ediciones apartadas y podrás subirla a stella como una nueva versión.",
     "earlierEditsKeptTitle": "Se conservan las ediciones anteriores",
     "editingEndedTitle": "La edición en stella ha terminado",
-    "editsSetAsideBody": "Las ediciones sin guardar se conservan en este equipo, en Configuración › Ediciones apartadas. Abre allí la carpeta y sube la copia a stella como una nueva versión.",
+    "editsSetAsideBody": "Las ediciones sin guardar se conservan en este equipo, en Configuración › Ediciones apartadas, para la cuenta con la que las hiciste. Si el documento sigue en stella, abre allí la carpeta y sube la copia como una nueva versión.",
     "editsSetAsideTitle": "Ediciones apartadas",
     "finalizeDelayedPreserved": "Tu copia en este ordenador se conserva y stella volverá a intentarlo",
     "finalizeDelayedResumed": "stella volverá a intentarlo en breve",

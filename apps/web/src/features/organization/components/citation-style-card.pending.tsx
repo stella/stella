@@ -23,7 +23,17 @@ export const OrganizationCitationStyleRow = ({
 }) => (
   <SettingsRow
     control="value"
-    footer={example}
+    footer={
+      <div className="text-muted-foreground flex flex-col gap-1 text-xs">
+        <span>
+          <PendingText
+            barClassName="w-52 max-w-full"
+            id="settings.organization.citationStyle.hint"
+          />
+        </span>
+        {example}
+      </div>
+    }
     id={ROW_ID}
     title={
       title ?? (
@@ -40,7 +50,9 @@ export const OrganizationCitationStyleRow = ({
 
 /** The row while the organization's settings are on their way. */
 export const OrganizationCitationStyleCardPending = () => (
-  <OrganizationCitationStyleRow>
+  <OrganizationCitationStyleRow
+    example={<FaceLabelPending className="w-72 max-w-full" />}
+  >
     <FieldTriggerFace>
       <FaceLabelPending className="w-40" />
     </FieldTriggerFace>

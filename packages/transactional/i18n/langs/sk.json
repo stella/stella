@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Otvorte aplikáciu stella a prečítajte si ho.",
       "chatShared": "Otvorte aplikáciu stella a prečítajte si chat.",
+      "draftKept": "Otvorte aplikáciu stella a stiahnite si svoj koncept, kým nebude odstránený.",
       "inboxItem": "Otvorte aplikáciu stella a pozrite si podrobnosti.",
       "localRunLimitReset": "Otvorte aplikáciu stella a pokračujte v chate.",
       "mention": "Otvorte aplikáciu stella a prečítajte si komentár.",
@@ -95,6 +96,7 @@
     "chatComment": "V chate pribudol nový komentár",
     "chatShared": "Niekto s vami zdieľa chat",
     "comment": "K úlohe pribudol nový komentár",
+    "draftKept": "Váš uložený koncept zostal po vymazaní zachovaný",
     "inboundEmailRefused": "E-mail zaslaný do spisu nebol uložený",
     "inboxItemPassedOn": "Bola vám odovzdaná položka",
     "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",

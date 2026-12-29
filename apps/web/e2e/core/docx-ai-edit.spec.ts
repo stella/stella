@@ -83,6 +83,7 @@ const openDocxChat = async ({
   const open = async () => {
     await openSavedView(page, "Table", ready);
     await page
+      .getByRole("row")
       .getByRole("button", { exact: true, name: fileName })
       .filter({ hasText: fileName })
       .click(ready);
@@ -409,7 +410,9 @@ for (const { name, tag, isAnswered, isSaved } of [
         waitUntil: "domcontentloaded",
       });
       await openSavedView(page, "Table", ready);
+      // The chat beside the table can name the file too.
       await page
+        .getByRole("row")
         .getByRole("button", { exact: true, name: "Review agreement.docx" })
         .filter({ hasText: "Review agreement.docx" })
         .click(ready);

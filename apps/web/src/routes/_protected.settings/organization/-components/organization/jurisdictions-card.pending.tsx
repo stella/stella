@@ -23,11 +23,21 @@ export const OrganizationJurisdictionsRow = ({
 }) => (
   <SettingsRow
     control="value"
+    footer={
+      <div className="text-muted-foreground flex flex-col gap-1 text-xs">
+        <span>
+          <PendingText
+            barClassName="w-52 max-w-full"
+            id="settings.organization.practiceJurisdictionsDescription"
+          />
+        </span>
+      </div>
+    }
     title={
       title ?? (
         <PendingText
           barClassName="w-24"
-          id="settings.organization.practiceJurisdictions"
+          id="settings.organization.practiceCountries"
         />
       )
     }

@@ -20,6 +20,7 @@ import {
   canAuthenticateDevice,
   DEVICE_PRIVACY_AVAILABLE,
   setPrivacyBlurEnabled,
+  setShieldLanguage,
 } from "@/native/device-privacy";
 import { setKeyboardPins } from "@/native/keyboard-dictation";
 import {
@@ -76,6 +77,10 @@ export const DeviceLockGate = () => {
       setGate({ signInId, status: "unlocked" });
     }
   });
+
+  useExternalSyncEffect(() => {
+    setShieldLanguage(locale);
+  }, [locale]);
 
   useExternalSyncEffect(() => {
     if (!DEVICE_PRIVACY_AVAILABLE || session === null) {

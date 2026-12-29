@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
       "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
+      "draftKept": "<bdi>{actorName}</bdi> hat das Dokument oder die Version gelöscht, die Sie bearbeitet haben. Ihr gespeicherter Entwurf bleibt bis {keptUntil} erhalten.",
       "inboundEmailRefused": "Eine E-Mail von <bdi>{actorName}</bdi> wurde nicht abgelegt",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
@@ -147,6 +148,10 @@
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
+        },
+        "draftKept": {
+          "description": "Wenn jemand das Dokument oder die Version löscht, die Sie bearbeitet haben, und Ihr gespeicherter Entwurf erhalten bleibt.",
+          "title": "Aufbewahrte Entwürfe"
         },
         "inboundEmailRefused": {
           "description": "Wenn eine an eine Akte gesendete E-Mail nicht abgelegt wurde.",
@@ -275,6 +280,7 @@
         "keyRequired": "Für die KI ist ein Anbieterschlüssel erforderlich.",
         "ownKeys": "Die KI in dieser Organisation nutzt die Schlüssel unten."
       },
+      "keyNotChecked": "Der Schlüssel konnte nicht geprüft werden. Bitte versuchen Sie es erneut.",
       "modelForRole": "Modell für {role}",
       "modelIdPlaceholder": "Modelle suchen",
       "modelsByTask": "Modelle nach Aufgabe",
@@ -1100,7 +1106,10 @@
         "toggle": "Entwürfe mit KI erstellen"
       },
       "citationStyle": {
+        "detail": "Jede Person kann zum Kopieren aus Chat, Gesetzen und Bibliothek einen eigenen Zitierstil wählen. Gespeicherte Daten bleiben unverändert.",
         "example": "Beispiel:",
+        "hint": "So sieht ein Zitat nach dem Kopieren aus.",
+        "shortCzech": "Tschechischer Stil",
         "styles": {
           "cz": "Tschechischer Stil (ISO 690)",
           "eu": "Stil der EU-Institutionen",
@@ -1112,7 +1121,6 @@
       "connections": {
         "noneOffered": "SharePoint und OneDrive sind für diese Installation nicht eingerichtet. Bitten Sie die Person, die sie betreibt, sie einzurichten."
       },
-      "copyHandle": "Kurznamen kopieren",
       "copyOrganizationId": "ID kopieren",
       "dataBoxes": {
         "description": "Nachrichten, die von diesen Databoxen gesendet werden, werden als ausgehend abgelegt, Nachrichten an sie als eingehend. Änderungen gelten auch für bereits abgelegte Nachrichten.",
@@ -1205,22 +1213,27 @@
       },
       "logo": "Logo",
       "logoInvalid": "Wählen Sie ein PNG-, JPEG- oder WebP-Bild mit höchstens 5 MB.",
+      "mainCountry": "Standard",
+      "makeMain": "Als Standard festlegen",
       "matterNumbering": "Aktennummerierung",
       "memoryExtraction": {
         "description": "Wenn aktiviert, prüft stella zusammengefasste Chats im Hintergrund und schlägt Erinnerungen vor, die eine Person bestätigen muss, bevor sie den Assistenten beeinflussen. Dies läuft über den eigenen KI-Anbieterschlüssel Ihres Teams, lassen Sie es daher deaktiviert, sofern Sie diese Hintergrund-KI-Nutzung nicht über Ihren Schlüssel abrechnen möchten.",
         "summary": "Schlägt aus früheren Chats Erinnerungen vor, die eine Person bestätigt. Wird über Ihren eigenen Anbieterschlüssel abgerechnet.",
         "title": "Gedächtnis-Extraktion"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Benachrichtigungs-E-Mails und Push-Benachrichtigungen sagen nur, was passiert ist, nicht welche Aufgabe, Akte oder Person betroffen ist.",
         "title": "Details in Benachrichtigungen ausblenden"
       },
       "organizationData": "Kanzleidaten",
-      "organizationIdHint": "Ändert sich nie. Für Supportanfragen und Integrationen.",
+      "organizationIdHint": "Nur wenn der Support oder Ihre IT danach fragt.",
       "pastInvitations": "Frühere Einladungen",
       "pendingInvitations": "Ausstehende Einladungen",
+      "practiceCountries": "Länder Ihrer Tätigkeit",
+      "practiceCountriesDetail": "In der Suche steht das Recht des Standardlands an erster Stelle. Danach richten sich auch Zeitzone und Zitierstil, sofern Sie nichts anderes wählen. Wir schlagen Ihnen das passende Unternehmensregister vor. Der Chat kennt die ausgewählten Länder. Gespeicherte Daten bleiben unverändert.",
       "practiceJurisdictions": "Jurisdiktionen",
-      "practiceJurisdictionsDescription": "Das primäre steht an erster Stelle.",
+      "practiceJurisdictionsDescription": "Ihr Recht erscheint zuerst in der Suche, ihre Register als Vorschlag.",
       "privacyAndDetails": "Datenschutz und Details",
       "promptCaching": {
         "description": "Der Fachbegriff dafür ist Prompt-Caching. Wenn aktiviert, fügt stella Cache-Markierungen hinzu, sodass wiederholte KI-Anfragen über dasselbe Dokument oder denselben Chat ca. 10× weniger kosten und schneller abschließen. Zwischengespeicherte Prompts verbleiben bis zu 5 Minuten beim KI-Anbieter und sind auf Ihre Organisation beschränkt. Beim Deaktivieren sendet stella keine Cache-Markierungen mehr, Anbieter können jedoch weiterhin opportunistisch zwischenspeichern; nur ein Zero-Data-Retention-Vertrag mit dem Anbieter deaktiviert das serverseitige Caching vollständig.",
@@ -1511,6 +1524,7 @@
           "testTitle": "Anmeldung testen"
         }
       },
+      "supportId": "ID für den Support",
       "timePolicy": {
         "editWindow": "Tage, an denen ein Eintrag noch geändert werden kann",
         "editWindowHelp": "Gezählt ab dem Tag der Arbeit. Bei 0 nur an diesem Tag selbst.",
@@ -1526,10 +1540,14 @@
         "title": "Zeiterfassung"
       },
       "timeZone": {
-        "description": "Der Kalendertag für gesperrte Monate, Rechnungsdaten und fällige Arbeit.",
-        "followJurisdiction": "Der Hauptjurisdiktion folgen",
-        "followingJurisdiction": "Der Hauptjurisdiktion folgen ({timeZone})",
+        "choose": "Zeitzone wählen",
+        "description": "Legt fest, welcher Tag für Rechnungen, Fristen und Monatsabschlüsse gilt.",
+        "detail": "Wählen Sie eine Stadt, wenn Ihr Tag zu einer anderen Uhrzeit beginnt als im Standardland. Gespeicherte Daten bleiben unverändert.",
+        "followJurisdiction": "Nach Standardland",
+        "followingJurisdiction": "{timeZone} · nach Standardland",
+        "prague": "Prag",
         "title": "Zeitzone",
+        "untilChosen": "Bis dahin gilt UTC.",
         "updated": "Zeitzone aktualisiert"
       },
       "twoFactor": {

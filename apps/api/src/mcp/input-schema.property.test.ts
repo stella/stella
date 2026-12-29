@@ -19,18 +19,34 @@ import {
   schemaComparisonArbitrary,
 } from "@/api/tests/helpers/wire-json-schema";
 
+const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const isSafeKey = (key: string): boolean => !PROTOTYPE_KEYS.has(key);
+
 describe("MCP input contracts", () => {
   const validator = createWireSchemaValidator();
 
   test("map inputs retain their declared shape", async () => {
     const schema = plainRecord(v.unknown());
+    const mapInput = fc.oneof(
+      fc.jsonValue(),
+      fc.dictionary(
+        fc.oneof(fc.string(), fc.constantFrom(...PROTOTYPE_KEYS)),
+        fc.jsonValue({ maxDepth: 1 }),
+      ),
+    );
     await assertProperty(
       "map inputs retain their declared shape",
-      fc.property(fc.jsonValue(), (input) => {
+      fc.property(mapInput, (input) => {
         const parsed = v.safeParse(schema, input);
         expect(parsed.success).toBe(isRecord(input));
         if (parsed.success && isRecord(input)) {
-          expect(parsed.output).toEqual(input);
+          // The parser leaves out the names that reach an object's prototype;
+          // template fields cannot carry them either (`isSafeFieldPath`).
+          expect(parsed.output).toEqual(
+            Object.fromEntries(
+              Object.entries(input).filter(([key]) => isSafeKey(key)),
+            ),
+          );
         }
       }),
       { numRuns: 100, seed: propertySeed() },

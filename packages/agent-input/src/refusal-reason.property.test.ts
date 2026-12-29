@@ -95,6 +95,8 @@ const regionArb = fc.constantFrom(...COUNTRY_CODES);
 const languageSubtagArb = fc.oneof(
   fc.stringMatching(/^[a-z]{2}$/u),
   fc.constantFrom("cs", "sk", "de", "en", "fr", "nl", "nb", "no", "sv", "pt"),
+  // Ukrainian: `uk` is only a spelling of the United Kingdom, whose code is GB.
+  fc.constant("uk"),
   fc.constantFrom("in", "iw", "ji", "mo", "und", "alb", "bih", "geo", "cze"),
 );
 
@@ -148,8 +150,12 @@ describe("one country, however a model spells it", () => {
             named.ok &&
             home.language === language &&
             named.value.alpha2 === home.region;
+          const code = language.toUpperCase();
+          const isCountryCode =
+            named.ok &&
+            (named.value.alpha2 === code || named.value.alpha3 === code);
           const namesAnother =
-            named.ok && named.value.alpha3 !== expected && !isHomeTag;
+            isCountryCode && named.value.alpha3 !== expected && !isHomeTag;
           if (canonical && agrees && !namesAnother) {
             expect(read).toMatchObject({
               ok: true,
@@ -162,6 +168,13 @@ describe("one country, however a model spells it", () => {
       ),
       { numRuns: 2000 },
     );
+  });
+
+  test("the tag of Ukrainian in Ukraine reads as Ukraine", () => {
+    expect(normalizeCountry("uk-UA")).toMatchObject({
+      ok: true,
+      value: { alpha3: "UKR" },
+    });
   });
 
   test("no input containing a negation word reads as a country", async () => {

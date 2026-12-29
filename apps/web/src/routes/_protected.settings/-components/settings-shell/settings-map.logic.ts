@@ -215,8 +215,12 @@ export const SETTINGS_MENU = [
           { labelKey: "common.name" },
           { labelKey: "settings.organization.citationStyle.title" },
           {
-            labelKey: "settings.organization.practiceJurisdictions",
-            words: ["common.country"],
+            labelKey: "settings.organization.practiceCountries",
+            words: [
+              "common.country",
+              "settings.organization.practiceJurisdictions",
+            ],
+            names: ["Jurisdiction"],
           },
           { labelKey: "settings.organization.timeZone.title" },
           {
@@ -231,13 +235,15 @@ export const SETTINGS_MENU = [
             gate: "dataBoxes",
           },
           {
-            labelKey: "settings.organization.slug.title",
+            labelKey: "settings.organization.supportId",
+            names: ["Handle"],
             words: [
               "settings.words.webAddress",
+              "settings.organization.slug.title",
+              "admin.organizationId",
               "settings.organization.handleAndId",
             ],
           },
-          { labelKey: "admin.organizationId" },
           {
             labelKey: "admin.leaveOrganization",
             shownAs: "settings.organization.accessSummary",
@@ -734,7 +740,13 @@ const SETTINGS_FINDS: ReadonlyMap<string, readonly SettingsFind[]> = new Map(
     .map(({ finds, to }) => [to, finds]),
 );
 
-const profileLinks = [
+const earlierLinks = [
+  [
+    "settings.organization.practiceJurisdictions",
+    "settings.organization.practiceCountries",
+  ],
+  ["settings.organization.slug.title", "settings.organization.supportId"],
+  ["admin.organizationId", "settings.organization.supportId"],
   ["settings.account.preferredName", "settings.account.nameInWord"],
   ["settings.account.wordEditShortcut", "settings.account.initialsInWord"],
   ["settings.account.localePreferences", "settings.account.datesAndNumbers"],
@@ -762,7 +774,7 @@ export const settingAt = ({
     }
   }
   const target =
-    profileLinks.find(([previous]) => previous === hash)?.[1] ?? hash;
+    earlierLinks.find(([previous]) => previous === hash)?.[1] ?? hash;
   return SETTINGS_FINDS.get(pathname)?.find(
     ({ labelKey }) => labelKey === target,
   )?.labelKey;

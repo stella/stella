@@ -327,7 +327,7 @@
     "apps/api/src/handlers/docx-suggestions/revert.ts": 1,
     "apps/api/src/handlers/entities/join-folio-collab-room.ts": 1,
     "apps/api/src/handlers/entities/open-desktop-edit-session.ts": 1,
-    "apps/api/src/handlers/entities/versions/delete.ts": 2,
+    "apps/api/src/handlers/entities/versions/delete.ts": 1,
     "apps/api/src/handlers/expenses/delete.ts": 1,
     "apps/api/src/handlers/expenses/update.ts": 1,
     "apps/api/src/handlers/hosted-usage-webhook/dispatch.ts": 3,

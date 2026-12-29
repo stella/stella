@@ -528,6 +528,28 @@ describe("following a mention", () => {
     expect(search).toBe(`?comment=${commentId}`);
   });
 
+  test("on a kept draft names who deleted, until when it is kept, and links to the matter's saved drafts", async () => {
+    await showMention({
+      entityId: DOCUMENT_ID,
+      entityType: NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT,
+      kind: NOTIFICATION_KIND.DRAFT_KEPT,
+      metadata: {
+        actorName: "Radek Hovorka",
+        keptUntil: Date.parse("2026-12-31T09:00:00.000Z"),
+      },
+      workspaceId: TEST_MATTER_ID,
+    });
+    const link = (await screen.findByText("Radek Hovorka")).closest("a");
+    expect(link?.textContent).toContain(
+      "Radek Hovorka deleted the document or version you were editing. Your saved draft is kept until Dec 31, 2026.",
+    );
+    const { pathname } = new URL(
+      link?.getAttribute("href") ?? "",
+      "http://localhost:3000",
+    );
+    expect(pathname).toBe(`/workspaces/${TEST_MATTER_ID}/saved-drafts`);
+  });
+
   test("on a list item links to its matter's Lists, reserved characters escaped", async () => {
     for (const workspaceId of [TEST_MATTER_ID, RESERVED]) {
       await showMention({

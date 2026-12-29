@@ -59,7 +59,7 @@ test("saving a delivered file reports when deduplication prevents the requested 
             new SameBytesFiledError({
               message: "Already filed",
               entityId: existingId,
-              name: "Original agreement.docx",
+              documentName: "Original agreement.docx",
             }),
           ),
         ),

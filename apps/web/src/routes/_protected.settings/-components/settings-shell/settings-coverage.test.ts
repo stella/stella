@@ -81,6 +81,14 @@ const elementName = ({ name }: JSXOpeningElement): string =>
 const messageKeysIn = (node: Node): string[] => {
   const keys: string[] = [];
   walk(node, (child) => {
+    // The outer walk reads this component's title separately. Its detail
+    // describes the setting, while its children still name it in the row.
+    if (
+      child.type === "JSXOpeningElement" &&
+      elementName(child) === "DottedDetail"
+    ) {
+      return "skip-children";
+    }
     if (
       child.type === "JSXElement" &&
       NAMES_NOTHING.test(elementName(child.openingElement))
@@ -212,4 +220,19 @@ test("a title is read from an attribute, a condition and a tab's text", () => {
       </>);`,
     ),
   ).toEqual(["a.row", "a.one", "a.other", "a.list"]);
+});
+
+test("a dotted setting has a name and a help text, only the name goes in the map", () => {
+  expect(
+    titleKeysIn(
+      "page.tsx",
+      `const Page = () => (
+        <SettingsRow title={
+          <DottedDetail title={t("a.title")} detail={t("a.help")}>
+            {t("a.label")}
+          </DottedDetail>
+        } />
+      );`,
+    ).toSorted(),
+  ).toEqual(["a.label", "a.title"]);
 });

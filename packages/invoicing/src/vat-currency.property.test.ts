@@ -124,6 +124,12 @@ describe("homeCurrencyVat invariants", () => {
       fc.property(
         fc.constantFrom(...COUNTRIES),
         fc.constantFrom(...SOURCES),
+        fc.constantFrom(
+          { currency: "JPY", units: 1n },
+          { currency: "USD", units: 100n },
+          { currency: "KWD", units: 1000n },
+          { currency: "CLF", units: 10_000n },
+        ),
         positiveDecimalArb.filter(
           ({ coefficient, scale }) =>
             // Keep rates in a realistic exchange-rate band so inverted ECB rates stay within safe integers.
@@ -131,9 +137,10 @@ describe("homeCurrencyVat invariants", () => {
             coefficient <= 10_000n * 10n ** BigInt(scale),
         ),
         fc.array(bucketArb, { maxLength: 6 }),
-        (country, source, rate, vatBreakdown) => {
+        (country, source, { currency, units }, rate, vatBreakdown) => {
           const converted = homeCurrencyVat({
             country,
+            currency,
             source,
             rate: rate.text,
             vatBreakdown,
@@ -151,15 +158,18 @@ describe("homeCurrencyVat invariants", () => {
             const actual = converted.byRate[index]?.vatAmountMinor;
             expect(actual).toBeDefined();
             const scalePow = 10n ** BigInt(rate.scale);
+            // The three home currencies all have 100 minor units per unit.
+            const scaled = BigInt(bucket.vatAmountMinor) * 100n;
             const [numerator, denominator] =
               basis === "home_per_foreign"
-                ? [BigInt(bucket.vatAmountMinor) * rate.coefficient, scalePow]
-                : [BigInt(bucket.vatAmountMinor) * scalePow, rate.coefficient];
+                ? [scaled * rate.coefficient, scalePow * units]
+                : [scaled * scalePow, rate.coefficient * units];
             expectHalfAwayFromZero(BigInt(actual ?? 0), numerator, denominator);
           }
 
           const negated = homeCurrencyVat({
             country,
+            currency,
             source,
             rate: rate.text,
             vatBreakdown: vatBreakdown.map((bucket) => ({

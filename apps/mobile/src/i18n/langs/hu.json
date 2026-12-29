@@ -1138,6 +1138,7 @@
       "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
       "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
       "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
+      "draftKept": "<bdi>{actorName}</bdi> törölte az Ön által szerkesztett dokumentumot vagy verziót. Mentett piszkozatának megőrzési határideje: {keptUntil}.",
       "inboundEmailRefused": "<bdi>{actorName}</bdi>: egy e-mail nem került iktatásra",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
       "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
@@ -1180,6 +1181,10 @@
         "comment": {
           "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
           "title": "Megjegyzések feladatokhoz"
+        },
+        "draftKept": {
+          "description": "Amikor valaki törli az Ön által szerkesztett dokumentumot vagy verziót, és a mentett piszkozata megmarad.",
+          "title": "Megőrzött piszkozatok"
         },
         "inboundEmailRefused": {
           "description": "Amikor egy ügynek küldött e-mail nem kerül iktatásra.",

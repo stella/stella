@@ -1,6 +1,10 @@
 import { useId, useRef } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -36,7 +40,6 @@ import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportFileName } from "@/lib/export-download";
 import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
-import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { queryView, queryViewError } from "@/lib/query-view.logic";
 import {
   FULL_DATE_MEDIUM_TIME_FORMAT,
@@ -46,20 +49,31 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
 import type { RecoveryDraft } from "@/lib/workspaces/queries/entity-versions";
 
-type DocumentTarget = { workspaceId: string; entityId: string };
+type DraftsTarget = {
+  workspaceId: string;
+  /** Null for the matter's drafts, those of deleted documents too. */
+  entityId: string | null;
+};
 
-export const RecoveryDrafts = (target: DocumentTarget) => {
+/**
+ * The drafts this person may recover: their own, and as an administrator
+ * everybody's, as the server decides. Over a document's versions they appear
+ * only when there are some.
+ */
+export const RecoveryDrafts = (target: DraftsTarget) => {
   const role = queryView(useQuery(roleOptions));
   useQueryViewError(role, "RecoveryDrafts:role");
   if (role.type !== "items" || queryViewError(role) !== undefined) {
     return <QueryViewFeedback view={role} />;
   }
-  return hasOrganizationManagementAccess(role.items) ? (
-    <DraftList {...target} />
-  ) : null;
+  return <DraftList {...target} role={role.items} />;
 };
 
-const DraftList = ({ workspaceId, entityId }: DocumentTarget) => {
+const DraftList = ({
+  workspaceId,
+  entityId,
+  role,
+}: DraftsTarget & { role: string }) => {
   const t = useTranslations();
   const format = useFormatter();
   const { activeOrganizationId, id } = useAuthenticatedUser();
@@ -69,9 +83,20 @@ const DraftList = ({ workspaceId, entityId }: DocumentTarget) => {
     entityId,
     organizationId: activeOrganizationId,
     userId: id,
+    role,
   });
-  const view = queryView(useQuery(options));
+  const list = useInfiniteQuery(options);
+  const view = queryView(list, {
+    isEmpty: ({ pages }) => pages.every(({ drafts }) => drafts.length === 0),
+  });
   useQueryViewError(view, "RecoveryDrafts:list");
+  if (entityId === null && view.type === "empty") {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {t("fileDetail.recoveryDraftsEmpty")}
+      </p>
+    );
+  }
   // A refusal after a permission change also hides previously loaded rows.
   if (view.type !== "items" || queryViewError(view) !== undefined) {
     return (
@@ -83,27 +108,30 @@ const DraftList = ({ workspaceId, entityId }: DocumentTarget) => {
   }
   // React can still be displaying a row when the cache records a refusal.
   const canDownload = (draft: RecoveryDraft) => {
-    const role = client.getQueryState(roleOptions.queryKey);
-    const list = client.getQueryState(options.queryKey);
+    const current = client.getQueryState(roleOptions.queryKey);
+    const listed = client.getQueryState(options.queryKey);
     return (
-      role?.status === "success" &&
-      hasOrganizationManagementAccess(role.data) &&
-      list?.status === "success" &&
-      list.data?.includes(draft) === true
+      current?.status === "success" &&
+      current.data === role &&
+      listed?.status === "success" &&
+      listed.data?.pages.some(({ drafts }) => drafts.includes(draft)) === true
     );
   };
+  const shown = view.items.pages.flatMap(({ drafts }) => drafts);
   return (
     <ListGroup className="m-2">
       <ListGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>
             {t("fileDetail.recoveryDrafts")}
-            <ListGroupCount count={format.number(view.items.length)} />
+            {!list.hasNextPage && (
+              <ListGroupCount count={format.number(shown.length)} />
+            )}
           </ListGroupTitle>
         </ListGroupHeading>
       </ListGroupHeader>
       <List>
-        {view.items.map((draft) => (
+        {shown.map((draft) => (
           <DraftRow
             key={JSON.stringify([
               activeOrganizationId,
@@ -119,11 +147,27 @@ const DraftList = ({ workspaceId, entityId }: DocumentTarget) => {
           />
         ))}
       </List>
+      {list.hasNextPage && (
+        <Button
+          className="w-fit"
+          disabled={list.isFetching}
+          disabledReason={t("common.loading")}
+          loading={list.isFetchingNextPage}
+          onClick={() =>
+            detached(list.fetchNextPage(), "recovery-drafts.next-page")
+          }
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          {t("common.loadMore")}
+        </Button>
+      )}
     </ListGroup>
   );
 };
 
-type DraftRowProps = DocumentTarget & {
+type DraftRowProps = DraftsTarget & {
   draft: RecoveryDraft;
   canDownload: (draft: RecoveryDraft) => boolean;
 };
@@ -162,7 +206,7 @@ const DraftRow = ({
       closeWarning();
       const result = await fetchAuthenticatedDownload({
         url: apiUrl(
-          `/entities/${encodeURIComponent(workspaceId)}/entity/${encodeURIComponent(entityId)}/recovery-drafts/${encodeURIComponent(draft.id)}`,
+          `/entities/${encodeURIComponent(workspaceId)}${entityId === null ? "" : `/entity/${encodeURIComponent(entityId)}`}/recovery-drafts/${encodeURIComponent(draft.id)}`,
         ),
       });
       if (!isCurrent()) {
@@ -206,6 +250,13 @@ const DraftRow = ({
           {" · "}
           {formatFileSize(draft.sizeBytes, format)}
         </ListItemDescription>
+        {draft.startedFromVersion !== null && (
+          <ListItemDescription>
+            {t("fileDetail.recoveryDraftStartedFrom", {
+              version: draft.startedFromVersion,
+            })}
+          </ListItemDescription>
+        )}
         <ListItemDescription variant="paragraph">
           <Tooltip
             content={format.dateTime(expires, FULL_DATE_MEDIUM_TIME_FORMAT)}

@@ -1,0 +1,5 @@
+{
+  "add-column": "One nullable column without a default, so the statement changes only the catalog. The lock is awaited up to 1s and the statement runs up to 5s.",
+  "add-constraint": "desktop_edit_sessions_close_reason_check, desktop_edit_sessions_document_check, notifications_kind_check, notifications_entity_type_check and owed_work_kind_check are added NOT VALID, so no row is scanned and the statements change only the catalog; online constraint entries validate them after deploy. Each lock is awaited up to 1s and each statement runs up to 5s.",
+  "alter-column": "Two DROP NOT NULL on desktop_edit_sessions: each clears a catalog flag and scans or rewrites no row. Each lock is awaited up to 1s and each statement runs up to 5s."
+}

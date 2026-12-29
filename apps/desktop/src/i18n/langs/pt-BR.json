@@ -660,7 +660,6 @@
     },
     "plainText": "Texto simples",
     "plainTextPreview": "Prévia em texto simples",
-    "registryActiveTradeLicences": "Licenças de atividade vigentes",
     "registryAddCompanyFormat": "Adicionar modelo de dados da empresa",
     "registryAddRegistryFormat": "Adicionar um modelo de resultado do registro",
     "registryClearDefaultFormat": "Limpar meu formato padrão",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formatando o resultado do registro…",
     "registryIdentifierSearchHint": "Insira {identifiers}.",
     "registryLoading": "Carregando as conexões com os registros…",
-    "registryNoActiveTradeLicences": "O ARES não lista nenhuma licença de atividade vigente.",
     "registryPreview": "Prévia do registro comercial",
     "registryPreviewAddress": "Endereço registrado",
     "registryPreviewCompact": "Compacto",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Nome da empresa ou número de registro",
     "registrySearching": "Pesquisando…",
     "registrySelect": "Selecionar registro",
-    "registryTradeLicence": "Licença de atividade",
-    "registryTradeRegisterUnavailable": "Os dados do registro de licenças de atividade estão temporariamente indisponíveis.",
     "registryUnavailable": "Nenhum registro está habilitado para as jurisdições em que você atua.",
     "registryUseAsDefaultFormat": "Sempre usar este formato",
     "removeSourceAppExclusion": "Voltar a salvar novos recortes de <bdi>{source}</bdi>",
@@ -883,6 +879,7 @@
       "title": "Formatar citações legais"
     },
     "cleanup": {
+      "appType": "Compartilha o tipo de app, nunca o nome.",
       "description": "Corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail.",
       "descriptionCloud": "A stella IA também corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail.",
       "title": "Revisar com IA",
@@ -903,12 +900,13 @@
       "withdrawn": "O modelo escolhido não está mais disponível, então a revisão usa o Automático."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "O texto vai ao Claude Code e às vezes à nuvem.",
       "cloud": "Nuvem",
       "cloudDescription": "O texto, não o áudio, é enviado pela stella ao provedor de IA da sua organização, com suas palavras próprias, suas instruções e o que você compartilha abaixo; a stella não o armazena.",
-      "computer": "Seu computador",
-      "computerDescription": "O texto, não o áudio, vai para a sua própria conta do Claude pelo Claude Code neste computador, com suas palavras próprias, suas instruções e o que você compartilha abaixo. Se o Claude Code não puder ser usado ou demorar demais, tudo isso é enviado pela stella ao provedor de IA da sua organização; a stella não o armazena.",
+      "computerDescription": "O Claude Code usa sua conta do Claude. Se não responder em 1,5 segundo ou indicar um erro, a stella também envia o texto ao provedor de IA da sua organização. Os dois serviços podem recebê-lo. O texto é enviado sem o áudio, com suas palavras personalizadas, instruções e o contexto que você compartilhar abaixo. A stella não o armazena.",
       "lastInCloud": "A última revisão foi feita na nuvem.",
-      "nowInCloud": "Por enquanto, a revisão é feita na nuvem.",
+      "modelCloud": "Com este modelo, seu texto vai para a nuvem.",
+      "nowInCloud": "Seu texto vai para a nuvem.",
       "reason": {
         "answerRefused": "Não foi possível usar a resposta do Claude Code.",
         "failed": "O Claude Code não respondeu.",
@@ -944,10 +942,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Até {limit, number} caracteres do documento em que você está, para que o ditado combine com o que você escreve.",
+        "summary": "Até {limit, number} caracteres.",
         "title": "Compartilhar o texto antes do cursor"
       },
       "windowTitle": {
         "description": "Ajuda a distinguir um contrato de um memorando. Títulos de janela podem conter nomes de clientes ou casos.",
+        "summary": "O título pode conter nomes de clientes ou casos.",
         "title": "Compartilhar o título da janela"
       }
     },
@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: uma cópia anterior com edições não salvas ainda pode estar aberta. Depois de fechá-la, você a encontrará em Configurações › Edições deixadas de lado e poderá enviá-la à stella como nova versão.",
     "earlierEditsKeptTitle": "Edições anteriores mantidas",
     "editingEndedTitle": "Edição encerrada na stella",
-    "editsSetAsideBody": "As edições não salvas ficam neste computador em Configurações › Edições deixadas de lado. Abra a pasta ali e envie a cópia à stella como nova versão.",
+    "editsSetAsideBody": "As edições não salvas ficam neste computador em Configurações › Edições deixadas de lado, na conta com que você as fez. Se o documento ainda estiver na stella, abra a pasta ali e envie a cópia como nova versão.",
     "editsSetAsideTitle": "Edições deixadas de lado",
     "finalizeDelayedPreserved": "Sua cópia neste computador é mantida, e a stella tentará novamente",
     "finalizeDelayedResumed": "A stella tentará novamente em breve",

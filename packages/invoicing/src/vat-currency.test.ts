@@ -104,6 +104,7 @@ describe("VAT currency", () => {
     // 3 US cents at 1.2 USD/EUR is exactly 2.5 euro cents; a pre-rounded
     // inverse (0.833333333333) would give 2.
     const result = homeCurrencyVat({
+      currency: "USD",
       country: "SK",
       rate: "1.2",
       source: "ECB",
@@ -120,8 +121,31 @@ describe("VAT currency", () => {
     expect(Number(result.totalVatAmountMinor)).toBe(3);
   });
 
+  test("a three-decimal invoice keeps the half cent until the inverse conversion", () => {
+    const result = homeCurrencyVat({
+      country: "SK",
+      currency: "KWD",
+      rate: "1.2",
+      source: "ECB",
+      vatBreakdown: [6, 5].map((amount) => ({
+        vatRateBps: 2300,
+        vatTreatment: "domestic_vat",
+        netAmountMinor: cents(0),
+        vatAmountMinor: cents(amount),
+        grossAmountMinor: cents(amount),
+      })),
+    });
+    // 0.006 / 1.2 = 0.005 EUR; 0.005 / 1.2 falls below half a cent.
+    expect(result.byRate.map((row) => row.vatAmountMinor)).toEqual([
+      cents(1),
+      cents(0),
+    ]);
+    expect(result.totalVatAmountMinor).toBe(cents(1));
+  });
+
   test("rounds every VAT bucket half-up to the minor unit", () => {
     const result = homeCurrencyVat({
+      currency: "USD",
       country: "PL",
       rate: "4.005",
       source: "NBP",
@@ -142,6 +166,7 @@ describe("VAT currency", () => {
     const convert = (amount: number, rate: string) =>
       Number(
         homeCurrencyVat({
+          currency: "USD",
           country: "PL",
           rate,
           source: "NBP",
@@ -172,6 +197,7 @@ describe("VAT currency", () => {
         fc.constantFrom("CNB", "ECB"),
         (amounts, rateThousandths, source) => {
           const result = homeCurrencyVat({
+            currency: "USD",
             country: source === "ECB" ? "SK" : "CZ",
             rate: `${Math.floor(rateThousandths / 1000)}.${String(rateThousandths % 1000).padStart(3, "0")}`,
             source,

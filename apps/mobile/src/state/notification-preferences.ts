@@ -60,6 +60,7 @@ const kindEntries = {
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: channelSetSchema,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: channelSetSchema,
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: channelSetSchema,
+  [NOTIFICATION_KIND.DRAFT_KEPT]: v.optional(channelSetSchema),
   [NOTIFICATION_KIND.ANNOUNCEMENT]: channelSetSchema,
 } as const satisfies Record<
   NotificationKind,

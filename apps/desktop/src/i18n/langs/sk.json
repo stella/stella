@@ -660,7 +660,6 @@
     },
     "plainText": "Obyčajný text",
     "plainTextPreview": "Ukážka obyčajného textu",
-    "registryActiveTradeLicences": "Aktívne živnosti",
     "registryAddCompanyFormat": "Pridať vzor špecifikácie spoločnosti",
     "registryAddRegistryFormat": "Pridať vzor výsledku z registra",
     "registryClearDefaultFormat": "Zrušiť môj predvolený formát",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formátuje sa výsledok z registra…",
     "registryIdentifierSearchHint": "Zadajte {identifiers}.",
     "registryLoading": "Načítavajú sa pripojenia k registrom…",
-    "registryNoActiveTradeLicences": "ARES neuvádza žiadne aktívne živnosti.",
     "registryPreview": "Náhľad obchodného registra",
     "registryPreviewAddress": "Registrovaná adresa",
     "registryPreviewCompact": "Kompaktné",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Názov spoločnosti alebo registračné číslo",
     "registrySearching": "Vyhľadáva sa…",
     "registrySelect": "Vybrať register",
-    "registryTradeLicence": "Živnosť",
-    "registryTradeRegisterUnavailable": "Údaje zo živnostenského registra sú dočasne nedostupné.",
     "registryUnavailable": "Pre vaše jurisdikcie nie sú povolené žiadne registre.",
     "registryUseAsDefaultFormat": "Vždy používať tento formát",
     "removeSourceAppExclusion": "Znova ukladať nové výstrižky z aplikácie <bdi>{source}</bdi>",
@@ -883,6 +879,7 @@
       "title": "Formátovať právne citácie"
     },
     "cleanup": {
+      "appType": "Zdieľa sa typ aplikácie, nie jej názov.",
       "description": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "descriptionCloud": "stella AI navyše opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "title": "Upraviť pomocou AI",
@@ -903,12 +900,13 @@
       "withdrawn": "Zvolený model už nie je k dispozícii, úprava preto beží automaticky."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "Text smeruje do Claude Code a niekedy aj do cloudu.",
       "cloud": "Cloud",
       "cloudDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
-      "computer": "Váš počítač",
-      "computerDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez Claude Code na tomto počítači do vášho vlastného účtu Claude. Keď sa Claude Code nedá použiť alebo mu to trvá príliš dlho, odošle sa to isté cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
+      "computerDescription": "Claude Code používa váš účet Claude. Ak do 1,5 sekundy neodpovie alebo ohlási chybu, stella odošle text aj poskytovateľovi AI vašej organizácie. Text potom môžu dostať obe služby. Odosiela sa text bez zvuku spolu s vlastnými slovami, pokynmi a kontextom, ktorý zdieľate nižšie. stella ho neukladá.",
       "lastInCloud": "Posledná úprava prebehla v cloude.",
-      "nowInCloud": "Úprava zatiaľ beží v cloude.",
+      "modelCloud": "S týmto modelom sa text odosiela do cloudu.",
+      "nowInCloud": "Váš text sa odosiela do cloudu.",
       "reason": {
         "answerRefused": "Odpoveď z Claude Code sa nedala použiť.",
         "failed": "Claude Code neodpovedal.",
@@ -944,10 +942,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Najviac {limit, number} znakov dokumentu, v ktorom ste, aby diktát nadviazal na to, čo píšete.",
+        "summary": "Najviac {limit, number} znakov.",
         "title": "Zdieľať text pred kurzorom"
       },
       "windowTitle": {
         "description": "Pomôže odlíšiť zmluvu od internej poznámky. Názvy okien môžu obsahovať mená klientov alebo názvy spisov.",
+        "summary": "Názvy okien môžu obsahovať mená klientov alebo názvy spisov.",
         "title": "Zdieľať názov okna"
       }
     },
@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: staršia kópia s neuloženými úpravami môže byť stále otvorená. Keď ju zatvoríte, nájdete ju v Nastaveniach › Odložené úpravy a môžete ju nahrať do aplikácie stella ako novú verziu.",
     "earlierEditsKeptTitle": "Skoršie úpravy zostali zachované",
     "editingEndedTitle": "Úpravy v aplikácii stella sa skončili",
-    "editsSetAsideBody": "Neuložené úpravy zostávajú v tomto počítači v Nastaveniach › Odložené úpravy. Otvorte tam priečinok a nahrajte kópiu do aplikácie stella ako novú verziu.",
+    "editsSetAsideBody": "Neuložené úpravy zostávajú v tomto počítači v Nastaveniach › Odložené úpravy, a to pre účet, v ktorom vznikli. Ak je dokument v aplikácii stella naďalej k dispozícii, otvorte tam priečinok a nahrajte kópiu ako novú verziu.",
     "editsSetAsideTitle": "Úpravy odložené",
     "finalizeDelayedPreserved": "Vaša kópia v tomto počítači zostáva zachovaná a stella to skúsi znova",
     "finalizeDelayedResumed": "stella to o chvíľu skúsi znova",

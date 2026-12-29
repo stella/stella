@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  passageNamedBy,
   sharePassages,
   verifiedPassageTexts,
   withGradingSource,
@@ -19,17 +20,23 @@ describe("sharePassages", () => {
       fc.property(
         fc.array(fc.array(fc.string({ minLength: 1 }).filter(hasVisibleText))),
         (passagesByItem) => {
-          const { unique, labeled } = sharePassages(
+          const shared = sharePassages(
             passagesByItem.map((passages) => ({ passages })),
           );
+          const { unique, labeled } = shared;
           expect(new Set(unique).size).toBe(unique.length);
-          for (const {
-            item: { passages },
-            labels,
-          } of labeled) {
-            const recovered = labels.map(
-              (label) => unique[Number(label.slice(1)) - 1],
-            );
+          const allLabels = new Set(labeled.flatMap(({ labels }) => labels));
+          for (const [
+            itemIndex,
+            {
+              item: { passages },
+            },
+          ] of labeled.entries()) {
+            // Labels only other items list resolve to nothing here.
+            const recovered = [...allLabels].flatMap((label) => {
+              const named = passageNamedBy({ shared, itemIndex, label });
+              return named.status === "cited" ? [named.text] : [];
+            });
             expect(new Set(recovered)).toEqual(new Set(passages));
           }
         },

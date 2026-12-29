@@ -36,32 +36,42 @@ type CheckerResult = {
   stdout: string;
 };
 
-const decoder = new TextDecoder();
-
 const TIMEOUTS = `
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '30s';
 `;
 
-const runScript = (script: string, args: readonly string[]): CheckerResult => {
-  const result = Bun.spawnSync(
-    ["bun", path.join(import.meta.dir, script), ...args],
-    { cwd: path.resolve(import.meta.dir, "..") },
-  );
+// The scripts read the whole migration tree, which takes seconds and grows with
+// it. Only the cases about the command line itself run them, with this limit.
+const CLI_TIMEOUT_MS = 30_000;
 
-  return {
-    exitCode: result.exitCode,
-    stderr: decoder.decode(result.stderr),
-    stdout: decoder.decode(result.stdout),
-  };
+const runScript = async (
+  script: string,
+  args: readonly string[],
+): Promise<CheckerResult> => {
+  const child = Bun.spawn(
+    ["bun", path.join(import.meta.dir, script), ...args],
+    {
+      cwd: path.resolve(import.meta.dir, ".."),
+      stderr: "pipe",
+      stdout: "pipe",
+    },
+  );
+  const [exitCode, stderr, stdout] = await Promise.all([
+    child.exited,
+    new Response(child.stderr).text(),
+    new Response(child.stdout).text(),
+  ]);
+
+  return { exitCode, stderr, stdout };
 };
 
-const runCheckerOn = (...args: string[]): CheckerResult =>
-  runScript("check-migration-safety.ts", args);
-const runIndexReadersOn = (...args: string[]): CheckerResult =>
-  runScript("migration-index-readers.ts", args);
+const runCheckerCli = async (...args: string[]) =>
+  await runScript("check-migration-safety.ts", args);
+const runIndexReadersCli = async (...args: string[]) =>
+  await runScript("migration-index-readers.ts", args);
 
-const runCheckerOnSource = (sql: string): CheckerResult => {
+const runCheckerCliOnSource = async (sql: string) => {
   const directory = mkdtempSync(
     path.join(tmpdir(), "stella-migration-safety-"),
   );
@@ -70,54 +80,73 @@ const runCheckerOnSource = (sql: string): CheckerResult => {
   writeFileSync(file, sql);
 
   try {
-    return runCheckerOn(file);
+    return await runCheckerCli(file);
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
 };
 
-// Every fixture sets the timeouts the file invariants require, so each test
-// exercises only the rule it names.
-const runChecker = (sql: string): CheckerResult =>
-  runCheckerOnSource(`${TIMEOUTS}${sql}`);
-
-const expectClean = (result: CheckerResult) => {
+const expectCliClean = (result: CheckerResult) => {
   expect(result.stderr).toBe("");
   expect(result.exitCode).toBe(0);
 };
 
-// Property samples run the checker in process. Outside the repository, like
-// the temporary files runChecker writes, so a corpus read sorts it first.
-const PROPERTY_MIGRATION = "../property-sample/migration.sql";
+// Outside the repository, so a corpus read sorts the sample first.
+const SAMPLE_MIGRATION = "../property-sample/migration.sql";
 
-const findingsIn = (sql: string) =>
-  checkMigrationSources([
-    { file: PROPERTY_MIGRATION, source: `${TIMEOUTS}${sql}` },
-  ]).flatMap(({ invariantFindings, guardedFindings, acknowledgementErrors }) =>
-    invariantFindings.concat(guardedFindings, acknowledgementErrors),
+const checkSource = (source: string, file = SAMPLE_MIGRATION) =>
+  checkMigrationSources([{ file, source }]).flatMap(
+    ({ invariantFindings, guardedFindings, acknowledgementErrors }) =>
+      invariantFindings.concat(guardedFindings, acknowledgementErrors),
   );
 
-const expectFinding = (result: CheckerResult, ruleId: string) => {
-  expect(result.stderr).toContain(`[${ruleId}]`);
-  expect(result.exitCode).toBe(1);
+type Findings = ReturnType<typeof checkSource>;
+
+// Every fixture sets the timeouts the file invariants require, so each test
+// exercises only the rule it names.
+const findingsIn = (sql: string) => checkSource(`${TIMEOUTS}${sql}`);
+
+const ruleIdsOf = (findings: Findings) => findings.map(({ ruleId }) => ruleId);
+
+const messagesOf = (findings: Findings) =>
+  findings
+    .map(({ description, guidance }) => `${description}\n${guidance ?? ""}`)
+    .join("\n");
+
+const expectClean = (findings: Findings) => {
+  expect(findings).toEqual([]);
+};
+
+const expectFinding = (findings: Findings, ruleId: string) => {
+  expect(ruleIdsOf(findings)).toContain(ruleId);
 };
 
 describe("check-migration-safety", () => {
   describe("baseline", () => {
-    it("passes the full no-argument scan of the migration tree", () => {
-      // The default scan walks every migration not listed in the baseline, so
-      // the standalone checker stays usable for developers.
-      expectClean(runCheckerOn());
-    });
+    // The default scan walks every migration not listed in the baseline, so
+    // the standalone checker stays usable for developers.
+    // timeout: runs a script that reads the whole migration tree
+    it(
+      "passes the full no-argument scan of the migration tree",
+      async () => {
+        expectCliClean(await runCheckerCli());
+      },
+      CLI_TIMEOUT_MS,
+    );
 
-    it("skips a baselined applied migration", () => {
-      const result = runCheckerOn(
-        "apps/api/drizzle/20260429220500_global-search-unaccent/migration.sql",
-      );
+    // timeout: the same limit for every case that runs a script
+    it(
+      "skips a baselined applied migration",
+      async () => {
+        const result = await runCheckerCli(
+          "apps/api/drizzle/20260429220500_global-search-unaccent/migration.sql",
+        );
 
-      expect(result.stdout).toContain("Skipping");
-      expectClean(result);
-    });
+        expect(result.stdout).toContain("Skipping");
+        expectCliClean(result);
+      },
+      CLI_TIMEOUT_MS,
+    );
 
     it("lists only migration files that exist", () => {
       const entries = readFileSync("scripts/migration-baseline.txt", "utf-8")
@@ -132,28 +161,28 @@ describe("check-migration-safety", () => {
 
   describe("file invariants", () => {
     it("requires lock_timeout and statement_timeout", () => {
-      const result = runCheckerOnSource(`
+      const result = checkSource(`
         ALTER TABLE "documents" ADD COLUMN "status" text;
       `);
 
       expectFinding(result, "missing-lock-timeout");
-      expect(result.stderr).toContain("[missing-statement-timeout]");
+      expectFinding(result, "missing-statement-timeout");
     });
 
     it("requires the timeouts before the first migration operation", () => {
-      const result = runCheckerOnSource(`
+      const result = checkSource(`
         ALTER TABLE "documents" ADD COLUMN "status" text;
         SET LOCAL lock_timeout = '1s';
         SET LOCAL statement_timeout = '30s';
       `);
 
       expectFinding(result, "missing-lock-timeout");
-      expect(result.stderr).toContain("[missing-statement-timeout]");
+      expectFinding(result, "missing-statement-timeout");
     });
 
     it("accepts session-level timeouts around a split transaction", () => {
       expectClean(
-        runCheckerOnSource(`
+        checkSource(`
           SET lock_timeout = '1s';
           SET statement_timeout = '10min';
           COMMIT;
@@ -181,7 +210,7 @@ describe("check-migration-safety", () => {
         "SET search_path = pg_catalog, pg_temp, public",
       ]) {
         expectFinding(
-          runChecker(reviewedDefiner(options)),
+          findingsIn(reviewedDefiner(options)),
           "security-definer-search-path",
         );
       }
@@ -189,7 +218,7 @@ describe("check-migration-safety", () => {
 
     it("accepts a canonical SECURITY DEFINER search path", () => {
       expectClean(
-        runChecker(
+        findingsIn(
           reviewedDefiner("SET search_path = pg_catalog, public, pg_temp"),
         ),
       );
@@ -203,7 +232,7 @@ describe("check-migration-safety", () => {
       "SET search_path = pg_temp_3, public, pg_temp",
     ])("rejects non-canonical search path %s", (options) => {
       expectFinding(
-        runChecker(reviewedDefiner(options)),
+        findingsIn(reviewedDefiner(options)),
         "security-definer-search-path",
       );
     });
@@ -213,31 +242,31 @@ describe("check-migration-safety", () => {
         "SET search_path = pg_catalog, pg_temp SET search_path = public",
         "SET search_path = pg_temp SET search_path = pg_catalog, pg_temp",
       ]) {
-        const result = runChecker(reviewedDefiner(options));
+        const result = findingsIn(reviewedDefiner(options));
 
         expectFinding(result, "security-definer-search-path");
-        expect(result.stderr).toContain(
+        expect(messagesOf(result)).toContain(
           "function probe has a repeated search_path setting",
         );
       }
     });
 
     it("rejects repeated ALTER FUNCTION search_path settings", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         ALTER FUNCTION probe()
         SET search_path = pg_catalog, pg_temp
         SET search_path = public;
       `);
 
       expectFinding(result, "security-definer-search-path");
-      expect(result.stderr).toContain(
+      expect(messagesOf(result)).toContain(
         "function probe has a repeated search_path setting",
       );
     });
 
     it("rejects a non-canonical ALTER FUNCTION search path", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           ALTER FUNCTION public.entity_feature_gate_value(text, jsonb)
           SET search_path = public;
         `),
@@ -252,40 +281,40 @@ describe("check-migration-safety", () => {
       'ALTER FUNCTION f(int) SET "search_path" = public;',
       'ALTER FUNCTION f(int) SET "search_path" = pg_catalog, pg_temp;',
     ])("rejects ALTER FUNCTION search path reset or quoted name %s", (sql) => {
-      expectFinding(runChecker(sql), "security-definer-search-path");
+      expectFinding(findingsIn(sql), "security-definer-search-path");
     });
 
     it("accepts a canonical ALTER FUNCTION search path", () => {
       expectClean(
-        runChecker(
+        findingsIn(
           "ALTER FUNCTION f(int) SET search_path = pg_catalog, pg_temp;",
         ),
       );
     });
 
     it("rejects unparseable SECURITY DEFINER search paths by function name", () => {
-      const result = runChecker(
+      const result = findingsIn(
         reviewedDefiner("SET search_path = pg_catalog + pg_temp"),
       );
 
       expectFinding(result, "security-definer-search-path");
-      expect(result.stderr).toContain("function probe");
+      expect(messagesOf(result)).toContain("function probe");
     });
 
     it("rejects column-target ON CONFLICT clauses", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         INSERT INTO "mcp_connectors" ("slug")
         VALUES ('salvia')
         ON CONFLICT ("slug") DO NOTHING;
       `);
 
       expectFinding(result, "on-conflict-column-target");
-      expect(result.stderr).toContain("WHERE NOT EXISTS");
+      expect(messagesOf(result)).toContain("WHERE NOT EXISTS");
     });
 
     it("allows named-constraint ON CONFLICT clauses", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           INSERT INTO "practice_areas" ("slug")
           VALUES ('corporate')
           ON CONFLICT ON CONSTRAINT "practice_areas_slug_unique" DO NOTHING;
@@ -295,7 +324,7 @@ describe("check-migration-safety", () => {
 
     it("allows partial-index idempotence via WHERE NOT EXISTS", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           INSERT INTO "mcp_connectors" ("slug", "organization_id")
           SELECT 'salvia', NULL
           WHERE NOT EXISTS (
@@ -312,7 +341,7 @@ describe("check-migration-safety", () => {
   describe("uniqueness contract steps", () => {
     it("flags a unique index added to an existing table", () => {
       expectFinding(
-        runChecker(
+        findingsIn(
           `CREATE UNIQUE INDEX "documents_external_id_unique" ON "documents" ("external_id");`,
         ),
         "add-unique-constraint",
@@ -335,7 +364,7 @@ describe("check-migration-safety", () => {
     it.each(addedUniquenessContracts)(
       "flags an added table uniqueness contract: %s",
       (sql) => {
-        expectFinding(runChecker(sql), "add-unique-constraint");
+        expectFinding(findingsIn(sql), "add-unique-constraint");
       },
     );
 
@@ -347,13 +376,13 @@ describe("check-migration-safety", () => {
           ? `CREATE TABLE "legal"."Documents" (seed text);`
           : `CREATE TABLE documents (seed text);`;
 
-        expectClean(runChecker(`${create}\n${sql}`));
+        expectClean(findingsIn(`${create}\n${sql}`));
       },
     );
 
     it("flags a uniqueness contract in the second ALTER TABLE action", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           ALTER TABLE "legal"."Documents"
             ADD COLUMN "status" text,
             ADD COLUMN IF NOT EXISTS "External Id" text UNIQUE;
@@ -385,7 +414,7 @@ describe("check-migration-safety", () => {
 
     it("allows inline uniqueness on a table created in the migration", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE TABLE "document_aliases" (
             "id" uuid PRIMARY KEY,
             "alias" text UNIQUE
@@ -396,7 +425,7 @@ describe("check-migration-safety", () => {
 
     it("allows a unique index on a table created in the migration", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE TABLE "document_aliases" ("alias" text);
           CREATE UNIQUE INDEX "document_aliases_alias_unique"
             ON "document_aliases" ("alias");
@@ -405,17 +434,17 @@ describe("check-migration-safety", () => {
     });
 
     it("recognises concurrently and quoted identifiers", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         CREATE UNIQUE INDEX CONCURRENTLY "Document External Id Unique"
           ON "Legal Documents" ("External Id");
       `);
 
       expectFinding(result, "add-unique-constraint");
-      expect(result.stderr).toContain("[pre-deploy-concurrent-index]");
+      expectFinding(result, "pre-deploy-concurrent-index");
     });
 
     it("requires typed writer names in an acknowledgement", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         -- stella-migration-safety: reviewed add-unique-constraint - application code already checks this
         ALTER TABLE "documents"
           ADD CONSTRAINT "documents_external_id_unique" UNIQUE ("external_id");
@@ -424,7 +453,7 @@ describe("check-migration-safety", () => {
       expectFinding(result, "invalid-uniqueness-writers");
 
       expectClean(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed add-unique-constraint - writers: createDocument, importDocuments; both reject duplicate external identifiers
           ALTER TABLE "documents"
             ADD CONSTRAINT "documents_external_id_unique" UNIQUE ("external_id");
@@ -436,25 +465,25 @@ describe("check-migration-safety", () => {
   describe("unbounded-update", () => {
     it("flags a full-table UPDATE with no WHERE clause", () => {
       expectFinding(
-        runChecker(`UPDATE "documents" SET "status" = 'archived';`),
+        findingsIn(`UPDATE "documents" SET "status" = 'archived';`),
         "unbounded-update",
       );
     });
 
     it("flags a tautological WHERE clause", () => {
       expectFinding(
-        runChecker(`UPDATE "documents" SET "status" = 'archived' WHERE true;`),
+        findingsIn(`UPDATE "documents" SET "status" = 'archived' WHERE true;`),
         "unbounded-update",
       );
       expectFinding(
-        runChecker(`UPDATE "documents" SET "status" = 'archived' WHERE 1 = 1;`),
+        findingsIn(`UPDATE "documents" SET "status" = 'archived' WHERE 1 = 1;`),
         "unbounded-update",
       );
     });
 
     it("rejects an UPDATE bounded by a WHERE clause in pre-deploy", () => {
       expectFinding(
-        runChecker(
+        findingsIn(
           `UPDATE "documents" SET "status" = 'archived' WHERE "id" = 2;`,
         ),
         "pre-deploy-update",
@@ -463,7 +492,7 @@ describe("check-migration-safety", () => {
 
     it("allows an INSERT ... ON CONFLICT DO UPDATE SET upsert", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           INSERT INTO "documents" ("id", "status") VALUES (1, 'archived')
           ON CONFLICT ON CONSTRAINT "documents_pkey" DO UPDATE SET "status" = EXCLUDED."status";
         `),
@@ -472,7 +501,7 @@ describe("check-migration-safety", () => {
 
     it("flags a CTE upsert wrapping an unbounded outer UPDATE", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           WITH "seed" AS (
             INSERT INTO "documents" ("id", "status") VALUES (1, 'archived')
             ON CONFLICT ON CONSTRAINT "documents_pkey" DO NOTHING RETURNING "id"
@@ -485,7 +514,7 @@ describe("check-migration-safety", () => {
 
     it("flags an unbounded UPDATE inside a data-modifying CTE", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           WITH "u" AS (
             UPDATE "documents" SET "status" = 'archived' RETURNING "id"
           )
@@ -497,7 +526,7 @@ describe("check-migration-safety", () => {
 
     it("rejects a WHERE-bounded UPDATE inside a data-modifying CTE", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           WITH "u" AS (
             UPDATE "documents" SET "status" = 'archived' WHERE "id" = 2 RETURNING "id"
           )
@@ -509,7 +538,7 @@ describe("check-migration-safety", () => {
 
     it("flags an unbounded UPDATE inside a DO block", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           DO $$
           BEGIN
             UPDATE "documents" SET "status" = 'archived';
@@ -522,7 +551,7 @@ describe("check-migration-safety", () => {
 
     it("allows a CREATE POLICY ... FOR UPDATE clause", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE POLICY "documents_update" ON "documents"
           FOR UPDATE USING ("organization_id" = current_setting('app.org')::uuid);
         `),
@@ -531,7 +560,7 @@ describe("check-migration-safety", () => {
 
     it("allows a CREATE TRIGGER ... BEFORE UPDATE definition", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE TRIGGER "documents_touch" BEFORE UPDATE ON "documents"
           FOR EACH ROW EXECUTE FUNCTION "touch_updated_at"();
         `),
@@ -540,7 +569,7 @@ describe("check-migration-safety", () => {
 
     it("flags a full-table UPDATE whose only WHERE is in a SET subquery", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           UPDATE "documents"
           SET "workspace_id" = (
             SELECT "id" FROM "workspaces" WHERE "workspaces"."slug" = 'x'
@@ -552,7 +581,7 @@ describe("check-migration-safety", () => {
 
     it("rejects a FROM-join UPDATE bounded by a top-level WHERE", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           UPDATE "documents" AS d
           SET "workspace_id" = w."id"
           FROM "workspaces" AS w
@@ -573,14 +602,12 @@ describe("check-migration-safety", () => {
         `CREATE TRIGGER "documents_touch" AFTER UPDATE OR INSERT ON "documents" FOR EACH ROW EXECUTE FUNCTION touch();`,
         `CREATE TRIGGER "documents_guard" BEFORE INSERT OR UPDATE OR DELETE ON "documents" FOR EACH ROW EXECUTE FUNCTION guard();`,
       ]) {
-        const result = runChecker(sql);
-        expect(result.stdout + result.stderr, sql).not.toContain(
-          "pre-deploy-update",
-        );
+        const result = findingsIn(sql);
+        expect(ruleIdsOf(result), sql).not.toContain("pre-deploy-update");
       }
       // A real UPDATE in the same migration is still refused.
       expectFinding(
-        runChecker(
+        findingsIn(
           `GRANT UPDATE ON "documents" TO stella;\nUPDATE "documents" SET "status" = 'ready';`,
         ),
         "pre-deploy-update",
@@ -741,13 +768,13 @@ describe("check-migration-safety", () => {
       ] as const;
 
       for (const [sql, ruleId] of refused) {
-        expectFinding(runChecker(sql), ruleId);
+        expectFinding(findingsIn(sql), ruleId);
       }
     });
 
     it("allows a loop over a value the routine already holds", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE FUNCTION first_parent(refs jsonb, ids uuid[]) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
             FOR reference IN SELECT value FROM jsonb_array_elements(coalesce(refs, to_jsonb(ids))) LOOP
               ids := ARRAY(SELECT DISTINCT id FROM unnest(ids) id ORDER BY id);
@@ -760,7 +787,7 @@ describe("check-migration-safety", () => {
 
     it("allows additive DDL and fixed seed rows", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE TABLE "document_states" ("id" bigint PRIMARY KEY, "slug" text);
           ALTER TABLE "documents" ADD COLUMN "state_id" bigint;
           ALTER TABLE "documents" ADD CONSTRAINT "documents_state_fk"
@@ -773,7 +800,7 @@ describe("check-migration-safety", () => {
 
     it("allows a trigger routine that loops over the rows a write touched", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           SET lock_timeout = '1s';
           SET statement_timeout = '5s';
           CREATE FUNCTION touch_children() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -796,8 +823,8 @@ describe("check-migration-safety", () => {
         `DO $$ BEGIN EXECUTE 'GRANT SELECT, UPDATE ON documents TO stella'; END $$;`,
         `DO $$ BEGIN EXECUTE 'CREATE TABLE documents_shape AS SELECT * FROM documents WITH NO DATA'; END $$;`,
       ]) {
-        const result = runChecker(sql);
-        expect(result.stdout + result.stderr, sql).not.toMatch(
+        const result = findingsIn(sql);
+        expect(ruleIdsOf(result).join(" "), sql).not.toMatch(
           /pre-deploy-(?:row-copy|dynamic-sql|update)/u,
         );
       }
@@ -805,7 +832,7 @@ describe("check-migration-safety", () => {
 
     it("ignores refused syntax in comments, literals and identifiers", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE TABLE "CREATE INDEX CONCURRENTLY" (
             "ALTER TABLE x VALIDATE CONSTRAINT y" text DEFAULT 'UPDATE documents SET x = 1',
             "INSERT INTO x SELECT y FROM z" text
@@ -819,7 +846,7 @@ describe("check-migration-safety", () => {
   describe("other backfill rules", () => {
     it("flags INSERT ... SELECT ... FROM a relation", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           INSERT INTO "documents_v2" ("id", "status")
           SELECT "id", "status" FROM "documents";
         `),
@@ -829,20 +856,20 @@ describe("check-migration-safety", () => {
 
     it("flags MERGE, CREATE TABLE AS, and materialized-view population", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           MERGE INTO "documents" d USING "staged" s ON d."id" = s."id"
           WHEN MATCHED THEN UPDATE SET "status" = s."status";
         `),
         "merge",
       );
       expectFinding(
-        runChecker(
+        findingsIn(
           `CREATE TABLE "documents_copy" AS SELECT * FROM "documents";`,
         ),
         "create-table-as",
       );
       expectFinding(
-        runChecker(
+        findingsIn(
           `CREATE MATERIALIZED VIEW "document_counts" AS SELECT count(*) FROM "documents";`,
         ),
         "materialized-view-populate",
@@ -851,7 +878,7 @@ describe("check-migration-safety", () => {
 
     it("allows a materialized view created WITH NO DATA", () => {
       expectClean(
-        runChecker(
+        findingsIn(
           `CREATE MATERIALIZED VIEW "document_counts" AS SELECT count(*) FROM "documents" WITH NO DATA;`,
         ),
       );
@@ -859,7 +886,7 @@ describe("check-migration-safety", () => {
 
     it("flags a recursive CTE", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           WITH RECURSIVE "ancestors" AS (
             SELECT "id", "parent_id" FROM "matters" WHERE "id" = 1
             UNION ALL
@@ -878,9 +905,9 @@ describe("check-migration-safety", () => {
     it("requires a reviewed acknowledgement for every constraint drop", () => {
       for (const existence of ["", "IF EXISTS "]) {
         const statement = `ALTER TABLE "documents" DROP CONSTRAINT ${existence}"documents_status_check";`;
-        expectFinding(runChecker(statement), "drop-constraint");
+        expectFinding(findingsIn(statement), "drop-constraint");
         expectClean(
-          runChecker(`
+          findingsIn(`
             -- stella-migration-safety: reviewed drop-constraint - expanded replacement commits atomically; rollback restores the existing check
             ${statement}
           `),
@@ -890,33 +917,33 @@ describe("check-migration-safety", () => {
 
     it("flags enum value renames, unlogged tables, and disabled triggers", () => {
       expectFinding(
-        runChecker(
+        findingsIn(
           `ALTER TYPE "document_status" RENAME VALUE 'draft' TO 'pending';`,
         ),
         "rename-enum-value",
       );
       expectFinding(
-        runChecker(`ALTER TABLE "documents" SET UNLOGGED;`),
+        findingsIn(`ALTER TABLE "documents" SET UNLOGGED;`),
         "set-unlogged",
       );
       expectFinding(
-        runChecker(`ALTER TABLE "documents" DISABLE TRIGGER ALL;`),
+        findingsIn(`ALTER TABLE "documents" DISABLE TRIGGER ALL;`),
         "disable-trigger",
       );
     });
 
     it("classifies DROP IDENTITY as its own rule, not a column drop", () => {
-      const result = runChecker(
+      const result = findingsIn(
         `ALTER TABLE "documents" ALTER COLUMN "id" DROP IDENTITY;`,
       );
 
       expectFinding(result, "drop-column-identity");
-      expect(result.stderr).not.toContain("[drop-column]");
+      expect(ruleIdsOf(result)).not.toContain("drop-column");
     });
 
     it("treats DROP INDEX followed by CREATE INDEX of the same name as a rebuild", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           DROP INDEX CONCURRENTLY IF EXISTS "documents_status_idx";
           CREATE INDEX IF NOT EXISTS "documents_status_idx" ON "documents" ("status");
         `),
@@ -925,7 +952,7 @@ describe("check-migration-safety", () => {
 
     it("does not match a rebuild across schemas", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           DROP INDEX IF EXISTS "audit"."documents_status_idx";
           CREATE INDEX IF NOT EXISTS "documents_status_idx" ON "documents" ("status");
         `),
@@ -937,11 +964,11 @@ describe("check-migration-safety", () => {
     // function drops; pin that the acknowledgement is still required.
     it("requires a reviewed drop-object acknowledgement for DROP FUNCTION", () => {
       expectFinding(
-        runChecker(`DROP FUNCTION "documents_is_live"(jsonb);`),
+        findingsIn(`DROP FUNCTION "documents_is_live"(jsonb);`),
         "drop-object",
       );
       expectClean(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed drop-object - every caller was replaced above
           DROP FUNCTION "documents_is_live"(jsonb);
         `),
@@ -950,7 +977,7 @@ describe("check-migration-safety", () => {
 
     it("still flags a DROP INDEX with no matching CREATE", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           DROP INDEX CONCURRENTLY IF EXISTS "documents_status_idx";
           CREATE INDEX CONCURRENTLY IF NOT EXISTS "documents_other_idx" ON "documents" ("other");
         `),
@@ -962,7 +989,7 @@ describe("check-migration-safety", () => {
       // CREATE FUNCTION only stores the body; nothing in it runs during the
       // migration.
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE OR REPLACE FUNCTION "archive_all"() RETURNS void AS $$
           BEGIN
             DELETE FROM "documents";
@@ -984,13 +1011,13 @@ describe("check-migration-safety", () => {
         `GRANT pg_read_all_data TO "reporting";`,
         `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO "reporting";`,
       ]) {
-        expectFinding(runChecker(grant), "grant-privileges");
+        expectFinding(findingsIn(grant), "grant-privileges");
       }
     });
 
     it("allows routine table grants to a named role and role-scoped true policies", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "documents" TO stella;
           GRANT SELECT (id, name) ON "documents" TO "reporting";
           GRANT USAGE ON SCHEMA public TO "reporting";
@@ -1003,30 +1030,30 @@ describe("check-migration-safety", () => {
 
     it("flags policy changes and privilege escalation surfaces", () => {
       expectFinding(
-        runChecker(
+        findingsIn(
           `CREATE POLICY "documents_all" ON "documents" FOR SELECT TO PUBLIC USING (true);`,
         ),
         "permissive-policy",
       );
       // No USING and no WITH CHECK defaults to permitting every row for PUBLIC.
       expectFinding(
-        runChecker(`CREATE POLICY "documents_open" ON "documents";`),
+        findingsIn(`CREATE POLICY "documents_open" ON "documents";`),
         "permissive-policy",
       );
       expectFinding(
-        runChecker(
+        findingsIn(
           `ALTER POLICY "documents_select" ON "documents" USING (true);`,
         ),
         "alter-policy",
       );
       expectFinding(
-        runChecker(
+        findingsIn(
           `CREATE POLICY "documents_all" ON "documents" FOR SELECT USING (true);`,
         ),
         "permissive-policy",
       );
       expectFinding(
-        runChecker(`
+        findingsIn(`
           CREATE FUNCTION "lookup"() RETURNS void LANGUAGE sql SECURITY DEFINER AS $$
             SELECT 1;
           $$;
@@ -1034,13 +1061,13 @@ describe("check-migration-safety", () => {
         "security-definer",
       );
       expectFinding(
-        runChecker(`ALTER TABLE "documents" NO FORCE ROW LEVEL SECURITY;`),
+        findingsIn(`ALTER TABLE "documents" NO FORCE ROW LEVEL SECURITY;`),
         "disable-row-level-security",
       );
     });
 
     it("allows REVOKE, which only tightens access", () => {
-      expectClean(runChecker(`REVOKE ALL ON "documents" FROM PUBLIC;`));
+      expectClean(findingsIn(`REVOKE ALL ON "documents" FROM PUBLIC;`));
     });
   });
 
@@ -1095,7 +1122,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("clears a finding when the acknowledgement names its rule", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed delete-data - table has under ten rows
           DELETE FROM "documents";
         `),
@@ -1104,7 +1131,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("clears several rules on one statement", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed drop-column, disable-trigger - column unused
           -- since v0.7; trigger re-enabled in the next statement after the rewrite
           ALTER TABLE "documents" DROP COLUMN "legacy_status", DISABLE TRIGGER ALL;
@@ -1115,7 +1142,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("does not let an acknowledgement for one rule clear another", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed drop-object - rollback handled separately
           UPDATE "documents" SET "status" = 'archived';
         `),
@@ -1124,19 +1151,21 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
 
     it("scopes an acknowledgement to the statement directly below it", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         -- stella-migration-safety: reviewed drop-object - replaced by documents_v2
         DROP TABLE "documents_old";
         DROP TABLE "documents";
       `);
 
       expectFinding(result, "drop-object");
-      expect(result.stderr.match(/\[drop-object\]/gu)).toHaveLength(1);
+      expect(
+        ruleIdsOf(result).filter((ruleId) => ruleId === "drop-object"),
+      ).toHaveLength(1);
     });
 
     it("lets an acknowledgement above a DO block cover its inner statements", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed delete-data - guarded by the row
           -- count check inside the block
           DO $$
@@ -1152,7 +1181,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("counts a multi-line reason", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed drop-object - see
           -- the replacement table created in the previous migration
           DROP TABLE "documents_old";
@@ -1161,18 +1190,20 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
 
     it("rejects a listed rule id that clears nothing on a multi-rule acknowledgement", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         -- stella-migration-safety: reviewed drop-object, security-definer - replaced by documents_v2
         DROP TABLE "documents";
       `);
 
       expectFinding(result, "unused-acknowledgement");
-      expect(result.stderr).toContain("acknowledgement for security-definer");
+      expect(messagesOf(result)).toContain(
+        "acknowledgement for security-definer",
+      );
     });
 
     it("rejects an acknowledgement that clears nothing", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed drop-object - nothing here drops anything
           ALTER TABLE "documents" ADD COLUMN "status" text;
         `),
@@ -1181,18 +1212,18 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
 
     it("rejects an unknown rule id, including the retired category names", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         -- stella-migration-safety: reviewed destructive-change - replaced by documents_v2
         DROP TABLE "documents";
       `);
 
       expectFinding(result, "unknown-acknowledgement-rule");
-      expect(result.stderr).toContain("[drop-object]");
+      expectFinding(result, "drop-object");
     });
 
     it("rejects a reason that is too short", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed drop-object - ok
           DROP TABLE "documents";
         `),
@@ -1202,7 +1233,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("rejects a malformed marker", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed drop-object
           DROP TABLE "documents";
         `),
@@ -1273,9 +1304,11 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
       );
     });
 
-    // The spawned CLI must agree with the in-process verdict the properties
-    // assert: no finding exactly when it prints no error and exits 0. Ten
-    // spawns measure ~1 s; 30 s leaves a cold runner a margin above 20x.
+    // Every rule case asserts the in-process verdict, so this one holds the
+    // spawned CLI to it: no finding exactly when it prints no error and exits
+    // 0.
+    // timeout: ten spawns measure ~1 s; 30 s leaves a cold runner a margin
+    // above 20x.
     it("the CLI reports exactly the in-process findings for drawn samples", async () => {
       for (const { value: sql, label } of [
         ...(await drawPropertySamples(maskedSql, { numRuns: 5 })).map(
@@ -1289,7 +1322,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
         ),
       ]) {
         const findings = findingsIn(sql);
-        const result = runChecker(sql);
+        const result = await runCheckerCliOnSource(`${TIMEOUTS}${sql}`);
         expect(result.exitCode, label).toBe(findings.length > 0 ? 1 : 0);
         expect(result.stderr === "", label).toBe(findings.length === 0);
         for (const { ruleId } of findings) {
@@ -1320,14 +1353,14 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     `;
 
     it("rejects a filtered UPDATE of a high-volume table", () => {
-      const result = runChecker(CITATION_REOPEN);
+      const result = findingsIn(CITATION_REOPEN);
 
       expectFinding(result, "high-volume-table-dml");
-      expect(result.stderr).toContain("online repair");
+      expect(messagesOf(result)).toContain("online repair");
     });
 
     it("cannot be acknowledged", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         -- stella-migration-safety: reviewed high-volume-table-dml - bounded by the date index, a handful of rows
         ${CITATION_REOPEN}
       `);
@@ -1338,27 +1371,27 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("rejects DELETE, INSERT ... SELECT and MERGE against a registered table", () => {
       expectFinding(
-        runChecker(
+        findingsIn(
           `DELETE FROM public."case_law_decisions" WHERE "id" = '00000000-0000-0000-0000-000000000000';`,
         ),
         "high-volume-table-dml",
       );
       // A qualifier with whitespace around its dot is the same relation.
       expectFinding(
-        runChecker(
+        findingsIn(
           `UPDATE ONLY "public" . case_law_decisions SET "content_hash" = NULL WHERE "id" = 'x';`,
         ),
         "high-volume-table-dml",
       );
       expectFinding(
-        runChecker(`
+        findingsIn(`
           INSERT INTO case_law_search_documents ("decision_id")
           SELECT "id" FROM "case_law_decisions" WHERE "content_hash" IS NULL;
         `),
         "high-volume-table-dml",
       );
       expectFinding(
-        runChecker(`
+        findingsIn(`
           MERGE INTO "case_law_citations" c
           USING "case_law_decisions" d ON d."id" = c."cited_decision_id"
           WHEN MATCHED THEN UPDATE SET "resolution_status" = 'pending';
@@ -1369,7 +1402,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("rejects UPDATE against an unregistered table in pre-deploy", () => {
       expectFinding(
-        runChecker(`
+        findingsIn(`
           UPDATE "case_law_polarity_rules"
              SET "source" = 'retired'
            WHERE "pattern" = 'x';
@@ -1380,7 +1413,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("allows DDL, seed rows and row locks on a registered table", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           ALTER TABLE "case_law_citations" ADD COLUMN "note" text;
           INSERT INTO "case_law_decisions" ("id") VALUES ('x')
             ON CONFLICT ON CONSTRAINT "case_law_decisions_pkey" DO UPDATE SET "id" = 'x';
@@ -1393,7 +1426,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
       // The trail carries one row per document per index operation and has no
       // index on `operation`, so this filtered UPDATE scans it whole. It is
       // registered now; the repair belongs to a bounded online pass.
-      const result = runChecker(`
+      const result = findingsIn(`
         UPDATE "case_law_index_jobs"
           SET "detail" = "error_message", "error_message" = NULL
           WHERE "operation" = 'withdraw'
@@ -1403,7 +1436,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
       expectFinding(result, "high-volume-table-dml");
       expectFinding(
-        runChecker(`
+        findingsIn(`
           UPDATE "legislation_index_jobs"
             SET "detail" = "error_message", "error_message" = NULL
             WHERE "operation" = 'withdraw';
@@ -1414,7 +1447,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("ignores the table name inside comments, strings and routine bodies", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           -- UPDATE "case_law_citations" SET "resolution_status" = 'pending';
           /* DELETE FROM case_law_decisions; */
           INSERT INTO "audit_notes" ("body")
@@ -1436,15 +1469,15 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     `;
 
     it("rejects the migration-seeded scheduler job", () => {
-      const result = runChecker(REGISTRATION_SWEEP_SEED);
+      const result = findingsIn(REGISTRATION_SWEEP_SEED);
 
       expectFinding(result, "code-owned-table-write");
-      expect(result.stderr).toContain("[volatile-data-write]");
-      expect(result.stderr).toContain("DECLARED_SCHEDULER_JOBS");
+      expectFinding(result, "volatile-data-write");
+      expect(messagesOf(result)).toContain("DECLARED_SCHEDULER_JOBS");
     });
 
     it("cannot be acknowledged", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         -- stella-migration-safety: reviewed code-owned-table-write - the boot sync upserts the same row anyway
         ${REGISTRATION_SWEEP_SEED}
       `);
@@ -1481,7 +1514,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("allows deletes, DDL and mentions that write nothing", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           -- stella-migration-safety: reviewed delete-data - one row by primary key, recreated from code at boot
           DELETE FROM "scheduler_jobs" WHERE "id" = 'auth.sweepRegistrations.hour';
           ALTER TABLE "scheduler_jobs" ADD COLUMN "note" text;
@@ -1497,11 +1530,9 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
 
     it("passes the migration that removes the seeded job", () => {
-      expectClean(
-        runCheckerOn(
-          "apps/api/drizzle/20261004104000_unseed_registration_sweep_job/migration.sql",
-        ),
-      );
+      const file =
+        "apps/api/drizzle/20261004104000_unseed_registration_sweep_job/migration.sql";
+      expectClean(checkSource(readFileSync(file, "utf-8"), file));
     });
   });
 
@@ -1555,7 +1586,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     });
 
     it("cannot be acknowledged", () => {
-      const result = runChecker(`
+      const result = findingsIn(`
         -- stella-migration-safety: reviewed volatile-data-write - the column default is volatile anyway
         UPDATE "practice_areas" SET "updated_at" = now() WHERE "slug" = 'corporate';
       `);
@@ -1566,7 +1597,7 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("allows volatile column defaults, DEFAULT writes, deletes and inert mentions", () => {
       expectClean(
-        runChecker(`
+        findingsIn(`
           CREATE TABLE "practice_area_notes" (
             "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
             "created_at" timestamptz NOT NULL DEFAULT now()
@@ -1606,8 +1637,16 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
     it("passes on the tree, against its own ledger as the base", () => {
       expect(check({ baseLedger: tree.ledger })).toEqual([]);
-      expectClean(runIndexReadersOn());
     });
+
+    // timeout: runs a script that reads the whole migration tree
+    it(
+      "passes on the tree from the command line",
+      async () => {
+        expectCliClean(await runIndexReadersCli());
+      },
+      CLI_TIMEOUT_MS,
+    );
 
     // Every ledger entry is a real hit: without it the index fails the rule.
     it("flags each ledgered unproven index once its entry is gone", () => {
@@ -1981,9 +2020,15 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
       ).toEqual([expect.stringContaining(`gained ${first}`)]);
     });
 
-    it("refuses a malformed invocation", () => {
-      expect(runIndexReadersOn("--base").exitCode).toBe(2);
-    });
+    // timeout: the same limit for every case that runs a script
+    it(
+      "refuses a malformed invocation",
+      async () => {
+        const { exitCode } = await runIndexReadersCli("--base");
+        expect(exitCode).toBe(2);
+      },
+      CLI_TIMEOUT_MS,
+    );
 
     describe("built by a schema migration", () => {
       const schemaIndexNamed = (name: string) =>

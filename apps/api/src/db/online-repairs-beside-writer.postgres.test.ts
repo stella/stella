@@ -118,6 +118,7 @@ const FIXTURE_CASE_LAW_DECISION = `INSERT INTO case_law_decisions (id, source_id
 const FIXTURE_LEGISLATION_DOCUMENT = `INSERT INTO legislation_documents (id, source_id, eli, title, country, language) VALUES ('${ID_2}', '${ID_3}', 'eli/fixture', 'Statute', 'CZE', 'cs')`;
 const PLAYBOOK_UPDATE_AUDIT_LOG = `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}')`;
 const PAUSED_INGESTION_EVENT = `INSERT INTO case_law_ingestion_events (id, source_id, status, pause_reason, duration_ms, started_at) VALUES ('${ID}', '${ID}', 'paused', 'load_governor_yield', 1, now())`;
+const KEPT_DRAFT_INSERT = `INSERT INTO desktop_edit_sessions (id, workspace_id, property_id, created_by, status, close_reason, file_type, file_name, checkpoint_file_id, session_token_hash, token_expires_at, closed_at, entity_feature_gate) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', 'user', 'revoked', 'document_deleted', 'docx', 'Agreement.docx', '${ID_3}', 'fixture', now(), now(), 'open')`;
 const RATE_ENTRY_INSERT = `INSERT INTO rate_entries (id, workspace_id, rate_table_id, hourly_rate, effective_from, activity_code_id) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', 100, '2026-09-30', '${ID_3}')`;
 const USAGE_EVENT_INSERT = `INSERT INTO usage_events (id, organization_id, user_id, period_start, period_end, action_type, model_role, units_consumed, service_tier) VALUES ('${ID}', 'org', 'user', '2026-09-01', '2026-10-01', 'chat', 'chat', 1, 'standard')`;
 /** The fixture organization's issuer profile, every required column set. */
@@ -2382,6 +2383,16 @@ const SEEDS = {
     "search_projection_repair_queue",
     "search_projection_repair_kind_values_check",
     `INSERT INTO search_projection_repair_queue (kind, source_id, organization_id, revision) VALUES ('entity', '${ID}', 'org', '${ID_2}')`,
+  ),
+  desktop_edit_sessions_close_reason_check: noRowSeed(
+    "desktop_edit_sessions",
+    "desktop_edit_sessions_close_reason_check",
+    KEPT_DRAFT_INSERT,
+  ),
+  desktop_edit_sessions_document_check: noRowSeed(
+    "desktop_edit_sessions",
+    "desktop_edit_sessions_document_check",
+    KEPT_DRAFT_INSERT,
   ),
   notifications_kind_check: noRowSeed(
     "notifications",

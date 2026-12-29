@@ -660,7 +660,6 @@
     },
     "plainText": "Nur Text",
     "plainTextPreview": "Vorschau ohne Formatierung",
-    "registryActiveTradeLicences": "Aktive Gewerbeberechtigungen",
     "registryAddCompanyFormat": "Vorlage für Unternehmensangaben hinzufügen",
     "registryAddRegistryFormat": "Vorlage für Registerergebnis hinzufügen",
     "registryClearDefaultFormat": "Mein Standardformat zurücksetzen",
@@ -684,7 +683,6 @@
     "registryFormatting": "Registerergebnis wird formatiert…",
     "registryIdentifierSearchHint": "Geben Sie {identifiers} ein.",
     "registryLoading": "Registerverbindungen werden geladen…",
-    "registryNoActiveTradeLicences": "In ARES sind keine aktiven Gewerbeberechtigungen eingetragen.",
     "registryPreview": "Handelsregistervorschau",
     "registryPreviewAddress": "Eingetragene Adresse",
     "registryPreviewCompact": "Kompakt",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Firmenname oder Registernummer",
     "registrySearching": "Suche läuft…",
     "registrySelect": "Register auswählen",
-    "registryTradeLicence": "Gewerbeberechtigung",
-    "registryTradeRegisterUnavailable": "Die Angaben aus dem Gewerberegister sind vorübergehend nicht verfügbar.",
     "registryUnavailable": "Für Ihre Tätigkeitsgebiete sind keine Register aktiviert.",
     "registryUseAsDefaultFormat": "Immer dieses Format verwenden",
     "removeSourceAppExclusion": "Neue Ausschnitte aus <bdi>{source}</bdi> wieder speichern",
@@ -883,6 +879,7 @@
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {
+      "appType": "Nur die Art der App wird geteilt, nie ihr Name.",
       "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "title": "Mit KI überarbeiten",
@@ -903,12 +900,13 @@
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "Der Text geht an Claude Code und teils in die Cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
-      "computer": "Ihr Computer",
-      "computerDescription": "Der Text, nicht der Ton, geht zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über Claude Code auf diesem Computer an Ihr eigenes Claude-Konto. Kann Claude Code nicht verwendet werden oder dauert es zu lange, wird alles über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "computerDescription": "Claude Code nutzt Ihr eigenes Claude-Konto. Bleibt die Antwort 1,5 Sekunden lang aus oder tritt ein Fehler auf, sendet stella den Text auch an den KI-Anbieter Ihrer Organisation. Dann können beide Dienste den Text erhalten. Übermittelt wird der Text ohne Ton, mit Ihren eigenen Wörtern, Anweisungen und dem unten freigegebenen Kontext. stella speichert ihn nicht.",
       "lastInCloud": "Die letzte Überarbeitung lief in der Cloud.",
-      "nowInCloud": "Die Überarbeitung läuft vorerst in der Cloud.",
+      "modelCloud": "Mit diesem Modell geht Ihr Text in die Cloud.",
+      "nowInCloud": "Ihr Text geht in die Cloud.",
       "reason": {
         "answerRefused": "Die Antwort von Claude Code war nicht verwendbar.",
         "failed": "Claude Code hat nicht geantwortet.",
@@ -944,10 +942,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Bis zu {limit, number} Zeichen des Dokuments, in dem Sie arbeiten, damit das Diktat an Ihren Text anschließt.",
+        "summary": "Bis zu {limit, number} Zeichen.",
         "title": "Text vor dem Cursor teilen"
       },
       "windowTitle": {
         "description": "Hilft, einen Vertrag von einem Memo zu unterscheiden. Fenstertitel können Mandanten- oder Aktennamen enthalten.",
+        "summary": "Titel können Mandanten oder Akten nennen.",
         "title": "Fenstertitel teilen"
       }
     },
@@ -1359,7 +1359,7 @@
     "earlierEditsKeptBody": "{fileName}: Eine ältere Kopie mit nicht gespeicherten Änderungen ist möglicherweise noch geöffnet. Nach dem Schließen finden Sie sie unter Einstellungen › Zurückgestellte Änderungen und können sie als neue Version in stella hochladen.",
     "earlierEditsKeptTitle": "Frühere Änderungen bleiben erhalten",
     "editingEndedTitle": "Bearbeitung in stella beendet",
-    "editsSetAsideBody": "Nicht gespeicherte Änderungen bleiben auf diesem Computer unter Einstellungen › Zurückgestellte Änderungen erhalten. Öffnen Sie dort den Ordner und laden Sie die Kopie als neue Version in stella hoch.",
+    "editsSetAsideBody": "Nicht gespeicherte Änderungen bleiben auf diesem Computer unter Einstellungen › Zurückgestellte Änderungen erhalten, und zwar für das Konto, mit dem Sie sie vorgenommen haben. Wenn das Dokument in stella noch vorhanden ist, öffnen Sie dort den Ordner und laden Sie die Kopie als neue Version hoch.",
     "editsSetAsideTitle": "Änderungen zurückgestellt",
     "finalizeDelayedPreserved": "Ihre Kopie auf diesem Computer bleibt erhalten, und stella versucht es erneut",
     "finalizeDelayedResumed": "stella versucht es in Kürze erneut",

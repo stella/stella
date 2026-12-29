@@ -213,22 +213,24 @@ const LoadedShares = ({
       ) : null}
       <View>
         {!query.trim() && showMatter ? (
-          <ShareRow
-            title={matterLabel}
-            mark={
-              primary && !multiple ? (
-                <MatterTile matter={primary} />
-              ) : (
-                <View className="size-7 items-center justify-center">
-                  <LayersIcon size={20} color={ui.mutedForeground} />
-                </View>
-              )
-            }
-            value={roleName(matterRole)}
-            last={people.length === 0}
-            disabled={saving}
-            onPress={() => open({ type: "matter", role: matterRole })}
-          />
+          <View className="-mx-3">
+            <ShareRow
+              title={matterLabel}
+              mark={
+                primary && !multiple ? (
+                  <MatterTile matter={primary} />
+                ) : (
+                  <View className="size-7 items-center justify-center">
+                    <LayersIcon size={20} color={ui.mutedForeground} />
+                  </View>
+                )
+              }
+              value={roleName(matterRole)}
+              last={people.length === 0}
+              disabled={saving}
+              onPress={() => open({ type: "matter", role: matterRole })}
+            />
+          </View>
         ) : null}
         {query.trim() || people.length > 0 ? (
           <Suspense fallback={<Loader />}>
@@ -301,7 +303,7 @@ const SharePeople = ({
     return <Text variant="caption">{search("noResultsTitle")}</Text>;
   }
   return (
-    <View>
+    <View className="-mx-3">
       {shown.map((person, i) => {
         const existing = present.get(person.userId);
         const role = existing?.role;

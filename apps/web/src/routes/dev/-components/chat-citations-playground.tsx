@@ -92,7 +92,9 @@ export function ChatCitationsPlayground({
   cassette = CHAT_CITATIONS_CASSETTE,
   density = "default",
   followUps,
+  stickyUserMessages = false,
 }: {
+  stickyUserMessages?: boolean;
   cassette?: Cassette;
   /** The transcript's density: the thread page's, or a document overlay's. */
   density?: ComponentProps<typeof ChatThreadMessages>["textDensity"];
@@ -172,6 +174,7 @@ export function ChatCitationsPlayground({
             <ChatThreadMessages
               threadAnonymization={{ status: "unknown" }}
               activitySession={activitySession}
+              stickyUserMessages={stickyUserMessages}
               textDensity={density}
               isGenerating={frame.isGenerating}
               key={`run-${run}`}

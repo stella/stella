@@ -12,7 +12,7 @@ import {
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import type { DesktopDictationCleanupModels } from "@stll/api-contract/desktop-dictation-cleanup";
 import { BidiText } from "@stll/ui/bidi-text";
-import { useMountEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
   Select,
   SelectItem,
@@ -23,6 +23,9 @@ import {
 import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { Textarea } from "@stll/ui/textarea";
 
+import { CleanupNotice } from "./DictationCleanupPlace";
+import { DictationDetail } from "./DictationDetail";
+
 /** The select's value for automatic: no model chosen. Not a picker value,
  *  which always names its provider (`provider::model`). */
 const AUTOMATIC = "automatic";
@@ -32,9 +35,12 @@ type ModelsState =
   | { models: DesktopDictationCleanupModels["models"]; status: "loaded" };
 
 /** Reads the organization's cleanup models once. */
-const useCleanupModels = (): ModelsState => {
+export const useCleanupModels = (enabled: boolean): ModelsState => {
   const [state, setState] = useState<ModelsState>({ status: "loading" });
-  useMountEffect(() => {
+  useExternalSyncEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
     let disposed = false;
     // A named function, not one invoked in place: an inline call is read as
     // running before the cleanup below can ever set `disposed`.
@@ -58,7 +64,7 @@ const useCleanupModels = (): ModelsState => {
     return () => {
       disposed = true;
     };
-  });
+  }, [enabled]);
   return state;
 };
 
@@ -71,12 +77,16 @@ const useCleanupModels = (): ModelsState => {
  */
 export const DictationCleanupModelRow = ({
   cleanupModel,
+  modelExplainsRoute,
+  state,
   onChange,
   placed,
 }: {
   /** The model the speaker chose, as the list names it; null: automatic, the
    *  organization's fast model. */
   cleanupModel: string | null;
+  modelExplainsRoute: boolean;
+  state: ModelsState;
   onChange: (model: string | null) => Promise<boolean>;
   /** Whether the speaker can also choose where cleanup runs: these models are
    *  the cloud's alone. */
@@ -84,7 +94,6 @@ export const DictationCleanupModelRow = ({
 }) => {
   const t = useTranslations("dictation.cleanupModel");
   const ids = settingsRowIds("dictation-cleanup-model");
-  const state = useCleanupModels();
   // An empty offer hides the row only when nothing is stored: a stored model
   // the organization stopped offering keeps the row, so the speaker sees it
   // replaced by automatic and can clear it.
@@ -100,13 +109,6 @@ export const DictationCleanupModelRow = ({
       : (state.models.find(({ value }) => value === cleanupModel) ?? null);
   const withdrawn = cleanupModel !== null && chosen === null;
   const description = () => {
-    if (withdrawn) {
-      return (
-        <span className="block" role="note">
-          {t("withdrawn")}
-        </span>
-      );
-    }
     if (chosen !== null) {
       return t("chosenDescription");
     }
@@ -115,9 +117,26 @@ export const DictationCleanupModelRow = ({
   return (
     <SettingsRow
       depth="nested"
-      description={description()}
+      description={
+        withdrawn ? (
+          <span className="block" role="note">
+            {t("withdrawn")}
+          </span>
+        ) : undefined
+      }
+      footer={modelExplainsRoute ? <CleanupNotice route="modelCloud" /> : null}
       id="dictation-cleanup-model"
-      title={t("title")}
+      title={
+        withdrawn ? (
+          t("title")
+        ) : (
+          <DictationDetail
+            title={t("title")}
+            detail={description()}
+            descriptionId={ids.description}
+          />
+        )
+      }
     >
       <Select
         onValueChange={(value) => {
@@ -205,7 +224,6 @@ export const DictationCleanupInstructionsRow = ({
   return (
     <SettingsRow
       depth="nested"
-      description={t("description")}
       footer={
         <>
           <Textarea
@@ -245,7 +263,13 @@ export const DictationCleanupInstructionsRow = ({
         </>
       }
       id="dictation-cleanup-instructions"
-      title={t("title")}
+      title={
+        <DictationDetail
+          title={t("title")}
+          detail={t("description")}
+          descriptionId={ids.description}
+        />
+      }
     />
   );
 };

@@ -58,6 +58,8 @@ const OWED_WORK_MEMBER_IDS = {
     "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
   "task_assigned.actorUserId":
     "Who assigned a task; the work ends without a notification once they left the organization.",
+  "draft_kept.actorUserId":
+    "Who deleted a document or version somebody was editing; the work ends without a notification once they left the organization.",
 } as const satisfies Record<OwedWorkMemberId, string>;
 
 /**

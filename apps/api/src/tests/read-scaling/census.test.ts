@@ -117,6 +117,8 @@ import { pinSyncScalingScenario } from "./pin-sync";
 import { rateCardScalingScenarios } from "./rate-cards";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
 import {
+  matterRecoveryDraftDownloadScalingScenario,
+  matterRecoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
   recoveryDraftListScalingScenario,
 } from "./recovery-drafts";
@@ -273,6 +275,8 @@ const measuredApiScenarios = [
   ...recordingTranscriptionsScalingScenarios,
   recoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
+  matterRecoveryDraftListScalingScenario,
+  matterRecoveryDraftDownloadScalingScenario,
   unsavedCopyListScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,

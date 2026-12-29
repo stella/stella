@@ -1138,6 +1138,7 @@
       "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
       "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
       "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
+      "draftKept": "<bdi>{actorName}</bdi> ha eliminado el documento o la versión que estabas editando. Tu borrador guardado se conserva hasta el {keptUntil}.",
       "inboundEmailRefused": "No se ha archivado un correo de <bdi>{actorName}</bdi>",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
       "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
@@ -1180,6 +1181,10 @@
         "comment": {
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",
           "title": "Comentarios en tareas"
+        },
+        "draftKept": {
+          "description": "Cuando alguien elimina el documento o la versión que estabas editando y se conserva tu borrador guardado.",
+          "title": "Borradores conservados"
         },
         "inboundEmailRefused": {
           "description": "Cuando no se archiva un correo enviado a un asunto.",
