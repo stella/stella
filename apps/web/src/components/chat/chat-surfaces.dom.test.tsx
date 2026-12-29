@@ -61,6 +61,7 @@ const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider } = await import("@stll/ui/toast");
 const { createEmptyDocument } = await import("@stll/folio-react");
+const { markChatStartedHere } = await import("@/lib/chat-started-here");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -755,6 +756,7 @@ const refusal = async () =>
 test("a question asked into a new chat tab waits for the chat's place, and goes there once", async () => {
   const read = Promise.withResolvers<ThreadResponse>();
   serve({ thread: { type: "new" }, newThreadRead: read.promise });
+  markChatStartedHere(threadRef.threadId);
   queueChatSend(threadRef, `<p>${QUESTION}</p>`);
   await openSurface(() => (
     <ChatTabPanel

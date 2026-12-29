@@ -10,7 +10,7 @@ import {
 
 import { apiGet, apiWrite } from "../helpers/api";
 import { expectSavedTextTurns } from "../helpers/chat-history";
-import { converse, openedThread, retryOf } from "../helpers/chat-page";
+import { ask, converse, openedThread, retryOf } from "../helpers/chat-page";
 import { plainDocumentText, readDocumentXml } from "../helpers/docx";
 import { test } from "../helpers/own-organization-test";
 import { expectUnknown } from "../helpers/people";
@@ -21,6 +21,7 @@ import { CORE_WORKFLOW } from "./workflows";
 
 const NOTICE = "Summarize the notice provisions.";
 const DEADLINES = "Which deadlines apply to the buyer?";
+const UNSENT = "Which notice period is the shortest?";
 const ORIGINAL = "Supply agreement";
 const COPY = "Notice provisions only";
 
@@ -187,6 +188,33 @@ test(
         ready,
       );
     }
+
+    // The chat is deleted here while the second window has it open: a message
+    // from there reaches no chat, and what was written stays there to copy.
+    await elsewhere.goto(copy, { waitUntil: "commit" });
+    await expect(retryOf(elsewhere, NOTICE)).toBeVisible(ready);
+    await choose(COPY, "Delete conversation");
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete", exact: true })
+      .click(ready);
+    await expect(chatsOn(page)).toHaveText([new RegExp(ORIGINAL, "u")], ready);
+    await ask(elsewhere, UNSENT);
+    await expect(
+      elsewhere.getByText("This chat is no longer available.", {
+        exact: true,
+      }),
+    ).toBeVisible(ready);
+    await expect(
+      elsewhere.getByRole("main").getByText(UNSENT, { exact: true }),
+    ).toBeVisible(ready);
+    await expect(
+      elsewhere.getByRole("main").locator('[contenteditable="true"]'),
+    ).toHaveCount(0, ready);
+    expect(
+      Object.keys(await readList()),
+      "the message did not store the chat again",
+    ).toEqual([ORIGINAL]);
     await elsewhere.close();
 
     // The owner shared neither chat: to a colleague they do not exist, and

@@ -46,7 +46,7 @@ import {
 } from "@/features/chat/legal-document-chat-threads";
 import { documentOpenTiming } from "@/lib/analytics/document-open-timing";
 import { normalizeOptionalArray } from "@/lib/arrays";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
+import { startChatThread } from "@/lib/chat-started-here";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 import { isEmailFile } from "@/lib/consts";
 import { createUuid } from "@/lib/uuid";
@@ -341,7 +341,7 @@ const resolveChatTabThreadId = ({
   id,
 }: ChatTabThreadIdArgs): ChatThreadId => {
   if (activeLegalKey === undefined) {
-    return id ?? createChatThreadId();
+    return id ?? startChatThread();
   }
   if (id === undefined) {
     return ensureLegalDocumentChatThread({ documentKey: activeLegalKey });
@@ -751,7 +751,7 @@ export const createInspectorTabsSlice = (
           {
             type: "external",
             id,
-            chatThreadId: createChatThreadId(),
+            chatThreadId: startChatThread(),
             label: label ?? fallbackLabel,
             connectorSlug,
             iconHref,

@@ -8,6 +8,7 @@ import {
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -319,7 +320,12 @@ export const queuedSendBody = (
     messages: [{ id: send.message.id, role: send.message.role }],
     tools: [],
     context: [],
-    forwardedProps: { ...send, threadId, runId },
+    forwardedProps: {
+      ...send,
+      expectedThread: CHAT_THREAD_EXPECTATION.stored,
+      threadId,
+      runId,
+    },
   });
 };
 

@@ -1,4 +1,5 @@
 import { Suspense, useRef, useState } from "react";
+import type { ComponentProps } from "react";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -107,6 +108,7 @@ import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registr
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
+import { ChatThreadGate } from "@/features/chat/components/chat-thread-gone";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
@@ -138,11 +140,8 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
-import {
-  type ChatThreadRef,
-  createChatThreadId,
-  getChatThreadKey,
-} from "@/lib/chat-thread-ref";
+import { startChatThread } from "@/lib/chat-started-here";
+import { type ChatThreadRef, getChatThreadKey } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -186,13 +185,31 @@ export const ChatTabPanel = (props: ChatTabPanelProps) => {
   return (
     // A boundary of its own, so the thread read of a new tab does not reach
     // the route's pending view.
-    <Suspense
-      fallback={
-        <ChatTabPanelShell suggestedSkills={suggestedSkills} tab={props.tab} />
-      }
+    <ChatThreadGate
+      frame={(notice) => (
+        <ChatTabPanelChrome
+          onClose={props.onClose}
+          onLabelContextMenu={props.onLabelContextMenu}
+          onStartRename={noop}
+          rename={inactiveRename(props.tab.label)}
+          tab={props.tab}
+        >
+          {notice}
+        </ChatTabPanelChrome>
+      )}
+      threadRef={chatTabThreadRef(props.tab)}
     >
-      <LoadedChatTabPanel {...props} suggestedSkills={suggestedSkills} />
-    </Suspense>
+      <Suspense
+        fallback={
+          <ChatTabPanelShell
+            suggestedSkills={suggestedSkills}
+            tab={props.tab}
+          />
+        }
+      >
+        <LoadedChatTabPanel {...props} suggestedSkills={suggestedSkills} />
+      </Suspense>
+    </ChatThreadGate>
   );
 };
 
@@ -625,7 +642,7 @@ const LoadedChatTabPanel = ({
   const routeWorkspaceId = useRouteWorkspaceId();
   const startNewThread = () => {
     openChat({
-      ...dockNewChatArgs({ id: createChatThreadId(), routeWorkspaceId, tab }),
+      ...dockNewChatArgs({ id: startChatThread(), routeWorkspaceId, tab }),
       focus: INSPECTOR_FOCUS_INTENT.claim,
     });
   };
@@ -670,7 +687,7 @@ const LoadedChatTabPanel = ({
             return;
           }
           leave();
-          const freshThreadId = createChatThreadId();
+          const freshThreadId = startChatThread();
           resetChatTabId(tab.id, freshThreadId);
           useInspectorCommandStore
             .getState()
@@ -723,7 +740,7 @@ const LoadedChatTabPanel = ({
       if (runTarget === null) {
         return CHAT_SEND_KEPT;
       }
-      const newThreadId = createChatThreadId();
+      const newThreadId = startChatThread();
       const newThreadRef: ChatThreadRef =
         tabWorkspaceId === undefined
           ? { scope: "global", threadId: newThreadId }
@@ -1203,6 +1220,17 @@ const PromptBarPlaceholder = ({ tab }: { tab: ChatTab }) => {
   return <PromptBarPending>{composerPlaceholder}</PromptBarPending>;
 };
 
+/** The header's label where the tab cannot be renamed. */
+const inactiveRename = (
+  label: string,
+): ComponentProps<typeof ChatTabPanelChrome>["rename"] => ({
+  active: false,
+  value: label,
+  onChange: noop,
+  onCommit: noop,
+  onCancel: noop,
+});
+
 /**
  * Visually-faithful placeholder rendered while the chat thread
  * fetch resolves. Identical chrome to the hydrated panel — the
@@ -1226,13 +1254,7 @@ const ChatTabPanelShell = ({
       onLabelContextMenu={noop}
       onMoveToMain={noop}
       onStartRename={noop}
-      rename={{
-        active: false,
-        value: tab.label,
-        onChange: noop,
-        onCommit: noop,
-        onCancel: noop,
-      }}
+      rename={inactiveRename(tab.label)}
       tab={tab}
     >
       <Conversation className="min-h-0 flex-1">

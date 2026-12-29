@@ -2050,6 +2050,11 @@ export const createApprovalHarness = ({
             ),
           ),
         profile,
+        startsChat:
+          (await testDb.query.chatThreads.findFirst({
+            where: { id: { eq: threadId } },
+            columns: { id: true },
+          })) === undefined,
         inFlight: () => inFlight,
         subscribeInFlight: (listener) => {
           inFlightListeners.add(listener);

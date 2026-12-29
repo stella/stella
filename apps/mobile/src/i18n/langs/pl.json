@@ -303,6 +303,7 @@
     "markUnreadFailed": "Nie udało się oznaczyć czatu jako nieprzeczytanego.",
     "maxAttachmentsReached": "Maksymalnie {count} plików na wiadomość",
     "newChat": "Nowy czat",
+    "noLongerAvailable": "Ten czat nie jest już dostępny.",
     "noMatchesDescription": "Żaden tytuł czatu ani sprawa nie zawiera „{search}”.",
     "noMatchesTitle": "Brak pasujących czatów",
     "openChatWeb": "Otwórz czat w przeglądarce",

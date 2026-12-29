@@ -29,6 +29,7 @@ const { QueryClient, QueryClientProvider, queryOptions, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { startChatThread } = await import("@/lib/chat-started-here");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const { chatThreadOptions, fileChatThreadOptions, localRunnersOptions } =
@@ -1341,10 +1342,7 @@ test("a file's chat reopened after a reload shows the computer and sends there",
 
 /** Opens a chat the document has none of yet, as the member comes to it. */
 const newFileChats = {
-  "New thread": async () =>
-    await Promise.resolve(
-      toChatThreadId("018f0000-0000-7000-8000-0000000000f2"),
-    ),
+  "New thread": async () => await Promise.resolve(startChatThread()),
   "the document reopened after its draft was read again": async (
     queryClient: InstanceType<typeof QueryClient>,
   ) => {
@@ -1390,7 +1388,12 @@ test.each([
     });
     expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
     expect(patches).toEqual([
-      { model: null, reasoningEffort: null, runTarget: CODEX },
+      {
+        expectedThread: "new",
+        model: null,
+        reasoningEffort: null,
+        runTarget: CODEX,
+      },
     ]);
   },
 );

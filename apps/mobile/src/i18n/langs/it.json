@@ -303,6 +303,7 @@
     "markUnreadFailed": "Non è stato possibile segnare la chat come non letta.",
     "maxAttachmentsReached": "Massimo {count} file per messaggio",
     "newChat": "Nuova chat",
+    "noLongerAvailable": "Questa chat non è più disponibile.",
     "noMatchesDescription": "Nessun titolo di chat o pratica contiene «{search}».",
     "noMatchesTitle": "Nessuna chat corrispondente",
     "openChatWeb": "Apri la chat sul web",

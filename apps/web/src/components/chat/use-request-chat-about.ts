@@ -15,8 +15,9 @@ import type { ActiveSkillChatContext } from "@/components/inspector/inspector-ac
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { createEmptyChatDraftDoc } from "@/lib/chat-draft-store";
+import { startChatThread } from "@/lib/chat-started-here";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
-import { createChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 
 export type InspectorChatRequest = {
   /** The matters the chat is scoped to. */
@@ -68,7 +69,7 @@ export const useOpenChatInInspector = () => {
     quote,
     skill,
     text,
-    threadId = createChatThreadId(),
+    threadId = startChatThread(),
     workspaceId,
   }: InspectorChatRequest): ChatThreadRef => {
     // Auto-unminimises the pane and activates the chat tab.

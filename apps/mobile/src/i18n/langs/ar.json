@@ -303,6 +303,7 @@
     "markUnreadFailed": "تعذّر تعليم الدردشة كغير مقروءة.",
     "maxAttachmentsReached": "بحدّ أقصى {count} ملفات لكل رسالة",
     "newChat": "دردشة جديدة",
+    "noLongerAvailable": "لم تعد هذه الدردشة متاحة.",
     "noMatchesDescription": "لا يحتوي أي عنوان دردشة أو ملف قانوني على \"{search}\".",
     "noMatchesTitle": "لا توجد دردشات مطابقة",
     "openChatWeb": "فتح الدردشة على الويب",

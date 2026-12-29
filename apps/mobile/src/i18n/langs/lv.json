@@ -303,6 +303,7 @@
     "markUnreadFailed": "Tērzēšanu neizdevās atzīmēt kā neizlasītu.",
     "maxAttachmentsReached": "Maksimāli {count} faili vienā ziņojumā",
     "newChat": "Jauna tērzēšana",
+    "noLongerAvailable": "Šī tērzēšana vairs nav pieejama.",
     "noMatchesDescription": "Neviens tērzēšanas nosaukums vai lieta nesatur “{search}”.",
     "noMatchesTitle": "Nav atbilstošu tērzēšanu",
     "openChatWeb": "Atvērt tērzēšanu pārlūkā",

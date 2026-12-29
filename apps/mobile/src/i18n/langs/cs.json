@@ -303,6 +303,7 @@
     "markUnreadFailed": "Chat se nepodařilo označit jako nepřečtený.",
     "maxAttachmentsReached": "Maximálně {count} souborů na zprávu",
     "newChat": "Nový chat",
+    "noLongerAvailable": "Tento chat už není k dispozici.",
     "noMatchesDescription": "Žádný název chatu ani spisu neobsahuje „{search}“.",
     "noMatchesTitle": "Žádné odpovídající chaty",
     "openChatWeb": "Otevřít chat na webu",

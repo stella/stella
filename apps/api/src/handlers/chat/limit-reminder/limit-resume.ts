@@ -8,6 +8,7 @@ import {
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import {
   DESKTOP_RUNNER_HARNESS_STATE,
@@ -285,6 +286,7 @@ const resendBody = ({
 }) => {
   const forwardedProps = {
     threadId,
+    expectedThread: CHAT_THREAD_EXPECTATION.stored,
     runId,
     ...(due.workspaceId === null ? {} : { workspaceId: due.workspaceId }),
     sendMode: due.usedAnonymization

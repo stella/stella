@@ -24,11 +24,8 @@ import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowl
 import { authClient } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import {
-  type ChatThreadId,
-  createChatThreadId,
-  toChatThreadId,
-} from "@/lib/chat-thread-ref";
+import { startChatThread } from "@/lib/chat-started-here";
+import { type ChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { skillDetailOptions } from "@/lib/knowledge/queries";
@@ -98,7 +95,7 @@ type BuildThreadProps = BuildPageProps & Pick<MemberNewSkillProps, "thread">;
 /** Settles which chat the page builds in before anything is opened. */
 const BuildThread = ({ thread, ...props }: BuildThreadProps) => {
   const { id: userId } = useAuthenticatedUser();
-  const [freshThread] = useState(createChatThreadId);
+  const [freshThread] = useState(startChatThread);
   const [buildThread] = useState(() =>
     resolveBuildThread({
       freshThread,
@@ -372,7 +369,7 @@ const NewSkill = ({
   if (mode === "own_files") {
     return (
       <OwnFilesSkill
-        createCheckThread={createChatThreadId}
+        createCheckThread={startChatThread}
         form={ownFiles}
         onCreated={showOwnSkill}
         onFormChange={setOwnFiles}

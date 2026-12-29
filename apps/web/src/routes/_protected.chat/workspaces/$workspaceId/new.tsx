@@ -4,7 +4,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { useMountEffect } from "@stll/ui/effects";
 
-import { createChatThreadId } from "@/lib/chat-thread-ref";
+import { startChatThread } from "@/lib/chat-started-here";
 import { detached } from "@/lib/detached";
 import { pageTitle } from "@/lib/page-title";
 import { redirectRouteComponent } from "@/routes/-route-pending-view";
@@ -42,7 +42,7 @@ function NewWorkspaceChatNavigator() {
     didRedirectRef.current = true;
     detached(
       navigate({
-        params: { threadId: createChatThreadId(), workspaceId },
+        params: { threadId: startChatThread(), workspaceId },
         replace: true,
         to: "/chat/workspaces/$workspaceId/$threadId",
       }),

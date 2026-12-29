@@ -179,8 +179,8 @@ import {
   getChatSendMode,
   getDefaultChatSendMode,
 } from "@/lib/chat-anonymized-store";
+import { startChatThread } from "@/lib/chat-started-here";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
@@ -1459,7 +1459,7 @@ export const SearchDialog = ({
     mutationFn: async (queryText: string) => {
       const threadRef: ChatThreadRef = {
         scope: "global",
-        threadId: createChatThreadId(),
+        threadId: startChatThread(),
       };
       readQueryResult(
         await startNewThreadCommandHandoff({

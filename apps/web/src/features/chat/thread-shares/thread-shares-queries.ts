@@ -4,7 +4,7 @@ import { panic } from "better-result";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
-import { endSharedChatThreadOnDevice } from "@/features/chat/chat-runtime-registry";
+import { endChatThreadOnDevice } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import type { ChatThreadSharesKey } from "@/features/chat/thread-shares/thread-shares-options";
 import { api } from "@/lib/api";
@@ -142,7 +142,7 @@ export const useLeaveChatThread = () => {
             .shares.me.delete(),
         ),
       );
-      endSharedChatThreadOnDevice({
+      endChatThreadOnDevice({
         activeOrganizationId,
         keepMainQuery: false,
         queryClient,

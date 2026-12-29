@@ -62,6 +62,10 @@ const WEB_CHAT_THREAD_MODEL_WRITE_URL = new URL(
   "../../../../web/src/components/chat/chat-thread-model-write.ts",
   import.meta.url,
 ).href;
+const WEB_CHAT_STARTED_HERE_URL = new URL(
+  "../../../../web/src/lib/chat-started-here.ts",
+  import.meta.url,
+).href;
 const WEB_CHAT_WEB_SEARCH_WRITE_URL = new URL(
   "../../../../web/src/features/chat/chat-web-search-write.ts",
   import.meta.url,
@@ -168,6 +172,8 @@ type EditedMessage = { type: string };
 type WebChatThreadKey = { scope: "global"; threadId: string };
 
 type WebChatModules = {
+  /** `chat-started-here.ts`: what naming a new chat notes of it. */
+  markChatStartedHere: (threadId: string) => void;
   /** `edit-user-message.ts`: the message editor's Send. */
   replaceUserMessage: (args: {
     chat: WebChatRuntime;
@@ -300,6 +306,7 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
   const queries: unknown = await import(WEB_CHAT_QUERIES_URL);
   const modelWrite: unknown = await import(WEB_CHAT_THREAD_MODEL_WRITE_URL);
   const webSearchWrite: unknown = await import(WEB_CHAT_WEB_SEARCH_WRITE_URL);
+  const startedHere: unknown = await import(WEB_CHAT_STARTED_HERE_URL);
   const toolGrants: unknown = await import(WEB_CHAT_TOOL_GRANTS_URL);
   const registry: unknown = await import(WEB_CHAT_RUNTIME_REGISTRY_URL);
   const reactQuery: unknown = await import(WEB_REACT_QUERY_PATH);
@@ -308,6 +315,7 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
     !hasFunction(replay, "replaceUserMessage") ||
     !hasFunction(modelWrite, "writeChatThreadModel") ||
     !hasFunction(webSearchWrite, "writeChatWebSearch") ||
+    !hasFunction(startedHere, "markChatStartedHere") ||
     !hasFunction(toolGrants, "confirmStoredChatToolGrant") ||
     !hasFunction(queries, "invalidateChatThread") ||
     !hasFunction(queries, "chatThreadOptions") ||
@@ -352,6 +360,7 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
     chatThreadOptions: queries.chatThreadOptions,
     confirmStoredChatToolGrant: toolGrants.confirmStoredChatToolGrant,
     invalidateChatThread: queries.invalidateChatThread,
+    markChatStartedHere: startedHere.markChatStartedHere,
     replaceUserMessage: replay.replaceUserMessage,
     writeChatThreadModel: modelWrite.writeChatThreadModel,
     writeChatWebSearch: webSearchWrite.writeChatWebSearch,
@@ -620,6 +629,7 @@ export const createWebChatClient = async ({
   explainBusy,
   inFlight,
   profile,
+  startsChat = false,
   subscribeInFlight,
   threadId,
 }: {
@@ -628,10 +638,15 @@ export const createWebChatClient = async ({
   explainBusy: IdleFailureOptions["explainBusy"];
   inFlight: () => number;
   profile?: ChatHarnessProfile | undefined;
+  /** The page named the chat, as "New chat" does; else it follows a link. */
+  startsChat?: boolean | undefined;
   subscribeInFlight: (listener: () => void) => () => void;
   threadId: string;
 }): Promise<WebChatClient> => {
   const web = await loadWebChat();
+  if (startsChat) {
+    web.markChatStartedHere(threadId);
+  }
   const errors: Error[] = [];
   let disposed = false;
   const listeners = new Set<() => void>();

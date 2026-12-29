@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import type { ChatBackgroundTasks } from "@stll/api-contract/chat-background-tasks";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -26,6 +27,7 @@ const { SessionProvider } = await import("@/connection/session-provider");
 const { ChangesProvider, useChanged } = await import("@/components/changes");
 const { useBackgroundTasksStop } =
   await import("@/components/use-background-tasks-stop");
+const { getChatDrafts } = await import("@/native/chat-drafts");
 const { ChatThreadView } = await import("@/components/chat-thread-view");
 const {
   EarlierVersionComments,
@@ -104,12 +106,12 @@ const show = async (
   shown: (source: ReturnType<typeof testSource>) => ReactNode,
 ) => {
   globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL) =>
-      Response.json(
-        answer(
-          new URL(input instanceof Request ? input.url : input.toString()),
-        ),
-      ),
+    async (input: RequestInfo | URL) => {
+      const answered = answer(
+        new URL(input instanceof Request ? input.url : input.toString()),
+      );
+      return answered instanceof Response ? answered : Response.json(answered);
+    },
     { preconnect: () => undefined },
   );
   const source = testSource();
@@ -165,6 +167,160 @@ test("a new chat left open shows where it starts by now once the app is back", a
     });
   }
   expect(container.textContent).toContain("Runs on: Cloud");
+});
+
+const chatNotFound = () =>
+  Response.json(
+    {
+      code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+      message: "Chat thread not found",
+    },
+    { status: 404 },
+  );
+
+test("a chat that can no longer be opened says so, with no retry", async () => {
+  const container = await openChat(chatNotFound, { fresh: false });
+  expect(container.textContent).toContain(messages.chat.noLongerAvailable);
+  expect(container.textContent).not.toContain(messages.chat.threadLoadFailed);
+  expect(container.textContent).not.toContain(messages.chat.retry);
+});
+
+test("what was not sent to a chat deleted elsewhere stays, in place of the chat", async () => {
+  const words = "Which leases end this year?";
+  let deleted = false;
+  const heard = new EventTarget();
+  const ChangeProbe = () => {
+    const changed = useChanged();
+    useMountEffect(() => {
+      heard.addEventListener("shares", () => {
+        changed("chatShares");
+      });
+    });
+    return null;
+  };
+  const container = await show(
+    (url) =>
+      deleted && url.pathname.includes(THREAD_ID)
+        ? chatNotFound()
+        : {
+            ...emptyChat({ kind: "cloud", approvals: "ask" }),
+            messages: [
+              {
+                id: "00000000-0000-7000-8000-0000000000c1",
+                role: "user",
+                parts: [{ type: "text", content: "Hello" }],
+                createdAt: "2026-01-01T10:00:00.000Z",
+              },
+            ],
+          },
+    (source) => (
+      <>
+        <ChangeProbe />
+        <ChatThreadView
+          dictated={undefined}
+          fresh={false}
+          matterId={undefined}
+          shareId={undefined}
+          source={source}
+          threadId={THREAD_ID}
+        />
+      </>
+    ),
+  );
+  expect(container.textContent).not.toContain(messages.chat.noLongerAvailable);
+
+  await act(async () => {
+    getChatDrafts()
+      .open({ fresh: false, matterId: undefined, session, threadId: THREAD_ID })
+      .snapshot()
+      ?.drafts.setText(words);
+  });
+  deleted = true;
+  await act(async () => {
+    heard.dispatchEvent(new Event("shares"));
+  });
+
+  expect(container.textContent).toContain(messages.chat.noLongerAvailable);
+  expect(container.textContent).toContain(words);
+});
+
+/** Opens a new chat whose reads `answer` serves, and reads it again as after a
+ *  share of it changed. */
+const openNewChatReadAgain = async (answer: (url: URL) => unknown) => {
+  const heard = new EventTarget();
+  const ChangeProbe = () => {
+    const changed = useChanged();
+    useMountEffect(() => {
+      heard.addEventListener("shares", () => {
+        changed("chatShares");
+      });
+    });
+    return null;
+  };
+  const container = await show(answer, (source) => (
+    <>
+      <ChangeProbe />
+      <ChatThreadView
+        dictated={undefined}
+        fresh
+        matterId={undefined}
+        shareId={undefined}
+        source={source}
+        threadId={THREAD_ID}
+      />
+    </>
+  ));
+  return {
+    container,
+    readAgain: async () => {
+      await act(async () => {
+        heard.dispatchEvent(new Event("shares"));
+      });
+    },
+  };
+};
+
+test("a new chat read before its first message was accepted is not gone once that message is taken back", async () => {
+  let takenBack = false;
+  const { container, readAgain } = await openNewChatReadAgain((url) =>
+    takenBack && url.pathname.includes(THREAD_ID)
+      ? chatNotFound()
+      : emptyChat({ kind: "cloud", approvals: "ask" }),
+  );
+  await readAgain();
+  takenBack = true;
+  await readAgain();
+  expect(container.textContent).not.toContain(messages.chat.noLongerAvailable);
+  expect(
+    getChatDrafts().isStartedHere({
+      fresh: true,
+      session,
+      threadId: THREAD_ID,
+    }),
+  ).toBe(true);
+});
+
+test("a new chat whose first message a read shows is the server's, and gone once it finds it no more", async () => {
+  let deleted = false;
+  const { container, readAgain } = await openNewChatReadAgain((url) =>
+    deleted && url.pathname.includes(THREAD_ID)
+      ? chatNotFound()
+      : {
+          ...emptyChat({ kind: "cloud", approvals: "ask" }),
+          messages: [
+            {
+              id: "00000000-0000-7000-8000-0000000000c1",
+              role: "user",
+              parts: [{ type: "text", content: "Hello" }],
+              createdAt: "2026-01-01T10:00:00.000Z",
+            },
+          ],
+        },
+  );
+  await readAgain();
+  deleted = true;
+  await readAgain();
+  expect(container.textContent).toContain(messages.chat.noLongerAvailable);
 });
 
 test("a chat's comments stand at their own message, and a failed read says so until they are read again", async () => {

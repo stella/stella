@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import {
@@ -120,48 +120,6 @@ export const ChatThreadReaderFooter = ({
           : t("chat.share.readerFooter", { name })}
       </p>
       <ContinueInOwnChatButton threadRef={threadRef} />
-    </div>
-  );
-};
-
-/**
- * Where a chat stood once its share ended while it was open: the reader can
- * no longer read it, so the page says so and leads back to their chats.
- */
-export const ChatThreadShareEnded = ({
-  threadRef,
-}: {
-  threadRef?: ChatThreadRef | undefined;
-}) => {
-  const t = useTranslations();
-  const threadKey = threadRef ? getChatThreadKey(threadRef) : null;
-  const draft = useChatDraftStore((state) =>
-    threadKey === null ? null : (state.draftsByThreadKey[threadKey] ?? null),
-  );
-  const draftText = draft === null ? "" : chatDraftDocPlainText(draft.doc);
-
-  return (
-    <div
-      className="m-auto flex max-w-md flex-col items-center gap-3 px-4 py-10 text-center"
-      data-chat-share-ended=""
-      role="status"
-    >
-      <p className="text-sm text-pretty">{t("chat.share.noLongerShared")}</p>
-      {draftText.length > 0 && (
-        <div className="bg-muted/50 w-full rounded-lg border p-3 text-start">
-          <ScrollArea axis="vertical" className="max-h-40">
-            <pre className="text-foreground font-sans text-sm wrap-break-word whitespace-pre-wrap select-text">
-              {draftText}
-            </pre>
-          </ScrollArea>
-          <div className="mt-2 flex justify-end">
-            <CopyControl size="xs" text={draftText} variant="outline" />
-          </div>
-        </div>
-      )}
-      <Button render={<Link to="/chat/history" />} size="sm" variant="outline">
-        {t("chat.switcher.allChats")}
-      </Button>
     </div>
   );
 };

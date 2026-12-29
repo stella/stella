@@ -1222,7 +1222,7 @@ export const acquireChatRuntime = ({
  * Evict every server-fetched query cache entry for `threadId` in
  * `activeOrganizationId` (main thread reads and all sibling thread reads in
  * `CHAT_KEY_SCOPE`), optionally keeping an observed main-thread query whose
- * data already represents an ended share with no messages. Leaves local
+ * data already says the chat is gone. Leaves local
  * drafts, attachments, and consult state untouched.
  */
 export const evictChatThreadServerQueries = ({
@@ -1261,13 +1261,14 @@ export const evictChatThreadServerQueries = ({
 };
 
 /**
- * End a shared chat thread on this device across all scopes: abort and remove
- * any active or idle runtime (including an in-flight stream), clear pending
- * consult state, strip attachments and mention chips from any unsent drafts
- * while preserving the person's own plain text, and evict every cached server
- * read for that thread.
+ * End a chat the member can no longer open on this device across all scopes:
+ * abort and remove any active or idle runtime (including an in-flight stream),
+ * clear pending consult state, strip mention chips and references to stored
+ * files from any unsent drafts while preserving the person's own plain text
+ * and the files they attached from their computer, and evict every cached
+ * server read for that thread.
  */
-export const endSharedChatThreadOnDevice = ({
+export const endChatThreadOnDevice = ({
   activeOrganizationId,
   keepMainQuery,
   queryClient,
@@ -1309,9 +1310,10 @@ export const endSharedChatThreadOnDevice = ({
       continue;
     }
     const plainText = chatDraftDocPlainText(draft.doc);
-    if (plainText.length > 0) {
+    const files = draft.attachments.filter(({ type }) => type === "file");
+    if (plainText.length > 0 || files.length > 0) {
       draftStore.setDraft(draftKey, {
-        attachments: [],
+        attachments: files,
         doc: {
           type: "doc",
           content: [

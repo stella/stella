@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import { randomUUID } from "node:crypto";
 
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { respond, staticBody } from "../helpers/route-mock";
@@ -92,9 +91,8 @@ const mountChatIndex = async (page: Page): Promise<void> => {
 };
 
 const mountChatThread = async (page: Page): Promise<void> => {
-  // The thread route is a separate lazy chunk. A missing record is valid for
-  // this dependency check; the route deliberately supports an empty thread.
-  await page.goto(`/chat/${randomUUID()}`, { waitUntil: "commit" });
+  // The thread route is a separate lazy chunk; a new chat opens it empty.
+  await page.goto("/chat/new", { waitUntil: "commit" });
   await expect(page.getByRole("log")).toBeVisible({
     timeout: ROUTE_READY_TIMEOUT_MS,
   });

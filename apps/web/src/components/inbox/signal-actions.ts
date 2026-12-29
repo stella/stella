@@ -13,7 +13,8 @@ import {
 } from "@/features/inbox/signal-inspector.logic";
 import { api } from "@/lib/api";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
-import { createChatThreadId, getChatThreadKey } from "@/lib/chat-thread-ref";
+import { startChatThread } from "@/lib/chat-started-here";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -188,7 +189,7 @@ export const useIdempotentSignalActions = (decisionKey: QueryKey) => {
  * reader sends it, so the question can be edited before it costs a request.
  */
 export const openSignalChat = (signal: InboxSignal, prompt: string): void => {
-  const threadId = createChatThreadId();
+  const threadId = startChatThread();
   const scope: ChatThreadRef = signal.workspaceId
     ? { scope: "workspace", workspaceId: signal.workspaceId, threadId }
     : { scope: "global", threadId };

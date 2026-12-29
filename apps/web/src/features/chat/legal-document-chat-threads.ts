@@ -17,7 +17,7 @@
 import { create } from "zustand";
 
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
+import { startChatThread } from "@/lib/chat-started-here";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
 /** What the owner knows about a document. At most one thread, ever. */
@@ -67,7 +67,7 @@ export const ensureLegalDocumentChatThread = ({
   if (lookup.status === "thread") {
     return lookup.threadId;
   }
-  const threadId = adoptThreadId ?? createChatThreadId();
+  const threadId = adoptThreadId ?? startChatThread();
   useLegalDocumentChatThreads.setState((state) => ({
     threadIdByDocumentKey: {
       ...state.threadIdByDocumentKey,

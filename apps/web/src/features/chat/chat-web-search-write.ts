@@ -1,3 +1,4 @@
+import { expectedChatThread } from "@/features/chat/chat-thread-presence";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -15,7 +16,10 @@ export const writeChatWebSearch = async (
       await api.chat
         .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
         .patch(
-          { webSearchEnabled },
+          {
+            webSearchEnabled,
+            expectedThread: expectedChatThread(threadRef.threadId),
+          },
           {
             ...request,
             query:

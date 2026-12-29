@@ -153,6 +153,10 @@ import {
   currentChatRuntime,
   useChatThreadAnonymization,
 } from "@/features/chat/chat-runtime-registry";
+import {
+  ChatThreadGate,
+  dockedChatThreadNotice,
+} from "@/features/chat/components/chat-thread-gone";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -192,10 +196,10 @@ import {
   getChatEditModeSelection,
   useChatEditModeStore,
 } from "@/lib/chat-edit-mode-store";
+import { startChatThread } from "@/lib/chat-started-here";
 import {
   type ChatThreadId,
   type ChatThreadRef,
-  createChatThreadId,
   getChatThreadKey,
 } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
@@ -766,7 +770,20 @@ const documentChatKey = (
     getChatThreadKey(threadRef),
   ]);
 
-const FileChatOverlayInner = ({
+const FileChatOverlayInner = (props: FileChatOverlayInnerProps) => (
+  <ChatThreadGate
+    frame={dockedChatThreadNotice}
+    onNewChat={() => {
+      // What the gone chat suggested in the file stays for the member's review.
+      props.onNewThread(startChatThread(), PENDING_REVIEW_CHOICE.keep);
+    }}
+    threadRef={getFileChatThreadRef(props.chatThreadId, props.workspaceId)}
+  >
+    <OpenFileChatOverlay {...props} />
+  </ChatThreadGate>
+);
+
+const OpenFileChatOverlay = ({
   workspaceId,
   chatThreadId,
   activeFile,
@@ -1859,7 +1876,7 @@ const FileChatOverlayInner = ({
     }
     shouldFocusComposerAfterNewThreadRef.current = true;
     setPanelOpen(false);
-    await commitNewThread(createChatThreadId(), pendingReview);
+    await commitNewThread(startChatThread(), pendingReview);
   };
   // `/new <message>`: start the message on a fresh thread before its surface
   // mounts. Runs inside the composer's submit, which restores the draft when
@@ -1882,10 +1899,10 @@ const FileChatOverlayInner = ({
     }
     const newThreadRef: ChatThreadRef =
       workspaceId === undefined
-        ? { scope: "global", threadId: createChatThreadId() }
+        ? { scope: "global", threadId: startChatThread() }
         : {
             scope: "workspace",
-            threadId: createChatThreadId(),
+            threadId: startChatThread(),
             workspaceId,
           };
     const handoff = await startNewThreadCommandHandoff({

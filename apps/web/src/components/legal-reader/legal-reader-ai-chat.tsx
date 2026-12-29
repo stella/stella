@@ -24,7 +24,7 @@ import {
   useLegalDocumentChatThreads,
 } from "@/features/chat/legal-document-chat-threads";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
+import { startChatThread } from "@/lib/chat-started-here";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
 type LegalReaderAIChatProps = {
@@ -132,7 +132,7 @@ export const useReaderChatBinding = ({
       seededThreadId =
         known.status === "thread"
           ? known.threadId
-          : (tabThreadId ?? createChatThreadId());
+          : (tabThreadId ?? startChatThread());
       setSeed({ documentKey: boundKey, threadId: seededThreadId });
     }
   }

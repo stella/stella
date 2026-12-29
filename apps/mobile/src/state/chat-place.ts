@@ -9,7 +9,10 @@ import {
   type ChatRunTargetSource,
 } from "@stll/api-contract/chat-run-target";
 import type { ChatThreadSeat } from "@stll/api-contract/chat-thread-seat";
-import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
+import {
+  CHAT_HISTORY_CHANGED_ERROR_CODE,
+  CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+} from "@stll/api-contract/error";
 
 import { ApiRequestError } from "./api-request";
 import type { RequestFailure } from "./chat-commands";
@@ -179,6 +182,11 @@ const readPlace = async (
       return panic("Unknown place of a chat");
   }
 };
+
+/** The server found no such chat for the member. */
+export const isThreadMissing = ({ error }: RequestFailure): boolean =>
+  error._tag === "ApiRequestError" &&
+  error.code === CHAT_THREAD_NOT_FOUND_ERROR_CODE;
 
 /** Whether a message was refused because its chat is not as it was shown. */
 export const isShownStale = ({ error }: RequestFailure): boolean =>

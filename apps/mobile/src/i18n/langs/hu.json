@@ -303,6 +303,7 @@
     "markUnreadFailed": "A csevegést nem sikerült olvasatlanként megjelölni.",
     "maxAttachmentsReached": "Üzenetenként legfeljebb {count} fájl",
     "newChat": "Új csevegés",
+    "noLongerAvailable": "Ez a csevegés már nem érhető el.",
     "noMatchesDescription": "Egyik csevegés címe vagy ügy sem tartalmazza ezt: „{search}”.",
     "noMatchesTitle": "Nincs egyező csevegés",
     "openChatWeb": "Csevegés megnyitása böngészőben",
