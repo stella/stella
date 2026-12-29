@@ -97,6 +97,15 @@ describe("the PDF worker's visible operation", () => {
     });
     const { bytes } = (await ModelPdf.read(source)).unwrap();
     expect(await textOf(bytes)).toEqual(["First page", ""]);
+    const document = (await openDarklineDocument(bytes)).unwrap();
+    try {
+      const pictures = [0, 1].map(
+        (index) => document.glyphGroups(index, () => null).unwrap().isPicture,
+      );
+      expect(pictures).toEqual([false, true]);
+    } finally {
+      document.close();
+    }
   });
 
   test("a very long hidden text is listed in part and left out in full", async () => {

@@ -186,7 +186,7 @@ export const fetchAndPrepareFiles = async (
         maxBytes: FILE_SIZE_LIMIT_BYTES.document,
         ...reading,
       });
-      const modelPdf = await ModelPdf.read(fileBuffer);
+      const modelPdf = await ModelPdf.read(fileBuffer, reading);
       if (modelPdf.isErr()) {
         throw new WorkflowIntegrationError({
           message: "Failed to prepare a PDF for AI review",
