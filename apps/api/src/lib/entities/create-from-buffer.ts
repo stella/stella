@@ -172,19 +172,41 @@ class InvalidParentError extends TaggedError("InvalidParentError")<{
   message: string;
 }> {}
 
-/** The matter already holds these bytes as a document's current file. */
+/** The matter already holds what was to be filed: these bytes as a document's
+ *  current file, or the document with the id the caller gave. */
 export class SameBytesFiledError extends TaggedError("SameBytesFiledError")<{
   message: string;
   entityId: SafeId<"entity">;
-  name: string;
+  /** Not `name`, which on an error is its class. */
+  documentName: string;
 }> {}
 
-const sameBytesFiled = ({ entityId, entityName }: ExactDuplicate) =>
+const sameBytesFiled = ({
+  entityId,
+  entityName,
+}: Pick<ExactDuplicate, "entityId" | "entityName">) =>
   new SameBytesFiledError({
     message: "The matter already holds this file",
     entityId,
-    name: entityName,
+    documentName: entityName,
   });
+
+const findGivenId = async (
+  tx: Transaction,
+  {
+    givenId,
+    workspaceId,
+  }: {
+    givenId: SafeId<"entity"> | undefined;
+    workspaceId: SafeId<"workspace">;
+  },
+) =>
+  givenId === undefined
+    ? undefined
+    : await tx.query.entities.findFirst({
+        columns: { name: true },
+        where: { id: { eq: givenId }, workspaceId: { eq: workspaceId } },
+      });
 
 export type CreateEntityFromBufferValue = {
   entityId: SafeId<"entity">;
@@ -255,8 +277,9 @@ const refusalOfMatterStatus = (
 };
 
 /**
- * Both creators' one implementation: `createEntityFromBuffer`, and
- * `createEntityFromBufferOnce` when the matter keeps one document per file.
+ * The creators' one implementation: `createEntityFromBuffer`,
+ * `createEntityFromBufferOnce` when the matter keeps one document per file,
+ * and `createEntityFromBufferWithId` when the caller gives the document's id.
  */
 const createDocument = async ({
   scopedDb,
@@ -274,10 +297,12 @@ const createDocument = async ({
   authority,
   source,
   copySearch,
+  givenId,
   afterCreate,
   dependencies = defaultCreateEntityFromBufferDependencies,
 }: CreateEntityFromBufferInput & {
   copySearch: CopySearch;
+  givenId?: SafeId<"entity">;
 }): Promise<CreateDocumentResult> => {
   const submittedBytes =
     buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -320,6 +345,19 @@ const createDocument = async ({
     }
   }
 
+  const entityId = givenId ?? createSafeId<"entity">();
+  // Before anything is reserved or stored, so that a matter without room for
+  // another document still names the one it has.
+  const filed =
+    givenId === undefined
+      ? undefined
+      : await scopedDb(
+          async (tx) => await findGivenId(tx, { givenId, workspaceId }),
+        );
+  if (filed !== undefined) {
+    return Result.err(sameBytesFiled({ entityId, entityName: filed.name }));
+  }
+
   // Check for file property before uploading to avoid
   // orphaned S3 files if the property doesn't exist.
   const wsProperties = await scopedDb((tx) =>
@@ -350,7 +388,6 @@ const createDocument = async ({
     );
   }
 
-  const entityId = createSafeId<"entity">();
   const entityVersionId = createSafeId<"entityVersion">();
   const fieldId = createSafeId<"field">();
   const safeDb = safeDbFromScoped(scopedDb);
@@ -562,6 +599,13 @@ const createDocument = async ({
       }
       if (publication.type === "service") {
         await lockObjectCleanupIntentsForWriter(tx, [publication.id]);
+      }
+
+      const filedMeanwhile = await findGivenId(tx, { givenId, workspaceId });
+      if (filedMeanwhile !== undefined) {
+        return Result.err(
+          sameBytesFiled({ entityId, entityName: filedMeanwhile.name }),
+        );
       }
 
       // The authoritative limit check must stay in the same
@@ -879,6 +923,34 @@ export const createEntityFromBuffer = async (
   const { error } = created;
   return SameBytesFiledError.is(error)
     ? panic("Only a one-copy create checks for the same bytes")
+    : Result.err(error);
+};
+
+/**
+ * `createEntityFromBuffer` for a caller that derives the document's id from
+ * what it files: a repeat finds the document the first call created, leaves
+ * it as it is, and answers with the name it has now.
+ */
+export const createEntityFromBufferWithId = async ({
+  entityId,
+  ...input
+}: CreateEntityFromBufferInput & { entityId: SafeId<"entity"> }): Promise<
+  Result<
+    Pick<CreateEntityFromBufferValue, "fileName">,
+    CreateEntityFromBufferError
+  >
+> => {
+  const created = await createDocument({
+    ...input,
+    copySearch: "none",
+    givenId: entityId,
+  });
+  if (Result.isOk(created)) {
+    return Result.ok({ fileName: created.value.fileName });
+  }
+  const { error } = created;
+  return SameBytesFiledError.is(error)
+    ? Result.ok({ fileName: error.documentName })
     : Result.err(error);
 };
 
