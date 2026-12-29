@@ -265,7 +265,7 @@ describe("buildChatCodeMode", () => {
     if (execute === undefined) {
       throw new Error("execute_typescript tool has no server execute");
     }
-    const listMatters = async () =>
+    const listMatters = async (): Promise<unknown> =>
       await execute({
         typescriptCode: `const r = await external_list_matters({}); return r.matters;`,
       });
