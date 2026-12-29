@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
@@ -48,6 +48,7 @@ const threadRef = {
 const threadKey = getChatThreadKey(threadRef);
 
 afterEach(() => {
+  setSystemTime();
   cleanup();
   useChatDraftStore.getState().clearDraft(threadKey);
 });
@@ -144,20 +145,40 @@ test("a suggested command skill replaces the draft and submits its reference aft
     },
     ...prompts,
   ]);
+  const editor = first.controller().editor;
+  const skillReference = "[Review lease](#stella-skill-ref=check-lease) ";
+  setSystemTime(new Date("2026-01-01T10:00:00Z"));
   fireEvent.click(first.ui.getByText("Holding"));
   expect(first.controller().editor?.getText()).toBe(
     "What did the court decide?",
   );
   expect(first.controller().editor?.getHTML()).not.toContain("pasted-text");
   expect(first.ui.queryByText(commandSkill.body)).toBeNull();
+  act(() => {
+    editor?.commands.insertContent(" Explain.");
+  });
+  expect(editor?.getText()).toBe("What did the court decide? Explain.");
   fireEvent.click(first.ui.getByText(commandSkill.description));
-  const editor = first.controller().editor;
   expect(editor?.isFocused).toBe(true);
   expect(editor?.state.selection.empty).toBe(true);
   expect(editor?.state.selection.from).toBe(3);
   expect(editor?.state.doc.textContent).toBe(" ");
   expect(first.controller().isEmpty).toBe(false);
   expect(first.controller().canSubmit).toBe(true);
+  expect(editor?.getText()).toBe(skillReference);
+  act(() => {
+    editor?.commands.insertContent("Check rent.");
+  });
+  expect(editor?.state.doc.textContent).toBe(" Check rent.");
+  act(() => expect(editor?.commands.undo()).toBe(true));
+  expect(editor?.getText()).toBe(skillReference);
+  act(() => expect(editor?.commands.undo()).toBe(true));
+  expect(editor?.getText()).toBe("What did the court decide? Explain.");
+  act(() => expect(editor?.commands.undo()).toBe(true));
+  expect(editor?.getText()).toBe("What did the court decide?");
+  act(() => expect(editor?.commands.redo()).toBe(true));
+  expect(editor?.getText()).toBe("What did the court decide? Explain.");
+  act(() => expect(editor?.commands.redo()).toBe(true));
   await waitFor(() =>
     expect(
       useChatDraftStore
@@ -175,9 +196,7 @@ test("a suggested command skill replaces the draft and submits its reference aft
   first.client.clear();
   const restored = await mount();
   expect(restored.controller().canSubmit).toBe(true);
-  expect(restored.controller().editor?.getText()).toBe(
-    "[Review lease](#stella-skill-ref=check-lease) ",
-  );
+  expect(restored.controller().editor?.getText()).toBe(skillReference);
   const sent: string[] = [];
   await act(async () =>
     restored.controller().submit((draft) => {

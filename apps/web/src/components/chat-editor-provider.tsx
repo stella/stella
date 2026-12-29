@@ -1628,6 +1628,7 @@ export const useChatEditor = ({
     if (!isUsableEditor(editor)) {
       return;
     }
+    editor.view.dispatch(closeHistory(editor.state.tr));
     switch (prompt.type) {
       case "question":
         setContent(composerStoredMarkdown(prompt.body));
@@ -1649,6 +1650,7 @@ export const useChatEditor = ({
         prompt satisfies never;
         return panic("Unhandled prompt suggestion");
     }
+    editor.view.dispatch(closeHistory(editor.state.tr));
     focusEditorAtEnd(editor);
   });
 
