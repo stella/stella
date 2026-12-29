@@ -92,6 +92,59 @@ describe("XML document routing", () => {
 });
 
 describe("structured invoice reading", () => {
+  test("keeps ISDOC header references separate from line and payment identifiers", async () => {
+    const xml = isdocXml().replace(
+      "<InvoiceLines>",
+      () => `<OriginalDocumentReferences xmlns:x="urn:extension">
+      <OriginalDocumentReference id="A"><ID>00042</ID></OriginalDocumentReference>
+      <OriginalDocumentReference><ID>first</ID><ID>second</ID></OriginalDocumentReference>
+      <OriginalDocumentReference><ID>part<x:ID/>ial</ID></OriginalDocumentReference>
+      <OriginalDocumentReference><x:ID>other</x:ID></OriginalDocumentReference>
+      <x:OriginalDocumentReference><ID>foreign</ID></x:OriginalDocumentReference>
+      <OriginalDocumentReference><ID>${"x".repeat(10_001)}</ID></OriginalDocumentReference>
+      <OriginalDocumentReference><ID>A  02</ID></OriginalDocumentReference>
+      <OriginalDocumentReference id="B"><ID>00042</ID></OriginalDocumentReference>
+    </OriginalDocumentReferences><InvoiceLines>`,
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.precedingInvoices).toEqual([
+      { number: "00042", issueDate: null },
+      { number: "A  02", issueDate: null },
+      { number: "00042", issueDate: null },
+    ]);
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("Preceding invoice: 00042");
+    expect(text).toContain("reference 20260042");
+  });
+
+  test("reads each UBL billing reference with its own stated issue date", async () => {
+    const xml = ublXml().replace(
+      "<cac:PaymentMeans>",
+      `<cbc:BuyerReference>not-an-invoice</cbc:BuyerReference>
+    <cac:BillingReference><cac:InvoiceDocumentReference>
+      <cbc:ID>ADV-01</cbc:ID><cbc:IssueDate>2026-01-02</cbc:IssueDate>
+    </cac:InvoiceDocumentReference></cac:BillingReference>
+    <cac:BillingReference><cac:InvoiceDocumentReference>
+      <cbc:ID>ADV-02</cbc:ID><cbc:IssueDate/><cbc:IssueDate>2026-02-02</cbc:IssueDate>
+    </cac:InvoiceDocumentReference></cac:BillingReference>
+    <cac:BillingReference><cac:InvoiceDocumentReference>
+      <cac:ID>wrong namespace</cac:ID>
+    </cac:InvoiceDocumentReference></cac:BillingReference>
+    <cac:BillingReference><cac:InvoiceDocumentReference>
+      <cbc:ID>ambiguous</cbc:ID><cbc:ID>different</cbc:ID>
+    </cac:InvoiceDocumentReference></cac:BillingReference>
+    <cac:PaymentMeans>`,
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.precedingInvoices).toEqual([
+      { number: "ADV-01", issueDate: "2026-01-02" },
+      { number: "ADV-02", issueDate: null },
+    ]);
+    expect(eInvoiceDocumentText(preview)).toContain(
+      "Preceding invoice: ADV-01 (2026-01-02)",
+    );
+  });
+
   test("reads an ISDOC invoice with parties, lines, VAT, totals and payment", async () => {
     const { preview } = await read(xmlBytes(isdocXml()));
     expect(preview.syntax).toBe("isdoc");

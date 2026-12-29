@@ -9,6 +9,7 @@ import {
   documentTypeFromUnCode,
   type EmbeddedInvoiceFile,
   invoiceAttribute,
+  invoiceFieldsIn,
   type InvoiceXmlNode,
   isIbanShaped,
   joined,
@@ -21,6 +22,13 @@ import {
 
 // OASIS UBL 2.1 Invoice and CreditNote as bound to EN 16931 by
 // CEN/TS 16931-3-2 (Peppol BIS Billing 3.0, XRechnung UBL).
+
+const aggregate = invoiceFieldsIn(
+  "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+);
+const basic = invoiceFieldsIn(
+  "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+);
 
 const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   const address = at(node, "PostalAddress");
@@ -113,6 +121,18 @@ export const readUblInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
       isCreditNote && documentType === "invoice" ? "creditNote" : documentType,
     typeCode,
     number: textAt(root, "ID"),
+    precedingInvoices: aggregate
+      .all(root, "BillingReference")
+      .flatMap((reference) => {
+        const invoiceReference = aggregate.one(
+          reference,
+          "InvoiceDocumentReference",
+        );
+        const number = basic.id(invoiceReference);
+        return number === null
+          ? []
+          : [{ number, issueDate: basic.text(invoiceReference, "IssueDate") }];
+      }),
     issueDate: textAt(root, "IssueDate"),
     taxPointDate: textAt(root, "TaxPointDate"),
     dueDate:

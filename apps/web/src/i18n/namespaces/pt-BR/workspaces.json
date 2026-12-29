@@ -124,6 +124,7 @@
     "paymentDueDate": "Data de vencimento",
     "paymentMeansCode": "Código do meio de pagamento",
     "paymentReference": "Referência de pagamento",
+    "precedingInvoice": "Fatura anterior",
     "prepaidAmount": "Pago antecipadamente",
     "quantity": "Quantidade e unidade",
     "quantityWithUnit": "{quantity} {unit}",

@@ -124,6 +124,7 @@
     "paymentDueDate": "Payment due date",
     "paymentMeansCode": "Payment means code",
     "paymentReference": "Payment reference",
+    "precedingInvoice": "Preceding invoice",
     "prepaidAmount": "Paid in advance",
     "quantity": "Quantity and unit",
     "quantityWithUnit": "{quantity} {unit}",

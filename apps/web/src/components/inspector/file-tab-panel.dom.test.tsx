@@ -209,6 +209,7 @@ const singleInvoicePreview = {
   invoices: [
     {
       ...sampleInvoice,
+      precedingInvoices: [{ number: "000123", issueDate: null }],
       totals: {
         ...sampleInvoice.totals,
         alreadyClaimedGross: "484.00",
@@ -1747,6 +1748,8 @@ test.each([
     expect(mounted.getByText("1210.00 CZK")).toBeTruthy();
     expect(mounted.getByText("Already claimed with VAT")).toBeTruthy();
     expect(mounted.getByText("484.00 CZK")).toBeTruthy();
+    expect(mounted.getByText("Preceding invoice")).toBeTruthy();
+    expect(mounted.getByText("000123")).toBeTruthy();
     expect(mounted.getByText("Difference with VAT")).toBeTruthy();
     expect(mounted.getAllByText("726.00 CZK")).toHaveLength(2);
     expect(mounted.getByText("XX00TEST0000000000000001")).toBeTruthy();
@@ -1789,6 +1792,7 @@ test("shows each invoice of an Italian batch under its own heading", async () =>
   ).toBeTruthy();
   expect(mounted.getByText("FatturaPA, version FPR12")).toBeTruthy();
   expect(mounted.queryByText("Already claimed with VAT")).toBeNull();
+  expect(mounted.queryByText("Preceding invoice")).toBeNull();
   expect(mounted.queryByText("Difference with VAT")).toBeNull();
   expect(mounted.getByText("Document 1 of 2")).toBeTruthy();
   expect(mounted.getByText("Document 2 of 2")).toBeTruthy();

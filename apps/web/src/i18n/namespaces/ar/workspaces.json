@@ -124,6 +124,7 @@
     "paymentDueDate": "تاريخ استحقاق الدفع",
     "paymentMeansCode": "رمز وسيلة الدفع",
     "paymentReference": "مرجع الدفع",
+    "precedingInvoice": "الفاتورة السابقة",
     "prepaidAmount": "المدفوع مقدمًا",
     "quantity": "الكمية والوحدة",
     "quantityWithUnit": "{quantity} {unit}",
