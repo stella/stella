@@ -446,9 +446,9 @@ test("only hands-free hover exposes controls, and a double click sends one disca
       exact: true,
     });
   await button("pause").hover();
-  await expect(page.getByRole("tooltip")).toHaveText(
-    messageIn("en", "dictation.preview.pause"),
-  );
+  await expect(
+    page.locator('[data-slot="tooltip-popup"][data-open]'),
+  ).toHaveText(messageIn("en", "dictation.preview.pause"));
   await button("pause").click();
   await answer(page, { ...floating, paused: true });
   await button("resume").click();
