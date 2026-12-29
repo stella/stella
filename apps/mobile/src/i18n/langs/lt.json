@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "{provider} praneša apie atsiskaitymo problemą. Patikrinkite kreditų likutį ir mokėjimo duomenis teikėjo paskyroje ir bandykite dar kartą.",
       "key": "{provider} nepriima API rakto. Pakeiskite jį DI nustatymuose.",
-      "openAICompatible": "Su OpenAI suderinamas serveris"
+      "openAICompatible": "Su OpenAI suderinamas serveris",
+      "whereToChange": "DI nustatymus galite pakeisti naršyklėje atvertoje stella."
     },
     "alreadyAnswered": "Į tai jau atsakyta.",
     "answerAwaitingInput": "Šiam atsakymui reikia jūsų įvesties.",

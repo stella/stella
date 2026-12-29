@@ -336,17 +336,23 @@ const FailedAnswer = ({
   provider: string | undefined;
 }) => {
   const t = useTranslations("chat");
-  const failureText = useChatFailureText();
+  const { reason, whereToChange } = useChatFailureText()({
+    failure,
+    provider,
+  });
   const steps = chatFailureStepsKey(failure);
   return (
     <View className="items-start gap-2">
       {limitResetsAt === undefined ? (
-        <Text variant="error">{failureText({ failure, provider })}</Text>
+        <Text variant="error">{reason}</Text>
       ) : (
         <LimitResetMessage resetsAt={limitResetsAt} />
       )}
       {steps === null ? null : (
         <Text variant="caption">{t(`localRun.${steps}`)}</Text>
+      )}
+      {whereToChange === null ? null : (
+        <Text variant="caption">{whereToChange}</Text>
       )}
       {onRetry === undefined ? null : (
         <Button onPress={onRetry} variant="outline">

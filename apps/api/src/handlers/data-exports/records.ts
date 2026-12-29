@@ -323,6 +323,7 @@ export const INVOICE_COLUMNS = {
   language: "export",
   sellerProfileId: "export",
   issuedSellerVatPayer: "export",
+  numberDuplicate: "omit",
   buyerName: "export",
   buyerRegistrationId: "export",
   buyerTaxId: "export",

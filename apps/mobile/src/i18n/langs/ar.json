@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "يُبلغ {provider} عن مشكلة في الفوترة. تحقّق من الرصيد وبيانات الدفع لدى المزوّد، ثم حاول مرة أخرى.",
       "key": "لا يقبل {provider} مفتاح API. استبدله في إعدادات الذكاء الاصطناعي.",
-      "openAICompatible": "خادم متوافق مع OpenAI"
+      "openAICompatible": "خادم متوافق مع OpenAI",
+      "whereToChange": "يمكنك تغيير إعدادات الذكاء الاصطناعي في stella على الويب."
     },
     "alreadyAnswered": "تمت الإجابة على هذا بالفعل.",
     "answerAwaitingInput": "تحتاج هذه الإجابة إلى إدخالك.",

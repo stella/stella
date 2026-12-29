@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "{provider} informa de un problema de facturación. Revisa el saldo y los datos de pago en la cuenta del proveedor y vuelve a intentarlo.",
       "key": "{provider} no acepta la clave de API. Cámbiala en los ajustes de IA.",
-      "openAICompatible": "Servidor compatible con OpenAI"
+      "openAICompatible": "Servidor compatible con OpenAI",
+      "whereToChange": "Puedes cambiar los ajustes de IA en stella en la web."
     },
     "alreadyAnswered": "Esto ya se respondió.",
     "answerAwaitingInput": "Esta respuesta necesita tu intervención.",

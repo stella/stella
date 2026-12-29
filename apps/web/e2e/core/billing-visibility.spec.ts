@@ -112,14 +112,23 @@ test(
       await expectInvoiceRefused();
 
       // 1. The owner lets the member see amounts and invoices.
-      const visibility = page
-        .getByRole("row")
-        .filter({ hasText: associate.email })
-        .getByRole("switch", { name: "Billing visibility", exact: true });
+      const memberRow = page
+        .getByRole("listitem")
+        .filter({ hasText: associate.email });
+      const expandMember = async () =>
+        await memberRow
+          .getByRole("button", { expanded: false })
+          .filter({ hasText: associate.email })
+          .click(ready);
+      const visibility = memberRow.getByRole("switch", {
+        name: "Sees billing",
+        exact: true,
+      });
       const openMembers = async () => {
         await page.goto("/settings/organization/members", {
           waitUntil: "commit",
         });
+        await expandMember();
         await expect(visibility).toBeVisible(ready);
       };
       const switchVisibility = async () => {
@@ -140,6 +149,7 @@ test(
       await expect(visibility).not.toBeChecked();
       await switchVisibility();
       await page.reload({ waitUntil: "commit" });
+      await expandMember();
       await expect(
         visibility,
         "the visibility the owner gave is stored",
@@ -292,12 +302,14 @@ test(
       // open one may or may not be asked for again before its page is left.
       await theirs.goto("/workspaces", { waitUntil: "commit" });
       await expect(theirs.getByText(matter.name).first()).toBeVisible(ready);
+      await expandMember();
       await switchVisibility();
       const members = await readOrganizationMembers(request);
       expect(members.find(({ user }) => user.id === associate.id)?.role).toBe(
         "member",
       );
       await page.reload({ waitUntil: "commit" });
+      await expandMember();
       await expect(visibility).toBeVisible(ready);
       await expect(visibility).not.toBeChecked();
       await expectInvoiceRefused();

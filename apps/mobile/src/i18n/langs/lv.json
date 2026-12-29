@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "{provider} ziņo par norēķinu problēmu. Pārbaudiet kredītu atlikumu un maksājumu datus pie pakalpojumu sniedzēja un mēģiniet vēlreiz.",
       "key": "{provider} nepieņem API atslēgu. Nomainiet to AI iestatījumos.",
-      "openAICompatible": "Ar OpenAI saderīgs serveris"
+      "openAICompatible": "Ar OpenAI saderīgs serveris",
+      "whereToChange": "AI iestatījumus varat mainīt stella tīmekļa versijā."
     },
     "alreadyAnswered": "Uz šo jau ir atbildēts.",
     "answerAwaitingInput": "Šai atbildei nepieciešama jūsu ievade.",

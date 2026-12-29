@@ -41,7 +41,8 @@
     "accountFailure": {
       "billing": "{provider} meldet ein Abrechnungsproblem. Prüfen Sie Guthaben und Zahlungsdaten beim Anbieter und versuchen Sie es erneut.",
       "key": "{provider} akzeptiert den API-Schlüssel nicht. Ersetzen Sie ihn in den KI-Einstellungen.",
-      "openAICompatible": "OpenAI-kompatibler Server"
+      "openAICompatible": "OpenAI-kompatibler Server",
+      "whereToChange": "Die KI-Einstellungen ändern Sie in stella im Web."
     },
     "alreadyAnswered": "Dies wurde bereits beantwortet.",
     "answerAwaitingInput": "Diese Antwort braucht Ihre Eingabe.",

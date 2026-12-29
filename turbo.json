@@ -2580,6 +2580,7 @@
         "$TURBO_ROOT$/scripts/parse-memo.ts",
         "$TURBO_ROOT$/scripts/parser-output-derived-fixtures.ts",
         "$TURBO_ROOT$/scripts/parser-output-polish-fixtures.ts",
+        "$TURBO_ROOT$/scripts/parser-output-record-fixtures.ts",
         "$TURBO_ROOT$/scripts/schema-introspection.ts"
       ]
     },

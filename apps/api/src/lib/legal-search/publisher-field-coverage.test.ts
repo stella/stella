@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { SourceFieldInventory } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   inspectPublisherFieldCoverage,
@@ -52,10 +53,13 @@ describe("publisher field retention", () => {
         const payload = { ...extra, known: "stored" };
         const record = JSON.stringify(payload);
         const sourceRaw = encodeSourceRawEnvelope({ record });
-        const result = Object.freeze({ sourceRaw });
+        const result = Object.freeze({
+          sourceRaw,
+          sourceDocumentId: "12345",
+        });
         const { reports, report } = captureReports();
         await inspectPublisherFieldCoverage({
-          adapterKey: "fixture",
+          adapterKey: ADAPTER_KEYS.CZ_NSS,
           inventory,
           result,
           report,
@@ -74,9 +78,18 @@ describe("publisher field retention", () => {
                 [
                   PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
                   {
-                    adapterKey: "fixture",
+                    adapterKey: ADAPTER_KEYS.CZ_NSS,
+                    sourceDocumentId: "12345",
                     recordCount: 1,
                     unmappedFieldCount: count,
+                    unmappedFields: Object.keys(extra)
+                      .filter((key) => key !== "known")
+                      .map((key) =>
+                        /\s/u.test(key)
+                          ? `<label:${key.length}>`
+                          : key.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ""),
+                      )
+                      .toSorted(),
                     retainedRaw: true,
                   },
                 ],
@@ -92,10 +105,10 @@ describe("publisher field retention", () => {
       fc.property(fc.jsonValue(), async (value) => {
         const record = JSON.stringify(value);
         const sourceRaw = encodeSourceRawEnvelope({ record });
-        const result = Object.freeze({ sourceRaw });
+        const result = Object.freeze({ sourceRaw, sourceDocumentId: "12345" });
         const { reports, report } = captureReports();
         await inspectPublisherFieldCoverage({
-          adapterKey: "fixture",
+          adapterKey: ADAPTER_KEYS.CZ_NSS,
           inventory: { ...inventory, listSourceFields: () => [] },
           result,
           report,
@@ -108,7 +121,8 @@ describe("publisher field retention", () => {
           [
             PUBLISHER_FIELD_COVERAGE_EVENT.READER_FAILED,
             {
-              adapterKey: "fixture",
+              adapterKey: ADAPTER_KEYS.CZ_NSS,
+              sourceDocumentId: "12345",
               recordCount: 1,
               retainedRaw: true,
               readerFailure: "no-observed-fields",
@@ -123,7 +137,7 @@ describe("publisher field retention", () => {
     const { reports, report } = captureReports();
     expect(
       recordPublisherFieldCoverage({
-        adapterKey: "fixture",
+        adapterKey: ADAPTER_KEYS.CZ_NSS,
         inventory,
         observedFields: ["known"],
         report,
@@ -131,7 +145,7 @@ describe("publisher field retention", () => {
     ).toMatchObject({ status: "audited", unmappedFields: [] });
     expect(
       recordPublisherFieldCoverage({
-        adapterKey: "fixture",
+        adapterKey: ADAPTER_KEYS.CZ_NSS,
         inventory: { fields: {} },
         observedFields: ["known"],
         report,
@@ -139,7 +153,7 @@ describe("publisher field retention", () => {
     ).toMatchObject({ status: "audited", unmappedFields: ["known"] });
     expect(
       recordPublisherFieldCoverage({
-        adapterKey: "fixture",
+        adapterKey: ADAPTER_KEYS.CZ_NSS,
         inventory,
         observedFields: ["known", "new", "new"],
         report,
@@ -154,10 +168,10 @@ describe("publisher field retention", () => {
     const sourceRaw = encodeSourceRawEnvelope({
       record: "publisher changed format",
     });
-    const result = Object.freeze({ sourceRaw });
+    const result = Object.freeze({ sourceRaw, sourceDocumentId: "12345" });
     const { reports, report } = captureReports();
     await inspectPublisherFieldCoverage({
-      adapterKey: "fixture",
+      adapterKey: ADAPTER_KEYS.CZ_NSS,
       inventory,
       result,
       report,
@@ -167,13 +181,74 @@ describe("publisher field retention", () => {
       [
         PUBLISHER_FIELD_COVERAGE_EVENT.READER_FAILED,
         {
-          adapterKey: "fixture",
+          adapterKey: ADAPTER_KEYS.CZ_NSS,
+          sourceDocumentId: "12345",
           recordCount: 1,
           retainedRaw: true,
           readerFailure: "SyntaxError",
         },
       ],
     ]);
+  });
+
+  test("reader errors with publisher text in their name report only the record and failure category", async () => {
+    const { reports, report } = captureReports();
+    const sourceRaw = encodeSourceRawEnvelope({ record: "private" });
+    await inspectPublisherFieldCoverage({
+      adapterKey: ADAPTER_KEYS.CZ_NSS,
+      inventory: {
+        ...inventory,
+        listSourceFields: async ({ record }) =>
+          await Promise.reject(
+            Object.assign(new TypeError(record), { name: record }),
+          ),
+      },
+      result: { sourceRaw, sourceDocumentId: "12345" },
+      report,
+    });
+    expect(reports.at(0)?.[1]).toMatchObject({
+      readerFailure: "UnknownError",
+      sourceDocumentId: "12345",
+    });
+    expect(JSON.stringify(reports)).not.toContain("private");
+  });
+
+  test("limits sorted identifiers without splitting Unicode or counting duplicates", () => {
+    const { reports, report } = captureReports();
+    const names = Array.from({ length: 21 }, (_, index) =>
+      String(index).padStart(2, "0"),
+    );
+    recordPublisherFieldCoverage({
+      adapterKey: ADAPTER_KEYS.CZ_NSS,
+      inventory,
+      observedFields: [
+        ...names.toReversed(),
+        "00",
+        `!\u0007\u0085\u202e${"𐐀".repeat(80)}`,
+      ],
+      report,
+    });
+    expect(reports.at(0)?.[1]).toMatchObject({
+      unmappedFieldCount: 22,
+      unmappedFields: [`!${"𐐀".repeat(79)}`, ...names.slice(0, 19)],
+    });
+  });
+
+  test("registry and detail labels keep their scope without page text", () => {
+    for (const [adapterKey, field, shape] of [
+      [ADAPTER_KEYS.CZ_NSS, "registry:private", "registry:<label:7>"],
+      [ADAPTER_KEYS.PL_UOKIK, "detail.private", "detail.<label:7>"],
+    ] as const) {
+      const { reports, report } = captureReports();
+      recordPublisherFieldCoverage({
+        adapterKey,
+        inventory,
+        observedFields: [field],
+        report,
+      });
+      expect(reports.at(0)?.[1]?.["unmappedFields"]).toEqual([shape]);
+      expect(JSON.stringify(reports)).not.toContain("private");
+    }
   });
 
   test("an absent envelope or a main binary that would overwrite it cannot pass live capture", () => {
