@@ -5,6 +5,7 @@ import { Button } from "@stll/ui/button";
 import { LandingEmpty, LandingItemText } from "@stll/ui/landing";
 
 import { SkillAuthorAvatar } from "@/components/chat/skill-author";
+import { SkillPreviewCard } from "@/components/chat/skill-preview-card";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type {
   SuggestedSkill,
@@ -63,20 +64,33 @@ type SuggestedSkillRowProps = {
  * A suggested skill, signed on the right by its author: the member who last
  * edited it, or stella for a built-in or unedited bundled skill. An author
  * the data cannot name (a former member, a system write) shows nothing.
+ * Its card shows the full text, so the row opens no hint of its own.
  */
 const SuggestedSkillRow = ({ onSelect, skill }: SuggestedSkillRowProps) => (
-  <Button
-    className="group/row group flex w-full"
-    onClick={onSelect}
-    variant="plain"
+  <SkillPreviewCard
+    description={skill.description}
+    icon={skill.icon}
+    lastChange={skill.lastChange}
+    name={skill.name}
+    usage={skill.usage}
   >
-    {/* The landing row's inset, gap and hover tint, so the row lines up and
-        lights like the matter and thread links beside it. */}
-    <span className="group-hover/row:bg-accent/50 flex w-full items-center gap-3 rounded-md px-2 py-1.5">
-      <span className="min-w-0 flex-1">
-        <LandingItemText meta={skill.description} title={skill.name} />
+    <Button
+      className="group/row group flex w-full"
+      onClick={onSelect}
+      variant="plain"
+    >
+      {/* The landing row's inset, gap and hover tint, so the row lines up and
+          lights like the matter and thread links beside it. */}
+      <span className="group-hover/row:bg-accent/50 flex w-full items-center gap-3 rounded-md px-2 py-1.5">
+        <span className="min-w-0 flex-1">
+          <LandingItemText
+            hint={false}
+            meta={skill.description}
+            title={skill.name}
+          />
+        </span>
+        <SkillAuthorAvatar author={skill.lastChange} />
       </span>
-      <SkillAuthorAvatar author={skill.lastChange} />
-    </span>
-  </Button>
+    </Button>
+  </SkillPreviewCard>
 );

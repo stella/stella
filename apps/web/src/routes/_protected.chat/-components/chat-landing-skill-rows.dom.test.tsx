@@ -91,7 +91,15 @@ test("row author mark exposes the author to screen readers without a tooltip", (
           scope: "team",
           name: "Review the lease",
           command: "review-lease",
-          body: "Check the break clause and the rent review.",
+          slug: "lease-review",
+          icon: "cap",
+          usage: {
+            uses: 0,
+            people: 0,
+            weekly: Array.from({ length: 13 }, () => 0),
+            allTime: { uses: 0, lastUsedAt: null },
+          },
+          description: "Check the break clause and the rent review.",
           lastChange: {
             type: "member",
             user: {
