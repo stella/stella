@@ -12,10 +12,8 @@ import * as v from "valibot";
 
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 import {
-  currencyMinorUnitDigits,
   EMPTY_LOCALE_INPUT_TEXT,
   type LocaleInputText,
-  formatMoneyCents,
   localeInputText,
   parseLocaleMinorUnits,
 } from "@stll/money";
@@ -42,7 +40,10 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { majorUnitInput } from "@/components/billing/amount-input.logic";
-import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  formatCurrencyAmount,
+  formatSuggestedRate,
+} from "@/components/billing/format-currency";
 import { inlinePlainDate } from "@/components/billing/format-plain-date";
 import {
   useMissingRateFieldMessage,
@@ -370,13 +371,11 @@ const RateSuggestions = ({
         }
         const picked =
           hourlyRate === item.hourlyRate && currency === item.currency;
-        const digits = currencyMinorUnitDigits(item.currency);
-        const display = formatMoneyCents({
-          amountCents: item.hourlyRate,
-          currency: item.currency,
+        const display = formatSuggestedRate(
+          item.hourlyRate,
+          item.currency,
           locale,
-          fractionDigits: item.hourlyRate % 10 ** digits === 0 ? 0 : digits,
-        });
+        );
         return (
           <Button
             key={item.currency + item.hourlyRate}
