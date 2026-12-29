@@ -43,6 +43,8 @@ import type { AIErrorKind } from "@/api/lib/ai-error";
 import { detached } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readChatSenderAccess } from "@/api/lib/chat/chat-sender-access";
+import type { ChatTurnSender } from "@/api/lib/chat/chat-sender-access";
 import { ringChatTurnAdopters } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import type { ReleasedChatTurn } from "@/api/lib/chat/chat-turn-handover-doorbell";
 import { ChatRunLogRefusedError } from "@/api/lib/chat/run-log-refusal";
@@ -410,6 +412,7 @@ type ChatTurnRunOwner = {
   owningAssistantMessage: PersistableChatMessage | undefined;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
+  sender: ChatTurnSender;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
@@ -1188,9 +1191,34 @@ export class ChatTurnRun {
   }
 
   /**
+   * End the turn as their own stop would once its sender lost what it started
+   * with. Only an answer ends it: after a failed read the next beat asks again.
+   */
+  private async stopWithoutAccess(isStopped: () => boolean): Promise<void> {
+    const { safeDb, sender, userId, workspaceId } = this.options.owner;
+    const access = await readChatSenderAccess({
+      safeDb,
+      sender,
+      userId,
+      workspaceId,
+    });
+    if (isStopped()) {
+      return;
+    }
+    if (Result.isError(access)) {
+      observeFailure(access.error, { sink: HEARTBEAT_FAILED_SINK });
+      return;
+    }
+    if (access.value === "ended") {
+      this.abortForStop();
+    }
+  }
+
+  /**
    * Look at the turn row on an interval until the run is cut short, renewing
-   * the lease every few beats. A run that finds its turn no longer its own
-   * stops producing: another owner, or the reaper, settles it.
+   * the lease every few beats, and at its sender's access. A run that finds
+   * its turn no longer its own stops producing: another owner, or the reaper,
+   * settles it.
    */
   private startHeartbeat(): ChatTurnRunHeartbeatHandle {
     const { heartbeat = CHAT_TURN_RUN_HEARTBEAT, owner } = this.options;
@@ -1219,6 +1247,7 @@ export class ChatTurnRun {
       }
       switch (standing.value) {
         case "owned":
+          await this.stopWithoutAccess(() => stopped);
           return;
         case "stop-requested":
           this.abortForStop();

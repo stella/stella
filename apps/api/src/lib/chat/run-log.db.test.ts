@@ -499,6 +499,7 @@ describe("chat run log database contract", () => {
         mode: "raw",
         ownership: new ChatTurnOwnership(),
         owner: {
+          sender: { organizationId: ids.orgA, role: "member" },
           execution: seeded.execution,
           threadId: seeded.threadId,
           userId: ids.userA1,
@@ -1144,6 +1145,7 @@ describe("chat run log database contract", () => {
       mode: "raw",
       ownership: new ChatTurnOwnership(),
       owner: {
+        sender: { organizationId: ids.orgA, role: "member" },
         execution: seeded.execution,
         threadId: seeded.threadId,
         userId: ids.userA1,

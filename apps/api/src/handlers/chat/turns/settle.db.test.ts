@@ -710,6 +710,7 @@ describe("a turn settled from its stored rows", () => {
       mode: "raw",
       ownership,
       owner: {
+        sender: { organizationId: ids.orgA, role: "member" },
         execution: seeded.execution,
         flushSearchRepairs: async () => {},
         owningAssistantMessage: context.turn.owningAssistantMessage,

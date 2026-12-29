@@ -1,8 +1,15 @@
-import { EventType, memoryStream } from "@tanstack/ai";
+import { EventType, memoryStream, RUN_CANCEL_REASON } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { setImmediate } from "node:timers/promises";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
@@ -14,8 +21,14 @@ import {
   WaitTimeoutError,
 } from "@stll/test-kit";
 
+import { member } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
-import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
+import {
+  chatMessages,
+  chatThreads,
+  chatTurns,
+  workspaceMembers,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import {
@@ -42,6 +55,8 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import type { MemberRole } from "@/api/lib/member-roles";
 import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -104,8 +119,8 @@ type Member = {
   workspaceId: SafeId<"workspace">;
 };
 
-const seedRunningTurn = async (member?: Member) => {
-  const as = member ?? { safeDb, userId: ids.userA1, workspaceId: ids.wsA1 };
+const seedRunningTurn = async (other?: Member) => {
+  const as = other ?? { safeDb, userId: ids.userA1, workspaceId: ids.wsA1 };
   const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
   const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
   seededThreadIds.push(threadId);
@@ -205,6 +220,7 @@ const produceUntilCut = ({
     ownership,
     onDeliveryStalled,
     owner: {
+      sender: { organizationId: ids.orgA, role: "member" },
       flushSearchRepairs: async () => await Promise.resolve(),
       execution,
       owningAssistantMessage: undefined,
@@ -306,6 +322,7 @@ describe("a producing run", () => {
       bound: { type: "provider-deadline", deadlineMs: 60_000 },
       mode: "raw",
       owner: {
+        sender: { organizationId: ids.orgA, role: "member" },
         flushSearchRepairs: async () => await Promise.resolve(),
         execution,
         owningAssistantMessage: undefined,
@@ -671,6 +688,7 @@ describe("a producing run", () => {
       mode: "raw",
       heartbeat: { intervalMs: 1, renewEvery: 1 },
       owner: {
+        sender: { organizationId: ids.orgA, role: "member" },
         flushSearchRepairs: async () => await Promise.resolve(),
         execution,
         owningAssistantMessage: undefined,
@@ -857,6 +875,7 @@ describe("a producing run", () => {
       heartbeat: { intervalMs: 1, renewEvery: 1000 },
       ownership,
       owner: {
+        sender: { organizationId: ids.orgA, role: "member" },
         flushSearchRepairs: async () => await Promise.resolve(),
         execution,
         owningAssistantMessage: undefined,
@@ -981,6 +1000,155 @@ describe("a producing run", () => {
 
     expect(await ownership.relinquish({ type: "end" })).toBe("unstored");
     await response.body?.cancel();
+  });
+});
+
+describe("a producing run's sender", () => {
+  const ofSender = () =>
+    and(eq(member.organizationId, ids.orgA), eq(member.userId, ids.userA1));
+  const inMatter = () =>
+    and(
+      eq(workspaceMembers.workspaceId, ids.wsA1),
+      eq(workspaceMembers.userId, ids.userA1),
+    );
+  const setRole = async (role: MemberRole) => {
+    await testDb.update(member).set({ role }).where(ofSender());
+  };
+
+  afterEach(async () => {
+    await testDb
+      .insert(member)
+      .values({
+        createdAt: new Date("2026-01-05T09:00:00.000Z"),
+        id: ids.memberA1org,
+        organizationId: ids.orgA,
+        role: "member",
+        userId: ids.userA1,
+      })
+      .onConflictDoNothing();
+    await setRole("member");
+    await testDb
+      .insert(workspaceMembers)
+      .values([
+        {
+          id: ids.memberA1wsA1,
+          userId: ids.userA1,
+          workspaceId: ids.wsA1,
+        },
+        {
+          id: ids.memberA2wsA2,
+          userId: ids.userA2,
+          workspaceId: ids.wsA2,
+        },
+      ])
+      .onConflictDoNothing();
+  });
+
+  /** A run and the looks it finished: each reads the turn, then the access. */
+  const watchedRun = async () => {
+    const { execution, threadId } = await seedRunningTurn();
+    let reads = 0;
+    let accessReads: "answer" | "fail" = "answer";
+    const ownerDb: SafeDb = async (callback, retry) => {
+      const readsAccess = reads % 2 === 1;
+      const result =
+        readsAccess && accessReads === "fail"
+          ? Result.err(new DatabaseError({ message: "The database is away" }))
+          : await safeDb(callback, retry);
+      reads += 1;
+      return result;
+    };
+    const { response, run } = produceUntilCut({
+      execution,
+      heartbeat: { intervalMs: 5, renewEvery: 3 },
+      ownerDb,
+      threadId,
+    });
+    const { signal } = run.control.abortController;
+    return {
+      cutBy: async () => {
+        await run.settled;
+        await response.body?.cancel();
+        return signal.reason;
+      },
+      setAccessReads: (next: "answer" | "fail") => {
+        accessReads = next;
+      },
+      /** Whether the run goes on after two whole looks from now. */
+      staysAfterTwoLooks: async () => {
+        const from = reads;
+        await waitForExternalState({
+          description: "the run looks twice more, or is cut short",
+          intervalMs: 5,
+          read: () => signal.aborted || reads >= from + 6,
+        });
+        return !signal.aborted;
+      },
+      stop: async () => {
+        await run.stop();
+        await response.body?.cancel();
+      },
+    };
+  };
+
+  test.each([
+    {
+      change: "leaves the organization",
+      make: async () => {
+        await testDb.delete(member).where(ofSender());
+      },
+    },
+    {
+      change: "is taken off the chat's matter",
+      make: async () => {
+        await testDb.delete(workspaceMembers).where(inMatter());
+      },
+    },
+    {
+      change: "gets a role that allows less",
+      make: async () => {
+        await setRole("intern");
+      },
+    },
+  ])("ends the run as their own stop once it $change", async ({ make }) => {
+    const watched = await watchedRun();
+    expect(await watched.staysAfterTwoLooks()).toBe(true);
+    await make();
+    expect(await watched.cutBy()).toBe(RUN_CANCEL_REASON);
+  });
+
+  test.each([
+    {
+      change: "another member is taken off a matter",
+      make: async () => {
+        await testDb
+          .delete(workspaceMembers)
+          .where(eq(workspaceMembers.id, ids.memberA2wsA2));
+      },
+    },
+    {
+      change: "they get a role that allows more",
+      make: async () => {
+        await setRole("admin");
+      },
+    },
+  ])("keeps the run while $change", async ({ make }) => {
+    const watched = await watchedRun();
+    try {
+      await make();
+      expect(await watched.staysAfterTwoLooks()).toBe(true);
+    } finally {
+      await watched.stop();
+    }
+  });
+
+  test("ends the run on an answer only, not on a look that failed", async () => {
+    const watched = await watchedRun();
+    watched.setAccessReads("fail");
+    await testDb.delete(member).where(ofSender());
+    expect(await watched.staysAfterTwoLooks()).toBe(true);
+    watched.setAccessReads("answer");
+    expect(await watched.cutBy()).toBe(RUN_CANCEL_REASON);
   });
 });
 
