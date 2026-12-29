@@ -912,7 +912,9 @@ if (!databaseUrl || !runPostgres) {
       await db
         .update(workspaces)
         .set({ clientId })
-        .where(eq(workspaces.id, firm.matter));
+        .where(inArray(workspaces.id, [firm.matter, firm.secondMatter]));
+      // Through one matter each: an issue also locks the matter it goes through.
+      const matters = [firm.matter, firm.secondMatter] as const;
       const seedClientInvoice = async (number: string | null) => {
         const row = {
           ...invoiceRow(firm, { number }),
@@ -941,6 +943,8 @@ if (!databaseUrl || !runPostgres) {
                   await transition(firm, id, {
                     connection:
                       sessions[index] ?? panic("Expected a session per draft"),
+                    matter:
+                      matters[index] ?? panic("Expected a matter per draft"),
                   }),
               ),
             );
