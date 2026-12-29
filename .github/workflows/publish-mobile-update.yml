@@ -165,6 +165,7 @@ jobs:
           fi
 
       - name: Confirm the preview before upload
+        timeout-minutes: 5
         if: inputs.variant == 'preview'
         env:
           GH_TOKEN: ${{ github.token }}

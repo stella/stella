@@ -318,6 +318,7 @@ jobs:
           echo "MOBILE_ARCHIVE=$archive" >> "$GITHUB_ENV"
 
       - name: Confirm the preview before upload
+        timeout-minutes: 5
         if: inputs.variant == 'preview'
         env:
           GH_TOKEN: ${{ github.token }}
