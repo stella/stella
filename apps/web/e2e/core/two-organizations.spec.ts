@@ -101,12 +101,15 @@ const typeWhileAnotherTabSwitches = async ({
 }: TwoTabsOptions) => {
   const named = watchNamedMembers(page);
   await page.goto("/settings/organization/models", { waitUntil: "commit" });
-  await page
-    .getByRole("button", {
-      name: `${messages.organization.aiInstructions.title} ${messages.common.none}`,
-      exact: true,
-    })
-    .click(ready);
+  const openInstructions = async (status: string) => {
+    await page
+      .getByRole("button", {
+        name: `${messages.organization.aiInstructions.title} ${status}`,
+        exact: true,
+      })
+      .click(ready);
+  };
+  await openInstructions(messages.common.none);
   const text = page.getByRole("region", {
     name: messages.markdownEditor.rawLabel,
   });
@@ -181,6 +184,7 @@ const typeWhileAnotherTabSwitches = async ({
   await other.close();
 
   await page.reload({ waitUntil: "commit" });
+  await openInstructions(messages.settings.organization.aiPage.instructionsSet);
   await expect(text).toContainText(TYPED, ready);
 };
 
