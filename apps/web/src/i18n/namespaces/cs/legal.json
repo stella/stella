@@ -909,7 +909,7 @@
       "accessEditFirst": "Nejdřív upravit dovednost",
       "accessEditHelp": "Upravuje, přijímá návrhy a publikuje.",
       "accessInherited": "Zděděno ze všech dovedností",
-      "accessNotChanged": "Přístup se nepodařilo změnit",
+      "accessNotChanged": "Přístup se nepodařilo změnit.",
       "accessOwners": "Vlastníci a správci organizace",
       "accessPendingDraft": "Správci a editoři vidí také dřívější verze a nezveřejněný koncept.",
       "accessThrough": "Přes {source}. Přímý přístup: {level}.",

@@ -909,7 +909,7 @@
       "accessEditFirst": "Muuda esmalt oskust",
       "accessEditHelp": "Muudab, võtab ettepanekuid vastu ja avaldab.",
       "accessInherited": "Päritud kõigilt oskustelt",
-      "accessNotChanged": "Juurdepääsu ei õnnestunud muuta",
+      "accessNotChanged": "Juurdepääsu ei õnnestunud muuta.",
       "accessOwners": "Organisatsiooni omanikud ja haldurid",
       "accessPendingDraft": "Haldurid ja muutjad näevad ka varasemaid versioone ja avaldamata mustandit.",
       "accessThrough": "Rühma {source} kaudu. Otsene juurdepääs: {level}.",

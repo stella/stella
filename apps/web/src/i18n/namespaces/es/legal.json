@@ -909,7 +909,7 @@
       "accessEditFirst": "Editar primero la habilidad",
       "accessEditHelp": "Edita, acepta sugerencias y publica.",
       "accessInherited": "Heredado de todas las habilidades",
-      "accessNotChanged": "No se pudo cambiar el acceso",
+      "accessNotChanged": "No se pudo cambiar el acceso.",
       "accessOwners": "Propietarios y administradores de la organización",
       "accessPendingDraft": "Los administradores y editores también pueden ver las versiones anteriores y el borrador sin publicar.",
       "accessThrough": "A través de {source}. Acceso directo: {level}.",

@@ -5208,7 +5208,7 @@
   "knowledge.agentSkills.accessEditFirst": "Edit the skill first",
   "knowledge.agentSkills.accessEditHelp": "Edits, accepts suggestions and publishes.",
   "knowledge.agentSkills.accessInherited": "Inherited from all skills",
-  "knowledge.agentSkills.accessNotChanged": "Access could not be changed",
+  "knowledge.agentSkills.accessNotChanged": "Access could not be changed.",
   "knowledge.agentSkills.accessOwners": "Organization owners and admins",
   "knowledge.agentSkills.accessPendingDraft": "Admins and editors can also see earlier versions and the unpublished draft.",
   "knowledge.agentSkills.accessThrough": "Through {source}. Own access: {level}.",

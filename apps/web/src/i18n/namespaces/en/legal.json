@@ -909,7 +909,7 @@
       "accessEditFirst": "Edit the skill first",
       "accessEditHelp": "Edits, accepts suggestions and publishes.",
       "accessInherited": "Inherited from all skills",
-      "accessNotChanged": "Access could not be changed",
+      "accessNotChanged": "Access could not be changed.",
       "accessOwners": "Organization owners and admins",
       "accessPendingDraft": "Admins and editors can also see earlier versions and the unpublished draft.",
       "accessThrough": "Through {source}. Own access: {level}.",

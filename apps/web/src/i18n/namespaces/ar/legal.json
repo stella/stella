@@ -909,7 +909,7 @@
       "accessEditFirst": "تعديل المهارة أولًا",
       "accessEditHelp": "يعدّل ويقبل الاقتراحات وينشر.",
       "accessInherited": "موروث من كل المهارات",
-      "accessNotChanged": "تعذّر تغيير صلاحية الوصول",
+      "accessNotChanged": "تعذّر تغيير صلاحية الوصول.",
       "accessOwners": "مالكو المؤسسة ومسؤولوها",
       "accessPendingDraft": "يمكن للمسؤولين والمحررين أيضًا رؤية الإصدارات السابقة والمسودة غير المنشورة.",
       "accessThrough": "عبر {source}. الوصول المباشر: {level}.",

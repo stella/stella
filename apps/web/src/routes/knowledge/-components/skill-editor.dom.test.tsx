@@ -1455,9 +1455,14 @@ test("skill sharing keeps the dialog open after the server requires a new review
     }),
   ).toBe(save());
   expect(isDisabledControl(save())).toBe(true);
+  const alert = dialog.getByRole("alert");
+  const refusal = messages.knowledge.agentSkills.accessNotChanged;
+  expect(alert.textContent).toBe(`${refusal} ${reason}`);
   expect(
-    dialog.getByText(messages.knowledge.agentSkills.accessNotChanged),
-  ).toBeTruthy();
+    within(alert)
+      .getAllByRole("paragraph")
+      .map((line) => line.textContent),
+  ).toEqual([refusal, reason]);
   expect(writes()).toHaveLength(1);
 });
 

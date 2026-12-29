@@ -909,7 +909,7 @@
       "accessEditFirst": "Pirmiausia redaguoti įgūdį",
       "accessEditHelp": "Redaguoja, priima pasiūlymus ir skelbia.",
       "accessInherited": "Paveldėta iš visų įgūdžių",
-      "accessNotChanged": "Prieigos pakeisti nepavyko",
+      "accessNotChanged": "Prieigos pakeisti nepavyko.",
       "accessOwners": "Organizacijos savininkai ir administratoriai",
       "accessPendingDraft": "Administratoriai ir redaktoriai taip pat mato ankstesnes versijas ir nepaskelbtą juodraštį.",
       "accessThrough": "Per {source}. Tiesioginė prieiga: {level}.",

@@ -909,7 +909,7 @@
       "accessEditFirst": "Előbb a készség szerkesztése",
       "accessEditHelp": "Szerkeszt, javaslatokat fogad el és közzétesz.",
       "accessInherited": "Az összes készségtől örökölve",
-      "accessNotChanged": "A hozzáférést nem sikerült módosítani",
+      "accessNotChanged": "A hozzáférést nem sikerült módosítani.",
       "accessOwners": "A szervezet tulajdonosai és adminisztrátorai",
       "accessPendingDraft": "Az adminisztrátorok és a szerkesztők a korábbi verziókat és a közzé nem tett piszkozatot is látják.",
       "accessThrough": "Ezen keresztül: {source}. Közvetlen hozzáférés: {level}.",

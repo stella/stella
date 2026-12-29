@@ -909,7 +909,7 @@
       "accessEditFirst": "Zuerst den Skill bearbeiten",
       "accessEditHelp": "Bearbeitet, nimmt Vorschläge an und veröffentlicht.",
       "accessInherited": "Von allen Skills geerbt",
-      "accessNotChanged": "Der Zugriff konnte nicht geändert werden",
+      "accessNotChanged": "Der Zugriff konnte nicht geändert werden.",
       "accessOwners": "Inhaber und Admins der Organisation",
       "accessPendingDraft": "Admins und Personen mit Bearbeitungsrechten sehen auch frühere Versionen und den unveröffentlichten Entwurf.",
       "accessThrough": "Über {source}. Direkter Zugriff: {level}.",

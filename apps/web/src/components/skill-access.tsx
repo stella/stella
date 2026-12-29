@@ -112,7 +112,7 @@ const useShareFeedback = (
   return { draftMessage, disabledReason, showFailure: failed && !draftMessage };
 };
 
-const focusReview = (notice: HTMLParagraphElement | null) => {
+const focusReview = (notice: HTMLDivElement | null) => {
   notice?.focus();
 };
 
@@ -210,19 +210,19 @@ const ShareFiles = ({
               key={review.items.reviewId}
               className="flex flex-col gap-2 sm:flex-row sm:items-center"
             >
-              <p
+              <div
                 role="alert"
                 tabIndex={-1}
                 ref={focusReview}
                 className="min-w-0 flex-1 text-sm focus:outline-none"
               >
                 {save.isError && (
-                  <span className="block">
-                    {t("knowledge.agentSkills.accessNotChanged")}
-                  </span>
+                  <>
+                    <p>{t("knowledge.agentSkills.accessNotChanged")}</p>{" "}
+                  </>
                 )}
-                {changedReason}
-              </p>
+                <p>{changedReason}</p>
+              </div>
               {!needsReview && (
                 <Button
                   size="sm"

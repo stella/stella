@@ -909,7 +909,7 @@
       "accessEditFirst": "Vispirms rediģēt prasmi",
       "accessEditHelp": "Rediģē, pieņem ieteikumus un publicē.",
       "accessInherited": "Mantots no visām prasmēm",
-      "accessNotChanged": "Piekļuvi neizdevās mainīt",
+      "accessNotChanged": "Piekļuvi neizdevās mainīt.",
       "accessOwners": "Organizācijas īpašnieki un administratori",
       "accessPendingDraft": "Administratori un redaktori redz arī iepriekšējās versijas un nepublicēto melnrakstu.",
       "accessThrough": "Ar {source} starpniecību. Tiešā piekļuve: {level}.",
