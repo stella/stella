@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { and, or, SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -16,11 +16,11 @@ const conditions = fc.array(
   { maxLength: 8 },
 );
 
-test("array predicates preserve Drizzle SQL and parameters", () => {
+test("array predicates preserve Drizzle SQL and parameters", async () => {
   const dialect = new PgDialect();
   const render = (condition: SQL | undefined) =>
     condition === undefined ? undefined : dialect.sqlToQuery(condition);
-  assertProperty(
+  await assertProperty(
     "array predicates preserve Drizzle SQL and parameters",
     fc.property(conditions, conditions, (outer, inner) => {
       const innerAnd = allOf(inner);

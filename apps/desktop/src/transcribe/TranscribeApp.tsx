@@ -51,6 +51,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
 import { DotScope } from "../dictation/DotScope";
+import { AudioRetentionWarning } from "../shared/AudioRetentionWarning";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
@@ -290,6 +291,13 @@ const TranscribeApp = () => {
   });
   const { pieces, finished, clearProgress } = useTranscribeProgress();
 
+  const outcome =
+    session === null
+      ? null
+      : (finished.find((entry) => entry.job === session.job) ?? null);
+  const { guardRecording, recordingView, deleteQuestion, unsaved } =
+    useUnsavedRecording(session, outcome);
+
   /** Ends the session the window shows, once its transcript is kept. */
   const endSession = () => {
     if (session !== null) {
@@ -308,7 +316,14 @@ const TranscribeApp = () => {
     }
     // A new transcription starts once the last one has ended.
     if (next.kind === "new" && session !== null) {
-      endSession();
+      guardRecording(
+        () => {
+          endSession();
+          setOpened({ kind: "current" });
+        },
+        () => undefined,
+      );
+      return;
     }
     setOpened({ kind: "current" });
   };
@@ -399,6 +414,7 @@ const TranscribeApp = () => {
     desk,
     options,
     writers,
+    guardRecording,
     autoStartLive: snapshot?.autoStartLive === true,
     canAutoStart:
       usableFor({ snapshot, destination, model }) && !hasRunningSession,
@@ -412,10 +428,6 @@ const TranscribeApp = () => {
     onKept: setSessionKept,
   });
 
-  const outcome =
-    session === null
-      ? null
-      : (finished.find((entry) => entry.job === session.job) ?? null);
   const keptId =
     session !== null && sessionKept?.job === session.job
       ? sessionKept.id
@@ -497,15 +509,17 @@ const TranscribeApp = () => {
         <div
           className={showsSession ? "flex min-h-0 flex-1 flex-col" : "hidden"}
         >
-          <LiveScreen
-            key={session.job}
-            onAnother={() => {
-              void go({ kind: "new" });
-            }}
-            outcome={outcome}
-            pieces={pieces.filter((piece) => piece.job === session.job)}
-            session={session}
-          />
+          {recordingView ?? (
+            <LiveScreen
+              key={session.job}
+              onAnother={() => {
+                void go({ kind: "new" });
+              }}
+              outcome={outcome}
+              pieces={pieces.filter((piece) => piece.job === session.job)}
+              session={session}
+            />
+          )}
         </div>
       )}
       <DeleteTranscriptDialog
@@ -524,7 +538,13 @@ const TranscribeApp = () => {
         open={held.held}
         retryable={held.retryable}
       />
-      <TranscribeCloseGuard report={report} writers={writers} />
+      <TranscribeCloseGuard
+        guardRecording={guardRecording}
+        unsavedRecording={unsaved}
+        report={report}
+        writers={writers}
+      />
+      {deleteQuestion}
     </Shell>
   );
 };
@@ -573,6 +593,7 @@ type LiveRecordingStartArgs = {
   desk: StartDesk;
   options: { current: StartOptions };
   writers: HistoryWriters;
+  guardRecording: (proceed: () => void, cancel: () => void) => void;
   autoStartLive: boolean;
   canAutoStart: boolean;
   reloadModel: () => void;
@@ -585,6 +606,7 @@ const useLiveRecordingStart = ({
   desk,
   options,
   writers,
+  guardRecording,
   autoStartLive,
   canAutoStart,
   reloadModel,
@@ -647,7 +669,12 @@ const useLiveRecordingStart = ({
 
   const onLiveRequested = useLatestCallback(() => {
     if (canAutoStart) {
-      void startLive();
+      guardRecording(
+        () => {
+          void startLive();
+        },
+        () => undefined,
+      );
     } else {
       pendingTrayLive.current = true;
     }
@@ -681,12 +708,17 @@ const useLiveRecordingStart = ({
       if (shouldStartFromTray) {
         pendingTrayLive.current = false;
       }
-      void startLive();
+      guardRecording(
+        () => {
+          void startLive();
+        },
+        () => undefined,
+      );
     }, 0);
     return () => {
       globalThis.clearTimeout(timer);
     };
-  }, [autoStartLive, canAutoStart, startLive]);
+  }, [autoStartLive, canAutoStart, guardRecording, startLive]);
 
   return { startLive };
 };
@@ -1268,33 +1300,28 @@ const DestinationNote = ({
   if (model.status === "loading") {
     return (
       <p className="text-muted-foreground text-xs text-pretty">
-        {t("destination.cloudDescription")}
+        {t("destination.loadingModel")}
       </p>
     );
   }
   const { displayName, provider, retainsData } = model.model;
   return (
     <>
-      <p className="text-muted-foreground text-xs text-pretty">
-        {provider?.trim()
-          ? t("destination.cloudDescriptionProvider", {
-              model: displayName,
-              provider,
-            })
-          : t("destination.cloudDescriptionModel", { model: displayName })}
-      </p>
+      {retainsData ? (
+        <AudioRetentionWarning model={model.model} recording />
+      ) : (
+        <p className="text-muted-foreground text-xs text-pretty">
+          {provider?.trim()
+            ? t("destination.cloudDescriptionProvider", {
+                model: displayName,
+                provider,
+              })
+            : t("destination.cloudDescriptionModel", { model: displayName })}
+        </p>
+      )}
       {!localReady ? (
         <p className="text-muted-foreground text-xs text-pretty">
           {t("destination.localMissing")}
-        </p>
-      ) : null}
-      {retainsData ? (
-        <p className="text-destructive-foreground mt-1 flex gap-1.5 text-xs text-pretty">
-          <TriangleAlertIcon
-            aria-hidden="true"
-            className="mt-px size-3.5 shrink-0"
-          />
-          {t("destination.retainsData", { provider: provider ?? displayName })}
         </p>
       ) : null}
     </>
@@ -2298,6 +2325,155 @@ const StatusRow = ({
         </Button>
       )}
     </div>
+  );
+};
+
+const useUnsavedRecording = (
+  session: Session | null,
+  outcome: Finished | null,
+) => {
+  const t = useTranslations("transcribe");
+  const recordingOffer =
+    session?.source === "live" &&
+    (outcome?.outcome === "failed" || outcome?.outcome === "done") &&
+    outcome.recording === true
+      ? outcome
+      : null;
+  const [savedJob, setSavedJob] = useState<number | null>(null);
+  const unsaved = recordingOffer !== null && recordingOffer.job !== savedJob;
+  const [deletion, setDeletion] = useState<{
+    proceed: () => void;
+    cancel: () => void;
+  } | null>(null);
+  const guardRecording = useLatestCallback(
+    (proceed: () => void, cancel: () => void, onQuestion?: () => void) => {
+      if (!unsaved) {
+        proceed();
+      } else if (deletion === null) {
+        onQuestion?.();
+        setDeletion({ proceed, cancel });
+      } else {
+        cancel();
+      }
+    },
+  );
+
+  const recordingView =
+    session === null || recordingOffer === null ? null : (
+      <SaveRecording
+        key={session.job}
+        fileName={session.file.name}
+        outcome={recordingOffer}
+        saved={savedJob === session.job}
+        onSaved={() => {
+          setSavedJob(session.job);
+        }}
+      />
+    );
+  const deleteQuestion = (
+    <DestructiveConfirm
+      cancelLabel={t("history.cancel")}
+      confirmLabel={t("history.delete")}
+      describeFailure={() => t("history.deleteFailed")}
+      description={t("result.recordingUnsaved")}
+      onConfirm={async () => {
+        setDeletion(null);
+        deletion?.proceed();
+        return await Promise.resolve("keep-open" as const);
+      }}
+      onOpenChange={(open) => {
+        if (!open) {
+          setDeletion(null);
+          deletion?.cancel();
+        }
+      }}
+      open={deletion !== null}
+      title={t("result.recordingDelete")}
+    />
+  );
+  return { guardRecording, recordingView, deleteQuestion, unsaved };
+};
+
+// Returning from history can mount the same result again. Only the first
+// presentation of a live failure should open the native dialog on its own.
+const offeredRecordings = new WeakSet<Finished>();
+
+const SaveRecording = ({
+  outcome,
+  fileName,
+  saved,
+  onSaved,
+}: {
+  outcome: Finished;
+  fileName: string;
+  saved: boolean;
+  onSaved: () => void;
+}) => {
+  const t = useTranslations("transcribe");
+  const [state, setState] = useState<"ready" | "saving" | "failed">("ready");
+  const saving = useRef(false);
+  const save = useLatestCallback(async () => {
+    if (saving.current) {
+      return;
+    }
+    offeredRecordings.add(outcome);
+    saving.current = true;
+    setState("saving");
+    const result = await Result.tryPromise(async () =>
+      invoke<boolean>("transcribe_save_recording", { job: outcome.job }),
+    );
+    saving.current = false;
+    if (Result.isError(result)) {
+      setState("failed");
+      return;
+    }
+    if (result.value) {
+      onSaved();
+    }
+    setState("ready");
+  });
+  useMountEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (outcome.outcome === "failed" && !offeredRecordings.has(outcome)) {
+        void save();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  return (
+    <ScrollArea className="min-h-0 flex-1">
+      <div className="flex flex-col gap-4 px-7 py-5">
+        <div className="flex items-center gap-3">
+          <RecordingTile size="small" />
+          <TruncatedText className="text-sm font-semibold" render={<bdi />}>
+            {fileName}
+          </TruncatedText>
+        </div>
+        <div className="flex items-start gap-3 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="text-muted-foreground" role="status">
+              {saved ? t("result.recordingSaved") : t("failure.recording")}
+            </p>
+            {state === "failed" ? (
+              <p className="text-destructive mt-2" role="alert">
+                {t("result.recordingSaveFailed")}
+              </p>
+            ) : null}
+          </div>
+          {saved ? null : (
+            <Button
+              loading={state === "saving"}
+              onClick={() => {
+                void save();
+              }}
+              size="sm"
+            >
+              {t("result.saveRecording")}
+            </Button>
+          )}
+        </div>
+      </div>
+    </ScrollArea>
   );
 };
 

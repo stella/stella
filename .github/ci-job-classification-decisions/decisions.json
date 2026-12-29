@@ -391,9 +391,25 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/desktop-starts.yml/first": {
+    "kind": "support",
+    "qualifier": "Starts the previous and candidate signed apps on a disposable runner without publishing."
+  },
+  "candidate:.github/workflows/desktop-starts.yml/replacement": {
+    "kind": "support",
+    "qualifier": "Repeats the startup prerequisite only if the first runner never started."
+  },
+  "candidate:.github/workflows/desktop-starts.yml/verdict": {
+    "kind": "support",
+    "qualifier": "Requires both app starts before the platform can pass."
+  },
   "candidate:.github/workflows/disarm-auto-merge.yml/disarm": {
     "kind": "priority",
     "qualifier": "Disarms auto-merge on pull requests; holds contents write."
+  },
+  "candidate:.github/workflows/failed-queue-entry.yml/remove": {
+    "kind": "ordinary",
+    "qualifier": "Removes a failed pull request from the merge queue with a pull-request write token while the trial variable allows it; adds, arms and merges nothing."
   },
   "candidate:.github/workflows/flaky-test-quarantine.yml/expiry": {
     "kind": "ordinary",
@@ -451,6 +467,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/manual-checks.yml/install-cache-windows": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/marketing-screenshots-capture.yml/capture": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
@@ -483,6 +503,10 @@
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
+  "candidate:.github/workflows/mobile-fingerprint-check.yml/fingerprint-macos": {
+    "kind": "ordinary",
+    "qualifier": "Checks; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/mobile-fingerprint-check.yml/label": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
@@ -490,6 +514,14 @@
   "candidate:.github/workflows/mobile-fingerprint-check.yml/release-build": {
     "kind": "ordinary",
     "qualifier": "Read-only unsigned device build on the standard GitHub-hosted xcode-27 runner for public repositories. No release credentials, publication or deployment."
+  },
+  "candidate:.github/workflows/mobile-preview-promotion.yml/replan": {
+    "kind": "priority",
+    "qualifier": "Requests a preview plan on main after a successful stable release. Dispatch only, no checkout or secrets."
+  },
+  "candidate:.github/workflows/mobile-release-plan.yml/builds": {
+    "kind": "ordinary",
+    "qualifier": "Reads release history and production readiness to select the matching main commit. No dispatch or upload."
   },
   "candidate:.github/workflows/mobile-release-plan.yml/release-preview": {
     "kind": "priority",
@@ -798,6 +830,22 @@
   "candidate:.github/workflows/release-desktop.yml/carry-forward": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-inputs": {
+    "kind": "support",
+    "qualifier": "Requires the original installers and a live receipt before either platform starts."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-mac": {
+    "kind": "support",
+    "qualifier": "Requires macOS startup on the previous version’s data before publication."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-pair": {
+    "kind": "support",
+    "qualifier": "Records public installer identities for the desktop startup checks."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-windows": {
+    "kind": "support",
+    "qualifier": "Requires Windows startup on the previous version’s data before publication."
   },
   "candidate:.github/workflows/release-desktop.yml/manifest": {
     "kind": "priority",

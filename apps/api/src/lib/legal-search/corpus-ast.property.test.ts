@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -29,8 +29,8 @@ const sparseDocument = fc
 // A block body keeps this file's frame on the stack: as an expression body,
 // `assertProperty` would be a tail call, and the property harness finds the
 // calling test file from that frame.
-test("every prepared writer AST is readable", () => {
-  assertProperty(
+test("every prepared writer AST is readable", async () => {
+  await assertProperty(
     "every prepared writer AST is readable",
     fc.property(fc.oneof(sparseDocument, fc.jsonValue()), (ast) => {
       const prepared = prepareCorpusAst({
@@ -60,10 +60,10 @@ const anyOrderDocument = fc
     })),
   }));
 
-test("block order never refuses a stored row, and writers store it as given", () => {
+test("block order never refuses a stored row, and writers store it as given", async () => {
   const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
   try {
-    assertProperty(
+    await assertProperty(
       "block order never refuses a stored row, and writers store it as given",
       fc.property(anyOrderDocument, (ast) => {
         const read = parsePersistedCorpusAst(ast);

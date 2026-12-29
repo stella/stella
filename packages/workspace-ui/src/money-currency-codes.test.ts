@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { currencyMinorUnitDigits, formatMoneyCents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -51,8 +51,8 @@ const threeCharArb = fc
   .map((chars) => chars.join(""));
 
 describe("no stored code can throw", () => {
-  test("the exponent lookup always answers", () => {
-    assertProperty(
+  test("the exponent lookup always answers", async () => {
+    await assertProperty(
       "the exponent lookup always answers",
       fc.property(threeCharArb, (currency) => {
         const digits = currencyMinorUnitDigits(currency);
@@ -64,8 +64,8 @@ describe("no stored code can throw", () => {
     );
   });
 
-  test("formatting always answers with a non-empty string", () => {
-    assertProperty(
+  test("formatting always answers with a non-empty string", async () => {
+    await assertProperty(
       "formatting always answers with a non-empty string",
       fc.property(
         threeCharArb,

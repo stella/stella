@@ -20,6 +20,32 @@ export const RSS_NEAR_CAP_RATIO = 0.9;
  */
 export const RSS_PLAN_DRIFT_RATIO = 0.8;
 
+const SOLO_DRIFT_MB = 100;
+const SOLO_DRIFT_RATIO = 0.1;
+
+/** Only a process with one test file gives a peak attributable to that file. */
+export const soloPeakAnnotation = (
+  testFiles: readonly string[],
+  peakMb: number,
+  records: Readonly<Record<string, { peakMb: number }>>,
+) => {
+  const file = testFiles.at(0);
+  if (file === undefined || testFiles.length !== 1) {
+    return undefined;
+  }
+  const recorded = records[file]?.peakMb;
+  if (
+    recorded === undefined ||
+    peakMb - recorded <= Math.max(SOLO_DRIFT_MB, recorded * SOLO_DRIFT_RATIO)
+  ) {
+    return undefined;
+  }
+  return (
+    `::warning title=API test above its recorded peak::${file} peaked at ${peakMb} MB, ` +
+    `recorded ${recorded} MB. Refresh apps/api/scripts/test-peak-rss.json (docs/test-memory.md).`
+  );
+};
+
 export const BATCH_MEMORY = {
   within: "within",
   planDrift: "plan-drift",

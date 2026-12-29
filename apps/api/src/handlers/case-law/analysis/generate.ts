@@ -16,6 +16,8 @@ import type {
 } from "@stll/api-contract";
 import { aiDisclosure } from "@stll/api-contract/ai-disclosure";
 import type { AiDisclosure } from "@stll/api-contract/ai-disclosure";
+import { isFixedInAISettings } from "@stll/api-contract/ai-errors";
+import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 import type { CaseLawIncompleteReason } from "@stll/api-contract/case-law-answer-completeness";
 import { booleanFromString } from "@stll/api-contract/http-input";
 import { pushEach } from "@stll/collections";
@@ -257,6 +259,8 @@ export type GenerateAnalysisResponse =
       error: string;
       key: AnalysisFailureKeyView;
       providerDiagnostic?: RedactedProviderDiagnostic | undefined;
+      /** Set where the organization fixes the failure in its AI settings. */
+      settingsFailure?: AISettingsFailureKind | undefined;
       /**
        * ISO time before which no new run starts, poll or retry, when the
        * provider named one that is still ahead.
@@ -288,6 +292,9 @@ const failureResponse = (
             failure.providerDiagnostic,
           ),
         }
+      : {}),
+    ...(view.source === "organization" && failure.settingsFailure !== undefined
+      ? { settingsFailure: failure.settingsFailure }
       : {}),
     ...(failure.retryAfter !== undefined && failureRetryPending(failure, now)
       ? { retryAt: failure.retryAfter.toISOString() }
@@ -704,8 +711,9 @@ const handleGenerationFailure = async ({
     );
   }
   aiAnalytics.captureError(error);
+  const kind = classifyAIError(error);
   const failure = analysisFailureRecord({
-    code: ANALYSIS_FAILURE_CODE_BY_KIND[classifyAIError(error)],
+    code: ANALYSIS_FAILURE_CODE_BY_KIND[kind],
     fingerprint: sentinel.inputFingerprint,
     now: new Date(),
     reader,
@@ -714,6 +722,9 @@ const handleGenerationFailure = async ({
     error instanceof ProviderCallError &&
     error.providerDiagnostic !== undefined
       ? { providerDiagnostic: error.providerDiagnostic }
+      : {}),
+    ...(reader.source === "organization" && isFixedInAISettings(kind)
+      ? { settingsFailure: kind }
       : {}),
   });
   await recordFailedRun({

@@ -503,14 +503,14 @@ const publishFolioCollabVersion = createSafeHandler(
       organizationId,
       workspaceId,
     });
-    const sourceCleanupIntentId = yield* Result.await(
-      reserveObjectCleanupIntent({
-        objectKey: sourceKey,
-        organizationId,
-        safeDb,
-        workspaceId,
-      }),
-    );
+    const reservedSource = await reserveObjectCleanupIntent({
+      objectKey: sourceKey,
+      organizationId,
+      safeDb,
+      workspaceId,
+    });
+    const sourceCleanupIntentId =
+      yield* reservedSource.mapError(publicationFailure);
     const source = {
       cleanupIntentId: sourceCleanupIntentId,
       fileId: sourceFileId,

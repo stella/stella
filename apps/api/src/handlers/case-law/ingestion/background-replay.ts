@@ -11,6 +11,7 @@ import {
 
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayHealthConfig } from "@/api/lib/case-law/replay-policy";
 
 import type {
   FailureEvidenceDispatchStop,
@@ -18,7 +19,6 @@ import type {
   FailureEvidenceReplayResult,
   FailureEvidenceReservation,
 } from "./failure-evidence-retry-types";
-import { replayHealthConfig } from "./replay-enrolment";
 import {
   type BackgroundReplaySource,
   classifyReplayFailure,

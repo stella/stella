@@ -13,7 +13,6 @@ import {
   ChosenModelNote,
   CloudModelSelect,
   needsDisclosure,
-  RetentionWarning,
   shownCloudModel,
   unavailableMessage,
 } from "../mainview/DictationDestination";
@@ -22,6 +21,7 @@ import { DictationInputFix } from "../mainview/DictationInputFix";
 import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
 import { PermissionRowFrame } from "../mainview/PermissionRow";
 import { PermissionsSection } from "../mainview/PermissionsSection";
+import { AudioRetentionWarning } from "../shared/AudioRetentionWarning";
 import {
   dictationFailureText,
   namedDictationFailure,
@@ -273,15 +273,18 @@ const CloudChoice = ({
   const destinationT = useTranslations("dictation.destination");
   const chosen = destination === "cloud";
   const locked = snapshot.cloudAccess === "managed";
+  const model =
+    cloud.offered === null
+      ? null
+      : shownCloudModel(
+          cloud.offered,
+          snapshot.cloudModel,
+          snapshot.cloudModelUnreadable,
+        );
   const details = () => {
     if (!chosen || cloud.offered === null) {
       return undefined;
     }
-    const model = shownCloudModel(
-      cloud.offered,
-      snapshot.cloudModel,
-      snapshot.cloudModelUnreadable,
-    );
     if (model !== null && !needsDisclosure(model)) {
       return undefined;
     }
@@ -299,9 +302,12 @@ const CloudChoice = ({
     if (locked) {
       return onboardingT("setByOrganization");
     }
-    return cloud.reason === null
-      ? t("cloudBody")
-      : destinationT(unavailableMessage(cloud.reason));
+    if (cloud.reason !== null) {
+      return destinationT(unavailableMessage(cloud.reason));
+    }
+    return model === null || model.retainsData
+      ? destinationT("audioLeaves")
+      : t("cloudBody");
   };
   return (
     <ChoiceCard
@@ -337,6 +343,7 @@ const CloudModel = ({
 }: CloudModelProps) => {
   const destinationT = useTranslations("dictation.destination");
   const labelId = useId();
+  const warningId = useId();
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -348,6 +355,7 @@ const CloudModel = ({
         </div>
         <CloudModelSelect
           chosen={chosen}
+          {...(chosen?.retainsData ? { describedBy: warningId } : {})}
           cloudModel={storedModel}
           labelledBy={labelId}
           models={models}
@@ -357,7 +365,7 @@ const CloudModel = ({
         />
       </div>
       {chosen?.retainsData === true ? (
-        <RetentionWarning provider={chosen.provider ?? chosen.displayName} />
+        <AudioRetentionWarning id={warningId} model={chosen} />
       ) : null}
     </div>
   );

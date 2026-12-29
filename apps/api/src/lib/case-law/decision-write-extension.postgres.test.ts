@@ -118,7 +118,9 @@ if (!databaseUrl || !runPostgresTests) {
             await tx.execute(sql`SELECT 1 / 0`);
           }),
         );
-        expect(failure).toBeInstanceOf(Error);
+        expect(failure).toMatchObject({
+          cause: { message: "division by zero" },
+        });
         expect(await rowsOf(db)).toEqual([]);
       });
     });

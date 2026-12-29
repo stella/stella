@@ -88,6 +88,10 @@ export const findApiTestTimeoutViolations = (
   source: string,
   path = "fixture.test.ts",
 ) => {
+  // Few files pass a deadline, and parsing is most of this guard's time.
+  if (!source.includes("timeoutMs")) {
+    return [];
+  }
   const parsed = parseSource(path, source);
   const bindings = constLiterals(parsed.program);
   const lines = sourceLines(source);

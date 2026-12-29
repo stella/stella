@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -11,7 +12,7 @@ import type { RouteErrorLifecycleController } from "@/lib/analytics/route-error-
 
 GlobalRegistrator.register({ url: "http://localhost:3000/page" });
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { CancelledError, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
@@ -22,15 +23,20 @@ const { DefaultErrorComponent } = await import("./route-components");
 
 afterEach(() => {
   testing.cleanup();
+  shownReferences.length = 0;
 });
 
 afterAll(async () => await unregisterDomEnvironment());
+
+const shownReferences: string[] = [];
 
 const controller = {
   caught: () => undefined,
   routeResolved: () => undefined,
   retryStarted: async () => undefined,
-  shown: () => undefined,
+  shown: ({ reference }) => {
+    shownReferences.push(reference);
+  },
   updateInspectorState: () => undefined,
 } satisfies RouteErrorLifecycleController;
 
@@ -58,13 +64,15 @@ const renderPage = (page: {
     routeTree: root.addChildren([pageRoute]),
   });
   return testing.render(
-    <QueryClientProvider client={queryClient}>
-      <IntlProvider locale="en" messages={en} timeZone="UTC">
-        <RouteErrorLifecycleProvider controller={controller}>
-          <router.RouterProvider router={appRouter} />
-        </RouteErrorLifecycleProvider>
-      </IntlProvider>
-    </QueryClientProvider>,
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+          <RouteErrorLifecycleProvider controller={controller}>
+            <router.RouterProvider router={appRouter} />
+          </RouteErrorLifecycleProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    </StrictMode>,
   );
 };
 
@@ -131,6 +139,13 @@ const advance = async (ms: number) => {
   });
 };
 
+/** Leaves the page for longer than a recovered page takes to start its
+ *  automatic retries over, so the next test has all of them. */
+const leavePage = async () => {
+  testing.cleanup();
+  await advance(60_000);
+};
+
 test("a lost connection stops promising to reconnect once every retry failed", async () => {
   jest.useFakeTimers();
   let loads = 0;
@@ -154,11 +169,178 @@ test("a lost connection stops promising to reconnect once every retry failed", a
     }
     expect(view.getByText(en.common.reconnectFailed)).toBeDefined();
     expect(view.queryByText(en.common.reconnecting)).toBeNull();
-    expect(loads).toBeGreaterThan(1);
+    // The first load and five retries.
+    expect(loads).toBe(6);
     expect(
       view.getByRole("button", { name: en.common.tryAgain }),
     ).toBeDefined();
   } finally {
+    await leavePage();
+    restoreRealTimers();
+  }
+});
+
+test("a page whose read was cancelled loads again by itself", async () => {
+  jest.useFakeTimers();
+  let loads = 0;
+  try {
+    const view = renderPage({
+      loader: async () => {
+        loads += 1;
+        if (loads === 1) {
+          throw new CancelledError({ revert: true });
+        }
+        return "loaded";
+      },
+      component: () => <p data-testid="page" />,
+    });
+    await advance(0);
+    expect(view.queryByText(en.routeError.title)).toBeNull();
+    for (let step = 0; step < 4; step += 1) {
+      await advance(250);
+    }
+    expect(view.getByTestId("page")).toBeDefined();
+    expect(loads).toBe(2);
+    expect(shownReferences).toEqual([]);
+  } finally {
+    await leavePage();
+    restoreRealTimers();
+  }
+});
+
+test("a page whose read is cancelled every time ends on the error page", async () => {
+  jest.useFakeTimers();
+  let loads = 0;
+  try {
+    const view = renderPage({
+      loader: async () => {
+        loads += 1;
+        throw new CancelledError({ revert: true });
+      },
+      component: () => <p data-testid="page" />,
+    });
+    for (let step = 0; step < 20; step += 1) {
+      await advance(250);
+    }
+    expect(view.getByText(en.routeError.title)).toBeDefined();
+    await advance(10_000);
+    // The first load and three retries.
+    expect(loads).toBe(4);
+    expect(shownReferences).toHaveLength(1);
+  } finally {
+    await leavePage();
+    restoreRealTimers();
+  }
+});
+
+test("the last retry of a cancelled read keeps the error page away while it runs", async () => {
+  jest.useFakeTimers();
+  let loads = 0;
+  const lastLoad = Promise.withResolvers<string>();
+  try {
+    const view = renderPage({
+      loader: async () => {
+        loads += 1;
+        if (loads === 4) {
+          return await lastLoad.promise;
+        }
+        throw new CancelledError({ revert: true });
+      },
+      component: () => <p data-testid="page" />,
+    });
+    for (let step = 0; step < 20; step += 1) {
+      await advance(250);
+    }
+    expect(loads).toBe(4);
+    expect(view.queryByText(en.routeError.title)).toBeNull();
+    lastLoad.resolve("loaded");
+    await advance(0);
+    expect(view.getByTestId("page")).toBeDefined();
+    expect(shownReferences).toEqual([]);
+  } finally {
+    await leavePage();
+    restoreRealTimers();
+  }
+});
+
+test("a page that rendered into a cancelled read renders again by itself", async () => {
+  jest.useFakeTimers();
+  let isCancelled = true;
+  try {
+    const view = renderPage({
+      component: () => {
+        if (isCancelled) {
+          throw new CancelledError({ revert: true });
+        }
+        return <p data-testid="page" />;
+      },
+    });
+    await advance(0);
+    expect(view.queryByTestId("page")).toBeNull();
+    isCancelled = false;
+    for (let step = 0; step < 4; step += 1) {
+      await advance(250);
+    }
+    expect(view.getByTestId("page")).toBeDefined();
+    expect(shownReferences).toEqual([]);
+  } finally {
+    await leavePage();
+    restoreRealTimers();
+  }
+});
+
+test("a page that keeps failing with one cancelled read ends on the error page", async () => {
+  jest.useFakeTimers();
+  // A cached failure is thrown again as the same object.
+  const cancelled = new CancelledError({ revert: true });
+  try {
+    const view = renderPage({
+      component: () => {
+        throw cancelled;
+      },
+    });
+    for (let step = 0; step < 20; step += 1) {
+      await advance(250);
+    }
+    expect(view.getByText(en.routeError.title)).toBeDefined();
+    expect(shownReferences).toHaveLength(1);
+  } finally {
+    await leavePage();
+    restoreRealTimers();
+  }
+});
+
+test("Try again on the error page of a cancelled read keeps the page and its reference while it runs", async () => {
+  jest.useFakeTimers();
+  let loads = 0;
+  const manualLoad = Promise.withResolvers<string>();
+  try {
+    const view = renderPage({
+      loader: async () => {
+        loads += 1;
+        if (loads === 5) {
+          return await manualLoad.promise;
+        }
+        throw new CancelledError({ revert: true });
+      },
+      component: () => <p data-testid="page" />,
+    });
+    for (let step = 0; step < 20; step += 1) {
+      await advance(250);
+    }
+    testing.fireEvent.click(
+      view.getByRole("button", { name: en.common.tryAgain }),
+    );
+    await advance(0);
+    expect(loads).toBe(5);
+    expect(view.getByText(en.routeError.title)).toBeDefined();
+    expect(shownReferences).toHaveLength(1);
+    manualLoad.resolve("loaded");
+    await advance(0);
+    expect(view.getByTestId("page")).toBeDefined();
+    expect(shownReferences).toHaveLength(1);
+  } finally {
+    await leavePage();
     restoreRealTimers();
   }
 });

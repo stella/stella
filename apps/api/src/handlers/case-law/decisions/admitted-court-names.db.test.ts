@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -221,19 +221,15 @@ test(
   async () => {
     await assertProperty(
       "on current counts, folded or pending, the vocabulary is what the decisions walk names",
-      fc.asyncProperty(
-        decisionRows,
-        fc.boolean(),
-        async (generated, folded) => {
-          await reseed(withoutWithheldOnlyCourts(generated));
-          // Unfolded, the changes sit in the queue inside the window: the live
-          // counts read them, so the fold being behind changes nothing.
-          if (folded) {
-            await fold();
-          }
-          await expectVocabularyIsTheWalk();
-        },
-      ),
+      fc.property(decisionRows, fc.boolean(), async (generated, folded) => {
+        await reseed(withoutWithheldOnlyCourts(generated));
+        // Unfolded, the changes sit in the queue inside the window: the live
+        // counts read them, so the fold being behind changes nothing.
+        if (folded) {
+          await fold();
+        }
+        await expectVocabularyIsTheWalk();
+      }),
       { numRuns: 12 },
     );
     await fold();

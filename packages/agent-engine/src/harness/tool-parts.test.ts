@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { BUILT_IN_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract/chat-tool-policy";
 import { MCP_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract/mcp-chat-tool-policy";
@@ -224,8 +224,8 @@ describe("a step a subagent took", () => {
     }),
   );
 
-  test("a step a subagent took shows what the same step shows on the main thread, and names the subagent beside it", () => {
-    assertProperty(
+  test("a step a subagent took shows what the same step shows on the main thread, and names the subagent beside it", async () => {
+    await assertProperty(
       "a step a subagent took shows what the same step shows on the main thread, and names the subagent beside it",
       fc.property(
         steps,
@@ -336,10 +336,10 @@ describe("a step a subagent took", () => {
     .map((word) => `later_${word}`)
     .filter((tool) => !registered.has(tool));
 
-  test("a stella tool's input is told as the server receives it, a connector's with its paths in the run's folder relative", () => {
+  test("a stella tool's input is told as the server receives it, a connector's with its paths in the run's folder relative", async () => {
     expect(chatNamed).toContain("save_task");
     expect(colliding).toContain("read_document");
-    assertProperty(
+    await assertProperty(
       "a stella tool's input is told as the server receives it, a connector's with its paths in the run's folder relative",
       fc.property(
         fc.oneof(

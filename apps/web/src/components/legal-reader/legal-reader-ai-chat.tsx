@@ -16,6 +16,7 @@ import {
   legalDocumentChatTabThreadId,
   readerOverlayActivation,
 } from "@/components/legal-reader/legal-reader-ai-chat.logic";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
 import {
   adoptLegalDocumentChatThread,
@@ -24,7 +25,6 @@ import {
   useLegalDocumentChatThreads,
 } from "@/features/chat/legal-document-chat-threads";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
 type LegalReaderAIChatProps = {
@@ -132,7 +132,7 @@ export const useReaderChatBinding = ({
       seededThreadId =
         known.status === "thread"
           ? known.threadId
-          : (tabThreadId ?? createChatThreadId());
+          : (tabThreadId ?? startChatThread());
       setSeed({ documentKey: boundKey, threadId: seededThreadId });
     }
   }

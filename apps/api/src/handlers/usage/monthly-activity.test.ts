@@ -46,6 +46,7 @@ test("only a calendar month can be selected", () => {
     for (const invalid of [
       { month: "0000-01" },
       { month: "2026-13" },
+      { ...query, protectIndividuals: false },
       { ...query, userId: ids.userA2 },
       { ...query, workspaceId: ids.wsA1 },
     ]) {
@@ -113,11 +114,16 @@ test("a personal read includes only the viewer's visible activity and leaves an 
     models: { type: "before_recording" },
     scope: "visible_matters",
     audience: "self",
-    moreMatters: false,
+    protectIndividuals: false,
     uses: 1,
     purposes: [{ purpose: "chat", uses: 1 }],
-    matters: [{ name: "WS A1" }],
   });
+  expect(
+    await getOwnActivity.handler({
+      ...context,
+      query: { ...query, summary: "true" },
+    }),
+  ).toEqual({ type: "summary", uses: 1 });
   const audit = await db
     .select({
       actor: auditLogs.userId,
@@ -127,6 +133,7 @@ test("a personal read includes only the viewer's visible activity and leaves an 
     .from(auditLogs)
     .where(eq(auditLogs.resourceId, user.id));
   expect(audit).toEqual([
+    { actor: user.id, organization: ids.orgA, action: "access" },
     { actor: user.id, organization: ids.orgA, action: "access" },
   ]);
 });

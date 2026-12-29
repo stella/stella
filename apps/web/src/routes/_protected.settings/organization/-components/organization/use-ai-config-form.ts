@@ -18,6 +18,7 @@ import type {
   ProviderCredentialDraft,
   RoleModelOverrides,
 } from "@/components/ai-config-role-models.logic";
+import { providerRefusalsFromThrown } from "@/components/ai-provider-refusal.logic";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
 import { keysOf } from "@/lib/arrays";
@@ -163,9 +164,9 @@ const saveFailureFeedback = (
     ? {
         status: "error",
         message: error.rawMessage ?? error.message,
-        code: error.code,
+        refusals: providerRefusalsFromThrown(error),
       }
-    : { status: "error", message: fallbackMessage };
+    : { status: "error", message: fallbackMessage, refusals: [] };
 
 /**
  * Sole owner of the AI settings page's edit, dirty and save model: the
@@ -246,7 +247,7 @@ export const useAIConfigForm = ({
     dirtyAuxiliarySections.every((section) => section.canSave);
 
   // Chat can use the change at once; the declared write reads the rest again.
-  const showAvailability = (configured: boolean) => {
+  const showSavedProvider = () => {
     if (config !== null) {
       queryClient.setQueryData(
         aiAvailabilityOptions({ organizationId, userId }).queryKey,
@@ -254,7 +255,7 @@ export const useAIConfigForm = ({
           updateCachedAIAvailability({
             current,
             instanceProvisioned: config.instanceProvisioned,
-            orgConfigured: configured,
+            orgConfigured: true,
           }),
       );
     }
@@ -298,6 +299,7 @@ export const useAIConfigForm = ({
           setFeedback({
             status: "error",
             message: t("aiConfig.changedMeanwhile"),
+            refusals: [],
           });
           return "failed";
         }
@@ -307,7 +309,11 @@ export const useAIConfigForm = ({
       return "failed";
     }
     takeSaved(sent.value);
-    showAvailability(sent.value.type === "saved");
+    // After removal only the server knows whether the firm can use
+    // instance models. Keep the answer from the resource refetch.
+    if (sent.value.type === "saved") {
+      showSavedProvider();
+    }
     setFeedback({ status: "idle" });
     return "saved";
   };

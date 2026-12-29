@@ -1,6 +1,6 @@
 import { TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -112,8 +112,8 @@ class ClassifiedApiError extends TaggedError(API_ERROR_TAG)<{
 const CLIENT_ERROR_STATUS_MIN = 400;
 const SERVER_ERROR_STATUS_MAX = 599;
 
-test("compact route fingerprints retain HTTP outcome classifications through wrappers", () => {
-  assertProperty(
+test("compact route fingerprints retain HTTP outcome classifications through wrappers", async () => {
+  await assertProperty(
     "compact route fingerprints retain HTTP outcome classifications through wrappers",
     fc.property(
       fc.integer({

@@ -159,6 +159,21 @@ export const DIFF_SCOPED_STEPS = {
     operational(GENERATED_CONFLICTS),
   "generated-conflicts-resolve.yml:resolve#Collect the resolution":
     operational(GENERATED_CONFLICTS),
+  "mobile-release-plan.yml:builds#Select a preview commit": diffComplete(
+    "Selects the latest main commit whose API inputs match the published server.",
+  ),
+  "mobile-release-plan.yml:release-preview#Confirm the preview before dispatch":
+    diffComplete(
+      "Compares the planned snapshot with main and the live release before dispatch.",
+    ),
+  "publish-mobile-update.yml:publish#Check out the compatible preview":
+    diffComplete(
+      "Confirms the update source against main, previous deliveries and the live API.",
+    ),
+  "release-mobile-ios.yml:testflight#Check out the compatible preview":
+    diffComplete(
+      "Confirms the native build source against main, previous deliveries and the live API.",
+    ),
   "network-baseline-record.yml:record#Seed write mode from the latest published recording":
     operational("Seeds the recorder from the last published recording."),
   "route-scale-nightly.yml:measure#Prepare network comparison baseline":
@@ -231,6 +246,11 @@ export const DIFF_SCOPED_STEPS = {
   ),
   "ci.yml:ci-plan#Check completed suite depth": operational(
     "Reuses a completed run for the same change.",
+  ),
+  "ci.yml:ci-plan#Check queue bridge version and select added migrations":
+    expands("The bridge surface includes modules called from bridge.rs."),
+  "ci.yml:ci-plan#Check queue migration order": diffComplete(
+    "Checks new migrations against the entries ahead of this one.",
   ),
   "ci.yml:ci-plan#Check changed file scope": expands(
     "The plan maps changed files to job scopes, widening through declared inputs.",

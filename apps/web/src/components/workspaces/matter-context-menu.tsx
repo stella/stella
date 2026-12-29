@@ -75,6 +75,7 @@ type MatterMenuBaseCallbacks = {
   onArchive: () => void;
   isPinned: boolean;
   canUpdate: boolean;
+  canDelete: boolean;
 };
 
 export type MatterMenuCallbacks =
@@ -111,17 +112,19 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
         <ExternalLinkIcon />
         {t("common.openInNewTab")}
       </MenuItem>
-      <MenuItem
-        disabled={lifecycle.editing === "read-only"}
-        onClick={props.onRename}
-      >
-        <PenLineIcon />
-        {t("common.rename")}
-      </MenuItem>
+      {props.canUpdate && (
+        <MenuItem
+          disabled={lifecycle.editing === "read-only"}
+          onClick={props.onRename}
+        >
+          <PenLineIcon />
+          {t("common.rename")}
+        </MenuItem>
+      )}
       {canOfferAddMatterMember(props.isArchived, props.canUpdate) && (
         <MenuItem onClick={props.onAddMember}>
           <UserPlusIcon />
-          {t("workspaces.members.addMember")}
+          {t("chat.share.addPeople")}
         </MenuItem>
       )}
       <MenuItem onClick={props.onCopyLink}>
@@ -132,7 +135,7 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
         {props.isPinned ? <PinOffIcon /> : <PinIcon />}
         {props.isPinned ? t("common.unpin") : t("common.pin")}
       </MenuItem>
-      <MenuSeparator />
+      {(props.canDelete || lifecycle.action !== "none") && <MenuSeparator />}
       {lifecycle.action === "unarchive" && (
         <MenuItem onClick={props.onUnarchive}>
           <ArchiveRestoreIcon />
@@ -145,19 +148,21 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
           {t("common.archive")}
         </MenuItem>
       )}
-      {lifecycle.deletion === "unarchive-first" && (
+      {props.canDelete && lifecycle.deletion === "unarchive-first" && (
         <div className="text-muted-foreground max-w-64 px-2 py-1 text-xs">
           {t("workspaces.unarchiveBeforeDelete")}
         </div>
       )}
-      <MenuItem
-        disabled={lifecycle.deletion === "unarchive-first"}
-        onClick={props.onDelete}
-        variant="destructive"
-      >
-        <Trash2Icon />
-        {t("common.delete")}
-      </MenuItem>
+      {props.canDelete && (
+        <MenuItem
+          disabled={lifecycle.deletion === "unarchive-first"}
+          onClick={props.onDelete}
+          variant="destructive"
+        >
+          <Trash2Icon />
+          {t("common.delete")}
+        </MenuItem>
+      )}
     </>
   );
 };
@@ -250,6 +255,7 @@ export const useMatterActions = (
   const archiveWorkspace = useArchiveWorkspace();
   const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const canUpdate = usePermissions({ workspace: ["update"] });
+  const canDelete = usePermissions({ workspace: ["delete"] });
 
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -302,6 +308,7 @@ export const useMatterActions = (
 
   const base = {
     canUpdate,
+    canDelete,
     isPinned,
     onAddMember: () => setAddMemberOpen(true),
     onCopyLink: () => {

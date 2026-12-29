@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Anexo rejeitado",
         "authenticationFailed": "Falha na autenticação da entrega",
+        "checkUnavailable": "Ainda não foi possível verificar",
         "malformedMessage": "Não foi possível ler a mensagem",
         "messageTooLarge": "Mensagem muito grande",
         "revokedAddress": "Endereço de e-mail revogado",
         "unauthorizedSender": "Remetente não autorizado",
         "unknownRecipient": "Destinatário desconhecido"
-      },
-      "title": "Entregas rejeitadas"
+      }
     },
     "emptyDescription": "Os e-mails enviados a este caso ficam aqui com os anexos, para que ninguém precise procurar em uma caixa de entrada.",
     "filers": "Remetentes",
@@ -93,6 +93,7 @@
     "uploadedFile": "Arquivo de e-mail enviado"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Valor já deduzido com IVA",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Arquivos anexados",
     "bankCode": "Código do banco",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Motivo da isenção",
     "formatVersion": "{format}, versão {version}",
+    "grossDifference": "Diferença com IVA",
     "grossTotal": "Total com IVA",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Data de emissão",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "A comparação foi salva, mas seu arquivo não pôde ser aberto. Atualize o histórico da versão para tentar novamente.",
     "compareRequestFailed": "As versões não puderam ser comparadas.",
     "compareTo": "Comparar com",
+    "compareUnresolvedBase": "{count, plural, one {# alteração controlada da versão base não pôde ser aceita nem rejeitada e continua nela.} many {# alterações controladas da versão base não puderam ser aceitas nem rejeitadas e continuam nela.} other {# alterações controladas da versão base não puderam ser aceitas nem rejeitadas e continuam nela.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# alteração controlada da versão de destino não pôde ser aceita nem rejeitada e continua nela.} many {# alterações controladas da versão de destino não puderam ser aceitas nem rejeitadas e continuam nela.} other {# alterações controladas da versão de destino não puderam ser aceitas nem rejeitadas e continuam nela.}}",
     "compareUnsupported": "{count, plural, one {# parte não comparada} other {# partes não comparadas} many {# partes não comparadas}}",
     "compareUnsupportedDescription": "Estas partes do documento não foram comparadas:",
     "compareUnsupportedReasons": {
@@ -245,7 +249,11 @@
     "noLabel": "Sem rótulo",
     "peopleInDocument": "{count, plural, one {# pessoa no documento} many {# de pessoas no documento} other {# pessoas no documento}}",
     "recoveryDraftExpiry": "Baixe uma cópia até {expiresAt}.",
+    "recoveryDraftKeptUntil": "Mantido até {keptUntil}",
+    "recoveryDraftSavedAt": "Salvo em {savedAt}",
+    "recoveryDraftStartedFrom": "Criado a partir da versão {version, number}",
     "recoveryDrafts": "Rascunhos salvos",
+    "recoveryDraftsEmpty": "Não há rascunhos salvos para você neste caso.",
     "recoveryDraftsFailed": "Não foi possível carregar os rascunhos salvos.",
     "redlinePreview": "Controle de alterações",
     "removeLabel": "Remover rótulo",
@@ -268,9 +276,6 @@
     "wordsRemoved": "palavras removidas"
   },
   "inbox": {
-    "ask": "Perguntar sobre isto",
-    "askPrompt": "Conte-me mais sobre este item da caixa de entrada e o que devo fazer a seguir.\n\n{title}\n{summary}",
-    "assignTo": "Atribuir a",
     "confidence": "{percent} de confiança",
     "dismissReason": "Motivo (opcional)",
     "evidence": {
@@ -281,7 +286,6 @@
       "dueAt": "Prazo",
       "findings": "Constatações",
       "hearingType": "Tipo de audiência",
-      "noAttachments": "Sem anexos",
       "previous": "Anteriormente",
       "quote": "Trecho citado",
       "title": "Evidências",
@@ -302,6 +306,7 @@
       "source": "Fonte externa"
     },
     "personal": {
+      "answeredElsewhere": "Este item não está mais esperando por você. Talvez outra pessoa já tenha cuidado dele.",
       "asks": "Pedido de {name}",
       "bringBack": "Trazer de volta",
       "empty": "Nada precisa da sua atenção agora.",
@@ -312,7 +317,6 @@
       "newHearing": "Novo aviso de audiência",
       "nextDays": "Próximos 7 dias",
       "noDate": "Sem data",
-      "openTask": "Abrir tarefa",
       "optionalDate": "Prazo (opcional)",
       "passOn": "Repassar",
       "passedBy": "Repassado por {name}",
@@ -337,9 +341,6 @@
       "notice": "Aviso",
       "warning": "Alerta"
     },
-    "snooze": "Adiar",
-    "snoozeNextWeek": "Até a próxima semana",
-    "snoozeTomorrow": "Até amanhã",
     "snoozedUntil": "Adiado até {date}",
     "suggestion": {
       "assign": "Atribuir"
@@ -402,6 +403,7 @@
       "choose": "Escolher",
       "compareDescription": "Salve uma comparação da versão do SharePoint com a versão salva aqui como uma versão para revisar. A versão atual não muda.",
       "compared": "Comparação salva como versão {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# alteração controlada não pôde ser aceita nem rejeitada e continua nas versões comparadas.} many {# alterações controladas não puderam ser aceitas nem rejeitadas e continuam nas versões comparadas.} other {# alterações controladas não puderam ser aceitas nem rejeitadas e continuam nas versões comparadas.}}",
       "copyNotSaved": "A cópia não foi salva no SharePoint",
       "dismiss": "Manter a versão atual",
       "dismissDescription": "O documento continua como está agora. Sua versão permanece no histórico de versões.",
@@ -591,7 +593,9 @@
     "hardDeadline": "Prazo final",
     "hardDeadlineOverdue": "Prazo final vencido",
     "linkEntity": "Vincular item",
+    "linkFailed": "Não foi possível vincular o item",
     "linkedEntities": "Itens vinculados",
+    "links": "Vínculos",
     "markDone": "Marcar como concluída",
     "myTasksTitle": "Minhas tarefas",
     "myWorkTitle": "Meu trabalho",
@@ -992,7 +996,9 @@
       "fileCount": "{count, plural, one {# arquivo} other {# arquivos} many {# arquivos}}",
       "matchingFileCount": "{count, plural, one {# arquivo correspondente} other {# arquivos correspondentes} many {# arquivos correspondentes}}",
       "moveToRoot": "Solte aqui para passar para o nível raiz",
-      "newSubfolder": "Nova subpasta"
+      "newSubfolder": "Nova subpasta",
+      "sharedColumns": "Todos que usam esta visualização veem as alterações.",
+      "standardColumns": "Usar colunas padrão"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1268,6 @@
         },
         "runCount": "{count, plural, one {# atividade} other {# atividades} many {# atividades}}",
         "sources": {
-          "chat": "Conversa no chat",
           "mcp": "Ferramenta conectada"
         },
         "targetDeleted": "excluído",
@@ -1742,6 +1747,10 @@
         "startDate": "Data de início",
         "week": "Semana"
       },
+      "unknownFilter": "Filtro ou grupo desconhecido",
+      "unknownFilterDetail": "Os filtros desconhecidos e seus grupos inteiros são ignorados. A remoção exclui todos eles.",
+      "unknownFilterNotApplied": "Um filtro ou um grupo inteiro não foi aplicado.",
+      "unknownFiltersNotApplied": "Alguns filtros ou grupos inteiros não foram aplicados.",
       "useTemplate": "Usar predefinição…",
       "view": "Exibição",
       "viewSettings": "Configurações da visualização",

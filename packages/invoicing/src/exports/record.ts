@@ -1,10 +1,6 @@
 import { panic } from "better-result";
 
-import {
-  type CentsAmount,
-  currencyMinorUnitDigits,
-  toMajorUnits,
-} from "@stll/money";
+import { cents, type CentsAmount, toMajorUnitsText } from "@stll/money";
 
 import type {
   InvoiceAdvanceDeduction,
@@ -118,9 +114,7 @@ export const exportMattersOf = ({
  * no grouping, the currency's own number of decimals.
  */
 export const amountText = (amountMinor: number, currency: string): string =>
-  toMajorUnits({ amountCents: amountMinor, currency }).toFixed(
-    currencyMinorUnitDigits(currency),
-  );
+  toMajorUnitsText({ amountCents: cents(amountMinor), currency });
 
 /** `numeric(18, 4)` text without trailing zeros: "1.5000" reads "1.5". */
 export const quantityText = (quantity: string | null): string => {

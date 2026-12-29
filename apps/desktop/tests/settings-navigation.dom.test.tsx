@@ -77,6 +77,7 @@ const ACCOUNT = {
 const INTERNAL_ERROR = "clipboard handle unavailable (os error 5)";
 
 type Native = {
+  account?: DesktopAccountSnapshot;
   activity?: boolean;
   dictation?: DictationAccess;
   /** What each attempt to delete the account's files answers, in order. */
@@ -92,6 +93,7 @@ type Native = {
 
 /** The native side of a linked account; features as `native` says. */
 const renderApp = async ({
+  account = ACCOUNT,
   activity = false,
   dictation = "unavailable",
   files = [],
@@ -107,7 +109,7 @@ const renderApp = async ({
       commands.push(command);
       switch (command) {
         case "account_get_state":
-          return ACCOUNT;
+          return account;
         case "account_disconnect":
         case "account_erase_left_files":
           return (await answers.shift()) ?? "erased";
@@ -310,6 +312,20 @@ test("General holds the account as one row, the app settings and privacy", async
   });
   expect(
     getByRole("switch", { name: defaultMessages.settings.sendCrashReports }),
+  ).toBeTruthy();
+});
+
+test("Reconnect opens browser approval without disconnecting the saved account", async () => {
+  const { commands, getByRole } = await renderApp({
+    account: { status: "reconnectRequired", server: ACCOUNT.server },
+  });
+  await act(async () => {
+    getByRole("button", { name: defaultMessages.settings.reconnect }).click();
+  });
+  expect(commands).toContain("open_stella_account");
+  expect(commands).not.toContain("account_disconnect");
+  expect(
+    getByRole("button", { name: defaultMessages.settings.reconnect }),
   ).toBeTruthy();
 });
 

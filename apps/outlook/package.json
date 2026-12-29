@@ -47,8 +47,8 @@
     "@types/react": "catalog:react19",
     "@types/react-dom": "catalog:react19",
     "bun-types": "catalog:",
-    "libxml2-wasm": "^0.7.2",
-    "tailwindcss": "catalog:"
+    "tailwindcss": "catalog:",
+    "xmllint-wasm": "catalog:"
   },
   "crawlPosture": "private"
 }

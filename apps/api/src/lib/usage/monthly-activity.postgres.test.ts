@@ -111,8 +111,38 @@ if (!databaseUrl || !runPostgres) {
             };
             const firm = {
               ...scope,
-              audience: { type: "organization" },
+              audience: { type: "organization", protectIndividuals: true },
             } as const;
+            const open = {
+              ...scope,
+              audience: { type: "organization", protectIndividuals: false },
+            } as const;
+            // One or several inaccessible matters contribute only a single sum.
+            const firmTotal = {
+              type: "activity",
+              audience: "organization",
+              scope: "all_matters",
+              moreMatters: false,
+              contributors: 1,
+              uses: 4,
+            } as const;
+            expect(await readMonthlyActivity(tx, open)).toEqual({
+              ...firmTotal,
+              purposes: [{ purpose: "chat", uses: 4 }],
+              otherUses: 1,
+              matters: [{ name: "Appeal", uses: 3 }],
+            });
+            expect(
+              await readMonthlyActivity(tx, {
+                ...open,
+                activeWorkspaceIds: [],
+              }),
+            ).toEqual({
+              ...firmTotal,
+              purposes: [{ purpose: "chat", uses: 4 }],
+              otherUses: 4,
+              matters: [],
+            });
             const own = {
               ...scope,
               audience: { type: "self", userId },
@@ -137,7 +167,7 @@ if (!databaseUrl || !runPostgres) {
             };
             const aggregate = {
               ...summary,
-              scope: "shared_matters",
+              scope: "all_matters",
               audience: "organization",
               contributors: 5,
             } as const;
@@ -146,12 +176,17 @@ if (!databaseUrl || !runPostgres) {
               activeWorkspaceIds: [base, workspaceId],
             };
             expect(await readMonthlyActivity(tx, own)).toEqual(personal);
+            const firstDay = Temporal.PlainDate.from("2026-03-01");
+            expect(
+              await readMonthlyActivity(tx, { ...own, today: firstDay }),
+            ).toEqual(personal);
+            expect(
+              await readMonthlyActivity(tx, { ...open, today: firstDay }),
+            ).toEqual({ type: "withheld" });
             expect(await readMonthlyActivity(tx, firm)).toEqual({
-              ...aggregate,
-              uses: 7,
-              purposes: [{ purpose: "chat", uses: 7 }],
-              matters: [{ name: "Appeal", uses: 7 }],
+              type: "withheld",
             });
+
             expect(await readMonthlyActivity(tx, visible)).toEqual({
               type: "withheld",
             });
@@ -170,11 +205,9 @@ if (!databaseUrl || !runPostgres) {
               .insert(usageEvents)
               .values({ ...event, actionType: "case_law" });
             expect(await readMonthlyActivity(tx, firm)).toEqual({
-              ...aggregate,
-              uses: 8,
-              matters: [{ name: "Appeal", uses: 8 }],
-              purposes: [],
+              type: "withheld",
             });
+
             await tx.insert(usageEvents).values(
               peers.map((id) => ({
                 ...event,
@@ -223,8 +256,37 @@ if (!databaseUrl || !runPostgres) {
               ],
             });
             const beforeDelete = await readMonthlyActivity(tx, firm);
+            const beforeModels = await readMonthlyModels(tx, firm);
+            for (const month of ["2026-02", "2026-03"]) {
+              for (const activeWorkspaceIds of [[base], [base, workspaceId]]) {
+                const selection = {
+                  ...firm,
+                  month: Temporal.PlainYearMonth.from(month),
+                  activeWorkspaceIds,
+                };
+                const shifted = { ...selection, zone: "Europe/Prague" };
+                expect(await readMonthlyActivity(tx, shifted)).toEqual(
+                  await readMonthlyActivity(tx, selection),
+                );
+                expect(await readMonthlyModels(tx, shifted)).toEqual(
+                  await readMonthlyModels(tx, selection),
+                );
+              }
+            }
             await tx.delete(workspaces).where(eq(workspaces.id, workspaceId));
+            expect(beforeDelete).toMatchObject({
+              type: "activity",
+              otherUses: 5,
+            });
             expect(await readMonthlyActivity(tx, firm)).toEqual(beforeDelete);
+            expect(await readMonthlyModels(tx, firm)).toEqual(beforeModels);
+            expect(await readMonthlyActivity(tx, visible)).toEqual(
+              beforeDelete,
+            );
+            expect(await readMonthlyActivity(tx, open)).toMatchObject({
+              uses: 14,
+              otherUses: 5,
+            });
             await tx
               .insert(usageEvents)
               .values({ ...phase, actionKind: "review" });
@@ -245,6 +307,55 @@ if (!databaseUrl || !runPostgres) {
             await tx
               .insert(usageEvents)
               .values(extra.map(({ id }) => ({ ...event, workspaceId: id })));
+            const removed = [0, 1].map((index) => ({
+              id: createSafeId<"workspace">(),
+              organizationId,
+              name: "Example",
+              reference: `REM${index}`,
+              visibility: "all_members" as const,
+            }));
+            await tx.insert(workspaces).values(removed);
+            for (const [index, matter] of removed.entries()) {
+              const people = [userId, ...peers].slice(index * 2, index * 2 + 3);
+              await tx.insert(usageEvents).values(
+                people.map((id) => ({
+                  ...event,
+                  workspaceId: matter.id,
+                  userId: id,
+                  createdAt: new Date("2026-01-10T12:00:00Z"),
+                  modelProvider: "openai" as const,
+                  modelId: "sample",
+                  inputTokens: 10,
+                  outputTokens: 20,
+                })),
+              );
+            }
+            const january = {
+              ...firm,
+              month: Temporal.PlainYearMonth.from("2026-01"),
+              activeWorkspaceIds: removed.map((row) => row.id),
+            };
+            for (const matter of removed) {
+              expect(await readMonthlyActivity(tx, january)).toEqual({
+                type: "withheld",
+              });
+              expect(await readMonthlyModels(tx, january)).toEqual({
+                type: "withheld",
+              });
+              await tx.delete(workspaces).where(eq(workspaces.id, matter.id));
+            }
+            expect(await readMonthlyActivity(tx, january)).toEqual({
+              type: "withheld",
+            });
+            expect(await readMonthlyModels(tx, january)).toEqual({
+              type: "withheld",
+            });
+            expect(
+              await readMonthlyActivity(tx, {
+                ...january,
+                audience: open.audience,
+              }),
+            ).toMatchObject({ uses: 6, otherUses: 6, contributors: 5 });
             const many = await readMonthlyActivity(tx, {
               ...own,
               activeWorkspaceIds: [base, ...extra.map(({ id }) => id)],
@@ -343,13 +454,13 @@ if (!databaseUrl || !runPostgres) {
                 createdAt: new Date("2026-05-04T00:00:00Z"),
               },
             ]);
-            const allowed = {
+            const unrestricted = { ...may, audience: open.audience };
+            expect(await readMonthlyModels(tx, unrestricted)).toMatchObject({
               type: "recorded",
-              partial: false,
               rows: [
                 {
                   ...model,
-                  tokens: { type: "reported", total: "750" },
+                  tokens: { type: "reported", total: "900" },
                   cost: { type: "included" },
                 },
                 {
@@ -357,8 +468,19 @@ if (!databaseUrl || !runPostgres) {
                   tokens: { type: "reported", total: "750" },
                   cost: { type: "estimated", usd: "0.62500" },
                 },
+                {
+                  model: "other",
+                  tokens: { type: "reported", total: "750" },
+                  cost: { type: "included" },
+                },
               ],
-            } as const;
+            });
+            expect(await readMonthlyActivity(tx, unrestricted)).toMatchObject({
+              type: "activity",
+              uses: 16,
+              otherUses: 6,
+              matters: [{ name: "Appeal", uses: 10 }],
+            });
             // Each pair of month and matter selections must give the same
             // safe projection, even for an administrator with extra grants.
             for (const today of ["2026-05-15", "2026-05-30", "2026-06-01"]) {
@@ -383,17 +505,10 @@ if (!databaseUrl || !runPostgres) {
                 expect(await readMonthlyActivity(tx, extraAccess)).toEqual(
                   activity,
                 );
-                if (today === "2026-06-01" && additional.length === 0) {
-                  expect(models).toMatchObject(allowed);
-                  expect(activity).toMatchObject({
-                    type: "activity",
-                    uses: 10,
-                    contributors: 5,
-                  });
-                } else {
-                  expect(models).toEqual({ type: "withheld" });
-                  expect(activity).toEqual({ type: "withheld" });
-                }
+                // The single contributor on the extra matter is part of every
+                // total, including when its name is not accessible.
+                expect(models).toEqual({ type: "withheld" });
+                expect(activity).toEqual({ type: "withheld" });
               }
             }
             await tx.insert(usageEvents).values([
@@ -409,18 +524,30 @@ if (!databaseUrl || !runPostgres) {
                 createdAt: new Date("2026-05-04T00:00:00Z"),
               },
             ]);
-            expect(await readMonthlyActivity(tx, may)).toMatchObject({
-              purposes: [
-                { purpose: "case_law", uses: 5 },
-                { purpose: "chat", uses: 10 },
-              ],
-            });
-            expect(
-              await readMonthlyActivity(tx, {
-                ...may,
-                activeWorkspaceIds: [base, first],
-              }),
-            ).toMatchObject({ type: "activity", uses: 22, purposes: [] });
+            for (const activeWorkspaceIds of [
+              [base],
+              [base, first],
+              [base, restricted],
+              [base, first, restricted],
+            ]) {
+              const reader = { ...may, activeWorkspaceIds };
+              expect(await readMonthlyActivity(tx, reader)).toMatchObject({
+                type: "activity",
+                uses: 27,
+                purposes: [],
+              });
+              expect(await readMonthlyModels(tx, reader)).toMatchObject({
+                type: "recorded",
+                rows: [
+                  { ...model, tokens: { type: "reported", total: "2550" } },
+                  { ...model, tokens: { type: "reported", total: "750" } },
+                  {
+                    model: "other",
+                    tokens: { type: "reported", total: "750" },
+                  },
+                ],
+              });
+            }
             const across = mayCalls.map((call) => ({
               ...call,
               actionKind: "chat" as const,

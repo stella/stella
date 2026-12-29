@@ -30,12 +30,16 @@ import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-cre
 /**
  * Creates the transcript's folder at the matter's root, named after the
  * recording, under the matter's tree lock and entity cap, and records it.
- * The caller has authorized the member to create documents in the matter.
+ * A folder the matter already holds under this id is answered as it is now,
+ * wherever the member moved it; each document added to it meets the cap on
+ * its own. The caller has authorized the member to create documents in the
+ * matter.
  */
 export const createTranscriptFolder = async ({
   scopedDb,
   workspaceId,
   userId,
+  folderId,
   title,
   entityCount,
   recordAuditEvent,
@@ -43,6 +47,7 @@ export const createTranscriptFolder = async ({
   scopedDb: ScopedDb;
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
+  folderId: SafeId<"entity">;
   title: string;
   /** The folder and everything the desktop files in it. */
   entityCount: number;
@@ -65,6 +70,13 @@ export const createTranscriptFolder = async ({
           ),
         ),
       );
+    }
+    const filed = await tx.query.entities.findFirst({
+      columns: { name: true },
+      where: { id: { eq: folderId }, workspaceId: { eq: workspaceId } },
+    });
+    if (filed !== undefined) {
+      return Result.ok({ folderId, folderName: filed.name });
     }
     const capacity = await checkEntityCreateCapacityForInsert({
       tx,
@@ -89,7 +101,6 @@ export const createTranscriptFolder = async ({
       kind: "folder",
       numbering: "parenthesized",
     });
-    const folderId = createSafeId<"entity">();
     const folderVersionId = createSafeId<"entityVersion">();
     await insertEntityBatch({
       tx,

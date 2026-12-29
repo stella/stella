@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   type DecisionSearchMatch,
@@ -206,8 +206,8 @@ const phrasingPagesOver = (
   );
 
 describe("merging the pages of several phrasings", () => {
-  test("shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first, never folds two decisions of one language, and reads each as one of its own versions", () => {
-    assertProperty(
+  test("shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first, never folds two decisions of one language, and reads each as one of its own versions", async () => {
+    await assertProperty(
       "shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first, never folds two decisions of one language, and reads each as one of its own versions",
       fc.property(
         corpus.chain((groups) =>

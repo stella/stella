@@ -8,9 +8,9 @@ export const US_COURT_DIRECTORY_SOURCES = {
   courtListenerExport: "bulk-data/courts-2026-06-30.csv.bz2",
   courtListenerSha256:
     "d5a7a5aa902cb4cdb1b99eb3e6a160867a77ce4b2401682291081499537ea8be",
-  courtsDbCommit: "89334afd2c9c0aa1997993009a6c3b53abbf99be",
+  courtsDbCommit: "4e5a09c373be340483c51759638bcf1342d8b539",
   courtsDbSha256:
-    "1b510f4b4f9fb388caa927c1c3e4b09fc47286b65f2f49643f79992993ecba22",
+    "3a978360f5656030f8dcf437e352939a7e5464afcfcc11c4147a901fce1f3d64",
   courtListenerProjectionSha256:
     "18872bbec91d99d699c9270eeaf4d82179ee2081d1b477a7f0b04140b843919a",
   courtsDbProjectionSha256:

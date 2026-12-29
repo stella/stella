@@ -51,7 +51,7 @@ import {
 } from "@/components/chat-editor-provider";
 import {
   buildChatSlashItems,
-  commandShortcutRowsFromSkillPages,
+  skillPagesInCatalog,
 } from "@/components/chat-editor-slash-items";
 import {
   MENTION_CATEGORY_ORDER,
@@ -102,7 +102,10 @@ import {
   pickHighlightedItemOnTab,
   useFocusSearchOnOpen,
 } from "@/components/chat/composer-submenu-search";
-import { slashItemChipAttrs } from "@/components/chat/prompt-slash-extension";
+import {
+  slashItemChipAttrs,
+  slashItemSearchFields,
+} from "@/components/chat/prompt-slash-extension";
 import type { SlashItem } from "@/components/chat/prompt-slash-extension";
 import { slashItemIcon } from "@/components/chat/slash-item-icon";
 import { useMatterSkillPins } from "@/components/chat/use-matter-skill-pins";
@@ -133,7 +136,7 @@ import {
   oneClickSkillNeeds,
   slashItemSkillId,
 } from "@/lib/prompts/chat-skill-availability.logic";
-import { useComposerSkillAvailability } from "@/lib/prompts/use-chat-unavailable-skills";
+import { useComposerSkillAvailabilityResult } from "@/lib/prompts/use-chat-unavailable-skills";
 import { queryView } from "@/lib/query-view.logic";
 import type { ReservedChatCommandContext } from "@/lib/reserved-chat-commands";
 import { toSafeId } from "@/lib/safe-id";
@@ -515,9 +518,6 @@ const ComposerModelsSubmenu = ({
 };
 
 const itemName = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return item.prompt.name;
-  }
   if (item.kind === "skill") {
     return item.skill.name;
   }
@@ -525,21 +525,13 @@ const itemName = (item: SlashItem): string => {
 };
 
 const itemKey = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return `prompt-${item.prompt.id}`;
-  }
   if (item.kind === "skill") {
     return `skill-${item.skill.id}`;
   }
   return `command-${item.command.id}`;
 };
 
-/** Secondary, muted line under an item's name, mirroring the former
- *  `/`-suggestion list's row shape (prompt body / skill description). */
 const itemSecondary = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return item.prompt.body;
-  }
   if (item.kind === "skill") {
     return item.skill.description;
   }
@@ -735,32 +727,32 @@ export const ComposerSkillsMenu = ({
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = skillsQuery;
   const data = skillsView.type === "items" ? skillsView.items : undefined;
 
-  const availability = useComposerSkillAvailability({
-    chat,
-    enabled,
-    organizationId: activeOrganizationId,
-    userId,
-  });
+  const { availability, pending: availabilityPending } =
+    useComposerSkillAvailabilityResult({
+      chat,
+      enabled,
+      organizationId: activeOrganizationId,
+      userId,
+    });
   // Only skills no chat can run leave the menu; one this chat alone cannot
   // run stays, disabled, with what the chat lacks.
   const unavailableSkillIds = availability?.hidden;
   const browserExtensionStoreUrl = useBrowserExtensionStoreUrl();
   const oneClickNeeds = oneClickSkillNeeds(chat, browserExtensionStoreUrl);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const shortcutRows = useMemo(
-    () => commandShortcutRowsFromSkillPages(data?.pages, unavailableSkillIds),
-    [data?.pages, unavailableSkillIds],
-  );
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const items = useMemo(
     () =>
       buildChatSlashItems({
-        shortcuts: shortcutRows,
-        skillPages: data?.pages,
+        skillPages: skillPagesInCatalog(data?.pages, availability?.catalogIds),
         unavailableSkillIds,
         reservedCommands: reservedCommands ?? null,
       }),
-    [reservedCommands, shortcutRows, data?.pages, unavailableSkillIds],
+    [
+      reservedCommands,
+      data?.pages,
+      unavailableSkillIds,
+      availability?.catalogIds,
+    ],
   );
 
   const pins = useMatterSkillPins({
@@ -771,47 +763,33 @@ export const ComposerSkillsMenu = ({
         ? chat.threadRef.workspaceId
         : undefined,
   });
-  // A favorite can be on a later page. Check raw ids, so a hidden skill
-  // already on hand never causes another load.
-  const missingPin =
-    pins !== null &&
-    Array.from(pins.ids).some(
-      (id) =>
-        !data?.pages.some(
-          (page) =>
-            page.builtIn.some((skill) => skill.id === id) ||
-            page.installed.some((skill) => skill.id === id),
-        ),
-    );
   const query = search.trim();
+  // Key the effect by cursor even if a fast page settles between renders.
+  const nextCursor =
+    !skillsQuery.isError &&
+    skillsQuery.data !== undefined &&
+    shouldDrainSkillPages({
+      catalogIds: availability?.catalogIds,
+      pages: skillsQuery.data.pages,
+      hasNextPage,
+      isFetchingNextPage,
+      open,
+    })
+      ? skillsQuery.data.pages.at(-1)?.nextCursor
+      : null;
   useExternalSyncEffect(() => {
-    if (
-      skillsQuery.isError ||
-      !shouldDrainSkillPages({
-        missingPin,
-        hasNextPage,
-        isFetchingNextPage,
-        open,
-        query,
-      })
-    ) {
-      return;
+    if (nextCursor && !skillsQuery.isFetching) {
+      detached(
+        fetchNextPage({ cancelRefetch: false }),
+        "composer-plus-menu.fetch-next-page",
+      );
     }
-    detached(fetchNextPage(), "composer-plus-menu.fetch-next-page");
-  }, [
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    missingPin,
-    open,
-    query,
-    skillsQuery.isError,
-  ]);
+  }, [fetchNextPage, nextCursor, skillsQuery.isFetching]);
 
   const filteredItems = filterBySearchQuery({
     items,
     query,
-    fields: (item) => [itemName(item)],
+    fields: slashItemSearchFields,
   });
 
   const handleSelect = (item: SlashItem) => {
@@ -824,8 +802,7 @@ export const ComposerSkillsMenu = ({
   let skillItemsContent: React.ReactNode;
   if (
     filteredItems.length === 0 &&
-    query !== "" &&
-    (hasNextPage || isFetchingNextPage)
+    (availabilityPending || nextCursor || isFetchingNextPage)
   ) {
     skillItemsContent = (
       <ComposerSubmenuEmpty>{t("common.loading")}</ComposerSubmenuEmpty>
@@ -925,14 +902,13 @@ export const ComposerSkillsMenu = ({
       >
         {skillItemsContent}
       </ComposerQueryResults>
-      {hasNextPage && (
+      {skillsQuery.isFetchNextPageError && (
         <MenuItem
-          disabled={isFetchingNextPage}
           onClick={() => {
             detached(fetchNextPage(), "composer-plus-menu.fetch-next-page");
           }}
         >
-          {isFetchingNextPage ? t("common.loading") : t("common.loadMore")}
+          {t("common.loadMore")}
         </MenuItem>
       )}
       <MenuSeparator />
@@ -1192,13 +1168,22 @@ export const ComposerContextMenu = ({
     <>
       {mentionSearch.failures.map((failure) => (
         <div key={`${failure.sourceId}:${failure.operation}`}>
-          <BidiText as="span">{t(failure.labelKey)}</BidiText>
+          <div className="ps-2">
+            <BidiText as="span">{t(failure.labelKey)}</BidiText>
+          </div>
           <QueryViewFeedback
+            layout="menu"
             view={{ type: "error", error: failure, retry: mentionSearch.retry }}
           />
         </div>
       ))}
       <ComposerQueryResults
+        feedback={{
+          matters: {
+            message: t("chat.composerMenu.mattersLoadFailed"),
+            retryLabel: t("common.tryAgain"),
+          },
+        }}
         views={
           mentionSearch.enabled
             ? { matters: mattersView, mentions: mentionSearch.view }

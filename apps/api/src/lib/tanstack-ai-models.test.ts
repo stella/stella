@@ -1,6 +1,6 @@
 import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   AI_PROVIDER_RUNTIME,
@@ -1882,18 +1882,18 @@ describe("managed model tier", () => {
     decision: null,
   } satisfies OrgAIConfig;
 
-  const withManagedOpenRouter = (run: () => void) => {
+  const withManagedOpenRouter = async (run: () => void | Promise<void>) => {
     const originalProvider = env.AI_PROVIDER;
     testState.setConfig("AI_PROVIDER", "openrouter");
     try {
-      run();
+      await run();
     } finally {
       testState.setConfig("AI_PROVIDER", originalProvider);
     }
   };
 
-  test("the fast tier serves every catalog task on the managed fast model", () => {
-    withManagedOpenRouter(() => {
+  test("the fast tier serves every catalog task on the managed fast model", async () => {
+    await withManagedOpenRouter(() => {
       const fastModelId =
         MODEL_DEFAULTS_LEDGER["short-text"].openrouter.candidate.modelId;
       // The standard tier keeps per-task models, so the fast tier is visible.
@@ -1925,8 +1925,8 @@ describe("managed model tier", () => {
     });
   });
 
-  test("the fast tier serves a managed per-turn selection on the fast model", () => {
-    withManagedOpenRouter(() => {
+  test("the fast tier serves a managed per-turn selection on the fast model", async () => {
+    await withManagedOpenRouter(() => {
       const selection = `openrouter::${MODEL_DEFAULTS_LEDGER.chat.openrouter.candidate.modelId}`;
       expect(
         getTanStackTextModelById(selection, null, {
@@ -1945,9 +1945,9 @@ describe("managed model tier", () => {
     });
   });
 
-  test("a task resolves its tier's managed model, or the organization's own model under its key", () => {
-    withManagedOpenRouter(() => {
-      assertProperty(
+  test("a task resolves its tier's managed model, or the organization's own model under its key", async () => {
+    await withManagedOpenRouter(async () => {
+      await assertProperty(
         "a task resolves its tier's managed model, or the organization's own model under its key",
         fc.property(
           fc.constantFrom(...MODEL_TASKS),
@@ -2021,8 +2021,8 @@ describe("managed model tier", () => {
 });
 
 describe("approved structured-output fallback selection", () => {
-  test("structured fallback stays within configured task models", () => {
-    assertProperty(
+  test("structured fallback stays within configured task models", async () => {
+    await assertProperty(
       "structured fallback stays within configured task models",
       fc.property(
         fc.subarray([...TANSTACK_AI_PROVIDERS]),

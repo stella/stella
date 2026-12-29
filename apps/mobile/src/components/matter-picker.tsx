@@ -10,7 +10,7 @@ import { ListItemContent } from "@stll/ui/list";
 import { Text } from "@stll/ui/text";
 
 import { MatterTile } from "@/components/matter-tile";
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { CheckIcon } from "@/icons.gen";
 import type { MatterSummary } from "@/state/matters";
 import { useUiColors } from "@/theme";
@@ -62,7 +62,7 @@ export const MatterPicker = ({
         value={search}
         type="search"
       />
-      <View className="border-border bg-card rounded-xl border px-3">
+      <PickerCard>
         {noneLabel === undefined ? null : (
           <PickerRow
             accessibilityRole="radio"
@@ -102,7 +102,7 @@ export const MatterPicker = ({
             ) : null}
           </PickerRow>
         ))}
-      </View>
+      </PickerCard>
     </View>
   );
 };

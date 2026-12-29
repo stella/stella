@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -63,7 +63,7 @@ describe("the stored Work identifier", () => {
     expect(polishActWorkEli(act)).toBe(eli);
   });
 
-  test("every spelling of an act's address reads back to it", () => {
+  test("every spelling of an act's address reads back to it", async () => {
     const spellings = [
       polishActWorkEli,
       (act: PolishAct) => `${polishActWorkEli(act)}/`,
@@ -74,7 +74,7 @@ describe("the stored Work identifier", () => {
       ({ gazette, year, position }: PolishAct) =>
         ` ${gazette}/${String(year)}/${String(position)} `,
     ] as const;
-    assertProperty(
+    await assertProperty(
       "every spelling of an act's address reads back to it",
       fc.property(actArb, fc.constantFrom(...spellings), (act, spell) => {
         expect(readPolishActAddress(spell(act))).toEqual(act);
@@ -102,7 +102,7 @@ describe("the stored Work identifier", () => {
 });
 
 describe("gazette citations", () => {
-  test("every printed form of a position reads back to its act", () => {
+  test("every printed form of a position reads back to its act", async () => {
     const forms = [
       polishActCitation,
       ({ gazette, year, position }: PolishAct) =>
@@ -114,7 +114,7 @@ describe("gazette citations", () => {
       ({ gazette, year, position }: PolishAct) =>
         `${gazette === "DU" ? "Dz.U." : "M.P."}${String(year)}.16.${String(position)}`,
     ] as const;
-    assertProperty(
+    await assertProperty(
       "every printed form of a position reads back to its act",
       fc.property(actArb, fc.constantFrom(...forms), (act, print) => {
         expect(readPolishActs(`ustawa (${print(act)})`)).toEqual({
@@ -125,7 +125,7 @@ describe("gazette citations", () => {
     );
   });
 
-  test("a list names every position, whatever separates or closes it", () => {
+  test("a list names every position, whatever separates or closes it", async () => {
     const separators = [
       ", ",
       ",",
@@ -135,13 +135,12 @@ describe("gazette citations", () => {
       " lub ",
       "; ",
       " i poz. ",
-      ", poz. ",
       " i Nr 17, poz. ",
       "–",
     ] as const;
     const heads = ["Dz.U. z 2024 r. poz. ", "Dz. U. 2024 poz. ", "Dz.U.2024."];
     const closings = ["", ".", ",", ";", ")", ").", "?", ". Dalej", " ze zm."];
-    assertProperty(
+    await assertProperty(
       "a list names every position, whatever separates or closes it",
       fc.property(
         fc.constantFrom(...heads),
@@ -168,6 +167,224 @@ describe("gazette citations", () => {
               position,
             ]),
           ).toEqual(positions.map((position) => [2024, position]));
+        },
+      ),
+    );
+  });
+
+  test.each([
+    ["Dz.U. 2024 poz. 725 – 2 pozwolenia na budowę", "unread", "DU/2024/725"],
+    [
+      "Prawo budowlane, Dz.U. 2024 poz. 725 – 2 pozwolenia na budowę",
+      "unread",
+      "DU/2024/725",
+    ],
+    ["Dz. U. z 2020 r. poz. 100, 202 poz. 50", "unread", "DU/2020/100"],
+    ["Dz. U. z 2010 r. Nr 10, poz. 50, 123 poz. 45", "unread", "DU/2010/50"],
+    [
+      "Dz. U. z 2010 r. Nr 10, poz. 50, 123 nr. 5, poz. 45",
+      "unread",
+      "DU/2010/50",
+    ],
+    [
+      "Dz. U. z 2004 r. Nr 54, poz. 535, Nr 96, poz. 959, 960, Nr 173, poz. 1808",
+      "several",
+      "DU/2004/535 DU/2004/959 DU/2004/960 DU/2004/1808",
+    ],
+    [
+      "Dz.U. 2008 Nr 3, poz. 1, 1237, Nr 8, poz. 56",
+      "several",
+      "DU/2008/1 DU/2008/1237 DU/2008/56",
+    ],
+    [
+      "M.P. z 1999 r. Nr 1, poz. 8, Nr 2, poz. 99, Nr 3, poz. 123",
+      "several",
+      "MP/1999/8 MP/1999/99 MP/1999/123",
+    ],
+    [
+      "Dz.U. z 2024 r. poz. 1061 i 1237, poz. 1717",
+      "several",
+      "DU/2024/1061 DU/2024/1237 DU/2024/1717",
+    ],
+    ["Dz.U. z 2024 r. poz. 1061 i 2019, poz. 1717", "unread", "DU/2024/1061"],
+    [
+      "Dz.U. z 2018 r. poz. 1000 oraz 2019, poz. 1061",
+      "unread",
+      "DU/2018/1000",
+    ],
+    ["Dz.U. 2018, poz. 1, 2, 1918, poz. 3", "unread", "DU/2018/1 DU/2018/2"],
+    ["M.P. 2020 poz. 7; 2100, poz. 8", "unread", "MP/2020/7"],
+    ["Dz.U.2020.7–1999,poz.8", "unread", "DU/2020/7"],
+    [
+      "Dz.U. 2020 poz. 7, poz. 2019, poz. 8",
+      "several",
+      "DU/2020/7 DU/2020/2019 DU/2020/8",
+    ],
+    [
+      "Dz.U. 2020 poz. 7, poz. 1237, poz. 8",
+      "several",
+      "DU/2020/7 DU/2020/1237 DU/2020/8",
+    ],
+    [
+      "M.P. 2020 poz. 9, 1917, poz. 10 z późn. zm.",
+      "several",
+      "MP/2020/9 MP/2020/1917 MP/2020/10",
+    ],
+    [
+      "Dz.U. 2020 poz. 9, 2101, poz. 12345",
+      "several",
+      "DU/2020/9 DU/2020/2101 DU/2020/12345",
+    ],
+    [
+      "Dz.U. 2020 poz. 9, 12345, poz. 10",
+      "several",
+      "DU/2020/9 DU/2020/12345 DU/2020/10",
+    ],
+    [
+      "Dz.U. 2020 poz. 9, 2019 z późn. zm.",
+      "several",
+      "DU/2020/9 DU/2020/2019",
+    ],
+    [
+      "Dz.U. 2018 poz. 9, 2019 poz. 10, 11",
+      "several",
+      "DU/2018/9 DU/2019/10 DU/2019/11",
+    ],
+    [
+      "Dz.U. 2018 poz. 9, z 2019, poz. 10, 2020 r., poz. 11",
+      "several",
+      "DU/2018/9 DU/2019/10 DU/2020/11",
+    ],
+    [
+      "Dz.U. 2000 poz. 1, 2001 Nr 2, poz. 3, Nr 4, poz. 5",
+      "several",
+      "DU/2000/1 DU/2001/3 DU/2001/5",
+    ],
+    ["M.P. 2000 poz. 1, 2001, Nr 2, poz. 3", "several", "MP/2000/1 MP/2001/3"],
+    ["Dz.U. 2000 poz. 1, 1237, poz. 4/2", "unread", "DU/2000/1 DU/2000/1237"],
+    ["Dz.U. 2000 poz. 1, 2019, poz. 4/2", "unread", "DU/2000/1"],
+    ["Dz.U. 2000 poz. 1, 1237, poz.", "unread", "DU/2000/1 DU/2000/1237"],
+    ["Dz.U. 2000 poz. 1, 1237 poza tym", "unread", "DU/2000/1"],
+    ["Dz.U. 2000 poz. 1, 2019, poza tym", "unread", "DU/2000/1 DU/2000/2019"],
+    ["Dz.U. 2000 poz. 1, 2019", "several", "DU/2000/1 DU/2000/2019"],
+  ])(
+    "%s names the listed acts up to the first uncertainty",
+    (text, type, paths) => {
+      const reading = readPolishActs(text);
+      expect(type).toBe(reading.type);
+      expect(
+        mentionsOf(reading).map(({ act }) => polishActWorkEli(act)),
+      ).toEqual(
+        paths.split(" ").map((path) => `https://eli.gov.pl/eli/${path}`),
+      );
+    },
+  );
+
+  test("every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”", async () => {
+    const year = fc.integer({ min: 1918, max: 2100 });
+    const outside = fc.oneof(
+      fc.integer({ min: 1, max: 1917 }),
+      fc.integer({ min: 2101, max: 99_999 }),
+    );
+    const position = fc.oneof(year, outside);
+    const item = fc.oneof(
+      fc
+        .tuple(fc.constantFrom("poz. ", "Nr 17, poz. "), position)
+        .map(([prefix, n]) => ({
+          text: prefix + String(n),
+          positions: [n],
+        })),
+      outside.map((n) => ({ text: String(n), positions: [n] })),
+      fc
+        .tuple(
+          outside,
+          fc.constantFrom(", poz. ", ",POZ", ", Nr 2, poz. ", ",nr2,poz."),
+          position,
+        )
+        .map(([a, marker, b]) => ({
+          text: String(a) + marker + String(b),
+          positions: [a, b],
+        })),
+      fc.tuple(year, position).map(([a, b]) => ({
+        text: `${String(a)}, poz. ${String(b)}`,
+        positions: [a, b],
+        ambiguous: true,
+      })),
+      fc
+        .tuple(
+          year,
+          fc.constantFrom(" poz. ", " r. poz. ", " Nr 3, poz. "),
+          position,
+        )
+        .map(([y, marker, n]) => ({
+          text: String(y) + marker + String(n),
+          year: y,
+          positions: [n],
+        })),
+    );
+    await assertProperty(
+      "every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”",
+      fc.property(
+        actArb,
+        fc.array(
+          fc.tuple(
+            fc.constantFrom(", ", "; ", " i ", " oraz ", ", albo ", "–"),
+            item,
+          ),
+          { minLength: 1, maxLength: 4 },
+        ),
+        outside,
+        fc.constantFrom(
+          { suffix: "", namesCount: true },
+          { suffix: " § 5", namesCount: true },
+          { suffix: " pozwolenia na budowę", namesCount: false },
+          { suffix: " poza tym", namesCount: false },
+          { suffix: " poz. 50", namesCount: false },
+          { suffix: " nr. 5, poz. 45", namesCount: false },
+          { suffix: " r.", namesCount: false },
+        ),
+        (first, rest, count, { suffix, namesCount }) => {
+          let text = polishActCitation(first);
+          let current = first.year;
+          const expected = new Map([[polishActWorkEli(first), first]]);
+          let stopped = false;
+          for (const [join, part] of rest) {
+            text += join + part.text;
+            if ("ambiguous" in part) {
+              stopped = true;
+            }
+            if (stopped) {
+              continue;
+            }
+            if ("year" in part) {
+              current = part.year;
+            }
+            for (const n of part.positions) {
+              const act = {
+                gazette: first.gazette,
+                year: current,
+                position: n,
+              };
+              expected.set(polishActWorkEli(act), act);
+            }
+          }
+          text += ` – ${String(count)}${suffix}`;
+          if (!stopped && namesCount) {
+            const act = {
+              gazette: first.gazette,
+              year: current,
+              position: count,
+            };
+            expected.set(polishActWorkEli(act), act);
+          }
+          const reading = readPolishActs(text);
+          const complete = expected.size === 1 ? "one" : "several";
+          expect(reading.type).toBe(
+            stopped || !namesCount ? "unread" : complete,
+          );
+          expect(mentionsOf(reading).map(({ act }) => act)).toEqual([
+            ...expected.values(),
+          ]);
         },
       ),
     );
@@ -359,8 +576,8 @@ describe("an act is selected only when all of the text is accounted for", () => 
       }),
     );
 
-  test("one well-formed reference selects its act", () => {
-    assertProperty(
+  test("one well-formed reference selects its act", async () => {
+    await assertProperty(
       "one well-formed reference selects its act",
       fc.property(
         referenceArb,
@@ -379,7 +596,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
     );
   });
 
-  test("a word beside a reference never leaves an act selected", () => {
+  test("a word beside a reference never leaves an act selected", async () => {
     // The neutral words, and the initials that name an act themselves.
     const READ_WORDS = new Set(
       "i oraz lub albo ustawa ustawy kc kpc kk kpk kp ksh kpa kro".split(" "),
@@ -406,7 +623,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
           .map((letters) => letters.join("")),
       )
       .filter((word) => !READ_WORDS.has(word));
-    assertProperty(
+    await assertProperty(
       "a word beside a reference never leaves an act selected",
       fc.property(
         referenceArb,
@@ -512,8 +729,8 @@ describe("an act is selected only when all of the text is accounted for", () => 
     ).toBe(path === null ? null : `https://eli.gov.pl/eli/${path}`);
   });
 
-  test("a dated title never hides a second act", () => {
-    assertProperty(
+  test("a dated title never hides a second act", async () => {
+    await assertProperty(
       "a dated title never hides a second act",
       fc.property(
         fc.constantFrom(
@@ -556,8 +773,8 @@ describe("an act is selected only when all of the text is accounted for", () => 
     );
   });
 
-  test("references to different acts never select one", () => {
-    assertProperty(
+  test("references to different acts never select one", async () => {
+    await assertProperty(
       "references to different acts never select one",
       fc.property(
         fc.uniqueArray(referenceArb, {
@@ -626,7 +843,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
 });
 
 describe("the article an entry names", () => {
-  test("a raised index never joins the number it is raised over", () => {
+  test("a raised index never joins the number it is raised over", async () => {
     const PRINTED = {
       1: "¹",
       2: "²",
@@ -636,7 +853,7 @@ describe("the article an entry names", () => {
       27: "²⁷",
       100: "¹⁰⁰",
     };
-    assertProperty(
+    await assertProperty(
       "a raised index never joins the number it is raised over",
       fc.property(
         fc.integer({ min: 1, max: 1999 }),

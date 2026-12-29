@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import { RECOGNISED_DOCUMENT_FORMATS } from "@stll/api-contract/document-format";
@@ -59,8 +59,8 @@ describe("documentFileName", () => {
     );
   });
 
-  test("document-file-name-keeps-its-extension", () => {
-    assertProperty(
+  test("document-file-name-keeps-its-extension", async () => {
+    await assertProperty(
       "document-file-name-keeps-its-extension",
       fc.property(
         fc.string({ maxLength: 2 * MAX_FILENAME_LENGTH, size: "max" }),
@@ -104,13 +104,13 @@ describe("documentNameForFile", () => {
     },
   );
 
-  test("document-name-stays-within-one-format", () => {
+  test("document-name-stays-within-one-format", async () => {
     const extensions = fc.constantFrom(
       ...RECOGNISED_DOCUMENT_FORMATS.map((format) => format.extensions).filter(
         (group) => group.length > 0,
       ),
     );
-    assertProperty(
+    await assertProperty(
       "document-name-stays-within-one-format",
       fc.property(
         fc.string({ minLength: 1, maxLength: 40 }),
@@ -131,7 +131,7 @@ describe("documentNameForFile", () => {
     );
   });
 
-  test("document-name-settles-in-one-step", () => {
+  test("document-name-settles-in-one-step", async () => {
     const stem = fc.string({ minLength: 1, maxLength: 40 });
     const ending = fc.constantFrom(
       ...RECOGNISED_DOCUMENT_FORMATS.flatMap(({ extensions }) => extensions),
@@ -148,7 +148,7 @@ describe("documentNameForFile", () => {
       fileName: `${parts.stem}${parts.ending}`,
       mimeType: parts.mimeType,
     }));
-    assertProperty(
+    await assertProperty(
       "document-name-settles-in-one-step",
       fc.property(
         stem,

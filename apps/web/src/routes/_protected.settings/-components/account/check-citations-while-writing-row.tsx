@@ -1,8 +1,8 @@
 import { useTranslations } from "use-intl";
 
-import { ToggleRow } from "@stll/ui/rows";
-
 import { useCheckCitationsWhileWriting } from "@/features/case-law/citation-check/use-check-citations-while-writing";
+
+import { ProfileToggle } from "./profile-controls";
 
 /** The account's "Check citations while I write": off, the document editor
  *  checks a citation only when asked. */
@@ -11,7 +11,7 @@ export const CheckCitationsWhileWritingRow = () => {
   const { checked, isSaving, save } = useCheckCitationsWhileWriting();
 
   return (
-    <ToggleRow
+    <ProfileToggle
       checked={checked}
       description={t("settings.account.checkCitationsWhileWritingDescription")}
       onChange={save}

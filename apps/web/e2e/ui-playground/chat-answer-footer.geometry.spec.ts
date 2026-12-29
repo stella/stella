@@ -20,6 +20,41 @@ import {
 // Items of one row share a vertical centre; subpixel layout can split it.
 const EPSILON_PX = 1;
 
+test("the earlier controls appear together on focus without moving the next answer", async ({
+  page,
+}) => {
+  await page.goto("/dev?visual=chat-answer-footer", {
+    waitUntil: "domcontentloaded",
+  });
+  const rows = page.locator("[data-chat-answer-controls]");
+  const previous = rows.first();
+  const last = rows.last();
+  await expect(rows).toHaveCount(2);
+  await page.mouse.move(0, 0);
+  const fine = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
+  await expect(previous).toHaveCSS("opacity", fine ? "0" : "1");
+  await expect(last).toHaveCSS("opacity", "1");
+  // Model the standalone transcript's reserved inter-turn space.
+  await page.addStyleTag({
+    content: '[data-testid="cassette-thread"] { gap: 36px; }',
+  });
+  const uncredited = await stableBoundingBox(page, last);
+  await page.addStyleTag({ content: ":root { --answer-gap-credit: 36px; }" });
+  const before = await stableBoundingBox(page, last);
+  expectGeometry(before.y, uncredited.y - 36, EPSILON_PX);
+  const copy = previous.getByRole("button").first();
+  await copy.focus();
+  await expect(copy).toBeFocused();
+  await expect(previous).toHaveCSS("opacity", "1");
+  expectGeometry((await stableBoundingBox(page, last)).y, before.y, EPSILON_PX);
+  await page.keyboard.press("Tab");
+  await expect(copy).not.toBeFocused();
+  if (fine) {
+    await previous.hover();
+    await expect(previous).toHaveCSS("opacity", "1");
+  }
+});
+
 test("the answer footer keeps its actions and consulted sources on one row", async ({
   page,
 }) => {
@@ -42,9 +77,13 @@ test("the answer footer keeps its actions and consulted sources on one row", asy
     return box.y + box.height / 2;
   };
   const actions = await centre("[data-chat-answer-actions]");
-  const duration = await centre("[data-chat-turn-duration]");
+  await expect(footer.locator("[data-chat-turn-duration]")).toHaveCount(0);
   const closed = await stableBoundingBox(page, trigger);
-  expectGeometry(duration, actions, EPSILON_PX);
+  expectGeometry(
+    await centre("[data-chat-answer-controls]"),
+    actions,
+    EPSILON_PX,
+  );
   expectGeometry(closed.y + closed.height / 2, actions, EPSILON_PX);
   await expect(
     footer.locator(
@@ -84,7 +123,9 @@ for (const viewport of ROW_VIEWPORTS) {
         const footer = page
           .locator(`[data-chat-density="${density}"] [data-chat-answer-footer]`)
           .last();
-        await expect(footer.locator("[data-chat-turn-duration]")).toBeVisible();
+        await expect(
+          footer.locator("[data-chat-answer-controls]"),
+        ).toBeVisible();
         await expectUniformRow(page, footer);
       }
     });
@@ -108,7 +149,7 @@ for (const viewport of ROW_VIEWPORTS) {
             )
             .last();
           await expect(
-            footer.locator("[data-chat-turn-duration]"),
+            footer.locator("[data-chat-answer-controls]"),
           ).toBeVisible();
           await page.clock.pauseAt(PAGE_CLOCK_PAUSE_MS);
           // The copy control is the item that announces its state.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -133,8 +133,8 @@ describe("offline build plan", () => {
     }
   });
 
-  test("offline-build.deadlines", () => {
-    assertProperty(
+  test("offline-build.deadlines", async () => {
+    await assertProperty(
       "offline-build.deadlines",
       fc.property(
         manifestAndPolicy,
@@ -258,8 +258,8 @@ describe("offline build plan", () => {
     );
   });
 
-  test("offline-build.shard-fill", () => {
-    assertProperty(
+  test("offline-build.shard-fill", async () => {
+    await assertProperty(
       "offline-build.shard-fill",
       fc.property(
         manifestAndPolicy,
@@ -315,8 +315,8 @@ describe("offline build plan", () => {
     { weight: 1, arbitrary: fc.constant(1) },
   );
 
-  test("offline-build.shard-class", () => {
-    assertProperty(
+  test("offline-build.shard-class", async () => {
+    await assertProperty(
       "offline-build.shard-class",
       fc.property(
         manifestAndPolicy,
@@ -396,7 +396,7 @@ describe("offline build plan", () => {
    * file, the spawn, the merges at exit and the publish, all inside the kill
    * budget a REST ingest of the generation gets.
    */
-  test("offline-build.request-sizing", () => {
+  test("offline-build.request-sizing", async () => {
     for (const manifest of MANIFESTS) {
       const killBudgetMs = corpusProjectionAppendIngestBudgetMs(manifest);
       const indexingWindowMs =
@@ -420,7 +420,7 @@ describe("offline build plan", () => {
     expect(corpusProjectionOfflineReserveToStartMs(v10)).toBe(180_000);
     expect(corpusProjectionOfflineIndexingWindowMs(v10)).toBe(300_000);
 
-    assertProperty(
+    await assertProperty(
       "offline-build.request-sizing",
       fc.property(
         manifestAndPolicy,
@@ -523,8 +523,8 @@ describe("offline build plan", () => {
    * later shard delivers at least the largest revision's bytes. Below the
    * slowest accepted rate the loop ends typed, in as few kills.
    */
-  test("offline-build.cap-feedback", () => {
-    assertProperty(
+  test("offline-build.cap-feedback", async () => {
+    await assertProperty(
       "offline-build.cap-feedback",
       fc.property(
         manifestAndPolicy,
@@ -578,7 +578,7 @@ describe("offline build plan", () => {
     );
   });
 
-  test("offline-build.lone-kill-judgement", () => {
+  test("offline-build.lone-kill-judgement", async () => {
     const plan = { indexingWindowMs: 300_000 };
     const judge = (
       ingested: { bytes: number; ms: number }[],
@@ -610,7 +610,7 @@ describe("offline build plan", () => {
       extraBytes: fc.integer({ min: 0, max: 2 ** 20 }),
       share: fc.double({ min: 0, max: 1, noNaN: true }),
     });
-    assertProperty(
+    await assertProperty(
       "offline-build.lone-kill-judgement",
       fc.property(
         fc.integer({ min: 2, max: 2 ** 22 }),
@@ -661,8 +661,8 @@ describe("offline build plan", () => {
     );
   });
 
-  test("offline-build.page-bytes", () => {
-    assertProperty(
+  test("offline-build.page-bytes", async () => {
+    await assertProperty(
       "offline-build.page-bytes",
       fc.property(
         manifestAndPolicy,
@@ -785,7 +785,7 @@ describe("offline shard file", () => {
       let serial = 0;
       await assertProperty(
         "offline-build.assembly",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               documents: fc.integer({ min: 1, max: 4 }),

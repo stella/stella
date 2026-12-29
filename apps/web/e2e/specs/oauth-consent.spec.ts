@@ -178,9 +178,52 @@ test("OAuth consent keeps its decision in view on a laptop and a phone", async (
         ratio: 1,
       });
     }
+    if (!desktop) {
+      // On a phone the page is the only thing that scrolls, so a swipe that
+      // starts anywhere reaches the answers under the full list. A short
+      // screen, so that even a few permissions push the answers out of it.
+      const short = { width: viewport.width, height: 480 };
+      await page.setViewportSize(short);
+      await page.getByRole("button", { name: /^Show all/u }).click();
+      const allow = page.getByRole("button", { name: "Allow" });
+      await expect(allow).not.toBeInViewport({ ratio: 1 });
+      await page.mouse.move(short.width / 2, short.height / 2);
+      await page.mouse.wheel(0, 2000);
+      for (const name of ["Allow", "Decline"]) {
+        await expect(page.getByRole("button", { name })).toBeInViewport({
+          ratio: 1,
+        });
+      }
+      const scrollers = await page.evaluate(
+        () =>
+          [...document.querySelectorAll("body *")].filter(
+            (element) => element.scrollTop > 0,
+          ).length,
+      );
+      expect(scrollers).toBe(0);
+      await expect(
+        page.locator('[data-slot="scroll-area-scrollbar"]:visible'),
+      ).toHaveCount(0);
+      await page.mouse.wheel(0, -2000);
+      await page.setViewportSize(viewport);
+    }
     await csp.assertClean();
     // A registered client is unverified: its own name, no product mark.
-    await expect(page.getByText("Unverified app")).toBeVisible();
+    const warning = page.getByRole("button", {
+      name: "Not verified by stella",
+    });
+    await expect(warning).toBeVisible();
+    await expect(
+      page.getByText("oauth-client.example", { exact: true }),
+    ).toBeVisible();
+    await warning.click();
+    await expect(
+      page.getByText("This app chose its own name.", { exact: false }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByText("This app chose its own name.", { exact: false }),
+    ).toBeHidden();
     await expect(
       page.locator('[data-slot="verified-client-mark"]'),
     ).toHaveCount(0);
@@ -631,9 +674,9 @@ test("consent discloses permissions on demand and brands only verified locations
       await expect(
         page.locator('[data-slot="verified-client-mark"]'),
       ).toHaveCount(1);
-      await expect(page.getByText("Unverified app")).toHaveCount(0);
+      await expect(page.getByText("Not verified by stella")).toHaveCount(0);
     } else {
-      await expect(page.getByText("Unverified app")).toBeVisible();
+      await expect(page.getByText("Not verified by stella")).toBeVisible();
       await expect(
         page.locator('[data-slot="verified-client-mark"]'),
       ).toHaveCount(0);

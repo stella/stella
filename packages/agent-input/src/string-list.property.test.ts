@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -22,8 +22,8 @@ const isJsonStringArray = (text: string): boolean => {
 };
 
 describe("lists of strings", () => {
-  test("an array of strings round-trips unchanged with nothing to report", () => {
-    assertProperty(
+  test("an array of strings round-trips unchanged with nothing to report", async () => {
+    await assertProperty(
       "an array of strings round-trips unchanged with nothing to report",
       fc.property(fc.array(fc.string()), splitArb, (items, split) => {
         expect(normalizeStringList(items, { split })).toEqual({
@@ -35,8 +35,8 @@ describe("lists of strings", () => {
     );
   });
 
-  test("an array's JSON reads back as the array in either mode", () => {
-    assertProperty(
+  test("an array's JSON reads back as the array in either mode", async () => {
+    await assertProperty(
       "an array's JSON reads back as the array in either mode",
       fc.property(fc.array(fc.string()), splitArb, (items, split) => {
         const result = normalizeStringList(JSON.stringify(items), { split });
@@ -46,8 +46,8 @@ describe("lists of strings", () => {
     );
   });
 
-  test("free text is always one item, whatever it contains", () => {
-    assertProperty(
+  test("free text is always one item, whatever it contains", async () => {
+    await assertProperty(
       "free text is always one item, whatever it contains",
       fc.property(fc.string(), (text) => {
         fc.pre(!isJsonStringArray(text));
@@ -58,8 +58,8 @@ describe("lists of strings", () => {
     );
   });
 
-  test("delimited tokens read back as the tokens", () => {
-    assertProperty(
+  test("delimited tokens read back as the tokens", async () => {
+    await assertProperty(
       "delimited tokens read back as the tokens",
       fc.property(
         fc.array(fc.stringMatching(/^[^\s,;[][^,;\r\n]*[^\s,;]$|^[^\s,;[]$/u), {

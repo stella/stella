@@ -29,6 +29,10 @@ import { withSharedPostgresLock } from "./dev-postgres-lock";
 import { withGenerationLock } from "./generation-lock";
 import { LOCAL_DATABASE_GATE_ENV } from "./local-database-gate";
 import { orderedPostgresLogs, waitForTestPostgres } from "./postgres-readiness";
+import {
+  collectUnusedClones,
+  initializeCloneRegistry,
+} from "./shared-test-clones";
 
 class SharedTestPostgresError extends TaggedError("SharedTestPostgresError")<{
   message: string;
@@ -452,9 +456,11 @@ const initializeTemplateRegistry = async (session: ReservedSQL) => {
     );
     CREATE INDEX IF NOT EXISTS shared_test_worktree_history ON stella_shared_test.worktrees (history_key);
     CREATE INDEX IF NOT EXISTS shared_test_template_idle ON stella_shared_test.templates (unused_since, history_key);`);
+  await initializeCloneRegistry(session);
 };
 
 const collectUnusedTemplates = async (session: ReservedSQL, state: string) => {
+  await collectUnusedClones(session);
   let after = "";
   for (;;) {
     const workers =

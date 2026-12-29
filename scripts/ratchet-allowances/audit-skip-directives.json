@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 4,
+  "reason": "Mail intake keeps a matter's list of unfiled emails and corrects the one notification about them. No member acts: the entry is itself the record of the refusal, and filing the email is recorded where it is filed. One general exception for the same insert leaves the audit ledger."
+}

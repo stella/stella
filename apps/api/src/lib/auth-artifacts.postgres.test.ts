@@ -540,20 +540,21 @@ if (!databaseUrl || !enabled) {
               updatedAt: row.updatedAt,
             }).toEqual(row);
           }
-          expect(
-            await transaction(
-              async (tx) =>
-                (
+          // Only the holder of the edit's own token learns that access ended.
+          for (const [sessionToken, answer] of [
+            [target.token, { status: "permission-revoked" }],
+            ["another token", { status: "missing", reason: "ended" }],
+          ] as const) {
+            expect(
+              await transaction(
+                async (tx) =>
                   await authorizeDesktopEditSessionWithDb(
-                    {
-                      sessionId: target.sessionId,
-                      sessionToken: target.token,
-                    },
+                    { sessionId: target.sessionId, sessionToken },
                     tx,
-                  )
-                ).status,
-            ),
-          ).toBe("missing");
+                  ),
+              ),
+            ).toEqual(answer);
+          }
           for (const scope of cases.slice(1)) {
             expect(
               await transaction(

@@ -229,6 +229,10 @@ fn set_platform_default_store(
 
 /// Store a session token in the OS keychain.
 pub fn store_token(session_id: &str, token: &str) -> Result<(), String> {
+  // A test never writes to the keychain of the person running it.
+  if cfg!(test) {
+    return Ok(());
+  }
   entry(session_id)?
     .set_password(token)
     .map_err(|e| format!("keychain store error: {e}"))

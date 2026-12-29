@@ -64,8 +64,8 @@ describe("files an author brings", () => {
       fileCount: 4,
       folderCount: 2,
       hasEntryFile: true,
-      pack: folder.pack,
     });
+    expect(read.pack).toBe(folder.pack);
   });
 
   test("a folder without the entry file is read, and says so", async () => {

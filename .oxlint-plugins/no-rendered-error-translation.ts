@@ -14,6 +14,7 @@ const OWNERS = [
   "apps/web/src/features/case-law/components/case-viewer/analysis/analysis-error-notice.tsx",
   // Existing scoped status and validation surfaces. They own recovery in place;
   // listing exact modules keeps new raw renderers fail-closed.
+  "apps/web/src/components/ai-provider-refusal.tsx",
   "apps/web/src/components/chat/connect-connector-card.tsx",
   "apps/web/src/components/chat/message-rewrite-note.tsx",
   "apps/web/src/components/chat/request-secret-card.tsx",
@@ -38,7 +39,6 @@ const OWNERS = [
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-history.tsx",
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx",
   "apps/web/src/routes/knowledge/-components/template-check-dialog.tsx",
-  "apps/web/src/routes/onboarding/-components/steps/ai-provider-refusal.tsx",
 ];
 
 const isErrorKey = (value: string): boolean =>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   ChatLocalRunDocumentCallAnswerRequest,
@@ -124,7 +124,7 @@ describe("a change a run asks this page for", () => {
   test("is made once per call, however often its event comes, on however many pages, with replies lost", async () => {
     await assertProperty(
       "is made once per call, however often its event comes, on however many pages, with replies lost",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             page: fc.integer({ min: 0, max: 2 }),

@@ -597,7 +597,7 @@ describe("a listing that fails stops the step that reads it", () => {
       reader: (root, origin) => {
         commitFiles(origin, { "file.txt": "kept\n" });
         const gh = `case "$*" in
-  "pr list "*) printf '42\\t%s\\tfalse\\n' ${"a".repeat(40)} ;;
+  "api graphql "*) printf '42\\t%s\\tfalse\\n' ${"a".repeat(40)} ;;
   *) echo '[[]]' ;;
 esac
 `;

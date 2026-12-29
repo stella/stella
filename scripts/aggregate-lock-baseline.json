@@ -1062,34 +1062,10 @@
     "reason": "builder-for in apps/api/src/handlers/lists/generation-candidates/rejection/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/number-series/archive.ts",
-    "fingerprint": "d786dd5c6c6ad332a4049be7fc81223d561d9a938b131cdad5c69793e98c5a8b",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/number-series/archive.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/number-series/create.ts",
-    "fingerprint": "f1d187aa128d71bd66b10db6eb69bdb2a5c9e0935bf13e5cbf455239b62eea45",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/number-series/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/number-series/default/update.ts",
-    "fingerprint": "8b36f28351fba3aeded12ae5c7e4e61c71b702a2651df160634468d405863f1a",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/number-series/default/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/number-series/update.ts",
     "fingerprint": "47b27cd3b90514ff63b735bc4f6ac394411a3090d7080a17b41740bf4e7a8daa",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/number-series/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/number-series/update.ts",
-    "fingerprint": "8b36f28351fba3aeded12ae5c7e4e61c71b702a2651df160634468d405863f1a",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/number-series/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/create.ts",
@@ -1435,12 +1411,6 @@
     "reason": "builder-for in apps/api/src/lib/billing/daily-target.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/lib/billing/number-series.ts",
-    "fingerprint": "35451b7e1ee274e28248116abbaa6f576f58e72d855553a46ec3005db63aa2cc",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/billing/number-series.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/billing/time-entry-approval.ts",
     "fingerprint": "f34e451048181217a2bd85bf4527e9192bb27d0055811d8c406c5a8986f7f6cc",
     "count": 1,
@@ -1782,21 +1752,21 @@
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",
-    "fingerprint": "178d5d64bbc0c149bc7da1511aa96e59e470698993a8a4b3a5a96a6ded57aa3f",
+    "fingerprint": "4e101f78b7baaae59556904ee215708bd798ad606e654ef7c8e1f025523eae13",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the lock owner spells the role setting it records; same transaction, statement and row locks, no additional acquisition."
+    "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: the matter row's lock also reads its lead; same row, lock and order."
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",
-    "fingerprint": "8dcb7e1a2c760a5525a6e459121f902c37108e9c67ea63199b817b0ade516dee",
+    "fingerprint": "8fc95bf8bc594a4d43ab9055e6056d838495754d404712ecab54d8d8cdbf20a9",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: the address row's lock also reads who created it; same row, lock and order."
   },
   {
     "file": "apps/api/src/lib/email/inbound/store.ts",
-    "fingerprint": "e7cb851cdfb7059390829b020c170026f7bf0f0cef778a6cd1efba1e8888eba8",
+    "fingerprint": "c77d2331db82219da5d0d8b93d1b3d0366c70deccc79c93d28049116bf6798a6",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/email/inbound/store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "transaction-boundary in apps/api/src/lib/email/inbound/store.ts: the transaction also settles the matter's list of unfiled emails and its one notification; the matter and address rows are locked first, in the same order as before."
   },
   {
     "file": "apps/api/src/lib/entities/validate-parent-id.ts",
@@ -2591,15 +2561,15 @@
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "9641d0304b7564b05f1af93b1152c13570b38e2dafa782c0d0bda7264f4703f0",
-    "count": 1,
-    "reason": "The native extraction statement also stores the open citation state of the new text. Its lock order and transaction scope are unchanged."
-  },
-  {
-    "file": "apps/api/src/lib/search/process-extraction.ts",
     "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
     "count": 1,
     "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/search/process-extraction.ts",
+    "fingerprint": "ca5faa1834805cac24f8dfd723781cb01b2d512e55a5bf026732709eadaec012",
+    "count": 1,
+    "reason": "The native extraction statement also keeps recognized text of the same file over an empty one. Its lock order and transaction scope are unchanged."
   },
   {
     "file": "apps/api/src/lib/skills/install.ts",

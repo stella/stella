@@ -1,5 +1,69 @@
 # @stll/ui
 
+## 0.140.0
+
+### Minor Changes
+
+- [#13303](https://github.com/stella/stella/pull/13303) [`2185113`](https://github.com/stella/stella/commit/2185113b07079e1f3cb4e8b9f9bac2bf5829bb8f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a `flush` variant to `TabsList` that aligns tab labels with the content edge and underlines the active label.
+
+- [#13310](https://github.com/stella/stella/pull/13310) [`0239f23`](https://github.com/stella/stella/commit/0239f2338b3ecc1425a531d77d1d15ec8bbef955) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `control="value"` on a settings row to keep a short value beside its name on narrow screens. Select and combobox triggers support `variant="row"` and popover triggers support `appearance="row"` for a trailing value.
+
+- [#13276](https://github.com/stella/stella/pull/13276) [`4a7e9f7`](https://github.com/stella/stella/commit/4a7e9f751fa18c4fd44eb33d2ee7bd24390c8e5f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Date picker triggers can highlight a date due today with the optional `isToday` prop. Use `showChevron` to place a chevron inside the trigger. An overdue date keeps its existing tone.
+
+  Headings can use ordinary line breaks with `balance={false}` to match an inline editor.
+
+### Patch Changes
+
+- [#13322](https://github.com/stella/stella/pull/13322) [`8061cce`](https://github.com/stella/stella/commit/8061cce589ca13df1935a1247584ea548270ee52) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let dotted explanations inherit the colour and weight of the surrounding text.
+
+- [#13280](https://github.com/stella/stella/pull/13280) [`354cb8e`](https://github.com/stella/stella/commit/354cb8e7c0838ae959c5090297995f959c22492b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Give transparent rows a temporary card surface while dragging with ReorderHandle. Preserve row colours and restore the resting appearance when the gesture ends.
+
+- [#13395](https://github.com/stella/stella/pull/13395) [`8deee6a`](https://github.com/stella/stella/commit/8deee6a9fbb4fec438fd6c5db2ec2603124323ec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `lucide-react` to `1.96.0`.
+
+- [#13306](https://github.com/stella/stella/pull/13306) [`5960cfe`](https://github.com/stella/stella/commit/5960cfe77e9ac56b3acb16ed305fd6e7e26094bf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Make arrow keys follow the reading direction set by `dir` on `Tabs`.
+
+- [#13346](https://github.com/stella/stella/pull/13346) [`8779434`](https://github.com/stella/stella/commit/8779434589f8f16c104c9f3242423fb8c173a1ad) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use the settings row title colour for labels that open additional details.
+
+- [#13291](https://github.com/stella/stella/pull/13291) [`b98312e`](https://github.com/stella/stella/commit/b98312e9744fa46af0f000bf5005498a7941167a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `lucide-react` to `1.95.0` and `@ag-ui/core` to `1.0.7`.
+
+## 0.139.0
+
+### Minor Changes
+
+- [#13218](https://github.com/stella/stella/pull/13218) [`804ce36`](https://github.com/stella/stella/commit/804ce360aece6992f59ade88cd53ffd62b87a84b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `ReorderList` and `ReorderHandle` from `@stll/ui/reorder-handle` for lists that support drag, keyboard and menu moves.
+
+## 0.138.0
+
+### Minor Changes
+
+- [#13135](https://github.com/stella/stella/pull/13135) [`21efe66`](https://github.com/stella/stella/commit/21efe66b87d9ed0daaf58c908f3fdb31bfe354bf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Choose how editable date fields interpret a missing year with `yearlessDate`. The default picks the nearest occurrence. Fields can also choose the next or latest occurrence, or the first day matching the input on or after a range start.
+
+## 0.137.0
+
+### Minor Changes
+
+- [#12982](https://github.com/stella/stella/pull/12982) [`24f1b57`](https://github.com/stella/stella/commit/24f1b57aff5e477cc0fd2ef8a2fc990c6ea423b6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - On the phone, `ListItemContent` takes `unread`: a dot beside the first line of the name, in the gap before it, so the name keeps its edge. A date beside the name stands on that line too, also when the name takes a second one.
+
+- [#13038](https://github.com/stella/stella/pull/13038) [`94ecd44`](https://github.com/stella/stella/commit/94ecd44e3693bcc876258ca0f6d6fbf79272c989) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `DurationField`, one field for a duration typed as people write it (`1:30`, `1.5`, `1h30`, `90 min`), with what was understood shown in words. A clock button opens hours and minutes in two boxes that write into the same text.
+
+- [#13168](https://github.com/stella/stella/pull/13168) [`687a155`](https://github.com/stella/stella/commit/687a1559428f568a631ec6443a6ee8189a7e3895) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `isDisabledControl` from `@stll/ui/disabled-control` in DOM tests to check both native and focusable disabled buttons.
+
+- [#13094](https://github.com/stella/stella/pull/13094) [`c104c14`](https://github.com/stella/stella/commit/c104c148f97ed7bc3ad6826e72949b0b36398159) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let people type a regional date, today or tomorrow in a form date field, or choose a day from the calendar. Show the month in words and keep invalid text in place for correction. Use `focusDateDraft` for actions outside a form that need to wait for a valid date.
+
+- [#13039](https://github.com/stella/stella/pull/13039) [`e604991`](https://github.com/stella/stella/commit/e6049910b21cefc123301e4bfcc99fcf153aa8aa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the `unavailable` surface to `ListItem`, for a pressable row that is disabled for now.
+
+- [#13151](https://github.com/stella/stella/pull/13151) [`96e1735`](https://github.com/stella/stella/commit/96e1735c6a4f1b72812d14159ad00492cf1fec15) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a reader variant to Heading for legal document titles.
+
+- [#13014](https://github.com/stella/stella/pull/13014) [`628e5c9`](https://github.com/stella/stella/commit/628e5c963c86f15baa6d690497b1f5250a039350) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ViewToolbarChips` holds a view's active filters, sorts and grouping: beside the controls in a wide row, on a line of its own in a narrow one. `SortChips` and `SortChipsFace` take `addSort="elsewhere"` for a host that offers new sorts in its own menu.
+
+- [#13039](https://github.com/stella/stella/pull/13039) [`e604991`](https://github.com/stella/stella/commit/e6049910b21cefc123301e4bfcc99fcf153aa8aa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `useCloseTab` from `@stll/ui/outcome-screen`, for a page that ends a flow in its own layout and still closes its tab.
+
+- [#13032](https://github.com/stella/stella/pull/13032) [`5d83e70`](https://github.com/stella/stella/commit/5d83e7039561f584928a83936065813064c36197) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow the skill update command to set an icon. Export `SkillMark` from `./skill-mark`, the shared icon names and checks from `./skill-icon`, and the corresponding line icons from `./icons`.
+
+### Patch Changes
+
+- [#12994](https://github.com/stella/stella/pull/12994) [`9295169`](https://github.com/stella/stella/commit/929516912440e081bd9d9b3802a2cf2cb6513327) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show the secondary action of a review notice when it has no main action.
+
 ## 0.136.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { foldLikePostgresSearch } from "@stll/text-normalize/postgres-search-fold";
@@ -171,7 +171,7 @@ if (!runPostgresTests) {
     test("a find matches exactly where the highlighter marks", async () => {
       await assertProperty(
         "a find matches exactly where the highlighter marks",
-        fc.asyncProperty(findText(8), findText(4), async (value, term) => {
+        fc.property(findText(8), findText(4), async (value, term) => {
           const [row] = await rootDb.execute<{ matched: boolean }>(
             sql`SELECT ${findTermMatches(sql`${value}::text`, term)} AS matched`,
           );

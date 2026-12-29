@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   inlinesToPlainText,
@@ -60,8 +60,8 @@ const fraction = fc.record({
 });
 
 describe("mixed fractions (properties)", () => {
-  test("a whole number and its fraction stay two numbers", () => {
-    assertProperty(
+  test("a whole number and its fraction stay two numbers", async () => {
+    await assertProperty(
       "a whole number and its fraction stay two numbers",
       fc.property(
         fc.integer({ min: 0, max: 99_999 }),
@@ -83,8 +83,8 @@ describe("mixed fractions (properties)", () => {
     );
   });
 
-  test("a fraction after anything but a digit gains nothing", () => {
-    assertProperty(
+  test("a fraction after anything but a digit gains nothing", async () => {
+    await assertProperty(
       "a fraction after anything but a digit gains nothing",
       fc.property(
         fraction,
@@ -100,8 +100,8 @@ describe("mixed fractions (properties)", () => {
     );
   });
 
-  test("raised digits that open no fraction stay where they are", () => {
-    assertProperty(
+  test("raised digits that open no fraction stay where they are", async () => {
+    await assertProperty(
       "raised digits that open no fraction stay where they are",
       fc.property(
         fc.integer({ min: 1, max: 9999 }),

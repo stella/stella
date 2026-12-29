@@ -95,10 +95,10 @@
         "title": "AI-ügynök, amely átfogja az ügyeit, fájljait és eszközeit."
       },
       "anonymization": {
-        "blurb": "Távolítsa el a neveket, a szervezeteket és az azonosító adatokat, mielőtt az anyag az AI-hoz kerül, közvetlenül a csevegésből és a dokumentumok ellenőrzéséből, kitakart eredménnyel, amelyet még azelőtt ellenőrizhet, hogy bármi továbbmenne.",
+        "blurb": "Lecseréli a megtalált neveket, szervezeteket és azonosító adatokat. Az eredményt küldés előtt átnézheti.",
         "discover": "Fedezze fel az Anonimizálást",
         "eyebrow": "Anonimizálás",
-        "title": "Készítse elő az anyagot az AI számára az azonosító adatok felfedése nélkül."
+        "title": "Cserélje le a neveket és más adatokat, mielőtt az AI látná őket."
       },
       "cli-mcp": {
         "blurb": "Keressen, olvasson és dolgozzon a stella alkalmazással a parancssorból vagy bármely MCP-kompatibilis kliensből. Mindkét felület ugyanazt a képességnyilvántartást, ugyanazokat a jogosultságokat és ugyanazokat a munkaterületi adatokat használja.",
@@ -207,7 +207,7 @@
       "sections": {
         "0": {
           "bullets": {
-            "0": "Csevegés az ügyekről, dokumentumokról és kapcsolatokról egy beszélgetésben",
+            "0": "Ügyek, dokumentumok és kapcsolatok egyetlen csevegésben",
             "1": "Cég- és nyilvántartási adatok betöltése ugyanabba a beszélgetésbe",
             "2": "Adjon át egy táblázatos ellenőrzést az AI-ügynöknek további kérdésekhez"
           },
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Eltávolítja a neveket, a szervezeteket és az azonosító adatokat, mielőtt az anyag AI-lépésbe kerülne.",
-          "title": "Az azonosító adatok kívül maradnak"
+          "body": "Lecseréli a megtalált neveket, szervezeteket és azonosító adatokat.",
+          "title": "Lecseréli a neveket és más adatokat"
         },
         "1": {
           "body": "Közvetlenül a csevegésben és a dokumentumok ellenőrzésében fut, nem külön eszközben.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Tartsa távol az azonosító adatokat az AI-munkafolyamataitól."
+        "heading": "Előbb anonimizálás, aztán AI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Elérhető már az anonimizálás?"
         },
         "1": {
-          "answer": "Az anyag előkészítésében az AI-munkafolyamatokhoz, nevek, szervezetek és azonosító adatok felfedése nélkül, miközben a kitakart eredmény ellenőrizhető marad.",
+          "answer": "Az anyagok előkészítésében az AI számára. Lecseréli a megtalált neveket és más adatokat, Ön pedig küldés előtt átnézheti az eredményt.",
           "question": "Miben segít?"
         }
       },
-      "metaDescription": "Távolítsa el a neveket, a szervezeteket és az azonosító adatokat, mielőtt az anyag az AI-hoz kerül, közvetlenül a csevegésből és a dokumentumellenőrzésből.",
+      "metaDescription": "Lecseréli a megtalált neveket, szervezeteket és azonosító adatokat. A csevegésben és a dokumentumok ellenőrzésében. Az eredményt küldés előtt átnézheti.",
       "metaTitle": "Dokumentumok anonimizálása a jogi AI-hoz | stella",
       "quickAnswer": {
-        "answer": "Eltávolítja a neveket, a szervezeteket és az azonosító adatokat, mielőtt az anyag AI-munkafolyamatba kerülne, és megmutatja a kitakart eredményt, hogy megerősíthesse, mi hagyja el az ügyet. Közvetlenül a csevegésbe és a dokumentumok ellenőrzésébe van beépítve.",
+        "answer": "Mielőtt az anyag az AI-hoz kerül, a stella lecseréli a benne talált neveket, szervezeteket és azonosító adatokat, és megmutatja az eredményt ellenőrzésre. Mindez közvetlenül a csevegésben és a dokumentumok ellenőrzésében működik.",
         "question": "Mi az anonimizálás a stella alkalmazásban?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "A neveket, szervezeteket és azonosító adatokat távol tartja az AI-lépésektől",
+            "0": "Lecseréli a megtalált neveket, szervezeteket és azonosító adatokat",
             "1": "Jogi AI-munkafolyamatokra készült, nem általános dokumentummaszkolásra",
             "2": "A következő lépés előtt ellenőrizhető, kitakart dokumentumot hagy maga után"
           },
@@ -511,7 +511,7 @@
           "body": "Beszélgessen az ügyeivel, fájljaival és a forrásokkal, jóváhagyással és hivatkozásokkal."
         },
         "product:anonymization": {
-          "body": "Készítse elő az érzékeny anyagot az AI számára az azonosító adatok felfedése nélkül."
+          "body": "Cserélje le a neveket és más adatokat az érzékeny anyagokban, mielőtt az AI látná őket."
         },
         "product:tabular-review": {
           "body": "Alakítsa a dokumentumhalmazt az ügyhöz kötött ellenőrzési táblázattá."
@@ -602,7 +602,7 @@
           "body": "Beszélgessen az ügyeivel, fájljaival és a csatlakoztatott forrásokkal, jóváhagyással és forrás-előnézettel."
         },
         "product:anonymization": {
-          "body": "Készítse elő az érzékeny anyagot az AI számára az azonosító adatok felfedése nélkül."
+          "body": "Cserélje le a neveket és más adatokat az érzékeny anyagokban, mielőtt az AI látná őket."
         },
         "product:public-data": {
           "body": "Hivatalos ítélkezési gyakorlat és cégnyilvántartások, egyenesen az ügybe."

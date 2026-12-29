@@ -32,27 +32,32 @@ const typeScriptSourceOf = (originModulePath, moduleName) => {
     : undefined;
 };
 
+const CHAT_TRANSPORT = path.join(__dirname, "src/state/chat-stream.ts");
+const JOURNEY_MODULES = path.join(__dirname, "src/test-support");
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
-  // A separate Metro process for the simulator journey. Keep normal clients
-  // and every release bundle on the real transport.
-  if (
-    context.dev &&
-    platform === "ios" &&
-    process.env.EXPO_PUBLIC_STELLA_DRAFT_PORT &&
-    moduleName === "@/state/chat-stream" &&
-    context.originModulePath ===
-      path.join(__dirname, "src/components/use-chat-turn.ts")
-  ) {
-    return {
-      type: "sourceFile",
-      filePath: path.join(__dirname, "src/test-support/share-journey.ts"),
-    };
-  }
-  return context.resolveRequest(
+  const resolution = context.resolveRequest(
     context,
     typeScriptSourceOf(context.originModulePath, moduleName) ?? moduleName,
     platform,
   );
+  // A separate Metro process for the simulator journey. Keep normal clients
+  // and every release bundle on the real transport. Metro remembers one answer
+  // for all files of a folder, so this may not depend on the importing file.
+  if (
+    context.dev &&
+    platform === "ios" &&
+    process.env.EXPO_PUBLIC_STELLA_DRAFT_PORT &&
+    resolution.type === "sourceFile" &&
+    resolution.filePath === CHAT_TRANSPORT &&
+    path.dirname(context.originModulePath) !== JOURNEY_MODULES
+  ) {
+    return {
+      type: "sourceFile",
+      filePath: path.join(JOURNEY_MODULES, "share-journey.ts"),
+    };
+  }
+  return resolution;
 };
 
 // The document viewer bundles the faces folio lays documents out in

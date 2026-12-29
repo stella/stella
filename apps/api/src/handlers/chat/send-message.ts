@@ -191,7 +191,7 @@ import { ChatError } from "@/api/handlers/chat/errors";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import {
   chatMessageExistsForThread,
-  readThreadRestorations,
+  readThreadPlaceholders,
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import type { TruncationTarget } from "@/api/handlers/chat/history-window";
@@ -455,11 +455,13 @@ import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { getDisabledNativeToolSlugs } from "@/api/lib/mcp-connectors/catalog-metadata";
 import { loadConnectableMcpConnectorsForUser } from "@/api/lib/mcp-upstream/connections";
+import type { MemberRole } from "@/api/lib/member-roles";
 import { resolveMemorySourceWorkspaceIds } from "@/api/lib/memory/memory-provenance";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { roleForDisplay } from "@/api/lib/permission-authorization";
 import {
   quotedPromptName,
   sanitizeForPrompt,
@@ -691,6 +693,8 @@ type ChatSendLifecycleOptions = {
   resumedAnswers: ResumedAnswers;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
+  /** The sender's organization role as the send starts. */
+  senderRole: MemberRole;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
@@ -1042,6 +1046,10 @@ export class ChatSendLifecycle {
         owningAssistantMessage: this.claimedTurn.owningAssistantMessage,
         recordAuditEvent: this.options.recordAuditEvent,
         safeDb: this.options.safeDb,
+        sender: {
+          organizationId: this.options.organizationId,
+          role: this.options.senderRole,
+        },
         threadId: this.options.threadId,
         userId: this.options.userId,
         workspaceId: this.options.workspaceId,
@@ -2464,6 +2472,7 @@ const prepareValidatedIncomingMessage = async ({
     const thread = yield* Result.await(
       loadThread({
         caseLawDb,
+        expectedThread: body.expectedThread,
         initialDataWorkspaceIds:
           activeDraftContext === null
             ? []
@@ -2552,10 +2561,10 @@ const prepareValidatedIncomingMessage = async ({
       accessibleWorkspaceIds,
     });
 
-    const threadRestorations =
+    const threadPlaceholders =
       body.sendMode === CHAT_SEND_MODE.anonymized
         ? yield* Result.await(
-            readThreadRestorations({
+            readThreadPlaceholders({
               history: {
                 messages: thread.data.messages,
                 snapshot: thread.data.historySnapshot,
@@ -2564,13 +2573,19 @@ const prepareValidatedIncomingMessage = async ({
               threadId: thread.data.id,
             }),
           )
-        : [];
+        : { listed: [], stored: [] };
     const thirdPartyBoundary = createChatThirdPartyBoundary({
       anonymizationScopeId: workspaceId ?? body.threadId,
       organizationId,
+      placeholderStore: {
+        type: "thread",
+        safeDb,
+        stored: threadPlaceholders.stored,
+        threadId: thread.data.id,
+      },
       scopedDb,
       sendMode: body.sendMode,
-      threadRestorations,
+      threadRestorations: threadPlaceholders.listed,
       workspaceId: workspaceId ?? undefined,
     });
 
@@ -3418,6 +3433,7 @@ export const createSendMessage = (
         resumedAnswers: new ResumedAnswers({ headers: set.headers }),
         safeDb,
         scopedDb,
+        senderRole: roleForDisplay(memberRole),
         threadId: body.threadId,
         userId: user.id,
         workspaceId,
@@ -3882,14 +3898,15 @@ export const createSendMessage = (
               document,
               functionArn: env.VISUAL_PREVIEW_FUNCTION_NAME,
             }),
-          store: createVisualStore({
-            organizationId: session.activeOrganizationId,
-            recordAuditEvent,
-            safeDb,
-            threadId: body.threadId,
-            userId: user.id,
-            workspaceId,
-          }),
+          createStore: (toolSafeDb: SafeDb) =>
+            createVisualStore({
+              organizationId: session.activeOrganizationId,
+              recordAuditEvent,
+              safeDb: toolSafeDb,
+              threadId: body.threadId,
+              userId: user.id,
+              workspaceId,
+            }),
         };
         const calendarTools = yield* Result.await(
           loadCalendarTools({

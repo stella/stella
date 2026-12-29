@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -34,8 +34,8 @@ describe("regExpEscape", () => {
     expect(regExpEscape(value)).toBe(escaped);
   });
 
-  test("regExpEscape matches the literal text, also inside a character class", () => {
-    assertProperty(
+  test("regExpEscape matches the literal text, also inside a character class", async () => {
+    await assertProperty(
       "regExpEscape matches the literal text, also inside a character class",
       fc.property(fc.string({ unit: "binary" }), (value) => {
         const escaped = regExpEscape(value);

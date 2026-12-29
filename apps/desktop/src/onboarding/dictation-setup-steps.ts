@@ -28,7 +28,8 @@ export const applicableDictationScreens = ({
   DictationCleanupRoute,
   "cleanupComputerMiss"
 >): readonly DictationSetupScreen[] =>
-  cleanupComputerMiss === "notPermitted"
+  cleanupComputerMiss === "notPermitted" ||
+  cleanupComputerMiss === "serverUpdate"
     ? DICTATION_SETUP_SCREENS.filter((screen) => screen !== "cleanup")
     : DICTATION_SETUP_SCREENS;
 

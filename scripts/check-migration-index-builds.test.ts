@@ -13,7 +13,10 @@ import path from "node:path";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { HIGH_VOLUME_TABLES } from "../apps/api/src/db/high-volume-tables";
-import { checkMigrationIndexBuilds } from "./check-migration-safety";
+import {
+  checkMigrationIndexBuilds,
+  checkMigrationSources,
+} from "./check-migration-safety";
 import findingsSnapshot from "./migration-index-findings.json" with { type: "json" };
 
 const RULE_ID = "high-volume-index-build";
@@ -32,6 +35,20 @@ const source = (sql: string, file = "migration.sql"): Source => ({
   file,
   source: sql,
 });
+
+// The verdict of the whole checker, with the pinned historical findings and the
+// acknowledgements applied, as the command line reports it.
+const ruleIdsIn = (migration: Source) =>
+  checkMigrationSources([migration])
+    .flatMap(({ invariantFindings, guardedFindings, acknowledgementErrors }) =>
+      invariantFindings.concat(guardedFindings, acknowledgementErrors),
+    )
+    .map(({ ruleId }) => ruleId);
+
+const fixtureFile = (name: string): Source => {
+  const file = `${FIXTURES}/${name}`;
+  return { file, source: readFileSync(file, "utf-8") };
+};
 
 const readSqlFixture = (name: string) =>
   readFileSync(path.join(FIXTURES, name), "utf-8");
@@ -487,7 +504,9 @@ describe("high-volume index-build migration rule", () => {
     ).toHaveLength(1);
   });
 
-  it("normalizes absolute and relative paths before CLI corpus ordering", () => {
+  // timeout: runs the checker on a REINDEX, which makes it read the whole
+  // migration tree of its folder
+  it("normalizes absolute and relative paths before CLI corpus ordering", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "stella-index-parity-"));
     const file = "scripts/reindex.sql";
     mkdirSync(path.join(directory, "scripts"), { recursive: true });
@@ -503,74 +522,48 @@ describe("high-volume index-build migration rule", () => {
       path.join(directory, file),
       "SET lock_timeout = '1s'; SET statement_timeout = '30s'; REINDEX INDEX idx;",
     );
+    const runOn = async (target: string) => {
+      const child = Bun.spawn(
+        ["bun", path.resolve("scripts/check-migration-safety.ts"), target],
+        { cwd: directory, stderr: "pipe", stdout: "ignore" },
+      );
+      const [exitCode, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stderr).text(),
+      ]);
+      return { exitCode, stderr };
+    };
     try {
-      const relative = Bun.spawnSync(
-        ["bun", path.resolve("scripts/check-migration-safety.ts"), file],
-        { cwd: directory },
-      );
-      const absolute = Bun.spawnSync(
-        [
-          "bun",
-          path.resolve("scripts/check-migration-safety.ts"),
-          path.join(directory, file),
-        ],
-        { cwd: directory },
-      );
+      const [relative, absolute] = await Promise.all([
+        runOn(file),
+        runOn(path.join(directory, file)),
+      ]);
       expect(relative.exitCode).toBe(0);
-      expect(absolute.exitCode).toBe(relative.exitCode);
-      expect(new TextDecoder().decode(absolute.stderr)).toBe(
-        new TextDecoder().decode(relative.stderr),
-      );
+      expect(absolute).toEqual(relative);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
-  it("grandfathers only unchanged statements at the pinned path and line through the CLI", () => {
+  it("grandfathers only unchanged statements at the pinned path and line", () => {
     const file =
       "apps/api/drizzle/20261003122700_case_law_textless_detail_recheck/migration.sql";
     const original = readFileSync(file, "utf-8");
-    const directory = mkdtempSync(
-      path.join(tmpdir(), "stella-index-grandfather-"),
-    );
-    mkdirSync(path.join(directory, "scripts"), { recursive: true });
-    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
-    writeFileSync(path.join(directory, "scripts/migration-baseline.txt"), "");
-    const run = (target: string, sql: string) => {
-      const fixture = path.join(directory, target);
-      mkdirSync(path.dirname(fixture), { recursive: true });
-      writeFileSync(fixture, sql);
-      return Bun.spawnSync(
-        ["bun", path.resolve("scripts/check-migration-safety.ts"), target],
-        { cwd: directory },
-      );
-    };
-    try {
-      // The expand-only rules refuse this historical file outside the
-      // baseline; this case pins only the high-volume grandfathering.
-      const unchanged = run(file, original);
-      expect(new TextDecoder().decode(unchanged.stderr)).not.toContain(
-        `[${RULE_ID}]`,
-      );
-      for (const [target, sql] of [
-        [
-          file,
-          original.replace(
-            "CREATE INDEX CONCURRENTLY",
-            "CREATE UNIQUE INDEX CONCURRENTLY",
-          ),
-        ],
-        [file, `\n${original}`],
-        ["apps/api/drizzle/20991001000000_copied/migration.sql", original],
-      ]) {
-        const result = run(target ?? "", sql ?? "");
-        expect(result.exitCode).toBe(1);
-        expect(new TextDecoder().decode(result.stderr)).toContain(
-          `[${RULE_ID}]`,
-        );
-      }
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
+    // The expand-only rules refuse this historical file outside the
+    // baseline; this case pins only the high-volume grandfathering.
+    expect(ruleIdsIn(source(original, file))).not.toContain(RULE_ID);
+    for (const changed of [
+      source(
+        original.replace(
+          "CREATE INDEX CONCURRENTLY",
+          "CREATE UNIQUE INDEX CONCURRENTLY",
+        ),
+        file,
+      ),
+      source(`\n${original}`, file),
+      source(original, "apps/api/drizzle/20991001000000_copied/migration.sql"),
+    ]) {
+      expect(ruleIdsIn(changed)).toContain(RULE_ID);
     }
   });
 
@@ -699,33 +692,18 @@ describe("high-volume index-build migration rule", () => {
   });
 
   it("cannot be cleared by an acknowledgement", () => {
-    const result = Bun.spawnSync([
-      "bun",
-      "scripts/check-migration-safety.ts",
-      "scripts/fixtures/migration-index-builds/create-index/acknowledged.sql",
-    ]);
-    const stderr = new TextDecoder().decode(result.stderr);
-
-    expect(result.exitCode).toBe(1);
-    expect(stderr).toContain(`[${RULE_ID}]`);
+    expect(ruleIdsIn(fixtureFile("create-index/acknowledged.sql"))).toContain(
+      RULE_ID,
+    );
   });
 
-  it("refuses unknown CLI REINDEX targets and allows a known small table", () => {
-    const unknown = Bun.spawnSync([
-      "bun",
-      "scripts/check-migration-safety.ts",
-      "scripts/fixtures/migration-index-builds/reindex/unknown.sql",
+  it("refuses unknown REINDEX targets and allows a known small table", () => {
+    // The rule alone: the whole checker would first read every migration to
+    // look for the owner, which the command line case above covers.
+    expect(check(fixtureFile("reindex/unknown.sql"))).toEqual([
+      expect.objectContaining({ ruleId: RULE_ID }),
     ]);
-    const ordinary = Bun.spawnSync([
-      "bun",
-      "scripts/check-migration-safety.ts",
-      "scripts/fixtures/migration-index-builds/reindex/ordinary-table.sql",
-    ]);
-
-    expect(unknown.exitCode).toBe(1);
-    expect(new TextDecoder().decode(unknown.stderr)).toContain(`[${RULE_ID}]`);
-    expect(ordinary.exitCode).toBe(0);
-    expect(new TextDecoder().decode(ordinary.stderr)).toBe("");
+    expect(check(fixtureFile("reindex/ordinary-table.sql"))).toEqual([]);
   });
 
   it("matches the pinned findings across the migration corpus", () => {

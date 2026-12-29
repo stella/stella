@@ -85,7 +85,10 @@ const renderTimer = () => {
         },
         // The fake content renders and requests nothing, so any timers
         // request comes from the eager wrapper alone.
-        React.createElement(GlobalTimer, { Content: () => null }),
+        React.createElement(GlobalTimer, {
+          Content: () => null,
+          mode: "reporting",
+        }),
       ),
     ),
   );

@@ -118,6 +118,11 @@ const ignorePolicies = {
       "2.11.11 re-runs cached API typecheck tasks whose inputs did not change.",
     type: "documented_policy",
   },
+  typescript: {
+    reason:
+      "`astro check` in apps/landing needs the compiler API, which TypeScript 7 does not ship.",
+    type: "documented_policy",
+  },
   "prosemirror-inputrules": {
     reason:
       "1.6.0 and 1.7.0 import prosemirror-model without declaring it; the isolated linker cannot resolve it.",

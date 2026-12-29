@@ -3,6 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import { SIGNAL_KIND } from "@stll/api-contract/signals";
 import type { SignalEvidence } from "@stll/api-contract/signals";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -22,6 +23,7 @@ import { InspectorTitle } from "@/components/inspector/inspector-title";
 import type { InspectorViewRenderProps } from "@/components/inspector/view-registry";
 import { MatterRef } from "@/components/matter-ref";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
+import { AgendaItemFooter } from "@/features/inbox/components/agenda-item-footer";
 import {
   LawChangeEvidence,
   LawChangeSummary,
@@ -90,14 +92,24 @@ export const SignalInspectorView = ({
           {signal && <SignalHeader signal={signal} />}
           {signal && (
             <section className="flex flex-col gap-2">
-              <Heading level={3} tone="muted" variant="note">
-                {t("inbox.evidence.title")}
-              </Heading>
+              {signal.evidence.kind !== SIGNAL_KIND.REQUEST_SUBMITTED && (
+                <Heading level={3} tone="muted" variant="note">
+                  {t("inbox.evidence.title")}
+                </Heading>
+              )}
               <EvidenceBody evidence={signal.evidence} signal={signal} />
             </section>
           )}
         </div>
       </ScrollArea>
+      {!isPending && tab.payload.agenda && (
+        <AgendaItemFooter
+          item={{ type: INBOX_ITEM_TYPE.SIGNAL, id: tab.payload.signalId }}
+          key={tab.payload.signalId}
+          list={tab.payload.agenda.list}
+          {...(signal ? { signal } : {})}
+        />
+      )}
     </div>
   );
 };
@@ -141,13 +153,16 @@ const SignalHeader = ({ signal }: { signal: InboxSignal }) => {
       <InspectorTitle isEmpty={signal.title === ""}>
         <UserText>{signal.title}</UserText>
       </InspectorTitle>
-      <UserText as="p" className="text-muted-foreground text-sm text-pretty">
-        {signal.evidence.kind === SIGNAL_KIND.LAW_CHANGE ? (
-          <LawChangeSummary evidence={signal.evidence} />
-        ) : (
-          signal.summary
-        )}
-      </UserText>
+      {/* A request's summary is its description, shown in full below. */}
+      {signal.evidence.kind !== SIGNAL_KIND.REQUEST_SUBMITTED && (
+        <UserText as="p" className="text-muted-foreground text-sm text-pretty">
+          {signal.evidence.kind === SIGNAL_KIND.LAW_CHANGE ? (
+            <LawChangeSummary evidence={signal.evidence} />
+          ) : (
+            signal.summary
+          )}
+        </UserText>
+      )}
       {signal.workspaceId !== null && signal.workspaceName !== null && (
         <MatterRef
           className="text-foreground text-xs underline-offset-2 hover:underline"
@@ -167,7 +182,7 @@ type EvidenceBodyProps = {
   signal: InboxSignalDetail;
 };
 
-export const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
+const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const formatDateTime = (iso: string) =>
@@ -186,13 +201,9 @@ export const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
           <UserText as="p" className="text-pretty whitespace-pre-wrap">
             {evidence.description}
           </UserText>
-          <DetailsGrid>
-            <DetailsItem label={t("emailViewer.attachments")}>
-              {evidence.attachments.length === 0 ? (
-                <span className="text-muted-foreground">
-                  {t("inbox.evidence.noAttachments")}
-                </span>
-              ) : (
+          {evidence.attachments.length > 0 && (
+            <DetailsGrid>
+              <DetailsItem label={t("emailViewer.attachments")}>
                 <ul className="flex flex-col gap-0.5">
                   {evidence.attachments.map((attachment) => (
                     <li key={attachment.fileId}>
@@ -200,9 +211,9 @@ export const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
                     </li>
                   ))}
                 </ul>
-              )}
-            </DetailsItem>
-          </DetailsGrid>
+              </DetailsItem>
+            </DetailsGrid>
+          )}
         </div>
       );
     case SIGNAL_KIND.LAW_CHANGE:

@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql, TransactionRollbackError } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -149,7 +149,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { db } = openClient();
         await assertProperty(
           "the stored column equals the rule after any sequence of writes",
-          fc.asyncProperty(
+          fc.property(
             fc.constantFrom(true, false, null),
             fc.array(writeArbitrary, { minLength: 1, maxLength: 8 }),
             async (claimed, writes) => {

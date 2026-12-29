@@ -16,8 +16,12 @@ import { entityVersions, fields, properties } from "@/api/db/schema";
 import {
   createDocumentCompareGenerator,
   DOCUMENT_COMPARE_TARGET_LIMIT,
+  hasUnresolvedTrackedChanges,
 } from "@/api/handlers/documents/compare";
-import type { DocumentCompareResponse } from "@/api/handlers/documents/compare";
+import type {
+  DocumentCompareResponse,
+  UnresolvedTrackedChanges,
+} from "@/api/handlers/documents/compare";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   fileDeliverySchema,
@@ -204,6 +208,13 @@ const changeSummarySchema = {
   verification: verificationSchema,
   compatibility: compatibilitySchema,
   unsupported: unsupportedSchema,
+  unresolvedTrackedChanges: v.optional(
+    v.strictObject({
+      base: v.pipe(v.number(), v.integer()),
+      target: v.pipe(v.number(), v.integer()),
+      message: v.string(),
+    }),
+  ),
 };
 
 const downloadableComparisonSchema = v.strictObject({
@@ -519,7 +530,7 @@ const optionalStoryLabel = (story: { type: string } | null): string | null =>
 
 /**
  * Structural on purpose: a stored-version result and a staged-upload result
- * are summarised by the same code, so the summary depends on the four fields
+ * are summarised by the same code, so the summary depends on the fields
  * a comparison produces rather than on which path produced them.
  */
 type ComparisonSummaryInput = Pick<
@@ -527,8 +538,20 @@ type ComparisonSummaryInput = Pick<
     DocumentCompareResponse["results"][number],
     { status: "downloadable" }
   >,
-  "changes" | "compatibility" | "unsupported" | "verification"
+  | "changes"
+  | "compatibility"
+  | "unresolvedTrackedChanges"
+  | "unsupported"
+  | "verification"
 >;
+
+const unresolvedTrackedChangesMessage = ({
+  base,
+  target,
+}: UnresolvedTrackedChanges): string =>
+  "Tracked changes that could not be accepted or rejected are still in the " +
+  `compared text: ${String(base)} in the base version, ${String(target)} in ` +
+  "the target version. Tell the user.";
 
 /**
  * The bounded part of one comparison. The raw `changes` array is left out on
@@ -566,6 +589,16 @@ const comparisonSummary = (comparison: ComparisonSummaryInput) => ({
       targetStory: optionalStoryLabel(targetStory),
     }),
   ),
+  ...(hasUnresolvedTrackedChanges(comparison.unresolvedTrackedChanges)
+    ? {
+        unresolvedTrackedChanges: {
+          ...comparison.unresolvedTrackedChanges,
+          message: unresolvedTrackedChangesMessage(
+            comparison.unresolvedTrackedChanges,
+          ),
+        },
+      }
+    : {}),
 });
 
 const toToolOutput = (response: DocumentCompareResponse) =>

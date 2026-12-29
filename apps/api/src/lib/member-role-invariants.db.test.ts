@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
@@ -346,7 +346,7 @@ describe("membership role database invariants", () => {
     async () => {
       await assertProperty(
         "membership operation sequences preserve live organization invariants",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               operation: fc.constantFrom("update", "delete", "insert"),

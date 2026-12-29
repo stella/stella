@@ -49,6 +49,7 @@ export type ParkedPlaybookPane = {
   baseline: PlaybookBaseline;
   status: PlaybookApprovalStatus;
   approvedAt: string | null;
+  detailsOpen: boolean;
   openIds: ReadonlySet<string>;
   revealedIds: ReadonlySet<string>;
   scrollTop: number;

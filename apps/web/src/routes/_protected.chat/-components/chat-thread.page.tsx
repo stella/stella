@@ -21,7 +21,6 @@ import {
 } from "@stll/api-contract/chat-send-intent";
 import {
   type ChatThreadSeat,
-  sharedChatEnded,
   threadAuthorshipOf,
 } from "@stll/api-contract/chat-thread-seat";
 import { Button, buttonVariants } from "@stll/ui/button";
@@ -78,13 +77,13 @@ import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
-import {
-  endSharedChatThreadOnDevice,
-  useChatThreadAnonymization,
-} from "@/features/chat/chat-runtime-registry";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
+import { expectedChatThread } from "@/features/chat/chat-thread-presence";
 import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatActiveSkillLabel } from "@/features/chat/components/chat-active-skill-label";
+import { ChatThreadGate } from "@/features/chat/components/chat-thread-gone";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -109,7 +108,6 @@ import {
   ChatSharedContextNotice,
   ChatThreadReaderFooter,
   ChatThreadReaderHeader,
-  ChatThreadShareEnded,
 } from "@/features/chat/thread-shares/chat-thread-reader";
 import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
 import { scopeLockedWayOut } from "@/features/chat/thread-shares/thread-cowork.logic";
@@ -132,7 +130,6 @@ import {
 import { useChatDraftStore, useDraftMatters } from "@/lib/chat-draft-store";
 import {
   type ChatThreadRef,
-  createChatThreadId,
   getChatThreadKey,
   resolveChatContextMatterIds,
   toChatThreadId,
@@ -143,7 +140,6 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
-import type { PromptSuggestion } from "@/lib/prompts/types";
 import {
   offeredSuggestedSkills,
   useSuggestedSkills,
@@ -219,13 +215,6 @@ export const WorkspaceChatThreadPage = () => {
   );
 };
 
-const ShareEndedCleanupLifecycle = ({ cleanup }: { cleanup: () => void }) => {
-  useMountEffect(() => {
-    cleanup();
-  });
-  return null;
-};
-
 const WebSearchSeedLifecycle = ({ seed }: { seed: () => void }) => {
   useMountEffect(() => {
     seed();
@@ -237,7 +226,13 @@ const WebSearchSeedLifecycle = ({ seed }: { seed: () => void }) => {
 const latestMessageId = (messages: readonly { id: string }[]): string | null =>
   messages.at(-1)?.id ?? null;
 
-export const ChatThreadPage = ({
+export const ChatThreadPage = (props: ChatThreadPageProps) => (
+  <ChatThreadGate threadRef={props.threadRef}>
+    <OpenChatThreadPage {...props} />
+  </ChatThreadGate>
+);
+
+const OpenChatThreadPage = ({
   soughtCommentId,
   threadRef,
   workspaceId,
@@ -247,7 +242,6 @@ export const ChatThreadPage = ({
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const suggestions = useSuggestedSkills();
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
   });
@@ -352,6 +346,17 @@ export const ChatThreadPage = ({
     }),
   );
   const { getRunTarget } = composerModels;
+  const skillChat = {
+    contextMatterIds: selectedContextMatterIds,
+    document: null,
+    runTarget: composerModels.runTarget,
+    threadRef,
+    webSearch: {
+      available: data.webSearchAvailable,
+      enabled: data.webSearchEnabled,
+    },
+  };
+  const suggestions = useSuggestedSkills(skillChat);
   const sendGate = useChatSendGate(composerModels);
   const chatThreadContext = {
     allowMissingThread: true,
@@ -380,6 +385,7 @@ export const ChatThreadPage = ({
 
   const {
     activitySession,
+    draftNotice,
     error,
     messages,
     refreshAnswers,
@@ -600,10 +606,6 @@ export const ChatThreadPage = ({
     detached(navigate({ to: "/chat" }), "chat-thread-page.navigate");
   };
 
-  const selectPrompt = (prompt: PromptSuggestion) => {
-    controller.setContent(composerStoredMarkdown(prompt.body));
-    controller.focus();
-  };
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       awaitPendingSelection: composerModels.awaitPendingSelection,
@@ -725,10 +727,10 @@ export const ChatThreadPage = ({
           threadRef.scope === "workspace"
             ? {
                 scope: "workspace",
-                threadId: createChatThreadId(),
+                threadId: startChatThread(),
                 workspaceId: threadRef.workspaceId,
               }
-            : { scope: "global", threadId: createChatThreadId() };
+            : { scope: "global", threadId: startChatThread() };
         const handoff = await startNewThreadCommandHandoff({
           activeOrganizationId,
           context: {
@@ -792,25 +794,6 @@ export const ChatThreadPage = ({
     async (draft: ChatInputDraft) =>
       await handleSubmit(CHAT_MEMBER_SEND_ACTION.queue, draft),
   );
-
-  if (sharedChatEnded(data)) {
-    return (
-      <>
-        <ShareEndedCleanupLifecycle
-          key={`${activeOrganizationId}:${threadKey}`}
-          cleanup={() => {
-            endSharedChatThreadOnDevice({
-              activeOrganizationId,
-              keepMainQuery: true,
-              queryClient,
-              threadRef,
-            });
-          }}
-        />
-        <ChatThreadShareEnded threadRef={threadRef} />
-      </>
-    );
-  }
 
   return (
     <RenderStormRegion name="chat-thread-page">
@@ -905,12 +888,12 @@ export const ChatThreadPage = ({
                         <div className="flex w-full flex-col gap-6 pt-5">
                           {activeSkill ? (
                             <ChatActiveSkillIntro
-                              onSelectPrompt={selectPrompt}
+                              onSelectPrompt={controller.selectPrompt}
                               skill={activeSkill}
                             />
                           ) : (
                             <PromptSuggestions
-                              onSelect={selectPrompt}
+                              onSelect={controller.selectPrompt}
                               prompts={offeredSuggestedSkills(suggestions)}
                             />
                           )}
@@ -1053,10 +1036,13 @@ export const ChatThreadPage = ({
                               />
                             </ThreadCommentsProvider>
                           </ChatLocalRunQuestionContext>
-                          <ChatBackgroundTasks
-                            generationActive={isGenerating}
-                            threadId={threadRef.threadId}
-                          />
+                          {ownerOnly(
+                            <ChatBackgroundTasks
+                              generationActive={isGenerating}
+                              stored={data.threadExists}
+                              threadId={threadRef.threadId}
+                            />,
+                          )}
                           {ownerOnly(
                             <ChatThreadRecap
                               activeOrganizationId={activeOrganizationId}
@@ -1074,7 +1060,7 @@ export const ChatThreadPage = ({
                     {messages.length > 0 && (
                       <div
                         aria-hidden="true"
-                        className="from-background pointer-events-none absolute inset-x-0 bottom-0 hidden h-5 bg-linear-to-t to-transparent group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:block"
+                        className="from-background pointer-events-none absolute inset-x-0 bottom-0 hidden h-4 bg-linear-to-t to-transparent group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:block"
                         data-chat-bottom-fade=""
                       />
                     )}
@@ -1126,6 +1112,7 @@ export const ChatThreadPage = ({
                   {writerOnly(
                     <ChatInputSurface
                       sendGate={sendGate}
+                      draftNotice={draftNotice}
                       anonymized={anonymized}
                       autoFocus
                       context={{ activeOrganizationId, threadRef }}
@@ -1141,16 +1128,7 @@ export const ChatThreadPage = ({
                         hasSentMessages,
                         hasSentOrQueuedMessages,
                       }}
-                      skillChat={{
-                        contextMatterIds: selectedContextMatterIds,
-                        document: null,
-                        runTarget: composerModels.runTarget,
-                        threadRef,
-                        webSearch: {
-                          available: data.webSearchAvailable,
-                          enabled: data.webSearchEnabled,
-                        },
-                      }}
+                      skillChat={skillChat}
                       skillsOrganizationId={ownerOnly(activeOrganizationId)}
                       onNewThread={messages.length > 0 ? startNewThread : null}
                       dock={
@@ -1287,7 +1265,10 @@ const useChatWebSearchSeed = ({
     target: resourceRef({ type: RESOURCE_TYPE.CHAT_THREAD, id: threadId }),
     mutationFn: async (_variables, request) => {
       const response = await api.chat.threads({ threadId }).patch(
-        { webSearchEnabled: true },
+        {
+          webSearchEnabled: true,
+          expectedThread: expectedChatThread(threadId),
+        },
         {
           ...request,
           query:

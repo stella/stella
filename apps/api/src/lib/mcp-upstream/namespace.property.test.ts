@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   MCP_TOOL_NAME_MAX_LENGTH,
@@ -77,8 +77,8 @@ describe("exposed tool names", () => {
     });
   });
 
-  test("any skill slug yields a name the CLI accepts", () => {
-    assertProperty(
+  test("any skill slug yields a name the CLI accepts", async () => {
+    await assertProperty(
       "any skill slug yields a name the CLI accepts",
       fc.property(slugArbitrary, (slug) => {
         const name = namespaceSkillToolName(slug);
@@ -92,8 +92,8 @@ describe("exposed tool names", () => {
     );
   });
 
-  test("any upstream tool yields a name the CLI accepts", () => {
-    assertProperty(
+  test("any upstream tool yields a name the CLI accepts", async () => {
+    await assertProperty(
       "any upstream tool yields a name the CLI accepts",
       fc.property(
         upstreamNameArbitrary,
@@ -111,8 +111,8 @@ describe("exposed tool names", () => {
     );
   });
 
-  test("names exposed together stay unique and inside the contract", () => {
-    assertProperty(
+  test("names exposed together stay unique and inside the contract", async () => {
+    await assertProperty(
       "names exposed together stay unique and inside the contract",
       fc.property(
         fc.array(slugArbitrary, { minLength: 1, maxLength: 40 }),

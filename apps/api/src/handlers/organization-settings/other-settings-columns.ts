@@ -12,6 +12,7 @@ export const OTHER_ORGANIZATION_SETTINGS_COLUMNS = [
   "invoiceLanguage", // Invoice language belongs to invoicing settings.
   "sanctionsMonitoringMode", // Sanctions policy belongs to general settings.
   "matterNumberingEnabled", // Matter numbering belongs to general settings.
+  "protectAiActivity", // Activity visibility belongs to usage settings.
   "notificationDetailsHidden", // Notification privacy belongs to general settings.
   "matterNumberPattern", // Matter numbering belongs to general settings.
   "matterNumberPadding", // Matter numbering belongs to general settings.
@@ -27,6 +28,9 @@ export const OTHER_ORGANIZATION_SETTINGS_COLUMNS = [
   "disabledNativeTools", // Tool policy belongs to general settings.
   "aiConfigEncrypted", // Provider credentials must not be projected.
   "aiConfigIv", // Provider encryption metadata must not be projected.
+  "translateService", // Tool choices have their own admin projection.
+  "searchService",
+  "readService",
   "deeplApiKeyEncrypted", // Provider credentials must not be projected.
   "deeplApiKeyIv", // Provider encryption metadata must not be projected.
   "webSearchApiKeyEncrypted", // Provider credentials must not be projected.

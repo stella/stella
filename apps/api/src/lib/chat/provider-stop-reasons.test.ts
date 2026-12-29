@@ -304,6 +304,23 @@ describe("a provider stop reason", () => {
     }
   });
 
+  test("an Anthropic schema failure fails the step with its text and tool calls", async () => {
+    for (const chunks of [
+      [started, delta],
+      [started, delta, toolCall],
+    ]) {
+      const decided = await decide("anthropic", [
+        ...chunks,
+        finishedWith("schema_enforcement_failed"),
+      ]);
+      expect(decided.at(-1)).toMatchObject({
+        type: EventType.RUN_ERROR,
+        code: PROVIDER_STOPPED_CODE,
+        metadata: { stopReason: "schema_enforcement_failed" },
+      });
+    }
+  });
+
   test("that never arrived leaves the answer unfinished", async () => {
     // The adapters now fail most such streams themselves; this is the
     // decision for one that still finishes without a reason.
@@ -312,6 +329,23 @@ describe("a provider stop reason", () => {
         endingOf(await decide(provider, [started, delta, finishedWith(null)])),
         JSON.stringify({ oracle: CHAT_ORACLE.providerWireFinish, provider }),
       ).toBe("error:provider_stream_incomplete");
+    }
+  });
+
+  test("that a Chat Completions server never sent ends the turn and stays marked", async () => {
+    for (const [steps, ending] of [
+      [[started, delta], "finished:stop"],
+      [[started, delta, toolCall], "finished:tool_calls"],
+    ] as const) {
+      const decided = await decide(CHAT_COMPLETIONS_STOP_REASONS, [
+        ...steps,
+        finishedWith(null, { trace: "kept" }),
+      ]);
+      expect(endingOf(decided)).toBe(ending);
+      expect(decided.at(-1)?.metadata).toEqual({
+        trace: "kept",
+        providerStopReason: null,
+      });
     }
   });
 

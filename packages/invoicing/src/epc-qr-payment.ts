@@ -5,6 +5,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import { invalidInput, type InvoicingResult } from "./errors";
 import { parsePaymentAccount } from "./payment-fields";
+import { isEeaIban, isSepaIban } from "./transfer-scheme";
 import type { InvoiceDocumentType } from "./types";
 
 // The European Payments Council's QR code for a SEPA credit transfer
@@ -13,64 +14,6 @@ import type { InvoiceDocumentType } from "./types";
 // reference, remittance text, information), ending at the last used line.
 // Error correction level M only. Version 001 carries a BIC; version 002 may
 // omit it, but only for an account inside the EEA.
-
-const EEA_IBAN_COUNTRIES = new Set([
-  "AT",
-  "BE",
-  "BG",
-  "CY",
-  "CZ",
-  "DE",
-  "DK",
-  "EE",
-  "ES",
-  "FI",
-  "FR",
-  "GR",
-  "HR",
-  "HU",
-  "IE",
-  "IS",
-  "IT",
-  "LI",
-  "LT",
-  "LU",
-  "LV",
-  "MT",
-  "NL",
-  "NO",
-  "PL",
-  "PT",
-  "RO",
-  "SE",
-  "SI",
-  "SK",
-]);
-
-// SEPA scheme members outside the EEA, by IBAN prefix. Crown dependencies
-// bank with GB IBANs.
-const NON_EEA_SEPA_IBAN_COUNTRIES = new Set([
-  "AD",
-  "AL",
-  "CH",
-  "GB",
-  "GI",
-  "MC",
-  "MD",
-  "ME",
-  "MK",
-  "RS",
-  "SM",
-  "VA",
-]);
-
-/** Whether an IBAN's country takes part in the SEPA credit transfer scheme. */
-export const isSepaIban = (iban: string): boolean => {
-  const country = iban.slice(0, 2).toUpperCase();
-  return (
-    EEA_IBAN_COUNTRIES.has(country) || NON_EEA_SEPA_IBAN_COUNTRIES.has(country)
-  );
-};
 
 export type EpcQrPaymentInput = {
   documentType: InvoiceDocumentType;
@@ -125,10 +68,7 @@ export const buildEpcQrPaymentPayload = ({
   if (normalizedBic !== null && !BIC_PATTERN.test(normalizedBic)) {
     return invalidInput("EPC QR payment requires a valid BIC");
   }
-  if (
-    normalizedBic === null &&
-    !EEA_IBAN_COUNTRIES.has(account.value.iban.slice(0, 2))
-  ) {
+  if (normalizedBic === null && !isEeaIban(account.value.iban)) {
     return Result.ok({ status: "not_payable", reason: "bic_required" });
   }
   const name = fieldText(beneficiaryName, MAX_NAME_LENGTH);

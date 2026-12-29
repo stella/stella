@@ -2,11 +2,12 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
-import type { CompareResult } from "@stll/folio-core";
 
+import { compareDocxBuffers } from "@/api/handlers/documents/compare";
 import type {
   DocumentCompareProps,
   DocumentCompareResponse,
+  DocumentComparison,
 } from "@/api/handlers/documents/compare";
 import { toSafeId } from "@/api/lib/branded-types";
 import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
@@ -26,7 +27,9 @@ import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
 import { notFoundResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { docxWithKeptChanges } from "@/api/tests/helpers/docx-with-kept-changes";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -284,6 +287,7 @@ describe("compare_documents", () => {
             verification: { status: "verified" },
             unsupported: [],
             compatibility: { status: "standard-ooxml" },
+            unresolvedTrackedChanges: { base: 0, target: 0 },
           },
         ],
       }),
@@ -464,6 +468,7 @@ describe("compare_documents", () => {
             verification: { status: "verified" },
             unsupported: [],
             compatibility: { status: "standard-ooxml" },
+            unresolvedTrackedChanges: { base: 0, target: 0 },
           },
         ],
       }),
@@ -523,7 +528,8 @@ describe("compare_documents uploads source", () => {
           result: {
             status: "upload_downloadable",
             baseUploadId: BASE_UPLOAD_ID,
-            comparison: asTestRaw<CompareResult>({
+            comparison: asTestRaw<DocumentComparison>({
+              unresolvedTrackedChanges: { base: 0, target: 0 },
               changes: [{ kind: "insert" }, { kind: "insert" }],
               compatibility: { status: "standard-ooxml" },
               unsupported: [],
@@ -583,6 +589,62 @@ describe("compare_documents uploads source", () => {
     },
   );
 
+  test.each([
+    {
+      keptChanges: true,
+      told: {
+        base: 3,
+        target: 3,
+        message:
+          "Tracked changes that could not be accepted or rejected are still " +
+          "in the compared text: 3 in the base version, 3 in the target " +
+          "version. Tell the user.",
+      },
+    },
+    { keptChanges: false, told: undefined },
+  ])(
+    "names the tracked changes a comparison left in the files: $keptChanges",
+    async ({ keptChanges, told }) => {
+      const side = async (term: string) => ({
+        file: testDocxFile(await docxWithKeptChanges({ keptChanges, term })),
+        trackedChanges: "accept" as const,
+      });
+      const comparison = (
+        await compareDocxBuffers({
+          author: "Ada Lovelace",
+          base: await side("30 days"),
+          granularity: "word",
+          mode: "strict",
+          signal: new AbortController().signal,
+          target: await side("60 days"),
+          timestamp: "2026-09-02T09:30:00.000Z",
+        })
+      ).unwrap();
+      const harness = createHarness({
+        uploadsOutcome: {
+          status: "ok",
+          result: {
+            status: "upload_previewed",
+            baseUploadId: BASE_UPLOAD_ID,
+            comparison,
+            scanWarnings: [],
+            targetUploadId: TARGET_UPLOAD_ID,
+          },
+        },
+      });
+
+      const [result] = dataOf(
+        await harness.run(uploadsArgs({ output_mode: "preview" })),
+      ).results;
+
+      if (result?.status !== "upload_previewed") {
+        throw new TypeError("Expected a previewed comparison");
+      }
+      expect(result.changeCount).toBe(1);
+      expect(result.unresolvedTrackedChanges).toEqual(told);
+    },
+  );
+
   test("refuses version mode for staged uploads", async () => {
     const harness = createHarness();
 
@@ -622,7 +684,8 @@ describe("compare_documents uploads source", () => {
           status: "upload_downloadable",
           baseUploadId: BASE_UPLOAD_ID,
           targetUploadId: TARGET_UPLOAD_ID,
-          comparison: asTestRaw<CompareResult>({
+          comparison: asTestRaw<DocumentComparison>({
+            unresolvedTrackedChanges: { base: 0, target: 0 },
             changes: [],
             compatibility: { status: "standard-ooxml" },
             unsupported: [],
