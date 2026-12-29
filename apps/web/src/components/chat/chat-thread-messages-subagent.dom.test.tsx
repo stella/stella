@@ -431,7 +431,9 @@ test("stored decisions without a reason keep the decision on the step", async ()
     ) ?? panic("missing steps"),
   );
   expect(
-    await view.findByRole("button", { name: /leases Denied$/u }),
+    await view.findByRole("button", {
+      name: /^Searching the web leases Denied$/u,
+    }),
   ).toBeDefined();
   expect(view.getByRole("button", { name: /rent Failed$/u })).toBeDefined();
   queryClient.clear();

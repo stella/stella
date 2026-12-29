@@ -845,6 +845,7 @@ const ToolCallHeaderLabel = ({
         className="text-muted-foreground size-3.5 shrink-0"
       />
     )}
+    {webSearch && subtitle && <span className="sr-only">{label}</span>}
     <TruncatedText
       render={<span className={cn(isLoading && CHAT_PENDING_TEXT_CLASS)} />}
     >
