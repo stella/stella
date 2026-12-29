@@ -3,7 +3,16 @@ name: stella-ci-services
 services:
   postgres: &postgres
     image: ${POSTGRES_IMAGE:-unused}
-    command: ["postgres", "-c", "max_connections=200"]
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - fsync=${POSTGRES_DURABILITY:-on}
+      - -c
+      - full_page_writes=${POSTGRES_DURABILITY:-on}
+      - -c
+      - synchronous_commit=${POSTGRES_DURABILITY:-on}
     environment:
       POSTGRES_USER: stella_owner
       POSTGRES_PASSWORD: stella

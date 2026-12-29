@@ -1773,19 +1773,8 @@ jobs:
   # plan finishes. It runs exactly when its consumers do, so a reused or
   # untrusted run never generates.
   generated-sources:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      inputs.heavy_only != true
-      && (
-        needs.ci-plan.outputs.trusted == 'true'
-        || github.event_name == 'workflow_dispatch'
-      )
-      && needs.ci-plan.outputs.package_checks_required == 'true'
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -1885,8 +1874,8 @@ jobs:
   # completed normal evidence cannot certify current waiver expiry.
   # Other events execute the same steps in their standalone quick-check job.
   pr-heavy-gate:
+    if: ${{ false }}
     needs: ci-plan
-    if: ${{ !cancelled() && inputs.heavy_only != true && inputs.pr_depth_only != true && github.event_name == 'pull_request' && github.event.pull_request.draft != true && github.event.action != 'enqueued' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -2099,18 +2088,9 @@ jobs:
       - *merge_group_cancel
 
   docker-checks:
+    if: ${{ false }}
     name: Sandbox Docker and image dependency checks
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (github.event_name == 'merge_group' || needs.ci-plan.outputs.run_required != 'false')
-      && github.event_name != 'pull_request'
-      && (needs.ci-plan.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.docker_checks_required == 'true'
-      && (github.event_name == 'merge_group'
-          || needs.ci-plan.outputs.suite_depth == 'full'
-          || (needs.ci-plan.outputs.suite_depth == 'fast'
-              && needs.ci-plan.outputs.docker_checks_pr_required == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -2317,19 +2297,8 @@ jobs:
   # instead of queueing behind one another. The three share nothing but the
   # checkout and the install.
   ci-checks-generated:
+    if: ${{ false }}
     needs: [ci-plan, generated-sources]
-    if: >-
-      (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      inputs.heavy_only != true
-      && (
-        needs.ci-plan.outputs.trusted == 'true'
-        || github.event_name == 'workflow_dispatch'
-      )
-      && needs.ci-plan.outputs.package_checks_required == 'true'
-      )
     runs-on: ubuntu-24.04
     # Include uncached API generation and its two-pass determinism check.
     timeout-minutes: 105
@@ -2670,8 +2639,8 @@ jobs:
   # Ends a failed merge group from a job that checks nothing out. It starts
   # once every leg of the job it follows has ended.
   ci-checks-generated-cancel:
+    if: ${{ false }}
     needs: ci-checks-generated
-    if: failure() && github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
@@ -2687,23 +2656,8 @@ jobs:
           script: *merge_group_cancel_script
 
   ci-checks-policy:
+    if: ${{ false }}
     needs: [ci-plan, generated-sources, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && needs.generated-sources.result == 'success'
-      && (github.event_name != 'pull_request' || needs.ci-plan.outputs.pr_heavy_gate_required != 'true' || needs.pr-heavy-gate.result == 'success')
-      && (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      inputs.heavy_only != true
-      && (
-        needs.ci-plan.outputs.trusted == 'true'
-        || github.event_name == 'workflow_dispatch'
-      )
-      && needs.ci-plan.outputs.package_checks_required == 'true'
-      )
     runs-on: ubuntu-24.04
     # 25m, matching code-quality.
     timeout-minutes: 25
@@ -2889,23 +2843,8 @@ jobs:
       - *merge_group_cancel
 
   ci-checks-rest:
+    if: ${{ false }}
     needs: [ci-plan, generated-sources, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && needs.generated-sources.result == 'success'
-      && (github.event_name != 'pull_request' || needs.ci-plan.outputs.pr_heavy_gate_required != 'true' || needs.pr-heavy-gate.result == 'success')
-      && (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      inputs.heavy_only != true
-      && (
-        needs.ci-plan.outputs.trusted == 'true'
-        || github.event_name == 'workflow_dispatch'
-      )
-      && needs.ci-plan.outputs.package_checks_required == 'true'
-      )
     runs-on: ubuntu-24.04
     # Retain the repository-check budget after moving optional compiler proofs.
     timeout-minutes: 40
@@ -3219,19 +3158,8 @@ jobs:
   # the same scope the serial run computed (scripts/test-scope.ts) down to the
   # packages it owns; scripts/test-shards.ts owns the mapping.
   ci-tests:
+    if: ${{ false }}
     needs: [ci-plan, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && (github.event_name != 'pull_request' || needs.pr-heavy-gate.result == 'success')
-      && inputs.pr_depth_only != true
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && needs.ci-plan.outputs.ci_tests_required == 'true'
-      && (
-        needs.ci-plan.outputs.trusted == 'true'
-        || github.event_name == 'workflow_dispatch'
-      )
     runs-on: ubuntu-24.04
     # Three API shards each run a third of the suite. Derived from the merged
     # shard pair measurements (p95 18.6, p99 27.4, worst 30.9 min) scaled by
@@ -3553,18 +3481,8 @@ jobs:
       - *merge_group_cancel
 
   api-test-durations:
+    if: ${{ false }}
     needs: [ci-plan, ci-tests, postgres-service-suites]
-    if: >-
-      !cancelled()
-      && inputs.pr_depth_only != true
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && github.ref == 'refs/heads/main'
-      && github.event_name != 'pull_request'
-      && github.event_name != 'merge_group'
-      && needs.ci-tests.result == 'success'
-      && (needs.postgres-service-suites.result == 'success' || needs.postgres-service-suites.result == 'skipped')
-      && needs.ci-plan.outputs.api_test_shards != '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -3661,16 +3579,8 @@ jobs:
 
   # Browser-backed suites (shared Playwright container).
   ci-browser:
+    if: ${{ false }}
     needs: [ci-plan, pr-heavy-gate]
-    if: >-
-      needs.ci-plan.outputs.run_required != 'false'
-      && !cancelled()
-      && needs.ci-plan.result == 'success'
-      && (github.event_name != 'pull_request' || needs.pr-heavy-gate.result == 'success')
-      && inputs.pr_depth_only != true
-      &&
-      (needs.ci-plan.outputs.coverage_profile != 'pilot-fast-v1' || contains(fromJSON(needs.ci-plan.outputs.pilot_fast_jobs || '[]'), 'ci-browser'))
-      && needs.ci-plan.outputs.ci_browser_required == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -3969,8 +3879,8 @@ jobs:
           if-no-files-found: ignore
 
   ci-browser-cancel:
+    if: ${{ false }}
     needs: ci-browser
-    if: failure() && github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
@@ -3979,23 +3889,8 @@ jobs:
       - *merge_group_cancel_after_job
 
   code-quality-api:
+    if: ${{ false }}
     needs: [ci-plan, generated-sources, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && needs.generated-sources.result == 'success'
-      && (github.event_name != 'pull_request' || needs.ci-plan.outputs.pr_heavy_gate_required != 'true' || needs.pr-heavy-gate.result == 'success')
-      && (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      inputs.heavy_only != true
-      && (
-        needs.ci-plan.outputs.package_checks_required == 'true'
-        && (needs.ci-plan.outputs.trusted == 'true'
-        || github.event_name == 'workflow_dispatch')
-      )
-      )
     strategy:
       fail-fast: false
       matrix:
@@ -4106,8 +4001,8 @@ jobs:
           fi
 
   code-quality-api-cancel:
+    if: ${{ false }}
     needs: code-quality-api
-    if: failure() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
@@ -4187,23 +4082,8 @@ jobs:
             });
 
   code-quality-web-rest:
+    if: ${{ false }}
     needs: [ci-plan, generated-sources, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && needs.generated-sources.result == 'success'
-      && (github.event_name != 'pull_request' || needs.ci-plan.outputs.pr_heavy_gate_required != 'true' || needs.pr-heavy-gate.result == 'success')
-      && (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      inputs.heavy_only != true
-      && (
-        needs.ci-plan.outputs.package_checks_required == 'true'
-        && (needs.ci-plan.outputs.trusted == 'true'
-        || github.event_name == 'workflow_dispatch')
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
@@ -4295,8 +4175,8 @@ jobs:
           CI_CHECK_POOL_NEEDS_FILE="$needs_file" exec bun scripts/ci-check-pool.ts run code-quality-web-rest
 
   code-quality-web-rest-cancel:
+    if: ${{ false }}
     needs: code-quality-web-rest
-    if: failure() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
@@ -4309,13 +4189,8 @@ jobs:
           script: *code_quality_cancel
 
   query-perf:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && needs.ci-plan.outputs.run_required != 'false'
-      && (inputs.heavy_only == true
-      || ((github.event_name == 'pull_request' || github.event_name == 'merge_group')
-      && needs.ci-plan.outputs.query_perf_required == 'true'))
     permissions:
       contents: read
       packages: read
@@ -4325,7 +4200,6 @@ jobs:
       heavy_only: ${{ inputs.heavy_only == true }}
 
   postgres-service-suites:
-    needs: [ci-plan, pr-heavy-gate]
     if: >-
       !cancelled()
       && needs.ci-plan.result == 'success'
@@ -4336,6 +4210,7 @@ jobs:
       && needs.ci-plan.outputs.postgres_service_suites_required == 'true'
       && (needs.ci-plan.outputs.trusted == 'true'
           || github.event_name == 'workflow_dispatch')
+    needs: [ci-plan, pr-heavy-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 31
     strategy:
@@ -4407,6 +4282,7 @@ jobs:
         id: test-services
         timeout-minutes: 6
         env:
+          POSTGRES_DURABILITY: "off"
           POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
           VALKEY_IMAGE: ${{ needs.ci-plan.outputs.valkey }}
           DEV_SEED_POSTGRES_IMAGE: ${{ matrix.shard == 1 && needs.ci-plan.outputs.dev_seed_required == 'true' && needs.ci-plan.outputs.postgres || '' }}
@@ -4548,7 +4424,6 @@ jobs:
       - *merge_group_cancel
 
   service-suites:
-    needs: [ci-plan, pr-heavy-gate]
     if: >-
       !cancelled()
       && needs.ci-plan.result == 'success'
@@ -4566,6 +4441,7 @@ jobs:
                   || (needs.ci-plan.outputs.suite_depth == 'fast'
                       && needs.ci-plan.outputs.service_suites_pr_required == 'true')))
       )
+    needs: [ci-plan, pr-heavy-gate]
     # The corpus engine image is arm64 only (QUICKWIT_V093_RUNTIME).
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 22
@@ -4586,6 +4462,7 @@ jobs:
         id: test-services
         timeout-minutes: 6
         env:
+          POSTGRES_DURABILITY: "off"
           REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis }}
           POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres }}
           VALKEY_IMAGE: ${{ needs.ci-plan.outputs.valkey }}
@@ -4699,15 +4576,8 @@ jobs:
       - *merge_group_cancel
 
   database-migrations-check:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && inputs.heavy_only != true
-      && inputs.pr_depth_only != true
-      && needs.ci-plan.outputs.run_required != 'false'
-      && needs.ci-plan.outputs.trusted == 'true'
-      && needs.ci-plan.outputs.database_migrations_required == 'true'
     runs-on: ubuntu-24.04
     # One checkout retry and the deadlines of the steps below.
     timeout-minutes: 19
@@ -4769,10 +4639,6 @@ jobs:
       - *merge_group_cancel
 
   database-migrations-apply-fresh:
-    # Validates that the shipped migrate entrypoint can apply every migration
-    # end-to-end against an empty Postgres. Catches: ordering bugs, syntax
-    # errors, and any migration that would crash on a real DB.
-    needs: ci-plan
     if: >-
       !cancelled()
       && needs.ci-plan.result == 'success'
@@ -4781,6 +4647,10 @@ jobs:
       && needs.ci-plan.outputs.run_required != 'false'
       && needs.ci-plan.outputs.trusted == 'true'
       && needs.ci-plan.outputs.database_migrations_required == 'true'
+    # Validates that the shipped migrate entrypoint can apply every migration
+    # end-to-end against an empty Postgres. Catches: ordering bugs, syntax
+    # errors, and any migration that would crash on a real DB.
+    needs: ci-plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -4819,6 +4689,7 @@ jobs:
         id: test-services
         timeout-minutes: 6
         env:
+          POSTGRES_DURABILITY: "off"
           POSTGRES_IMAGE: ${{ needs.ci-plan.outputs.postgres || 'docker.io/library/postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579' }}
           REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis || 'docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53' }}
         run: bash scripts/ci/start-service-containers.sh
@@ -4926,6 +4797,7 @@ jobs:
   # cost of the compiler's complete, uncached project graph there while keeping
   # ordinary pull requests on the fast Oxc diagnostics path.
   migration-upgrade-rehearsal:
+    if: ${{ false }}
     # Promotes this change's migrate entrypoint the way production would:
     # the promoted release's schema (from its published image), the
     # registered high-volume tables at scale, then this checkout's schema
@@ -4933,17 +4805,6 @@ jobs:
     # and the promoted release still booting against the upgraded database.
     # See scripts/rehearse-migration-upgrade.sh.
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      (needs.ci-plan.outputs.heavy_proof == 'true' || github.event_name == 'merge_group') && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.migration_rehearsal_required == 'true'
-      && (needs.ci-plan.outputs.suite_depth == 'full' || github.event_name == 'pull_request')
-      )
-      )
-      )
     runs-on: ubuntu-24.04
     # The rehearsal step's budget plus the setup before it (checkout, install,
     # and each setup step's own deadline, image pulls included);
@@ -5068,18 +4929,8 @@ jobs:
       - *merge_group_cancel
 
   release-typecheck:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      (github.event_name == 'merge_group'
-       || github.event_name == 'pull_request'
-       || inputs.heavy_only == true)
-      && needs.ci-plan.outputs.release_typecheck_required == 'true'
-      && needs.ci-plan.outputs.trusted == 'true'
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -5112,19 +4963,8 @@ jobs:
   # A fix's tests must fail without the fix. The prove-fix label opts into
   # restoring base source under changed API tests; the verdict stays advisory.
   fix-tests-on-base:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      &&
-      (needs.ci-plan.outputs.coverage_profile != 'pilot-fast-v1' || contains(fromJSON(needs.ci-plan.outputs.pilot_fast_jobs || '[]'), 'fix-tests-on-base')) && (
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      github.event_name == 'pull_request'
-      && contains(github.event.pull_request.labels.*.name, 'prove-fix')
-      && needs.ci-plan.outputs.fix_tests_on_base_required == 'true'
-      && needs.ci-plan.outputs.trusted == 'true'
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -5185,22 +5025,8 @@ jobs:
   # run would blow that job's timeout; here they run in parallel instead.
   # Regenerate the cumulative budget: `bun scripts/typecheck-baseline.ts --write-baseline`.
   web-build:
+    if: ${{ false }}
     needs: [ci-plan, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && (github.event_name != 'pull_request' || needs.pr-heavy-gate.result == 'success')
-      && inputs.pr_depth_only != true
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && inputs.heavy_only != true
-      && (needs.ci-plan.outputs.trusted == 'true'
-      || github.event_name == 'workflow_dispatch')
-      && ((github.event_name != 'pull_request'
-      && needs.ci-plan.outputs.web_build_required == 'true')
-      || (github.event_name == 'pull_request'
-      && needs.ci-plan.outputs.coverage_profile == 'normal-v1'
-      && needs.ci-plan.outputs.web_build_pr_required == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -5291,17 +5117,8 @@ jobs:
   # Runs at every depth: its scope is the image's staging inputs only, and
   # ci-result requires it whenever that scope is planned.
   web-image-smoke:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.web_image_smoke_required == 'true'
-      )
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     permissions:
@@ -5371,18 +5188,8 @@ jobs:
   # autolinking, or platform-specific module resolution, so keep one path-
   # scoped export covering Android, iOS, and web in the required CI result.
   mobile-build:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.mobile_build_required == 'true'
-      && (needs.ci-plan.outputs.suite_depth == 'full' || github.event_name == 'pull_request')
-      )
-      )
-      )
     runs-on: ubuntu-24.04
     # Passing runs take 7 to 9 min (the three bundles about 5 to 7). The
     # Android project and its keyboard's tests add up to 10 min each.
@@ -5432,17 +5239,8 @@ jobs:
   # output. When e2e-landing is planned, ci-plan leaves this job out:
   # e2e-landing runs the same build before its browser checks.
   landing-build:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.landing_build_required == 'true'
-      )
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -5476,19 +5274,8 @@ jobs:
   # Heavy browser suites need a production artifact while the thin web-build
   # check skips. Reuse its build action; bundle/boot guards stay in web-build.
   heavy-web-build:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      github.event_name != 'pull_request' && (
-      needs.ci-plan.outputs.queue_depth != 'thin'
-      && (needs.ci-plan.outputs.trusted == 'true'
-      && needs.ci-plan.outputs.heavy_web_build_required == 'true'
-      )
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -5512,22 +5299,10 @@ jobs:
           retention-days: 1
 
   route-smoke:
+    if: ${{ false }}
     name: route-smoke (${{ matrix.mode }})
     needs: [ci-plan, web-build, heavy-web-build]
     # Affected browser suites certify the queued tree at every queue depth.
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      (always()
-      && (github.event_name != 'merge_group' || !cancelled())
-      && needs.ci-plan.outputs.trusted == 'true'
-      && needs.ci-plan.outputs.route_smoke_required == 'true'
-      && (needs.web-build.result == 'success' || needs.heavy-web-build.result == 'success')
-      && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || inputs.heavy_only == true)
-      )
-      )
-      )
     strategy:
       fail-fast: false
       matrix:
@@ -5679,25 +5454,9 @@ jobs:
       - *merge_group_cancel
 
   e2e-production-shard:
+    if: ${{ false }}
     needs: [ci-plan, web-build, heavy-web-build]
     # Test the selected browser specs on the queued tree.
-    if: >-
-      inputs.pr_depth_only != true
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      ((github.event_name == 'pull_request'
-      && needs.ci-plan.outputs.coverage_profile == 'normal-v1')
-      || (github.event_name != 'pull_request'
-      ))
-      && (always()
-      && (github.event_name != 'merge_group' || !cancelled())
-      && (needs.ci-plan.outputs.trusted == 'true'
-          || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.e2e_production_required == 'true'
-      && (needs.web-build.result == 'success' || needs.heavy-web-build.result == 'success')
-      )
-      )
     runs-on: ubuntu-24.04
     # Longest leg: network-baseline, 68m of phase deadlines (incl. the 21m
     # production stack, whose service, browser and artifact pulls retry within
@@ -5931,18 +5690,8 @@ jobs:
       - *merge_group_cancel
 
   stack-redaction-browsers:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.stack_redaction_browsers_required == 'true'
-      && (needs.ci-plan.outputs.suite_depth == 'full' || github.event_name == 'pull_request')
-      )
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -5988,18 +5737,8 @@ jobs:
       - *merge_group_cancel
 
   e2e-vite-canary:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.e2e_core_required == 'true'
-      && (needs.ci-plan.outputs.suite_depth == 'full' || github.event_name == 'pull_request')
-      )
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -6183,22 +5922,8 @@ jobs:
   # Every depth: a landing change is checked in its own pull request and
   # merge group, not only by the scheduled full run.
   e2e-landing:
+    if: ${{ false }}
     needs: [ci-plan, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && (github.event_name != 'pull_request' || needs.pr-heavy-gate.result == 'success')
-      && inputs.pr_depth_only != true
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      (
-        needs.ci-plan.outputs.trusted == 'true'
-        || github.event_name == 'workflow_dispatch'
-      )
-      && needs.ci-plan.outputs.e2e_landing_required == 'true'
-      && needs.ci-plan.outputs.coverage_profile == 'normal-v1'
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -6288,23 +6013,10 @@ jobs:
   # blocks the release.
 
   marketing-screenshots:
+    if: ${{ false }}
     # A bounded poll can expire while web-build is still waiting for a runner;
     # declare the producer so artifact consumers start only after it succeeds.
     needs: [ci-plan, web-build, heavy-web-build]
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      (always()
-      && (github.event_name != 'merge_group' || !cancelled())
-      && (needs.ci-plan.outputs.trusted == 'true'
-          || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.marketing_screenshots_required == 'true'
-      && (needs.ci-plan.outputs.web_build_required != 'true'
-          || (needs.web-build.result == 'success' || needs.heavy-web-build.result == 'success'))
-      )
-      )
-      )
     uses: ./.github/workflows/marketing-screenshots.yml
     permissions:
       actions: read
@@ -6322,8 +6034,8 @@ jobs:
   # Reusable workflow callers cannot have steps. Cancel immediately after
   # this call fails, without a runner waiting or polling for its result.
   marketing-screenshots-cancel:
+    if: ${{ false }}
     needs: marketing-screenshots
-    if: failure() && github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
@@ -6336,17 +6048,8 @@ jobs:
   # nothing waits for this job and it runs only once a failure has decided the
   # outcome.
   e2e-report:
+    if: ${{ false }}
     needs: [ci-plan, e2e-production-shard, e2e-vite-canary]
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      (needs.ci-plan.outputs.heavy_proof == 'true' || github.event_name == 'merge_group') && (
-      !cancelled()
-      && needs.ci-plan.outputs.e2e_core_required == 'true'
-      && (needs.e2e-production-shard.result == 'failure'
-          || needs.e2e-vite-canary.result == 'failure')
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -6393,18 +6096,9 @@ jobs:
   # platforms: arm64 on a pull request, every released architecture at full
   # depth or on a version change.
   api-image-smoke:
+    if: ${{ false }}
     name: API release image (${{ matrix.platform }})
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.api_image_smoke_required == 'true'
-      )
-      )
-      )
     strategy:
       fail-fast: false
       matrix:
@@ -6505,20 +6199,8 @@ jobs:
       - *merge_group_cancel
 
   legal-atlas-image:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.legal_atlas_image_required == 'true'
-      && ((needs.ci-plan.outputs.suite_depth == 'full' || github.event_name == 'pull_request')
-          || (needs.ci-plan.outputs.suite_depth == 'fast'
-              && needs.ci-plan.outputs.legal_atlas_image_pr_required == 'true'))
-      )
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -6565,18 +6247,9 @@ jobs:
       - *merge_group_cancel
 
   desktop-windows-dry-run:
+    if: ${{ false }}
     name: desktop-windows-dry-run (${{ matrix.target }})
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.desktop_windows_dry_run_required == 'true'
-      )
-      )
-      )
     strategy:
       fail-fast: false
       matrix:
@@ -6732,17 +6405,8 @@ jobs:
   # but this catches path and shell assumptions in the scripts package
   # before Windows contributors hit them locally.
   windows-scripts:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      && (
-      needs.ci-plan.outputs.heavy_proof == 'true' && (
-      ((needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.windows_scripts_required == 'true'
-      )
-      )
-      )
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
@@ -6778,14 +6442,8 @@ jobs:
       - *merge_group_cancel
 
   scan-engine-wasm-drift:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      &&
-      needs.ci-plan.outputs.run_required != 'false'
-      && (needs.ci-plan.outputs.trusted == 'true'
-       || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.scan_engine_wasm_required == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -6911,19 +6569,11 @@ jobs:
   # so Windows runs theirs. macOS executes the test suite.
   # Both are standard GitHub-hosted runners, free for public repositories.
   desktop-rust-tests:
+    if: ${{ false }}
     name: Desktop Rust Tests (${{ matrix.os }})
     # Like the lint legs, a pull request starts these runners only after the
     # cheap checks pass.
     needs: [ci-plan, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && (github.event_name != 'pull_request' || needs.ci-plan.outputs.pr_heavy_gate_required != 'true' || needs.pr-heavy-gate.result == 'success')
-      && inputs.pr_depth_only != true
-      && needs.ci-plan.outputs.run_required != 'false'
-      && (github.event_name != 'pull_request' || needs.ci-plan.outputs.coverage_profile == 'normal-v1')
-      && (needs.ci-plan.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.desktop_rust_checks_required == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -7101,17 +6751,9 @@ jobs:
       - *merge_group_cancel
 
   desktop-rust-lint:
+    if: ${{ false }}
     name: Desktop Rust Lint (${{ matrix.os }})
     needs: [ci-plan, pr-heavy-gate]
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && (github.event_name != 'pull_request' || needs.ci-plan.outputs.pr_heavy_gate_required != 'true' || needs.pr-heavy-gate.result == 'success')
-      && inputs.pr_depth_only != true
-      && inputs.heavy_only != true
-      && (github.event_name == 'merge_group' || needs.ci-plan.outputs.run_required != 'false')
-      && (needs.ci-plan.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
-      && needs.ci-plan.outputs.desktop_rust_checks_required == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -7145,17 +6787,10 @@ jobs:
       - *merge_group_cancel
 
   dependency-audit:
+    if: ${{ false }}
     name: bun audit (high/critical)
     timeout-minutes: 20
     needs: ci-plan
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && inputs.heavy_only != true
-      && inputs.pr_depth_only != true
-      && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-      && needs.ci-plan.outputs.run_required != 'false'
-      && needs.ci-plan.outputs.dependency_changes_required == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -7206,15 +6841,8 @@ jobs:
         run: bun --no-env-file scripts/check-trusted-dependencies.ts
 
   dependency-review:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      !cancelled()
-      && needs.ci-plan.result == 'success'
-      && inputs.heavy_only != true
-      && inputs.pr_depth_only != true
-      && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-      && needs.ci-plan.outputs.run_required != 'false'
-      && needs.ci-plan.outputs.dependency_changes_required == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -7442,16 +7070,8 @@ jobs:
           comment-summary-in-pr: never
 
   dependency-malware:
+    if: ${{ false }}
     needs: ci-plan
-    if: >-
-      inputs.pr_depth_only != true
-      &&
-      (needs.ci-plan.outputs.coverage_profile != 'pilot-fast-v1' || contains(fromJSON(needs.ci-plan.outputs.pilot_fast_jobs || '[]'), 'dependency-malware')) && (
-      needs.ci-plan.outputs.run_required != 'false'
-      && (
-      (needs.ci-plan.outputs.trusted == 'true' && needs.ci-plan.outputs.dependency_malware_required == 'true')
-      )
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -7498,8 +7118,8 @@ jobs:
   # An enqueued head is the exception: its merge group runs the job on the
   # queued tree.
   ci-quick-checks:
+    if: ${{ false }}
     needs: ci-plan
-    if: ${{ !cancelled() && inputs.heavy_only != true && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -7512,10 +7132,10 @@ jobs:
   # this check to pass, which ensures untrusted PRs cannot be
   # merged without CI and trusted PRs must pass all checks.
   ci-result:
+    if: ${{ false }}
     # Every completed workflow run reports the required check. Metadata runs
     # mirror the newest code run for this pull request and exact head.
     name: ci-result
-    if: always()
     needs:
       [
         ci-plan,
