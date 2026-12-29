@@ -581,6 +581,7 @@
       "firstCardIsDefault": "Die erste Tarifliste ist die Standardliste.",
       "firstTableIsDefault": "Die erste Tariftabelle der Akte ist ihre Standardtabelle.",
       "hourlyRate": "Stundensatz",
+      "inThisMatter": "in dieser Akte",
       "inlineFrom": "{name} hat in dieser Akte noch keinen Stundensatz. Der neue gilt ab {from}.",
       "inlineUntil": "{name} hat in dieser Akte noch keinen Stundensatz. Der neue gilt ab {from} bis {to}.",
       "noRateCards": "Noch keine Tariflisten",
@@ -609,7 +610,8 @@
         "matter": "Aus der Tariftabelle der Akte",
         "organization": "Aus der Tarifliste des Teams"
       },
-      "tableNamePlaceholder": "z.B. Standard 2025"
+      "tableNamePlaceholder": "z.B. Standard 2025",
+      "usualRate": "üblicher Stundensatz"
     },
     "refunds": {
       "confirmVoid": "Die Erstattung bleibt als storniert vermerkt. Es wird kein Geld überwiesen.",

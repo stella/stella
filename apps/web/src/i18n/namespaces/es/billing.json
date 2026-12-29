@@ -581,6 +581,7 @@
       "firstCardIsDefault": "El primer tarifario es el predeterminado.",
       "firstTableIsDefault": "La primera tabla de tarifas del asunto es la predeterminada.",
       "hourlyRate": "Tarifa por hora",
+      "inThisMatter": "en este asunto",
       "inlineFrom": "{name} aún no tiene tarifa en este asunto. La nueva se aplicará desde el {from}.",
       "inlineUntil": "{name} aún no tiene tarifa en este asunto. La nueva se aplicará desde el {from} hasta el {to}.",
       "noRateCards": "Aún no hay tarifarios",
@@ -609,7 +610,8 @@
         "matter": "De la tabla de tarifas del asunto",
         "organization": "Del tarifario del equipo"
       },
-      "tableNamePlaceholder": "p. ej. Estándar 2025"
+      "tableNamePlaceholder": "p. ej. Estándar 2025",
+      "usualRate": "tarifa habitual"
     },
     "refunds": {
       "confirmVoid": "El reembolso quedará registrado como anulado. No se transferirá dinero.",

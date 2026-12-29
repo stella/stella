@@ -581,6 +581,7 @@
       "firstCardIsDefault": "Pirmasis įkainių sąrašas yra numatytasis.",
       "firstTableIsDefault": "Pirmoji bylos įkainių lentelė yra numatytoji.",
       "hourlyRate": "Valandinis įkainis",
+      "inThisMatter": "šioje byloje",
       "inlineFrom": "{name} šioje byloje dar neturi valandinio įkainio. Naujasis įkainis galios nuo {from}.",
       "inlineUntil": "{name} šioje byloje dar neturi valandinio įkainio. Naujasis įkainis galios nuo {from} iki {to}.",
       "noRateCards": "Įkainių sąrašų dar nėra",
@@ -609,7 +610,8 @@
         "matter": "Iš bylos įkainių lentelės",
         "organization": "Iš komandos įkainių sąrašo"
       },
-      "tableNamePlaceholder": "pvz. Standartinis 2025"
+      "tableNamePlaceholder": "pvz. Standartinis 2025",
+      "usualRate": "įprastas tarifas"
     },
     "refunds": {
       "confirmVoid": "Grąžinimas liks pažymėtas kaip anuliuotas. Pinigai nebus pervesti.",

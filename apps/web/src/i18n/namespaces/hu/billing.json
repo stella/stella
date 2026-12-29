@@ -581,6 +581,7 @@
       "firstCardIsDefault": "Az első díjszabás az alapértelmezett.",
       "firstTableIsDefault": "Az ügy első díjtáblázata az alapértelmezett.",
       "hourlyRate": "Óradíj",
+      "inThisMatter": "ebben az ügyben",
       "inlineFrom": "{name} óradíja még nincs beállítva ebben az ügyben. Az új óradíj kezdőnapja {from}.",
       "inlineUntil": "{name} óradíja még nincs beállítva ebben az ügyben. Az új óradíj kezdőnapja {from}, utolsó napja {to}.",
       "noRateCards": "Még nincsenek díjszabások",
@@ -609,7 +610,8 @@
         "matter": "Az ügy díjtáblázatából",
         "organization": "A csapat díjszabásából"
       },
-      "tableNamePlaceholder": "pl. Standard 2025"
+      "tableNamePlaceholder": "pl. Standard 2025",
+      "usualRate": "szokásos óradíj"
     },
     "refunds": {
       "confirmVoid": "A visszatérítés érvénytelenítve marad a nyilvántartásban. Pénzmozgás nem történik.",

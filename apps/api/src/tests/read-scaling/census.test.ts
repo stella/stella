@@ -115,6 +115,7 @@ import { outboundActionScalingScenarios } from "./outbound-actions";
 import { outlookClientMetadataScalingScenario } from "./outlook-client-metadata";
 import { pinSyncScalingScenario } from "./pin-sync";
 import { rateCardScalingScenarios } from "./rate-cards";
+import { rateSuggestionScalingScenario } from "./rate-suggestions";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
 import {
   matterRecoveryDraftDownloadScalingScenario,
@@ -319,6 +320,7 @@ const measuredApiScenarios = [
   desktopBatchUndoScalingScenario,
   memoryGetScalingScenario,
   ...rateCardScalingScenarios,
+  rateSuggestionScalingScenario,
   ...internalLibraryScalingScenarios,
   myLawSuggestionsScalingScenario,
   emailSkillsScalingScenario,

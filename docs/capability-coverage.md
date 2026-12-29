@@ -586,6 +586,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `rates.first.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates first-create` | `PUT /v1/rates/:workspaceId/first` |
 | `rates.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates list` | `GET /v1/rates/:workspaceId` |
 | `rates.resolve` | read | stella:read | FEATURE_TIME_BILLING | curated tool `resolve_rate` | `GET /v1/rates/:workspaceId/resolve` |
+| `rates.suggestions.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates suggestions-list` | `GET /v1/rates/:workspaceId/suggestions` |
 | `rates.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates update` | `PATCH /v1/rates/:workspaceId` |
 
 ## recording-transcriptions

@@ -581,6 +581,7 @@
       "firstCardIsDefault": "La première grille tarifaire est celle par défaut.",
       "firstTableIsDefault": "Le premier barème du dossier est son barème par défaut.",
       "hourlyRate": "Taux horaire",
+      "inThisMatter": "dans ce dossier",
       "inlineFrom": "{name} n’a pas encore de tarif pour ce dossier. Le nouveau tarif s’applique à partir du {from}.",
       "inlineUntil": "{name} n’a pas encore de tarif pour ce dossier. Le nouveau tarif s’applique à partir du {from} jusqu’au {to}.",
       "noRateCards": "Aucune grille tarifaire",
@@ -609,7 +610,8 @@
         "matter": "Du barème du dossier",
         "organization": "De la grille tarifaire de l’équipe"
       },
-      "tableNamePlaceholder": "p. ex. Standard 2025"
+      "tableNamePlaceholder": "p. ex. Standard 2025",
+      "usualRate": "taux habituel"
     },
     "refunds": {
       "confirmVoid": "Ce remboursement restera enregistré comme annulé. Aucun transfert d’argent ne sera effectué.",

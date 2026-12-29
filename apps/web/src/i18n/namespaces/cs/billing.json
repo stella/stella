@@ -581,6 +581,7 @@
       "firstCardIsDefault": "První sazebník je výchozí.",
       "firstTableIsDefault": "První tabulka sazeb ve spisu je výchozí.",
       "hourlyRate": "Hodinová sazba",
+      "inThisMatter": "v tomto spisu",
       "inlineFrom": "{name} zatím nemá v tomto spisu sazbu. Nová bude platit od {from}.",
       "inlineUntil": "{name} zatím nemá v tomto spisu sazbu. Nová bude platit od {from} do {to}.",
       "noRateCards": "Zatím žádné sazebníky",
@@ -609,7 +610,8 @@
         "matter": "Z tabulky sazeb spisu",
         "organization": "Ze sazebníku týmu"
       },
-      "tableNamePlaceholder": "např. Standard 2025"
+      "tableNamePlaceholder": "např. Standard 2025",
+      "usualRate": "obvyklá sazba"
     },
     "refunds": {
       "confirmVoid": "Vratka zůstane v evidenci jako stornovaná. Peníze se nepřevedou.",

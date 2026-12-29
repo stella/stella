@@ -581,6 +581,7 @@
       "firstCardIsDefault": "The first rate card is the default.",
       "firstTableIsDefault": "The matter's first rate table is its default.",
       "hourlyRate": "Hourly rate",
+      "inThisMatter": "in this matter",
       "inlineFrom": "{name} has no rate in this matter yet. The new one applies from {from}.",
       "inlineUntil": "{name} has no rate in this matter yet. The new one applies from {from} to {to}.",
       "noRateCards": "No rate cards yet",
@@ -609,7 +610,8 @@
         "matter": "From the matter's rate table",
         "organization": "From the team's rate card"
       },
-      "tableNamePlaceholder": "e.g. Standard 2025"
+      "tableNamePlaceholder": "e.g. Standard 2025",
+      "usualRate": "usual rate"
     },
     "refunds": {
       "confirmVoid": "This refund will stay on record as voided. No money will move.",

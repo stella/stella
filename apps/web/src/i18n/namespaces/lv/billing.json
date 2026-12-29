@@ -581,6 +581,7 @@
       "firstCardIsDefault": "Pirmais likmju saraksts ir noklusējuma saraksts.",
       "firstTableIsDefault": "Lietas pirmā likmju tabula ir noklusējuma tabula.",
       "hourlyRate": "Stundas likme",
+      "inThisMatter": "šajā lietā",
       "inlineFrom": "{name} šajā lietā vēl nav stundas likmes. Jaunā likme būs spēkā no {from}.",
       "inlineUntil": "{name} šajā lietā vēl nav stundas likmes. Jaunā likme būs spēkā no {from} līdz {to}.",
       "noRateCards": "Likmju sarakstu vēl nav",
@@ -609,7 +610,8 @@
         "matter": "No lietas likmju tabulas",
         "organization": "No komandas likmju saraksta"
       },
-      "tableNamePlaceholder": "piem. Standarta 2025"
+      "tableNamePlaceholder": "piem. Standarta 2025",
+      "usualRate": "ierastā likme"
     },
     "refunds": {
       "confirmVoid": "Atmaksa paliks reģistrēta kā anulēta. Nauda netiks pārskaitīta.",
