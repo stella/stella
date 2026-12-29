@@ -9739,6 +9739,14 @@ const config = {
       },
     },
     {
+      files: [
+        ".oxlint-plugins/__fixtures__/decision-bar-owns-choices.fixture.tsx",
+      ],
+      rules: {
+        "decision-bar-owns-choices/decision-bar-owns-choices": "error",
+      },
+    },
+    {
       // Fixture pages draw a popup to measure it, not to offer a choice.
       files: ["apps/**/*.tsx", "packages/**/*.tsx"],
       excludeFiles: [
