@@ -303,12 +303,32 @@ const check = async (): Promise<Choice> => {
   return result;
 };
 
+// Checkout and upload runs are delivery receipts, so they succeed only with a
+// candidate. A dispatch with nothing to send ends cleanly, unless its inputs
+// were unreadable. A plan only reports.
+export const stageSucceeds = (
+  stage: string | undefined,
+  {
+    candidate,
+    readable,
+  }: { candidate?: string | undefined; readable: boolean },
+) => {
+  if (candidate || stage === "plan") {
+    return true;
+  }
+  return stage === "dispatch" && readable;
+};
+
 if (import.meta.main) {
-  const result = await check().catch(() => ({
-    reason:
-      "Preview waits for a readable production version, release history and workspace graph.",
-    candidate: undefined,
-  }));
+  const result = await check().then(
+    (choice) => ({ ...choice, readable: true }),
+    () => ({
+      reason:
+        "Preview waits for a readable production version, release history and workspace graph.",
+      candidate: undefined,
+      readable: false,
+    }),
+  );
   console.log(result.reason);
   appendFileSync(
     process.env["GITHUB_STEP_SUMMARY"] ?? "/dev/stdout",
@@ -321,9 +341,8 @@ if (import.meta.main) {
     );
   } else {
     console.log(`::notice::${result.reason}`);
-    // Never let an unshipped dispatch become a successful delivery receipt.
-    if (process.argv[2] !== "plan") {
-      process.exitCode = 1;
-    }
+  }
+  if (!stageSucceeds(process.argv[2], result)) {
+    process.exitCode = 1;
   }
 }

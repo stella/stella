@@ -13,6 +13,7 @@ import {
   choosePreview,
   deliveredSha,
   lastDelivery,
+  stageSucceeds,
   staysReady,
 } from "./mobile-preview";
 import { git, serverMatches } from "./mobile-preview-scope";
@@ -190,7 +191,9 @@ test("promotion only requests a plan on main and both preview paths recheck befo
   expect(promotion).toContain("workflow_run.conclusion == 'success'");
   expect(promotion).toContain("workflow_run.head_branch == 'main'");
   expect(promotion).not.toContain("actions/checkout");
-  expect(plan).toContain("mobile-preview.ts dispatch");
+  expect(plan).toMatch(
+    /id: confirm\n[\s\S]+mobile-preview\.ts dispatch[\s\S]+if: steps\.confirm\.outputs\.candidate != ''\n/u,
+  );
   for (const name of ["release-mobile-ios", "publish-mobile-update"]) {
     const source = workflow(name);
     expect(source).toContain("inputs.variant == 'preview' && 'mobile-preview'");
@@ -253,4 +256,15 @@ test("upload waits if a subsequent readiness probe sees a different server", asy
     ),
   ).toBe(true);
   expect(reads).toBe(5);
+});
+
+test("a dispatch without a candidate ends cleanly only when its inputs were readable", () => {
+  const candidate = "a".repeat(40);
+  expect(stageSucceeds("dispatch", { readable: true })).toBe(true);
+  expect(stageSucceeds("dispatch", { readable: false })).toBe(false);
+  expect(stageSucceeds("plan", { readable: false })).toBe(true);
+  for (const stage of ["checkout", "upload"]) {
+    expect(stageSucceeds(stage, { readable: true })).toBe(false);
+    expect(stageSucceeds(stage, { candidate, readable: true })).toBe(true);
+  }
 });
