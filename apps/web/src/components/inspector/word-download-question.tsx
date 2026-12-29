@@ -26,6 +26,8 @@ import type { DownloadReport } from "@/lib/files/inspect-word-download";
 import type { DownloadQuestion } from "@/lib/files/word-download";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 
+import { findingPlaces } from "./word-download-question.logic";
+
 type Findings = Extract<DownloadReport, { status: "checked" }>;
 const titleFor = ({ changes, comments, hidden }: Findings) => {
   if (changes.length) {
@@ -51,16 +53,19 @@ const FindingsHeader = ({
   const format = useFormatter();
   const title = titleFor(report);
   const line = (kind: "changes" | "comments" | "hidden") => {
-    const names = report[kind].map((place) => t(`places.${place}`));
+    const names = findingPlaces(kind, report[kind]).map((place) =>
+      t(`places.${place}`),
+    );
     if (names.length === 0) {
       return null;
     }
     return (
-      <li>
+      <li key={kind}>
         {t(`where.${kind}`, { places: format.list(names, { type: "unit" }) })}
       </li>
     );
   };
+  const lines = [line("changes"), line("comments"), line("hidden")];
   return (
     <DialogHeader>
       <DialogTitle>{t(`title.${title}`)}</DialogTitle>
@@ -70,11 +75,11 @@ const FindingsHeader = ({
       <DialogDescription>
         {t(title === "hidden" ? "recipientHidden" : "recipient")}
       </DialogDescription>
-      <ul className="text-muted-foreground mt-2 space-y-1 text-sm">
-        {line("changes")}
-        {line("comments")}
-        {line("hidden")}
-      </ul>
+      {lines.some(Boolean) && (
+        <ul className="text-muted-foreground mt-2 space-y-1 text-sm">
+          {lines}
+        </ul>
+      )}
     </DialogHeader>
   );
 };
