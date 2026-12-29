@@ -45,6 +45,8 @@ macro_rules! with_stella_commands {
       dictation::dictation_get_snapshot => "dictation_get_snapshot",
       dictation_preview::dictation_preview_get_snapshot => "dictation_preview_get_snapshot",
       dictation_preview::dictation_preview_control => "dictation_preview_control",
+      dictation_preview::dictation_preview_menu => "dictation_preview_menu",
+      dictation_preview::dictation_preview_switch => "dictation_preview_switch",
       dictation_preview::dictation_preview_drag => "dictation_preview_drag",
       dictation::dictation_set_enabled => "dictation_set_enabled",
       dictation::dictation_set_cleanup => "dictation_set_cleanup",

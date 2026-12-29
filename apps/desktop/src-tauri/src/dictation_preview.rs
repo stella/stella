@@ -1,5 +1,5 @@
-//! The live dictation preview. Only a locked floating bar accepts pointer
-//! input. The destination keeps key focus and the engine owns delivery.
+//! The live dictation preview. A held bar accepts pointer input only for
+//! a microphone warning. The destination keeps key focus and the engine owns delivery.
 //! A password field suppresses the transcript until this recording ends.
 
 #![cfg_attr(
@@ -32,11 +32,10 @@ const CHANGED_EVENT: &str = "dictation-preview-changed";
 /// Live microphone loudness for the preview visualizer: a single scalar in
 /// dBFS, never transcript text.
 const LEVEL_EVENT: &str = "dictation-preview-level";
-/// The panel's window. The page draws a card that grows with the text from
-/// the edge nearest the status icon; the rest of the window is transparent
-/// and lets clicks through.
+/// Logical window bounds. The device menu expands upward where space permits.
 const WIDTH: f64 = 380.0;
 const HEIGHT: f64 = 176.0;
+const MENU_HEIGHT: f64 = 280.0;
 /// Between the status icon and the panel.
 const GAP: f64 = 6.0;
 /// Between the panel and the edge of the screen.
@@ -106,6 +105,8 @@ pub fn clamp_loudness(dbfs: f32) -> f32 {
 #[serde(rename_all = "camelCase")]
 pub struct PreviewSnapshot {
   pub floating: bool,
+  pub menu_open: bool,
+  pub microphone_failed: bool,
   pub id: Option<DictationId>,
   pub paused: bool,
   pub icon: Option<String>,
@@ -137,6 +138,8 @@ struct TapHint {
 #[derive(Debug, Default)]
 pub struct Preview {
   snapshot: PreviewSnapshot,
+  menu_pointer: u64,
+  switching: bool,
   floating_position: Option<FloatingPosition>,
   /// Reserved on the gesture thread, before the engine discards the audio.
   /// A new press invalidates both a pending focus check and a visible hint.
@@ -213,6 +216,11 @@ impl Preview {
     if device.is_some() && (self.snapshot.paused || !self.can_warn_about_sound()) {
       return false;
     }
+    if device.is_none() {
+      self.snapshot.menu_open = false;
+      self.snapshot.microphone_failed = false;
+      self.switching = false;
+    }
     let changed = self.snapshot.no_sound_device != device;
     self.snapshot.no_sound_device = device;
     changed
@@ -240,12 +248,53 @@ impl Preview {
     self.visible() && (!self.snapshot.floating || self.floating_position.is_some())
   }
 
-  fn interactive(&self) -> bool {
+  fn hands_free(&self) -> bool {
     self.snapshot.floating && self.snapshot.stage == Stage::Locked
   }
 
+  fn interactive(&self) -> bool {
+    self.hands_free()
+      || (self.snapshot.floating && self.snapshot.no_sound_device.is_some())
+  }
+
+  fn menu(&mut self, id: DictationId, open: bool, pointer: u64) -> bool {
+    if self.snapshot.id != Some(id)
+      || !self.snapshot.floating
+      || self.snapshot.no_sound_device.is_none()
+      || self.switching
+      || open == self.snapshot.menu_open
+    {
+      return false;
+    }
+    self.snapshot.menu_open = open;
+    self.menu_pointer = pointer;
+    true
+  }
+
+  fn begin_switch(&mut self, id: DictationId) -> bool {
+    if !self.menu(id, false, 0) {
+      return false;
+    }
+    self.switching = true;
+    self.snapshot.microphone_failed = false;
+    true
+  }
+
+  fn switched(&mut self, id: DictationId, success: bool) -> bool {
+    if self.snapshot.id != Some(id) || !self.switching {
+      return false;
+    }
+    self.switching = false;
+    if success {
+      self.no_sound(None)
+    } else {
+      self.snapshot.microphone_failed = true;
+      true
+    }
+  }
+
   fn paused(&mut self, paused: bool) -> bool {
-    if !self.interactive() || self.snapshot.paused == paused {
+    if !self.hands_free() || self.snapshot.paused == paused {
       return false;
     }
     self.snapshot.paused = paused;
@@ -441,22 +490,23 @@ impl PreviewState {
 }
 
 /// Applies `change` and brings the panel in line with it.
-fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) {
+fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) -> bool {
   let Some(state) = app.try_state::<PreviewState>() else {
-    return;
+    return false;
   };
   let (changed, opening, presentation_changed) = state.update(|preview| {
+    let menu_open = preview.snapshot.menu_open;
     let before = preview.ready().then(|| preview.interactive());
     let changed = change(preview);
     let after = preview.ready().then(|| preview.interactive());
     (
       changed,
-      before.is_none() && after.is_some(),
+      after.is_some() && (before.is_none() || menu_open != preview.snapshot.menu_open),
       before != after,
     )
   });
   if !changed {
-    return;
+    return false;
   }
   if opening {
     place(app);
@@ -468,6 +518,7 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) {
     app.emit_to(PREVIEW_WINDOW_LABEL, CHANGED_EVENT, ()),
     "dictation preview change was not announced",
   );
+  true
 }
 
 pub fn pointer_at_press() -> u64 {
@@ -758,9 +809,61 @@ pub fn dictation_preview_control(
   id: DictationId,
   action: dictation::Control,
 ) {
-  if state.update(|preview| preview.interactive() && preview.snapshot.id == Some(id)) {
+  if state.update(|preview| {
+    preview.hands_free()
+      && preview.snapshot.id == Some(id)
+      && !(preview.switching && action == dictation::Control::Pause)
+  }) {
     dictation::control(&app, id, action);
   }
+}
+
+#[tauri::command]
+pub fn dictation_preview_menu(app: AppHandle, id: DictationId, open: bool) {
+  let pointer = if open { pointer_at_press() } else { 0 };
+  apply(&app, |preview| preview.menu(id, open, pointer));
+}
+
+/// The menu cannot use blur because the panel never receives key focus.
+/// React handles presses inside the webview. Only read the cursor location
+/// on a new button press while the menu is open.
+pub fn check_menu(app: &AppHandle) {
+  let outside_candidate = app.state::<PreviewState>().update(|preview| {
+    if !preview.snapshot.menu_open {
+      return None;
+    }
+    let now = pointer_now();
+    if now == preview.menu_pointer {
+      return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+      preview.menu_pointer = now;
+    }
+    preview.snapshot.id
+  });
+  if let Some(id) = outside_candidate
+    && let Some(window) = app.get_webview_window(PREVIEW_WINDOW_LABEL)
+    && crate::window_placement::pointer_outside(&window)
+  {
+    apply(app, |preview| preview.menu(id, false, 0));
+  }
+}
+
+#[tauri::command]
+pub fn dictation_preview_switch(
+  app: AppHandle,
+  id: DictationId,
+  device_id: Option<String>,
+) {
+  // Release the preview lock before entering the recording owner.
+  if apply(&app, |preview| preview.begin_switch(id)) {
+    dictation::send_command(&app, dictation::Command::SwitchMicrophone(id, device_id));
+  }
+}
+
+pub fn switched(app: &AppHandle, id: DictationId, success: bool) {
+  apply(app, |preview| preview.switched(id, success));
 }
 
 #[derive(Debug)]
@@ -815,6 +918,20 @@ impl FloatingPosition {
     self.origin.y = clamped(self.origin.y + dy, area.y, area.y + area.height - HEIGHT);
   }
 
+  fn frame(&self, menu: bool) -> (WorkArea, LogicalPosition<f64>, Anchor, f64) {
+    let extra = if menu {
+      (self.origin.y - self.area.y).clamp(0.0, MENU_HEIGHT - HEIGHT)
+    } else {
+      0.0
+    };
+    (
+      self.area,
+      LogicalPosition::new(self.origin.x, self.origin.y - extra),
+      Anchor::Bottom,
+      HEIGHT + extra,
+    )
+  }
+
   fn relative(&self) -> [f64; 2] {
     [
       (self.origin.x - self.area.x) / (self.area.width - WIDTH).max(1.0),
@@ -833,7 +950,8 @@ pub fn dictation_preview_drag(
   end: bool,
 ) -> Result<(), String> {
   let movement = state.update(|preview| {
-    if !preview.interactive()
+    if !preview.hands_free()
+      || preview.snapshot.menu_open
       || preview.snapshot.id != Some(id)
       || !dx.is_finite()
       || !dy.is_finite()
@@ -949,11 +1067,13 @@ fn place(app: &AppHandle) {
         preview
           .floating_position
           .as_ref()
-          .map(|pos| (pos.area, pos.origin, Anchor::Bottom))
+          .map(|pos| pos.frame(preview.snapshot.menu_open))
       })
     })
-    .unwrap_or_else(|| position(app));
-  let Some((screen, origin, anchor)) = placement else {
+    .unwrap_or_else(|| {
+      position(app).map(|(area, origin, anchor)| (area, origin, anchor, HEIGHT))
+    });
+  let Some((screen, origin, anchor, height)) = placement else {
     return;
   };
   app
@@ -967,7 +1087,7 @@ fn place(app: &AppHandle) {
       &window,
       screen,
       origin,
-      tauri::LogicalSize::new(WIDTH, HEIGHT),
+      tauri::LogicalSize::new(WIDTH, height),
     ),
     "dictation preview could not be placed",
   );
@@ -1040,6 +1160,61 @@ mod tests {
       width,
       height,
       scale_factor: 1.0,
+    }
+  }
+
+  #[test]
+  fn a_held_warning_accepts_only_microphone_choices_until_recovery() {
+    let id = DictationId::for_tests(8);
+    let stale = DictationId::for_tests(7);
+    let mut preview = Preview::default();
+    preview.snapshot.floating = true;
+    preview.snapshot.id = Some(id);
+    preview.start();
+    assert!(!preview.interactive());
+    assert!(!preview.menu(id, true, 0));
+    preview.text("earlier words");
+    preview.no_sound(Some("Headset".into()));
+    assert!(preview.interactive());
+    assert!(!preview.hands_free());
+    assert!(!preview.begin_switch(id));
+    assert!(!preview.menu(stale, true, 0));
+    assert!(preview.menu(id, true, 0));
+    assert!(preview.begin_switch(id));
+    assert!(!preview.snapshot.menu_open);
+    assert!(!preview.menu(id, true, 0));
+    assert!(!preview.switched(stale, true));
+    assert!(preview.switched(id, false));
+    assert!(preview.snapshot.microphone_failed);
+    assert!(preview.interactive());
+    assert!(preview.menu(id, true, 0));
+    assert!(preview.begin_switch(id));
+    assert!(preview.switched(id, true));
+    assert_eq!(preview.snapshot.text, "earlier words");
+    assert!(!preview.snapshot.microphone_failed);
+    assert!(!preview.interactive());
+    for end in [Preview::release, Preview::end] {
+      preview.start();
+      preview.no_sound(Some("Headset".into()));
+      assert!(preview.menu(id, true, 0));
+      end(&mut preview);
+      assert!(!preview.snapshot.menu_open);
+      assert!(!preview.interactive());
+    }
+  }
+
+  #[test]
+  fn menu_growth_keeps_the_capsule_anchored_even_at_the_top_edge() {
+    let screen = area(-900.0, -600.0, 900.0, 600.0);
+    for y in [-600.0, -570.0, -300.0] {
+      let pos = FloatingPosition {
+        area: screen,
+        origin: LogicalPosition::new(-700.0, y),
+        file: String::new(),
+      };
+      let (_, origin, _, height) = pos.frame(true);
+      assert!(origin.y >= screen.y);
+      assert_eq!(origin.y + height, y + HEIGHT);
     }
   }
 

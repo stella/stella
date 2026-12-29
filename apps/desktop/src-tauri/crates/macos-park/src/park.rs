@@ -192,6 +192,16 @@ fn configure_transient_overlay(ns_window: &NSWindow) {
   ns_window.setHidesOnDeactivate(false);
 }
 
+/// Window-local points stay in one coordinate system across display scales.
+pub fn pointer_outside<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+  let Some((_, panel)) = ns_window(window) else {
+    return false;
+  };
+  let point = panel.mouseLocationOutsideOfEventStream();
+  let size = panel.frame().size;
+  point.x < 0.0 || point.y < 0.0 || point.x >= size.width || point.y >= size.height
+}
+
 /// A preview never takes key status, even on a click. If AppKit cannot
 /// guarantee non-activation, keep it display-only.
 pub fn present_dictation_panel<R: Runtime>(

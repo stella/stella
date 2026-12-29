@@ -160,6 +160,7 @@ pub(crate) fn shortcut() -> Shortcut {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+  SwitchMicrophone(DictationId, Option<String>),
   /// What the key did to dictation `id`.
   Key(DictationId, Action, Option<crate::dictation_ai::Binding>),
   /// Stop any recording and discard it: the key's listener was replaced.
@@ -1491,7 +1492,7 @@ fn show_phase_in_tray(app: &AppHandle, phase: Phase, flipped: bool) {
   }
 }
 
-fn send_command(app: &AppHandle, command: Command) {
+pub(crate) fn send_command(app: &AppHandle, command: Command) {
   let sender = app
     .state::<DictationState>()
     .update(|inner| inner.commands.clone());
