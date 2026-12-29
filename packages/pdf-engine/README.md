@@ -54,6 +54,10 @@ so do not use it to decide what a page hides. The patch also adds a render
 without text, which the check for letters a page does not show compares with
 the full one, and measures the ink of every glyph with a letter or digit.
 
+Page text comes from the drawn glyphs alone. The patch turns off the engine's
+reading of marked-content properties, so text, search, lines and styled pages
+agree with each other and with the drawing.
+
 Court readers use Darkline's styled page API. Each Unicode scalar has six
 numbers giving font, size and PDF box (x, y, width,
 height). The attachment check for court documents covers every file type
