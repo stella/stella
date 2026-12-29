@@ -1,4 +1,12 @@
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { VIEW_FILTERS_MAX } from "@stll/api-contract";
@@ -6,7 +14,12 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
-import { workspaceViews, workspaceViewTemplates } from "@/api/db/schema";
+import {
+  workspaceMembers,
+  workspaces,
+  workspaceViews,
+  workspaceViewTemplates,
+} from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import exportReport from "@/api/handlers/reports/views/export";
@@ -42,9 +55,9 @@ const testState = createTestState({ file: import.meta.path, config: env });
 
 setDefaultTimeout(120_000);
 let testDb: TestDatabase;
+let shared: TestIds;
 let ids: TestIds;
 const seededTemplateIds: SafeId<"workspaceViewTemplate">[] = [];
-const seededIds: SafeId<"workspaceView">[] = [];
 const layout = (type: "avt" | "filesystem"): ViewLayout =>
   type === "avt"
     ? {
@@ -67,7 +80,6 @@ const layout = (type: "avt" | "filesystem"): ViewLayout =>
 
 const seed = async (type: "avt" | "filesystem") => {
   const id = createSafeId<"workspaceView">();
-  seededIds.push(id);
   await testDb.insert(workspaceViews).values({
     id,
     workspaceId: ids.wsA1,
@@ -152,32 +164,51 @@ const expectNotFound = (result: unknown) => {
 testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
-  ids = fixture.ids;
+  shared = fixture.ids;
   await testDb
     .update(user)
     .set({ emailVerified: true })
-    .where(eq(user.id, ids.userA1));
+    .where(eq(user.id, shared.userA1));
 });
-afterAll(async () => {
-  try {
-    if (seededTemplateIds.length > 0) {
-      await testDb
-        .delete(workspaceViewTemplates)
-        .where(inArray(workspaceViewTemplates.id, seededTemplateIds));
-    }
-    if (seededIds.length > 0) {
-      await testDb
-        .delete(workspaceViews)
-        .where(inArray(workspaceViews.id, seededIds));
-    }
-  } finally {
-    await releaseRlsFixture();
+
+// Reorder checks every view of the matter, including the view count limit.
+// Give each case its own matter so earlier cases cannot add to that list.
+beforeEach(async () => {
+  ids = {
+    ...shared,
+    wsA1: createSafeId<"workspace">(),
+    memberA1wsA1: createSafeId<"workspaceMember">(),
+  };
+  await testDb.insert(workspaces).values({
+    id: ids.wsA1,
+    organizationId: ids.orgA,
+    clientId: ids.contactA,
+    name: "Views",
+    reference: ids.wsA1,
+    status: "active",
+  });
+  await testDb.insert(workspaceMembers).values({
+    id: ids.memberA1wsA1,
+    workspaceId: ids.wsA1,
+    userId: ids.userA1,
+  });
+});
+
+afterEach(async () => {
+  if (seededTemplateIds.length > 0) {
+    await testDb
+      .delete(workspaceViewTemplates)
+      .where(inArray(workspaceViewTemplates.id, seededTemplateIds.splice(0)));
   }
+  await testDb.delete(workspaces).where(eq(workspaces.id, ids.wsA1));
+});
+
+afterAll(async () => {
+  await releaseRlsFixture();
 });
 
 test("edits of different layout parts by two people both stay", async () => {
   const viewId = createSafeId<"workspaceView">();
-  seededIds.push(viewId);
   const stored = {
     type: "table",
     version: 1,
@@ -238,7 +269,6 @@ test("edits of different layout parts by two people both stay", async () => {
 
 test("two simultaneous edits and a conversion retain an unfamiliar group only in storage", async () => {
   const viewId = createSafeId<"workspaceView">();
-  seededIds.push(viewId);
   const params = { workspaceId: ids.wsA1, viewId };
   const leaf = {
     type: "predicate" as const,
@@ -444,7 +474,6 @@ describe("AVT views follow the current access grant", () => {
   test("allows creating, renaming and converting AVT with a current grant", async () => {
     await withAccess("available", async () => {
       const newViewId = createSafeId<"workspaceView">();
-      seededIds.push(newViewId);
       expect(
         await createView.handler(
           createTestHandlerContext<Parameters<typeof createView.handler>[0]>({
@@ -490,7 +519,6 @@ describe("AVT views follow the current access grant", () => {
         expect(tableExport.code).toBe(400);
       }
       const id = createSafeId<"workspaceView">();
-      seededIds.push(id);
       const created = await createView.handler(
         createTestHandlerContext<Parameters<typeof createView.handler>[0]>({
           ...context(),
@@ -722,8 +750,8 @@ test.each(["unavailable", "colleague"] as const)(
 );
 
 test("granted AVT targets support rename, conversion and dedicated controls", async () => {
-  // Deleting the last view is forbidden, even when this test runs first.
-  await seed("filesystem");
+  // Keep another view so this case never deletes the last one.
+  const ordinaryId = await seed("filesystem");
   const viewId = await seed("avt");
   await withAccess("available", async () => {
     const renamed = await updateView.handler(
@@ -773,6 +801,7 @@ test("granted AVT targets support rename, conversion and dedicated controls", as
         .where(eq(workspaceViews.workspaceId, ids.wsA1))
         .orderBy(workspaceViews.position, workspaceViews.id)
     ).map((row) => row.id);
+    expect(viewIds).toEqual([ordinaryId, viewId].toSorted());
     expect(
       await reorderViews.handler(
         createTestHandlerContext<Parameters<typeof reorderViews.handler>[0]>({
