@@ -7,11 +7,13 @@ import { Result, TaggedError } from "better-result";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 
+import { filterSkillsWithAvailableTools } from "@/api/lib/agent-skills/required-tools";
 import {
   recordSkillReadAudit,
   SKILL_READ_OUTCOME,
   SKILL_READ_SURFACE,
 } from "@/api/lib/agent-skills/skill-read-audit";
+import type { LinkedSkillReader } from "@/api/lib/docx/ai-skill-tools";
 import { freshLibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
@@ -19,6 +21,7 @@ import { toDynamicToolTitle } from "@/api/mcp/gateway/list-tools";
 import { modeAllowsGatewayTools } from "@/api/mcp/gateway/mode-policy";
 import { skillPromptResourceUri } from "@/api/mcp/gateway/skill-prompt-resource-uri";
 import {
+  loadServedSkillTools,
   loadSkillPrompts,
   readSkillTool,
   SKILL_TOOL_READ_TYPE,
@@ -212,13 +215,58 @@ const embedResources = async ({
   return { omitted, pathsRead, read };
 };
 
+/** Each read closes over the row the session resolved. A fill has no other tools. */
+export const templateSkillReader = (
+  context: McpRequestResources,
+  mode: McpMode,
+): LinkedSkillReader => {
+  const operationKey = freshLibraryUseOperationKey("mcp-call");
+  return async (names) => {
+    const served = await loadServedSkillTools({
+      context,
+      mode,
+      invokedSkillNames: servesSkillPrompts({
+        mode,
+        scopes: context.grantedScopes,
+      })
+        ? names
+        : new Set(),
+    });
+    return filterSkillsWithAvailableTools({
+      skills: served.filter((skill) => names.has(skill.name)),
+      offeredToolNames: () => new Set(),
+    }).map((skill) => ({
+      name: skill.name,
+      read: async () => {
+        const read = await readSkillTool({
+          context,
+          skill,
+          resourcePath: undefined,
+        });
+        const loaded =
+          read?.type === SKILL_TOOL_READ_TYPE.skill ? read.skill : null;
+        await auditReads({
+          context,
+          paths: [null],
+          skill,
+          success: loaded !== null,
+          operationKey,
+        });
+        return loaded;
+      },
+    }));
+  };
+};
+
 const auditReads = async ({
   context,
+  operationKey = freshLibraryUseOperationKey("mcp-call"),
   paths,
   skill,
   success,
 }: {
   context: McpRequestResources;
+  operationKey?: ReturnType<typeof freshLibraryUseOperationKey>;
   paths: readonly (string | null)[];
   skill: ResolvedSkillTool;
   success: boolean;
@@ -233,11 +281,11 @@ const auditReads = async ({
     })),
     recordAuditEvent: context.recordAuditEvent,
     safeDb: context.safeDb,
-    // A prompt the user started hands the skill to their client once.
+    // Repeated reads across fields count once per MCP call.
     use: {
       type: "counted",
       organizationId: context.organizationId,
       userId: context.userId,
-      operationKey: freshLibraryUseOperationKey("mcp-call"),
+      operationKey,
     },
   });

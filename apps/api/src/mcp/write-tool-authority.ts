@@ -4,6 +4,7 @@ import type { PermissionInput } from "@stll/permissions";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import { checkRestrictedAccountOperation } from "@/api/lib/auth/review-account";
+import type { LinkedSkillReader } from "@/api/lib/docx/ai-skill-tools";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type {
@@ -314,6 +315,7 @@ const authorizedMcpRequestContextBrand: unique symbol = Symbol(
 
 export type AuthorizedMcpRequestContext = McpRequestContext &
   McpRequestDataAccess & {
+    readonly templateSkills?: LinkedSkillReader;
     readonly [authorizedMcpRequestContextBrand]: true;
   };
 

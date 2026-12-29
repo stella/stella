@@ -123,17 +123,19 @@ const loadSkillTools = async ({
  * all, as for `tools/list` without a scope filter).
  */
 export const loadVisibleSkillTools = async ({
+  invokedSkillNames = new Set<string>(),
   context,
   mode,
   scopes,
 }: {
+  invokedSkillNames?: ReadonlySet<string>;
   context: McpRequestResources;
   mode: McpMode;
   scopes?: readonly string[] | undefined;
 }): Promise<ModelOfferedSkills<ResolvedSkillTool>> =>
   narrowModelOfferedSkills(
     offerSkillsToModel({
-      invokedSkillNames: new Set(),
+      invokedSkillNames,
       skills: await loadSkillTools({ context, mode, scopes }),
     }),
     isSkillToolAvailable,
@@ -360,10 +362,12 @@ export const exposeSkillTools = (
  * cannot disagree.
  */
 export const loadServedSkillTools = async ({
+  invokedSkillNames = new Set<string>(),
   context,
   mode,
   scopes,
 }: {
+  invokedSkillNames?: ReadonlySet<string>;
   context: McpRequestResources;
   mode: McpMode;
   scopes?: readonly string[] | undefined;
@@ -379,7 +383,12 @@ export const loadServedSkillTools = async ({
     return [];
   }
   return (
-    await loadVisibleSkillTools({ context, mode, scopes: effectiveScopes })
+    await loadVisibleSkillTools({
+      context,
+      mode,
+      scopes: effectiveScopes,
+      invokedSkillNames,
+    })
   ).filter((skill) =>
     isMcpDescriptorFeatureEnabled({
       context,

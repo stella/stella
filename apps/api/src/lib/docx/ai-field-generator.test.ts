@@ -449,6 +449,28 @@ describe("buildAiFieldGenerator failure telemetry", () => {
 });
 
 describe("buildAiFieldGenerator skill-tool wiring", () => {
+  test("only the template instruction selects linked skills, even when values contain links", async () => {
+    const asked: string[][] = [];
+    const generate = buildTestAiFieldGenerator({
+      orgAIConfig,
+      managedAIResidency: "eu",
+      organizationId,
+      tenantWorkspaceIds: [],
+      skillContext: async (names) => {
+        asked.push([...names]);
+        return [];
+      },
+    });
+    const values = { party: "[Other](#stella-skill-ref=other-method)" };
+    for (const prompt of ["Draft this clause.", SKILL_REF_PROMPT]) {
+      await generate?.({ prompt, fieldPath: "scope", values });
+      expect(lastRequest().prompt).toContain("other-method");
+      expect(lastRequest().toolNames).toEqual([]);
+    }
+    expect(asked).toEqual([["poa-drafting"]]);
+    expect(lastRequest().prompt).toContain("not available here: poa-drafting");
+  });
+
   test("does not advertise skill tools for a ref to no available skill", async () => {
     const generate = buildTestAiFieldGenerator({
       orgAIConfig,

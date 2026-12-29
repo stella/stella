@@ -8,12 +8,14 @@ import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { applyLinkedSkills } from "@/api/lib/docx/ai-skill-tools";
 import { namespaceSkillToolName } from "@/api/lib/mcp-upstream/namespace";
 import { AGENT_RUN_DEFAULT_SCOPES } from "@/api/mcp/agent-run-token";
 import { dispatchGatewayToolCall } from "@/api/mcp/gateway/dispatch-call";
 import {
   getSkillPrompt,
   listSkillPrompts,
+  templateSkillReader,
   UnknownSkillPromptError,
 } from "@/api/mcp/gateway/skill-prompts";
 import {
@@ -68,7 +70,12 @@ const insertSkill = async ({
 } & Partial<
   Pick<
     typeof agentSkills.$inferInsert,
-    "boundWorkspaceId" | "enabled" | "invocation" | "metadata" | "scope"
+    | "organizationId"
+    | "boundWorkspaceId"
+    | "enabled"
+    | "invocation"
+    | "metadata"
+    | "scope"
   >
 >) => {
   const skillId = testId<"agentSkill">();
@@ -294,6 +301,53 @@ describe("MCP skill tools against the database", () => {
     expect(rows).toHaveLength(2);
   });
 
+  test("template links use the session catalog and audit only served instructions", async () => {
+    const run = Bun.randomUUIDv7();
+    const userId = ids.userA1;
+    const manual = `method-${run}`;
+    const id = await insertSkill({
+      userId,
+      slug: manual,
+      body: "Use numbered paragraphs.",
+      invocation: "manual",
+    });
+    const instruction = [`[Method](#stella-skill-ref=${manual})`];
+    for (const [prefix, row] of Object.entries({
+      private: { userId: ids.userA2 },
+      elsewhere: {
+        organizationId: ids.orgB,
+        userId: ids.userB1,
+        scope: "team",
+      },
+      disabled: { enabled: false },
+      bound: { boundWorkspaceId: ids.wsA1 },
+      requires: { metadata: { "stella-required-tools": "list_templates" } },
+    } as const)) {
+      const slug = `${prefix}-${run}`;
+      await insertSkill({ userId, slug, body: "Excluded method", ...row });
+      instruction.push(`[Apply](#stella-skill-ref=${slug})`);
+    }
+    const { context, bodiesRead } = createRecordingContext(userId);
+    for (const reader of [
+      templateSkillReader(context, "default"),
+      templateSkillReader({ ...context, grantedScopes: [] }, "advanced"),
+    ]) {
+      const denied = await applyLinkedSkills(instruction.join(" "), reader);
+      expect(denied).toContain(`not available here: ${manual}`);
+      expect(bodiesRead()).toEqual([]);
+    }
+    const prompt = await applyLinkedSkills(
+      instruction.join(" "),
+      templateSkillReader(context, "advanced"),
+    );
+    expect(prompt).toContain("Use numbered paragraphs.");
+    expect(prompt).not.toContain("Excluded method");
+    expect(bodiesRead()).toEqual(["Use numbered paragraphs."]);
+    expect(
+      await testDb.select().from(auditLogs).where(eq(auditLogs.resourceId, id)),
+    ).toHaveLength(1);
+  });
+
   test("a read never serves another row behind the resolved skill's slug", async () => {
     const slug = `shadowed-${Bun.randomUUIDv7()}`;
     const privateSkillId = await insertSkill({
@@ -334,11 +388,17 @@ describe("MCP skill tools against the database", () => {
       throw new TypeError("expected the private skill to shadow the team one");
     }
 
+    const [linked] = await templateSkillReader(
+      context,
+      "advanced",
+    )(new Set([slug]));
+    expect(linked).toBeDefined();
     await testDb
       .update(agentSkills)
       .set({ enabled: false })
       .where(eq(agentSkills.id, privateSkillId));
 
+    expect(await linked?.read()).toBeNull();
     expect(
       await readSkillTool({
         context,
