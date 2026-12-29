@@ -8931,18 +8931,8 @@ const personalSkillKey = ({ organizationId, userId }: SkillOwner) =>
   sql`${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${organizationId}:${userId}`})`;
 
 /** Membership creation must never queue behind an install or take the team lock. */
-export const tryLockPersonalSkillCapacity = async (
-  tx: ExecuteTransaction,
-  owner: SkillOwner,
-) =>
-  v.parse(
-    grantedLock,
-    executedRows(
-      await tx.execute(
-        sql`SELECT pg_try_advisory_xact_lock(${personalSkillKey(owner)}) AS granted`,
-      ),
-    ).at(0),
-  ).granted;
+export const tryLockPersonalSkillCapacity = (owner: SkillOwner) =>
+  sql<boolean>`pg_try_advisory_xact_lock(${personalSkillKey(owner)})`;
 
 // Take the organization lock before the personal lock. Private skills only
 // need the latter. Keep both keys stable across installations and authoring.

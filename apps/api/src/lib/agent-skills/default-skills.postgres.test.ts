@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
+import { member } from "@/api/db/auth-schema";
 import { agentSkills, auditLogs } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import createSkill from "@/api/handlers/skills/create";
@@ -11,7 +12,10 @@ import { unwrapStatus } from "@/api/http/status";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { AUDIT_RESOURCE_TYPE, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import { lockSkillCapacity } from "@/api/lib/db/aggregate-lock";
+import {
+  lockSkillCapacity,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -20,6 +24,7 @@ import {
 } from "@/api/tests/gated-test-database";
 import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
 const url = () => process.env["DATABASE_URL"] ?? panic("DATABASE_URL");
@@ -117,6 +122,66 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       },
     );
 
+    test.each([
+      { seconds: 0.1, expected: slugs, failures: 0 },
+      { seconds: 1.5, expected: [], failures: 1 },
+    ])(
+      "after membership creation, an organization row lock lasts $seconds seconds",
+      async ({ seconds, expected, failures }) => {
+        await withContendingWriters(url(), async ({ holder, waiter, race }) => {
+          // afterAddMember runs the seed in a separate transaction after admission.
+          const {
+            owner: { organizationId },
+            targetUserId: userId,
+            verify,
+            cleanup,
+          } = await fixture(waiter.db, 0);
+          const analytics = installRecordingAnalytics();
+          try {
+            const restored = await race(async ({ block }) => {
+              await holder.db.transaction(async (tx) => {
+                await withAggregateLock({
+                  tx,
+                  aggregate: "organization",
+                  id: organizationId,
+                  mode: "update",
+                });
+                await block(
+                  async () =>
+                    await waiter.db.transaction(async (joining) => {
+                      await joining.execute(sql`SET LOCAL lock_timeout = '4s'`);
+                      await seedDefaultSkills({
+                        organizationId,
+                        userId,
+                        tx: joining,
+                      });
+                      return await joining
+                        .select({
+                          timeout: sql<string>`current_setting('lock_timeout')`,
+                        })
+                        .from(member)
+                        .where(
+                          and(
+                            eq(member.organizationId, organizationId),
+                            eq(member.userId, userId),
+                          ),
+                        );
+                    }),
+                );
+                await tx.execute(sql`SELECT pg_sleep(${seconds})`);
+              });
+            });
+            expect(restored).toEqual([{ timeout: "4s" }]);
+            expect(analytics.exceptions()).toHaveLength(failures);
+            await verify(expected);
+          } finally {
+            analytics.restore();
+            await cleanup();
+          }
+        });
+      },
+    );
+
     test("joining skips a busy lock and a competing author sees the last slot taken", async () => {
       await withContendingWriters(url(), async ({ holder, waiter, race }) => {
         const { owner, verify, cleanup } = await fixture(waiter.db, limit - 1);
@@ -148,6 +213,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             body: "Identify the parties.",
           },
         });
+        const analytics = installRecordingAnalytics();
         try {
           await holder.db.transaction(async (tx) => {
             await lockSkillCapacity(tx, { ...owner, scope: "private" });
@@ -156,6 +222,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 await seedDefaultSkills({ ...owner, tx: competing }),
             );
           });
+          expect(analytics.exceptions()).toHaveLength(1);
           await verify([]);
           const refusal = await race(async ({ block }) => {
             await holder.db.transaction(async (tx) => {
@@ -169,6 +236,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           });
           await verify(slugs.slice(0, 1));
         } finally {
+          analytics.restore();
           await cleanup();
         }
       });
