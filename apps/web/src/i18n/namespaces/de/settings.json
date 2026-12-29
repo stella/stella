@@ -1222,6 +1222,7 @@
         "summary": "Wiederholte Fragen zu einem Dokument kosten weniger und sind schneller beantwortet. Ihr KI-Anbieter behält den Kontext bis zu 5 Minuten.",
         "title": "Kürzlichen Kontext wiederverwenden"
       },
+      "removeLogoTitle": "Logo der Organisation entfernen?",
       "renameDescription": "Mitglieder sehen den neuen Namen sofort.",
       "renameTitle": "Organisation umbenennen",
       "renameTypeToConfirm": "Geben Sie zur Bestätigung den neuen Namen ein: {name}",

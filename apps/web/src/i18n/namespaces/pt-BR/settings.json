@@ -1222,6 +1222,7 @@
         "summary": "Perguntas repetidas sobre um mesmo documento custam menos e terminam antes. Seu provedor de IA mantém o contexto por até 5 minutos.",
         "title": "Reutilizar o contexto recente"
       },
+      "removeLogoTitle": "Remover o logotipo da organização?",
       "renameDescription": "Os membros verão o novo nome imediatamente.",
       "renameTitle": "Renomear organização",
       "renameTypeToConfirm": "Digite o novo nome para confirmar: {name}",

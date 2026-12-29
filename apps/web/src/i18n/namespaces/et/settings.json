@@ -1222,6 +1222,7 @@
         "summary": "Korduvad küsimused ühe dokumendi kohta maksavad vähem ja lõpevad kiiremini. AI teenusepakkuja säilitab konteksti kuni 5 minutit.",
         "title": "Kasuta hiljutist konteksti uuesti"
       },
+      "removeLogoTitle": "Kas eemaldada organisatsiooni logo?",
       "renameDescription": "Liikmed näevad uut nime kohe.",
       "renameTitle": "Nimeta organisatsioon ümber",
       "renameTypeToConfirm": "Kinnitamiseks sisesta uus nimi: {name}",

@@ -1222,6 +1222,7 @@
         "summary": "Pakartotiniai klausimai apie tą patį dokumentą kainuoja mažiau ir atsakomi greičiau. DI teikėjas kontekstą saugo iki 5 minučių.",
         "title": "Pakartotinai naudoti naujausią kontekstą"
       },
+      "removeLogoTitle": "Pašalinti organizacijos logotipą?",
       "renameDescription": "Nariai naują pavadinimą matys iš karto.",
       "renameTitle": "Pervadinti organizaciją",
       "renameTypeToConfirm": "Norėdami patvirtinti, įveskite naują pavadinimą: {name}",

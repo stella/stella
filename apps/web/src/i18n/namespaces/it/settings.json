@@ -1222,6 +1222,7 @@
         "summary": "Le domande ripetute sullo stesso documento costano meno e finiscono prima. Il provider AI conserva il contesto fino a 5 minuti.",
         "title": "Riutilizza il contesto recente"
       },
+      "removeLogoTitle": "Rimuovere il logo dell’organizzazione?",
       "renameDescription": "I membri vedranno subito il nuovo nome.",
       "renameTitle": "Rinomina organizzazione",
       "renameTypeToConfirm": "Digita il nuovo nome per confermare: {name}",

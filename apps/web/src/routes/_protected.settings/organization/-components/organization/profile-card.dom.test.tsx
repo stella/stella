@@ -12,7 +12,7 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/general",
 });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -286,3 +286,105 @@ test("nothing can be typed over a name until its save has settled", async () => 
   expect(field.value).toBe(NEW_NAME);
   client.clear();
 });
+
+test.each([
+  { answer: "accepted", status: 200 },
+  { answer: "refused", status: 403 },
+])(
+  "the logo is removed only once the person confirms: $answer",
+  async ({ status }) => {
+    const logo = "data:image/png;base64,iVBORw0KGgo=";
+    const organization = {
+      id: ORGANIZATION_ID,
+      name: SAVED_NAME,
+      slug: "hartwell-reyes",
+      logo: v.parse(v.nullable(v.string()), logo),
+      createdAt: "2026-01-01T00:00:00.000Z",
+      members: [],
+      invitations: [],
+    };
+    const writes: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (request.method === "GET") {
+          return Response.json(organization);
+        }
+        writes.push(await request.json());
+        if (status !== 200) {
+          return Response.json({ message: "Not allowed" }, { status });
+        }
+        organization.logo = null;
+        return Response.json(organization);
+      },
+      { preconnect: () => undefined },
+    );
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    client.setQueryData(roleOptions.queryKey, "owner");
+    const toast = spyOn(stellaToast, "add");
+    render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <AuthenticatedUserProvider user={user}>
+            <TooltipProvider>
+              <Suspense fallback={null}>
+                <OrganizationProfileCard />
+              </Suspense>
+            </TooltipProvider>
+          </AuthenticatedUserProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    const name = messages.billing.sellerProfiles.removeLogo;
+    const { queryKey } = organizationOptions(ORGANIZATION_ID);
+    const savedLogo = () => client.getQueryData(queryKey)?.logo;
+    const ask = async () => {
+      await pressWhenEnabled(() => screen.getByRole("button", { name }));
+      return within(
+        await screen.findByRole("alertdialog", {
+          name: messages.settings.organization.removeLogoTitle,
+        }),
+      );
+    };
+    try {
+      await nameField();
+      const first = await ask();
+      expect(writes).toEqual([]);
+      fireEvent.click(
+        first.getByRole("button", { name: messages.common.cancel }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog") === null).toBe(true),
+      );
+      expect(writes).toEqual([]);
+      expect(savedLogo()).toBe(logo);
+
+      const second = await ask();
+      fireEvent.click(second.getByRole("button", { name }));
+      if (status === 200) {
+        await waitFor(() => expect(savedLogo()).toBeNull());
+        await waitFor(() =>
+          expect(screen.queryByRole("button", { name }) === null).toBe(true),
+        );
+      } else {
+        // The question stays open with the reason, said once.
+        expect((await second.findByRole("alert")).textContent).not.toBe("");
+        expect(savedLogo()).toBe(logo);
+        expect(toast).not.toHaveBeenCalled();
+      }
+      expect(writes).toEqual([
+        { organizationId: ORGANIZATION_ID, data: { logo: null } },
+      ]);
+    } finally {
+      toast.mockRestore();
+      cleanup();
+      client.clear();
+    }
+  },
+);

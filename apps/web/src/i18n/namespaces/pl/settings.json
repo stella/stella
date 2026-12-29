@@ -1222,6 +1222,7 @@
         "summary": "Powtarzane pytania o jeden dokument kosztują mniej i kończą się szybciej. Dostawca AI przechowuje kontekst do 5 minut.",
         "title": "Ponownie używaj ostatniego kontekstu"
       },
+      "removeLogoTitle": "Usunąć logo organizacji?",
       "renameDescription": "Członkowie od razu zobaczą nową nazwę.",
       "renameTitle": "Zmień nazwę organizacji",
       "renameTypeToConfirm": "Aby potwierdzić, wpisz nową nazwę: {name}",

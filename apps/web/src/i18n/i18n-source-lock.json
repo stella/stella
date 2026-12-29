@@ -7464,6 +7464,7 @@
   "settings.organization.promptCaching.description": "This is known as prompt caching. When on, stella adds cache markers so repeated AI requests over the same document or chat cost ~10x less and finish faster. Cached prompts live with the AI provider for up to 5 minutes, scoped to your organization. Turning off stops stella from sending cache markers, but providers may still cache opportunistically; only a Zero Data Retention contract with the provider fully disables server-side caching.",
   "settings.organization.promptCaching.summary": "Repeat questions about one document cost less and finish sooner. Your AI provider keeps the context for up to 5 minutes.",
   "settings.organization.promptCaching.title": "Reuse recent context",
+  "settings.organization.removeLogoTitle": "Remove the organization logo?",
   "settings.organization.renameDescription": "Members will see the new name immediately.",
   "settings.organization.renameTitle": "Rename organization",
   "settings.organization.renameTypeToConfirm": "Type the new name to confirm: {name}",

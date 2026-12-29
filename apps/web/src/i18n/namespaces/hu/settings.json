@@ -1222,6 +1222,7 @@
         "summary": "Az egy dokumentumról ismételten feltett kérdések kevesebbe kerülnek és gyorsabbak. Az AI-szolgáltató legfeljebb 5 percig őrzi meg a kontextust.",
         "title": "A közelmúltbeli kontextus újrafelhasználása"
       },
+      "removeLogoTitle": "Eltávolítja a szervezet logóját?",
       "renameDescription": "A tagok azonnal látni fogják az új nevet.",
       "renameTitle": "Szervezet átnevezése",
       "renameTypeToConfirm": "A megerősítéshez írja be az új nevet: {name}",

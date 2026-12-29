@@ -1222,6 +1222,7 @@
         "summary": "Opakované otázky k jednému dokumentu stoja menej a sú rýchlejšie. Poskytovateľ AI uchováva kontext najviac 5 minút.",
         "title": "Znovu používať nedávny kontext"
       },
+      "removeLogoTitle": "Odstrániť logo organizácie?",
       "renameDescription": "Členovia uvidia nový názov okamžite.",
       "renameTitle": "Premenovať organizáciu",
       "renameTypeToConfirm": "Pre potvrdenie napíšte nový názov: {name}",

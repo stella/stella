@@ -1222,6 +1222,7 @@
         "summary": "Repeat questions about one document cost less and finish sooner. Your AI provider keeps the context for up to 5 minutes.",
         "title": "Reuse recent context"
       },
+      "removeLogoTitle": "Remove the organization logo?",
       "renameDescription": "Members will see the new name immediately.",
       "renameTitle": "Rename organization",
       "renameTypeToConfirm": "Type the new name to confirm: {name}",
