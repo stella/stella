@@ -27,7 +27,11 @@ const Standing = () => {
   const role = useQuery({ ...roleOptions, enabled: false });
   const member = useQuery({ ...activeMemberOptions, enabled: false });
   return (
-    <output data-testid="standing" data-failed={role.isError || member.isError}>
+    <output
+      data-testid="standing"
+      data-role={role.status}
+      data-member={member.status}
+    >
       {String(allowed)}/{grant.type}
     </output>
   );
@@ -145,8 +149,9 @@ test.each([
     await act(async () => {
       await client.refetchQueries({ queryKey: options.queryKey });
     });
+    const failed = standing.role === "owner" ? "data-role" : "data-member";
     await waitFor(() =>
-      expect(screen.getByTestId("standing").dataset.failed).toBe("true"),
+      expect(screen.getByTestId("standing").getAttribute(failed)).toBe("error"),
     );
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Typed");
     expect(screen.getByTestId("standing").textContent).toBe("true/granted");
