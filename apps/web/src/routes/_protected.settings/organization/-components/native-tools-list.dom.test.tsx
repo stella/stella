@@ -48,34 +48,35 @@ const OWNER_SESSION = {
   },
 } satisfies typeof MEMBER_SESSION;
 
+const defaultAres = { enabled: true, isRecommended: true };
+
 const mount = async (
   refuse = false,
   role = "owner",
   extras: McpConnectorsResponse["nativeTools"] = [],
   held?: Promise<undefined>,
+  ares = defaultAres,
 ) => {
-  let enabled = true;
   let reads = 0;
   const writes: unknown[] = [];
-  const response = () =>
-    ({
-      canManageCustomConnectors: true,
-      connectors: [],
-      nativeTools: [
-        ...extras,
-        {
-          slug: "ares",
-          displayName: "Český registr",
-          description: "Company registry search",
-          enabled,
-          iconUrl: null,
-          documentationUrl: null,
-          isRecommended: true,
-          recommendedJurisdictions: ["CZ"],
-          url: "https://ares.gov.cz",
-        },
-      ],
-    }) satisfies McpConnectorsResponse;
+  const response = {
+    canManageCustomConnectors: true,
+    connectors: [],
+    nativeTools: [
+      ...extras,
+      {
+        slug: "ares",
+        displayName: "Český registr",
+        description: "Company registry search",
+        enabled: ares.enabled,
+        iconUrl: null,
+        documentationUrl: null,
+        isRecommended: ares.isRecommended,
+        recommendedJurisdictions: ["CZ"],
+        url: "https://ares.gov.cz",
+      },
+    ],
+  } satisfies McpConnectorsResponse;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -88,14 +89,21 @@ const mount = async (
       }
       if (path.endsWith("/mcp/connectors")) {
         reads += 1;
-        return Response.json(response());
+        return Response.json(response);
       }
-      if (
-        request.method === "PATCH" &&
-        (path.endsWith("/mcp/native-tools/ares") ||
-          path.endsWith("/mcp/native-tools/orsr"))
-      ) {
-        const body = await request.json();
+      const tool = response.nativeTools.find(({ slug }) =>
+        path.endsWith(`/mcp/native-tools/${slug}`),
+      );
+      if (request.method === "PATCH" && tool) {
+        const body: unknown = await request.json();
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("enabled" in body) ||
+          typeof body.enabled !== "boolean"
+        ) {
+          return new Response(null, { status: 400 });
+        }
         writes.push(body);
         if (held) {
           await held;
@@ -106,8 +114,8 @@ const mount = async (
             { status: 403 },
           );
         }
-        enabled = false;
-        return Response.json({ enabled });
+        tool.enabled = body.enabled;
+        return Response.json({ enabled: tool.enabled });
       }
       return Response.json(
         { message: `Unexpected request: ${path}` },
@@ -260,6 +268,44 @@ test("firm countries lead, cross-border tools stay visible and country search re
   expect(server.reads()).toBe(1);
 });
 
+test("a country with one active registry stays visible until the next visit", async () => {
+  const others = [
+    extraTool("infosoud", "InfoSoud", ["CZ"]),
+    extraTool("orsr", "ORSR", ["SK"]),
+  ];
+  const visit = async (enabled: boolean) =>
+    await mount(false, "owner", others, undefined, {
+      enabled,
+      isRecommended: false,
+    });
+  await visit(true);
+  const fold = await screen.findByRole("button", {
+    name: "1 more in other countries",
+  });
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  const registry = screen.getByRole("switch", { name: "Český registr" });
+  expect(screen.getByRole("switch", { name: "InfoSoud" })).toBeDefined();
+  fireEvent.click(registry);
+  await waitFor(() =>
+    expect(registry.getAttribute("aria-checked")).toBe("false"),
+  );
+  expect(screen.getByRole("switch", { name: "Český registr" })).toBe(registry);
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+
+  cleanup();
+  await visit(false);
+  const closed = await screen.findByRole("button", {
+    name: "3 more in other countries",
+  });
+  expect(closed.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(closed);
+  expect(
+    (await screen.findByRole("switch", { name: "Český registr" })).getAttribute(
+      "aria-checked",
+    ),
+  ).toBe("false");
+});
+
 test("a member can read and search tools without changing firm settings", async () => {
   const server = await mount(false, "member", [
     extraTool("web-search", "Web search", []),
@@ -304,4 +350,11 @@ test("a country tool stays disabled if search moves it during a save", async () 
   }
   await waitFor(() => expect(server.reads()).toBe(2));
   expect(server.writes).toEqual([{ enabled: true }]);
+  const orsr = () => screen.getByRole("switch", { name: "ORSR" });
+  await waitFor(() => expect(orsr().getAttribute("aria-checked")).toBe("true"));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "1 more in other countries" }),
+  );
+  expect(orsr().getAttribute("aria-checked")).toBe("true");
 });
