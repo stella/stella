@@ -1145,34 +1145,26 @@ const agentWebSearch = (
  *
  * A turn that carries the member's stored permission drops the chat's own
  * answer: one "Always" gives both, and removing the permission must ask
- * again. A session the turn could not continue is dropped with its answer.
+ * again.
  */
 const chatAnswersFor = (
   answers: ChatAnswers,
-  { cacheDir, continuation, policy }: HarnessTurnInput,
-  sessionId: string,
+  { cacheDir, policy }: HarnessTurnInput,
 ): AcpChatAnswers => {
-  const session = { cacheDir, sessionId };
-  if (
-    (continuation.type === "resume" || continuation.type === "fork") &&
-    continuation.sessionId !== sessionId
-  ) {
-    answers.drop({ cacheDir, sessionId: continuation.sessionId });
-  }
   if (
     policy.agentPermissions?.granted
       .map(({ type }) => type)
       .includes("web_search") === true
   ) {
-    answers.drop(session);
+    answers.drop(cacheDir);
   }
   return {
     allowed:
       webSearchStandingPermission(policy) === null
         ? new Set()
-        : answers.of(session),
+        : answers.of(cacheDir),
     allow: (subject) => {
-      answers.allow(session, subject);
+      answers.allow(cacheDir, subject);
     },
   };
 };
@@ -1333,7 +1325,7 @@ const startTurn = async (
   sessionHolder.id = sessionId;
   session.steers(steers(agent, options.definition));
   session.knowsStellaTools(await reading);
-  session.remembers(chatAnswersFor(options.chatAnswers, input, sessionId));
+  session.remembers(chatAnswersFor(options.chatAnswers, input));
   session.begin(sessionId, continuation);
   session.prompted(
     client.request("session/prompt", {

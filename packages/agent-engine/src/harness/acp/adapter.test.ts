@@ -665,12 +665,6 @@ describe("ACP adapter over a stdio agent", () => {
     } as const;
     const LIMITED = { granted: [], offered: [] } as const;
     const BOTH = ["first query", "second query"];
-    /** The two sessions the stand-in runs in: resumed, and new. */
-    const EARLIER = {
-      cacheDir: CACHE_DIR,
-      sessionId: FAKE_ACP_RESUMED_SESSION,
-    };
-    const NEW = { cacheDir: CACHE_DIR, sessionId: FAKE_ACP_SESSION };
 
     /** One turn, on an adapter of its own as each run has; what it asked. */
     const turn = async (
@@ -752,39 +746,24 @@ describe("ACP adapter over a stdio agent", () => {
       expect(await turn(answers)).toEqual([]);
     });
 
-    test("holds in the turn after the one that opened the session", async () => {
-      const answers = new ChatAnswers();
-      await turn(answers, {
-        continuation: "fresh",
-        decision: "approve_for_session",
-        scenario: "web_searches",
-      });
-      expect([...answers.of(NEW)]).toEqual(["web_search"]);
-    });
-
-    test("does not reach another chat or another session", async () => {
+    test("does not reach another chat", async () => {
       const answers = await allowed();
       expect(
         await turn(answers, { cacheDir: `${CACHE_DIR}-other-chat` }),
-      ).toEqual(BOTH);
-      expect(
-        await turn(answers, {
-          continuation: "fresh",
-          scenario: "web_searches",
-        }),
       ).toEqual(BOTH);
       expect(await turn(answers)).toEqual([]);
     });
 
     test.each([
-      ["fork", "web_searches"],
-      ["resume", "web_searches_replaced"],
+      ["a fresh start", "fresh", "web_searches"],
+      ["a fork", "fork", "web_searches"],
+      ["a session that is gone", "resume", "web_searches_replaced"],
     ] as const)(
-      "does not follow a %s that opens a new session, and ends with the old one",
-      async (continuation, scenario) => {
+      "holds where %s opens a new session in the chat",
+      async (_, continuation, scenario) => {
         const answers = await allowed();
-        expect(await turn(answers, { continuation, scenario })).toEqual(BOTH);
-        expect(await turn(answers)).toEqual(BOTH);
+        expect(await turn(answers, { continuation, scenario })).toEqual([]);
+        expect(await turn(answers)).toEqual([]);
       },
     );
 
@@ -816,15 +795,12 @@ describe("ACP adapter over a stdio agent", () => {
     ] as const)("is not written by %s", async (_, options, asked) => {
       const answers = new ChatAnswers();
       expect(await turn(answers, options)).toEqual([...asked]);
-      expect([...answers.of(EARLIER)]).toEqual([]);
+      expect([...answers.of(CACHE_DIR)]).toEqual([]);
     });
 
     test("is kept for the chats used last", () => {
       const answers = new ChatAnswers();
-      const chat = (index: number) => ({
-        cacheDir: `/chats/${String(index)}`,
-        sessionId: "session",
-      });
+      const chat = (index: number) => `/chats/${String(index)}.cache`;
       for (let index = 0; index < CHAT_ANSWERS_MAX; index += 1) {
         answers.allow(chat(index), "web_search");
       }

@@ -918,8 +918,23 @@ describe("AcpTurnSession permission requests", () => {
       const late = await answer(requestId, "approve_for_session");
       expect(Result.isError(late)).toBe(true);
       expect(kept).toEqual([]);
-      ask(3, SEARCH_OPTIONS, search("allowed"));
-      await answer((await asked(2)).requestId, "approve_for_session");
+      ask(3, SEARCH_OPTIONS, search("changed"));
+      const shown = await asked(2);
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: SESSION,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call-3",
+          content: [
+            { type: "content", content: { type: "text", text: "Later." } },
+          ],
+        },
+      });
+      await answer(shown.requestId, "approve_for_session");
+      expect(wire).toContainEqual(answered(3, "deny"));
+      expect(kept).toEqual([]);
+      ask(4, SEARCH_OPTIONS, search("allowed"));
+      await answer((await asked(3)).requestId, "approve_for_session");
       expect(kept).toEqual(["web_search"]);
       await end();
     });
