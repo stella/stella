@@ -221,7 +221,10 @@ export const writeNextSequence = async (
     });
 };
 
-/** Whether the series has a number out: its template is then fixed. */
+/**
+ * Whether the series has a number out: its template is then fixed. While the
+ * series exists, a row leaves only through `releaseInvoiceNumber`.
+ */
 export const hasGivenNumbers = async (
   tx: Transaction,
   {

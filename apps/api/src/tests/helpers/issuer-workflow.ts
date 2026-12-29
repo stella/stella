@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 
 import {
   numberSeries,
+  numberSeriesAllocations,
   numberSeriesCounters,
   sellerProfiles,
 } from "@/api/db/schema";
@@ -82,6 +83,14 @@ const seedSeries = async (fixture: BillingWorkflow) => {
     await tx
       .insert(numberSeriesCounters)
       .values({ ...counter, organizationId });
+    // The number the counter stands at was given out.
+    await tx.insert(numberSeriesAllocations).values({
+      organizationId,
+      seriesId: target.id,
+      documentType: target.documentType,
+      number: "DE-2026-007",
+      issuedAt: new Date("2026-06-01T10:00:00.000Z"),
+    });
   });
   const read = async () =>
     await scopedRead(async (tx) => ({

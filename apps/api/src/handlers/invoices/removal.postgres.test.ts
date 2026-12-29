@@ -33,6 +33,8 @@ import deleteInvoice from "@/api/handlers/invoices/delete";
 import readInvoiceById from "@/api/handlers/invoices/get";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import updateInvoice from "@/api/handlers/invoices/update";
+import previewNumberSeriesDraft from "@/api/handlers/number-series/draft/preview";
+import updateNumberSeries from "@/api/handlers/number-series/update";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import {
@@ -553,6 +555,77 @@ if (!databaseUrl || !runPostgres) {
       expect(answer.numberRelease).toBe(removal.numberRelease);
       return answer.numberRelease;
     };
+    const changePattern = async (scenario: Scenario, pattern: string) =>
+      await updateNumberSeries.handler(
+        asTestRaw<Parameters<typeof updateNumberSeries.handler>[0]>({
+          ...context(scenario, db, [], {
+            url: `https://example.test/v1/number-series/${scenario.seriesId}`,
+            method: "PATCH",
+            route: "/v1/number-series/:numberSeriesId",
+          }),
+          params: { numberSeriesId: scenario.seriesId },
+          body: { pattern },
+        }),
+      );
+    const previewPattern = async (scenario: Scenario, pattern: string) =>
+      await previewNumberSeriesDraft.handler(
+        asTestRaw<Parameters<typeof previewNumberSeriesDraft.handler>[0]>({
+          ...context(scenario, db, [], {
+            url: "https://example.test/v1/number-series/preview",
+            method: "GET",
+            route: "/v1/number-series/preview",
+          }),
+          params: {},
+          query: {
+            numberSeriesId: scenario.seriesId,
+            documentType: "invoice",
+            pattern,
+            padding: 3,
+          },
+        }),
+      );
+
+    test("a template is fixed until every invoice of the series is deleted, and then counts on as previewed", async () => {
+      const scenario = await seedScenario();
+      const first = await issue(scenario, scenario.plainSeller);
+      const second = await issue(scenario, scenario.plainSeller);
+      const pattern = "NEW-{SEQ}";
+      expect(await releaseOf(scenario, first)).toBe("gap");
+      expect(await changePattern(scenario, pattern)).toMatchObject({
+        code: 409,
+      });
+      await releaseOf(scenario, second);
+      expect(await allocatedNumbers(scenario)).toEqual([]);
+      expect(await counterOf(scenario)).toBe(1);
+
+      const preview = await previewPattern(scenario, pattern);
+      expect(preview).toMatchObject({ number: "NEW-002" });
+      expect(await changePattern(scenario, pattern)).toEqual({
+        id: scenario.seriesId,
+      });
+      const next = await issue(scenario, scenario.plainSeller);
+      expect(await numberOf(next)).toBe("NEW-002");
+    });
+
+    test("a number that outlives its invoice keeps the template fixed", async () => {
+      const scenario = await seedScenario();
+      const id = await issue(scenario, scenario.plainSeller);
+      // A number given before numbers named their invoice.
+      await scoped(scenario)(
+        async (tx) =>
+          await tx
+            .update(numberSeriesAllocations)
+            .set({ invoiceId: null })
+            .where(eq(numberSeriesAllocations.seriesId, scenario.seriesId)),
+      );
+      await releaseOf(scenario, id);
+      expect(await numberOf(id)).toBeUndefined();
+      expect(await allocatedNumbers(scenario)).toEqual(["INV-001"]);
+      expect(await changePattern(scenario, "NEW-{SEQ}")).toMatchObject({
+        code: 409,
+      });
+    });
+
     const issuedNumbers = async (scenario: Scenario, count: number) => {
       const numbers = [];
       for (let index = 0; index < count; index += 1) {
