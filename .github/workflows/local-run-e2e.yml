@@ -35,7 +35,12 @@ on:
       - scripts/retry.sh
       - scripts/download-run-artifact.sh
       - scripts/ci-generated-sources.ts
+      - scripts/ci-service-images.ts
+      - scripts/docker-login-action.ts
+      - scripts/flaky-test-quarantine-action.ts
       - scripts/ci/guard-committed-side-effects.sh
+      - apps/api/scripts/seed-e2e-feature-access.ts
+      - apps/api/scripts/grant-seeded-organization-features.ts
       - apps/web/e2e/local-run/**
       - apps/web/e2e/playwright.local-run.config.ts
       - apps/web/e2e/helpers/**
@@ -69,7 +74,10 @@ on:
       - "!apps/*/src/**/*.tear.ts"
       - "!packages/*/src/**/*.test.ts"
       - "!packages/*/src/**/*.tear.ts"
-      - "!apps/web/src/**/__fixtures__/**"
+      - "!apps/*/src/**/*fixture*"
+      - "!apps/*/src/**/*fixture*/**"
+      - "!packages/*/src/**/*fixture*"
+      - "!packages/*/src/**/*fixture*/**"
       - "!apps/api/src/mcp/generated/**"
   push:
     branches: [main]
