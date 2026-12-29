@@ -585,6 +585,7 @@ test.each([412, 500])(
       },
     });
     const original = user.activeOrganizationId;
+    const office = "Novak Legal";
     client.setQueryData(sessionOptions.queryKey, sessionIn(original));
     let failing = false;
     const writes: unknown[] = [];
@@ -610,6 +611,22 @@ test.each([412, 500])(
           return Response.json(
             sessionIn(failing && status === 412 ? "other" : original),
           );
+        }
+        if (path === "/api/auth/organization/list") {
+          return Response.json([
+            {
+              id: original,
+              name: office,
+              slug: "novak",
+              createdAt: MEMBER_SESSION.user.createdAt,
+            },
+            {
+              id: "other",
+              name: "Other Office",
+              slug: "other",
+              createdAt: MEMBER_SESSION.user.createdAt,
+            },
+          ]);
         }
         if (failing) {
           failures.push(path);
@@ -666,6 +683,12 @@ test.each([412, 500])(
         await refresh();
       });
       await testing.screen.findByText("error/error");
+      const notice = messages.session.otherOrganization;
+      if (status === 412) {
+        await testing.screen.findByText(
+          notice.stillShown.replace("{organization}", () => office),
+        );
+      }
       expect(failures.toSorted()).toEqual([
         "/api/auth/organization/get-active-member",
         "/api/auth/organization/get-active-member-role",
@@ -676,8 +699,9 @@ test.each([412, 500])(
       await testing.waitFor(() => expect(attempts).toBe(1));
       if (status === 412) {
         await testing.screen.findByText(
-          messages.session.otherOrganization.title,
+          notice.unsavedUntilSwitchBack.replace("{organization}", () => office),
         );
+        expect(testing.screen.getByText(notice.title)).toBeDefined();
       }
       await testing.waitFor(() =>
         expect(field.closest("fieldset")?.disabled).toBe(false),
@@ -692,6 +716,7 @@ test.each([412, 500])(
       await testing.screen.findByText("success/success");
       await testing.act(async () => submitWith(field));
       await testing.waitFor(() => expect(field.isConnected).toBe(false));
+      expect(attempts).toBe(2);
       expect(writes).toEqual([
         { type: "person", firstName: "Nina", displayName: "Nina" },
       ]);
