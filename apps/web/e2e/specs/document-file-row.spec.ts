@@ -50,13 +50,19 @@ test("a failed save stands whole beside a file name that can be read", async ({
         name: "Lease agreement for the northern warehouse.docx",
       },
     );
+    // Pause before the refusal starts the automatic retry timer. The manual
+    // retry must be the first write after the copy destination comes back.
+    let copyOffline = true;
+    await page.clock.install({ time: new Date("2026-10-08T10:00:00Z") });
     browserErrors.expectCaptured(/Failed to load resource:.*413.*checkpoint/u);
     await page.route(/\/checkpoint$/u, async (route) => {
+      if (copyOffline) {
+        await page.clock.pauseAt(new Date("2026-10-08T10:01:00Z"));
+      }
       await respond(route, apiError(413, { message: "Checkpoint too large" }));
     });
     // A refused checkpoint can still leave the changes in a private copy.
     // Keep both destinations unavailable while measuring the warning.
-    let copyOffline = true;
     const copies = `/entities/${workspace.id}/entity/${entityId}/unsaved-copies/`;
     browserErrors.expectCaptured(
       new RegExp(`net::ERR_FAILED .*${copies}`, "u"),
@@ -88,6 +94,7 @@ test("a failed save stands whole beside a file name that can be read", async ({
     });
     for (const width of COMPUTER_WIDTHS) {
       await page.setViewportSize({ height: 800, width });
+      await expect(failed).toBeVisible();
       await expect
         .poll(async () => (await measureRow(page)).cutFromStatus, {
           message: `the status is cut at ${width} px`,
@@ -108,6 +115,7 @@ test("a failed save stands whole beside a file name that can be read", async ({
     await expect(kept).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
+    await page.clock.resume();
     await kept.click();
     await expect(
       page.getByRole("button", { name: "Download copy", exact: true }),
