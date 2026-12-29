@@ -35,6 +35,9 @@ type BuildGroundedReviewFixArgs = {
   /** Verified target citations, in the order the engine cited them. Only
    *  insertions use the first citation as their semantic anchor. */
   targetAnchors: readonly ReviewFixAnchor[];
+  /** The one cited block the grader says the proposed wording stands in for;
+   *  null when it named none. Only a wording difference reads it. */
+  deviatingBlockId: string | null;
   /** The language the document is written in, resolved once per review. An
    *  edit in another language is a translation, not an edit, and this
    *  boundary never produces one. */
@@ -95,10 +98,27 @@ const buildParameterFix = ({
   };
 };
 
-const paragraphLabel = (text: string) =>
-  /^(?:\p{Nd}+(?:\.\p{Nd}+)+\.?|\p{Nd}+[.)]|\([\p{L}\p{Nd}]+\))(?=\s)/u
-    .exec(text)
-    ?.at(0);
+/** One typed clause number: "8.2", "3.", "(a)", "(iv)". A bracketed word such
+ *  as "(Seller)" is wording. */
+const TYPED_NUMBER =
+  /^(?:\p{Nd}+(?:\.\p{Nd}+)+\.?|\p{Nd}+[.)]|\((?:\p{Nd}+|\p{L}{1,2}|[ivxlcdm]+)\))(?=\s)/iu;
+
+const paragraphLabel = (text: string) => TYPED_NUMBER.exec(text)?.at(0);
+
+/** Every number the paragraph opens with, spacing included: "8.2 (a) ". Only
+ *  bracketed labels follow the first: in "(a) 1.5 times", 1.5 is wording. */
+const typedNumbering = (text: string): string => {
+  let end = 0;
+  for (;;) {
+    const rest = text.slice(end);
+    const label = paragraphLabel(rest);
+    if (label === undefined || (end > 0 && !label.startsWith("("))) {
+      return text.slice(0, end);
+    }
+    const body = rest.slice(label.length).trimStart();
+    end = text.length - body.length;
+  }
+};
 
 /** Citation order is not document order. Only a unique shared label
  * identifies a changed paragraph. Unnumbered context must match verbatim. */
@@ -142,11 +162,61 @@ const paragraphReplacements = (
   return replacements;
 };
 
-const buildLanguageFix = (
+const numberingKey = (text: string): string =>
+  typedNumbering(text).trim().replaceAll(/\s+/gu, " ");
+
+/** Wording that opens with no number keeps the one typed into the paragraph it
+ *  replaces. Nothing is ever removed from the wording: "1.5 Millionen" and
+ *  "30. Juni" open like clause numbers, and no rule tells them apart. */
+const keepTypedNumbering = (original: string, text: string): string =>
+  paragraphLabel(text) === undefined
+    ? `${typedNumbering(original)}${text}`
+    : text;
+
+const replaceWholeBlock = (
+  { blockId, blockContentHash, text: cited }: ReviewFixAnchor,
+  proposed: string,
+): GroundedReviewFix | null => {
+  const original = cited.trim();
+  const text = keepTypedNumbering(original, proposed);
+  return blockContentHash === null || text === original
+    ? null
+    : { kind: "replaceBlock", blockId, text, blockContentHash };
+};
+
+/**
+ * One paragraph of wording for a clause cited across several: only the grader
+ * can say which of them it stands in for. A block it did not cite, or wording
+ * that opens with another number than that block, yields no fix.
+ */
+const buildNamedBlockFix = (
   anchors: readonly ReviewFixAnchor[],
   text: string,
-  targetLanguage: ReviewTargetLanguage,
+  deviatingBlockId: string | null,
 ): GroundedReviewFix | null => {
+  const named = anchors.find(({ blockId }) => blockId === deviatingBlockId);
+  if (named === undefined) {
+    return null;
+  }
+  const key = numberingKey(text);
+  return key === "" || key === numberingKey(named.text.trim())
+    ? replaceWholeBlock(named, text)
+    : null;
+};
+
+type BuildLanguageFixArgs = {
+  anchors: readonly ReviewFixAnchor[];
+  text: string;
+  deviatingBlockId: string | null;
+  targetLanguage: ReviewTargetLanguage;
+};
+
+const buildLanguageFix = ({
+  anchors,
+  text,
+  deviatingBlockId,
+  targetLanguage,
+}: BuildLanguageFixArgs): GroundedReviewFix | null => {
   const blocks = new Map<string, string>();
   for (const { blockId, text: original } of anchors) {
     const find = original.trim();
@@ -158,15 +228,16 @@ const buildLanguageFix = (
   const paragraphs = text
     .split(/[\r\n\u2028\u2029]+/u)
     .map((line) => line.trim());
+  const first = anchors.at(0);
+  if (paragraphs.length === 1 && first) {
+    // One cited block needs no naming, but naming another contradicts it.
+    return blocks.size === 1 &&
+      (deviatingBlockId === null || deviatingBlockId === first.blockId)
+      ? replaceWholeBlock(first, text)
+      : buildNamedBlockFix(anchors, text, deviatingBlockId);
+  }
   if (paragraphs.length !== blocks.size) {
     return null;
-  }
-  const first = anchors.at(0);
-  if (blocks.size === 1 && first) {
-    const { blockId, blockContentHash } = first;
-    return blockContentHash === null
-      ? null
-      : { kind: "replaceBlock", blockId, text, blockContentHash };
   }
   const replacements = paragraphReplacements(
     blocks,
@@ -191,6 +262,7 @@ export const buildGroundedReviewFix = ({
   proposedText,
   supportingEvidenceVerified,
   targetAnchors,
+  deviatingBlockId,
   targetLanguage,
 }: BuildGroundedReviewFixArgs): GroundedReviewFix | null => {
   if (!supportingEvidenceVerified) {
@@ -216,7 +288,12 @@ export const buildGroundedReviewFix = ({
     case "presence":
       return { kind: "insertAfterBlock", blockId, text };
     case "language":
-      return buildLanguageFix(targetAnchors, text, targetLanguage);
+      return buildLanguageFix({
+        anchors: targetAnchors,
+        text,
+        deviatingBlockId,
+        targetLanguage,
+      });
     default:
       delta satisfies never;
       return panic(`Unhandled delta: ${String(delta)}`);
