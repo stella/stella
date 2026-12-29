@@ -1014,6 +1014,7 @@
       "retainsData": "Conserve votre audio",
       "retainsDataTitle": "{provider} conserve ce que vous dictez",
       "retainsDataWarning": "Ce modèle fonctionne avec un compte sans conservation nulle des données. {provider} stocke l’audio et la transcription de tout ce que vous dictez selon ses propres conditions, hors du contrôle de stella. N’y dictez aucune information confidentielle ni aucune donnée client.",
+      "retentionSummary": "{provider} garde l’audio. N’envoyez pas de données client.",
       "title": "Transcrire avec",
       "unavailable": "La transcription par stella AI n’est pas disponible pour le moment. Réessayez plus tard.",
       "unavailableProvider": "Le fournisseur d’IA de votre organisation ne propose pas de transcription.",
@@ -1748,7 +1749,7 @@
       "localMissing": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, pour transcrire sur cet ordinateur.",
       "localMissingCloud": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, ou transcrivez avec stella AI.",
       "modelFailed": "Le modèle de stella AI n’a pas pu être lu : stella AI ne peut pas transcrire pour le moment. Réessayez ou transcrivez sur cet ordinateur.",
-      "retainsData": "Veuillez prendre connaissance des conditions de traitement de {provider}.",
+      "retainsData": "{provider} conserve l’enregistrement et la transcription selon ses propres conditions, hors du contrôle de stella. N’envoyez aucune information confidentielle ni donnée client.",
       "thisComputer": "Cet ordinateur",
       "title": "Transcrire avec",
       "useLocal": "Choisissez cet ordinateur pour transcrire l’enregistrement."
