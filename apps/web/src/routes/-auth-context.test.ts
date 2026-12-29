@@ -1,4 +1,8 @@
-import { QueryClient } from "@tanstack/react-query";
+import {
+  CancelledError,
+  onlineManager,
+  QueryClient,
+} from "@tanstack/react-query";
 import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
@@ -8,6 +12,8 @@ import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { twoFactorRequirementKeys } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { professionalUseOptions } from "@/lib/auth-queries";
+import { sessionOptions } from "@/lib/auth-query-options";
+import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   loadAuthContext,
   loadAuthContextForRootRedirect,
@@ -114,6 +120,146 @@ describe("the signed-in frame's two-factor requirement read", () => {
     professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
   );
   const location = { hash: "", pathname: "/chat", searchStr: "" };
+
+  test.each([
+    "chosen",
+    "same owner",
+    "offline",
+    "500",
+    "changed twice",
+    "ordinary cancellation",
+    "no revert",
+    "second 500",
+  ])(
+    "organization selection during the first statement read: %s",
+    async (scenario) => {
+      const online = onlineManager.isOnline();
+      const key = professionalUseOptions(
+        MEMBER_SESSION.session.userId,
+      ).queryKey;
+      const queryClient = new QueryClient();
+      const uninstall = installSessionCacheGuard(queryClient, {
+        isAuthFlowPage: () => false,
+        reloadDocument: () => {
+          expect.unreachable("Unexpected reload");
+        },
+        reloadDocumentAt: () => {
+          expect.unreachable("Unexpected navigation");
+        },
+      });
+      queryClient.setQueryData(sessionOptions.queryKey, {
+        ...MEMBER_SESSION,
+        session: { ...MEMBER_SESSION.session, activeOrganizationId: null },
+      });
+      const started = Promise.withResolvers<undefined>();
+      const pending = Promise.withResolvers<Response>();
+      const seen: string[] = [];
+      const statement = {
+        status: "accepted",
+        statementVersion: "1",
+        termsVersion: "1",
+        acceptedAt: "2026-01-01T00:00:00.000Z",
+      };
+      const network = spyOn(globalThis, "fetch").mockImplementation(
+        Object.assign(
+          async (input: Parameters<typeof globalThis.fetch>[0]) => {
+            const { pathname } = new URL(
+              input instanceof Request ? input.url : String(input),
+            );
+            seen.push(pathname);
+            if (pathname === "/v1/me/professional-use") {
+              started.resolve(undefined);
+              return await pending.promise;
+            }
+            expect(pathname).toBe("/v1/me/two-factor-requirement");
+            if (scenario === "second 500") {
+              return Response.json({}, { status: 500 });
+            }
+            if (scenario === "changed twice") {
+              queryClient.setQueryData(sessionOptions.queryKey, {
+                ...MEMBER_SESSION,
+                session: {
+                  ...MEMBER_SESSION.session,
+                  activeOrganizationId: "another",
+                },
+              });
+            }
+            return Response.json({
+              status: "not_required",
+              professionalUse: statement,
+            });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      try {
+        const guard = Result.tryPromise({
+          try: async () =>
+            await requireProfessionalUseForSignedInRoute({
+              queryClient,
+              location,
+              entersSignedInFrame: true,
+            }),
+          catch: (error) => error,
+        });
+        await settledWithin(started.promise, {
+          description: "the first statement read",
+        });
+        if (scenario === "offline") {
+          onlineManager.setOnline(false);
+        }
+        const cancellation =
+          scenario === "ordinary cancellation" ||
+          scenario === "same owner" ||
+          scenario === "no revert"
+            ? queryClient.cancelQueries(
+                { queryKey: key },
+                {
+                  silent: scenario !== "ordinary cancellation",
+                  revert: scenario !== "no revert",
+                },
+              )
+            : undefined;
+        if (scenario !== "same owner" && scenario !== "500") {
+          queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+        }
+        await cancellation;
+        pending.resolve(
+          Response.json(
+            { ...statement, statementVersion: "old" },
+            { status: scenario === "500" ? 500 : 200 },
+          ),
+        );
+        const result = await guard;
+        if (scenario === "chosen") {
+          expect(result).toEqual(Result.ok(authContext));
+          expect(queryClient.getQueryData(key)).toMatchObject(statement);
+        } else {
+          expect(result.isErr()).toBe(true);
+          if (result.isErr()) {
+            if (scenario === "500" || scenario === "second 500") {
+              expect(result.error).toMatchObject({ status: 500 });
+            } else {
+              expect(result.error).toBeInstanceOf(CancelledError);
+            }
+          }
+          expect(queryClient.getQueryData(key)).toBeUndefined();
+        }
+        expect(seen).toEqual(
+          scenario === "chosen" ||
+            scenario === "changed twice" ||
+            scenario === "second 500"
+            ? ["/v1/me/professional-use", "/v1/me/two-factor-requirement"]
+            : ["/v1/me/professional-use"],
+        );
+      } finally {
+        onlineManager.setOnline(online);
+        uninstall();
+        network.mockRestore();
+        queryClient.clear();
+      }
+    },
+  );
 
   // The professional-use statement is held unanswered until the test says
   // so; a requirement read chained after it could not start meanwhile. Both
