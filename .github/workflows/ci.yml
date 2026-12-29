@@ -2204,7 +2204,6 @@ jobs:
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/agent-engine...","--filter","stella"]'
         env:
           NPM_TOKEN: ""
@@ -3647,7 +3646,6 @@ jobs:
       - name: Install API script dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/api"]'
           log-file: "${{ runner.temp }}/bun-install/api-test-durations.log"
         env:
@@ -5551,7 +5549,6 @@ jobs:
       - name: Install dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/landing...","--filter","@stll/cli...","--filter","stella"]'
         env:
           # .npmrc references NPM_TOKEN, but PR installs must not expose
@@ -6469,7 +6466,6 @@ jobs:
       - name: Install dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/playwright-tools","--filter","!stella"]'
         env:
           NPM_TOKEN: ""
@@ -6758,7 +6754,6 @@ jobs:
       - name: Install dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: ${{ matrix.target == 'x86_64-pc-windows-msvc' && 'save' || 'restore' }}
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts...","--filter","@stll/desktop...","--filter","!stella"]'
           log-file: "${{ runner.temp }}/bun-install/desktop-windows-dry-run-${{ matrix.target }}.log"
         env:
@@ -6922,7 +6917,6 @@ jobs:
       - name: Install scripts workspace dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine..."]'
           log-file: "${{ runner.temp }}/bun-install/scripts.log"
         env:
@@ -6967,7 +6961,6 @@ jobs:
       - name: Install dependencies
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scan-engine","--filter","stella"]'
           log-file: "${{ runner.temp }}/bun-install/scan-engine-wasm.log"
         env:
@@ -7223,7 +7216,6 @@ jobs:
         if: matrix.os == 'macos'
         uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/api"]'
         env:
           NPM_TOKEN: ""

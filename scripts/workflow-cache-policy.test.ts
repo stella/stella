@@ -678,15 +678,15 @@ const census = (workflows: Record<string, unknown>) =>
     root: fileURLToPath(new URL("..", import.meta.url)),
   });
 
-test("every archived install key has exactly one declared saver and every other key none", () => {
-  const workflows = storeWorkflows();
-  const groups = census(workflows);
+test("no install store is saved while the shared cache has no room for them", () => {
+  const groups = census(storeWorkflows());
   expect(groups.length).toBeGreaterThan(0);
-  for (const group of groups) {
-    expect(group.savers, group.scope).toHaveLength(
-      group.archive === "cached" ? 1 : 0,
-    );
-  }
+  // The dispatched install benchmark measures its own save.
+  expect(
+    groups
+      .flatMap((group) => group.savers)
+      .filter((saver) => !saver.startsWith("manual-checks.yml/")),
+  ).toEqual([]);
   // Browser jobs install everything on Linux x64, where a restore is slower.
   expect(
     groups.find((group) => group.callers.includes("ci.yml/ci-browser"))
