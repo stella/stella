@@ -23,8 +23,8 @@ import {
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import {
   refuseSend,
-  SEND_FAILURES,
   type SendFailure,
+  sendFailures,
 } from "@/__fixtures__/chat-send-refusal";
 import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import {
@@ -792,7 +792,7 @@ const recoverySurfaces: readonly Surface[] = [
 
 test.each(
   recoverySurfaces.flatMap((surface) =>
-    SEND_FAILURES.map(({ refusal }) => ({ ...surface, refusal })),
+    sendFailures(messages).map(({ refusal }) => ({ ...surface, refusal })),
   ),
 )(
   "$surface keeps the draft with its file after $refusal",

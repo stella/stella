@@ -1,20 +1,24 @@
 import { panic } from "better-result";
 
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
+import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 
-export const SEND_FAILURES = [
-  { refusal: "changed page" },
-  { refusal: "usage limit" },
-  { refusal: "plan limit" },
-  { refusal: "offline" },
-  { refusal: "server" },
+import type { LocaleMessages } from "@/i18n/shell-messages";
+
+export const sendFailures = (en: LocaleMessages) => [
+  { refusal: "changed page", text: en.admin.leaveRefusedOrganizationChanged },
+  { refusal: "usage limit", text: en.errors.apiCodes.usageLimitExceeded },
+  { refusal: "plan limit", text: en.errors.apiCodes.usageLimitExceeded },
+  { refusal: "offline", text: en.chat.sendErrorConnectionFailed },
+  { refusal: "server", text: en.errors.api.server },
+  { refusal: "computer", text: en.chat.localRun.refusalPermissionAboveLimit },
 ] as const;
-export type SendFailure = (typeof SEND_FAILURES)[number]["refusal"];
+export type SendFailure = ReturnType<typeof sendFailures>[number]["refusal"];
 
 export const refuseSend = async (kind: SendFailure | "attachment") => {
   switch (kind) {
@@ -34,6 +38,14 @@ export const refuseSend = async (kind: SendFailure | "attachment") => {
       return Response.json(
         { code: "usage_limit_exceeded", message: "Usage limit reached." },
         { status: kind === "usage limit" ? 429 : 402 },
+      );
+    case "computer":
+      return Response.json(
+        {
+          code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
+          message: "The organization does not allow these permissions.",
+        },
+        { status: 403 },
       );
     case "attachment":
       return Response.json(

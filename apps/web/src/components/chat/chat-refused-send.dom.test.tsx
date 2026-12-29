@@ -11,7 +11,6 @@ import {
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
-  CHAT_LOCAL_RUN_REFUSAL,
   CHAT_RUN_TARGET_SOURCE,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
@@ -21,8 +20,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
 import {
   refuseSend,
-  SEND_FAILURES,
   type SendFailure,
+  sendFailures,
 } from "@/__fixtures__/chat-send-refusal";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
@@ -274,16 +273,7 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
         }
       }
       if (!state.allowed) {
-        if (refusal !== undefined) {
-          return await refuseSend(refusal);
-        }
-        return Response.json(
-          {
-            code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
-            message: "The organization does not allow these permissions.",
-          },
-          { status: 403 },
-        );
+        return await refuseSend(refusal ?? "computer");
       }
       const holdsMessage = state.stored.some(({ id }) => id === REFUSED_ID);
       if (intentOf(posted) === CHAT_TURN_INTENT.regenerate && !holdsMessage) {
@@ -629,9 +619,9 @@ test("a send refused before it is stored leaves the page for the composer, and i
   expect(server.unexpected).toEqual([]);
 });
 
-test.each(SEND_FAILURES)(
+test.each(sendFailures(en))(
   "a draft kept after $refusal leaves the earlier answer intact",
-  async ({ refusal: kind }) => {
+  async ({ refusal: kind, text }) => {
     const earlier = [
       stored(FIRST_ID, "user", "First question"),
       stored(FIRST_ANSWER_ID, "assistant", "First answer."),
@@ -653,17 +643,7 @@ test.each(SEND_FAILURES)(
     });
     const page = within(live.view.container);
     expect(page.getByText("First answer.")).toBeDefined();
-    if (kind === "usage limit" || kind === "plan limit") {
-      expect(
-        page.getByText(en.errors.apiCodes.usageLimitExceeded),
-      ).toBeDefined();
-    } else if (kind === "offline") {
-      expect(page.getByText(en.chat.sendErrorConnectionFailed)).toBeDefined();
-    } else if (kind === "changed page") {
-      expect(
-        page.getByText(en.admin.leaveRefusedOrganizationChanged),
-      ).toBeDefined();
-    }
+    expect(page.getByText(text)).toBeDefined();
     expect(server.stored).toEqual(earlier);
     const attempts = server.posted.length;
     const uncertain = kind === "offline" || kind === "server";
@@ -699,7 +679,7 @@ test.each(SEND_FAILURES)(
   },
 );
 
-test.each(SEND_FAILURES)(
+test.each(sendFailures(en))(
   "a new chat keeps its first draft and files after $refusal",
   async ({ refusal: kind }) => {
     const server = serve([], kind);
