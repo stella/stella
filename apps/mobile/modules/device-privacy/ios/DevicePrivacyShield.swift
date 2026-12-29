@@ -11,16 +11,13 @@ final class DevicePrivacyShield {
   private static let blurEnabledKey = "app.stll.devicePrivacy.blurEnabled"
   private static let overlayTag = 0x57E11A
 
-  // Until the interface mounts, use the device language, as the phone does at startup.
+  /// Until the interface mounts, use the device language, as the phone does at startup.
   var language = Locale.current.language.languageCode?.identifier ?? "en"
 
   fileprivate static let resourceBundle: Bundle = {
     let podBundle = Bundle(for: DevicePrivacyShield.self)
-    if let url = podBundle.url(forResource: "DevicePrivacyResources", withExtension: "bundle"),
-       let bundle = Bundle(url: url) {
-      return bundle
-    }
-    return podBundle
+    let url = podBundle.url(forResource: "DevicePrivacyResources", withExtension: "bundle")
+    return url.flatMap { Bundle(url: $0) } ?? podBundle
   }()
 
   private init() {}
@@ -56,7 +53,11 @@ final class DevicePrivacyShield {
       backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       container.contentView.addSubview(backdrop)
 
-      let image = UIImage(named: "wordmark-\(language)", in: Self.resourceBundle, compatibleWith: nil)
+      let image = UIImage(
+        named: "wordmark-\(language)",
+        in: Self.resourceBundle,
+        compatibleWith: nil
+      )
         ?? UIImage(named: "wordmark", in: Self.resourceBundle, compatibleWith: nil)
       let wordmark = UIImageView(image: image?.withRenderingMode(.alwaysTemplate))
       wordmark.tintColor = .label
@@ -69,8 +70,15 @@ final class DevicePrivacyShield {
         wordmark.centerXAnchor.constraint(equalTo: container.contentView.centerXAnchor),
         wordmark.centerYAnchor.constraint(equalTo: container.contentView.centerYAnchor),
         wordmark.heightAnchor.constraint(equalToConstant: 36),
-        wordmark.widthAnchor.constraint(equalToConstant: 36 * (573.0 / 151.0)),
       ])
+      if let size = image?.size, size.height > 0 {
+        wordmark.widthAnchor.constraint(
+          equalTo: wordmark.heightAnchor,
+          multiplier: size.width / size.height
+        ).isActive = true
+      } else {
+        wordmark.widthAnchor.constraint(equalToConstant: 0).isActive = true
+      }
 
       window.addSubview(container)
     }
@@ -97,14 +105,18 @@ private final class HeroGradientImageView: UIImageView {
     contentMode = .scaleAspectFill
     clipsToBounds = true
     isUserInteractionEnabled = false
-    image = UIImage(named: "fluted-glass", in: DevicePrivacyShield.resourceBundle, compatibleWith: nil)
+    image = UIImage(
+      named: "fluted-glass",
+      in: DevicePrivacyShield.resourceBundle,
+      compatibleWith: nil
+    )
     applyAppearance()
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
       self.applyAppearance()
     }
   }
 
-  required init?(coder: NSCoder) {
+  required init?(coder _: NSCoder) {
     nil
   }
 
