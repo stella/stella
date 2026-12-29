@@ -215,7 +215,7 @@ esac
     );
     writeFileSync(
       path.join(dir, "rustc"),
-      "#!/bin/sh\necho 'commit-date: 2026-01-02'\necho 'commit-hash: abcdef'\n",
+      "#!/bin/sh\necho 'rustc stand-in'\n",
       { mode: 0o755 },
     );
     const log = path.join(dir, "attempts");
@@ -236,7 +236,6 @@ esac
           TARGETS: "wasm32-unknown-unknown",
           COMPONENTS: "clippy",
           GITHUB_ENV: path.join(dir, "env"),
-          GITHUB_OUTPUT: path.join(dir, "output"),
         },
       },
     );

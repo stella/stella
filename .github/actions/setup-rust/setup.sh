@@ -46,11 +46,7 @@ if ! ready; then
 fi
 
 rustup default "$TOOLCHAIN" --force-non-host
-version=$(rustc +"$TOOLCHAIN" --version --verbose)
-echo "$version"
-date=$(sed -n 's/^commit-date: //p' <<<"$version")
-hash=$(sed -n 's/^commit-hash: //p' <<<"$version")
-echo "cachekey=${date//-/}${hash:0:4}" >>"$GITHUB_OUTPUT"
+rustc +"$TOOLCHAIN" --version --verbose
 {
   echo "CARGO_HOME=${CARGO_HOME:-${USERPROFILE:-$HOME}/.cargo}"
   echo "CARGO_INCREMENTAL=${CARGO_INCREMENTAL-0}"

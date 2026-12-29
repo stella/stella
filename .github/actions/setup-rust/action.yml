@@ -10,18 +10,10 @@ inputs:
   components:
     description: Comma-separated components
     required: false
-outputs:
-  name:
-    description: Selected toolchain
-    value: ${{ inputs.toolchain }}
-  cachekey:
-    description: Short rustc commit date and hash
-    value: ${{ steps.setup.outputs.cachekey }}
 runs:
   using: composite
   steps:
-    - id: setup
-      shell: bash
+    - shell: bash
       env:
         TOOLCHAIN: ${{ inputs.toolchain }}
         TARGETS: ${{ inputs.targets }}
