@@ -465,7 +465,6 @@ const installFixtureNetwork = () => {
         return Response.json({
           unavailable: [],
           unavailableHere: [],
-          outsideBinding: [],
           catalogIds: [],
         } satisfies WebApiRoutes["chat"]["skill-availability"]["post"]["response"][200]);
       }

@@ -55,7 +55,6 @@ const answer = (
   blockedHere: Readonly<Record<string, readonly ChatSkillContextNeed[]>>,
 ) =>
   chatSkillMenuAvailability({
-    outsideBinding: [],
     catalogIds: [WEB_SKILL, NOWHERE_SKILL, PLAIN_SKILL, EDIT_SKILL],
     unavailable: [{ skillId: NOWHERE_SKILL }],
     unavailableHere: Object.entries(blockedHere).map(([skillId, needs]) => ({
@@ -404,8 +403,7 @@ describe("chatCanUseBrowser", () => {
 
 test("an excluded private skill yields its slug before the menu chooses a winner", () => {
   const availability = chatSkillMenuAvailability({
-    outsideBinding: [WEB_SKILL],
-    catalogIds: [WEB_SKILL, PLAIN_SKILL],
+    catalogIds: [PLAIN_SKILL],
     unavailable: [],
     unavailableHere: [],
   });

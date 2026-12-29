@@ -461,7 +461,6 @@ const serveSavedBuilder = ({
         return Response.json({
           unavailable: [],
           unavailableHere: [],
-          outsideBinding: [],
           catalogIds: installed.map(({ id }) => id),
         });
       }

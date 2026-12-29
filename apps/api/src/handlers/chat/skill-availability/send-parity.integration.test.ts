@@ -292,13 +292,10 @@ const menuOffers = async (
       ({ skillId }) => skillId,
     ),
   );
-  for (const id of result.outsideBinding) {
-    withheld.add(id);
-  }
   const catalog = new Set(result.catalogIds);
   for (const key of ["home", "client"] as const) {
     const id = seededSkillIds.at(SKILL_KEYS.indexOf(key));
-    expect(result.outsideBinding.some((excluded) => excluded === id)).toBe(
+    expect(!result.catalogIds.some((offered) => offered === id)).toBe(
       !chat.matter || chat.pinned === true || chat.embedded === true,
     );
     expect(result.unavailable.some((row) => row.skillId === id)).toBe(false);

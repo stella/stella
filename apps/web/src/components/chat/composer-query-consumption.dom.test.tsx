@@ -203,7 +203,6 @@ for (const eligiblePage of [1, 2]) {
           if (url.pathname.endsWith("/chat/skill-availability")) {
             return Response.json({
               catalogIds: [eligible.id],
-              outsideBinding: [elsewhere.id],
               unavailable: [],
               unavailableHere: [],
             });

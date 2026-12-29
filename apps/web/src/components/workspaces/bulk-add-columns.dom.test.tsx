@@ -79,7 +79,6 @@ test("member can change a manual bulk draft's content type and save while AI dra
         return Response.json({
           unavailable: [],
           unavailableHere: [],
-          outsideBinding: [],
           catalogIds: [],
         });
       }

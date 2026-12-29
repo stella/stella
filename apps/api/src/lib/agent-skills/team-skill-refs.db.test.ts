@@ -6,7 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import {
   listSkillMetadata,
@@ -133,25 +133,19 @@ describe("skill refs in property prompts", () => {
           .where(eq(agentSkills.id, id));
       }
     }
-    const offered = await scopedDb(async (tx) =>
-      promptSkillCatalog({
-        catalog: "team",
-        binding: await readSkillBindingScope(tx, ids.wsA1),
-        installed: await tx
-          .select()
-          .from(agentSkills)
-          .where(
-            and(
-              eq(agentSkills.organizationId, ids.orgA),
-              inArray(agentSkills.id, [...sharedSkillIds, ...caseSkillIds]),
-            ),
-          ),
-        // Both shipped skills currently require tools. Exercise a tool-free
-        // catalog entry against the real shipped instructions.
-        builtIn: listSkillMetadata()
-          .filter(({ name }) => name === shipped || name === shadowed)
-          .map((skill) => ({ ...skill, metadata: {} })),
-      }),
+    const offered = await scopedDb(
+      async (tx) =>
+        await promptSkillCatalog(tx, {
+          catalog: "team",
+          bindingScope: await readSkillBindingScope(tx, ids.wsA1),
+          organizationId: ids.orgA,
+          userId: ids.userAdmin,
+          // Both shipped skills currently require tools. Exercise a tool-free
+          // catalog entry against the real shipped instructions.
+          builtIn: listSkillMetadata()
+            .filter(({ name }) => name === shipped || name === shadowed)
+            .map((skill) => ({ ...skill, metadata: {} })),
+        }),
     );
     const slugs = offered.map(({ slug }) => slug);
     expect(slugs.toSorted()).toEqual(

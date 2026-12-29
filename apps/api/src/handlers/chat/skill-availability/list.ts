@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, or } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -9,10 +9,11 @@ import {
   DEFAULT_CHAT_EDIT_APPLY_MODE,
 } from "@stll/api-contract";
 import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
+import { filterCatalogueByKind } from "@stll/catalogue";
 import { listSkillMetadata } from "@stll/skills";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { AGENT_SKILL_SCOPES, agentSkills } from "@/api/db/schema";
+import { agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   AUTOMATIC_EDIT_BINDING,
@@ -33,16 +34,21 @@ import {
   readSkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
 import {
-  boundSkillCatalog,
-  promptSkillCatalog,
-} from "@/api/lib/agent-skills/prompt-skill-catalog";
+  CUSTOM_SKILL_LIST_LIMIT,
+  customSkillWindow,
+} from "@/api/lib/agent-skills/catalogue-window";
+import { promptSkillCatalog } from "@/api/lib/agent-skills/prompt-skill-catalog";
 import { anySkillRequiresTools } from "@/api/lib/agent-skills/required-tools";
+import {
+  CHAT_SKILL_SOURCE,
+  chatSkillId,
+  readChatSkillCatalog,
+} from "@/api/lib/agent-skills/skills";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys";
@@ -101,9 +107,6 @@ const config = {
     threadId: v.optional(resourceIdSchema("chatThread")),
   }),
 } satisfies HandlerConfig;
-
-const VISIBLE_SKILLS_MAX =
-  LIMITS.agentSkillsPerUser + LIMITS.agentSkillsTeamPerOrganization;
 
 const badRequest = (message: string) =>
   Result.err(new HandlerError({ status: 400, message }));
@@ -204,7 +207,7 @@ type ReadCatalogOptions = {
   userId: SafeId<"user">;
 };
 
-const readCatalog = async (
+const readChatBinding = async (
   tx: Transaction,
   {
     home,
@@ -228,46 +231,39 @@ const readCatalog = async (
       : undefined;
   // As on send, an open file is not a second pinned matter. The
   // file check above already requires it to belong to the home.
-  const binding =
-    home === null
-      ? NO_SKILL_BINDING_SCOPE
-      : await readSkillBindingScope(
-          tx,
-          home,
-          thread === undefined
-            ? contextMatterIds
-            : [...contextMatterIds, ...thread.dataWorkspaceIds],
-        );
-  // A truncated catalog could give a slug to the wrong skill.
-  const installed = await readBounded(
-    tx
-      .select({
-        boundClientId: agentSkills.boundClientId,
-        boundWorkspaceId: agentSkills.boundWorkspaceId,
-        scope: agentSkills.scope,
-        enabled: agentSkills.enabled,
-        id: agentSkills.id,
-        metadata: agentSkills.metadata,
-        slug: agentSkills.slug,
-      })
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.organizationId, organizationId),
-          or(
-            eq(agentSkills.scope, AGENT_SKILL_SCOPES[0]), // "team"
-            eq(agentSkills.userId, userId),
-          ),
-        ),
-      ),
-    VISIBLE_SKILLS_MAX,
-  );
-  if (installed.type === "overflow") {
-    return panic(
-      "Visible skills exceed the team and private installation limits",
-    );
-  }
-  return { binding, installedSkills: installed.rows };
+  return home === null
+    ? NO_SKILL_BINDING_SCOPE
+    : await readSkillBindingScope(
+        tx,
+        home,
+        thread === undefined
+          ? contextMatterIds
+          : [...contextMatterIds, ...thread.dataWorkspaceIds],
+      );
+};
+
+// The tools page lists a display-name window plus curated slugs (at most
+// one private and one team row each). Include both sets in the same read.
+const toolsPageRows = (
+  tx: Transaction,
+  caller: Pick<ReadCatalogOptions, "organizationId" | "userId">,
+) => {
+  const custom = customSkillWindow(caller);
+  return {
+    curated: inArray(
+      agentSkills.slug,
+      filterCatalogueByKind("skill").map(({ slug }) => slug),
+    ),
+    custom: inArray(
+      agentSkills.id,
+      tx
+        .select({ id: agentSkills.id })
+        .from(agentSkills)
+        .where(custom.where)
+        .orderBy(custom.orderBy)
+        .limit(CUSTOM_SKILL_LIST_LIMIT),
+    ),
+  };
 };
 
 type PromptCatalogOptions = Pick<
@@ -291,23 +287,19 @@ const readPromptCatalog = async ({
   userId,
 }: PromptCatalogOptions) =>
   await safeDb(async (tx) => {
-    const { binding, installedSkills } = await readCatalog(tx, {
-      home,
-      threadId: undefined,
-      contextMatterIds: [],
+    const rows = await promptSkillCatalog(tx, {
+      catalog: promptCatalog,
+      bindingScope:
+        home === null
+          ? NO_SKILL_BINDING_SCOPE
+          : await readSkillBindingScope(tx, home),
       organizationId,
       userId,
-    });
-    const rows = promptSkillCatalog({
-      catalog: promptCatalog,
-      binding,
-      installed: installedSkills,
       builtIn,
     });
     return {
       ...formatAvailabilityResponse(new Map()),
       catalogIds: rows.map((row) => row.id),
-      outsideBinding: [],
     };
   });
 
@@ -468,28 +460,34 @@ export const createListUnavailableChatSkills = ({
           : undefined;
       const orgLoad = yield* Result.await(
         safeDb(async (tx) => {
-          const { binding, installedSkills } = await readCatalog(tx, {
+          const caller = {
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+          };
+          const bindingScope = await readChatBinding(tx, {
             home,
             threadId: body.threadId,
             contextMatterIds,
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
+            ...caller,
           });
-          const catalog = boundSkillCatalog({
-            binding,
+          const catalog = await readChatSkillCatalog(tx, {
+            ...caller,
+            bindingScope,
             builtIn: builtInSkills,
-            installed: installedSkills,
+            forMenu: false,
             catalog: "caller",
+            diagnostics: toolsPageRows(tx, caller),
           });
-          // Decide every installed row for the tools page, even those outside this chat.
-          const builtIn = catalog.builtIn.map(({ name, metadata }) => ({
-            id: name,
-            metadata: metadata ?? null,
-          }));
-          const skills = [...installedSkills, ...builtIn];
-          // A page sorted by display name may be missing the winner for a slug.
-          const catalogIds = [...catalog.installed, ...builtIn].map(
-            (row) => row.id,
+          const skills = [
+            ...catalog.rows,
+            ...catalog.skills.flatMap((skill) =>
+              skill.source === CHAT_SKILL_SOURCE.builtIn
+                ? [{ id: skill.name, metadata: skill.metadata ?? null }]
+                : [],
+            ),
+          ];
+          const catalogIds = catalog.skills.map(
+            (skill) => chatSkillId(skill) ?? skill.name,
           );
           const prefetchedOrgData: OrgSkillAvailabilityData | undefined =
             anySkillRequiresTools(skills)
@@ -501,7 +499,6 @@ export const createListUnavailableChatSkills = ({
           return {
             skills,
             prefetchedOrgData,
-            outsideBinding: catalog.outsideBinding,
             catalogIds,
           };
         }),
@@ -530,7 +527,6 @@ export const createListUnavailableChatSkills = ({
 
       return Result.ok({
         ...formatAvailabilityResponse(availability),
-        outsideBinding: orgLoad.outsideBinding,
         catalogIds: orgLoad.catalogIds,
       });
     },

@@ -472,7 +472,6 @@ const serve = ({
         return Response.json({
           unavailable: [],
           unavailableHere: [],
-          outsideBinding: [],
           catalogIds: [],
         });
       }

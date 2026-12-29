@@ -156,7 +156,6 @@ export const chatSkillAvailabilityQuery = ({
 };
 
 type AvailabilityResponse = {
-  outsideBinding: readonly string[];
   catalogIds: readonly string[];
   unavailable: readonly { skillId: string }[];
   unavailableHere: readonly {
@@ -184,14 +183,11 @@ export const chatSkillMenuAvailability = (
   if (data === undefined) {
     return undefined;
   }
-  const outsideBinding = new Set(data.outsideBinding);
   return {
     blockedHere: new Map(
       data.unavailableHere.map(({ needs, skillId }) => [skillId, needs]),
     ),
-    catalogIds: new Set(
-      data.catalogIds.filter((id) => !outsideBinding.has(id)),
-    ),
+    catalogIds: new Set(data.catalogIds),
     hidden: new Set(data.unavailable.map(({ skillId }) => skillId)),
   };
 };

@@ -78,7 +78,6 @@ test("prompt skill read exposes pending and retry without removing the editable 
       return Response.json({
         unavailable: [],
         unavailableHere: [],
-        outsideBinding: [],
         catalogIds: [],
       });
     },
@@ -112,7 +111,6 @@ test("prompt skill read retains the editor and reports a failed refresh of cache
         : Response.json({
             unavailable: [],
             unavailableHere: [],
-            outsideBinding: [],
             catalogIds: [],
           });
     },
