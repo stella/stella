@@ -11,6 +11,24 @@ export APP_VARIANT=development EXPO_NO_GIT_STATUS=1 EXPO_NO_TELEMETRY=1
 RETRY_ATTEMPTS=2 bash ../../scripts/retry.sh \
   bunx --bun expo prebuild --platform android --no-install --clean
 cd android
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_JOB:-} == mobile-build ]]; then
+  proof=$(mktemp -d "$RUNNER_TEMP/manifest-check.XXXXXXXX")
+  cat >"$proof/graph.gradle" <<'GRADLE'
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.findAll { it.path.startsWith(':app:') }.each { task ->
+        graph.getDependencies(task).findAll { it.path.startsWith(':app:') }.each { dep ->
+            println("edge " + task.path + " -> " + dep.path)
+        }
+    }
+}
+GRADLE
+  start=$SECONDS
+  ./gradlew --no-daemon --no-configuration-cache --console=plain --dry-run \
+    -I "$proof/graph.gradle" :app:processReleaseMainManifest 2>&1 |
+    awk '/^edge :app:|^:[^ ]+ SKIPPED$/'
+  echo "Graph $((SECONDS - start)) s"
+  start=$SECONDS
+fi
 # The bundle smoke step already exports the app. Manifest checks only need
 # the merged XML, so leave the release JavaScript and DOM bundle out here.
 # A failed SDK download can leave a version directory that Gradle treats as
@@ -86,3 +104,26 @@ for variant in debug release; do
     done
   done
 done
+
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_JOB:-} == mobile-build ]]; then
+  echo "Without bundle $((SECONDS - start)) s"
+  for variant in debug release; do
+    manifest=$(find "app/build/intermediates/merged_manifest/$variant" -name AndroidManifest.xml)
+    mv "$manifest" "$proof/$variant.xml"
+    echo "Without bundle $variant $(sha256sum <"$proof/$variant.xml")"
+  done
+  start=$SECONDS
+  ./gradlew --no-daemon --no-build-cache --console=plain \
+    :keyboard-dictation:packageDebugResources \
+    :keyboard-dictation:packageReleaseResources \
+    :device-privacy:packageDebugResources \
+    :device-privacy:packageReleaseResources \
+    :app:processDebugMainManifest \
+    :app:processReleaseMainManifest 2>&1 | awk '/^> Task / {print $3}'
+  echo "With bundle $((SECONDS - start)) s"
+  for variant in debug release; do
+    manifest=$(find "app/build/intermediates/merged_manifest/$variant" -name AndroidManifest.xml)
+    echo "With bundle $variant $(sha256sum <"$manifest")"
+    cmp -s "$proof/$variant.xml" "$manifest"
+  done
+fi
