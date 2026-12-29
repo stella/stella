@@ -7,6 +7,11 @@
  * Relative imports only: `migrate.ts` ships as a loose file.
  */
 
+import type { SchemaStepFailure } from "./migration-statement-failure";
+
+export type SchemaStepOutcome =
+  { outcome: "done" } | { outcome: "failed"; failure: SchemaStepFailure };
+
 type OnlineStepKind = "index" | "cutover" | "replacement_drop" | "repair";
 
 export type MigrationTimingRecord =
@@ -21,7 +26,7 @@ export type MigrationTimingRecord =
       laneWaitMs: number | null;
       appliedCount: number | null;
     }
-  | {
+  | ({
       /**
        * One step of the schema phase. The migrator applies the pending set in
        * one transaction, so `apply` is reported per set, naming its migrations.
@@ -32,8 +37,7 @@ export type MigrationTimingRecord =
       durationMs: number;
       attempts: number;
       retriesSpent: number;
-      outcome: "done" | "failed";
-    }
+    } & SchemaStepOutcome)
   | {
       event: "migrate.phase_duration";
       phase: "online";

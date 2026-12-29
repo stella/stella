@@ -777,6 +777,83 @@ if (!runPostgresTests || databaseUrl === undefined) {
       });
     });
 
+    test.each([
+      { stoppedBy: "statement_timeout", sql: "SELECT pg_sleep(30)" },
+      {
+        stoppedBy: "user_request",
+        sql: "SELECT pg_cancel_backend(pg_backend_pid()), pg_sleep(30)",
+      },
+      { stoppedBy: null, sql: "SELECT 'private-value'::integer" },
+    ])(
+      "a failed migration is reported by file and statement, stopped by $stoppedBy",
+      async ({ stoppedBy, sql }) => {
+        const SHORT = "SET statement_timeout = '200ms';";
+        const joined = (...statements: string[]) =>
+          statements.join("--> statement-breakpoint\n");
+        const failureOf = async (files: readonly MigrationFile[]) =>
+          await withBundle(
+            files,
+            async (folder) =>
+              await withScratch(async ({ scratchUrl, openClient }) => {
+                const records: MigrationTimingRecord[] = [];
+                const connection = await openClient().reserve();
+                try {
+                  await rejectionOf(
+                    async () =>
+                      await runMigrations({
+                        connection,
+                        migrationsFolder: folder,
+                        ebs: DISABLED_EBS,
+                        databaseUrl: scratchUrl,
+                        timing: {
+                          clock: () => 0,
+                          emit: (record) => {
+                            records.push(record);
+                          },
+                        },
+                        runOnline: async () => ONLINE_COMPLETE,
+                      }),
+                  );
+                } finally {
+                  await connection.release();
+                }
+                expect(JSON.stringify(records)).not.toContain("private-value");
+                return records.at(1);
+              }),
+          );
+        const inB = { migration: B, position: 2, of: 2 };
+        expect(
+          await failureOf([
+            { name: A, sql: SHORT },
+            { name: B, sql: joined(SHORT, sql) },
+          ]),
+        ).toMatchObject({
+          outcome: "failed",
+          failure: {
+            statement: { places: 1, first: inB, last: inB },
+            stoppedBy,
+          },
+        });
+        // The same text again: the query alone cannot tell which one failed.
+        expect(
+          await failureOf([
+            { name: A, sql: SHORT },
+            { name: B, sql: joined(SHORT, sql) },
+            { name: C, sql: joined(SHORT, sql) },
+          ]),
+        ).toMatchObject({
+          failure: {
+            statement: {
+              places: 2,
+              first: inB,
+              last: { migration: C, position: 2, of: 2 },
+            },
+            stoppedBy,
+          },
+        });
+      },
+    );
+
     /**
      * A held index build reports no completion, keeps the lane open while it
      * waits, and a later run resumes it.
@@ -1399,6 +1476,14 @@ if (!runPostgresTests || databaseUrl === undefined) {
                   step: "apply",
                   migrations: [A, B],
                   outcome: "failed",
+                  failure: {
+                    statement: {
+                      places: 1,
+                      first: { migration: B, position: 2, of: 2 },
+                      last: { migration: B, position: 2, of: 2 },
+                    },
+                    stoppedBy: "lock_timeout",
+                  },
                   attempts: 2,
                   retriesSpent: 1,
                 });
