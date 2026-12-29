@@ -117,7 +117,7 @@ const writing = (text: string) => ({ type: "write", text }) as const;
 test("a comment box follows the answer to what was sent and keeps newer words", async () => {
   await assertProperty(
     "a comment box follows the answer to what was sent and keeps newer words",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom<Kind>("new", "edit"),
       fc.array(step, { minLength: 1, maxLength: 8 }),
       async (kind, steps) => {
