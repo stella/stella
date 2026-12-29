@@ -829,7 +829,10 @@ test("a restore stopped after a committed chunk goes on where it stopped", async
   };
   expect(
     await rejectionOf(restore("run-replace", { write: dying })),
-  ).toBeInstanceOf(Error);
+  ).toMatchObject({
+    message: "A bulk restore chunk failed",
+    cause: { message: "The task was stopped" },
+  });
   const halfway = await writersOf();
   expect(await isLoaded("run-replace")).toBe(false);
   const resumed = await restore("run-replace");

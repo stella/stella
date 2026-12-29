@@ -1171,7 +1171,7 @@ test.each([-1, 1])(
       },
     };
     const until = new Date(NOW.getTime() + 15 * MINUTE_IN_MS);
-    expect(await rejectionOf(runAt(NOW))).toBeInstanceOf(Error);
+    expect(await rejectionOf(runAt(NOW))).toBe(refusal);
     const [source] = await db
       .select({ config: caseLawSources.config })
       .from(caseLawSources)
@@ -1802,16 +1802,17 @@ test("a failed recovery restamps the slice and the same checkpoint cannot retry 
   await seedWholeSourceFailure(sourceId);
   const before = await checkedAtBySlice(sourceId, ["all"]);
   await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
+  const failure = new Error("listing failed again");
   const failingWalk: SourceReconciliation = {
     ...recoveryReconciliation,
     listSlicePage: async (options) => {
       listed.push(options);
-      return await Promise.reject(new Error("listing failed again"));
+      return await Promise.reject(failure);
     },
   };
   expect(
     await rejectionOf(runUnitWith({ sourceId, reconciliation: failingWalk })),
-  ).toBeInstanceOf(Error);
+  ).toBe(failure);
   const after = await checkedAtBySlice(sourceId, ["all"]);
   expect(after.get("all")?.getTime()).toBeGreaterThan(
     before.get("all")?.getTime() ?? 0,
@@ -7047,7 +7048,9 @@ test("a turn cut short between two ledger writes leaves no date unrecorded below
         FOR EACH ROW WHEN (NEW.slice = '${day(-TIP_WINDOW_DAYS)}')
         EXECUTE FUNCTION refuse_owed_slice()`),
     );
-    expect(await rejectionOf(run())).toBeInstanceOf(Error);
+    expect(await rejectionOf(run())).toMatchObject({
+      cause: { message: "refused" },
+    });
   } finally {
     await db.execute(sql.raw("DROP FUNCTION refuse_owed_slice CASCADE"));
   }
