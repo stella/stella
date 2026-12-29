@@ -45,6 +45,7 @@ import {
 const DB_TEST_TIMEOUT_MS = 120_000;
 
 const euSourceId = createSafeId<"caseLawSource">();
+const zeroSenateSourceId = createSafeId<"caseLawSource">();
 const czSourceId = createSafeId<"caseLawSource">();
 const euTwoDigit = createSafeId<"caseLawDecision">();
 const czFourDigit = createSafeId<"caseLawDecision">();
@@ -85,6 +86,10 @@ beforeAll(
         adapterKey: ADAPTER_KEYS.EU_ECJ,
         id: euSourceId,
         name: "court of justice",
+      }),
+      caseLawSourceRow({
+        adapterKey: ADAPTER_KEYS.CZ_NSS,
+        id: zeroSenateSourceId,
       }),
       caseLawSourceRow({ adapterKey: "open", id: czSourceId, name: "open" }),
     ]);
@@ -207,3 +212,113 @@ test("the exact filter keeps the decision the lookup read in the other year form
     czFourDigit,
   ]);
 });
+
+const zeroSenatePrefixes = ["0", "000000", "00 00"] as const;
+const zeroSenateSeparators = [" ", ""] as const;
+
+// timeout: bounded embedded Postgres fixtures exercise indexed legacy identity paths.
+test.each(
+  (["citation-key", "identifier", "family-key"] as const).flatMap(
+    (mode, index) =>
+      zeroSenatePrefixes.flatMap((zeroPrefix, prefixIndex) =>
+        zeroSenateSeparators.flatMap((separator, separatorIndex) => [
+          {
+            mode,
+            ordinal:
+              42 +
+              (index * zeroSenatePrefixes.length + prefixIndex) *
+                zeroSenateSeparators.length +
+              separatorIndex,
+            storedZero: true,
+            zeroPrefix,
+            separator,
+          },
+          {
+            mode,
+            ordinal:
+              42 +
+              (index * zeroSenatePrefixes.length + prefixIndex) *
+                zeroSenateSeparators.length +
+              separatorIndex,
+            storedZero: false,
+            zeroPrefix,
+            separator,
+          },
+        ]),
+      ),
+  ),
+)(
+  "Czech zero senate reads legacy $mode identities in both directions ($storedZero/$zeroPrefix/$separator)",
+  async ({ mode, ordinal, storedZero, zeroPrefix, separator }) => {
+    const base = `Ts ${ordinal}/2003`;
+    const stored = storedZero ? `${zeroPrefix}${separator}${base}` : base;
+    const query = storedZero ? base : `${zeroPrefix}${separator}${base}`;
+    const printed = mode === "family-key" ? `${stored} - 46` : stored;
+    const db = drizzle({ client });
+    const sourceId = storedZero ? zeroSenateSourceId : czSourceId;
+    const id = createSafeId<"caseLawDecision">();
+    const positiveId = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values([
+      {
+        id,
+        sourceId,
+        sourceDocumentId: `legacy-${mode}-${storedZero ? "zero" : "bare"}-${ordinal}`,
+        country: "CZE",
+        court: "Nejvyšší soud",
+        language: "cs",
+        caseNumber: printed,
+        citationKey: mode === "identifier" ? null : citationKeyOf(printed),
+        docketFamilyKey:
+          mode === "family-key"
+            ? `${storedZero ? zeroPrefix.replaceAll(" ", "") : ""}ts${ordinal}/2003`
+            : null,
+      },
+      {
+        id: positiveId,
+        sourceId: czSourceId,
+        sourceDocumentId: `positive-${mode}-${storedZero ? "zero" : "bare"}-${ordinal}`,
+        country: "CZE",
+        court: "Nejvyšší soud",
+        language: "cs",
+        caseNumber: `1 ${base}`,
+        citationKey: citationKeyOf(`1 ${base}`),
+        docketFamilyKey: `1ts${ordinal}/2003`,
+      },
+    ]);
+    if (mode === "identifier") {
+      const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+      await db.insert(caseLawDecisionIdentifiers).values({
+        decisionId: id,
+        type,
+        value: stored,
+        normalizedValue: normalizeDecisionIdentifierValueIn(
+          "CZE",
+          type,
+          stored,
+        ),
+      });
+    }
+    const ids = await idsRead("CZE", query);
+    expect(ids).toContain(id);
+    expect(ids).not.toContain(positiveId);
+    expect(await idsRead("CZE", query.replace("2003", "2004"))).not.toContain(
+      id,
+    );
+    if (mode === "family-key") {
+      const selected = await lookupDecisionsByIdentity({
+        readingLanguages: ["en"],
+        caseLawDb,
+        country: "CZE",
+        locator: {
+          kind: "docket",
+          value: `${query}-46`,
+          family: query,
+          selector: { kind: "sheet", value: "46" },
+        },
+      });
+      expect(selected.map((row) => row.id)).toContain(id);
+      expect(selected.map((row) => row.id)).not.toContain(positiveId);
+    }
+  },
+  DB_TEST_TIMEOUT_MS,
+);
