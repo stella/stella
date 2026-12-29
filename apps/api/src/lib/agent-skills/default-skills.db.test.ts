@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -142,7 +143,7 @@ describe("default skills for a new membership", () => {
     });
   });
 
-  test("accepting an invitation installs the new member's defaults", async () => {
+  const inviteMember = async () => {
     const auth = getAuth();
     const owner = await signInHuman(
       `default-skills-inviter-${Bun.randomUUIDv7()}@stella.dev`,
@@ -156,21 +157,28 @@ describe("default skills for a new membership", () => {
       headers: owner.headers(),
     });
 
-    await auth.api.acceptInvitation({
-      body: { invitationId: invitation.id },
-      headers: invitee.headers(),
-    });
+    return {
+      membership: {
+        organizationId,
+        userId: brandPersistedUserId(invitee.userId),
+      },
+      accept: async () =>
+        await auth.api.acceptInvitation({
+          body: { invitationId: invitation.id },
+          headers: invitee.headers(),
+        }),
+    };
+  };
 
-    await expectDefaults({
-      organizationId,
-      userId: brandPersistedUserId(invitee.userId),
-    });
+  test("accepting an invitation installs the new member's defaults", async () => {
+    const { accept, membership } = await inviteMember();
+    await accept();
+    await expectDefaults(membership);
   });
 
-  test("membership commits when both starter seeding and reporting fail", async () => {
-    const owner = await signInHuman(
-      `default-skills-report-${Bun.randomUUIDv7()}@stella.dev`,
-    );
+  test("invitation acceptance commits membership when both starter seeding and reporting fail", async () => {
+    const { accept, membership } = await inviteMember();
+    const { organizationId, userId } = membership;
     const read = spyOn(
       capacity,
       "availablePrivateSkills",
@@ -179,9 +187,8 @@ describe("default skills for a new membership", () => {
       throw new TypeError("Capture unavailable");
     });
     try {
-      const organizationId = await createOrganization(owner);
-      const userId = brandPersistedUserId(owner.userId);
-      expect(report).toHaveBeenCalledTimes(1);
+      // Read back the membership even if the request rejected.
+      const accepted = await Result.tryPromise(accept);
       expect(
         await testDb
           .select({ id: member.userId })
@@ -193,8 +200,10 @@ describe("default skills for a new membership", () => {
             ),
           ),
       ).toEqual([{ id: userId }]);
-      expect(await memberSkills({ organizationId, userId })).toEqual([]);
-      expect(await skillCreationAudits({ organizationId, userId })).toEqual([]);
+      expect(accepted.isOk()).toBe(true);
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(await memberSkills(membership)).toEqual([]);
+      expect(await skillCreationAudits(membership)).toEqual([]);
     } finally {
       report.mockRestore();
       read.mockRestore();
