@@ -335,8 +335,22 @@ const runScript = async (
       );
       chmodSync(file, 0o755);
     }
+    // The pause between two reads is real time; here only its length counts.
+    const preload = path.join(directory, "no-pause.ts");
+    writeFileSync(
+      preload,
+      `import { appendFileSync } from "node:fs";
+Bun.sleep = async (ms) => appendFileSync(${JSON.stringify(path.join(directory, "calls"))}, "pause " + ms + "\\n");
+`,
+    );
     const run = Bun.spawn(
-      [process.execPath, "scripts/migration-rehearsal-base.ts", command],
+      [
+        process.execPath,
+        "--preload",
+        preload,
+        "scripts/migration-rehearsal-base.ts",
+        command,
+      ],
       {
         cwd: root,
         env: {
@@ -372,7 +386,6 @@ const runScript = async (
   }
 };
 
-// timeout: two real reads are ten seconds apart
 test("the workflow step asks production twice and hands on its release", async () => {
   const run = await runScript(
     "choose",
@@ -386,11 +399,12 @@ test("the workflow step asks production twice and hands on its release", async (
     .split("\n")
     .filter((line) => line.startsWith("curl "));
   expect(asked).toHaveLength(2);
+  expect(run.calls).toContain("pause 10000\n");
   for (const line of asked) {
     expect(line).toContain("--max-time 10");
     expect(line.endsWith(PRODUCTION_READY_URL)).toBe(true);
   }
-}, 30_000);
+});
 
 test("the workflow step elsewhere uses the committed record without a network call", async () => {
   const run = await runScript(
