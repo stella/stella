@@ -20,6 +20,8 @@ import downloadDraft, {
   createDraftDownload,
 } from "@/api/handlers/entities/recovery-drafts/download";
 import listDrafts from "@/api/handlers/entities/recovery-drafts/list";
+import type downloadMatterDraft from "@/api/handlers/entities/recovery-drafts/matter/download";
+import type listMatterDrafts from "@/api/handlers/entities/recovery-drafts/matter/list";
 import { unwrapStatus } from "@/api/http/status";
 import {
   AUDIT_ACTION,
@@ -49,6 +51,8 @@ import {
   writeScalingViolations,
 } from "@/api/tests/read-scaling/measurement";
 import {
+  matterRecoveryDraftDownloadScalingScenario,
+  matterRecoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
   recoveryDraftListScalingScenario,
 } from "@/api/tests/read-scaling/recovery-drafts";
@@ -227,7 +231,12 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
         await changeSession("revoked", now);
         expect(await list("owner")).toEqual(expected);
 
-        const downloads = async () =>
+        // A download from the matter names the edit: its document may be gone.
+        const downloads = async (
+          resourceType:
+            | typeof AUDIT_RESOURCE_TYPE.ENTITY
+            | typeof AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION = AUDIT_RESOURCE_TYPE.ENTITY,
+        ) =>
           await createScopedDb(
             database,
             scope,
@@ -246,7 +255,7 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
                     eq(auditLogs.organizationId, organizationId),
                     eq(auditLogs.workspaceId, workspaceId),
                     eq(auditLogs.action, AUDIT_ACTION.DOWNLOAD),
-                    eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.ENTITY),
+                    eq(auditLogs.resourceType, resourceType),
                   ),
                 ),
           );
@@ -382,12 +391,44 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
           const attachment = await recoveryDraftDownloadScalingScenario.measure(
             downloadInput("owner", entityId),
           );
-          expect(page.newest).toBe(session.id);
-          expect(page.statements).toBeGreaterThan(0);
-          expect(page.transactionRoundTrips).toBeGreaterThan(0);
-          expect(attachment.transactionRoundTrips).toBeGreaterThan(0);
-          expect(attachment.hash).toBe(session.checkpointSha256Hex);
-          return { page, attachment };
+          const matterRoot = `https://example.test/v1/entities/${workspaceId}/recovery-drafts`;
+          const matterPage =
+            await matterRecoveryDraftListScalingScenario.measure(
+              createTestHandlerContext<
+                Parameters<typeof listMatterDrafts.handler>[0]
+              >({
+                ...context("owner", matterRoot),
+                route: "/v1/entities/:workspaceId/recovery-drafts",
+                params: { workspaceId },
+                query: {},
+              }),
+            );
+          const matterAttachment =
+            await matterRecoveryDraftDownloadScalingScenario.measure(
+              createTestHandlerContext<
+                Parameters<typeof downloadMatterDraft.handler>[0]
+              >({
+                ...context("owner", `${matterRoot}/${session.id}`),
+                route: "/v1/entities/:workspaceId/recovery-drafts/:sessionId",
+                params: { workspaceId, sessionId: session.id },
+              }),
+            );
+          for (const { newest, statements, transactionRoundTrips } of [
+            page,
+            matterPage,
+          ]) {
+            expect(newest).toBe(session.id);
+            expect(statements).toBeGreaterThan(0);
+            expect(transactionRoundTrips).toBeGreaterThan(0);
+          }
+          for (const { hash, transactionRoundTrips } of [
+            attachment,
+            matterAttachment,
+          ]) {
+            expect(transactionRoundTrips).toBeGreaterThan(0);
+            expect(hash).toBe(session.checkpointSha256Hex);
+          }
+          return { page, attachment, matterPage, matterAttachment };
         };
         const store = startFakeS3();
         try {
@@ -404,27 +445,37 @@ describe.skipIf(!enabled)("recovery drafts (PostgreSQL)", () => {
           );
           const small = await measureWithOlderDrafts(10 - 1);
           const large = await measureWithOlderDrafts(200 - 10);
-          expect(small.page.rows).toBe(10);
-          expect(large.page.rows).toBe(50);
-          expect(
-            readScalingViolations({
-              small: small.page,
-              large: large.page,
-              // Resource visibility (2), then scoped access and list (5).
-              budget: { maxStatements: 7, maxTransactionRoundTrips: 4 },
-            }),
-          ).toEqual([]);
-          expect(
-            writeScalingViolations({
-              small: small.attachment,
-              large: large.attachment,
-              // The same lookup, then a second grant (5), field read and lock (2), and audit.
-              budget: { maxStatements: 15, maxTransactionRoundTrips: 6 },
-            }),
-          ).toEqual([]);
+          for (const listed of ["page", "matterPage"] as const) {
+            expect(small[listed].rows).toBe(10);
+            expect(large[listed].rows).toBe(50);
+            expect(
+              readScalingViolations({
+                small: small[listed],
+                large: large[listed],
+                // Resource visibility (2), then scoped access and list (5).
+                budget: { maxStatements: 7, maxTransactionRoundTrips: 4 },
+              }),
+            ).toEqual([]);
+          }
+          for (const file of ["attachment", "matterAttachment"] as const) {
+            expect(
+              writeScalingViolations({
+                small: small[file],
+                large: large[file],
+                // The same lookup, then a second grant (5), field read and lock (2), and audit.
+                budget: { maxStatements: 15, maxTransactionRoundTrips: 6 },
+              }),
+            ).toEqual([]);
+          }
           expect(
             (await downloads()).filter(({ actor }) => actor === actors.owner),
           ).toHaveLength(2);
+          expect(
+            await downloads(AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION),
+          ).toEqual([
+            { actor: actors.owner, document: session.id },
+            { actor: actors.owner, document: session.id },
+          ]);
         } finally {
           store.stop();
         }
