@@ -557,7 +557,6 @@
     "rates": {
       "addRate": "Pridėti įkainį",
       "askForRate": "Šiai bylai, asmeniui ir datai nenustatytas įkainis. Paprašykite administratoriaus jį nustatyti arba registruokite laiką kaip neapmokestinamą.",
-      "chooseCurrency": "Pasirinkite",
       "clearBillableOrAdd": "Šiai bylai, asmeniui ir datai nenustatytas galiojantis įkainis. Pridėkite įkainį arba panaikinkite žymą „{billable}“.",
       "clearBillableOrAsk": "Šiai bylai, asmeniui ir datai nenustatytas įkainis. Paprašykite administratoriaus jį nustatyti arba panaikinkite žymą „{billable}“.",
       "competingRate": "Per tą laiką nustatytas {current} valandinis įkainis. Laikas bus įrašytas taikant šį įkainį, o ne jūsų įvestą {entered}.",

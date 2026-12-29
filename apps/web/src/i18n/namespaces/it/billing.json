@@ -557,7 +557,6 @@
     "rates": {
       "addRate": "Aggiungi tariffa",
       "askForRate": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o registra questo tempo come non fatturabile.",
-      "chooseCurrency": "Scegli",
       "clearBillableOrAdd": "Nessuna tariffa in vigore è impostata per questa pratica, persona e data. Aggiungi una tariffa o deseleziona «{billable}».",
       "clearBillableOrAsk": "Nessuna tariffa è impostata per questa pratica, persona e data. Chiedi a un amministratore di impostarne una o deseleziona «{billable}».",
       "competingRate": "Nel frattempo la tariffa oraria è stata fissata a {current}. Il tempo verrà registrato a questa tariffa, non a {entered}.",

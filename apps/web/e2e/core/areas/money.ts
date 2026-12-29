@@ -356,7 +356,7 @@ export const moneyArea = {
     },
     "first-matter-rate": {
       pattern: /^PUT \/v1\/rates\/(?<workspaceId>[^/]+)\/first$/u,
-      domain: "rates.first",
+      domain: "rates",
     },
     "create-rate-table": {
       pattern: /^PUT \/v1\/rates\/(?<workspaceId>[^/]+)$/u,

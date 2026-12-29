@@ -557,7 +557,6 @@
     "rates": {
       "addRate": "Adicionar taxa",
       "askForRate": "Não há uma taxa definida para este caso, esta pessoa e esta data. Peça a um administrador para definir uma ou registre o tempo como não faturável.",
-      "chooseCurrency": "Escolher",
       "clearBillableOrAdd": "Não há uma taxa vigente para este caso, esta pessoa e esta data. Adicione uma taxa ou desmarque “{billable}”.",
       "clearBillableOrAsk": "Não há uma taxa definida para este caso, esta pessoa e esta data. Peça a um administrador para definir uma ou desmarque “{billable}”.",
       "competingRate": "A tarifa por hora foi definida como {current}. Seu tempo será registrado com essa tarifa, não com a de {entered}.",

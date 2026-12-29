@@ -396,7 +396,6 @@
     "conflict": {
       "changed": "Soubor se v SharePointu změnil dříve, než do něj dorazila verze uložená zde. Tato verze zůstává v historii verzí.",
       "changedInSharepoint": "Tento soubor se v SharePointu změnil. Novější verze bude přidána po skončení úprav.",
-      "choose": "Vybrat",
       "compareDescription": "Uložit porovnání verze ze SharePointu s verzí uloženou zde jako verzi ke kontrole. Aktuální verze se nemění.",
       "compared": "Porovnání bylo uloženo jako verze {versionNumber, number}.",
       "copyNotSaved": "Kopie nebyla uložena do SharePointu",

@@ -396,7 +396,6 @@
     "conflict": {
       "changed": "Fail muutus SharePointis enne, kui siin salvestatud versioon sinna jõudis. See versioon jääb versiooniajalukku.",
       "changedInSharepoint": "See fail muutus SharePointis. Uuem versioon lisatakse, kui redigeerimine lõpeb.",
-      "choose": "Vali",
       "compareDescription": "Salvestage SharePointi versiooni ja siin salvestatud versiooni võrdlus ülevaatamiseks versioonina. Kehtiv versioon ei muutu.",
       "compared": "Võrdlus salvestati versioonina {versionNumber, number}.",
       "copyNotSaved": "Koopiat ei salvestatud SharePointi",

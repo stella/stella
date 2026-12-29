@@ -396,7 +396,6 @@
     "conflict": {
       "changed": "Il file è cambiato in SharePoint prima che la tua versione potesse esservi salvata. Ora la versione corrente è quella di SharePoint; la tua resta nella cronologia delle versioni.",
       "changedInSharepoint": "Questo file è cambiato in SharePoint. La versione più recente viene aggiunta al termine della modifica.",
-      "choose": "Scegli",
       "compareDescription": "Salva come versione da esaminare un confronto tra la versione di SharePoint e la tua. La versione di SharePoint resta quella corrente.",
       "compared": "Confronto salvato come versione {versionNumber, number}.",
       "copyNotSaved": "La copia non è stata salvata su SharePoint",

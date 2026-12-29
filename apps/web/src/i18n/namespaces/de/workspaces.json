@@ -396,7 +396,6 @@
     "conflict": {
       "changed": "Die Datei wurde in SharePoint geändert, bevor eine hier gespeicherte Version dort ankam. Diese Version bleibt im Versionsverlauf.",
       "changedInSharepoint": "Diese Datei wurde in SharePoint geändert. Die neuere Version wird hinzugefügt, wenn die Bearbeitung endet.",
-      "choose": "Auswählen",
       "compareDescription": "Einen Vergleich der SharePoint-Version mit der hier gespeicherten Version als Version zur Prüfung speichern. Die aktuelle Version ändert sich nicht.",
       "compared": "Vergleich als Version {versionNumber, number} gespeichert.",
       "copyNotSaved": "Die Kopie wurde nicht in SharePoint gespeichert",

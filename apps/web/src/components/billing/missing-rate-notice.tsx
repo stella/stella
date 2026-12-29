@@ -79,7 +79,7 @@ const useRateWrite = () => {
   const queryClient = useQueryClient();
   return useIdempotentMutation({
     mutationFn: resourceMutation({
-      mutation: "createRateEntry",
+      mutation: "createTimeEntryRate",
       queryClient,
       mutationFn: async (draft: DraftRate, replay: IdempotentRequest) => {
         const {
@@ -218,8 +218,17 @@ const useFirstCurrency = (first: boolean) => {
           .find((profile) => profile.isDefault)?.defaultCurrency ?? ""),
   };
 };
-const beforeNextRate = (date: string | undefined) =>
-  date ? Temporal.PlainDate.from(date).subtract({ days: 1 }).toString() : null;
+const beforeNextRate = (
+  rates: readonly { effectiveFrom: string }[] | undefined,
+  date: string,
+) => {
+  const next = rates?.find((line) => line.effectiveFrom > date);
+  return next
+    ? Temporal.PlainDate.from(next.effectiveFrom)
+        .subtract({ days: 1 })
+        .toString()
+    : null;
+};
 const Editor = ({ form, grant, workspaceId }: EditorProps) => {
   const t = useTranslations();
   const { rate } = form;
@@ -269,12 +278,11 @@ const Editor = ({ form, grant, workspaceId }: EditorProps) => {
       <Retry form={form} message={t("common.unavailable")} retry={retry} />
     );
   }
-  const general =
-    lines.data?.filter(
-      (line) => line.userId === userId && line.activityCodeId === null,
-    ) ?? [];
+  const general = lines.data?.filter(
+    (line) => line.userId === userId && line.activityCodeId === null,
+  );
   if (
-    general.some(
+    general?.some(
       (line) =>
         line.effectiveFrom <= date &&
         (!line.effectiveTo || line.effectiveTo >= date),
@@ -288,8 +296,7 @@ const Editor = ({ form, grant, workspaceId }: EditorProps) => {
       />
     );
   }
-  const next = general.find((line) => line.effectiveFrom > date);
-  const end = beforeNextRate(next?.effectiveFrom);
+  const end = beforeNextRate(general, date);
   const currency = table?.currency ?? profiles.currency;
   return (
     <Price
@@ -417,7 +424,7 @@ const Price = ({
               }}
             >
               <SelectTrigger className="w-full min-w-0" id={`${id}-currency`}>
-                <SelectValue placeholder={t("billing.rates.chooseCurrency")} />
+                <SelectValue placeholder={t("common.choose")} />
               </SelectTrigger>
               <SelectPopup>
                 {Intl.supportedValuesOf("currency").map((code) => (

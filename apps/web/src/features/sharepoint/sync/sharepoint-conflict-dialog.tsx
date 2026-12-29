@@ -763,7 +763,7 @@ const LinkedEditorNotice = ({
           <ReviewOutOfDateNotice
             {...(notice === SHAREPOINT_EDITOR_NOTICE.conflict
               ? {
-                  actionLabel: t("sharepoint.conflict.choose"),
+                  actionLabel: t("common.choose"),
                   onAction: () => conflictPrompt.onOpenChange(true),
                 }
               : {})}
@@ -810,7 +810,7 @@ export const SharepointConflictEntry = ({
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs">{t("sharepoint.conflict.notice")}</p>
           <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-            {t("sharepoint.conflict.choose")}
+            {t("common.choose")}
           </Button>
         </div>
       )}

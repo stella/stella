@@ -557,7 +557,6 @@
     "rates": {
       "addRate": "Dodaj stawkę",
       "askForRate": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie lub zapisz czas jako niepodlegający rozliczeniu.",
-      "chooseCurrency": "Wybierz",
       "clearBillableOrAdd": "Nie ustawiono obowiązującej stawki dla tej sprawy, osoby i daty. Dodaj stawkę lub odznacz „{billable}”.",
       "clearBillableOrAsk": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie lub odznacz „{billable}”.",
       "competingRate": "W międzyczasie ustalono stawkę godzinową w wysokości {current}. Czas zostanie zapisany z tą stawką, a nie z kwotą {entered}.",

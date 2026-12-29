@@ -396,7 +396,6 @@
     "conflict": {
       "changed": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. Šī versija paliek versiju vēsturē.",
       "changedInSharepoint": "Šis fails SharePoint ir mainījies. Jaunākā versija tiks pievienota, kad rediģēšana beigsies.",
-      "choose": "Izvēlēties",
       "compareDescription": "Saglabāt SharePoint versijas un šeit saglabātās versijas salīdzinājumu kā versiju pārskatīšanai. Pašreizējā versija nemainās.",
       "compared": "Salīdzinājums saglabāts kā versija {versionNumber, number}.",
       "copyNotSaved": "Kopija netika saglabāta pakalpojumā SharePoint",

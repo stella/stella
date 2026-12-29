@@ -557,7 +557,6 @@
     "rates": {
       "addRate": "Přidat sazbu",
       "askForRate": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zaznamenejte čas jako nefakturovatelný.",
-      "chooseCurrency": "Vyberte",
       "clearBillableOrAdd": "Pro tento spis, osobu a datum není nastavena platná sazba. Přidejte sazbu, nebo zrušte zaškrtnutí „{billable}“.",
       "clearBillableOrAsk": "Pro tento spis, osobu a datum není nastavena sazba. Požádejte správce o její nastavení, nebo zrušte zaškrtnutí „{billable}“.",
       "competingRate": "Hodinová sazba je mezitím nastavená na {current}. Čas se uloží s touto sazbou, ne s vašimi {entered}.",

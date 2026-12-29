@@ -396,7 +396,6 @@
     "conflict": {
       "changed": "Failas SharePoint pasikeitė anksčiau, nei ten pateko čia išsaugota versija. Ta versija lieka versijų istorijoje.",
       "changedInSharepoint": "Šis failas SharePoint pasikeitė. Naujesnė versija bus pridėta baigus redaguoti.",
-      "choose": "Pasirinkti",
       "compareDescription": "Išsaugoti SharePoint versijos ir čia išsaugotos versijos palyginimą kaip versiją peržiūrai. Dabartinė versija nesikeičia.",
       "compared": "Palyginimas išsaugotas kaip versija {versionNumber, number}.",
       "copyNotSaved": "Kopija neišsaugota SharePoint",

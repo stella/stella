@@ -557,7 +557,6 @@
     "rates": {
       "addRate": "Ajouter un tarif",
       "askForRate": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou enregistrez ce temps comme non facturable.",
-      "chooseCurrency": "Choisir",
       "clearBillableOrAdd": "Aucun taux applicable n’est défini pour ce dossier, cette personne et cette date. Ajoutez un taux ou décochez « {billable} ».",
       "clearBillableOrAsk": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou décochez « {billable} ».",
       "competingRate": "Le tarif horaire a entre-temps été fixé à {current}. Votre temps sera enregistré à ce tarif, et non à {entered}.",

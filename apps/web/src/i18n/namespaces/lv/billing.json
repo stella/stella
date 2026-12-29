@@ -557,7 +557,6 @@
     "rates": {
       "addRate": "Pievienot likmi",
       "askForRate": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai reģistrējiet laiku kā neapmaksājamu.",
-      "chooseCurrency": "Izvēlēties",
       "clearBillableOrAdd": "Šai lietai, personai un datumam nav noteikta spēkā esoša likme. Pievienojiet likmi vai noņemiet atzīmi “{billable}”.",
       "clearBillableOrAsk": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai noņemiet atzīmi “{billable}”.",
       "competingRate": "Pa šo laiku stundas likme ir noteikta {current} apmērā. Laiks tiks reģistrēts ar šo likmi, nevis ar ievadīto likmi {entered}.",

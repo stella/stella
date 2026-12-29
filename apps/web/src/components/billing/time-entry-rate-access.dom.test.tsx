@@ -692,9 +692,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
       messages.billing.rates.hourlyRate,
     );
     const currency = screen.getByLabelText(messages.common.currency);
-    expect(currency.textContent).toContain(
-      messages.billing.rates.chooseCurrency,
-    );
+    expect(currency.textContent).toContain(messages.common.choose);
     fireEvent.change(input, { target: { value: "100" } });
     await press(messages.billing.rates.saveRateAndLogTime);
     expect(rateWrites).toHaveLength(0);

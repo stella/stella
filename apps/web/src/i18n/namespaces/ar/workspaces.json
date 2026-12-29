@@ -396,7 +396,6 @@
     "conflict": {
       "changed": "تغيّر الملف في SharePoint قبل أن يصل إليه إصدار محفوظ هنا. يبقى ذلك الإصدار في سجل الإصدارات.",
       "changedInSharepoint": "تغيّر هذا الملف في SharePoint. سيُضاف الإصدار الأحدث عند انتهاء التحرير.",
-      "choose": "اختر",
       "compareDescription": "احفظ مقارنة بين إصدار SharePoint والإصدار المحفوظ هنا كإصدار للمراجعة. لا يتغيّر الإصدار الحالي.",
       "compared": "حُفظت المقارنة كالإصدار {versionNumber, number}.",
       "copyNotSaved": "لم تُحفظ النسخة في SharePoint",
