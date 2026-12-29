@@ -278,7 +278,10 @@ const visualLoaders = {
         ]);
       return {
         default: () => (
-          <ChatCitationsPlayground cassette={CHAT_ANSWER_FOOTER_CASSETTE} />
+          <ChatCitationsPlayground
+            cassette={CHAT_ANSWER_FOOTER_CASSETTE}
+            stickyUserMessages
+          />
         ),
       };
     },

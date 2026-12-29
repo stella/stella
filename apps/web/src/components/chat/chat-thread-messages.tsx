@@ -106,10 +106,8 @@ import {
   ChevronRightIcon,
   CircleDashedIcon,
   ClockIcon,
-  EllipsisIcon,
   PaperclipIcon,
   RotateCcwIcon,
-  XIcon,
 } from "@stll/ui/icons";
 import { StatusMark } from "@stll/ui/status-mark";
 import { SwapText } from "@stll/ui/swap-text";
@@ -186,7 +184,6 @@ import {
   stickyUserHeaderLayout,
 } from "@/components/chat/chat-thread-messages.logic";
 import { ChatTranscriptCopy } from "@/components/chat/chat-transcript-copy";
-import { ChatTurnDuration } from "@/components/chat/chat-turn-duration";
 import { ChatTurnStatus } from "@/components/chat/chat-turn-status";
 import { turnPhaseFromParts } from "@/components/chat/chat-turn-status.logic";
 import type {
@@ -314,6 +311,7 @@ import {
   EarlierVersionComments,
   MessageCommentButton,
   MessageComments,
+  useMessageCommentCount,
 } from "@/features/chat/comments/thread-comments";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
@@ -629,6 +627,7 @@ type ChatMessageNodeProps = {
   followUps: ChatThreadMessagesProps["followUps"];
   isAwaitingUser: boolean;
   isGenerating: boolean;
+  isLastAnswer: boolean;
   isLatestAssistantMessage: boolean;
   message: ChatUIMessage;
   onAnswerEdited: ChatThreadMessagesProps["onAnswerEdited"];
@@ -671,6 +670,7 @@ const ChatMessageNodeImpl = ({
   followUps,
   isAwaitingUser,
   isGenerating,
+  isLastAnswer,
   isLatestAssistantMessage,
   message,
   onAnswerEdited,
@@ -704,7 +704,13 @@ const ChatMessageNodeImpl = ({
       surface="chat-message"
     >
       <Message
-        className="group/answer"
+        className={cn(
+          "group/answer",
+          // Only the standalone transcript reserves space between turns.
+          // Keep the full height when sources, comments or suggestions follow.
+          !isLatestAssistantMessage &&
+            "last:has-[[data-chat-answer-footer]:last-child>[data-chat-answer-actions]:only-child]:-mb-(--answer-gap-credit)",
+        )}
         from={message.role}
         data-chat-message-id={message.id}
       >
@@ -770,7 +776,7 @@ const ChatMessageNodeImpl = ({
                           onContinue={continuePaused}
                         >
                           <AnswerFooterMeta
-                            latest={isLatestAssistantMessage}
+                            latest={isLastAnswer}
                             attribution={attribution}
                             canFork={canFork}
                             canRetry={canRetry}
@@ -843,6 +849,7 @@ const areAssistantStatePropsEqual = (
   prev.followUps === next.followUps &&
   prev.isAwaitingUser === next.isAwaitingUser &&
   prev.isGenerating === next.isGenerating &&
+  prev.isLastAnswer === next.isLastAnswer &&
   prev.isLatestAssistantMessage === next.isLatestAssistantMessage &&
   prev.readOnly === next.readOnly &&
   prev.revisionThreadId === next.revisionThreadId &&
@@ -964,10 +971,8 @@ export const ChatThreadMessages = ({
     turnActionFor,
   );
   const generationActive = error === undefined && isGenerating;
-  const retryableAssistantMessageId = useMemo(
-    () => getRetryableAssistantMessageId(messages),
-    [messages],
-  );
+  const { lastAnswerId, retryableAssistantMessageId } =
+    useAnswerTargets(messages);
   const continuePaused = generationActive ? undefined : onContinuePausedTurn;
   const shouldShowToolCalls = showToolCallDetails ?? showToolCalls ?? false;
   const turns = buildMessageTurns(messages);
@@ -1035,6 +1040,7 @@ export const ChatThreadMessages = ({
         followUps={followUps}
         isAwaitingUser={awaitedAssistantMessageId === message.id}
         isGenerating={generationActive}
+        isLastAnswer={message.id === lastAnswerId}
         isLatestAssistantMessage={message.id === retryableAssistantMessageId}
         key={chatMessageRowKey(activitySession, message.id)}
         message={message}
@@ -2282,7 +2288,16 @@ const AnswerFooter = ({
   followUps: SuggestedFollowupsProps | undefined;
 }) => (
   <>
-    <ActionRow data-chat-answer-footer data-chat-copy-exclude density={density}>
+    <ActionRow
+      data-chat-answer-footer
+      data-chat-turn-finished={
+        notice.message.metadata?.turnTiming?.status === "finished"
+          ? ""
+          : undefined
+      }
+      data-chat-copy-exclude
+      density={density}
+    >
       <PausedTurnNotice {...notice} />
       {children}
     </ActionRow>
@@ -2352,8 +2367,7 @@ const AssistantMessageActions = ({
 }) => {
   const t = useTranslations();
   const text = useMemo(() => getMessageText(message), [message]);
-  const [showCopy, setShowCopy] = useState(false);
-  const quiet = !latest && !showCopy;
+  const comments = useMessageCommentCount(message.id);
   const canRetry = Boolean(onResend) && retryOffered;
   const canFork = Boolean(threadRef) && forkOffered;
   const outcome = message.metadata?.turnOutcome;
@@ -2378,72 +2392,67 @@ const AssistantMessageActions = ({
           {t("chat.answerNotFinished")}
         </ActionRowMeta>
       )}
-      {text && !latest && (
-        <span className="pointer-fine:hidden">
-          <ActionRowButton
-            aria-label={showCopy ? t("common.showLess") : t("common.showMore")}
-            aria-expanded={showCopy}
-            onClick={() => setShowCopy(!showCopy)}
-          >
-            {showCopy ? <XIcon /> : <EllipsisIcon />}
-          </ActionRowButton>
-        </span>
-      )}
-      {text && (
-        <span
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1",
+          !unfinished && !stoppedByUser && "-ms-2",
+        )}
+      >
+        {!turnRunning && comments > 0 && (
+          <MessageCommentButton messageId={message.id} />
+        )}
+        <div
+          data-chat-answer-controls
           className={cn(
-            "inline-flex",
-            quiet &&
-              "hidden group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 pointer-coarse:opacity-100 pointer-fine:inline-flex pointer-fine:opacity-0",
+            "flex min-w-0 flex-wrap items-center gap-1",
+            !latest &&
+              !unfinished &&
+              !stoppedByUser &&
+              "group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-fine:opacity-0",
           )}
         >
-          <ActionRowCopyControl text={text} />
-        </span>
-      )}
-      {canRetry && (
-        <ActionRowButton
-          aria-label={t("common.retry")}
-          onClick={() => {
-            detached(
-              onResend?.({ messageId: message.id }),
-              "chat-thread-messages.resend",
-            );
-          }}
-        >
-          <RotateCcwIcon />
-          {t("common.retry")}
-        </ActionRowButton>
-      )}
-      {!turnRunning && <MessageCommentButton messageId={message.id} />}
-      {text && !turnRunning && !unfinished && !stoppedByUser && (
-        <TurnSkillActions />
-      )}
-      {canFork && (
-        <span
-          className={cn(
-            "inline-flex",
-            text &&
-              quiet &&
-              "hidden group-focus-within/answer:opacity-100 group-hover/answer:opacity-100 pointer-coarse:opacity-100 pointer-fine:inline-flex pointer-fine:opacity-0",
+          {text && <ActionRowCopyControl text={text} />}
+          {canRetry && (
+            <ActionRowButton
+              aria-label={t("common.retry")}
+              onClick={() => {
+                detached(
+                  onResend?.({ messageId: message.id }),
+                  "chat-thread-messages.resend",
+                );
+              }}
+            >
+              <RotateCcwIcon />
+              {t("common.retry")}
+            </ActionRowButton>
           )}
-        >
-          <ChatMessageActionsButton />
-        </span>
-      )}
+          {!turnRunning && comments === 0 && (
+            <MessageCommentButton messageId={message.id} />
+          )}
+          {text && !turnRunning && !unfinished && !stoppedByUser && (
+            <TurnSkillActions />
+          )}
+          {canFork && <ChatMessageActionsButton />}
+        </div>
+      </div>
     </ActionRowGroup>
   );
 };
 
-const getRetryableAssistantMessageId = (
-  messages: readonly PersistedChatMessage[],
-) => {
-  const message = messages.at(-1);
-  if (message?.role === "assistant") {
-    return message.id;
-  }
-
-  return null;
-};
+// A new question can already be on screen before its answer arrives.
+// Its predecessor still shows its controls, without enabling Retry.
+const useAnswerTargets = (messages: readonly ChatUIMessage[]) =>
+  useMemo(() => {
+    const final = messages.at(-1);
+    const retryableAssistantMessageId =
+      final?.role === "assistant" ? final.id : null;
+    const lastAnswerId =
+      retryableAssistantMessageId ??
+      messages.findLast(
+        (item) => item.role === "assistant" && hasNonBlankTextPart(item),
+      )?.id;
+    return { lastAnswerId, retryableAssistantMessageId };
+  }, [messages]);
 
 type ChatThreadMessagesProps = {
   activeSkill?: { skillId?: string | undefined } | undefined;
@@ -3078,7 +3087,6 @@ const AnswerFooterMeta = ({
       onResend={onResend}
       threadRef={threadRef}
     />
-    {!turnRunning && <ChatTurnDuration timing={message.metadata?.turnTiming} />}
     <ChatRanOnModel metadata={message.metadata} />
     <ChatAnswerAttribution attribution={attribution} />
     {!turnRunning && <ChatMemoryAttribution message={message} />}
