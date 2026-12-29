@@ -119,7 +119,7 @@ export const ChatAttachmentChip = ({
     <div
       className={cn(
         "max-w-full min-w-0",
-        size === "text" && "inline-flex align-middle",
+        size === "text" && "inline-flex align-baseline",
       )}
     >
       <AttachmentChip

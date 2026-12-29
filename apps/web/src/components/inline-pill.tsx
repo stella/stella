@@ -10,8 +10,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import {
+  CHIP_LINE_CLEARANCE_CLASS,
   CHIP_PILL_CLASS,
   CHIP_PILL_MAX_WIDTH_CLASS,
+  CHIP_WRAP_HEIGHT_CLASS,
 } from "@/components/chip-scale";
 import type { ChipScale } from "@/components/chip-scale";
 import Tooltip from "@/components/tooltip";
@@ -79,10 +81,10 @@ const TONE_INTERACTIVE: Record<InlinePillTone, string> = {
   success: "hover:bg-success/20",
 };
 
-// `inline-flex items-center align-middle` centres the text in the pill box and
-// aligns the pill's vertical midpoint to `baseline + 0.5 * x-height`, placing
-// the pill's own text on the surrounding baseline with or without a leading icon.
-const BASE = "inline-flex items-center align-middle";
+// Text-scale pills align to the surrounding text baseline (driven by the
+// zero-width `::before` strut for single-line pills and the text's first line
+// for wrapping pills); row-scale pills centre vertically inside control rows.
+const BASE = "inline-flex items-center";
 
 export const InlinePill = ({
   tone = "accent",
@@ -107,6 +109,8 @@ export const InlinePill = ({
       ? title
       : tooltip;
   const hasHint = hint !== undefined && hint !== "";
+  const wrapsInText = size === "text" && !truncate;
+  const alignClass = size === "text" ? "align-baseline" : "align-middle";
   // A tooltip-bearing pill must be keyboard-focusable so screen-
   // reader users (and tab users) can pop the placeholder content,
   // even when the pill itself doesn't trigger an action. Base UI's
@@ -133,14 +137,28 @@ export const InlinePill = ({
 
   const sharedClass = cn(
     BASE,
+    alignClass,
     TONE_BASE[tone],
-    CHIP_PILL_CLASS[size],
+    wrapsInText ? CHIP_WRAP_HEIGHT_CLASS : CHIP_PILL_CLASS[size],
     // The line bound keeps a long label inside a narrow composer or bubble;
     // the 1ch it leaves free holds the space and caret after the chip, which
     // would otherwise wrap onto a line of their own.
     truncate && !renderAsButton && CHIP_PILL_MAX_WIDTH_CLASS[size],
     renderAsButton && cn("max-w-full", TONE_INTERACTIVE[tone]),
     className,
+  );
+
+  // Local binding keeps `CHIP_LINE_CLEARANCE_CLASS` as the single owner while
+  // staying readable to design-system lint on `@stll/ui/button`.
+  const buttonClass = cn(
+    "inline-flex max-w-full min-w-0",
+    alignClass,
+    CHIP_LINE_CLEARANCE_CLASS,
+    truncate && CHIP_PILL_MAX_WIDTH_CLASS[size],
+    // Annotation-only pills (no click handler) signal "this is
+    // informational, hover to see more" rather than "click to
+    // activate". `cursor-help` is the standard cue.
+    !clickable && "cursor-help",
   );
 
   // Two render paths because base UI's Tooltip merges its props
@@ -153,16 +171,10 @@ export const InlinePill = ({
     // ring, 24px coarse-pointer line clearance and line bound.
     <Button
       aria-label={ariaLabel}
-      className={cn(
-        "inline-flex max-w-full min-w-0 align-middle pointer-coarse:my-0.5",
-        truncate && CHIP_PILL_MAX_WIDTH_CLASS[size],
-        // Annotation-only pills (no click handler) signal "this is
-        // informational, hover to see more" rather than "click to
-        // activate". `cursor-help` is the standard cue.
-        !clickable && "cursor-help",
-      )}
+      className={buttonClass}
       data-chip-kind="reference"
       data-chip-scale={size}
+      data-chip-wrap={wrapsInText ? "true" : undefined}
       onClick={onActivate}
       variant="plain"
       {...dataAttrs}
@@ -181,6 +193,7 @@ export const InlinePill = ({
       className={sharedClass}
       data-chip-kind="reference"
       data-chip-scale={size}
+      data-chip-wrap={wrapsInText ? "true" : undefined}
       role="group"
       style={style}
       {...dataAttrs}

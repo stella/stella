@@ -24,7 +24,9 @@ const {
   CHIP_ICON_CLASS,
   CHIP_TILE_CLASS,
   CHIP_TOUCH_TARGET_CLASS,
+  CHIP_WRAP_HEIGHT_CLASS,
 } = await import("@/components/chip-scale");
+const { AnonymizedSpan } = await import("@/components/chat/anonymized-span");
 const en = (await import("@/i18n/langs/en.json")).default;
 
 afterEach(cleanup);
@@ -40,7 +42,8 @@ const draft = {
 
 const CASE_NUMBER = "28 Co 91/2025";
 const SKILL_LABEL = "Analyse a statute";
-const PERSON_NAME = "Eva Novotná";
+const LONG_ADDRESS =
+  "Václavské náměstí 846/1, Nové Město, 110 00 Praha 1, Česká republika";
 const QUOTE =
   "Z obsahu spisu odvolací soud zjistil, že žalobce se domáhal zaplacení částky 43 240 Kč.";
 
@@ -167,13 +170,7 @@ const TEXT_CHIP_KINDS = {
     </InlinePill>
   ),
   "anonymized span in text": (
-    <InlinePill
-      className="select-all"
-      tone="info"
-      tooltip="Sent to the model as [PERSON_1]."
-    >
-      {PERSON_NAME}
-    </InlinePill>
+    <AnonymizedSpan ph="[ADDRESS_1]">{LONG_ADDRESS}</AnonymizedSpan>
   ),
   "quoted text inline in a composer": (
     <ChatAttachmentChip
@@ -193,15 +190,15 @@ const TEXT_CHIP_KINDS = {
 const SIZING_CLASS =
   /^(?:[a-z-]+:)*(?:(?:h|min-h|size|py|pt|pb|p|leading)-|text-(?:3xs|2xs|xs|sm|base|lg|[2-9]?xl)$)/u;
 
-// Classes that depend on the surrounding text (em units or inherited-text
-// chip classes). Row chips stay fixed and must never carry these.
+// Classes that depend on the surrounding text (em units, text-scale CSS vars,
+// or inherited-text classes). Row chips stay fixed and must never carry these.
 const SURROUNDING_TEXT_CLASS =
-  /\[[^\]]*em\]|^chip-text-|^(?:text|font|leading)-\[inherit\]$/u;
+  /\[[^\]]*em\]|\(--chip-text-|^(?:text|font|leading)-\[inherit\]$/u;
 
 // Fixed font sizes, heights, or icon sizes that an in-text chip must never
 // carry so it always scales from the surrounding sentence.
 const FIXED_TEXT_SCALE_VIOLATION =
-  /^(?:[a-z-]+:)*(?:text-(?:3xs|2xs|xs|sm|base|lg|[2-9]?xl)|text-\[\d+(?:\.\d+)?(?:px|rem)\]|(?:h|min-h|size)-(?:\d|\[\d+(?:\.\d+)?(?:px|rem)\]))$/u;
+  /^(?:[a-z-]+:)*(?:text-(?:3xs|2xs|xs|sm|base|lg|[2-9]?xl)|text-\[\d+(?:\.\d+)?(?:px|rem)\]|(?:h|min-h|size)-(?:\d|\[\d+(?:\.\d+)?(?:px|rem)\])|leading-none)$/u;
 
 const ROW_SCALE_CLASSES = new Set([
   ...CHIP_HEIGHT_CLASS.row.split(" "),
@@ -213,10 +210,10 @@ const ROW_SCALE_CLASSES = new Set([
 
 const TEXT_SCALE_CLASSES = new Set([
   ...CHIP_HEIGHT_CLASS.text.split(" "),
+  ...CHIP_WRAP_HEIGHT_CLASS.split(" "),
   ...CHIP_ICON_CLASS.text.split(" "),
   ...CHIP_TILE_CLASS.text.split(" "),
   ...CHIP_ATTACHMENT_ACTION_CLASS.text.split(" "),
-  "leading-none",
 ]);
 
 const renderChip = (chip: ReactNode) =>
@@ -288,10 +285,18 @@ for (const [kind, chip] of Object.entries(TEXT_CHIP_KINDS)) {
     expect(shell.dataset["chipScale"]).toBe("text");
     const surface =
       shell.querySelector('[data-slot="inline-pill-surface"]') ?? shell;
-    for (const heightClass of CHIP_HEIGHT_CLASS.text.split(" ")) {
+    const wraps = shell.dataset["chipWrap"] === "true";
+    const expectedHeightClass = wraps
+      ? CHIP_WRAP_HEIGHT_CLASS
+      : CHIP_HEIGHT_CLASS.text;
+    for (const heightClass of expectedHeightClass.split(" ")) {
       expect(surface.classList.contains(heightClass)).toBe(true);
     }
-    expect(surface.classList.contains("leading-none")).toBe(true);
+    if (wraps) {
+      expect(surface.classList.contains(CHIP_HEIGHT_CLASS.text)).toBe(false);
+    }
+    expect(shell.classList.contains("align-baseline")).toBe(true);
+    expect(surface.classList.contains("align-baseline")).toBe(true);
     assertSharedTouchContract(shell);
     const elements = [shell, ...shell.querySelectorAll("*")];
     const offending = elements.flatMap((element) =>
@@ -325,6 +330,27 @@ for (const [kind, chip] of Object.entries(TEXT_CHIP_KINDS)) {
     expect(inlinePxSizes).toEqual([]);
   });
 }
+
+test("a non-truncating anonymized pill wraps without a fixed height and sits on the baseline", () => {
+  const view = renderChip(
+    <AnonymizedSpan ph="[ADDRESS_1]">{LONG_ADDRESS}</AnonymizedSpan>,
+  );
+  const button = view.getByRole("button");
+  const surface = button.querySelector('[data-slot="inline-pill-surface"]');
+  expect(surface).not.toBeNull();
+  if (surface === null) {
+    return;
+  }
+  expect(button.dataset["chipScale"]).toBe("text");
+  expect(button.dataset["chipWrap"]).toBe("true");
+  expect(button.classList.contains("align-baseline")).toBe(true);
+  expect(surface.classList.contains("align-baseline")).toBe(true);
+  expect(surface.classList.contains(CHIP_WRAP_HEIGHT_CLASS)).toBe(true);
+  expect(
+    [...surface.classList].filter((name) => name.startsWith("h-")),
+  ).toEqual([]);
+  expect(surface.textContent).toBe(LONG_ADDRESS);
+});
 
 test.each([undefined, null, "", false])(
   "a pill without hint or activation stays outside the tab order for %s",

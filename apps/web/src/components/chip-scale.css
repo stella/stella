@@ -1,22 +1,61 @@
 /* Proportional em metrics for chips in running text (`ChipScale = "text"`).
- * Kept in `@layer components` so Tailwind utilities such as
- * `pointer-coarse:gap-2` override them cleanly while radius, padding and gap
- * scale with the surrounding font size rather than root rem tokens. */
+ * Kept in `@layer components` so Tailwind utilities override them cleanly.
+ * One `--chip-text-height` constant sets both the chip height and the label's
+ * line box so descenders and capital diacritics (g, y, Ř, Ě, Arabic) are never
+ * clipped by `overflow: hidden` truncation.
+ *
+ * Single-line `inline-flex` chips carry a zero-width `::before` strut with
+ * `align-self: baseline` so the flex container's synthesized baseline matches
+ * the label's baseline even with a leading SVG icon or `overflow: hidden`. */
 @layer components {
+  [data-chip-scale="text"] {
+    --chip-text-height: 1.35em;
+  }
+
   [data-chip-scale="text"][data-chip-kind="reference"]:not(button),
   [data-chip-scale="text"] > [data-slot="inline-pill-surface"] {
-    gap: 0.2em;
+    --chip-text-gap: 0.2em;
+    gap: var(--chip-text-gap);
     border-radius: 0.25em;
     padding-inline: 0.25em;
     font-size: inherit;
     font-weight: inherit;
+    line-height: var(--chip-text-height);
+  }
+
+  [data-chip-scale="text"][data-chip-wrap="true"][data-chip-kind="reference"]:not(
+      button
+    ),
+  [data-chip-scale="text"][data-chip-wrap="true"]
+    > [data-slot="inline-pill-surface"] {
+    line-height: inherit;
   }
 
   [data-chip-scale="text"]:not([data-chip-kind="reference"]) {
-    gap: 0.25em;
+    --chip-text-gap: 0.25em;
+    gap: var(--chip-text-gap);
     border-radius: 0.35em;
     padding-inline: 0.35em;
     font-size: inherit;
     font-weight: inherit;
+    line-height: var(--chip-text-height);
+  }
+
+  @media (pointer: coarse) {
+    [data-chip-scale="text"]:not([data-chip-kind="reference"]) {
+      --chip-text-gap: 0.5rem;
+    }
+  }
+
+  [data-chip-scale="text"]:not(
+      [data-chip-wrap="true"]
+    )[data-chip-kind="reference"]:not(button)::before,
+  [data-chip-scale="text"]:not([data-chip-wrap="true"])
+    > [data-slot="inline-pill-surface"]::before,
+  [data-chip-scale="text"]:not([data-chip-kind="reference"])::before {
+    content: "\200b";
+    width: 0;
+    margin-inline-end: calc(-1 * var(--chip-text-gap));
+    align-self: baseline;
   }
 }

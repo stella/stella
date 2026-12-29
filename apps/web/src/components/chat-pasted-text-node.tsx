@@ -134,7 +134,7 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
       <Popover>
         <PopoverTrigger
           aria-label={t("chat.pastedText.expand")}
-          className="inline-flex max-w-full cursor-pointer align-middle select-none"
+          className="inline-flex max-w-full cursor-pointer align-baseline select-none"
           contentEditable={false}
           tooltip={chipLabel}
           type="button"
