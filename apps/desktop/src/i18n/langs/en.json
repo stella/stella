@@ -1207,7 +1207,8 @@
       "label": "What you have said so far",
       "listening": "Listening…",
       "locked": "Listening hands-free…",
-      "lockedHint": "Press {key} to finish, Esc to cancel."
+      "lockedHint": "Press {key} to finish, Esc to cancel.",
+      "tapHint": "Press {key} twice to dictate hands-free"
     },
     "removeFailed": "The speech model could not be removed. Try again.",
     "removeModel": "Remove",

@@ -269,6 +269,23 @@ fn modifier_down(code: u16) -> bool {
   unsafe { GetAsyncKeyState(i32::from(code)) < 0 }
 }
 
+/// Sample all buttons at both ends of a tap. The low bit (pressed since
+/// the last read) is best effort: another process can consume it. The high
+/// bit still catches a drag. The keyboard hook receives no wheel events.
+pub fn mouse_pressed() -> bool {
+  use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2,
+  };
+
+  let mut pressed = false;
+  for button in [VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2] {
+    // SAFETY: a plain query of one virtual button's state.
+    let state = unsafe { GetAsyncKeyState(i32::from(button)) };
+    pressed |= state < 0 || state & 1 != 0;
+  }
+  pressed
+}
+
 fn press_mask_key() {
   let input = |flags| INPUT {
     r#type: INPUT_KEYBOARD,
