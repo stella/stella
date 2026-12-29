@@ -947,6 +947,8 @@ const readOrganizationRows = async (reader: PagedReader) => {
         usageNotes: clauses.usageNotes,
         language: clauses.language,
         body: clauses.body,
+        bodyUpdatedBy: clauses.bodyUpdatedBy,
+        bodyUpdatedAt: clauses.bodyUpdatedAt,
         metadata: clauses.metadata,
         currentVersion: clauses.currentVersion,
         createdBy: clauses.createdBy,

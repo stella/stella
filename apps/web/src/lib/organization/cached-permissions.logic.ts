@@ -56,7 +56,7 @@ export const cachedRoleGrants = (
 // The cached session's caller (its member and active organization), read
 // structurally: the session read is the auth client's, which a loading view
 // does not load.
-const cachedSessionCaller = (
+export const cachedSessionCaller = (
   queryClient: QueryClient,
 ): { organizationId: string; userId: string } | undefined => {
   const session: unknown = newestCachedData(

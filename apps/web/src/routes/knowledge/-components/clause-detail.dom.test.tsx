@@ -30,6 +30,9 @@ const { Editor } = await import("@tiptap/core");
 const { clauseBodyToTipTap } = await import("./clause-editor-tiptap");
 const { ClauseDiffView } = await import("./clause-diff-view");
 const { ClauseDetailView } = await import("./clause-detail");
+const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
+const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
 
 const ORG = MEMBER_SESSION.session.activeOrganizationId;
 const CLAUSE = "11111111-1111-4111-8111-111111111111";
@@ -38,12 +41,21 @@ const SECOND = "33333333-3333-4333-8333-333333333333";
 const TEMPLATE = "44444444-4444-4444-8444-444444444444";
 const STAMP = "2026-01-01T00:00:00.000Z";
 
+const { releaseClientKeyedState } =
+  await import("@/lib/account/query-client-state");
+const visitors = new Set<InstanceType<typeof QueryClient>>();
 afterEach(() => {
   cleanup();
+  for (const visitor of visitors) {
+    releaseClientKeyedState(visitor);
+  }
+  visitors.clear();
   mock.restore();
   globalThis.fetch = originalFetch;
 });
-afterAll(async () => await unregisterDomEnvironment());
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
 
 const CATEGORIES = [
   { id: "55555555-5555-4555-8555-555555555555", name: "Lease" },
@@ -70,6 +82,7 @@ const mountClause = async (
     title: "Term",
     body: [{ text: "One year." }],
     description: "Initial",
+    usageNotes: "Initial note",
     categoryId: null,
     language: null,
     variants: [
@@ -175,7 +188,7 @@ const mountClause = async (
         title: stored.title,
         categoryId: stored.categoryId,
         description: stored.description,
-        usageNotes: null,
+        usageNotes: stored.usageNotes,
         language: stored.language,
         body: stored.body,
         currentVersion: 1,
@@ -197,6 +210,7 @@ const mountClause = async (
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
+  visitors.add(client);
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   client.setQueryData(roleOptions.queryKey, role);
   const toast = spyOn(stellaToast, "add").mockReturnValue("clause-toast");
@@ -207,13 +221,14 @@ const mountClause = async (
     useQuery(templateClausesOptions(ORG, TEMPLATE));
     return null;
   };
-  render(
+  const view = (visit: number) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <TooltipProvider>
             <Neighbours />
             <ClauseDetailView
+              key={visit}
               categories={CATEGORIES}
               clauseId={CLAUSE}
               onBack={() => undefined}
@@ -223,14 +238,30 @@ const mountClause = async (
           </TooltipProvider>
         </FormattingProvider>
       </IntlProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  let visit = 0;
+  const { rerender } = render(view(visit));
   await screen.findByText("Term");
   await waitFor(() => expect(client.isFetching()).toBe(0));
   requests.length = 0;
   return {
     client,
     revisions,
+    reopen: async () => {
+      await act(async () => await client.invalidateQueries());
+      visit += 1;
+      rerender(view(visit));
+      await screen.findByText(stored.title);
+    },
+    replaceField: (field: "usageNotes" | "description", text: string) => {
+      stored[field] = text;
+      stamp =
+        stamp === "2026-01-01T00:00:04.000Z"
+          ? "2026-01-01T00:00:05.000Z"
+          : "2026-01-01T00:00:04.000Z";
+      return stamp;
+    },
     renameElsewhere: () => {
       stamp = "2026-01-01T00:00:04.000Z";
       stored.title = "Their title";
@@ -273,6 +304,215 @@ const mountClause = async (
       }),
   };
 };
+
+const openField = (field: "description" | "usageNotes") => {
+  const name =
+    field === "description"
+      ? messages.common.details
+      : messages.clauses.usageNotes;
+  fireEvent.click(screen.getByRole("button", { name }));
+};
+
+const restoredFields = [
+  { field: "usageNotes", label: messages.clauses.usageNotes },
+  { field: "description", label: messages.common.description },
+] as const;
+
+test.each(restoredFields)(
+  "a reopened $field keeps both texts until a choice",
+  async ({ field, label }) => {
+    const clause = await mountClause(true);
+    clause.refuse((method) => method === "POST");
+    openField(field);
+    const note = screen.getByLabelText(label);
+    fireEvent.change(note, { target: { value: "My draft" } });
+    fireEvent.blur(note);
+    await waitFor(() => expect(clause.toast).toHaveBeenCalled());
+    clause.refuse(() => false);
+    const shown = clause.replaceField(field, "Their draft");
+    await clause.reopen();
+    openField(field);
+    let reopened = screen.getByLabelText(label);
+    expect(reopened).toHaveProperty("value", "My draft");
+    expect(screen.getByText("Their draft")).toBeTruthy();
+    fireEvent.change(reopened, { target: { value: "My revised draft" } });
+    fireEvent.blur(reopened);
+    const close = registerOpenWorkQuestion({
+      ask: async () => "stay",
+      showWait: () => () => undefined,
+    });
+    try {
+      expect(await settleBeforeSessionChange(async () => "left")).toEqual({
+        type: "stayed",
+      });
+    } finally {
+      close();
+    }
+    expect(clause.stored[field]).toBe("Their draft");
+    expect(clause.revisions).toEqual([]);
+    await clause.reopen();
+    openField(field);
+    reopened = screen.getByLabelText(label);
+    expect(reopened).toHaveProperty("value", "My revised draft");
+    expect(screen.getByText("Their draft")).toBeTruthy();
+    clause.replaceField(field, "Their latest");
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.clauses.keepMyText }),
+    );
+    await screen.findByText("Their latest");
+    expect(clause.revisions).toEqual([shown]);
+    expect(clause.stored[field]).toBe("Their latest");
+    expect(reopened).toHaveProperty("value", "My revised draft");
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.clauses.takeTheirs }),
+    );
+    expect(reopened).toHaveProperty("value", "Their latest");
+    expect(isTypedTextHeld()).toBe(false);
+    await clause.reopen();
+    openField(field);
+    expect(screen.getByLabelText(label)).toHaveProperty(
+      "value",
+      "Their latest",
+    );
+    expect(clause.revisions).toEqual([shown]);
+  },
+);
+
+test.each(restoredFields)(
+  "a held $field returns with edit permission and disappears when reading ends",
+  async ({ field, label }) => {
+    const clause = await mountClause(true);
+    openField(field);
+    fireEvent.change(screen.getByLabelText(label), {
+      target: { value: "Private words" },
+    });
+    act(() => {
+      clause.client.setQueryData(roleOptions.queryKey, "intern");
+    });
+    await waitFor(() =>
+      expect(screen.queryByLabelText(label) === null).toBe(true),
+    );
+    expect(screen.getByText(clause.stored[field])).toBeTruthy();
+    expect(isTypedTextHeld()).toBe(true);
+    act(() => {
+      clause.client.setQueryData(roleOptions.queryKey, "owner");
+    });
+    expect(await screen.findByLabelText(label)).toHaveProperty(
+      "value",
+      "Private words",
+    );
+    clause.replaceField(field, "Their update");
+    await act(async () => await clause.client.invalidateQueries());
+    expect(await screen.findByText("Their update")).toBeTruthy();
+    expect(screen.getByLabelText(label)).toHaveProperty(
+      "value",
+      "Private words",
+    );
+    clause.missClause(
+      (method, path) => method === "GET" && path.endsWith(CLAUSE),
+    );
+    await act(async () => await clause.client.invalidateQueries());
+    await screen.findByText(messages.clauses.notFound);
+    expect(screen.queryByDisplayValue("Private words")).toBeNull();
+    expect(screen.queryByText("Private words")).toBeNull();
+  },
+);
+
+test("a held note is not posted after edit permission ends", async () => {
+  const clause = await mountClause(true);
+  openField("usageNotes");
+  const note = screen.getByLabelText(messages.clauses.usageNotes);
+  fireEvent.change(note, { target: { value: "Private note" } });
+  expect(isTypedTextHeld()).toBe(true);
+  clause.refuse((method) => method === "POST");
+  act(() => {
+    clause.client.setQueryData(roleOptions.queryKey, "intern");
+  });
+  await waitFor(() =>
+    expect(screen.queryByLabelText(messages.clauses.usageNotes) === null).toBe(
+      true,
+    ),
+  );
+  expect(clause.stored.usageNotes).toBe("Initial note");
+  expect(isTypedTextHeld()).toBe(true);
+  const ask = mock(async (): Promise<"stay" | "leave"> => "stay");
+  const close = registerOpenWorkQuestion({
+    ask,
+    showWait: () => () => undefined,
+  });
+  try {
+    expect(await settleBeforeSessionChange(async () => "left")).toEqual({
+      type: "stayed",
+    });
+    expect(ask).toHaveBeenCalledTimes(1);
+    ask.mockResolvedValue("leave");
+    expect(
+      await settleBeforeSessionChange(async () => "left", "sign-out"),
+    ).toEqual({ type: "ran", result: "left" });
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(clause.requests.filter((path) => path.startsWith("POST"))).toEqual(
+      [],
+    );
+  } finally {
+    close();
+  }
+});
+
+test("taking a newer note supersedes an older successful acknowledgement", async () => {
+  const clause = await mountClause(true);
+  openField("usageNotes");
+  const note = () => screen.getByLabelText(messages.clauses.usageNotes);
+  const edit = (value: string) =>
+    fireEvent.change(note(), { target: { value } });
+  edit("A");
+  fireEvent.blur(note());
+  await waitFor(() => expect(clause.stored.usageNotes).toBe("A"));
+  await clause.settled();
+  clause.refuse((method) => method === "POST");
+  edit("B");
+  fireEvent.blur(note());
+  await waitFor(() => expect(clause.toast).toHaveBeenCalled());
+  clause.refuse(() => false);
+  clause.replaceField("usageNotes", "C");
+  await clause.reopen();
+  openField("usageNotes");
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.takeTheirs }),
+  );
+  expect(note()).toHaveProperty("value", "C");
+  edit("A");
+  expect(isTypedTextHeld()).toBe(true);
+  fireEvent.blur(note());
+  await waitFor(() => expect(clause.stored.usageNotes).toBe("A"));
+  await clause.settled();
+  expect(clause.revisions).toHaveLength(2);
+});
+
+test("a reopened note matching the stored text needs no retry after a lost answer", async () => {
+  const clause = await mountClause(true);
+  clause.loseAnswer((method) => method === "POST");
+  openField("usageNotes");
+  const note = screen.getByLabelText(messages.clauses.usageNotes);
+  fireEvent.change(note, { target: { value: "Already stored" } });
+  fireEvent.blur(note);
+  await waitFor(() => expect(clause.toast).toHaveBeenCalled());
+  clause.loseAnswer(() => false);
+  await clause.reopen();
+  expect(clause.stored.usageNotes).toBe("Already stored");
+  expect(isTypedTextHeld()).toBe(false);
+  fireEvent.blur(screen.getByLabelText(messages.clauses.usageNotes));
+  expect(await settleBeforeSessionChange(async () => "left")).toEqual({
+    type: "ran",
+    result: "left",
+  });
+  expect(clause.revisions).toEqual([STAMP]);
+  clause.replaceField("usageNotes", "Later revision");
+  await clause.reopen();
+  expect(screen.getByLabelText(messages.clauses.usageNotes)).toHaveProperty(
+    "value",
+    "Later revision",
+  );
+});
 
 const rename = (title: string, shown = "Term") => {
   fireEvent.click(screen.getByRole("button", { name: shown }));
@@ -458,6 +698,7 @@ const choose = async (name: string | RegExp) => {
     fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
     fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
     fireEvent.click(option, { button: 0, detail: 1 });
+    await drainReactScheduler();
   });
 };
 
@@ -482,7 +723,10 @@ test("the last of two quick category picks is the one stored", async () => {
   const release = clause.holdFirstWrite();
   await pickCategory("Lease");
   await pickCategory("Employment");
-  release();
+  await act(async () => {
+    release();
+    await drainReactScheduler();
+  });
   await waitFor(() =>
     expect(
       clause.requests.filter((call) => call.startsWith("POST")),
@@ -516,7 +760,10 @@ test("the last of two quick language picks is the one stored", async () => {
   const release = clause.holdFirstWrite();
   await pickLanguage("German");
   await pickLanguage("French");
-  release();
+  await act(async () => {
+    release();
+    await drainReactScheduler();
+  });
   await waitFor(() =>
     expect(
       clause.requests.filter((call) => call.startsWith("POST")),
@@ -575,7 +822,7 @@ test("a variant moves past one that shares its position", async () => {
     ...variant,
     sortOrder: 0,
   }));
-  await clause.client.invalidateQueries();
+  await act(async () => await clause.client.invalidateQueries());
   await clause.settled();
   clause.requests.length = 0;
   fireEvent.click(screen.getByRole("tab", { name: messages.clauses.variants }));
@@ -603,8 +850,8 @@ test("a saved variant announces its refreshed rank only, even after a read durin
         `POST /v1/clauses/${CLAUSE}/variants/${FIRST}`,
       ),
     );
-    await clause.client.invalidateQueries();
-    await drainReactScheduler();
+    await act(async () => await clause.client.invalidateQueries());
+    await act(drainReactScheduler);
   } catch (error) {
     finishWrite();
     throw error;
@@ -616,7 +863,7 @@ test("a saved variant announces its refreshed rank only, even after a read durin
       expect(clause.stored.variants[0]?.label).toBe("Long");
       expect(clause.client.isMutating()).toBe(0);
     });
-    await drainReactScheduler();
+    await act(drainReactScheduler);
     expect(live()).toEqual(["", ""]);
     const handle = screen.getByRole("button", {
       name: `Short, ${messages.common.moveUp} / ${messages.common.moveDown}`,
@@ -637,10 +884,10 @@ test("a saved variant announces its refreshed rank only, even after a read durin
       sortOrder: 2,
     },
   ];
-  await clause.client.invalidateQueries();
+  await act(async () => await clause.client.invalidateQueries());
   await waitFor(() => expect(live()).toEqual(["", ""]));
   clause.stored.variants = order;
-  await clause.client.invalidateQueries();
+  await act(async () => await clause.client.invalidateQueries());
   await waitFor(() => expect(variantLabels()).toEqual(["Long", "Short"]));
   expect(live()).toEqual(["", ""]);
 });
@@ -787,7 +1034,7 @@ test("a description saved on blur shows a colleague's later change", async () =>
   await clause.settled();
   expect(clause.stored.description).toBe("Edited here");
   clause.stored.description = "Edited elsewhere";
-  await clause.client.invalidateQueries();
+  await act(async () => await clause.client.invalidateQueries());
   await screen.findByDisplayValue("Edited elsewhere");
   fireEvent.blur(field);
   await clause.settled();

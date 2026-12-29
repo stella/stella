@@ -170,6 +170,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-clause-body-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-client-invoice-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -1703,6 +1708,25 @@
         "tableName": "chat_turns",
         "isUnique": true,
         "definitionBody": "ON public.chat_turns USING btree (thread_id, ordinal NULLS FIRST)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-clause-body-authors",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "clauses_body_updated_by_idx",
+        "tableName": "clauses",
+        "isUnique": false,
+        "definitionBody": "ON public.clauses USING btree (body_updated_by) WHERE (body_updated_by IS NOT NULL)"
+      },
+      {
+        "name": "clause_versions_body_updated_by_idx",
+        "tableName": "clause_versions",
+        "isUnique": false,
+        "definitionBody": "ON public.clause_versions USING btree (body_updated_by) WHERE (body_updated_by IS NOT NULL)"
       }
     ]
   },
@@ -3452,6 +3476,11 @@
   },
   {
     "id": "repairs-citation-polarity-evidence",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-clause-body-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },

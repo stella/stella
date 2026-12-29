@@ -152,6 +152,10 @@ test(
       await expect(tool(name)).toBeChecked({ checked, ...ready });
       await expect(tool(name)).toBeEnabled(ready);
     };
+    const otherCountries = page.getByRole("button", {
+      name: /^[0-9]+ more in other countries$/u,
+    });
+    await otherCountries.click(ready);
     await turn(KEPT_TOOL, true);
     await turn(MISTAKEN_TOOL, true);
     await turn(MISTAKEN_TOOL, false);
@@ -161,6 +165,9 @@ test(
       tool(KEPT_TOOL),
       "the tool turned on first stays on",
     ).toBeChecked(ready);
+    await expect(tool(KEPT_TOOL)).toBeVisible(ready);
+    await otherCountries.click(ready);
+    await expect(tool(MISTAKEN_TOOL)).toBeVisible(ready);
     await expect(tool(MISTAKEN_TOOL)).not.toBeChecked();
     expect(await toolsOn(colleague.api)).toEqual(
       [...before, KEPT_TOOL].toSorted(),

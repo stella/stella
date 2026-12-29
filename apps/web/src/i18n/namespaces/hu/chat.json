@@ -1199,7 +1199,6 @@
       "spawn_subagents": "Delegálás alügynököknek",
       "suggestChangesApplied": "{applied, plural, one {# módosítás alkalmazva} other {# módosítás alkalmazva}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# módosítás alkalmazva} other {# módosítás alkalmazva}} ({skipped, plural, one {# kihagyva} other {# kihagyva}})",
-      "suggestChangesAuthorNameDialogDescription": "Az automatikus dokumentummódosítások a nyomon követett változtatások szerzőjeként Önhöz lesznek rendelve. A folytatáshoz állítson be egy előnyben részesített nevet.",
       "suggestChangesAuthorNameDialogTitle": "Adja meg a nevét a változáskövetéshez",
       "suggestChangesRepresentationDirect": "Átírás",
       "suggestChangesRepresentationTrackedChanges": "Változások követése",

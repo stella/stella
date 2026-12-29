@@ -1199,7 +1199,6 @@
       "spawn_subagents": "Deleguojama subagentams",
       "suggestChangesApplied": "Pritaikyta {applied, plural, one {# pakeitimas} few {# pakeitimai} other {# pakeitimų} many {# pakeitimų}}",
       "suggestChangesAppliedWithSkipped": "Pritaikyta {applied, plural, one {# pakeitimas} few {# pakeitimai} other {# pakeitimų} many {# pakeitimų}} (praleista {skipped, plural, one {#} few {#} other {#} many {#}})",
-      "suggestChangesAuthorNameDialogDescription": "Automatiniai dokumento pakeitimai priskiriami jums kaip sekamų keitimų autoriui. Norėdami tęsti, nustatykite pageidaujamą vardą.",
       "suggestChangesAuthorNameDialogTitle": "Nustatykite savo vardą sekamiems keitimams",
       "suggestChangesRepresentationDirect": "Perrašyti",
       "suggestChangesRepresentationTrackedChanges": "Sekti keitimus",

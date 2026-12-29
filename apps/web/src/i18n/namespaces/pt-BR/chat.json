@@ -1199,7 +1199,6 @@
       "spawn_subagents": "Delegando para subagentes",
       "suggestChangesApplied": "{applied, plural, one {# edição aplicada} other {# edições aplicadas} many {# edições aplicadas}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# edição aplicada} other {# edições aplicadas} many {# edições aplicadas}} ({skipped, plural, one {# ignorada} other {# ignoradas} many {# ignoradas}})",
-      "suggestChangesAuthorNameDialogDescription": "As edições automáticas do documento são atribuídas a você como autor das alterações controladas. Defina um nome de preferência para continuar.",
       "suggestChangesAuthorNameDialogTitle": "Defina seu nome para o controle de alterações",
       "suggestChangesRepresentationDirect": "Reescrever",
       "suggestChangesRepresentationTrackedChanges": "Controlar alterações",

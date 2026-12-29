@@ -51,7 +51,7 @@ const listOAuthConnections = createSafeSessionHandler(
     const origins = getDeploymentVerifiedOAuthOrigins();
     const connections = rows.map(
       ({ redirectUris, clientDiscoveryId, ...connection }) => {
-        const { client } = getOAuthConsentInfo(
+        const { client, redirectTargets } = getOAuthConsentInfo(
           {
             clientId: connection.clientId,
             ...(connection.clientName === null
@@ -62,8 +62,24 @@ const listOAuthConnections = createSafeSessionHandler(
           },
           origins,
         );
+        // Consent also displays the authority of private app links. Here
+        // only their scheme belongs in the list, once per destination.
+        const returnTargets = [
+          ...new Set(
+            redirectTargets.map((target) => {
+              const authority = target.indexOf("://");
+              return authority === -1 ? target : target.slice(0, authority + 1);
+            }),
+          ),
+        ];
+        const verification: "verified" | "unverified" =
+          client.type === "verified" || client.type === "verified_unbranded"
+            ? "verified"
+            : "unverified";
         return {
           ...connection,
+          verification,
+          returnTargets,
           brand: client.type === "verified" ? client.brand : null,
         };
       },

@@ -8,6 +8,10 @@ import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
 
 /** Enumerate production error declarations without loading their modules. */
 export const failureTagsInSource = (source: string, file: string): string[] => {
+  // Every declaration imports or calls the factory by this name, and few files do.
+  if (!source.includes("TaggedError")) {
+    return [];
+  }
   const tags: string[] = [];
   const { program } = parseSource(file, source);
   const factories = new Set<string>();
