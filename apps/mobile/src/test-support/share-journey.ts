@@ -4,16 +4,29 @@ import { getChatDrafts } from "@/native/chat-drafts";
 import { origin } from "./env";
 import { sendToFixture } from "./share-transport";
 
+// Everything but the send stays the app's own.
 export {
   answerChatTurnRequest,
+  answerEntry,
   applyChatEvent,
   cancelChatTurn,
+  chatContinueBody,
+  chatEditBody,
+  chatRegenerateBody,
+  chatSendBody,
   continueChatTurn,
   continuedAnswer,
+  createSseParser,
   editChatTurn,
   EMPTY_ANSWER,
+  joinChatTurn,
+  parseChatEvent,
+  probeChatTurn,
+  queuedChatSend,
   regenerateChatTurn,
+  sayMessage,
   steerChatTurn,
+  streamConnectTimeout,
 } from "@/state/chat-stream";
 export const sendChatMessage = sendToFixture(
   origin,
