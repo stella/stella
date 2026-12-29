@@ -4,10 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { DottedDetail } from "@stll/ui/dotted-detail";
-import { ChevronRightIcon } from "@stll/ui/icons";
+import { ChevronsUpDownIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { JurisdictionPicker } from "@/features/organization/components/jurisdiction-picker";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -90,17 +90,21 @@ export const OrganizationJurisdictionsCard = () => {
     return <SettingsFeedbackRow view={settingsView} />;
   }
 
-  const title = t("settings.organization.practiceJurisdictions");
-  const description = t(
-    "settings.organization.practiceJurisdictionsDescription",
-  );
+  const title = t("settings.organization.practiceCountries");
+  const description = t("settings.organization.practiceCountriesDetail");
   // The primary country leads, as the row's line says.
-  const chosen = format.list(
-    [
-      ...selected.filter(({ isPrimary }) => isPrimary),
-      ...selected.filter(({ isPrimary }) => !isPrimary),
-    ].map(({ countryCode }) => countryName(countryCode, format.displayName)),
-  );
+  const names = [
+    ...selected.filter(({ isPrimary }) => isPrimary),
+    ...selected.filter(({ isPrimary }) => !isPrimary),
+  ].map(({ countryCode }) => countryName(countryCode, format.displayName));
+  const chosen = format.list(names);
+  const summary =
+    names.length > 2
+      ? t("settings.organization.moreCountries", {
+          countries: format.list(names.slice(0, 2)),
+          count: format.number(names.length - 2),
+        })
+      : chosen;
   return (
     <>
       <SettingsFeedbackRow view={settingsView} />
@@ -113,16 +117,14 @@ export const OrganizationJurisdictionsCard = () => {
       >
         <Popover>
           <PopoverTrigger
-            appearance="row"
+            appearance="field"
+            className="w-60 max-sm:w-fit max-sm:max-w-44 max-sm:min-w-0"
             aria-label={`${title}: ${chosen === "" ? t("common.none") : chosen}`}
           >
-            <span className="min-w-0 flex-1 wrap-break-word whitespace-normal">
-              {chosen === "" ? t("common.none") : chosen}
-            </span>
-            <DirectionalIcon
-              icon={ChevronRightIcon}
-              className="size-4 shrink-0"
-            />
+            <TruncatedText className="min-w-0 flex-1">
+              {summary === "" ? t("common.none") : summary}
+            </TruncatedText>
+            <ChevronsUpDownIcon className="-me-1" />
           </PopoverTrigger>
           <PopoverPopup align="end" className="w-80">
             <JurisdictionPicker

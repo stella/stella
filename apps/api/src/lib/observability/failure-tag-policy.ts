@@ -39,6 +39,8 @@ export const TAGGED_FAILURE_REASON = {
   AliasPageTooLarge: "request_invalid",
   AnonymizedFieldBoundaryError: "tagged_failure",
   ApiAccessTokenError: "tagged_failure",
+  NativeAppRequestRefusedError: "tagged_failure",
+  NativeAppRouteClosedError: "tagged_failure",
   ApiKeyVerificationError: "tagged_failure",
   ApiProtocolFailure: "tagged_failure",
   AppServerRequestError: "tagged_failure",

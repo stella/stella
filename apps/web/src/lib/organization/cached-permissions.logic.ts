@@ -37,7 +37,7 @@ export const cachedManagementAccess = (queryClient: QueryClient): boolean =>
 /**
  * Whether the role the cache already holds grants `permissions`, for a
  * loading view that draws the chrome a role gets without subscribing to the
- * role query. Fails closed like `usePermissions`: no cached role, or one
+ * role query. Fails closed: no cached role, or one
  * whose last read failed, grants nothing, and a grant that also needs the
  * member's own billing access reads as not granted. It reads the role by its
  * key alone, so a loading view that calls it loads no auth client.

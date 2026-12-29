@@ -29,8 +29,11 @@ import {
   canOpenPublishedSkillChat,
   canReadActiveSkillBody,
 } from "@/api/lib/agent-skills/access";
+import {
+  CUSTOM_SKILL_LIST_LIMIT,
+  customSkillWindow,
+} from "@/api/lib/agent-skills/catalogue-window";
 import { skillIconOf } from "@/api/lib/agent-skills/fixed-skill-icon";
-import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
 import {
   type CallerSkillTier,
   callerSkillTier,
@@ -46,12 +49,12 @@ import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { LIMITS } from "@/api/lib/limits";
 import { NATIVE_TOOL_SLUGS } from "@/api/lib/mcp-connectors/catalog-metadata";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+import {
+  hasWebSearchCapability,
+  loadOrgWebSearchRow,
+} from "@/api/lib/web-search/load-org-keys";
 
 import { ownSkillOf, resolveCatalogueSkillHandleMaps } from "./skill-handles";
-
-const CUSTOM_SKILL_LIST_LIMIT =
-  LIMITS.agentSkillsPerUser + LIMITS.agentSkillsTeamPerOrganization;
 
 const MCP_CONNECTOR_SETUP = {
   bearer: "api-key",
@@ -185,19 +188,10 @@ const listCatalogue = createSafeRootHandler(
         // one row read serves both the native-tool-override computation
         // below and web-search provider resolution — replacing a second,
         // independent read of the same organizationSettings row.
-        const settings = await tx.query.organizationSettings.findFirst({
-          where: {
-            organizationId: { eq: session.activeOrganizationId },
-          },
-          columns: {
-            practiceJurisdictions: true,
-            nativeToolOverrides: true,
-            webSearchApiKeyEncrypted: true,
-            webSearchApiKeyIv: true,
-            urlFetchApiKeyEncrypted: true,
-            urlFetchApiKeyIv: true,
-          },
-        });
+        const settings = await loadOrgWebSearchRow(
+          tx,
+          session.activeOrganizationId,
+        );
 
         const visibleSkillRows =
           skillSlugs.length === 0
@@ -235,6 +229,10 @@ const listCatalogue = createSafeRootHandler(
         // User-created, uploaded, and URL-imported skills have no curated
         // catalogue entry. Append synthetic entries so the unified Tools
         // page can manage them after creation.
+        const custom = customSkillWindow({
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+        });
         const customSkillRows = await tx
           .select({
             id: agentSkills.id,
@@ -254,17 +252,8 @@ const listCatalogue = createSafeRootHandler(
             tier: callerSkillTier,
           })
           .from(agentSkills)
-          .where(
-            and(
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-              inArray(agentSkills.origin, EDITABLE_AGENT_SKILL_ORIGINS),
-              or(
-                eq(agentSkills.scope, "team"),
-                eq(agentSkills.userId, user.id),
-              ),
-            ),
-          )
-          .orderBy(agentSkills.name, agentSkills.id)
+          .where(custom.where)
+          .orderBy(custom.orderBy)
           .limit(CUSTOM_SKILL_LIST_LIMIT);
 
         const installedMcps =
@@ -389,12 +378,10 @@ const listCatalogue = createSafeRootHandler(
     // Org-aware: available when the deploy supplies a key or the org
     // has its own BYOK key (org-level enable/disable is applied
     // separately below via nativeToolOverrides).
-    const { webSearchProvider } =
-      await resolveWebSearchProvidersFromOrgSettingsRow(
-        session.activeOrganizationId,
-        settings,
-      );
-    const webSearchDeployAvailable = webSearchProvider !== null;
+    const webSearchDeployAvailable = await hasWebSearchCapability(
+      session.activeOrganizationId,
+      settings,
+    );
 
     const response: CatalogueEntryResponse[] = [];
     for (const entry of entries) {

@@ -1,3 +1,9 @@
+import {
+  currencyMinorUnitDigits,
+  toMajorUnits,
+  tryToExactMinorUnits,
+} from "@stll/money";
+
 import { advanceDeductionTotals } from "../advance-deduction";
 import {
   invoicePaymentAmounts,
@@ -7,6 +13,7 @@ import {
   signedInvoicePayment,
 } from "../invoice-payment-amounts";
 import {
+  amountText,
   countryCodeOf,
   czechVatBandOf,
   effectiveVatRateBps,
@@ -16,11 +23,57 @@ import {
   variableSymbolOf,
 } from "./record";
 
-/** A spreadsheet cell: text, a plain number, or an amount in its currency. */
+/** A spreadsheet cell: text, a plain number, a decimal quantity, or an amount in its currency. */
 export type InvoiceTableCell =
   | { type: "text"; value: string }
   | { type: "number"; value: number }
+  | { type: "quantity"; value: string | null }
   | { type: "amount"; amountMinor: number; currency: string };
+
+// A numeric Excel cell carries at most 15 significant decimal digits.
+const EXCEL_PRECISION = 15;
+
+/** Compare with the stored decimal before either JS or Excel can round it. */
+export const invoiceWorkbookQuantity = (
+  cell: Extract<InvoiceTableCell, { type: "quantity" }>,
+) => {
+  const displayValue = quantityText(cell.value);
+  const value = Number(displayValue);
+  const fractionDigits = Number.isInteger(value) ? 0 : 4;
+  if (
+    !Number.isFinite(value) ||
+    quantityText(value.toPrecision(EXCEL_PRECISION)) !== displayValue ||
+    quantityText(value.toFixed(fractionDigits)) !== displayValue
+  ) {
+    return null;
+  }
+  return { value, displayValue, currency: null, fractionDigits };
+};
+
+/** Return a numeric workbook cell only if the currency amount round-trips
+ * at both workbook precision and the displayed number of decimal places. */
+export const invoiceWorkbookAmount = ({
+  amountMinor,
+  currency,
+}: Extract<InvoiceTableCell, { type: "amount" }>) => {
+  const value = toMajorUnits({ amountCents: amountMinor, currency });
+  if (
+    tryToExactMinorUnits({
+      amount: value.toPrecision(EXCEL_PRECISION),
+      currency,
+    }) !== amountMinor
+  ) {
+    return null;
+  }
+  const displayValue = amountText(amountMinor, currency);
+  const fractionDigits = currencyMinorUnitDigits(currency);
+  // A decimal can fit in 15 digits but its nearest double can still round
+  // differently at the displayed scale. Compare against the exact text.
+  if (value.toFixed(fractionDigits) !== displayValue) {
+    return null;
+  }
+  return { value, displayValue, currency, fractionDigits };
+};
 
 export type InvoiceTable = {
   headers: string[];
@@ -52,6 +105,8 @@ const LABELS = {
     matter: "Matter",
     matterReference: "Matter reference",
     buyer: "Client",
+    seller: "Seller",
+    sellerRegistration: "Seller company ID",
     registrationNumber: "Company ID",
     vatId: "VAT ID",
     issueDate: "Issue date",
@@ -110,6 +165,8 @@ const LABELS = {
     matter: "Spis",
     matterReference: "Číslo spisu",
     buyer: "Odběratel",
+    seller: "Dodavatel",
+    sellerRegistration: "IČO dodavatele",
     registrationNumber: "IČO",
     vatId: "DIČ",
     issueDate: "Datum vystavení",
@@ -255,7 +312,6 @@ const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
 
 const PAYMENT_LABELS = {
   en: {
-    seller: "Seller",
     paymentDay: "Payment date",
     paymentSource: "Payment evidence",
     recorded: "Recorded",
@@ -269,7 +325,6 @@ const PAYMENT_LABELS = {
     },
   },
   cs: {
-    seller: "Dodavatel",
     paymentDay: "Datum úhrady",
     paymentSource: "Doklad o úhradě",
     recorded: "Evidovaná platba",
@@ -357,7 +412,7 @@ export const buildInvoicePaymentsTable = (
       t.number,
       t.documentType,
       t.issueDate,
-      labels.seller,
+      t.seller,
       t.buyer,
       t.variableSymbol,
       t.originalNumber,
@@ -370,6 +425,13 @@ export const buildInvoicePaymentsTable = (
     rows,
   };
 };
+
+// A number can recur across sellers and document types. Keep the seller
+// beside each document and its lines, even when two names match.
+const sellerCells = ({ seller }: InvoiceExportRecord) => [
+  textCell(seller.name),
+  textCell(seller.registrationNumber),
+];
 
 type InvoiceSummaryInput =
   | readonly InvoiceExportRecord[]
@@ -413,6 +475,8 @@ export const buildInvoiceSummaryTable = (
       ...("ledger" in input
         ? [t.settlement, t.cash, t.credited, t.outstanding, t.excess]
         : []),
+      t.seller,
+      t.sellerRegistration,
     ],
     rows: records.map((record) => [
       textCell(record.number),
@@ -446,6 +510,7 @@ export const buildInvoiceSummaryTable = (
       ...("ledger" in input
         ? settlementCells({ record, entry: input.ledger.get(record.id), lang })
         : []),
+      ...sellerCells(record),
     ]),
   };
 };
@@ -474,6 +539,10 @@ export const buildInvoiceLinesTable = (
       t.timekeeper,
       t.matter,
       t.matterReference,
+      t.documentType,
+      t.issueDate,
+      t.seller,
+      t.sellerRegistration,
     ],
     rows: records.flatMap((record) =>
       record.lines.map((line, index) => [
@@ -481,7 +550,7 @@ export const buildInvoiceLinesTable = (
         numberCell(index + 1),
         textCell(line.date),
         textCell(line.description),
-        numberCell(Number(quantityText(line.quantity))),
+        { type: "quantity", value: line.quantity },
         textCell(line.unit),
         amountCell(line.unitPriceMinor ?? line.netAmountMinor, record.currency),
         numberCell(effectiveVatRateBps(line) / 100),
@@ -493,6 +562,9 @@ export const buildInvoiceLinesTable = (
         textCell(line.timekeeper?.name),
         textCell(line.matter.name),
         textCell(line.matter.reference),
+        textCell(t.documentTypes[record.documentType]),
+        textCell(record.issueDate),
+        ...sellerCells(record),
       ]),
     ),
   };

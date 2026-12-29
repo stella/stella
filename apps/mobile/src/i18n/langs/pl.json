@@ -304,6 +304,7 @@
     "markUnreadFailed": "Nie udało się oznaczyć czatu jako nieprzeczytanego.",
     "maxAttachmentsReached": "Maksymalnie {count} plików na wiadomość",
     "newChat": "Nowy czat",
+    "noLongerAvailable": "Ten czat nie jest już dostępny.",
     "noMatchesDescription": "Żaden tytuł czatu ani sprawa nie zawiera „{search}”.",
     "noMatchesTitle": "Brak pasujących czatów",
     "openChatWeb": "Otwórz czat w przeglądarce",
@@ -409,6 +410,7 @@
       "yesterday": "Wczoraj"
     },
     "send": "Wyślij",
+    "sendEarlierFileNotAnonymizable": "Wcześniejsza wiadomość w tym czacie zawiera załącznik, którego stella nie może zanonimizować, więc nic nie wysłano. Rozpocznij nowy czat.",
     "sendFailed": "Nie udało się wysłać wiadomości. Spróbuj ponownie.",
     "sendFileNotAnonymizable": "Ten czat jest anonimizowany, a stella nie mogła zanonimizować jednego z plików, więc nic nie wysłano. Usuń plik i spróbuj ponownie.",
     "sendFileRefused": "Nie udało się wysłać pliku, więc wiadomość nie została wysłana. Usuń plik i spróbuj ponownie.",
@@ -728,6 +730,7 @@
     "customer": "Nabywca",
     "documentTitle": "{documentType, select, invoice {Faktura} creditNote {Faktura korygująca} debitNote {Nota obciążeniowa} advance {Faktura zaliczkowa} other {Inny dokument}}",
     "documentTitleNumbered": "{documentType, select, invoice {Faktura {number}} creditNote {Faktura korygująca {number}} debitNote {Nota obciążeniowa {number}} advance {Faktura zaliczkowa {number}} other {Dokument {number}}}",
+    "dueOn": "Termin płatności {date}",
     "exemptionReason": "Podstawa zwolnienia",
     "formatVersion": "{format}, wersja {version}",
     "grossTotal": "Razem brutto",
@@ -1136,6 +1139,8 @@
       "chatComment": "<bdi>{actorName}</bdi>: nowy komentarz w czacie",
       "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
+      "draftKept": "<bdi>{actorName}</bdi>: usunięcie edytowanego przez Ciebie dokumentu lub wersji. Twoja zapisana wersja robocza będzie dostępna do {keptUntil}.",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nie został zapisany w sprawie",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
@@ -1177,6 +1182,14 @@
         "comment": {
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
           "title": "Komentarze do zadań"
+        },
+        "draftKept": {
+          "description": "Gdy ktoś usunie edytowany przez Ciebie dokument lub wersję, a Twoja zapisana wersja robocza zostanie zachowana.",
+          "title": "Zapisane wersje robocze"
+        },
+        "inboundEmailRefused": {
+          "description": "Gdy e-mail wysłany do sprawy nie zostanie zapisany.",
+          "title": "Niezapisane e-maile"
         },
         "inboxItemPassedOn": {
           "description": "Gdy ktoś przekaże Ci element.",
@@ -1529,6 +1542,7 @@
     },
     "priorityTitle": "Priorytet",
     "readOnly": "To zadanie pochodzi z połączonego kalendarza i nie można go tu zmienić.",
+    "renamedMeanwhile": "W międzyczasie zmieniono nazwę zadania: {name}. Aby użyć swojej nazwy, spróbuj ponownie.",
     "reopen": "Otwórz ponownie",
     "reopened": "Zadanie otwarte ponownie",
     "retry": "Spróbuj ponownie",

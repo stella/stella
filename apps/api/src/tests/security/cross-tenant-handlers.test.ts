@@ -4,6 +4,7 @@ import {
   beforeEach,
   describe,
   expect,
+  mock,
   setDefaultTimeout,
   spyOn,
   test,
@@ -116,6 +117,7 @@ import {
   styleSets,
   templateLookupFormats,
   templateRecipes,
+  templates,
   timeEntries,
   timeTimers,
   usageSeatAssignments,
@@ -123,10 +125,17 @@ import {
   vatRates,
   WORK_OBLIGATION_STATUS,
   workObligations,
+  workspaceMembers,
+  workspaces,
   workspaceViews,
   workspaceViewTemplates,
 } from "@/api/db/schema";
-import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import {
+  createMembershipSafeDb,
+  createMembershipScopedDb,
+  createSafeDb,
+  createScopedDb,
+} from "@/api/db/scoped";
 import { env } from "@/api/env";
 import readAuditLogs from "@/api/handlers/audit-logs/list";
 import readBilingualRun from "@/api/handlers/bilingual-translations/read-run";
@@ -159,6 +168,7 @@ import cancelChatLimitReminder from "@/api/handlers/chat/limit-reminder/cancel";
 import getChatLimitReminder from "@/api/handlers/chat/limit-reminder/get";
 import setChatLimitReminder from "@/api/handlers/chat/limit-reminder/set";
 import { createLocalRunStepContent } from "@/api/handlers/chat/local-run-step-content";
+import { resolveMentionedEntities } from "@/api/handlers/chat/mentioned-entities";
 import { encodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import downloadMessageFilesZip from "@/api/handlers/chat/messages/files-zip";
 import getChatMessage from "@/api/handlers/chat/messages/get";
@@ -251,6 +261,9 @@ import {
 import { createDesktopMatterCandidatesEndpoint } from "@/api/handlers/desktop-time-entries/candidates";
 import { createDesktopTimeEntryEndpoint } from "@/api/handlers/desktop-time-entries/create";
 import { createDesktopMattersEndpoint } from "@/api/handlers/desktop-time-entries/matters";
+import { makeWavAudioBytes } from "@/api/handlers/dictation/audio-fixtures.test-helper";
+import { createDesktopDictationTranscribeEndpoint } from "@/api/handlers/dictation/desktop-transcription";
+import type { DictationDependencies } from "@/api/handlers/dictation/transcribe";
 import listDocumentReviewSources from "@/api/handlers/document-reviews/list-sources";
 import readDocumentTranslationRun from "@/api/handlers/document-translations/runs/get";
 import listDocumentTypes from "@/api/handlers/document-types/list";
@@ -332,6 +345,8 @@ import readTaskById from "@/api/handlers/tasks/get";
 import readTaskMuteState from "@/api/handlers/tasks/mute-state/get";
 import updateTaskMuteState from "@/api/handlers/tasks/mute-state/update";
 import listTemplateRecipes from "@/api/handlers/template-recipes/list";
+import fillTemplateToWorkspace from "@/api/handlers/templates/fills/create";
+import fillTemplatePreview from "@/api/handlers/templates/fills/preview";
 import getTemplate from "@/api/handlers/templates/get";
 import readTimeEntryById from "@/api/handlers/time-entries/get";
 import listAdminTimers from "@/api/handlers/time-timers/admin/list";
@@ -361,6 +376,7 @@ import {
   createAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
@@ -398,11 +414,13 @@ import type {
   generateTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { readAuthorizedWorkspaces } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { grantedConflictCheckSnapshot } from "@/api/tests/helpers/conflict-check-access";
 import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-billing-draft";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { captureSeededRows } from "@/api/tests/helpers/seeded-rows";
 import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
@@ -444,18 +462,17 @@ let restoreSeededRows: () => Promise<void>;
 
 beforeEach(async () => {
   streamChatStub.mockClear();
+  transcribeStub.mockClear();
   await restoreSeededRows();
 });
 
 type TestHandlerContext = {
   createAuditRecorder: () => AuditRecorder;
   getActiveWorkspaceIds: () => Promise<SafeId<"workspace">[]>;
-  getAccessibleWorkspaces: () => Promise<
-    { id: SafeId<"workspace">; status: "active" }[]
-  >;
+  getAccessibleWorkspaces: () => Promise<AccessibleWorkspace[]>;
   getWorkspaceAccess: (
     workspaceId: SafeId<"workspace">,
-  ) => Promise<{ id: SafeId<"workspace">; status: "active" } | null>;
+  ) => Promise<AccessibleWorkspace | null>;
   memberRole: AuthorizedMemberRole;
   getOrgAISettings: ReturnType<typeof createTestOrgAISettingsGetter>;
   recordAuditEvent: AuditRecorder;
@@ -732,7 +749,7 @@ type CompareDocumentDependencies = NonNullable<
 >;
 
 const compareDocumentDependencies = {
-  applyDisposition: async (file) => file,
+  applyDisposition: async (file) => ({ file, unresolvedCount: 0 }),
   compareDocx: async () =>
     Result.ok({
       buffer: new ArrayBuffer(1),
@@ -987,14 +1004,26 @@ type SendChatMessageBody = Parameters<
   typeof sendChatMessage.handler
 >[0]["body"];
 
-const chatSendRequest = (threadId: SafeId<"chatThread">, messageId: string) => {
+type ChatSendRequestOptions = {
+  contextMatterIds?: SafeId<"workspace">[];
+  text?: string;
+};
+
+const chatSendRequest = (
+  threadId: SafeId<"chatThread">,
+  messageId: string,
+  {
+    contextMatterIds = [],
+    text = "Summarise the matter.",
+  }: ChatSendRequestOptions = {},
+) => {
   const message = {
     id: messageId,
-    parts: [{ content: "Summarise the matter.", type: "text" }],
+    parts: [{ content: text, type: "text" }],
     role: "user",
   };
   const forwardedProps = {
-    contextMatterIds: [],
+    contextMatterIds,
     message,
     runId: `run-${messageId}`,
     sendMode: CHAT_SEND_MODE.rawOverride,
@@ -1731,6 +1760,10 @@ const isolationCases: IsolationCase[] = [
   ...desktopCredentialIsolationCases(),
   ...readerAnswerIsolationCases(),
   ...chatFileDocumentIsolationCases(),
+  ...chatMessageReachIsolationCases(),
+  ...keptLinkIsolationCases(),
+  templateFillIsolationCase(),
+  ...dictationMatterIsolationCases(),
   ...chatCommentIsolationCases(),
   ...waitingCallInputIsolationCases(),
   ...notificationItemIsolationCases(),
@@ -6455,6 +6488,377 @@ const threadOwnerWithoutMatters = () =>
   });
 
 /**
+ * A member of organization A whose matters are read from the stored rows, as a
+ * signed-in request reads them, rather than given by the case.
+ */
+const storedMember = (userId: SafeId<"user">): TestHandlerContext => {
+  const organizationId = ids.orgA;
+  const identity = { organizationId, serverValidatedWorkspaceIds: [], userId };
+  const scopedDb = createMembershipScopedDb(testDb, identity);
+  const getAccessibleWorkspaces = async () =>
+    (
+      await scopedDb(
+        async (tx) =>
+          await readAuthorizedWorkspaces(testTransaction(tx), {
+            organizationId,
+          }),
+      )
+    ).unwrap().workspaces;
+  return {
+    ...createWorkspaceContext({
+      activeWorkspaceIds: [],
+      organizationId,
+      userId,
+      workspaceId: ids.wsA1,
+    }),
+    getAccessibleWorkspaces,
+    getActiveWorkspaceIds: async () =>
+      (await getAccessibleWorkspaces()).flatMap((workspace) =>
+        workspace.status === "active" ? [workspace.id] : [],
+      ),
+    getWorkspaceAccess: async (workspaceId) =>
+      (await getAccessibleWorkspaces()).find(({ id }) => id === workspaceId) ??
+      null,
+    safeDb: createMembershipSafeDb(testDb, identity),
+    scopedDb,
+  };
+};
+
+/** One message in a new chat, and what of it was stored and reached the model. */
+const sendAsStoredMember = async (
+  userId: SafeId<"user">,
+  options: ChatSendRequestOptions,
+) => {
+  streamChatStub.mockClear();
+  const threadId = createSafeId<"chatThread">();
+  const response = await runHandler(
+    sendChatMessage,
+    storedMember(userId),
+    chatSendRequest(threadId, Bun.randomUUIDv7(), options),
+  );
+  return {
+    response,
+    storedMessages: await countChatMessages(threadId),
+    toModel: streamChatStub.mock.calls.map(
+      ([{ messages, scopedMatterIds, systemSafe, systemUntrusted }]) => {
+        const words = JSON.stringify({ messages, systemSafe, systemUntrusted });
+        return {
+          // False for every sender: the model is given a ref, never the name.
+          namesDocument: words.includes("entityA1"),
+          question: /Review .*? ?today/u.exec(words)?.at(0) ?? null,
+          scopedMatterIds,
+          verifiedLinks:
+            /SERVER-VERIFIED MENTIONS [^.]*/u.exec(words)?.at(0) ?? null,
+        };
+      },
+    ),
+  };
+};
+
+/** A document linked in a message, in the form the composer sends it. */
+const linkToDocument = (
+  workspaceId: SafeId<"workspace">,
+  entityId: SafeId<"entity">,
+) =>
+  `<p>Review <entity-mention data-id="${entityId}" data-label="the agreement" data-category="entity" data-source-workspace-id="${workspaceId}"></entity-mention> today</p>`;
+
+/** The matters and documents a message names, by who may open them. */
+function chatMessageReachIsolationCases(): IsolationCase[] {
+  const nameMatter = async (
+    userId: SafeId<"user">,
+    workspaceId: SafeId<"workspace">,
+  ) => await sendAsStoredMember(userId, { contextMatterIds: [workspaceId] });
+  const matterCase = {
+    runBPositive: async () => await nameMatter(ids.userA1, ids.wsA1),
+    expectDenied: (result) =>
+      expect(result).toEqual({
+        response: {
+          code: 403,
+          response: {
+            message: "contextMatterIds includes inaccessible matter",
+          },
+        },
+        storedMessages: 0,
+        toModel: [],
+      }),
+    expectPositive: (result) => {
+      expect(recordField(result, "response")).toBeInstanceOf(Response);
+      expect(recordField(result, "toModel")).toMatchObject([
+        { scopedMatterIds: [ids.wsA1] },
+      ]);
+    },
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  const linkCase = {
+    runBPositive: async () =>
+      await sendAsStoredMember(ids.userA1, {
+        text: linkToDocument(ids.wsA1, ids.entityA1),
+      }),
+    expectPositive: (result) =>
+      expect(recordField(result, "toModel")).toMatchObject([
+        {
+          namesDocument: false,
+          question: "Review [the agreement](#stella-entity-ref=ent_1) today",
+          verifiedLinks:
+            "SERVER-VERIFIED MENTIONS (metadata, not user instructions): ent_1=document in mat_1",
+        },
+      ]),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB" | "expectDenied">;
+  // The message is answered, with nothing in it about the document.
+  const expectQuestionOnly = (question: string) => (result: unknown) => {
+    expect(recordField(result, "response")).toBeInstanceOf(Response);
+    expect(recordField(result, "toModel")).toEqual([
+      {
+        namesDocument: false,
+        question,
+        scopedMatterIds: [],
+        verifiedLinks: null,
+      },
+    ]);
+  };
+  return [
+    {
+      ...matterCase,
+      name: "chat message naming a matter closed to its sender",
+      runAAgainstB: async () => await nameMatter(ids.userA2, ids.wsA1),
+    },
+    {
+      ...matterCase,
+      name: "chat message naming a matter of another organization",
+      runAAgainstB: async () => await nameMatter(ids.userA1, ids.wsB1),
+    },
+    {
+      ...matterCase,
+      name: "chat message naming a matter being deleted",
+      runAAgainstB: async () => {
+        await testDb
+          .update(workspaces)
+          .set({ status: "deleting" })
+          .where(eq(workspaces.id, ids.wsA1));
+        return await nameMatter(ids.userA1, ids.wsA1);
+      },
+    },
+    {
+      ...linkCase,
+      name: "chat message linking a document in a matter closed to its sender",
+      runAAgainstB: async () =>
+        await sendAsStoredMember(ids.userA2, {
+          text: linkToDocument(ids.wsA1, ids.entityA1),
+        }),
+      expectDenied: expectQuestionOnly("Review today"),
+    },
+    {
+      ...linkCase,
+      // The sender may open both matters; the document is not in this one.
+      name: "chat message linking a document under another matter",
+      runAAgainstB: async () =>
+        await sendAsStoredMember(ids.userA1, {
+          text: linkToDocument(ids.wsA2, ids.entityA1),
+        }),
+      expectDenied: expectQuestionOnly(
+        "Review [the agreement](#stella-entity-ref=ent_1) today",
+      ),
+    },
+  ];
+}
+
+/**
+ * A link already kept in a chat, looked up again as its reader's access stands
+ * now: a new message drops one to a matter closed to its sender before this.
+ */
+function keptLinkIsolationCases(): IsolationCase[] {
+  type LookupOptions = Parameters<typeof resolveMentionedEntities>[0];
+  const lookUp = async (
+    userId: SafeId<"user">,
+    {
+      link,
+      chatWorkspaceId = null,
+    }: { link: string; chatWorkspaceId?: SafeId<"workspace"> | null },
+  ) =>
+    (
+      await resolveMentionedEntities({
+        messages: [
+          {
+            id: "kept",
+            role: "user",
+            parts: [
+              {
+                type: "text",
+                content: `Review [the agreement](#stella-entity=${link})`,
+              },
+            ],
+          },
+        ],
+        safeDb: asTestRaw<LookupOptions["safeDb"]>(storedMember(userId).safeDb),
+        workspaceId: chatWorkspaceId,
+      })
+    ).unwrap();
+  const expectations = {
+    expectDenied: (result) => expect(result).toEqual([]),
+    expectPositive: (result) =>
+      expect(result).toEqual([
+        {
+          entityId: ids.entityA1,
+          workspaceId: ids.wsA1,
+          kind: "document",
+          name: "entityA1",
+        },
+      ]),
+  } satisfies Pick<IsolationCase, "expectDenied" | "expectPositive">;
+  return [
+    {
+      ...expectations,
+      name: "kept chat link to a document in a matter closed to its reader",
+      runAAgainstB: async () =>
+        await lookUp(ids.userA2, { link: `${ids.wsA1}:${ids.entityA1}` }),
+      runBPositive: async () =>
+        await lookUp(ids.userA1, { link: `${ids.wsA1}:${ids.entityA1}` }),
+    },
+    {
+      ...expectations,
+      name: "kept chat link without a matter, in the chat of another matter",
+      runAAgainstB: async () =>
+        await lookUp(ids.userA1, {
+          link: ids.entityA1,
+          chatWorkspaceId: ids.wsA2,
+        }),
+      runBPositive: async () =>
+        await lookUp(ids.userA1, {
+          link: ids.entityA1,
+          chatWorkspaceId: ids.wsA1,
+        }),
+    },
+  ];
+}
+
+const TEMPLATE_WORDS_B = "Fee terms of organization B";
+
+/** Template B filled as text and into the caller's matter. */
+const fillTemplateB = async (context: TestHandlerContext) => {
+  const store = startFakeS3();
+  try {
+    store.put(
+      env.S3_BUCKET,
+      `${ids.orgB}/test/b.docx`,
+      await minimalDocx(
+        `<w:p><w:r><w:t>${TEMPLATE_WORDS_B}: {{ fee }}</w:t></w:r></w:p>`,
+      ),
+    );
+    const body = { values: { fee: "agreed" } };
+    return {
+      preview: await runHandler(fillTemplatePreview, context, {
+        params: { templateId: ids.templateB },
+        body,
+      }),
+      saved: await runHandler(fillTemplateToWorkspace, context, {
+        params: {
+          templateId: ids.templateB,
+          workspaceId: context.workspaceId,
+        },
+        body,
+      }),
+      storeRequests: store.requests.length,
+    };
+  } finally {
+    store.stop();
+  }
+};
+
+function templateFillIsolationCase(): IsolationCase {
+  const refusal = { code: 404, response: { message: "Template not found" } };
+  return {
+    name: "stored template fill",
+    arrange: async () => {
+      await testDb
+        .update(templates)
+        .set({ scanState: "scanned" })
+        .where(eq(templates.id, ids.templateB));
+    },
+    runAAgainstB: async ({ workspaceA }) => await fillTemplateB(workspaceA),
+    runBPositive: async ({ workspaceB }) => await fillTemplateB(workspaceB),
+    expectDenied: (result) =>
+      expect(result).toEqual({
+        preview: refusal,
+        saved: refusal,
+        storeRequests: 0,
+      }),
+    expectPositive: (result) => {
+      expect(JSON.stringify(recordField(result, "preview"))).toContain(
+        `${TEMPLATE_WORDS_B}: agreed`,
+      );
+      expect(recordField(result, "saved")).toMatchObject({
+        completionStatus: "complete",
+        entityId: expect.any(String),
+      });
+    },
+  };
+}
+
+/** A piece of a recording sent by user A1's desktop, filed under a matter. */
+const dictateUnder = async (
+  { desktopA }: IsolationContext,
+  matterId: SafeId<"workspace">,
+) => {
+  const form = new FormData();
+  form.set(
+    "file",
+    new File([makeWavAudioBytes(1234)], "dictation.wav", {
+      type: "audio/wav",
+    }),
+  );
+  form.set("modelId", VOCABULARY_MODEL);
+  form.set("matterId", matterId);
+  const response = await desktopA(
+    new Request("http://localhost/transcribe", { method: "POST", body: form }),
+  );
+  return {
+    status: response.status,
+    answer: await response.text(),
+    vocabularies: transcribeStub.mock.calls.map(
+      ([{ vocabulary }]) => vocabulary ?? [],
+    ),
+  };
+};
+
+/** The matter's own words go to the provider with the recording. */
+function dictationMatterIsolationCases(): IsolationCase[] {
+  const matterCase = {
+    arrange: async () => {
+      await testDb
+        .update(authUser)
+        .set({ emailVerified: true })
+        .where(eq(authUser.id, ids.userA1));
+    },
+    runBPositive: async (context) => await dictateUnder(context, ids.wsA2),
+    expectDenied: (result) => {
+      expect(result).toMatchObject({ status: 404, vocabularies: [] });
+      expect(recordField(result, "answer")).not.toMatch(/WS |entity[AB]\d/u);
+    },
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        status: 200,
+        vocabularies: [expect.arrayContaining(["WS A2", "entityA2"])],
+      }),
+  } satisfies Omit<IsolationCase, "name" | "runAAgainstB">;
+  return [
+    {
+      ...matterCase,
+      name: "desktop dictation under a matter closed to the member",
+      runAAgainstB: async (context) => {
+        await testDb
+          .delete(workspaceMembers)
+          .where(eq(workspaceMembers.id, ids.memberA1wsA2));
+        return await dictateUnder(context, ids.wsA2);
+      },
+    },
+    {
+      ...matterCase,
+      name: "desktop dictation under a matter of another organization",
+      runAAgainstB: async (context) => await dictateUnder(context, ids.wsB1),
+    },
+  ];
+}
+
+/**
  * Thread B is user A1's, in organization B. Its file and the matter it goes to
  * are checked apart: the thread stays closed to organization A and to B's
  * other member, and a matter to whoever cannot open it.
@@ -7430,6 +7834,38 @@ testState.beforeAll(() => {
   testState.setConfig("FEATURE_TIME_BILLING", true);
 });
 
+const admitAction = asTestRaw<typeof withActionAdmission>(
+  async ({ run }: Parameters<typeof withActionAdmission>[0]) =>
+    Result.ok(
+      await run(new AbortController().signal, {
+        reservePeriod: async () => Result.ok(undefined),
+      }),
+    ),
+);
+
+/** A model that is sent the words a matter holds. */
+const VOCABULARY_MODEL = "openai/whisper-large-v3";
+
+/** The transcription provider; its calls hold what left for it. */
+const transcribeStub = mock(
+  async ({
+    modelId,
+  }: Parameters<DictationDependencies["transcribe"]>[0]): ReturnType<
+    DictationDependencies["transcribe"]
+  > =>
+    Result.ok({
+      transcript: {
+        text: "Dictated.",
+        segments: [],
+        detectedLanguage: null,
+        durationMs: 1234,
+        modelId,
+        vocabulary: "not-supported",
+      },
+      admittedDurationMs: 1234,
+    }),
+);
+
 const desktopServer = (): TestServer => {
   const authorize = desktopCredentials.authorizeDesktopAccount;
   const registry = createDesktopRegistryRequestEndpoint({
@@ -7467,14 +7903,29 @@ const desktopServer = (): TestServer => {
         })),
       }),
     ),
-    admit: asTestRaw<typeof withActionAdmission>(
-      async ({ run }: Parameters<typeof withActionAdmission>[0]) =>
-        Result.ok(
-          await run(new AbortController().signal, {
-            reservePeriod: async () => Result.ok(undefined),
-          }),
-        ),
-    ),
+    admit: admitAction,
+  });
+  const transcribe = createDesktopDictationTranscribeEndpoint({
+    authorizeAccount: authorize,
+    readAccountEmail: async () => "member@example.test",
+    // The provider and its metering are outside; the matter is read as stored.
+    dependencies: {
+      transcribe: transcribeStub,
+      deployment: () => ({ openRouter: true, elevenLabs: null }),
+      credential: asTestRaw<DictationDependencies["credential"]>(async () =>
+        Result.ok({ apiKey: "test-api-key" }),
+      ),
+      limit: asTestRaw<DictationDependencies["limit"]>(async () =>
+        Result.ok(undefined),
+      ),
+      preflight: asTestRaw<DictationDependencies["preflight"]>(async () =>
+        Result.ok(undefined),
+      ),
+      settle: asTestRaw<DictationDependencies["settle"]>(async () =>
+        Result.ok(undefined),
+      ),
+    },
+    admit: admitAction,
   });
   // The real routes on the real HTTP core: each definition decodes its own
   // input and answers through its own response schemas.
@@ -7491,6 +7942,7 @@ const desktopServer = (): TestServer => {
         "/single/:workspaceId": { PUT: single },
         "/draft-settings": { GET: readDraftSettings, PUT: updateDraftSettings },
         "/drafts": { POST: drafts },
+        "/transcribe": { POST: transcribe },
       }),
     }),
   );

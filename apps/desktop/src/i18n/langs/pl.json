@@ -660,7 +660,6 @@
     },
     "plainText": "Zwykły tekst",
     "plainTextPreview": "Podgląd zwykłego tekstu",
-    "registryActiveTradeLicences": "Aktywne uprawnienia do prowadzenia działalności",
     "registryAddCompanyFormat": "Dodaj szablon danych spółki",
     "registryAddRegistryFormat": "Dodaj szablon wyniku z rejestru",
     "registryClearDefaultFormat": "Wyczyść mój domyślny format",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formatowanie wyniku z rejestru…",
     "registryIdentifierSearchHint": "Wprowadź {identifiers}.",
     "registryLoading": "Wczytywanie połączeń z rejestrami…",
-    "registryNoActiveTradeLicences": "ARES nie wykazuje żadnych aktywnych uprawnień do prowadzenia działalności.",
     "registryPreview": "Podgląd rejestru handlowego",
     "registryPreviewAddress": "Zarejestrowany adres",
     "registryPreviewCompact": "Kompaktowy",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Nazwa firmy lub numer rejestracyjny",
     "registrySearching": "Wyszukiwanie…",
     "registrySelect": "Wybierz rejestr",
-    "registryTradeLicence": "Uprawnienie do prowadzenia działalności",
-    "registryTradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne.",
     "registryUnavailable": "Brak włączonych rejestrów dla jurysdykcji, w których prowadzisz praktykę.",
     "registryUseAsDefaultFormat": "Zawsze używaj tego formatu",
     "removeSourceAppExclusion": "Ponownie zapisuj nowe wycinki z <bdi>{source}</bdi>",
@@ -883,6 +879,7 @@
       "title": "Formatuj odesłania do przepisów"
     },
     "cleanup": {
+      "appType": "Udostępnia typ aplikacji, nigdy jej nazwę.",
       "description": "Poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail.",
       "descriptionCloud": "stella AI dodatkowo poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail.",
       "title": "Popraw za pomocą AI",
@@ -903,12 +900,14 @@
       "withdrawn": "Wybrany model nie jest już dostępny, więc poprawianie działa automatycznie."
     },
     "cleanupPlace": {
+      "appCloud": "Korekta wysyła tekst do chmury.",
+      "claudeAndCloud": "Tekst trafia do Claude Code, czasem też do chmury.",
       "cloud": "Chmura",
       "cloudDescription": "Tekst, nie dźwięk, trafia za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji, razem z własnymi słowami, instrukcjami i tym, co udostępniasz poniżej; stella tego nie zapisuje.",
-      "computer": "Twój komputer",
-      "computerDescription": "Tekst, nie dźwięk, trafia przez Claude Code na tym komputerze na Twoje własne konto Claude, razem z własnymi słowami, instrukcjami i tym, co udostępniasz poniżej. Jeśli Claude Code nie można użyć lub trwa to zbyt długo, to samo jest wysyłane za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji; stella tego nie zapisuje.",
+      "computerDescription": "Claude Code korzysta z Twojego konta Claude. Jeśli nie odpowie w ciągu 1,5 sekundy lub zgłosi błąd, stella wyśle tekst także do dostawcy AI Twojej organizacji. Wtedy obie usługi mogą otrzymać tekst. Wysyłany jest tekst bez nagrania, wraz z własnymi słowami, instrukcjami i kontekstem udostępnionym poniżej. stella go nie przechowuje.",
       "lastInCloud": "Ostatnie poprawianie odbyło się w chmurze.",
-      "nowInCloud": "Na razie poprawianie odbywa się w chmurze.",
+      "modelCloud": "Z tym modelem tekst trafia do chmury.",
+      "nowInCloud": "Tekst trafia do chmury.",
       "reason": {
         "answerRefused": "Nie udało się użyć odpowiedzi z Claude Code.",
         "failed": "Claude Code nie odpowiedział.",
@@ -916,6 +915,7 @@
         "notOffered": "Claude Code nie jest dostępny dla Twojego konta.",
         "notPermitted": "Twoja rola w organizacji nie obejmuje AI, dlatego podyktowany tekst jest wpisywany tak, jak został rozpoznany.",
         "notReady": "Claude Code nie był gotowy na czas.",
+        "serverUpdate": "Poprawianie wymaga aktualizacji serwera stella w Twojej kancelarii. Do tego czasu podyktowany tekst jest wpisywany tak, jak został rozpoznany.",
         "slower": "Chmura odpowiedziała pierwsza.",
         "usageLimit": "Twój plan Claude osiągnął limit użycia."
       },
@@ -943,17 +943,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Do {limit, number} znaków dokumentu, w którym jesteś, aby dyktowany tekst pasował do tego, co piszesz.",
+        "summary": "Do {limit, number} znaków.",
         "title": "Udostępniaj tekst przed kursorem"
       },
       "windowTitle": {
         "description": "Pomaga odróżnić umowę od notatki. Tytuły okien mogą zawierać nazwy klientów lub spraw.",
+        "summary": "Tytuł może zawierać nazwę klienta lub sprawy.",
         "title": "Udostępniaj tytuł okna"
       }
     },
     "customWords": {
       "add": "Dodaj",
       "count": "{count, number} z {limit, number}",
-      "description": "Na przykład nazwiska klientów lub angielskie terminy, których używasz, mówiąc w innym języku. Są przechowywane na tym komputerze dla tego konta i wysyłane tylko z dyktowaniem, do przetwarzania przez stella AI i do poprawiania za pomocą AI. Gdy przetwarza model mowy na tym komputerze, a poprawianie za pomocą AI jest wyłączone, stella poprawia ich pisownię na tym komputerze.",
+      "description": "Na przykład nazwiska klientów lub angielskie terminy, których używasz, mówiąc w innym języku. Słowa są zapisywane na tym komputerze dla tego konta. Przy dyktowaniu i transkrypcji nagrań stella wysyła je do modeli transkrypcji stella AI, które obsługują listy słów, a przy poprawianiu za pomocą AI także do usługi korekty. Gdy przetwarza model mowy na tym komputerze, a poprawianie za pomocą AI jest wyłączone, stella poprawia ich pisownię na tym komputerze.",
       "duplicate": "To słowo jest już na liście.",
       "failed": "Nie udało się zapisać listy. Spróbuj ponownie.",
       "full": "Lista mieści najwyżej {limit, number} słów. Usuń któreś, aby dodać kolejne.",
@@ -969,6 +971,7 @@
         "title": "Błędne zapisy wyrazu {word}"
       },
       "remove": "Usuń {word}",
+      "summary": "AI może dostać te słowa z dyktowanym tekstem i nagraniami.",
       "title": "Słowa i nazwy, które stella ma pisać poprawnie",
       "transfer": {
         "added": "Nowe słowa: {count, number}",
@@ -986,6 +989,7 @@
         "misheardLeftOut": "Pominięte błędne zapisy: {count, number}",
         "mode": "Sposób importu",
         "notText": "Plik nie jest plikiem tekstowym ani CSV.",
+        "options": "Opcje słów",
         "overLimit": "Ponad limit {limit, number} słów, pominięte: {count, number}",
         "removed": "Usuwane z listy: {count, number}",
         "repeated": "Powtórzone w pliku: {count, number}",
@@ -1026,6 +1030,7 @@
     "downloading": "Pobieranie modelu mowy: {percent}%",
     "failure": {
       "accessibility": "Zezwól na dostęp do funkcji Dostępność, aby stella mogła pisać w innych aplikacjach.",
+      "aiNotPermitted": "Twoja rola nie pozwala na dyktowanie w chmurze.",
       "cloudTranscription": "stella AI nie przetworzyła tego dyktowania, a modelu mowy nie ma na tym komputerze. Spróbuj ponownie albo w „Przetwarzaj za pomocą” wybierz „Ten komputer” i pobierz model.",
       "focusChanged": "Przełączono na inną aplikację, zanim tekst był gotowy, więc nic nie zostało wpisane. Spróbuj ponownie.",
       "focusUnconfirmed": "stella nie mogła potwierdzić, która aplikacja jest aktywna, więc nic nie zostało wpisane. Spróbuj ponownie.",
@@ -1034,6 +1039,7 @@
       "modelMissing": "Najpierw pobierz model mowy.",
       "nothingHeard": "stella nie usłyszała mowy. Sprawdź urządzenie wejściowe w ustawieniach Dźwięku.",
       "passwordField": "Aktywne jest pole hasła, więc dyktowany tekst nie został zachowany ani wpisany.",
+      "serverUpdate": "Dyktowanie w chmurze wymaga aktualizacji serwera stella w Twojej kancelarii.",
       "shortcutHeld": "Puść klawisze skrótu, aby można było wpisać tekst. Nic nie zostało wpisane; spróbuj ponownie.",
       "transcription": "Transkrypcja nie powiodła się. Spróbuj ponownie."
     },
@@ -1106,6 +1112,7 @@
     "learnFromEdits": {
       "description": "Wyłączone, dopóki tego nie włączysz. Przez maksymalnie {seconds, number} sekund po dyktowaniu, dopóki jego pole jest aktywne, stella ponownie odczytuje to pole, aby zobaczyć, jak poprawiasz podyktowane słowa. Nigdy w polu hasła ani w oknie aplikacji stella. To, co odczyta, zostaje na tym komputerze, a potem jest zapominane; zachowywane są tylko poprawione słowa, razem z Twoimi innymi poprawkami.",
       "managed": "Twoja organizacja wyłączyła uczenie się z Twoich zmian.",
+      "summary": "Po dyktowaniu ponownie odczytuje pole przez maks. {seconds, number} s.",
       "title": "Uczenie się z Twoich zmian"
     },
     "learned": {
@@ -1200,7 +1207,8 @@
       "label": "Dotychczas podyktowany tekst",
       "listening": "Słucham…",
       "locked": "Słucham bez trzymania…",
-      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować."
+      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować.",
+      "tapHint": "Naciśnij dwa razy {key}, aby dyktować bez trzymania klawisza"
     },
     "removeFailed": "Nie udało się usunąć modelu mowy. Spróbuj ponownie.",
     "removeModel": "Usuń",
@@ -1353,7 +1361,7 @@
     "earlierEditsKeptBody": "{fileName}: starsza kopia z niezapisanymi zmianami może być nadal otwarta. Po jej zamknięciu znajdziesz ją w Ustawieniach › Odłożone zmiany i możesz przesłać ją do stella jako nową wersję.",
     "earlierEditsKeptTitle": "Zachowano wcześniejsze zmiany",
     "editingEndedTitle": "Edycja w stella zakończona",
-    "editsSetAsideBody": "Niezapisane zmiany pozostają na tym komputerze w Ustawieniach › Odłożone zmiany. Otwórz tam folder i prześlij kopię do stella jako nową wersję.",
+    "editsSetAsideBody": "Niezapisane zmiany pozostają na tym komputerze w Ustawieniach › Odłożone zmiany, na koncie, na którym powstały. Jeśli dokument nadal jest w stella, otwórz tam folder i prześlij kopię jako nową wersję.",
     "editsSetAsideTitle": "Zmiany odłożone",
     "finalizeDelayedPreserved": "Twoja kopia na tym komputerze pozostaje zachowana, a stella spróbuje ponownie",
     "finalizeDelayedResumed": "stella wkrótce spróbuje ponownie",
@@ -1768,6 +1776,7 @@
       "cloud": "stella AI nie zdołała transkrybować części nagrania. Dotychczasowy tekst zostaje; spróbuj później.",
       "load": "Nie udało się wczytać tego okna. Spróbuj ponownie.",
       "modelMissing": "Na tym komputerze nie ma modelu mowy. Pobierz go w Ustawieniach, w sekcji Dyktowanie.",
+      "recording": "Nie udało się sporządzić transkrypcji nagrania. Zapisz je przed zamknięciem tego okna.",
       "start": "Nie udało się rozpocząć transkrypcji. Spróbuj ponownie.",
       "thisComputer": "Model mowy na tym komputerze nie zdołał transkrybować części nagrania. Dotychczasowy tekst zostaje.",
       "tooLong": "Nagranie trwa dłużej niż 4 godziny. Dotychczasowy tekst zostaje.",
@@ -1860,8 +1869,13 @@
       "matter": "sprawa {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "W tym nagraniu nie znaleziono mowy.",
+      "recordingDelete": "Usunąć to nagranie?",
+      "recordingSaveFailed": "Nie udało się zapisać nagrania. Spróbuj ponownie.",
+      "recordingSaved": "Nagranie zapisane.",
+      "recordingUnsaved": "Nagranie nie zostało zapisane.",
       "saveAs": "Zapisz jako",
       "saveFailed": "Nie udało się skopiować ani zapisać transkrypcji. Spróbuj ponownie.",
+      "saveRecording": "Zapisz nagranie",
       "saveRecordingToMatter": "Zapisz nagranie i tekst w sprawie",
       "saveToMatter": "Zapisz tekst w sprawie",
       "saveToMatterFailed": "Nie udało się zapisać transkrypcji w sprawie. Spróbuj ponownie.",

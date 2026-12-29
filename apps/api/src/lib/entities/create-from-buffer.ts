@@ -28,6 +28,7 @@ import {
   BUFFER_INTENT_DELETE_TIMEOUT_MS,
   BUFFER_INTENT_TELEMETRY,
   BUFFER_INTENT_WRITE_TIMEOUT_MS,
+  isBufferIntentWorkspaceUnavailableError,
   lockObjectCleanupIntentsForWriter,
   objectWriterSettlementAfterCleanup,
   reserveBufferIntent,
@@ -171,19 +172,41 @@ class InvalidParentError extends TaggedError("InvalidParentError")<{
   message: string;
 }> {}
 
-/** The matter already holds these bytes as a document's current file. */
+/** The matter already holds what was to be filed: these bytes as a document's
+ *  current file, or the document with the id the caller gave. */
 export class SameBytesFiledError extends TaggedError("SameBytesFiledError")<{
   message: string;
   entityId: SafeId<"entity">;
-  name: string;
+  /** Not `name`, which on an error is its class. */
+  documentName: string;
 }> {}
 
-const sameBytesFiled = ({ entityId, entityName }: ExactDuplicate) =>
+const sameBytesFiled = ({
+  entityId,
+  entityName,
+}: Pick<ExactDuplicate, "entityId" | "entityName">) =>
   new SameBytesFiledError({
     message: "The matter already holds this file",
     entityId,
-    name: entityName,
+    documentName: entityName,
   });
+
+const findGivenId = async (
+  tx: Transaction,
+  {
+    givenId,
+    workspaceId,
+  }: {
+    givenId: SafeId<"entity"> | undefined;
+    workspaceId: SafeId<"workspace">;
+  },
+) =>
+  givenId === undefined
+    ? undefined
+    : await tx.query.entities.findFirst({
+        columns: { name: true },
+        where: { id: { eq: givenId }, workspaceId: { eq: workspaceId } },
+      });
 
 export type CreateEntityFromBufferValue = {
   entityId: SafeId<"entity">;
@@ -241,9 +264,22 @@ const repeatedAfterConflict =
       : attempted.value;
   };
 
+/** Why a matter of this status receives no document; no status, no matter. */
+const refusalOfMatterStatus = (
+  status: Parameters<typeof workspaceAcceptsWrites>[0],
+) => {
+  if (workspaceAcceptsWrites(status)) {
+    return null;
+  }
+  return documentWriteRefusal(
+    status === undefined ? "workspace-not-found" : "workspace-not-active",
+  );
+};
+
 /**
- * Both creators' one implementation: `createEntityFromBuffer`, and
- * `createEntityFromBufferOnce` when the matter keeps one document per file.
+ * The creators' one implementation: `createEntityFromBuffer`,
+ * `createEntityFromBufferOnce` when the matter keeps one document per file,
+ * and `createEntityFromBufferWithId` when the caller gives the document's id.
  */
 const createDocument = async ({
   scopedDb,
@@ -261,10 +297,12 @@ const createDocument = async ({
   authority,
   source,
   copySearch,
+  givenId,
   afterCreate,
   dependencies = defaultCreateEntityFromBufferDependencies,
 }: CreateEntityFromBufferInput & {
   copySearch: CopySearch;
+  givenId?: SafeId<"entity">;
 }): Promise<CreateDocumentResult> => {
   const submittedBytes =
     buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -307,6 +345,19 @@ const createDocument = async ({
     }
   }
 
+  const entityId = givenId ?? createSafeId<"entity">();
+  // Before anything is reserved or stored, so that a matter without room for
+  // another document still names the one it has.
+  const filed =
+    givenId === undefined
+      ? undefined
+      : await scopedDb(
+          async (tx) => await findGivenId(tx, { givenId, workspaceId }),
+        );
+  if (filed !== undefined) {
+    return Result.err(sameBytesFiled({ entityId, entityName: filed.name }));
+  }
+
   // Check for file property before uploading to avoid
   // orphaned S3 files if the property doesn't exist.
   const wsProperties = await scopedDb((tx) =>
@@ -319,6 +370,17 @@ const createDocument = async ({
   const fileProperty = wsProperties.find((p) => p.content.type === "file");
 
   if (!fileProperty) {
+    // A matter the caller no longer reaches shows no properties either.
+    const matter = await scopedDb((tx) =>
+      tx.query.workspaces.findFirst({
+        columns: { status: true },
+        where: { id: { eq: workspaceId } },
+      }),
+    );
+    const refused = refusalOfMatterStatus(matter?.status);
+    if (refused !== null) {
+      return Result.err(refused);
+    }
     return Result.err(
       new MissingFilePropertyError({
         message: "No file property found",
@@ -326,7 +388,6 @@ const createDocument = async ({
     );
   }
 
-  const entityId = createSafeId<"entity">();
   const entityVersionId = createSafeId<"entityVersion">();
   const fieldId = createSafeId<"field">();
   const safeDb = safeDbFromScoped(scopedDb);
@@ -335,7 +396,7 @@ const createDocument = async ({
   // the S3 write can therefore be distinguished from a committed entity and
   // cleaned by the bounded scheduler without adding a repair query to every
   // request.
-  const publication = await (async () => {
+  const claimed = await (async () => {
     if (userId === null) {
       // Service-owned documents have no human upload owner. The existing
       // exact-key intent protects their bytes through crash recovery.
@@ -345,12 +406,9 @@ const createDocument = async ({
         workspaceId,
         objectKey: s3Key,
       });
-      if (reserved.isErr()) {
-        throw reserved.error;
-      }
-      return { type: "service" as const, id: reserved.value };
+      return reserved.map((id) => ({ type: "service" as const, id }));
     }
-    const intent = await reserveBufferIntent({
+    const reserved = await reserveBufferIntent({
       safeDb,
       organizationId,
       workspaceId,
@@ -366,13 +424,23 @@ const createDocument = async ({
       sizeBytes: bytes.byteLength,
       sha256Hex,
     });
-    const stopHeartbeat = startBufferIntentHeartbeat({
-      safeDb,
+    return reserved.map((intent) => ({
+      type: "user" as const,
       intent,
-      telemetry: BUFFER_INTENT_TELEMETRY.entity_create,
-    });
-    return { type: "user" as const, intent, stopHeartbeat };
+      stopHeartbeat: startBufferIntentHeartbeat({
+        safeDb,
+        intent,
+        telemetry: BUFFER_INTENT_TELEMETRY.entity_create,
+      }),
+    }));
   })();
+  if (claimed.isErr()) {
+    if (isBufferIntentWorkspaceUnavailableError(claimed.error)) {
+      return Result.err(documentWriteRefusal("workspace-not-active"));
+    }
+    throw claimed.error;
+  }
+  const publication = claimed.value;
   let writeState: "confirmed" | "uncertain" = "uncertain";
 
   try {
@@ -525,17 +593,19 @@ const createDocument = async ({
       // Callers authorize the matter before producing the bytes; the status
       // is read again under the lock so a matter archived or scheduled for
       // deletion in between receives nothing.
-      if (!workspaceAcceptsWrites(workspaceStatus)) {
-        return Result.err(
-          documentWriteRefusal(
-            workspaceStatus === undefined
-              ? "workspace-not-found"
-              : "workspace-not-active",
-          ),
-        );
+      const refused = refusalOfMatterStatus(workspaceStatus);
+      if (refused !== null) {
+        return Result.err(refused);
       }
       if (publication.type === "service") {
         await lockObjectCleanupIntentsForWriter(tx, [publication.id]);
+      }
+
+      const filedMeanwhile = await findGivenId(tx, { givenId, workspaceId });
+      if (filedMeanwhile !== undefined) {
+        return Result.err(
+          sameBytesFiled({ entityId, entityName: filedMeanwhile.name }),
+        );
       }
 
       // The authoritative limit check must stay in the same
@@ -853,6 +923,34 @@ export const createEntityFromBuffer = async (
   const { error } = created;
   return SameBytesFiledError.is(error)
     ? panic("Only a one-copy create checks for the same bytes")
+    : Result.err(error);
+};
+
+/**
+ * `createEntityFromBuffer` for a caller that derives the document's id from
+ * what it files: a repeat finds the document the first call created, leaves
+ * it as it is, and answers with the name it has now.
+ */
+export const createEntityFromBufferWithId = async ({
+  entityId,
+  ...input
+}: CreateEntityFromBufferInput & { entityId: SafeId<"entity"> }): Promise<
+  Result<
+    Pick<CreateEntityFromBufferValue, "fileName">,
+    CreateEntityFromBufferError
+  >
+> => {
+  const created = await createDocument({
+    ...input,
+    copySearch: "none",
+    givenId: entityId,
+  });
+  if (Result.isOk(created)) {
+    return Result.ok({ fileName: created.value.fileName });
+  }
+  const { error } = created;
+  return SameBytesFiledError.is(error)
+    ? Result.ok({ fileName: error.documentName })
     : Result.err(error);
 };
 

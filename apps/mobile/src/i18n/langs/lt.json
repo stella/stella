@@ -304,6 +304,7 @@
     "markUnreadFailed": "Nepavyko pažymėti pokalbio kaip neskaityto.",
     "maxAttachmentsReached": "Daugiausiai {count} failų vienoje žinutėje",
     "newChat": "Naujas pokalbis",
+    "noLongerAvailable": "Šis pokalbis nebepasiekiamas.",
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
     "openChatWeb": "Atverti pokalbį naršyklėje",
@@ -409,6 +410,7 @@
       "yesterday": "Vakar"
     },
     "send": "Siųsti",
+    "sendEarlierFileNotAnonymizable": "Ankstesnėje šio pokalbio žinutėje yra priedas, kurio stella negali anonimizuoti, todėl niekas nebuvo išsiųsta. Pradėkite naują pokalbį.",
     "sendFailed": "Žinutės išsiųsti nepavyko. Bandykite dar kartą.",
     "sendFileNotAnonymizable": "Šis pokalbis anonimizuotas, o stella nepavyko anonimizuoti vieno iš failų, todėl niekas nebuvo išsiųsta. Pašalinkite failą ir bandykite dar kartą.",
     "sendFileRefused": "Nepavyko išsiųsti failo, todėl žinutė nebuvo išsiųsta. Pašalinkite failą ir bandykite dar kartą.",
@@ -728,6 +730,7 @@
     "customer": "Pirkėjas",
     "documentTitle": "{documentType, select, invoice {Sąskaita faktūra} creditNote {Kreditinė sąskaita faktūra} debitNote {Debetinė sąskaita faktūra} advance {Išankstinė sąskaita faktūra} other {Kitas dokumentas}}",
     "documentTitleNumbered": "{documentType, select, invoice {Sąskaita faktūra {number}} creditNote {Kreditinė sąskaita faktūra {number}} debitNote {Debetinė sąskaita faktūra {number}} advance {Išankstinė sąskaita faktūra {number}} other {Dokumentas {number}}}",
+    "dueOn": "Apmokėti iki {date}",
     "exemptionReason": "Atleidimo priežastis",
     "formatVersion": "{format}, versija {version}",
     "grossTotal": "Iš viso su PVM",
@@ -1136,6 +1139,8 @@
       "chatComment": "<bdi>{actorName}</bdi> pakomentavo pokalbyje",
       "chatShared": "<bdi>{actorName}</bdi> pasidalijo su jumis pokalbiu",
       "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
+      "draftKept": "<bdi>{actorName}</bdi> ištrynė dokumentą arba versiją, kurią redagavote. Jūsų įrašytas juodraštis saugomas iki {keptUntil}.",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: el. laiškas nebuvo išsaugotas byloje",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> perdavė jums elementą",
       "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
       "mention": "<bdi>{actorName}</bdi> paminėjo jus komentare",
@@ -1177,6 +1182,14 @@
         "comment": {
           "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",
           "title": "Užduočių komentarai"
+        },
+        "draftKept": {
+          "description": "Kai kas nors ištrina dokumentą arba versiją, kurią redagavote, o jūsų įrašytas juodraštis išsaugomas.",
+          "title": "Įrašyti juodraščiai"
+        },
+        "inboundEmailRefused": {
+          "description": "Kai į bylą išsiųstas el. laiškas neišsaugomas.",
+          "title": "Neišsaugoti el. laiškai"
         },
         "inboxItemPassedOn": {
           "description": "Kai kas nors jums perduoda elementą.",
@@ -1529,6 +1542,7 @@
     },
     "priorityTitle": "Prioritetas",
     "readOnly": "Ši užduotis gauta iš prijungto kalendoriaus, todėl čia jos keisti negalima.",
+    "renamedMeanwhile": "Užduotis tuo tarpu buvo pervadinta: {name}. Kad būtų naudojamas jūsų pavadinimas, bandykite dar kartą.",
     "reopen": "Atidaryti iš naujo",
     "reopened": "Užduotis vėl atidaryta",
     "retry": "Bandyti dar kartą",

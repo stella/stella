@@ -21,6 +21,7 @@ import {
 } from "@stll/ui/select";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { UnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes";
 import { versionDisplayLabel } from "@/components/versions/version-label";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -707,6 +708,11 @@ const CompareResultView = ({
           })}
         </p>
       )}
+
+      <UnresolvedTrackedChanges
+        className="bg-warning/10 text-warning-foreground mt-3 rounded-md p-3 text-xs text-pretty"
+        counts={result.unresolvedTrackedChanges}
+      />
 
       {result.unsupported.length > 0 && (
         <div className="bg-warning/10 mt-3 rounded-md p-3">

@@ -37,6 +37,7 @@ import { compareCodeUnit } from "@stll/collation";
 import { pushEach } from "@stll/collections";
 import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
+import type { InvoiceDocumentType } from "@stll/invoicing";
 import { Temporal } from "@stll/time";
 
 import { advisoryLineChannel } from "@/api/db/advisory-line-channel";
@@ -49,6 +50,7 @@ import {
   scimUser,
 } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
@@ -112,6 +114,7 @@ import {
   libraryEditions,
   libraryRevisions,
   libraryWorks,
+  numberSeries,
   numberSeriesCounters,
   organizationDataExports,
   organizationFileUsage,
@@ -151,6 +154,7 @@ import {
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import { editOnDocument } from "@/api/lib/desktop-edit-session-predicates";
 import {
   DOCUMENT_REVIEW_RUN_ACTIVE_STATUSES,
   DOCUMENT_REVIEW_RUN_EXECUTOR,
@@ -6118,10 +6122,86 @@ export const lockSellerProfileForIssue = async ({
 };
 
 /**
+ * Held by everyone who changes which series of a document type there are, and
+ * by whoever relies on which one is a seller's default. Taken before any row of
+ * these series.
+ */
+export const lockNumberSeriesSettings = async (
+  tx: ExecuteTransaction,
+  {
+    organizationId,
+    documentType,
+  }: {
+    organizationId: SafeId<"organization">;
+    documentType: InvoiceDocumentType;
+  },
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${organizationId}:number-series:${documentType}`}, 0))`,
+  );
+};
+
+/**
+ * The series a deleted invoice's number goes back to, and the one that numbers
+ * the seller's next invoice. An issue takes one series after its invoice and
+ * seller; a deletion takes these after its invoice and the series settings, so
+ * no other holder of two series can wait for it.
+ */
+export const lockNumberSeriesForRelease = async (
+  tx: Transaction,
+  {
+    organizationId,
+    seriesIds,
+  }: {
+    organizationId: SafeId<"organization">;
+    seriesIds: readonly SafeId<"numberSeries">[];
+  },
+): Promise<void> => {
+  await tx
+    .select({ id: numberSeries.id })
+    .from(numberSeries)
+    .where(
+      and(
+        eq(numberSeries.organizationId, organizationId),
+        inArray(numberSeries.id, seriesIds),
+      ),
+    )
+    .orderBy(asc(numberSeries.id))
+    .limit(seriesIds.length)
+    .for("update");
+};
+
+/** The active series an issue takes its number from, one issue at a time. */
+export const lockNumberSeriesForIssue = async (
+  tx: Transaction,
+  seriesId: SafeId<"numberSeries">,
+) =>
+  (
+    await tx
+      .select({
+        id: numberSeries.id,
+        organizationId: numberSeries.organizationId,
+        documentType: numberSeries.documentType,
+        pattern: numberSeries.pattern,
+        padding: numberSeries.padding,
+        sellerProfileId: numberSeries.sellerProfileId,
+      })
+      .from(numberSeries)
+      .where(
+        and(
+          eq(numberSeries.id, seriesId),
+          isNull(numberSeries.archivedAt),
+          sql`${numberSeries.organizationId} = current_setting('app.organization_id', true)`,
+        ),
+      )
+      .for("update")
+  ).at(0);
+
+/**
  * A series' counter for one period, held until the transaction ends. The lock
- * on the series orders its issues; a deletion steps the counter back without
- * that lock, so the counter's own row is held too. Undefined before the
- * period's first number.
+ * on the series orders its issues; a server of an earlier release steps the
+ * counter back without that lock, so the counter's own row is held too.
+ * Undefined before the period's first number.
  */
 export const lockNumberSeriesCounter = async (
   tx: Transaction,
@@ -8989,20 +9069,85 @@ export const lockMemberDesktopEditPage = async (
     LIMITS.memberRemovalCleanupBatchSize,
   );
 
+/**
+ * Hold every edit of these documents, before the documents themselves: saving
+ * an edit takes the same locks in this order. One begun in between is locked
+ * when it is ended.
+ */
+export const lockEditsBeforeDocuments = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityIds,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    entityIds: readonly SafeId<"entity">[];
+  },
+): Promise<void> => {
+  if (entityIds.length === 0) {
+    return;
+  }
+  // SAFETY: covers only the documents one deletion names, and an edit left out
+  // by a cap would lose its text with the document.
+  await tx
+    .select({ id: desktopEditSessions.id })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        eq(desktopEditSessions.workspaceId, workspaceId),
+        inArray(desktopEditSessions.entityId, entityIds),
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every edit of the named documents must be held; see SAFETY above
+    .orderBy(asc(desktopEditSessions.id))
+    .for("update");
+};
+
+/** Hold the matter's open edits that an act is about to end. */
+export const lockOpenDesktopEdits = async (
+  tx: Transaction,
+  { workspaceId, where }: { workspaceId: SafeId<"workspace">; where: SQL },
+) =>
+  // SAFETY: only the open edits of the documents or the version one request
+  // names, and one left out by a cap would lose its text.
+  await tx
+    .select({
+      ...desktopEditClosureColumns(),
+      entityId: desktopEditSessions.entityId,
+      createdBy: desktopEditSessions.createdBy,
+      savedAt: desktopEditSessions.checkpointUpdatedAt,
+      hash: desktopEditSessions.checkpointSha256Hex,
+    })
+    .from(desktopEditSessions)
+    .where(
+      and(
+        eq(desktopEditSessions.workspaceId, workspaceId),
+        lifecycleIs(desktopEditSessions.status, "open"),
+        where,
+      ),
+    )
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- every open edit must end; see SAFETY above
+    .orderBy(asc(desktopEditSessions.id))
+    .for("update");
+
 /** Lock the oldest matching session before a handoff, reopen or publication. */
 export const lockDesktopEditSession = async (
   tx: Pick<Transaction, "select">,
   where: SQL | undefined,
 ) =>
-  (
-    await tx
-      .select()
-      .from(desktopEditSessions)
-      .where(where ?? panic("A desktop session lock must identify its target"))
-      .orderBy(desktopEditSessions.createdAt)
-      .limit(1)
-      .for("update")
-  ).at(0);
+  editOnDocument(
+    (
+      await tx
+        .select()
+        .from(desktopEditSessions)
+        .where(
+          where ?? panic("A desktop session lock must identify its target"),
+        )
+        .orderBy(desktopEditSessions.createdAt)
+        .limit(1)
+        .for("update")
+    ).at(0),
+  );
 
 /**
  * Hold a session open against its end while a row that points at it is

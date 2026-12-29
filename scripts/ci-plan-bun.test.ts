@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import * as v from "valibot";
 
 import { type Context, evaluate } from "./github-expression";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const configured = v.parse(
@@ -71,11 +72,7 @@ const assertBunSetupContract = (candidate: typeof plan, context: Context) => {
       setups.set(source, (setups.get(source) ?? 0) + 1);
       expect(setups.get(source), `Bun setup count for ${source}`).toBe(1);
     }
-    if (
-      /\bbun\b/u.test(step.run ?? "") ||
-      step.uses === "$/.github/actions/ci-install" ||
-      step.uses === "./.github/actions/ci-install"
-    ) {
+    if (/\bbun\b/u.test(step.run ?? "") || step.uses === CI_INSTALL_ACTION) {
       consumers.push(step.name);
       expect(
         setups.size,

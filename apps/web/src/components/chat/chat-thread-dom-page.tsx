@@ -265,6 +265,9 @@ export const openChatThreadDomPage = async ({
   getSendMode,
   onRender,
   organizationId,
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
   routeHandoff,
   seedQueries,
   threadId,
@@ -281,6 +284,8 @@ export const openChatThreadDomPage = async ({
   renderComposer?: ((session: ChatThreadDomSession) => ReactNode) | undefined;
   onRender?: ProfilerOnRenderCallback | undefined;
   organizationId: string;
+  /** Reuse the tab's cache when returning to the thread in the same page. */
+  queryClient?: QueryClient | undefined;
   /**
    * A first message sent the way the new-chat route sends it: through the
    * runtime registry, before the page mounts, so the page adopts a runtime
@@ -293,9 +298,6 @@ export const openChatThreadDomPage = async ({
   /** Stored tool approvals the API holds for this conversation. */
   toolGrants?: ChatToolGrantsResponse["grants"];
 }) => {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   const userId = "00000000-0000-7000-8000-00000000fffe";
   // Lists the chat reads beside the thread, answered as empty.
   queryClient.setQueryData(mcpConnectorsOptions(organizationId).queryKey, {

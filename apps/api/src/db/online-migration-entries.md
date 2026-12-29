@@ -88,7 +88,9 @@ Every run then completes that repair before it builds those indexes, so a
 database that skipped releases takes the same order. The repair entry holds one
 repair and belongs to an earlier migration, and a finalized index names only a
 finalized repair. Only a unique index names one, and no other repair may walk
-that index. A repair that stops holds its index back and is named with it.
+that index. A repair that stops holds its index back and is named with it. Both
+ship pending, and the drain builds them after the rollout; the index becomes
+finalized only in a release after production has read the repair complete.
 
 `migrate` builds every entry by default. `migrate --online=finalized` builds
 only finalized entries and leaves pending ones to be built after the rollout.

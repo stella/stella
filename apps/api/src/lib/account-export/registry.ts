@@ -477,6 +477,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
+  organization_tool_credentials: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
+  },
   // Confirmation envelopes bind encrypted previews to an actor and approval hash.
   outbound_actions: {
     type: "exempt",

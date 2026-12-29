@@ -381,9 +381,9 @@ test("observed organization terms stay read-only across detections and exception
     });
     store.markAnonymizationPipelineRan(FIELD);
   });
-  await view.findByText("Matching matter terms (1)");
+  await view.findByText("From this matter’s list, found in this document (1)");
   view.getByRole("heading", {
-    name: "Organization terms in this document (2)",
+    name: "From the organization’s list, found in this document (2)",
   });
   for (const surface of ["MAYA ELLIS", "OAK COURT"]) {
     const row =

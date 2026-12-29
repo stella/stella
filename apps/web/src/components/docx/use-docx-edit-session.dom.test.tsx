@@ -200,18 +200,22 @@ const Editor = ({
       hasSessionChangesRef,
       isCollaborativeEditing: false,
       isUnlocked,
-      keepUnwritten: async () =>
-        await editSession.keepUnwritten({
-          ...createCopiedEditor(TYPED),
-          ...editorRef.current,
-        }),
+      watchMember: editSession.watchMember,
+      keepUnwritten: async (buffer) =>
+        await editSession.keepUnwritten(
+          {
+            ...createCopiedEditor(TYPED),
+            ...editorRef.current,
+          },
+          buffer,
+        ),
       record: editSession.record,
       saveCheckpoint: editSession.saveCheckpoint,
       draft: activeDraft(editSession.state),
       setAutosaveStatus,
       timingSurface: "inspector",
     });
-  const { handleFinalize } = useDocxSessionFinish({
+  const { handleFinalize, leaveWithCopy } = useDocxSessionFinish({
     finishAfterCheckpoints,
     collaboration: {
       cancelCollaboration: () => undefined,
@@ -235,6 +239,7 @@ const Editor = ({
     ...editSession,
     flushPendingChanges,
     handleChange,
+    leaveWithCopy,
     handleFinalize,
     handleLockedEditAttempt,
   }));
@@ -742,6 +747,48 @@ for (const phase of ["clean", "checkpointed", "pending", "cached"]) {
   });
 }
 
+test.each(["retry", "discard"])(
+  "a change of organization stops finalization before %s",
+  async (kind) => {
+    const server = mount(
+      kind === "discard" ? { outcome: "diverged" } : FINALIZED,
+    );
+    const session = await server.opened();
+    const switchOrganization = () =>
+      server.queryClient.setQueryData(sessionOptions.queryKey, {
+        ...MEMBER_SESSION,
+        session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+      });
+    if (kind === "retry") {
+      const held = server.holdFinalizeAnswer();
+      server.finalizeFailures.push(lostReply());
+      await act(async () => {
+        const saving = session().finalize();
+        await held.sent();
+        switchOrganization();
+        held.answer();
+        expect(await saving).toBe(false);
+      });
+    } else {
+      await act(async () => {
+        await session().saveCheckpoint(new ArrayBuffer(17), []);
+      });
+      let saving = Promise.resolve(false);
+      act(() => {
+        saving = session().finalize();
+      });
+      await waitFor(() => expect(session().conflict).not.toBeNull());
+      await act(async () => {
+        switchOrganization();
+        session().conflict?.resolve(true);
+        expect(await saving).toBe(false);
+      });
+    }
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(session().state.status).toBe("editing");
+  },
+);
+
 for (const discard of [false, true]) {
   test(`a new base keeps the latest browser bytes until an explicit decision (discard: ${discard})`, async () => {
     const server = mount({ outcome: "diverged" });
@@ -1210,14 +1257,21 @@ for (const [name, start] of Object.entries(STARTS_THAT_WAIT)) {
   });
 }
 
+const refusedCopy = () =>
+  Response.json({ message: "Document not found." }, { status: 404 });
+
 /** Leaves with `EARLIER`; `LATE` comes in before the server gives `answers`. */
-const leaveWhileTyping = async (answers: (Response | Error)[]) => {
+const leaveWhileTyping = async (
+  answers: (Response | Error)[],
+  copyAnswer: Response | Error,
+) => {
   const opened = await openLateEditor();
   const { server, session, type } = opened;
   type(EARLIER);
   const [first = panic("The server gives no answer"), ...rest] = answers;
   const answer = Promise.withResolvers<Response>();
   server.checkpointAnswers.push(answer.promise, ...rest);
+  server.copyAnswers.push(copyAnswer);
   let finished = Promise.resolve(true);
   act(() => {
     finished = session().handleFinalize();
@@ -1248,7 +1302,10 @@ test.each([
   async ({ answers }) => {
     const addToast = jest.spyOn(stellaToast, "add");
     try {
-      const { finished, ...opened } = await leaveWhileTyping(answers());
+      const { finished, ...opened } = await leaveWhileTyping(
+        answers(),
+        lostReply(),
+      );
       await act(async () => {
         expect(await finished).toBe(false);
       });
@@ -1263,12 +1320,15 @@ test.each([
 );
 
 test("leaving a document edited elsewhere asks about a copy with all that was typed", async () => {
-  const { finished, server, session } = await leaveWhileTyping([
-    Response.json(
-      { code: "desktop_edit_session_taken_over", message: "Session moved." },
-      { status: 409 },
-    ),
-  ]);
+  const { finished, server, session } = await leaveWhileTyping(
+    [
+      Response.json(
+        { code: "desktop_edit_session_taken_over", message: "Session moved." },
+        { status: 409 },
+      ),
+    ],
+    refusedCopy(),
+  );
   await waitFor(() => expect(session().conflict).not.toBeNull());
   const { file, resolve } =
     session().conflict ?? panic("The person was not asked");
@@ -1293,6 +1353,8 @@ test("text typed before the edit ended stays on screen, and leaving offers all o
       { status: 404 },
     ),
   );
+  // Neither the checkpoint nor the fallback copy can be stored.
+  server.copyAnswers.push(refusedCopy(), refusedCopy());
   type(EARLIER);
   await act(async () => await session().flushPendingChanges());
   expect(server.autosaveStatuses.at(-1)).toBe("failed");
@@ -1337,6 +1399,7 @@ test.each([
     });
     await waitFor(() => expect(server.checkpoints).toHaveLength(1));
     type(LATE);
+    server.copyAnswers.push(refusedCopy());
     if (!isAsking) {
       leavePage();
     }
@@ -1615,8 +1678,20 @@ describe("a save the server ended with an error", () => {
       );
       await passTime(11 * SAVE_RETRY_MAX_MS);
       expect(server.checkpoints).toHaveLength(2 + requests);
-      expect(server.autosaveStatuses.at(-1)).toBe("failed");
-      expect(asksBeforeClosing()).toBe(true);
+      if (status === 401) {
+        expect(server.copies).toHaveLength(0);
+        expect(server.autosaveStatuses.at(-1)).toBe("failed");
+        expect(asksBeforeClosing()).toBe(true);
+      } else {
+        expect(server.copies).toHaveLength(1);
+        const file = (await server.copies.at(0)?.formData())?.get("file");
+        if (!(file instanceof File)) {
+          panic("Missing copy");
+        }
+        expect(await file.text()).toBe(EARLIER);
+        expect(server.autosaveStatuses.at(-1)).toBe("kept");
+      }
+      expect(server.finalizedRequests).toHaveLength(0);
     },
   );
 });
@@ -1637,6 +1712,63 @@ describe("a save turned away for too many requests", () => {
   const reconnect = () => {
     window.dispatchEvent(new Event("online"));
   };
+
+  test("a pause on leave retries the latest text without finalizing the earlier save", async () => {
+    const { server, session, type, sentTexts } = await openLateEditor();
+    type(EARLIER);
+    await act(async () => await session().flushPendingChanges());
+    jest.useFakeTimers();
+    type(LATE);
+    server.checkpointAnswers.push(tooMany("40"));
+    await act(async () => {
+      expect(await session().handleFinalize()).toBe(false);
+    });
+    expect(asksBeforeClosing()).toBe(true);
+    await passTime(39_000);
+    expect(server.checkpoints).toHaveLength(2);
+    await passTime(6000);
+    expect(await sentTexts()).toEqual([
+      EARLIER,
+      EARLIER + LATE,
+      EARLIER + LATE,
+    ]);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    expect(server.copies).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+  });
+
+  test("signing back in after a copy refusal honors an earlier checkpoint pause and retries", async () => {
+    let writable = true;
+    const server = mount(
+      FINALIZED,
+      undefined,
+      changedEditor(async () => (writable ? new ArrayBuffer(17) : null)),
+    );
+    const session = await server.opened();
+    jest.useFakeTimers();
+    server.checkpointAnswers.push(tooMany("40"));
+    await act(async () => await session().flushPendingChanges());
+    writable = false;
+    act(() => session().handleChange());
+    server.copyAnswers.push(
+      Response.json({ message: "Sign in again." }, { status: 401 }),
+    );
+    await act(async () => {
+      expect(await session().handleFinalize()).toBe(false);
+    });
+    expect(server.copies).toHaveLength(1);
+    expect(asksBeforeClosing()).toBe(true);
+    await act(async () => {
+      server.queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    });
+    await passTime(39_000);
+    expect(server.copies).toHaveLength(1);
+    await passTime(6000);
+    expect(server.copies).toHaveLength(2);
+    expect(server.autosaveStatuses.at(-1)).toBe("kept");
+    expect(server.checkpoints).toHaveLength(1);
+    expect(server.finalizedRequests).toHaveLength(0);
+  });
 
   test("waits its time out also when the connection comes back", async () => {
     const { server, session, type } = await openLateEditor();
@@ -1755,6 +1887,7 @@ test("a save that keeps failing leaves the document open and says so", async () 
 
 test("a save refused as a leave waits ends in the question about the newest copy", async () => {
   const { server, session, type } = await openLateEditor();
+  server.copyAnswers.push(refusedCopy(), refusedCopy());
   type(EARLIER);
   server.checkpointAnswers.push(
     Response.json(
@@ -2171,6 +2304,454 @@ const sentCopy = async (request: Request | undefined) => {
   };
 };
 
+test.each(["no bytes", "refusal"])(
+  "a kept copy after %s never finalizes an older checkpoint",
+  async (kind) => {
+    let next = false;
+    const editor = changedEditor(async () =>
+      next && kind === "no bytes" ? null : new ArrayBuffer(next ? 17 : 8),
+    );
+    const server = mount(FINALIZED, undefined, editor);
+    const session = await server.opened();
+    await act(async () => await session().flushPendingChanges());
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    next = true;
+    act(() => session().handleChange());
+    if (kind === "refusal") {
+      server.checkpointAnswers.push(
+        Response.json({ message: "Too large" }, { status: 413 }),
+      );
+    }
+    let left = false;
+    await act(async () => {
+      left = await session().handleFinalize();
+    });
+    expect(server.copies.length).toBeGreaterThan(0);
+    expect(server.autosaveStatuses.at(-1)).toBe("kept");
+    expect(server.finalizedRequests).toHaveLength(0);
+    expect(left).toBe(false);
+    expect(session().confirmedCopy?.asked).toBe(true);
+    expect(session().state.status).toBe("editing");
+    expect(asksBeforeClosing()).toBe(true);
+  },
+);
+
+test.each(["unchanged", "typed", "still unreported"])(
+  "leave with a copy checks the last confirmed text (%s)",
+  async (kind) => {
+    const { editor } = unwritableEditor();
+    let current = createCopiedEditor(TYPED).getEditorRef()?.getState() ?? null;
+    const server = mount(FINALIZED, undefined, {
+      ...editor,
+      getEditorRef: () => ({ getState: () => current }),
+    });
+    const session = await server.opened();
+    await act(async () => await session().flushPendingChanges());
+    const copy = session().confirmedCopy ?? panic("No copy was confirmed");
+    if (kind === "typed") {
+      act(() => session().handleChange());
+    }
+    if (kind === "still unreported") {
+      current = createCopiedEditor(LATE).getEditorRef()?.getState() ?? null;
+    }
+    await act(async () => {
+      expect(await session().leaveWithCopy(copy.leave)).toBe(
+        kind === "unchanged",
+      );
+    });
+    expect(server.onClose).toHaveBeenCalledTimes(kind === "unchanged" ? 1 : 0);
+    expect(server.finalizedRequests).toHaveLength(0);
+  },
+);
+
+const unreadableDocx = () =>
+  Response.json({ message: "Unreadable" }, { status: 422 });
+test("a rejected DOCX is rebuilt before the copy falls back to the editor state", async () => {
+  const server = mount(
+    FINALIZED,
+    undefined,
+    changedEditor(async () => new ArrayBuffer(17)),
+  );
+  const session = await server.opened();
+  server.checkpointAnswers.push(unreadableDocx());
+  server.copyAnswers.push(unreadableDocx(), unreadableDocx());
+  await act(async () => await session().flushPendingChanges());
+  expect(
+    await Promise.all(
+      server.copies.map(async (request) => (await sentCopy(request)).format),
+    ),
+  ).toEqual(["docx", "docx", "editor-state"]);
+  expect(server.autosaveStatuses.at(-1)).toBe("kept");
+  expect(server.finalizedRequests).toHaveLength(0);
+});
+
+test("a copy refusal while the organization changes cannot send a fallback until the original member returns", async () => {
+  const server = mount(FINALIZED, undefined, unwritableEditor().editor);
+  const session = await server.opened();
+  const answer = Promise.withResolvers<Response>();
+  server.copyAnswers.push(answer.promise);
+  let saving = Promise.resolve();
+  act(() => {
+    saving = session().flushPendingChanges();
+  });
+  await waitFor(() => expect(server.copies).toHaveLength(1));
+  await act(async () => {
+    server.queryClient.setQueryData(sessionOptions.queryKey, {
+      ...MEMBER_SESSION,
+      session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+    });
+    answer.resolve(unreadableDocx());
+    await saving;
+  });
+  expect(server.copies).toHaveLength(1);
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  await act(async () => {
+    server.queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  });
+  await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("kept"));
+  expect(server.copies).toHaveLength(2);
+});
+
+test("a refused checkpoint keeps the actual DOCX separately without replacing a newer version", async () => {
+  const bytes = new Uint8Array([5, 4, 3]);
+  const server = mount(
+    { outcome: "takenOver" },
+    undefined,
+    changedEditor(async () => bytes.buffer),
+  );
+  const session = await server.opened();
+  await act(async () => await session().flushPendingChanges());
+  expect(server.copies).toHaveLength(1);
+  const form = await server.copies[0]?.formData();
+  const file = form?.get("file");
+  if (!(file instanceof File)) {
+    panic("Missing document");
+  }
+  expect(await file.arrayBuffer()).toEqual(bytes.buffer);
+  expect(form?.get("format")).toBe("docx");
+  expect(server.autosaveStatuses.at(-1)).toBe("kept");
+  expect(server.finalizedRequests).toHaveLength(0);
+});
+
+test("after a takeover, signing back in keeps the latest text without writing the document again", async () => {
+  const { server, session, type } = await openLateEditor();
+  server.checkpointAnswers.push(
+    Response.json({ message: "Session moved." }, { status: 409 }),
+  );
+  server.copyAnswers.push(
+    Response.json({ message: "Sign in again." }, { status: 401 }),
+  );
+  type(EARLIER);
+  await act(async () => await session().flushPendingChanges());
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  expect(asksBeforeClosing()).toBe(true);
+  type(LATE);
+  await act(async () => {
+    server.queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  });
+  await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("kept"));
+  expect(server.checkpoints).toHaveLength(1);
+  expect(server.copies).toHaveLength(2);
+  const file = (await server.copies.at(-1)?.formData())?.get("file");
+  if (!(file instanceof File)) {
+    panic("Missing document");
+  }
+  expect(await file.text()).toBe(EARLIER + LATE);
+  expect(server.finalizedRequests).toHaveLength(0);
+});
+
+test.each(["pagehide", "unmount"])(
+  "a held page leaving after an organization change skips %s finalization",
+  async (how) => {
+    const {
+      claimPage,
+      memberOfSession,
+      readSessionForPage,
+      setPageHost,
+      leaveHeldPage,
+      isDocumentEnding,
+    } = await import("@/lib/account/page-document");
+    const { testPageHost } =
+      await import("@/lib/account/page-document.test-fixtures");
+    setPageHost(testPageHost());
+    try {
+      claimPage(memberOfSession(MEMBER_SESSION));
+      const server = mount();
+      await server.opened();
+      const shown = await readSessionForPage({
+        read: async () => ({
+          ...MEMBER_SESSION,
+          session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+        }),
+        shown: () => MEMBER_SESSION,
+      });
+      server.queryClient.setQueryData(sessionOptions.queryKey, shown);
+      leaveHeldPage();
+      expect(isDocumentEnding()).toBe(true);
+      if (how === "pagehide") {
+        window.dispatchEvent(new Event("pagehide"));
+      } else {
+        server.page.unmount();
+      }
+      await settled(server);
+      expect(server.finalizedRequests).toHaveLength(0);
+    } finally {
+      setPageHost(null);
+    }
+  },
+);
+
+test.each(["before open", "while editing"])(
+  "a missing session cache entry %s does not stop a checkpoint",
+  async (when) => {
+    const server = mount(
+      FINALIZED,
+      undefined,
+      changedEditor(async () => new ArrayBuffer(17)),
+    );
+    const evict = () =>
+      server.queryClient.removeQueries({
+        queryKey: sessionOptions.queryKey,
+        exact: true,
+      });
+    if (when === "before open") {
+      evict();
+    }
+    const session = await server.opened();
+    act(() => session().handleChange());
+    if (when === "while editing") {
+      evict();
+    }
+    expect(
+      server.queryClient.getQueryState(sessionOptions.queryKey),
+    ).toBeUndefined();
+    await act(async () => await session().flushPendingChanges());
+    expect(server.checkpoints).toHaveLength(1);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+  },
+);
+
+test.each(["account", "organization"])(
+  "a known change of %s survives eviction until the page owner returns",
+  async (change) => {
+    const server = mount(
+      FINALIZED,
+      undefined,
+      changedEditor(async () => new ArrayBuffer(17)),
+    );
+    const session = await server.opened();
+    const other =
+      change === "account"
+        ? { ...MEMBER_SESSION, user: { ...MEMBER_SESSION.user, id: "user_2" } }
+        : {
+            ...MEMBER_SESSION,
+            session: {
+              ...MEMBER_SESSION.session,
+              activeOrganizationId: "org_2",
+            },
+          };
+    const toast = jest.spyOn(stellaToast, "add");
+    try {
+      await act(async () => {
+        session().handleChange();
+        server.queryClient.setQueryData(sessionOptions.queryKey, other);
+        server.queryClient.removeQueries({
+          queryKey: sessionOptions.queryKey,
+          exact: true,
+        });
+        await session().flushPendingChanges();
+      });
+      await act(async () => {
+        expect(await session().handleFinalize()).toBe(false);
+      });
+      const expectLeaveFeedback = () => {
+        if (change === "organization") {
+          expect(toast).toHaveBeenCalledTimes(1);
+          expect(toast).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title: "Your changes are not saved yet",
+              description:
+                "You are now signed in to a different account or organization. Switch back to save them.",
+            }),
+          );
+        } else {
+          expect(toast).not.toHaveBeenCalled();
+        }
+      };
+      expectLeaveFeedback();
+      toast.mockClear();
+      await act(async () => {
+        expect(await session().finalize()).toBe(false);
+      });
+      expect(server.checkpoints).toHaveLength(0);
+      expect(server.finalizedRequests).toHaveLength(0);
+      expect(server.copies).toHaveLength(0);
+      expectLeaveFeedback();
+      await act(async () => {
+        server.queryClient.setQueryData(
+          sessionOptions.queryKey,
+          MEMBER_SESSION,
+        );
+      });
+      await waitFor(() =>
+        expect(server.autosaveStatuses.at(-1)).toBe("synced"),
+      );
+      expect(server.checkpoints).toHaveLength(1);
+    } finally {
+      toast.mockRestore();
+    }
+  },
+);
+
+test("a held page still shows the original organization but waits for its return before saving", async () => {
+  const {
+    claimPage,
+    memberOfSession,
+    readSessionForPage,
+    setPageHost,
+    isPageHeld,
+  } = await import("@/lib/account/page-document");
+  const { testPageHost } =
+    await import("@/lib/account/page-document.test-fixtures");
+  setPageHost(testPageHost());
+  try {
+    claimPage(memberOfSession(MEMBER_SESSION));
+    const { server, session, type } = await openLateEditor();
+    type(EARLIER);
+    server.checkpointAnswers.push(lostReply(), lostReply());
+    await act(async () => await session().flushPendingChanges());
+    const attempts = server.checkpoints.length;
+    expect(attempts).toBeGreaterThan(0);
+    const read = async (activeOrganizationId: string) => {
+      const shown = await readSessionForPage({
+        read: async () => ({
+          ...MEMBER_SESSION,
+          session: { ...MEMBER_SESSION.session, activeOrganizationId },
+        }),
+        shown: () => MEMBER_SESSION,
+      });
+      server.queryClient.setQueryData(sessionOptions.queryKey, shown);
+    };
+    await act(async () => await read("org_2"));
+    expect(isPageHeld()).toBe(true);
+    expect(server.checkpoints).toHaveLength(attempts);
+    expect(server.copies).toHaveLength(0);
+    await act(
+      async () => await read(MEMBER_SESSION.session.activeOrganizationId),
+    );
+    await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("synced"));
+    expect(isPageHeld()).toBe(false);
+  } finally {
+    setPageHost(null);
+  }
+});
+
+test("a signed-out page holds later typing until its owner returns, then saves once", async () => {
+  const { server, session, type, sentTexts } = await openLateEditor();
+  jest.useFakeTimers();
+  try {
+    type(EARLIER);
+    server.checkpointAnswers.push(
+      Response.json({ message: "Sign in again." }, { status: 401 }),
+    );
+    await act(async () => await session().flushPendingChanges());
+    await act(async () => {
+      server.queryClient.setQueryData(sessionOptions.queryKey, null);
+      window.dispatchEvent(new Event("online"));
+    });
+    type(LATE);
+    await passTime(SAVE_RETRY_MAX_MS);
+    expect(await sentTexts()).toEqual([EARLIER]);
+    expect(server.copies).toHaveLength(0);
+    expect(asksBeforeClosing()).toBe(true);
+    await act(async () => {
+      server.queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    });
+    await passTime(SAVE_RETRY_MAX_MS);
+    expect(await sentTexts()).toEqual([EARLIER, EARLIER + LATE]);
+    expect(server.autosaveStatuses.at(-1)).toBe("synced");
+    expect(server.finalizedRequests).toHaveLength(0);
+  } finally {
+    restoreRealTimers();
+  }
+});
+
+test("another person signing in after a 401 ends the old document without sending its text", async () => {
+  const {
+    claimPage,
+    memberOfSession,
+    readSessionForPage,
+    setPageHost,
+    isDocumentEnding,
+  } = await import("@/lib/account/page-document");
+  const { testPageHost } =
+    await import("@/lib/account/page-document.test-fixtures");
+  setPageHost(testPageHost({ isTypedTextHeld: () => true }));
+  try {
+    claimPage(memberOfSession(MEMBER_SESSION));
+    const { server, session, type, sentTexts, leavePage } =
+      await openLateEditor();
+    type(EARLIER);
+    server.checkpointAnswers.push(
+      Response.json({ message: "Sign in again." }, { status: 401 }),
+    );
+    await act(async () => await session().flushPendingChanges());
+    expect(asksBeforeClosing()).toBe(true);
+    await act(async () => {
+      const shown = await readSessionForPage({
+        read: async () => ({
+          ...MEMBER_SESSION,
+          user: { ...MEMBER_SESSION.user, id: "user_2" },
+        }),
+        shown: () => MEMBER_SESSION,
+      });
+      server.queryClient.setQueryData(sessionOptions.queryKey, shown);
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(isDocumentEnding()).toBe(true);
+    leavePage();
+    await settled(server);
+    expect(await sentTexts()).toEqual([EARLIER]);
+    expect(server.copies).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+  } finally {
+    setPageHost(null);
+  }
+});
+
+test("only the original member returning to the same organization retries a signed-out checkpoint", async () => {
+  const { server, session, type, sentTexts } = await openLateEditor();
+  type(EARLIER);
+  server.checkpointAnswers.push(
+    Response.json({ message: "Sign in again." }, { status: 401 }),
+  );
+  await act(async () => await session().flushPendingChanges());
+  expect(server.autosaveStatuses.at(-1)).toBe("failed");
+  expect(session().state.status).toBe("editing");
+  expect(server.copies).toHaveLength(0);
+  for (const other of [
+    { ...MEMBER_SESSION, user: { ...MEMBER_SESSION.user, id: "user_2" } },
+    {
+      ...MEMBER_SESSION,
+      session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+    },
+  ]) {
+    await act(async () => {
+      server.queryClient.setQueryData(sessionOptions.queryKey, other);
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(server.checkpoints).toHaveLength(1);
+    expect(server.copies).toHaveLength(0);
+  }
+  await act(async () => {
+    server.queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  });
+  await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("synced"));
+  expect(await sentTexts()).toEqual([EARLIER, EARLIER]);
+  expect(server.checkpoints).toHaveLength(2);
+  expect(server.finalizedRequests).toHaveLength(0);
+});
+
 test("text a document cannot hold goes to a copy, which the next good save names", async () => {
   const { editor, repair } = unwritableEditor();
   const server = mount(FINALIZED, undefined, editor);
@@ -2315,26 +2896,36 @@ test("text the server may not take after a lost right is offered to the person",
   expect(session().state.status).toBe("editing");
 });
 
-test("a refused copy with only a text download never closes the editor", async () => {
-  const editor = { ...unwritableEditor().editor, getDocument: () => null };
-  const server = mount(FINALIZED, undefined, editor);
-  const session = await server.opened();
-  server.copyAnswers.push(
-    Response.json({ message: "Document not found." }, { status: 404 }),
-  );
-  let leaving = Promise.resolve(true);
-  act(() => {
-    leaving = session().handleFinalize();
-  });
-  await waitFor(() => expect(session().conflict).not.toBeNull());
-  expect(session().conflict?.file.name).toEndWith(".txt");
-  expect(server.autosaveStatuses.at(-1)).toBe("failed");
-  expect(server.onClose).not.toHaveBeenCalled();
-  expect(server.finalizedRequests).toHaveLength(0);
-  await act(async () => {
-    session().conflict?.resolve(true);
-    expect(await leaving).toBe(false);
-  });
-  expect(server.onClose).not.toHaveBeenCalled();
-  expect(session().state.status).toBe("editing");
-});
+test.each(["no document", "refused reconstruction"])(
+  "a refused copy with only a text download never closes the editor (%s)",
+  async (kind) => {
+    const editor =
+      kind === "no document"
+        ? { ...unwritableEditor().editor, getDocument: () => null }
+        : unwritableEditor().editor;
+    const server = mount(FINALIZED, undefined, editor);
+    const session = await server.opened();
+    if (kind === "no document") {
+      server.copyAnswers.push(
+        Response.json({ message: "Document not found." }, { status: 404 }),
+      );
+    } else {
+      server.copyAnswers.push(unreadableDocx(), unreadableDocx());
+    }
+    let leaving = Promise.resolve(true);
+    act(() => {
+      leaving = session().handleFinalize();
+    });
+    await waitFor(() => expect(session().conflict).not.toBeNull());
+    expect(session().conflict?.file.name).toEndWith(".txt");
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(server.finalizedRequests).toHaveLength(0);
+    await act(async () => {
+      session().conflict?.resolve(true);
+      expect(await leaving).toBe(false);
+    });
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(session().state.status).toBe("editing");
+  },
+);

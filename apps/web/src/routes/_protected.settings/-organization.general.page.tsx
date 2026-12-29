@@ -9,15 +9,11 @@ import { leaveOrganizationPage } from "@/lib/account/session-change";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationOptions } from "@/lib/organization/queries";
 import { DELETE_ORGANIZATION } from "@/routes/_protected.settings/-components/settings-availability.logic";
-import {
-  SettingsFold,
-  SettingsFoldTrigger,
-} from "@/routes/_protected.settings/-components/settings-fold";
+import { SettingsFoldTrigger } from "@/routes/_protected.settings/-components/settings-fold";
 import { OrganizationDangerZone } from "@/routes/_protected.settings/organization/-components/organization-danger-zone";
 import { OrganizationCitationStyleCard } from "@/routes/_protected.settings/organization/-components/organization/citation-style-card";
 import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
 import { OrganizationDataBoxesSection } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card";
-import { IdentifierRow } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 import { OrganizationJurisdictionsCard } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card";
 import { OrganizationNotificationDetailsCard } from "@/routes/_protected.settings/organization/-components/organization/notification-details-card";
 import { OrganizationProfileCard } from "@/routes/_protected.settings/organization/-components/organization/profile-card";
@@ -59,47 +55,18 @@ export function OrganizationGeneralPage() {
       jurisdictions={<OrganizationJurisdictionsCard />}
       notificationDetails={<OrganizationNotificationDetailsCard />}
       identifiers={
-        <SettingsFold label={t("settings.organization.handleAndId")}>
-          <ul className="divide-y">
-            <IdentifierRow
-              action={
-                <CopyIdentifier
-                  label={t("settings.organization.copyHandle")}
-                  text={organization.slug}
-                />
-              }
-              title={t("settings.organization.slug.title")}
-              value={organization.slug}
-            />
-            <IdentifierRow
-              action={
-                <CopyIdentifier
-                  label={t("settings.organization.copyOrganizationId")}
-                  text={organization.id}
-                />
-              }
-              description={t("settings.organization.organizationIdHint")}
-              title={t("admin.organizationId")}
-              value={organization.id}
-            />
-          </ul>
-        </SettingsFold>
+        <CopyActionSlot>
+          <CopyControl
+            accessibleLabel={t("settings.organization.copyOrganizationId")}
+            labelWidth="shown"
+            size="sm"
+            text={organization.id}
+            variant="ghost"
+          />
+        </CopyActionSlot>
       }
       profile={<OrganizationProfileCard />}
       timeZone={<OrganizationTimeZoneCard />}
     />
   );
 }
-
-/** Reads Copy, and says what it copies: the page has one for each identifier. */
-const CopyIdentifier = ({ label, text }: { label: string; text: string }) => (
-  <CopyActionSlot>
-    <CopyControl
-      accessibleLabel={label}
-      labelWidth="shown"
-      size="sm"
-      text={text}
-      variant="ghost"
-    />
-  </CopyActionSlot>
-);

@@ -224,3 +224,32 @@ test("POHODA XML contains the group's documents and requires the seller registra
     expect(xml).toContain(doc.number);
   }
 });
+
+test("an accountant CSV preserves each minor unit at the safe integer boundary", async () => {
+  const gross = Number.MAX_SAFE_INTEGER - 1;
+  const result = await buildAccountantArchive({
+    ...options,
+    report: {
+      ...report,
+      groups: [
+        {
+          ...group,
+          issued: gross,
+          vat: 0,
+          outstanding: gross,
+          documents: [{ ...document, gross, vat: 0, outstanding: gross }],
+          vatBreakdown: [
+            { rateBps: 0, treatment: "not_vat_payer", net: gross, vat: 0 },
+          ],
+        },
+      ],
+    },
+  });
+  const zip = await ZipArchive.read(result.unwrap().body);
+  expect(await zip.entry("summary.csv")?.text()).toContain(
+    "CZK,90071992547409.90,",
+  );
+  expect(
+    await zip.entry("1-Dvořáková, s.r.o.-CZK/documents.csv")?.text(),
+  ).toContain("CZK,90071992547409.90,");
+});

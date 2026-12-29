@@ -304,6 +304,7 @@
     "markUnreadFailed": "Não foi possível marcar o chat como não lido.",
     "maxAttachmentsReached": "Máximo de arquivos {count} por mensagem",
     "newChat": "Novo chat",
+    "noLongerAvailable": "Este chat não está mais disponível.",
     "noMatchesDescription": "Nenhum título de chat ou caso contém “{search}”.",
     "noMatchesTitle": "Nenhum chat correspondente",
     "openChatWeb": "Abrir chat na web",
@@ -409,6 +410,7 @@
       "yesterday": "Ontem"
     },
     "send": "Enviar",
+    "sendEarlierFileNotAnonymizable": "Uma mensagem anterior deste chat contém um anexo que a stella não consegue anonimizar, então nada foi enviado. Inicie um novo chat.",
     "sendFailed": "Não foi possível enviar sua mensagem. Tente novamente.",
     "sendFileNotAnonymizable": "Este chat é anonimizado e a stella não conseguiu anonimizar um dos arquivos, então nada foi enviado. Remova o arquivo e tente novamente.",
     "sendFileRefused": "Não foi possível enviar um arquivo, então a mensagem não foi enviada. Remova o arquivo e tente novamente.",
@@ -728,6 +730,7 @@
     "customer": "Cliente",
     "documentTitle": "{documentType, select, invoice {Fatura} creditNote {Nota de crédito} debitNote {Nota de débito} advance {Fatura de adiantamento} other {Outro documento}}",
     "documentTitleNumbered": "{documentType, select, invoice {Fatura {number}} creditNote {Nota de crédito {number}} debitNote {Nota de débito {number}} advance {Fatura de adiantamento {number}} other {Documento {number}}}",
+    "dueOn": "Vencimento em {date}",
     "exemptionReason": "Motivo da isenção",
     "formatVersion": "{format}, versão {version}",
     "grossTotal": "Total com IVA",
@@ -1136,6 +1139,8 @@
       "chatComment": "<bdi>{actorName}</bdi> comentou em um chat",
       "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
       "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
+      "draftKept": "<bdi>{actorName}</bdi> excluiu o documento ou a versão que você estava editando. Seu rascunho salvo será mantido até {keptUntil}.",
+      "inboundEmailRefused": "Um e-mail de <bdi>{actorName}</bdi> não foi arquivado",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
       "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
       "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
@@ -1177,6 +1182,14 @@
         "comment": {
           "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
           "title": "Comentários em tarefas"
+        },
+        "draftKept": {
+          "description": "Quando alguém exclui o documento ou a versão que você estava editando e seu rascunho salvo é mantido.",
+          "title": "Rascunhos salvos"
+        },
+        "inboundEmailRefused": {
+          "description": "Quando um e-mail enviado a um caso não é arquivado.",
+          "title": "E-mails não arquivados"
         },
         "inboxItemPassedOn": {
           "description": "Quando alguém repassa um item a você.",
@@ -1529,6 +1542,7 @@
     },
     "priorityTitle": "Prioridade",
     "readOnly": "Esta tarefa vem de um calendário conectado e não pode ser alterada aqui.",
+    "renamedMeanwhile": "A tarefa foi renomeada nesse meio-tempo: {name}. Tente novamente para usar o seu nome.",
     "reopen": "Reabrir",
     "reopened": "Tarefa reaberta",
     "retry": "Tentar novamente",

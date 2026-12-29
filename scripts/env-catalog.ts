@@ -257,6 +257,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "USAGE_ENFORCEMENT_ENABLED",
   "USE_MOCK_AI",
   "VISUAL_PREVIEW_FUNCTION_NAME",
+  "WEB_EXA_ENABLED",
 ]);
 
 const EXAMPLE_VALUES: Record<string, string> = {
@@ -1213,6 +1214,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   VITE_SELFHOST: ENV_CREDENTIAL_KIND.notCredential,
   VITE_SEO_INDEXABLE: ENV_CREDENTIAL_KIND.notCredential,
   VITE_TERMS_URL: ENV_CREDENTIAL_KIND.notCredential,
+  WEB_EXA_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   WEB_FETCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
   WEB_SEARCH_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
 } as const satisfies Record<
@@ -1527,6 +1529,10 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_ENABLE_DEBUG_RUNNER_PERSISTENCE",
   "STELLA_ENABLE_DEBUG_TRANSCRIBE_HISTORY_PERSISTENCE",
   "STELLA_GENERATED_STORE",
+  // Set only by our generators for a build they start: the folder that gets
+  // its files instead of the checkout.
+  // packages/scripts/src/generation-output.ts reads it.
+  "STELLA_GENERATION_OUTPUT",
   "STELLA_GENERATION_READS",
   "STELLA_MARKETING_CAPTURE",
   // Operator-run migration service (apps/web/scripts/migrations/env.ts).
@@ -1771,6 +1777,9 @@ export const TOOLING_ENV_KEYS = new Set([
   // The merge group's base revision.
   "BRIDGE_BASE_SHA",
   "MERGE_GROUP_BASE_SHA",
+  // The failed queue entry trial: its mode, and the app token that removes.
+  "TRIAL_MODE",
+  "DEQUEUE_TOKEN",
   // The CLI contract guard compares the base and head generated capability
   // catalogs.
   "CLI_CONTRACT_BASE_CATALOG",
@@ -1834,6 +1843,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // The release resolve job exports the network retry helper's path, staged
   // from the workflow's own revision, for its git fetches.
   "NETWORK_RETRY_SCRIPT",
+  // Base delay between reads of an empty network recording listing.
+  "EMPTY_LISTING_DELAY_SECONDS",
   // The promote names the repository whose deployment names the deploy
   // contract check reads (scripts/check-deploy-env-contract.ts).
   "DEPLOY_ENV_CONTRACT_INFRA_REPOSITORY",
@@ -2052,6 +2063,9 @@ export const TOOLING_ENV_KEYS = new Set([
   "ARMED",
   // ci-plan: the event's record that the pull request's head lives in a fork.
   "HEAD_REPO_FORK",
+  // ci-plan in a merge group: the entry ahead and the branch whose rules it reads.
+  "ENTRY_BASE_SHA",
+  "MERGE_GROUP_BASE_REF",
   "TESTED_TREE",
   "WORKFLOW_TREE",
   "PRODUCT_MEDIA_S3_BUCKET",
@@ -2222,6 +2236,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "TANSTACK_DRIFT_INSTALL_OUTCOME",
   "TEST_API_ERROR",
   "TEST_LATER",
+  // Set by Playwright in each worker process; the e2e sign-in lock names it.
+  "TEST_WORKER_INDEX",
   "CI_GENERATED_SOURCES_MANIFEST",
   // Check pool: the job context its step hands over and an optional
   // concurrency override; the pool strips the context before running checks.

@@ -128,6 +128,8 @@ export const readIsdocInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
       netAmount: textAt(total, "TaxExclusiveAmount"),
       taxAmount: textAt(taxTotal, "TaxAmount"),
       grossAmount: textAt(total, "TaxInclusiveAmount"),
+      alreadyClaimedGross: textAt(total, "AlreadyClaimedTaxInclusiveAmount"),
+      grossDifference: textAt(total, "DifferenceTaxInclusiveAmount"),
       prepaidAmount: textAt(total, "PaidDepositsAmount"),
       payableAmount: textAt(total, "PayableAmount"),
     },

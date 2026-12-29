@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 
 import type { ChatSendRequest } from "@stll/api-contract/chat";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
@@ -56,6 +57,7 @@ const createThread = async (
   initialActiveSkill: ChatSendRequest["activeSkill"],
 ) =>
   await loadThread({
+    expectedThread: CHAT_THREAD_EXPECTATION.new,
     initialActiveSkill,
     initialContextMatterIds: [],
     initialDataWorkspaceIds: [],

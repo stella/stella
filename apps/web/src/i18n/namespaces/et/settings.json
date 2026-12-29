@@ -96,7 +96,7 @@
     "description": "Kui muutub seadus, millele viidatakse oskuses, mida saate muuta, kirjutab soovituse teie arvutis Claude Code või Codex, kasutades teie enda tellimust. See saab sätte vana ja uue sõnastuse ning oskuse mõjutatud read.",
     "running": "Teie arvutis kirjutatakse soovitust seaduse muutumise kohta",
     "stopped": "Peatatud homseni",
-    "title": "Kirjuta seaduse muutumisel soovitused teie arvutis"
+    "title": "Soovita oskuse muudatusi viidatud õigusakti muutumisel"
   },
   "notifications": {
     "cannotOpen": "Seda üksust ei saa enam avada",
@@ -107,6 +107,8 @@
       "chatComment": "<bdi>{actorName}</bdi> kommenteeris vestluses",
       "chatShared": "<bdi>{actorName}</bdi> jagas teiega vestlust",
       "comment": "<bdi>{actorName}</bdi> kommenteeris ülesannet",
+      "draftKept": "<bdi>{actorName}</bdi> kustutas dokumendi või versiooni, mida te muutsite. Teie salvestatud mustand säilib kuni {keptUntil}.",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-kirja ei salvestatud toimikusse",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> andis teile üksuse edasi",
       "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
       "mention": "<bdi>{actorName}</bdi> mainis teid kommentaaris",
@@ -146,6 +148,14 @@
         "comment": {
           "description": "Kui keegi kommenteerib teie ülesannet või ülesannet, mida olete kommenteerinud.",
           "title": "Ülesannete kommentaarid"
+        },
+        "draftKept": {
+          "description": "Kui keegi kustutab dokumendi või versiooni, mida te muutsite, ja teie salvestatud mustand säilib.",
+          "title": "Salvestatud mustandid"
+        },
+        "inboundEmailRefused": {
+          "description": "Kui toimikusse saadetud e-kirja ei salvestatud.",
+          "title": "Salvestamata e-kirjad"
         },
         "inboxItemPassedOn": {
           "description": "Kui keegi annab teile üksuse edasi.",
@@ -210,7 +220,7 @@
       "apiKeyUpdatePlaceholder": "Sisestage uus võti selle asendamiseks",
       "azure": {
         "addDeployment": "Lisa juurutus",
-        "chooseDeployments": "Valige jaotises „Täpsemad seaded“ igale nõutud režiimile Azure’i juurutus.",
+        "chooseDeployments": "Valige jaotises „Mudelid ülesande järgi“ igale nõutud režiimile Azure’i juurutus.",
         "chooseFamily": "Valige kõigepealt juurutuse mudeliperekond.",
         "deploymentDuplicate": "{deployment} on juba loendis.",
         "deploymentInvalid": "Juurutuse nimi algab tähe või numbriga ja sisaldab ainult tähti, numbreid, punkte, sidekriipse ja alakriipse, kuni 64 märki.",
@@ -229,6 +239,7 @@
       "baseUrl": "Põhi-URL",
       "bedrockModelNotEnabled": "Kontrollige mudeli saadavust valitud AWS-i piirkonnas, mudelile juurdepääsu ja oma IAM-i õigusi. Lubage mudel või valige ligipääsetav mudel ja proovige uuesti.",
       "changedMeanwhile": "AI seadistus on vahepeal muutunud. Kontrollige seda ja salvestage uuesti.",
+      "changedModels": "Muudetud: {count, number}",
       "chooseModelsSubtitle": "Vali igale rollile mudel. Hinnad uuenevad paremal.",
       "chooseModelsTitle": "Vali mudelid",
       "configure": "Seadista",
@@ -260,21 +271,23 @@
       "editProviders": "Muuda teenusepakkujaid",
       "endpoint": "Lõpp-punkt",
       "endpointDescription": "Kasuta Azure OpenAI või Azure Foundry /openai/v1 endpointi. stella salvestab normaliseeritud endpointi.",
+      "fromStella": "stella mudelid",
       "googleApiNotEnabled": "Lubage Generative Language API selles Google Cloudi projektis, millele võti kuulub, ja proovige uuesti.",
       "googleKeyRestricted": "Kontrollige Google Cloudis selle võtme API-, IP-aadressi- ja viitavate veebisaitide piiranguid. Lubage vajalik API ja oma serveri päringud ning proovige uuesti.",
       "keyFormatHint": "Selle võtme vorming on teenusepakkuja {provider} puhul ebatavaline. Salvestage võti, et seda teenusepakkujaga kontrollida.",
       "keyNeed": {
         "builtIn": "Valikuline. Oma võtmeta kasutab selle organisatsiooni tehisintellekt stella pakutavaid mudeleid.",
-        "keyRequired": "Selle organisatsiooni tehisintellekt vajab teenusepakkuja võtit. Lisa võti, et tehisintellekt sisse lülitada.",
+        "keyRequired": "Tehisintellekti tööks on vaja teenusepakkuja võtit.",
         "ownKeys": "Selle organisatsiooni tehisintellekt kasutab allolevaid võtmeid."
       },
+      "keyNotChecked": "Võtit ei õnnestunud kontrollida. Palun proovige uuesti.",
       "modelForRole": "Rolli {role} mudel",
       "modelIdPlaceholder": "Otsi mudeleid",
+      "modelsByTask": "Mudelid ülesande järgi",
       "modelsDescription": "Vali iga AI-kategooria jaoks teenusepakkuja ja üks pakutud multimodaalne mudel.",
       "modelsPanel": "Režiimid",
       "newApiKey": "Uus API võti",
       "noModelResults": "Sobivaid pakutud mudeleid ei leitud",
-      "noProviders": "Teenusepakkujate võtmeid pole veel lisatud.",
       "openAICompatible": {
         "addModel": "Lisa mudel",
         "checkFailed": "Server ei läbinud kontrolli. Kontrollige selle põhi-URL-i, võtit ja mudeleid.",
@@ -309,6 +322,7 @@
       "openrouterNoCredits": "Lisage OpenRouteri arveldusjaotises krediiti ja proovige uuesti.",
       "overrideRoles": "Alista rollid",
       "overrideRolesDescription": "Vali, millised rollid kasutavad seda võtit, ja seejärel iga rolli mudel. Valimata rollid kasutavad platvormi vaikevalikut.",
+      "ownProvider": "Teie teenusepakkuja",
       "prices": {
         "azureManaged": "Juurutuse hinnad hallatakse Azure'is.",
         "empty": "Lisage teenusepakkuja, et näha mudelihindu",
@@ -327,7 +341,7 @@
       "providerKeyInvalid": "{provider} keeldus võtmest. Kontrollige seda enne salvestamist.",
       "providerKeyInvalidShort": "Vigane",
       "providerModes": "Kasutatakse režiimides: {modes}",
-      "providerModesNone": "Ei kasutata üheski režiimis. Määra see režiimile jaotises Täpsemad seaded.",
+      "providerModesNone": "Ei kasutata üheski režiimis. Määra see režiimile jaotises Mudelid ülesande järgi.",
       "providerSetupConsole": "Ava teenusepakkuja seaded",
       "providersPanel": "Teenusepakkujad",
       "removeLastProviderConfirm": "Kas eemaldada {provider}? See lähtestab ka kohandatud tehisintellektimudelite valikud.",
@@ -346,14 +360,15 @@
       "selectAtLeastOneRole": "Vali selle võtme jaoks vähemalt üks roll.",
       "selectModelForEachRole": "Lisa teenusepakkuja ja vali iga kategooria jaoks mudel.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Kasutusel on vaikeseaded"
+      "usingDefaults": "Kasutusel on vaikeseaded",
+      "yourAI": "Teie tehisintellekt"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} märki",
       "description": "Need juhised kehtivad kõigile teie organisatsiooni AI-vestlustele ja on isiklikest eelistustest tähtsamad. Muudatused jõustuvad alates järgmisest sõnumist. Kasutage neid nõuetele vastavuse, andmetöötluse ja vorminduse reeglite määramiseks.",
-      "placeholder": "Näiteks: Viita alati täpsele sättele. Ära kasuta kavandites klientide nimesid.",
+      "placeholder": "Näiteks: Vasta lühidalt. Ära kasuta kavandites klientide nimesid.",
       "summary": "Kehtivad kõigile AI-vestlustele ja on isiklikest eelistustest tähtsamad.",
-      "title": "Organisatsiooni juhised",
+      "title": "Büroo juhised",
       "tooLong": "Juhised võivad sisaldada kuni {maxLength} märki."
     },
     "createdSwitchPrompt": "Organisatsioon <bdi>{name}</bdi> on loodud. Vaheta sellele, et see seadistada ja liikmeid kutsuda.",
@@ -583,8 +598,7 @@
             "twoFactorEnabled": "Kaheastmeline autentimine lubatud"
           },
           "outcome": {
-            "accepted": "Edastatud",
-            "acceptedUntracked": "Saadetud (jälgimata)",
+            "accepted": "Saadetud",
             "failed": "Saatmine ebaõnnestus",
             "skipped": "Ei saadetud"
           },
@@ -647,6 +661,7 @@
         "downloadCodes": "Laadi alla tekstifailina",
         "enable": "Luba kahefaktoriline autentimine",
         "enableOtpDescription": "Saatsime teie e-postile kinnituskoodi. Sisestage see allpool kahefaktorilise autentimise lubamise kinnitamiseks.",
+        "enableOtpIntro": "Saadame koodi aadressile <email>{emailAddress}</email>. Kahefaktoriline autentimine lülitub sisse, kui kinnitate autentimisrakenduse koodi.",
         "enabledSuccess": "Kahefaktoriline autentimine lubatud",
         "enterCodeToConfirm": "Seadistuse kinnitamiseks sisestage kinnituskood oma autentimisrakendusest.",
         "manualSetupKey": "Seadistusvõti",
@@ -662,8 +677,9 @@
       "wordEditShortcutPlaceholder": "nt JK"
     },
     "connections": {
+      "accessLimit": "Rakendused saavad tegutseda ainult teie õiguste ja teie antud juurdepääsu piires.",
       "accessTitle": "{clientName} saab",
-      "browseIntegrations": "Lisa teenus",
+      "browseIntegrations": "Lisa teenus aadressi järgi",
       "browserExtensionConnectHint": "Pärast installimist avage laiendus sellel stella vahekaardil, lubage juurdepääs veebisaitidele ja ühendage vahekaart.",
       "browserExtensionDescription": "stella vestlus saab teie valitud Chrome'i vahekaardil veebisaite lugeda ja kasutada. Iga toiming ootab teie kinnitust.",
       "browserExtensionTitle": "Brauserilaiendus",
@@ -689,21 +705,23 @@
       "cliInstallLabel": "Installimine",
       "cliLoginLabel": "Sisselogimine",
       "cliTitle": "Käsurea liides",
+      "computer": "Selles arvutis",
+      "connectAccount": "Ühenda konto",
       "connectedAgo": "Ühendatud {time}",
-      "connectedAppsDescription": "Rakendused, kuhu oled stella kontoga sisse loginud. Katkesta ühendus nendega, mida enam ei kasuta.",
-      "connectedAppsEmpty": "Veel mitte midagi. Seadista ülal Claude või ChatGPT ja see ilmub siia.",
-      "connectedAppsTitle": "Juurdepääsuga rakendused",
-      "developerDescription": "Serveriaadressid ja käsureatööriist tehniliseks seadistamiseks.",
+      "connectedAppsDescription": "Küsige oma toimikute ja dokumentide kohta.",
+      "connectedAppsTitle": "Rakendused, mis saavad kasutada teie andmeid rakenduses stella",
+      "desktopDisconnect": "Ühenduse katkestamiseks avage rakenduse stella desktop seaded ja valige Katkesta ühendus.",
       "developerTitle": "Arendaja juurdepääs",
-      "disconnectConfirmDescription": "See tühistab rakenduse {clientName} juurdepääsu teie kontole ja kõik selle väljastatud load. Saate igal ajal uuesti ühenduse luua. Ka selle ühenduse kaudu loodud brauseriseansid logitakse välja.",
-      "disconnectConfirmTitle": "Katkestada ühendus rakendusega {clientName}?",
-      "disconnectSuccess": "Ühendus rakendusega {clientName} katkestatud",
-      "integrationsDescription": "Välised teenused, mida AI saab teie eest kasutada, näiteks dokumendihoidla.",
-      "integrationsEmpty": "Lisa esimene teenus",
+      "disconnectConfirmDescription": "Tühistatakse ainult see ühendus ja selle pääsutõendid. Ka ühenduse kaudu alustatud brauseriseansid lõpevad. Saate igal ajal uuesti ühenduse luua.",
+      "disconnectConfirmTitle": "Kas eemaldada see ühendus rakendusega {clientName}?",
+      "disconnectSuccess": "Ühendus rakendusega {clientName} eemaldati",
+      "filesElsewhere": "Teie failid muudes teenustes",
+      "hasAccess": "Juurdepääs olemas",
+      "integrationsDescription": "Lubage rakenduse stella AI-l kasutada tööriistu teie büroo valitud serveris.",
       "integrationsOverLimit": "Ühendatud on liiga palju teenuseid. AI kasutab ainult esimese {max} tööriistu; katkestage ühendus teenusega, mida te ei vaja, et teha ruumi teisele.",
-      "integrationsTitle": "Ühendatud teenused",
+      "integrationsTitle": "Teie büroo lisatud teenused",
       "mcpAnonymizedLabel": "Anonüümitud lõpp-punkt",
-      "mcpAnonymizedShortNote": "Samad tööriistad, isikuandmed maskitud. Täpsus ei ole sajaprotsendiline.",
+      "mcpAnonymizedShortNote": "Samad tööriistad. stella asendab leitud isikuandmed. Täpsus ei ole sajaprotsendiline.",
       "mcpFullNote": "Täielik juurdepääs teie toimikutele ja dokumentidele.",
       "mcpLawLabel": "Õigusallikate lõpp-punkt",
       "mcpLawShortNote": "Ainult avalik kohtupraktika ja õigusaktid, ilma toimikute andmeteta.",
@@ -711,6 +729,7 @@
       "mcpTitle": "MCP-server",
       "mcpUrlLabel": "Serveri URL",
       "privateCredentialOnly": "Ainult privaatne mandaat",
+      "restricted": "Teie büroos saavad rakendusi ühendada ainult valitud liikmed. Pöörduge administraatori poole.",
       "searchPlaceholder": "Otsi ühendusi",
       "title": "Ühendused",
       "turnedOff": "Välja lülitatud",
@@ -796,17 +815,25 @@
       "aiClientsPolicyDescription": "Valige, kes saab ühendada AI-assistente selle organisatsiooni andmetega: Claude, ChatGPT, Claude Code, Codex, stella CLI ja API-võtmed. See ei puuduta stella enda rakendusi. Omanikud ja administraatorid saavad neid alati ühendada.",
       "aiPage": {
         "addKey": "Lisa võti",
-        "behaviour": "Kuidas AI töötab",
+        "behaviour": "Büroo reeglid",
+        "cloud": "stella pilv",
+        "computers": "Esmalt liikmete arvutid",
+        "instructionsSet": "Määratud",
+        "keyless": "Võtit pole vaja",
+        "nativeReader": "Kui veebiotsing on saadaval, loeb stella veebilehti ilma lisateenuseta.",
+        "readPages": "Veebilehtede lugemine",
         "runs": "Kus AI töötab",
         "saveIncomplete": "Mõnda muudatust ei salvestatud.",
+        "searchWeb": "Veebiotsing",
         "services": "Muud teenused",
-        "sharedKey": "Kasutusel on jagatud võti",
-        "unsavedSections": "Salvestamata muudatused: {sections}"
+        "translateDocuments": "Dokumentide tõlkimine",
+        "unsavedSections": "Salvestamata muudatused: {sections}",
+        "viaStella": "stella kaudu"
       },
       "anonymization": {
         "addPlaceholder": "Nimi või sõna",
         "deleteAction": "Kustuta termin",
-        "deleteConfirm": "Kas eemaldada „{value}“? Seda ei anonüümita enam meeskonna jaoks alati.",
+        "deleteConfirm": "Kas eemaldada „{value}“? stella ei otsi seda enam alati.",
         "emptyState": "Loend on veel tühi.",
         "importFiles": "Imporditavad failid",
         "importHint": "TXT, kus igal real on üks nimi või sõna. CSV veergudega canonical, label ja variants, kus mitut varianti eraldab |. JSON samade väljadega.",
@@ -814,9 +841,9 @@
         "importSuccessToast": "Imporditud {count, plural, one {# termin} other {# terminit}}.",
         "labelPickerAriaLabel": "Andmete liik",
         "labelPickerEmpty": "Sobivat andmete liiki pole.",
-        "listDescription": "Nimed ja sõnad, mille stella teksti anonüümimisel kogu meeskonna jaoks peidab.",
-        "listTitle": "Alati anonüümitud",
-        "termAddedToast": "„{value}“ anonüümitakse nüüd alati kogu meeskonna jaoks.",
+        "listDescription": "Teksti anonüümimisel asendab stella need nimed ja sõnad kõikjal, kust ta need leiab. Loend kehtib kogu meeskonnale.",
+        "listTitle": "Otsi alati",
+        "termAddedToast": "stella otsib nüüd kogu meeskonna jaoks alati „{value}“.",
         "title": "Anonüümimine"
       },
       "archiveSummary": "Kustutamisel kaob ka logi. Laadige eksporditud fail enne kustutamist tunni jooksul alla.",
@@ -1075,11 +1102,14 @@
         "firm": "Büroo juhised",
         "ledes": "Elektrooniline arveldamine (LEDES)",
         "openSkills": "Ava oskused",
-        "title": "Arveldusmustandid",
+        "title": "Koosta tehisintellekti abil arvete mustandeid",
         "toggle": "Koosta mustandid AI abil"
       },
       "citationStyle": {
+        "detail": "Igaüks saab vestlusest, õigusaktidest ja kogust kopeerimiseks valida oma viitamisstiili. Salvestatud andmed ei muutu.",
         "example": "Näide:",
+        "hint": "Nii näeb viide kopeerimisel välja.",
+        "shortCzech": "Tšehhi stiil",
         "styles": {
           "cz": "Tšehhi stiil (ISO 690)",
           "eu": "ELi institutsioonide stiil",
@@ -1091,7 +1121,6 @@
       "connections": {
         "noneOffered": "SharePoint ja OneDrive ei ole selles paigalduses seadistatud. Paluge paigalduse haldajal need seadistada."
       },
-      "copyHandle": "Kopeeri lühinimi",
       "copyOrganizationId": "Kopeeri ID",
       "dataBoxes": {
         "description": "Nendest postkastidest saadetud sõnumid registreeritakse väljaminevatena, neile saadetud sõnumid sissetulevatena. Muudatused kehtivad ka juba registreeritud sõnumitele.",
@@ -1169,8 +1198,8 @@
         "description": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust, kõige rohkem 5 korda päevas. Midagi ei muutu enne, kui keegi soovituse heaks kiidab. Soovitus kirjutatakse nõusoleku andnud liikme arvutis, muul juhul teie organisatsiooni enda AI-võtmega.",
         "nobodyAgreed": "Soovitusi ei kirjutata: teie organisatsioonil pole oma AI-võtit ja ükski liige pole andnud nõusolekut oma arvuti kasutamiseks.",
         "summary": "Kui oskuses viidatud säte muutub, soovitab stella uut sõnastust. Midagi ei muutu enne, kui keegi soovituse heaks kiidab.",
-        "title": "Soovitused seaduse muutumisel",
-        "unavailable": "Lisage oma organisatsiooni enda AI-võti või lubage AI-toimingud liikmete arvutites.",
+        "title": "Soovita seaduse muutumisel parandusi",
+        "unavailable": "Lisage oma büroo AI-võti või lubage AI-toimingud liikmete arvutites.",
         "usedUpToday": "Tänased {limit} soovitust on kasutatud. Järgmised tulevad homme."
       },
       "leaveOnly": "Lahku organisatsioonist",
@@ -1184,28 +1213,34 @@
       },
       "logo": "Logo",
       "logoInvalid": "Valige kuni 5 MB suurune PNG-, JPEG- või WebP-pilt.",
+      "mainCountry": "Peamine",
+      "makeMain": "Määra peamiseks",
       "matterNumbering": "Toimikute nummerdamine",
       "memoryExtraction": {
         "description": "Kui see on sisse lülitatud, vaatab stella taustal kokkuvõtlikke vestlusi ja pakub mälukirjeid, mille inimene peab kinnitama, enne kui need assistenti mõjutavad. See kasutab teie meeskonna enda AI-teenusepakkuja võtit, seega jätke see välja, kui te ei soovi, et see taustal toimuv AI-kasutus arvestataks teie võtmele.",
         "summary": "Pakub varasematest vestlustest mälukirjeid, mille kinnitab inimene. Kasutus arvestatakse teie enda teenusepakkuja võtmele.",
         "title": "Mälu ekstraktimine"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Teavitusmeilid ja push-teavitused ütlevad ainult, mis juhtus, mitte seda, millise ülesande, toimiku või inimesega on tegu.",
         "title": "Peitke teavituste üksikasjad"
       },
       "organizationData": "Büroo andmed",
-      "organizationIdHint": "Ei muutu kunagi. Vajalik toe ja liidestuste jaoks.",
+      "organizationIdHint": "Ainult siis, kui kasutajatugi või IT seda küsib.",
       "pastInvitations": "Varasemad kutsed",
       "pendingInvitations": "Ootel kutsed",
+      "practiceCountries": "Riigid, kus tegutsete",
+      "practiceCountriesDetail": "Otsingus on esikohal peamise riigi õigus. Selle riigi järgi määratakse ajavöönd ja viitamisstiil, kui te ise teisi ei vali. Soovitame ka selle riigi äriregistrit. Vestlus arvestab valitud riikidega. Salvestatud andmed ei muutu.",
       "practiceJurisdictions": "Jurisdiktsioonid",
-      "practiceJurisdictionsDescription": "Peamine on esimene.",
+      "practiceJurisdictionsDescription": "Nende õigusaktid on otsingus ees. Soovitame nende registreid.",
       "privacyAndDetails": "Privaatsus ja andmed",
       "promptCaching": {
         "description": "Tehniline nimetus on promptide vahemällu salvestamine. Sisselülitamisel lisab stella vahemälu markerid, et korduvad AI-päringud sama dokumendi või vestluse kohta maksaksid ~10× vähem ja lõpeksid kiiremini. Vahemällu salvestatud promptid jäävad AI teenusepakkuja juurde kuni 5 minutiks ning on piiratud teie organisatsiooniga. Väljalülitamisel ei saada stella enam vahemälu markereid, kuid teenusepakkujad võivad endiselt oportunistlikult vahemällu salvestada; ainult Zero Data Retention leping teenusepakkujaga lülitab serveripoolse vahemälu täielikult välja.",
         "summary": "Korduvad küsimused ühe dokumendi kohta maksavad vähem ja lõpevad kiiremini. AI teenusepakkuja säilitab konteksti kuni 5 minutit.",
         "title": "Kasuta hiljutist konteksti uuesti"
       },
+      "removeLogoTitle": "Kas eemaldada organisatsiooni logo?",
       "renameDescription": "Liikmed näevad uut nime kohe.",
       "renameTitle": "Nimeta organisatsioon ümber",
       "renameTypeToConfirm": "Kinnitamiseks sisesta uus nimi: {name}",
@@ -1489,6 +1524,7 @@
           "testTitle": "Testsisselogimine"
         }
       },
+      "supportId": "ID kasutajatoele",
       "timePolicy": {
         "editWindow": "Mitu päeva saab kannet veel muuta",
         "editWindowHelp": "Arvestatakse töö tegemise päevast. Kui väärtus on 0, siis ainult samal päeval.",
@@ -1504,10 +1540,14 @@
         "title": "Ajaarvestus"
       },
       "timeZone": {
-        "description": "Kalendripäev lukustatud kuude, arvete kuupäevade ja tähtajalise töö jaoks.",
+        "choose": "Valige ajavöönd",
+        "description": "Määrab päeva arvetel, tähtaegadel ja kuu sulgemisel.",
+        "detail": "Valige linn, kui teie päev algab muul ajal kui peamises riigis. Salvestatud andmed ei muutu.",
         "followJurisdiction": "Järgi peamist jurisdiktsiooni",
-        "followingJurisdiction": "Järgi peamist jurisdiktsiooni ({timeZone})",
+        "followingJurisdiction": "{timeZone} · põhiriigi järgi",
+        "prague": "Praha",
         "title": "Ajavöönd",
+        "untilChosen": "Seni kehtib UTC.",
         "updated": "Ajavöönd on uuendatud"
       },
       "twoFactor": {

@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partition";
 import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
+import { readRevisionFiles } from "../packages/scripts/src/git-objects";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
@@ -25,6 +26,7 @@ export type FastPreflightContext = {
   missingFiles?: ReadonlySet<string>;
   deletedOrRenamedFiles?: ReadonlySet<string>;
   apiTestTopologyChanged?: boolean;
+  scriptImportsChanged?: boolean;
 };
 
 export type FastPreflightDiff = {
@@ -288,12 +290,17 @@ const CODE_FILE = String.raw`\.(?:[cm]?[jt]s|[jt]sx)$`;
 const WORKFLOW_FILE = String.raw`^\.github/(?:workflows|actions|ci-checks)/`;
 const MANIFEST_FILE = String.raw`(?:^|/)package\.json$|^bun\.lock$`;
 
+const SCRIPT_TS = /^scripts\/.+\.ts$/u;
+
 type RepositoryCheck = {
   id: string;
   name: string;
   /** The files the check reads: one of them, not its own test, breaks it. */
   reads: RegExp;
+  when?: (context: FastPreflightContext) => boolean;
   command: readonly string[];
+  /** What CI's run of this check sees and this one does not. */
+  unseen?: string;
 };
 
 /** Repository checks CI runs on every change; here only when an input changed. */
@@ -319,6 +326,19 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
     ],
   },
   {
+    id: "root-check-closure",
+    name: "Root check imports and file readers",
+    reads: SCRIPT_TS,
+    when: (context) => context.scriptImportsChanged !== false,
+    command: [
+      "bun",
+      "test",
+      "scripts/ci-root-checks.test.ts",
+      "-t",
+      "narrow Bun root checks declare their static module closure and file readers",
+    ],
+  },
+  {
     id: "connection-budget",
     name: "Database connection budget",
     reads: /^apps\/api\/(?:src|scripts)\/.+\.tsx?$/u,
@@ -330,6 +350,25 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
       "--timeout",
       "35000",
       "src/db/connection-budget.test.ts",
+    ],
+  },
+  {
+    id: "api-test-timeouts",
+    name: "API test timeout guard",
+    reads: /^apps\/api\/.+\.test\.ts$|^scripts\/api-test-timeout-guard\.ts$/u,
+    command: ["bun", "scripts/api-test-timeout-guard.ts"],
+  },
+  {
+    id: "install-free-ci",
+    name: "Steps before the install",
+    reads:
+      /^\.github\/(?:workflows|actions|ci-checks)\/|^(?:scripts|packages\/scripts)\/.+\.(?:ts|sh)$|^package\.json$/u,
+    command: [
+      "bun",
+      "test",
+      "--timeout",
+      "35000",
+      "scripts/install-free-ci.test.ts",
     ],
   },
   {
@@ -401,6 +440,16 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
     command: ["bun", "test", "scripts/flaky-test-quarantine.test.ts"],
   },
   {
+    id: "bridge-version",
+    name: "Bridge version guard",
+    // Wider than the bridge: the script's own list decides, and parts of it
+    // follow the modules bridge.rs calls.
+    reads:
+      /^apps\/desktop\/(?:src-tauri\/src|src\/shared)\/|^packages\/api-contract\/src\/desktop-|^scripts\/(?:check-bridge-version|bridge-surface-files)\./u,
+    command: ["bash", "scripts/check-bridge-version.sh"],
+    unseen: "a bridge change that is not committed yet",
+  },
+  {
     id: "migration-identity",
     name: "Migration identity against main",
     reads:
@@ -429,12 +478,38 @@ const packageLaunchSteps = (
       ];
 };
 
+const ENV_READER_RE =
+  /\.(?:[cm]?[jt]sx?|rs|ya?ml|sh)$|(?:^|\/)Dockerfile[^/]*$/u;
+
+/** The changed files alone: the whole audit also needs every reader. */
+const envUsageSteps = (changed: readonly string[]): FastPreflightStep[] => {
+  const files = changed.filter((file) => ENV_READER_RE.test(file));
+  return files.length === 0
+    ? []
+    : [
+        {
+          id: "env-usages",
+          name: "Cataloged environment reads",
+          command: [
+            "bun",
+            "--no-env-file",
+            "scripts/env-tool.ts",
+            "usages",
+            ...files,
+          ],
+          unseen: "environment keys that nothing reads",
+        },
+      ];
+};
+
 const repositoryCheckSteps = (
   changed: readonly string[],
+  context: FastPreflightContext = {},
 ): FastPreflightStep[] =>
-  REPOSITORY_CHECKS.filter(({ reads }) =>
-    changed.some((file) => reads.test(file)),
-  ).map(({ id, name, command }) => ({ id, name, command }));
+  REPOSITORY_CHECKS.filter(
+    ({ reads, when }) =>
+      changed.some((file) => reads.test(file)) && (!when || when(context)),
+  ).map(({ reads: _reads, when: _when, ...step }) => step);
 
 const pathGuardSteps = (normalized: readonly string[]): FastPreflightStep[] => {
   const steps: FastPreflightStep[] = [];
@@ -678,7 +753,8 @@ export const planFastPreflightSteps = (
   for (const item of [
     ...pathGuardSteps(normalized),
     ...packageLaunchSteps(normalized),
-    ...repositoryCheckSteps(normalized),
+    ...envUsageSteps(normalized),
+    ...repositoryCheckSteps(normalized, context),
   ]) {
     steps.push(item);
   }
@@ -908,6 +984,46 @@ export const parseNameStatusZ = (
   };
 };
 
+// Compare runtime module edges as the root check does. If the base is
+// incomplete or the source cannot be scanned, keep the check in the plan.
+const scriptImportsChanged = (
+  repository: string,
+  revision: string,
+  changed: readonly string[],
+): boolean => {
+  const files = changed.filter((file) => SCRIPT_TS.test(file));
+  if (files.length === 0) {
+    return false;
+  }
+  const base = readRevisionFiles({
+    repository,
+    revision,
+    files,
+    missingObjects: "fail",
+  });
+  if (base.type === "failed") {
+    return true;
+  }
+  const scanner = new Bun.Transpiler({ loader: "ts" });
+  const imports = (source: string) =>
+    JSON.stringify(scanner.scanImports(source.replace(/^#![^\n]*/u, "")));
+  return files.some((file) => {
+    const before = base.contents.get(file);
+    const current = path.join(repository, file);
+    if (!before || !existsSync(current)) {
+      return true;
+    }
+    try {
+      return (
+        imports(new TextDecoder().decode(before)) !==
+        imports(readFileSync(current, "utf-8"))
+      );
+    } catch {
+      return true;
+    }
+  });
+};
+
 export const collectFastPreflightDiff = (
   repo: string,
   baseRef: string,
@@ -948,6 +1064,7 @@ export const collectFastPreflightDiff = (
         changedFiles.filter((file) => !existsSync(path.join(repo, file))),
       ),
       deletedOrRenamedFiles: nameStatus.deletedOrRenamedFiles,
+      scriptImportsChanged: scriptImportsChanged(repo, base, changedFiles),
       apiTestTopologyChanged:
         nameStatus.apiTestTopologyChanged || untrackedHasApiTest,
     },

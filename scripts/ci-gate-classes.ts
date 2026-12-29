@@ -69,6 +69,15 @@ export const CORRECTNESS_GUARDS: Readonly<Record<string, string>> = {
 const checkoutAttempts: Readonly<Record<string, StepGate>> = {
   Checkout: { class: "advisory", owner: "ci" },
 };
+const nativeCheckoutAttempts: Readonly<Record<string, StepGate>> = {
+  ...checkoutAttempts,
+  "Checkout workflow actions": { class: "advisory", owner: "ci" },
+};
+
+// Without its server, Turbo runs every task instead of replaying results.
+const taskCache: Readonly<Record<string, StepGate>> = {
+  "Turbo remote cache": { class: "advisory", owner: "ci" },
+};
 
 export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-plan": {
@@ -98,6 +107,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-checks-generated": {
     class: "correctness",
     steps: {
+      ...taskCache,
       "Typecheck-cost baseline guard": { class: "budget", owner: "ci" },
     },
   },
@@ -105,6 +115,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-checks-policy": {
     class: "correctness",
     steps: {
+      ...taskCache,
       "Ratchet guard": { class: "budget", owner: "code-health" },
       "Knip dead-export budget (all workspaces)": {
         class: "budget",
@@ -115,6 +126,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-checks-rest": {
     class: "correctness",
     steps: {
+      ...taskCache,
       "SQL performance baseline": { class: "budget", owner: "api-performance" },
       // Warns only; the release gate runs the same script with --require.
       "Release queue history guard per queue entry": {
@@ -143,6 +155,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-tests": {
     class: "correctness",
     steps: {
+      ...taskCache,
       "Upload the repeats for the flaky-test history": {
         class: "advisory",
         owner: "ci",
@@ -150,11 +163,11 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
     },
   },
   "api-test-durations": { class: "advisory" },
-  "ci-browser": { class: "correctness" },
+  "ci-browser": { class: "correctness", steps: taskCache },
   "ci-browser-cancel": { class: "advisory" },
-  "code-quality-api": { class: "correctness" },
+  "code-quality-api": { class: "correctness", steps: taskCache },
   "code-quality-api-cancel": { class: "advisory" },
-  "code-quality-web-rest": { class: "correctness" },
+  "code-quality-web-rest": { class: "correctness", steps: taskCache },
   "code-quality-web-rest-cancel": { class: "advisory" },
   "query-perf": { class: "correctness" },
   "postgres-service-suites": {
@@ -277,9 +290,17 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "desktop-windows-dry-run": {
     class: "correctness",
     steps: {
-      ...checkoutAttempts,
+      ...nativeCheckoutAttempts,
       "Resolve Windows build toolchain": { class: "advisory", owner: "ci" },
       "Look up successful queue dry-run receipt": {
+        class: "advisory",
+        owner: "ci",
+      },
+      "Check that main still has the Rust build cache": {
+        class: "advisory",
+        owner: "ci",
+      },
+      "Report the cache room after a lockfile change": {
         class: "advisory",
         owner: "ci",
       },
@@ -289,10 +310,10 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
       },
     },
   },
-  "windows-scripts": { class: "correctness", steps: checkoutAttempts },
+  "windows-scripts": { class: "correctness", steps: nativeCheckoutAttempts },
   "scan-engine-wasm-drift": { class: "correctness", steps: checkoutAttempts },
-  "desktop-rust-tests": { class: "correctness", steps: checkoutAttempts },
-  "desktop-rust-lint": { class: "correctness", steps: checkoutAttempts },
+  "desktop-rust-tests": { class: "correctness", steps: nativeCheckoutAttempts },
+  "desktop-rust-lint": { class: "correctness", steps: nativeCheckoutAttempts },
   "dependency-audit": { class: "correctness" },
   "dependency-review": { class: "correctness" },
   "dependency-malware": { class: "correctness", steps: checkoutAttempts },

@@ -19,20 +19,24 @@ type AvailabilityAnswer = OrganizationAIAvailability | "reading" | undefined;
 
 /** The answer, `reading` until it is in, `undefined` when the read failed.
  *  `current` says whether the last read gave it. */
-const useAvailabilityAnswer = (): {
+const useAvailabilityAnswer = (
+  waitForRefresh = false,
+): {
   answer: AvailabilityAnswer;
   current: boolean;
 } => {
   const { activeOrganizationId: organizationId, id: userId } =
     useAuthenticatedUser();
-  const view = queryView(
-    useQuery(aiAvailabilityOptions({ organizationId, userId })),
-  );
+  const query = useQuery(aiAvailabilityOptions({ organizationId, userId }));
+  const view = queryView(query);
   useQueryViewError(view, "AIConfigForm:availability");
   switch (view.type) {
     case "items":
       return {
-        answer: view.items,
+        answer:
+          waitForRefresh && query.fetchStatus !== "idle"
+            ? "reading"
+            : view.items,
         current: view.refetchError === undefined,
       };
     case "pending":
@@ -47,11 +51,17 @@ const useAvailabilityAnswer = (): {
 };
 
 /** What the organization's own provider keys mean for it (`ProviderKeyNeed`). */
-export const useProviderKeyNeed = (configured: boolean): ProviderKeyNeed =>
-  resolveProviderKeyNeed({
+export const useProviderKeyNeed = (configured: boolean): ProviderKeyNeed => {
+  const { answer, current } = useAvailabilityAnswer(true);
+  return resolveProviderKeyNeed({
     configured,
-    availability: useAvailabilityAnswer().answer,
+    availability:
+      current &&
+      !(typeof answer === "object" && answer.orgConfigured && !configured)
+        ? answer
+        : undefined,
   });
+};
 
 /** Whose models AI runs on: stella's, or the organization's own providers. */
 export type OrganizationModelsSource =

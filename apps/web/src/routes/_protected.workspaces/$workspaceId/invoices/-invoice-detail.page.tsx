@@ -613,6 +613,11 @@ const InvoiceLead = ({
       >
         <LeadingAmountText lead={lead} money={money} />
       </BillingLead>
+      {invoice.draftNumber === "taken" && (
+        <p className="text-destructive max-w-prose text-sm" role="status">
+          {t("errors.apiCodes.invoiceNumberTaken")}
+        </p>
+      )}
       <InvoiceCreditLinks invoice={invoice} workspaceId={workspaceId} />
       {showPreview &&
         invoice.documentType === "credit_note" &&

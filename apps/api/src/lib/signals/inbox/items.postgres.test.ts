@@ -8,6 +8,7 @@ import {
   INBOX_DAYS_AHEAD,
   INBOX_ITEM_TYPE,
   INBOX_LIST,
+  INBOX_LISTS,
 } from "@stll/api-contract/inbox";
 import { SIGNAL_KIND, SIGNAL_STATUS } from "@stll/api-contract/signals";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
@@ -376,6 +377,77 @@ if (!databaseUrl || !runPostgres) {
         later: 0,
         withOthers: 0,
       });
+    });
+
+    test("an item read alone is the row its view lists, and nothing in any other view", async () => {
+      const firm = await newFirm();
+      const lease = await firm.matter({
+        name: "Harbour Lane lease",
+        assigned: ["alice", "bob"],
+      });
+      const tasks = {
+        waiting: await firm.task({
+          matter: lease,
+          people: ["alice"],
+          due: TODAY,
+        }),
+        later: await firm.task({
+          matter: lease,
+          people: ["alice"],
+          due: inDays(5),
+        }),
+        passedOn: await firm.task({
+          matter: lease,
+          people: ["bob"],
+          due: TODAY,
+        }),
+        done: await firm.task({ matter: lease, people: ["alice"], due: TODAY }),
+      };
+      await firm.mark({
+        by: "alice",
+        item: { task: tasks.later, matter: lease },
+        laterUntil: inDays(3),
+      });
+      await firm.mark({
+        by: "alice",
+        item: { task: tasks.passedOn, matter: lease },
+        passedOnTo: "bob",
+      });
+      await complete(firm, lease, tasks.done);
+      const signal = await firm.signal({
+        matter: lease,
+        evidence: requestEvidence("Check the lease."),
+        assignee: "alice",
+        createdBy: "bob",
+      });
+      const items = [
+        ...Object.values(tasks).map((taskId) => ({
+          type: INBOX_ITEM_TYPE.TASK,
+          taskId,
+        })),
+        { type: INBOX_ITEM_TYPE.SIGNAL, signalId: signal },
+      ];
+
+      const held = new Set<string>();
+      for (const person of FIRM_PEOPLE) {
+        for (const view of INBOX_LISTS) {
+          const listed = await firm.inbox(person, view, TODAY);
+          for (const item of items) {
+            const id = "taskId" in item ? item.taskId : item.signalId;
+            const row = listed.find((candidate) => candidate.id === id) ?? null;
+            expect(
+              await firm.inboxItem({ person, view, asOf: TODAY, item }),
+            ).toEqual(row);
+            if (row !== null) {
+              held.add(`${person}:${view}`);
+            }
+          }
+        }
+      }
+      for (const view of INBOX_LISTS) {
+        expect([...held]).toContain(`alice:${view}`);
+      }
+      expect([...held].some((key) => key.startsWith("iva:"))).toBe(false);
     });
 
     test("work whose only holder lost the matter goes to the matter's people", async () => {

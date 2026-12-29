@@ -87,7 +87,7 @@ const CITATION_PAGE = {
 /** The first page, with one row more to tell whether another follows. */
 export const extractionWithCitationPreview = {
   extractedContent: {
-    columns: EXTRACTION_COLUMNS,
+    columns: { ...EXTRACTION_COLUMNS, charCount: true },
     extras: EXTRACTION_TOKEN,
     with: {
       citations: {

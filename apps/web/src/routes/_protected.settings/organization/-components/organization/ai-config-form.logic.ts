@@ -147,17 +147,16 @@ type HasCustomOptions = {
   storedDecision: StoredDecisionModel | null;
 };
 
-export const hasCustomAIModels = ({
+export const countCustomAIModels = ({
   roleModels,
   decisionState,
   storedDecision,
 }: HasCustomOptions) => {
-  if (Object.keys(roleModels).length > 0) {
-    return true;
-  }
-  return decisionState.kind === "untouched"
-    ? storedDecision !== null
-    : decisionState.kind === "set";
+  const decisionChanged =
+    decisionState.kind === "untouched"
+      ? storedDecision !== null
+      : decisionState.kind === "set";
+  return Object.keys(roleModels).length + (decisionChanged ? 1 : 0);
 };
 
 /**

@@ -660,7 +660,6 @@
     },
     "plainText": "Nur Text",
     "plainTextPreview": "Vorschau ohne Formatierung",
-    "registryActiveTradeLicences": "Aktive Gewerbeberechtigungen",
     "registryAddCompanyFormat": "Vorlage für Unternehmensangaben hinzufügen",
     "registryAddRegistryFormat": "Vorlage für Registerergebnis hinzufügen",
     "registryClearDefaultFormat": "Mein Standardformat zurücksetzen",
@@ -684,7 +683,6 @@
     "registryFormatting": "Registerergebnis wird formatiert…",
     "registryIdentifierSearchHint": "Geben Sie {identifiers} ein.",
     "registryLoading": "Registerverbindungen werden geladen…",
-    "registryNoActiveTradeLicences": "In ARES sind keine aktiven Gewerbeberechtigungen eingetragen.",
     "registryPreview": "Handelsregistervorschau",
     "registryPreviewAddress": "Eingetragene Adresse",
     "registryPreviewCompact": "Kompakt",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Firmenname oder Registernummer",
     "registrySearching": "Suche läuft…",
     "registrySelect": "Register auswählen",
-    "registryTradeLicence": "Gewerbeberechtigung",
-    "registryTradeRegisterUnavailable": "Die Angaben aus dem Gewerberegister sind vorübergehend nicht verfügbar.",
     "registryUnavailable": "Für Ihre Tätigkeitsgebiete sind keine Register aktiviert.",
     "registryUseAsDefaultFormat": "Immer dieses Format verwenden",
     "removeSourceAppExclusion": "Neue Ausschnitte aus <bdi>{source}</bdi> wieder speichern",
@@ -883,6 +879,7 @@
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {
+      "appType": "Nur die Art der App wird geteilt, nie ihr Name.",
       "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "title": "Mit KI überarbeiten",
@@ -903,12 +900,14 @@
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
     },
     "cleanupPlace": {
+      "appCloud": "Die Korrektur sendet Ihren Text in die Cloud.",
+      "claudeAndCloud": "Der Text geht an Claude Code und teils in die Cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
-      "computer": "Ihr Computer",
-      "computerDescription": "Der Text, nicht der Ton, geht zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über Claude Code auf diesem Computer an Ihr eigenes Claude-Konto. Kann Claude Code nicht verwendet werden oder dauert es zu lange, wird alles über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "computerDescription": "Claude Code nutzt Ihr eigenes Claude-Konto. Bleibt die Antwort 1,5 Sekunden lang aus oder tritt ein Fehler auf, sendet stella den Text auch an den KI-Anbieter Ihrer Organisation. Dann können beide Dienste den Text erhalten. Übermittelt wird der Text ohne Ton, mit Ihren eigenen Wörtern, Anweisungen und dem unten freigegebenen Kontext. stella speichert ihn nicht.",
       "lastInCloud": "Die letzte Überarbeitung lief in der Cloud.",
-      "nowInCloud": "Die Überarbeitung läuft vorerst in der Cloud.",
+      "modelCloud": "Mit diesem Modell geht Ihr Text in die Cloud.",
+      "nowInCloud": "Ihr Text geht in die Cloud.",
       "reason": {
         "answerRefused": "Die Antwort von Claude Code war nicht verwendbar.",
         "failed": "Claude Code hat nicht geantwortet.",
@@ -916,6 +915,7 @@
         "notOffered": "Claude Code ist für Ihr Konto nicht verfügbar.",
         "notPermitted": "Ihre Rolle in der Organisation umfasst keine KI, daher werden Diktate so eingefügt, wie sie erkannt wurden.",
         "notReady": "Claude Code war nicht rechtzeitig bereit.",
+        "serverUpdate": "Für die Überarbeitung muss der stella-Server Ihrer Kanzlei aktualisiert werden. Bis dahin werden Diktate so eingefügt, wie sie erkannt wurden.",
         "slower": "Die Cloud hat zuerst geantwortet.",
         "usageLimit": "Ihr Claude-Tarif hat sein Nutzungslimit erreicht."
       },
@@ -943,17 +943,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Bis zu {limit, number} Zeichen des Dokuments, in dem Sie arbeiten, damit das Diktat an Ihren Text anschließt.",
+        "summary": "Bis zu {limit, number} Zeichen.",
         "title": "Text vor dem Cursor teilen"
       },
       "windowTitle": {
         "description": "Hilft, einen Vertrag von einem Memo zu unterscheiden. Fenstertitel können Mandanten- oder Aktennamen enthalten.",
+        "summary": "Titel können Mandanten oder Akten nennen.",
         "title": "Fenstertitel teilen"
       }
     },
     "customWords": {
       "add": "Hinzufügen",
       "count": "{count, number} von {limit, number}",
-      "description": "Etwa Namen von Mandanten oder englische Begriffe, die Sie in einer anderen Sprache verwenden. Sie werden auf diesem Computer für dieses Konto gespeichert und nur mit Ihrem Diktat gesendet, an die Umwandlung mit stella KI und an die Überarbeitung mit KI. Wenn das Sprachmodell auf diesem Computer umwandelt und die Überarbeitung mit KI aus ist, korrigiert stella ihre Schreibweise auf diesem Computer.",
+      "description": "Etwa Namen von Mandanten oder englische Begriffe, die Sie in einer anderen Sprache verwenden. Die Wörter bleiben für dieses Konto auf diesem Computer gespeichert. Bei Diktaten und Aufnahmen sendet stella sie an Sprachmodelle von stella KI, die Wortlisten unterstützen, und bei der Überarbeitung mit KI auch an diesen Dienst. Wenn das Sprachmodell auf diesem Computer umwandelt und die Überarbeitung mit KI aus ist, korrigiert stella ihre Schreibweise auf diesem Computer.",
       "duplicate": "Dieses Wort steht schon in der Liste.",
       "failed": "Die Liste konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "full": "Die Liste fasst höchstens {limit, number} Wörter. Entfernen Sie eines, um ein weiteres hinzuzufügen.",
@@ -969,6 +971,7 @@
         "title": "Falsch erkannte Schreibweisen von {word}"
       },
       "remove": "{word} entfernen",
+      "summary": "KI kann die Wörter mit Diktaten und Aufnahmen erhalten.",
       "title": "Wörter und Namen, die stella richtig schreiben soll",
       "transfer": {
         "added": "Neue Wörter: {count, number}",
@@ -986,6 +989,7 @@
         "misheardLeftOut": "Ausgelassene falsch erkannte Schreibweisen: {count, number}",
         "mode": "Art des Imports",
         "notText": "Die Datei ist weder eine Text- noch eine CSV-Datei.",
+        "options": "Wortoptionen",
         "overLimit": "Über der Grenze von {limit, number} Wörtern, ausgelassen: {count, number}",
         "removed": "Fallen aus der Liste: {count, number}",
         "repeated": "In der Datei wiederholt: {count, number}",
@@ -1026,6 +1030,7 @@
     "downloading": "Sprachmodell wird geladen: {percent} %",
     "failure": {
       "accessibility": "Erlauben Sie den Zugriff auf die Bedienungshilfen, damit stella in andere Apps schreiben kann.",
+      "aiNotPermitted": "Ihre Rolle erlaubt kein Diktieren in der Cloud.",
       "cloudTranscription": "stella KI konnte dieses Diktat nicht umwandeln, und das Sprachmodell ist nicht auf diesem Computer. Versuchen Sie es erneut, oder wählen Sie bei „Umwandeln mit“ die Option „Diesem Computer“ und laden Sie das Modell herunter.",
       "focusChanged": "Sie haben zu einer anderen App gewechselt, bevor der Text fertig war, daher wurde nichts eingegeben. Versuchen Sie es erneut.",
       "focusUnconfirmed": "stella konnte nicht feststellen, welche App den Fokus hat, daher wurde nichts eingegeben. Versuchen Sie es erneut.",
@@ -1034,6 +1039,7 @@
       "modelMissing": "Laden Sie zuerst das Sprachmodell herunter.",
       "nothingHeard": "stella hat keine Sprache gehört. Prüfen Sie das Eingabegerät in den Ton-Einstellungen.",
       "passwordField": "Ein Passwortfeld ist ausgewählt, daher wurde das Diktat weder behalten noch eingegeben.",
+      "serverUpdate": "Für das Diktieren in der Cloud braucht der stella-Server Ihrer Kanzlei ein Update.",
       "shortcutHeld": "Lassen Sie die Tasten des Tastenkürzels los, damit getippt werden kann. Es wurde nichts eingegeben; versuchen Sie es erneut.",
       "transcription": "Die Umwandlung ist fehlgeschlagen. Versuchen Sie es erneut."
     },
@@ -1106,6 +1112,7 @@
     "learnFromEdits": {
       "description": "Aus, bis Sie es einschalten. Bis zu {seconds, number} Sekunden nach einem Diktat liest stella dessen Feld erneut, solange es den Fokus behält, um zu sehen, wie Sie die diktierten Wörter korrigieren. Nie in Passwortfeldern oder Fenstern von stella. Was dabei gelesen wird, bleibt auf diesem Computer und wird danach wieder vergessen; nur die korrigierten Wörter werden behalten, zusammen mit Ihren anderen Korrekturen.",
       "managed": "Ihre Organisation hat das Lernen aus Ihren Korrekturen deaktiviert.",
+      "summary": "Liest das Feld nach dem Diktat bis zu {seconds, number} Sekunden lang erneut.",
       "title": "Aus Ihren Korrekturen lernen"
     },
     "learned": {
@@ -1200,7 +1207,8 @@
       "label": "Bisher Diktiertes",
       "listening": "Hört zu…",
       "locked": "Hört freihändig zu…",
-      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen."
+      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen.",
+      "tapHint": "Zum freihändigen Diktieren zweimal {key} drücken"
     },
     "removeFailed": "Das Sprachmodell konnte nicht entfernt werden. Versuchen Sie es erneut.",
     "removeModel": "Entfernen",
@@ -1353,7 +1361,7 @@
     "earlierEditsKeptBody": "{fileName}: Eine ältere Kopie mit nicht gespeicherten Änderungen ist möglicherweise noch geöffnet. Nach dem Schließen finden Sie sie unter Einstellungen › Zurückgestellte Änderungen und können sie als neue Version in stella hochladen.",
     "earlierEditsKeptTitle": "Frühere Änderungen bleiben erhalten",
     "editingEndedTitle": "Bearbeitung in stella beendet",
-    "editsSetAsideBody": "Nicht gespeicherte Änderungen bleiben auf diesem Computer unter Einstellungen › Zurückgestellte Änderungen erhalten. Öffnen Sie dort den Ordner und laden Sie die Kopie als neue Version in stella hoch.",
+    "editsSetAsideBody": "Nicht gespeicherte Änderungen bleiben auf diesem Computer unter Einstellungen › Zurückgestellte Änderungen erhalten, und zwar für das Konto, mit dem Sie sie vorgenommen haben. Wenn das Dokument in stella noch vorhanden ist, öffnen Sie dort den Ordner und laden Sie die Kopie als neue Version hoch.",
     "editsSetAsideTitle": "Änderungen zurückgestellt",
     "finalizeDelayedPreserved": "Ihre Kopie auf diesem Computer bleibt erhalten, und stella versucht es erneut",
     "finalizeDelayedResumed": "stella versucht es in Kürze erneut",
@@ -1768,6 +1776,7 @@
       "cloud": "stella KI konnte einen Teil der Aufnahme nicht transkribieren. Der bisherige Text bleibt erhalten; versuchen Sie es später erneut.",
       "load": "Dieses Fenster konnte nicht geladen werden. Versuchen Sie es erneut.",
       "modelMissing": "Das Sprachmodell ist nicht auf diesem Computer. Laden Sie es in den Einstellungen unter Diktieren herunter.",
+      "recording": "Die Aufnahme konnte nicht transkribiert werden. Speichern Sie sie, bevor Sie dieses Fenster schließen.",
       "start": "Die Transkription konnte nicht gestartet werden. Versuchen Sie es erneut.",
       "thisComputer": "Das Sprachmodell auf diesem Computer konnte einen Teil der Aufnahme nicht transkribieren. Der bisherige Text bleibt erhalten.",
       "tooLong": "Die Aufnahme ist länger als 4 Stunden. Der bisherige Text bleibt erhalten.",
@@ -1860,8 +1869,13 @@
       "matter": "Akte {name}",
       "minutes": "{minutes, number} Min.",
       "noSpeech": "In dieser Aufnahme wurde keine Sprache gefunden.",
+      "recordingDelete": "Diese Aufnahme löschen?",
+      "recordingSaveFailed": "Die Aufnahme konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+      "recordingSaved": "Aufnahme gespeichert.",
+      "recordingUnsaved": "Sie haben die Aufnahme noch nicht gespeichert.",
       "saveAs": "Speichern als",
       "saveFailed": "Das Transkript konnte nicht kopiert oder gespeichert werden. Versuchen Sie es erneut.",
+      "saveRecording": "Aufnahme speichern",
       "saveRecordingToMatter": "Aufnahme und Text in Akte speichern",
       "saveToMatter": "Text in Akte speichern",
       "saveToMatterFailed": "Das Transkript konnte nicht in der Akte gespeichert werden. Versuchen Sie es erneut.",

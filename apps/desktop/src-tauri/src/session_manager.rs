@@ -1515,15 +1515,22 @@ impl SessionManager {
     self.settle_unconfirmed(&key, None, &owner)?;
     if let Some(eid) = self.session_ids_by_key.get(&key).cloned() {
       let edited_file = self.unsaved_file_name(&eid).await;
+      let edited_path = self
+        .sessions
+        .get(&eid)
+        .map(|session| PathBuf::from(&session.file_path));
       self
         .cleanup_session_internal(&eid, CheckpointLanding::Unconfirmed)
         .await?;
       // A copy set aside at once has its own notice. One that waits for its
       // editor to close would otherwise give way to the new copy unannounced.
+      // One edit can leave several copies, so the file tells them apart.
       let waiting = self.retired_sessions.iter_mut().find(|record| {
-        record.session_id == eid
-          && record.notice == KeptNotice::Due
-          && matches!(record.copy, CopyRetirement::Pending { .. })
+        record.notice == KeptNotice::Due
+          && matches!(
+            &record.copy,
+            CopyRetirement::Pending { source, .. } if Some(source) == edited_path.as_ref()
+          )
       });
       if let (Some(file_name), Some(record)) = (edited_file, waiting) {
         record.notice = KeptNotice::Given;
@@ -2087,10 +2094,9 @@ impl SessionManager {
   }
 
   pub fn copy_diagnostics(&self) -> bool {
-    if let Some(ref handle) = self.app_handle {
-      use tauri_plugin_clipboard_manager::ClipboardExt;
+    if self.app_handle.is_some() {
       let text = self.get_diagnostics_text();
-      if handle.clipboard().write_text(text).is_ok() {
+      if crate::clipboard::write_plain_text(text).is_ok() {
         self.show_notification(
           NotifType::SyncIssues,
           crate::i18n::t("notification.diagnosticsCopiedTitle"),
@@ -3573,7 +3579,8 @@ pub async fn download_file_standalone(
 
 #[cfg(not(test))]
 fn open_path_native(path: &str) -> Result<(), String> {
-  opener::open(path).map_err(|e| format!("stella desktop could not open the file: {e}"))
+  tauri_plugin_opener::open_path(path, None::<&str>)
+    .map_err(|e| format!("stella desktop could not open the file: {e}"))
 }
 
 #[cfg(test)]
@@ -3623,7 +3630,7 @@ fn reveal_in_folder(path: &str) {
 }
 
 fn open_url(url: &str) -> bool {
-  opener::open(url).is_ok()
+  tauri_plugin_opener::open_url(url, None::<&str>).is_ok()
 }
 
 /// Percent-encode a string for use in URL query/hash parameters.

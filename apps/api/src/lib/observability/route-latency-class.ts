@@ -284,6 +284,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/entities/:workspaceId/entity/:entityId/field/:fieldId/hidden-text":
     "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/similar": "crud",
+  "GET /v1/entities/:workspaceId/recovery-drafts": "crud",
+  "GET /v1/entities/:workspaceId/recovery-drafts/:sessionId": "download",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/recovery-drafts/:sessionId":
     "download",
@@ -335,6 +337,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/files/:workspaceId/zip/:fieldId": "crud",
   "GET /v1/inbox": "crud",
   "GET /v1/inbox/count": "crud",
+  "GET /v1/inbox/item": "crud",
   "GET /v1/inbox/recipients": "crud",
   "GET /v1/invoice-reports/monthly": "crud",
   "GET /v1/invoices/:workspaceId": "crud",
@@ -410,6 +413,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/number-series": "crud",
   "GET /v1/number-series/:numberSeriesId": "crud",
   "GET /v1/number-series/:numberSeriesId/preview": "crud",
+  "GET /v1/number-series/preview": "crud",
   "GET /v1/organization-settings": "crud",
   "GET /v1/organization-settings/groups": "crud",
   "POST /v1/organization-settings/groups": "crud",
@@ -467,6 +471,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/organization-settings/feature-access": "crud",
   "GET /v1/organization-settings/feature-enrolments": "crud",
   "GET /v1/organization-settings/my-law-suggestions": "crud",
+  "GET /v1/organization-settings/tool-services": "crud",
   "GET /v1/organization-settings/web-search-config": "crud",
   "GET /v1/outbound-actions/:actionId": "crud",
   "GET /v1/organizations/audit-export": "crud",

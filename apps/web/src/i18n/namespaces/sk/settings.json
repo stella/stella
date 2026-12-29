@@ -96,7 +96,7 @@
     "description": "Keď sa zmení zákon citovaný v zručnosti, ktorú môžete upravovať, napíše návrh Claude Code alebo Codex na vašom počítači a využije vaše vlastné predplatné. Dostane pôvodné a nové znenie ustanovenia a dotknuté riadky zručnosti.",
     "running": "Na vašom počítači vzniká návrh pri zmene zákona",
     "stopped": "Zastavené do zajtra",
-    "title": "Písať na vašom počítači návrhy pri zmene zákona"
+    "title": "Navrhovať úpravy zručnosti pri zmene citovaného predpisu"
   },
   "notifications": {
     "cannotOpen": "Túto položku už nie je možné otvoriť",
@@ -107,6 +107,8 @@
       "chatComment": "<bdi>{actorName}</bdi>: nový komentár v chate",
       "chatShared": "<bdi>{actorName}</bdi>: zdieľanie chatu s vami",
       "comment": "<bdi>{actorName}</bdi>: nový komentár k úlohe",
+      "draftKept": "<bdi>{actorName}</bdi>: vymazanie dokumentu alebo verzie, ktorú ste upravovali. Váš uložený koncept zostane k dispozícii do {keptUntil}.",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nebol uložený do spisu",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: odovzdaná položka pre vás",
       "localRunLimitReset": "Programovací agent vo vašom počítači môže pokračovať vo vašom chate",
       "mention": "<bdi>{actorName}</bdi>: zmienka o vás v komentári",
@@ -146,6 +148,14 @@
         "comment": {
           "description": "Keď niekto okomentuje vašu úlohu alebo úlohu, ktorú ste komentovali.",
           "title": "Komentáre k úlohám"
+        },
+        "draftKept": {
+          "description": "Keď niekto vymaže dokument alebo verziu, ktorú ste upravovali, a váš uložený koncept zostane zachovaný.",
+          "title": "Uložené koncepty"
+        },
+        "inboundEmailRefused": {
+          "description": "Keď sa e-mail zaslaný do spisu neuloží.",
+          "title": "Neuložené e-maily"
         },
         "inboxItemPassedOn": {
           "description": "Keď vám niekto odovzdá položku.",
@@ -210,7 +220,7 @@
       "apiKeyUpdatePlaceholder": "Zadajte nový kľúč pre aktualizáciu",
       "azure": {
         "addDeployment": "Pridať nasadenie",
-        "chooseDeployments": "V časti Rozšírené zvoľte pre každý povinný mód nasadenie Azure.",
+        "chooseDeployments": "V časti Modely podľa úloh zvoľte pre každý povinný mód nasadenie Azure.",
         "chooseFamily": "Najprv zvoľte rodinu modelov nasadenia.",
         "deploymentDuplicate": "{deployment} už v zozname je.",
         "deploymentInvalid": "Názov nasadenia začína písmenom alebo číslicou a obsahuje iba písmená, číslice, bodky, pomlčky a podčiarkovníky, najviac 64 znakov.",
@@ -229,6 +239,7 @@
       "baseUrl": "Základná URL",
       "bedrockModelNotEnabled": "Skontrolujte dostupnosť modelu vo vybranej oblasti AWS, prístup k modelu a oprávnenia IAM. Povoľte model alebo vyberte dostupný model a skúste to znova.",
       "changedMeanwhile": "Nastavenia AI sa medzitým zmenili. Skontrolujte ich a znova uložte.",
+      "changedModels": "Zmenené: {count, number}",
       "chooseModelsSubtitle": "Pre každú rolu zvoľte model. Ceny sa aktualizujú vpravo.",
       "chooseModelsTitle": "Vyberte modely",
       "configure": "Nakonfigurovať",
@@ -260,21 +271,23 @@
       "editProviders": "Upraviť poskytovateľov",
       "endpoint": "Endpoint",
       "endpointDescription": "Použite Azure OpenAI alebo Azure Foundry endpoint /openai/v1. stella uloží normalizovaný endpoint.",
+      "fromStella": "Modely od aplikácie stella",
       "googleApiNotEnabled": "V projekte Google Cloud, ktorému tento kľúč patrí, povoľte Generative Language API a skúste to znova.",
       "googleKeyRestricted": "V Google Cloud skontrolujte obmedzenia kľúča podľa API, IP adries a odkazujúcich webov. Povoľte potrebné API a požiadavky svojho servera a skúste to znova.",
       "keyFormatHint": "Tento kľúč má pre {provider} nezvyčajný formát. Uložením ho overíte u poskytovateľa.",
       "keyNeed": {
         "builtIn": "Nepovinné. Bez vlastného kľúča beží AI v tejto organizácii na modeloch, ktoré poskytuje stella.",
-        "keyRequired": "AI v tejto organizácii potrebuje kľúč poskytovateľa. Pridajte ho a AI sa zapne.",
+        "keyRequired": "Aby AI fungovala, potrebuje kľúč poskytovateľa.",
         "ownKeys": "AI v tejto organizácii beží na kľúčoch nižšie."
       },
+      "keyNotChecked": "Kľúč sa nepodarilo overiť. Skúste to prosím znova.",
       "modelForRole": "Model pre rolu {role}",
       "modelIdPlaceholder": "Hľadať modely",
+      "modelsByTask": "Modely podľa úloh",
       "modelsDescription": "Pre každú kategóriu AI vyberte poskytovateľa a jeden ponúkaný multimodálny model.",
       "modelsPanel": "Módy",
       "newApiKey": "Nový API kľúč",
       "noModelResults": "Žiadne zodpovedajúce ponúkané modely",
-      "noProviders": "Zatiaľ nie sú pridané žiadne kľúče poskytovateľov.",
       "openAICompatible": {
         "addModel": "Pridať model",
         "checkFailed": "Server kontrolou neprešiel. Skontrolujte jeho základnú URL, kľúč a modely.",
@@ -309,6 +322,7 @@
       "openrouterNoCredits": "Doplňte kredit vo fakturácii OpenRouter a skúste to znova.",
       "overrideRoles": "Prepísať roly",
       "overrideRolesDescription": "Vyberte, ktoré roly používajú tento kľúč, a potom vyberte model pre každú rolu. Nevybrané roly použijú predvolené nastavenie platformy.",
+      "ownProvider": "Vlastný poskytovateľ",
       "prices": {
         "azureManaged": "Ceny nasadenia sa spravujú v Azure.",
         "empty": "Pridajte poskytovateľa a uvidíte ceny modelov",
@@ -327,7 +341,7 @@
       "providerKeyInvalid": "{provider} odmietol kľúč. Skontrolujte ho pred uložením.",
       "providerKeyInvalidShort": "Neplatný",
       "providerModes": "Používa sa pre: {modes}",
-      "providerModesNone": "Nepoužíva sa pre žiadny mód. Priraďte ho módu v časti Rozšírené.",
+      "providerModesNone": "Nepoužíva sa pre žiadny mód. Priraďte ho módu v časti Modely podľa úloh.",
       "providerSetupConsole": "Otvoriť nastavenia poskytovateľa",
       "providersPanel": "Poskytovatelia",
       "removeLastProviderConfirm": "Odstrániť {provider}? Tým sa tiež obnoví predvolený výber modelov AI.",
@@ -346,14 +360,15 @@
       "selectAtLeastOneRole": "Vyberte pre tento kľúč aspoň jednu rolu.",
       "selectModelForEachRole": "Pridajte poskytovateľa a pre každú kategóriu vyberte model.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Používa predvolené nastavenia"
+      "usingDefaults": "Používa predvolené nastavenia",
+      "yourAI": "Vaša AI"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} znakov",
       "description": "Tieto pokyny platia pre všetky chaty s AI vo vašej organizácii a majú prednosť pred osobnými preferenciami. Zmeny sa prejavia od ďalšej správy. Použite ich pre pravidlá dodržiavania predpisov, nakladania s údajmi a formátovania.",
-      "placeholder": "Napríklad: Vždy cituj presné ustanovenie. V návrhoch neuvádzaj mená klientov.",
+      "placeholder": "Napríklad: Odpovedaj stručne. V návrhoch neuvádzaj mená klientov.",
       "summary": "Platia pre všetky chaty s AI a majú prednosť pred osobnými preferenciami.",
-      "title": "Pokyny organizácie",
+      "title": "Pokyny kancelárie",
       "tooLong": "Pokyny môžu obsahovať najviac {maxLength} znakov."
     },
     "createdSwitchPrompt": "Organizácia <bdi>{name}</bdi> bola vytvorená. Prepnite sa do nej, aby ste ju mohli nastaviť a pozvať členov.",
@@ -583,8 +598,7 @@
             "twoFactorEnabled": "Dvojfaktorové overovanie zapnuté"
           },
           "outcome": {
-            "accepted": "Odovzdané na doručenie",
-            "acceptedUntracked": "Odoslané (nesledované)",
+            "accepted": "Odoslané",
             "failed": "Odoslanie zlyhalo",
             "skipped": "Neodoslané"
           },
@@ -647,6 +661,7 @@
         "downloadCodes": "Stiahnuť ako textový súbor",
         "enable": "Zapnúť dvojfaktorové overenie",
         "enableOtpDescription": "Na váš e-mail sme odoslali overovací kód. Pre potvrdenie zapnutia dvojfaktorového overenia ho zadajte nižšie.",
+        "enableOtpIntro": "Na adresu <email>{emailAddress}</email> pošleme kód. Dvojfaktorové overenie zapnete až potvrdením kódu z overovacej aplikácie.",
         "enabledSuccess": "Dvojfaktorové overenie zapnuté",
         "enterCodeToConfirm": "Na potvrdenie nastavenia zadajte overovací kód z overovacej aplikácie.",
         "manualSetupKey": "Kľúč nastavenia",
@@ -662,8 +677,9 @@
       "wordEditShortcutPlaceholder": "napr. JK"
     },
     "connections": {
+      "accessLimit": "Aplikácie môžu konať len v medziach vašich oprávnení a prístupu, ktorý im schválite.",
       "accessTitle": "{clientName} môže",
-      "browseIntegrations": "Pridať službu",
+      "browseIntegrations": "Pridať službu zadaním adresy",
       "browserExtensionConnectHint": "Po inštalácii otvorte rozšírenie na tejto karte aplikácie stella, povoľte prístup k webom a kartu pripojte.",
       "browserExtensionDescription": "Chat v aplikácii stella môže čítať weby a pracovať s nimi na karte Chromu, ktorú zvolíte. Každá akcia čaká na vaše schválenie.",
       "browserExtensionTitle": "Rozšírenie prehliadača",
@@ -689,21 +705,23 @@
       "cliInstallLabel": "Inštalácia",
       "cliLoginLabel": "Prihlásenie",
       "cliTitle": "Príkazový riadok",
+      "computer": "Na tomto počítači",
+      "connectAccount": "Pripojiť účet",
       "connectedAgo": "Pripojené {time}",
-      "connectedAppsDescription": "Aplikácie, do ktorých ste sa prihlásili účtom stella. Tie, ktoré už nepoužívate, odpojte.",
-      "connectedAppsEmpty": "Zatiaľ nič. Nastavte vyššie Claude alebo ChatGPT a objaví sa tu.",
-      "connectedAppsTitle": "Aplikácie s prístupom",
-      "developerDescription": "Adresy servera a nástroj pre príkazový riadok na technické nastavenia.",
+      "connectedAppsDescription": "Pýtajte sa na svoje spisy a dokumenty.",
+      "connectedAppsTitle": "Aplikácie s prístupom k vašim údajom v aplikácii stella",
+      "desktopDisconnect": "Na odpojenie otvorte Nastavenia v aplikácii stella desktop a vyberte Odpojiť.",
       "developerTitle": "Prístup pre vývojárov",
-      "disconnectConfirmDescription": "Tým zrušíte prístup aplikácie {clientName} k vášmu účtu aj všetky tokeny, ktoré vydala. Kedykoľvek sa môžete znova pripojiť. Odhlásia sa aj zariadenia prihlásené cez toto pripojenie.",
-      "disconnectConfirmTitle": "Odpojiť aplikáciu {clientName}?",
-      "disconnectSuccess": "Aplikácia {clientName} bola odpojená",
-      "integrationsDescription": "Externé služby, ktoré za vás AI môže používať, napríklad úložisko dokumentov.",
-      "integrationsEmpty": "Pridajte prvú službu",
+      "disconnectConfirmDescription": "Zruší sa len toto pripojenie a jeho tokeny. Ukončia sa aj relácie prehliadača vytvorené cez toto pripojenie. Kedykoľvek sa môžete pripojiť znova.",
+      "disconnectConfirmTitle": "Odobrať toto pripojenie k aplikácii {clientName}?",
+      "disconnectSuccess": "Pripojenie k aplikácii {clientName} bolo odobraté",
+      "filesElsewhere": "Vaše súbory v iných službách",
+      "hasAccess": "Má prístup",
+      "integrationsDescription": "Umožnite AI v aplikácii stella používať nástroje na serveri, ktorý vyberie vaša kancelária.",
       "integrationsOverLimit": "Je pripojených príliš veľa služieb. AI používa nástroje len prvých {max}; odpojte službu, ktorú nepotrebujete, a uvoľnite miesto inej.",
-      "integrationsTitle": "Pripojené služby",
+      "integrationsTitle": "Služby pridané vašou kanceláriou",
       "mcpAnonymizedLabel": "Anonymizovaný koncový bod",
-      "mcpAnonymizedShortNote": "Rovnaké nástroje, osobné údaje sú skryté. Presnosť nie je stopercentná.",
+      "mcpAnonymizedShortNote": "Rovnaké nástroje. Osobné údaje, ktoré stella nájde, nahradí. Presnosť nie je stopercentná.",
       "mcpFullNote": "Plný prístup k vašim spisom a dokumentom.",
       "mcpLawLabel": "Koncový bod právneho korpusu",
       "mcpLawShortNote": "Len verejná judikatúra a legislatíva, bez údajov zo spisov.",
@@ -711,6 +729,7 @@
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL servera",
       "privateCredentialOnly": "Iba súkromné prihlasovacie údaje",
+      "restricted": "Vaša kancelária umožňuje pripojiť aplikácie len vybraným členom. Požiadajte správcu.",
       "searchPlaceholder": "Hľadať pripojenia",
       "title": "Pripojenia",
       "turnedOff": "Vypnuté",
@@ -796,17 +815,25 @@
       "aiClientsPolicyDescription": "Vyberte, kto môže k údajom tejto organizácie pripojiť AI asistentov: Claude, ChatGPT, Claude Code, Codex, stella CLI a API kľúče. Vlastných aplikácií stella sa to netýka. Vlastníci a administrátori ich môžu pripojiť vždy.",
       "aiPage": {
         "addKey": "Pridať kľúč",
-        "behaviour": "Ako AI pracuje",
+        "behaviour": "Pravidlá kancelárie",
+        "cloud": "Cloud stella",
+        "computers": "Najprv počítače členov",
+        "instructionsSet": "Nastavené",
+        "keyless": "Bez kľúča",
+        "nativeReader": "Keď je dostupné vyhľadávanie na webe, stella číta webové stránky bez ďalšej služby.",
+        "readPages": "Čítanie webových stránok",
         "runs": "Kde AI beží",
         "saveIncomplete": "Niektoré zmeny sa neuložili.",
+        "searchWeb": "Vyhľadávanie na webe",
         "services": "Ďalšie služby",
-        "sharedKey": "Používa sa zdieľaný kľúč",
-        "unsavedSections": "Neuložené zmeny: {sections}"
+        "translateDocuments": "Preklad dokumentov",
+        "unsavedSections": "Neuložené zmeny: {sections}",
+        "viaStella": "Cez aplikáciu stella"
       },
       "anonymization": {
         "addPlaceholder": "Meno alebo slovo",
         "deleteAction": "Odstrániť zo zoznamu",
-        "deleteConfirm": "Odstrániť „{value}“ zo zoznamu? Pre tím sa už nebude vždy anonymizovať.",
+        "deleteConfirm": "Odstrániť „{value}“? stella to už nebude vždy hľadať.",
         "emptyState": "Zoznam je zatiaľ prázdny.",
         "importFiles": "Súbory na import",
         "importHint": "TXT s jedným menom alebo slovom na riadok. CSV so stĺpcami canonical, label a variants, kde viac variantov oddeľuje znak |. JSON s rovnakými poľami.",
@@ -814,9 +841,9 @@
         "importSuccessToast": "{count, plural, one {Importovaná # položka.} few {Importované # položky.} many {Importovaných # položky.} other {Importovaných # položiek.}}",
         "labelPickerAriaLabel": "Druh údaja",
         "labelPickerEmpty": "Žiadny zodpovedajúci druh údaja.",
-        "listDescription": "Mená a slová, ktoré stella pri anonymizácii skryje celému tímu.",
-        "listTitle": "Vždy anonymizovať",
-        "termAddedToast": "„{value}“ sa teraz bude vždy anonymizovať pre celý tím.",
+        "listDescription": "Pri anonymizácii stella tieto mená a slová nahradí všade, kde ich nájde. Zoznam platí pre celý tím.",
+        "listTitle": "Vždy hľadať",
+        "termAddedToast": "stella teraz bude „{value}“ vždy hľadať, a to pre celý tím.",
         "title": "Anonymizácia"
       },
       "archiveSummary": "Odstráni sa aj denník. Najskôr si do hodiny stiahnite export.",
@@ -1075,11 +1102,14 @@
         "firm": "Pravidlá kancelárie",
         "ledes": "Elektronická fakturácia (LEDES)",
         "openSkills": "Otvoriť zručnosti",
-        "title": "Návrhy výkazov práce",
+        "title": "Pripravovať návrhy faktúr pomocou AI",
         "toggle": "Pripravovať návrhy pomocou AI"
       },
       "citationStyle": {
+        "detail": "Každý si môže zvoliť vlastný štýl kopírovania citácií z chatu, predpisov a knižnice. Uložené údaje sa nezmenia.",
         "example": "Ukážka:",
+        "hint": "Takto bude vyzerať skopírovaná citácia.",
+        "shortCzech": "Český štýl",
         "styles": {
           "cz": "Český štýl (ISO 690)",
           "eu": "Štýl inštitúcií EÚ",
@@ -1091,7 +1121,6 @@
       "connections": {
         "noneOffered": "SharePoint a OneDrive nie sú pre túto inštaláciu nastavené. Požiadajte toho, kto ju spravuje, aby ich nastavil."
       },
-      "copyHandle": "Kopírovať krátky názov",
       "copyOrganizationId": "Kopírovať ID",
       "dataBoxes": {
         "description": "Správy odoslané z týchto schránok sa zakladajú ako odchádzajúce, správy do nich ako prichádzajúce. Zmeny sa prejavia aj pri už založených správach.",
@@ -1169,8 +1198,8 @@
         "description": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie, najviac päťkrát denne. Nič sa nezmení, kým návrh niekto neschváli. Návrh vzniká na počítači člena, ktorý s tým súhlasil, inak pomocou vlastného AI kľúča vašej organizácie.",
         "nobodyAgreed": "Návrhy nevznikajú: vaša organizácia nemá vlastný AI kľúč a žiadny člen nesúhlasil s použitím svojho počítača.",
         "summary": "Keď sa zmení ustanovenie citované v zručnosti, stella navrhne nové znenie. Nič sa nezmení, kým návrh niekto neschváli.",
-        "title": "Návrhy pri zmene zákona",
-        "unavailable": "Pridajte vlastný AI kľúč vašej organizácie alebo povoľte akcie AI na počítačoch členov.",
+        "title": "Navrhovať úpravy pri zmene zákona",
+        "unavailable": "Pridajte AI kľúč kancelárie alebo povoľte akcie AI na počítačoch členov.",
         "usedUpToday": "Dnešných {limit} návrhov je vyčerpaných. Ďalšie prídu zajtra."
       },
       "leaveOnly": "Opustiť organizáciu",
@@ -1184,28 +1213,34 @@
       },
       "logo": "Logo",
       "logoInvalid": "Vyberte obrázok PNG, JPEG alebo WebP s veľkosťou do 5 MB.",
+      "mainCountry": "Predvolená",
+      "makeMain": "Nastaviť ako predvolenú",
       "matterNumbering": "Číslovanie spisov",
       "memoryExtraction": {
         "description": "Keď je zapnuté, stella na pozadí prechádza zhrnuté chaty a navrhuje záznamy do pamäte, ktoré musí človek potvrdiť, než ovplyvnia asistenta. Beží to na vlastnom kľúči poskytovateľa AI vášho tímu, takže to nechajte vypnuté, pokiaľ nechcete, aby sa toto využitie AI na pozadí účtovalo na váš kľúč.",
         "summary": "Z predchádzajúcich chatov navrhuje záznamy do pamäte, ktoré potvrdzuje človek. Účtuje sa na váš vlastný kľúč poskytovateľa.",
         "title": "Extrakcia pamäte"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "E-maily a push oznámenia uvedú len, čo sa stalo, nie akej úlohy, spisu alebo osoby sa to týka.",
         "title": "Skryť podrobnosti v upozorneniach"
       },
       "organizationData": "Údaje kancelárie",
-      "organizationIdHint": "Nikdy sa nemení. Slúži na podporu a integrácie.",
+      "organizationIdHint": "Len ak oň požiada podpora alebo vaše IT.",
       "pastInvitations": "Predchádzajúce pozvánky",
       "pendingInvitations": "Čakajúce pozvánky",
+      "practiceCountries": "Krajiny, kde pôsobíte",
+      "practiceCountriesDetail": "Právo predvolenej krajiny nájdete vo výsledkoch ako prvé. Podľa nej sa nastaví aj časové pásmo a citačný štýl, ak si nevyberiete iné. Ponúkneme vám aj jej obchodný register. Vybrané krajiny pozná aj chat. Uložené údaje sa nezmenia.",
       "practiceJurisdictions": "Jurisdikcie",
-      "practiceJurisdictionsDescription": "Hlavná je uvedená ako prvá.",
+      "practiceJurisdictionsDescription": "Ich právo nájdete ako prvé. Ponúkneme aj ich registre.",
       "privacyAndDetails": "Súkromie a údaje",
       "promptCaching": {
         "description": "Technicky sa tomu hovorí cachovanie promptov. Po zapnutí stella pridáva cache značky tak, aby opakované AI dotazy nad rovnakým dokumentom alebo chatom stáli ~10× menej a boli rýchlejšie. Cachované prompty zostávajú u poskytovateľa AI až 5 minút a sú obmedzené na vašu organizáciu. Vypnutie zastaví zasielanie cache značiek, ale poskytovatelia môžu prompty stále cachovať oportunisticky; iba zmluva Zero Data Retention s poskytovateľom úplne vypne cachovanie na strane servera.",
         "summary": "Opakované otázky k jednému dokumentu stoja menej a sú rýchlejšie. Poskytovateľ AI uchováva kontext najviac 5 minút.",
         "title": "Znovu používať nedávny kontext"
       },
+      "removeLogoTitle": "Odstrániť logo organizácie?",
       "renameDescription": "Členovia uvidia nový názov okamžite.",
       "renameTitle": "Premenovať organizáciu",
       "renameTypeToConfirm": "Pre potvrdenie napíšte nový názov: {name}",
@@ -1489,6 +1524,7 @@
           "testTitle": "Otestujte prihlásenie"
         }
       },
+      "supportId": "ID pre podporu",
       "timePolicy": {
         "editWindow": "Koľko dní možno záznam ešte upraviť",
         "editWindowHelp": "Počíta sa odo dňa, keď bola práca vykonaná. Pri hodnote 0 len v ten istý deň.",
@@ -1504,10 +1540,14 @@
         "title": "Vykazovanie času"
       },
       "timeZone": {
-        "description": "Podľa neho sa počíta kalendárny deň uzamknutých mesiacov, dátumov faktúr a splatnej práce.",
-        "followJurisdiction": "Podľa hlavnej jurisdikcie",
-        "followingJurisdiction": "Podľa hlavnej jurisdikcie ({timeZone})",
+        "choose": "Vyberte pásmo",
+        "description": "Určuje dnešný dátum pre faktúry, termíny a uzávierky.",
+        "detail": "Ak sa váš deň začína inokedy ako v predvolenej krajine, vyberte si mesto. Uložené údaje sa nezmenia.",
+        "followJurisdiction": "Podľa predvolenej krajiny",
+        "followingJurisdiction": "{timeZone} · podľa predvolenej krajiny",
+        "prague": "Praha",
         "title": "Časové pásmo",
+        "untilChosen": "Dovtedy platí UTC.",
         "updated": "Časové pásmo bolo aktualizované"
       },
       "twoFactor": {

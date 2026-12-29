@@ -27,6 +27,7 @@ const tags = {
   recoverCopy: "@core-docx-recover-copy",
   retryWithoutCopy: "@core-docx-retry-without-copy",
   saveAfterCopy: "@core-docx-save-after-copy",
+  savedDraft: "@core-docx-saved-draft",
   unchanged: "@core-docx-unchanged",
   restore: "@core-docx-restore",
   compareVersion: "@core-docx-compare",
@@ -74,6 +75,9 @@ export const documentsArea = {
     [tags.translateDocument]: {
       screens: ["/workspaces/$workspaceId/$viewId/document"],
       queues: ["document-translation-runs"],
+    },
+    [tags.savedDraft]: {
+      screens: ["/workspaces/$workspaceId/saved-drafts"],
     },
     [tags.organizeFiles]: { queues: ["entity-deletion-cleanup"] },
     [tags.scanToText]: { queues: ["document-processing"] },
@@ -153,6 +157,15 @@ export const documentsArea = {
     // An aborted request has no successful response. Only the later save counts.
     [tags.retryWithoutCopy]: savedAfterRetry,
     [tags.saveAfterCopy]: ["keep-copy", ...savedAfterRetry],
+    [tags.savedDraft]: [
+      "checkpoint",
+      "recover-draft",
+      "upload",
+      "tree",
+      "entity",
+      "download",
+      "navigation",
+    ],
     [tags.unchanged]: ["finalize", "versions", "entity", "download"],
     [tags.aiAccept]: acceptedDecision,
     [tags.aiAcceptReplay]: acceptedDecision,
@@ -186,6 +199,7 @@ export const documentsArea = {
       "versions",
       "entity",
       "download",
+      "resolve-proposal",
       "pending-suggestions",
     ],
     [tags.aiReview]: [
@@ -568,7 +582,14 @@ export const documentsArea = {
       body: v.object({ entityId: identifier }),
     },
   },
-  asks: {},
+  asks: {
+    // The draft outlived its document, so what is stored from it is a new one.
+    "recover-draft": {
+      pattern:
+        /^GET \/v1\/entities\/(?<workspaceId>[^/]+)\/recovery-drafts\/(?<sessionId>[^/]+)$/u,
+      releases: "entityId",
+    },
+  },
   reads: {
     playbooks: { pattern: /^GET \/v1\/playbooks$/u },
     playbook: { pattern: /^GET \/v1\/playbooks\/(?<playbookId>[^/]+)$/u },

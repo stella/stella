@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Elutasított melléklet",
         "authenticationFailed": "A kézbesítés hitelesítése sikertelen",
+        "checkUnavailable": "Még nem sikerült ellenőrizni",
         "malformedMessage": "Az üzenet nem olvasható",
         "messageTooLarge": "Az üzenet túl nagy",
         "revokedAddress": "Visszavont e-mail-cím",
         "unauthorizedSender": "Nem jogosult feladó",
         "unknownRecipient": "Ismeretlen címzett"
-      },
-      "title": "Elutasított kézbesítések"
+      }
     },
     "emptyDescription": "Az ügynek küldött e-mailek a mellékletekkel együtt itt maradnak, így senkinek sem kell a postafiókban keresnie.",
     "filers": "Benyújtók",
@@ -93,6 +93,7 @@
     "uploadedFile": "Feltöltött e-mail-fájl"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Már elszámolt bruttó összeg",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Csatolt fájlok",
     "bankCode": "Bankkód",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Mentesség oka",
     "formatVersion": "{format}, {version} verzió",
+    "grossDifference": "Bruttó különbözet",
     "grossTotal": "Bruttó végösszeg",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Kiállítás dátuma",
@@ -204,6 +206,8 @@
     "compareRedlineUnavailable": "Az összehasonlítást elmentettük, de a fájl nem nyitható meg. Az újrapróbálkozáshoz frissítse a verzióelőzményeket.",
     "compareRequestFailed": "A verziókat nem lehetett összehasonlítani.",
     "compareTo": "Összehasonlítás ezzel",
+    "compareUnresolvedBase": "{count, plural, one {Az alapverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt.} other {Az alapverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak.}}",
+    "compareUnresolvedTarget": "{count, plural, one {A célverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt.} other {A célverzióban # követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak.}}",
     "compareUnsupported": "{count, plural, one {# rész nem hasonlítható össze} other {# részeket nem hasonlították össze}}",
     "compareUnsupportedDescription": "Ezeket a dokumentumrészeket nem hasonlították össze:",
     "compareUnsupportedReasons": {
@@ -245,7 +249,11 @@
     "noLabel": "Nincs címke",
     "peopleInDocument": "{count, plural, one {# személy a dokumentumban} other {# személy a dokumentumban}}",
     "recoveryDraftExpiry": "A másolat letöltésének határideje: {expiresAt}.",
+    "recoveryDraftKeptUntil": "Megőrzési határidő: {keptUntil}",
+    "recoveryDraftSavedAt": "Mentve: {savedAt}",
+    "recoveryDraftStartedFrom": "Kiinduló verzió: {version, number}",
     "recoveryDrafts": "Mentett piszkozatok",
+    "recoveryDraftsEmpty": "Ebben az ügyben nincs az Ön számára mentett piszkozat.",
     "recoveryDraftsFailed": "Nem sikerült betölteni a mentett piszkozatokat.",
     "redlinePreview": "Követett módosítások",
     "removeLabel": "Címke eltávolítása",
@@ -268,9 +276,6 @@
     "wordsRemoved": "szó eltávolítva"
   },
   "inbox": {
-    "ask": "Kérdés erről",
-    "askPrompt": "Mondj többet erről a beérkezett elemről és arról, mit tegyek ezután.\n\n{title}\n{summary}",
-    "assignTo": "Hozzárendelés",
     "confidence": "{percent} megbízhatóság",
     "dismissReason": "Indok (nem kötelező)",
     "evidence": {
@@ -281,7 +286,6 @@
       "dueAt": "Határidő",
       "findings": "Megállapítások",
       "hearingType": "Tárgyalás típusa",
-      "noAttachments": "Nincs melléklet",
       "previous": "Korábban",
       "quote": "Idézett rész",
       "title": "Bizonyíték",
@@ -302,6 +306,7 @@
       "source": "Külső forrás"
     },
     "personal": {
+      "answeredElsewhere": "Ez a tétel már nem Önre vár. Lehet, hogy időközben valaki más elintézte.",
       "asks": "{name} kérése",
       "bringBack": "Visszahozás",
       "empty": "Most nincs teendője.",
@@ -312,7 +317,6 @@
       "newHearing": "Új értesítés tárgyalásról",
       "nextDays": "Következő 7 nap",
       "noDate": "Dátum nélkül",
-      "openTask": "Feladat megnyitása",
       "optionalDate": "Határidő (nem kötelező)",
       "passOn": "Átadás",
       "passedBy": "Átadta {name}",
@@ -337,9 +341,6 @@
       "notice": "Értesítés",
       "warning": "Figyelmeztetés"
     },
-    "snooze": "Elhalasztás",
-    "snoozeNextWeek": "Jövő hétig",
-    "snoozeTomorrow": "Holnapig",
     "snoozedUntil": "Elhalasztva eddig: {date}",
     "suggestion": {
       "assign": "Hozzárendelés"
@@ -402,6 +403,7 @@
       "choose": "Kiválasztás",
       "compareDescription": "A SharePoint-verzió és az itt mentett verzió összehasonlítása áttekinthető verzióként menthető. Az aktuális verzió nem változik.",
       "compared": "Az összehasonlítás {versionNumber, number}. verzióként mentve.",
+      "comparedUnresolved": "{count, plural, one {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt az összehasonlított verziókban.} other {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak az összehasonlított verziókban.}}",
       "copyNotSaved": "A másolatot nem sikerült menteni a SharePointba",
       "dismiss": "A jelenlegi verzió megtartása",
       "dismissDescription": "A dokumentum a jelenlegi állapotában marad. Az Ön verziója a verzióelőzményekben marad.",
@@ -591,7 +593,9 @@
     "hardDeadline": "Kötelező határidő",
     "hardDeadlineOverdue": "Kötelező határidő lejárt",
     "linkEntity": "Elem kapcsolása",
+    "linkFailed": "Nem sikerült összekapcsolni az elemet",
     "linkedEntities": "Kapcsolt elemek",
+    "links": "Hivatkozások",
     "markDone": "Megjelölés készként",
     "myTasksTitle": "Feladataim",
     "myWorkTitle": "Saját munkám",
@@ -1743,6 +1747,10 @@
         "startDate": "Kezdő dátum",
         "week": "Hét"
       },
+      "unknownFilter": "Ismeretlen szűrő vagy csoport",
+      "unknownFilterDetail": "Az ismeretlen szűrők és teljes csoportjaik kimaradnak. Az eltávolítás az összeset törli.",
+      "unknownFilterNotApplied": "Egy szűrő vagy egy teljes csoport kimaradt a szűrésből.",
+      "unknownFiltersNotApplied": "Egyes szűrők vagy teljes csoportok kimaradtak a szűrésből.",
       "useTemplate": "Előbeállítás használata…",
       "view": "Nézet",
       "viewSettings": "Nézetbeállítások",

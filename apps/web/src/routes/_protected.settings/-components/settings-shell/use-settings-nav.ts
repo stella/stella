@@ -81,6 +81,7 @@ const useKnownSettings = () => {
         grants: queryView(grants),
         notes: queryView(notes),
       }).length > 0,
+    addService: usePermissions({ organizationSettings: ["update"] }),
     deleteOrganization: usePermissions(DELETE_ORGANIZATION),
     memberColumns: useMemberColumnsShown(),
     localRuns: offersLocalRuns(queryView(runners)),

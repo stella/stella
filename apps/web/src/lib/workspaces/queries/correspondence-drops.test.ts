@@ -31,6 +31,7 @@ test("rejected-delivery pagination sends the server cursor, limits every request
             sender: "office@firm.example",
             receivedAt: "2026-09-26T12:00:00.000Z",
             reason: "authentication_failed",
+            attachmentName: null,
             setupHint: "configure_sender_spf_dkim_dmarc",
           }),
         ),

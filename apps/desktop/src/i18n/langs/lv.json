@@ -660,7 +660,6 @@
     },
     "plainText": "Vienkāršs teksts",
     "plainTextPreview": "Vienkārša teksta priekšskatījums",
-    "registryActiveTradeLicences": "Spēkā esošās darbības atļaujas",
     "registryAddCompanyFormat": "Pievienot uzņēmuma rekvizītu veidni",
     "registryAddRegistryFormat": "Pievienot reģistra rezultāta veidni",
     "registryClearDefaultFormat": "Notīrīt manu noklusējuma formātu",
@@ -684,7 +683,6 @@
     "registryFormatting": "Notiek reģistra rezultāta formatēšana…",
     "registryIdentifierSearchHint": "Ievadiet {identifiers}.",
     "registryLoading": "Ielādē reģistru savienojumus…",
-    "registryNoActiveTradeLicences": "ARES nav norādīta neviena spēkā esoša darbības atļauja.",
     "registryPreview": "Komercreģistra priekšskatījums",
     "registryPreviewAddress": "Reģistrētā adrese",
     "registryPreviewCompact": "Kompakts",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Uzņēmuma nosaukums vai reģistrācijas numurs",
     "registrySearching": "Meklē…",
     "registrySelect": "Atlasīt reģistru",
-    "registryTradeLicence": "Darbības atļauja",
-    "registryTradeRegisterUnavailable": "Darbības atļauju reģistra dati pašlaik nav pieejami.",
     "registryUnavailable": "Jūsu prakses jurisdikcijām nav iespējotu reģistru.",
     "registryUseAsDefaultFormat": "Vienmēr izmantot šo formātu",
     "removeSourceAppExclusion": "Atkal saglabāt jaunus izgriezumus no <bdi>{source}</bdi>",
@@ -883,6 +879,7 @@
       "title": "Formatēt atsauces uz tiesību aktiem"
     },
     "cleanup": {
+      "appType": "Tiek kopīgots lietotnes veids, nevis nosaukums.",
       "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "descriptionCloud": "stella AI arī izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "title": "Labot ar AI",
@@ -903,12 +900,14 @@
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
     },
     "cleanupPlace": {
+      "appCloud": "Labojot tekstu, tas tiek sūtīts uz mākoni.",
+      "claudeAndCloud": "Tekstu sūta uz Claude Code un reizēm uz mākoni.",
       "cloud": "Mākonis",
       "cloudDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
-      "computer": "Jūsu dators",
-      "computerDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur Claude Code šajā datorā tiek nosūtīts jūsu Claude kontam. Ja Claude Code nevar izmantot vai tas aizņem pārāk ilgu laiku, tas viss caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
+      "computerDescription": "Claude Code izmanto jūsu Claude kontu. Ja 1,5 sekunžu laikā nav atbildes vai rodas kļūda, stella nosūta tekstu arī jūsu organizācijas AI pakalpojumu sniedzējam. Tad tekstu var saņemt abi pakalpojumi. Tiek sūtīts teksts bez audio kopā ar jūsu vārdiem, norādījumiem un tālāk kopīgoto kontekstu. stella to nesaglabā.",
       "lastInCloud": "Pēdējā labošana notika mākonī.",
-      "nowInCloud": "Pagaidām labošana notiek mākonī.",
+      "modelCloud": "Ar šo modeli teksts tiek sūtīts uz mākoni.",
+      "nowInCloud": "Teksts tiek sūtīts uz mākoni.",
       "reason": {
         "answerRefused": "Claude Code atbildi nevarēja izmantot.",
         "failed": "Claude Code neatbildēja.",
@@ -916,6 +915,7 @@
         "notOffered": "Claude Code jūsu kontam nav pieejams.",
         "notPermitted": "Jūsu loma organizācijā neietver AI, tāpēc diktētais teksts tiek ievadīts tāds, kāds tas tika atpazīts.",
         "notReady": "Claude Code nebija laikus gatavs.",
+        "serverUpdate": "Labošanai jāatjaunina jūsu biroja stella serveris. Līdz tam diktētais teksts tiek ievadīts tāds, kāds tas tika atpazīts.",
         "slower": "Mākonis atbildēja pirmais.",
         "usageLimit": "Jūsu Claude plāns ir sasniedzis lietojuma limitu."
       },
@@ -943,17 +943,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Līdz {limit, number} rakstzīmēm no dokumenta, kurā strādājat, lai diktētais atbilstu rakstītajam.",
+        "summary": "Līdz {limit, number} rakstzīmēm.",
         "title": "Kopīgot tekstu pirms kursora"
       },
       "windowTitle": {
         "description": "Palīdz atšķirt līgumu no piezīmes. Logu nosaukumos var būt klientu vai lietu nosaukumi.",
+        "summary": "Virsrakstā var būt klienta vārds vai lietas nosaukums.",
         "title": "Kopīgot loga nosaukumu"
       }
     },
     "customWords": {
       "add": "Pievienot",
       "count": "{count, number} no {limit, number}",
-      "description": "Piemēram, klientu vārdi vai angļu termini, ko lietojat, runājot citā valodā. Tie tiek glabāti šajā datorā šim kontam un nosūtīti tikai kopā ar diktātu: pārvēršanai ar stella AI un labošanai ar AI. Kad pārvērš šī datora runas modelis un labošana ar AI ir izslēgta, stella izlabo to rakstību šajā datorā.",
+      "description": "Piemēram, klientu vārdi vai angļu termini, ko lietojat, runājot citā valodā. Vārdi tiek glabāti šajā datorā šim kontam. Diktējot un pārrakstot ierakstus, stella tos nosūta stella AI runas modeļiem, kas atbalsta vārdu sarakstus, un, ja izmantojat labošanu ar AI, arī labošanas pakalpojumam. Kad pārvērš šī datora runas modelis un labošana ar AI ir izslēgta, stella izlabo to rakstību šajā datorā.",
       "duplicate": "Šis vārds jau ir sarakstā.",
       "failed": "Sarakstu neizdevās saglabāt. Mēģiniet vēlreiz.",
       "full": "Sarakstā var būt ne vairāk kā {limit, number} vārdi. Lai pievienotu citu, noņemiet kādu.",
@@ -969,6 +971,7 @@
         "title": "Vārda {word} kļūdainie pieraksti"
       },
       "remove": "Noņemt {word}",
+      "summary": "AI var saņemt vārdus kopā ar diktātiem un ierakstiem.",
       "title": "Vārdi un nosaukumi, kas stella jāraksta pareizi",
       "transfer": {
         "added": "Jauni vārdi: {count, number}",
@@ -986,6 +989,7 @@
         "misheardLeftOut": "Izlaisti kļūdaini pieraksti: {count, number}",
         "mode": "Importēšanas veids",
         "notText": "Fails nav ne teksta, ne CSV fails.",
+        "options": "Vārdu opcijas",
         "overLimit": "Pāri {limit, number} vārdu ierobežojumam, izlaisti: {count, number}",
         "removed": "Tiks izņemti no saraksta: {count, number}",
         "repeated": "Failā atkārtojas: {count, number}",
@@ -1026,6 +1030,7 @@
     "downloading": "Lejupielādē runas modeli: {percent}%",
     "failure": {
       "accessibility": "Atļaujiet piekļuvi pieejamībai, lai stella varētu rakstīt citās lietotnēs.",
+      "aiNotPermitted": "Jūsu loma neļauj diktēt mākonī.",
       "cloudTranscription": "stella AI neizdevās pārvērst šo diktātu tekstā, un runas modeļa šajā datorā nav. Mēģiniet vēlreiz vai pie “Pārvērst ar” izvēlieties “Šo datoru” un lejupielādējiet modeli.",
       "focusChanged": "Jūs pārslēdzāties uz citu lietotni, pirms teksts bija gatavs, tāpēc nekas netika ievadīts. Mēģiniet vēlreiz.",
       "focusUnconfirmed": "stella nevarēja pārliecināties, kurā lietotnē ir fokuss, tāpēc nekas netika ievadīts. Mēģiniet vēlreiz.",
@@ -1034,6 +1039,7 @@
       "modelMissing": "Vispirms lejupielādējiet runas modeli.",
       "nothingHeard": "stella nedzirdēja runu. Pārbaudiet ievades ierīci skaņas iestatījumos.",
       "passwordField": "Ir atlasīts paroles lauks, tāpēc diktētais netika saglabāts vai ievadīts.",
+      "serverUpdate": "Lai diktētu mākonī, jāatjaunina jūsu biroja stella serveris.",
       "shortcutHeld": "Atlaidiet īsinājumtaustiņus, lai varētu ievadīt tekstu. Nekas netika ievadīts; mēģiniet vēlreiz.",
       "transcription": "Pārveide neizdevās. Mēģiniet vēlreiz."
     },
@@ -1106,6 +1112,7 @@
     "learnFromEdits": {
       "description": "Izslēgts, līdz to ieslēdzat. Līdz {seconds, number} sekundēm pēc diktēšanas, kamēr tās laukā ir fokuss, stella vēlreiz nolasa šo lauku, lai redzētu, kā labojat diktētos vārdus. Paroles lauki un stella logi netiek nolasīti nekad. Nolasītais paliek šajā datorā un pēc tam tiek aizmirsts; saglabāti tiek tikai izlabotie vārdi, kopā ar citiem jūsu labojumiem.",
       "managed": "Jūsu organizācija ir izslēgusi mācīšanos no jūsu rediģējumiem.",
+      "summary": "Pēc diktēšanas līdz {seconds, number} sek. atkārtoti lasa lauku.",
       "title": "Mācīties no jūsu rediģējumiem"
     },
     "learned": {
@@ -1200,7 +1207,8 @@
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",
       "locked": "Klausās bez turēšanas…",
-      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu."
+      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu.",
+      "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet {key}"
     },
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
     "removeModel": "Noņemt",
@@ -1353,7 +1361,7 @@
     "earlierEditsKeptBody": "{fileName}: iespējams, joprojām ir atvērta agrāka kopija ar nesaglabātām izmaiņām. Pēc aizvēršanas to atradīsiet sadaļā Iestatījumi › Malā atliktās izmaiņas un varēsiet augšupielādēt stella kā jaunu versiju.",
     "earlierEditsKeptTitle": "Agrākās izmaiņas ir saglabātas datorā",
     "editingEndedTitle": "Rediģēšana stella ir beigusies",
-    "editsSetAsideBody": "Nesaglabātās izmaiņas paliek šajā datorā sadaļā Iestatījumi › Malā atliktās izmaiņas. Atveriet tur mapi un augšupielādējiet kopiju stella kā jaunu versiju.",
+    "editsSetAsideBody": "Nesaglabātās izmaiņas paliek šajā datorā sadaļā Iestatījumi › Malā atliktās izmaiņas tam kontam, ar kuru tās veicāt. Ja dokuments joprojām ir stella, atveriet tur mapi un augšupielādējiet kopiju kā jaunu versiju.",
     "editsSetAsideTitle": "Izmaiņas atliktas",
     "finalizeDelayedPreserved": "Jūsu kopija šajā datorā ir saglabāta, un stella mēģinās vēlreiz",
     "finalizeDelayedResumed": "stella drīzumā mēģinās vēlreiz",
@@ -1768,6 +1776,7 @@
       "cloud": "stella AI nespēja transkribēt daļu ieraksta. Līdz šim iegūtais teksts paliek; mēģiniet vēlāk.",
       "load": "Šo logu neizdevās ielādēt. Mēģiniet vēlreiz.",
       "modelMissing": "Runas modeļa šajā datorā nav. Lejupielādējiet to sadaļā Iestatījumi, Diktēšana.",
+      "recording": "Ierakstu neizdevās pārvērst tekstā. Saglabājiet to pirms šī loga aizvēršanas.",
       "start": "Neizdevās sākt transkribēšanu. Mēģiniet vēlreiz.",
       "thisComputer": "Šī datora runas modelis nespēja transkribēt daļu ieraksta. Līdz šim iegūtais teksts paliek.",
       "tooLong": "Ieraksts ir garāks par 4 stundām. Līdz šim iegūtais teksts paliek.",
@@ -1860,8 +1869,13 @@
       "matter": "lieta {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "Šajā ierakstā runa netika atrasta.",
+      "recordingDelete": "Vai dzēst šo ierakstu?",
+      "recordingSaveFailed": "Ierakstu neizdevās saglabāt. Mēģiniet vēlreiz.",
+      "recordingSaved": "Ieraksts saglabāts.",
+      "recordingUnsaved": "Jūs vēl neesat saglabājis šo ierakstu.",
       "saveAs": "Saglabāt kā",
       "saveFailed": "Neizdevās nokopēt vai saglabāt transkripciju. Mēģiniet vēlreiz.",
+      "saveRecording": "Saglabāt ierakstu",
       "saveRecordingToMatter": "Saglabāt ierakstu un tekstu lietā",
       "saveToMatter": "Saglabāt tekstu lietā",
       "saveToMatterFailed": "Neizdevās saglabāt transkripciju lietā. Mēģiniet vēlreiz.",

@@ -8,6 +8,7 @@ import {
   SKILL_ACCESS_ERROR,
 } from "@stll/api-contract/skill-access";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -22,6 +23,7 @@ import {
   SkillAccessList,
   SkillAccessPending,
 } from "@/components/skill-access-list";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { APIError, isVersionConflict } from "@/lib/errors/api";
@@ -111,7 +113,7 @@ const useShareFeedback = (
   return { draftMessage, disabledReason, showFailure: failed && !draftMessage };
 };
 
-const focusReview = (notice: HTMLParagraphElement | null) => {
+const focusReview = (notice: HTMLDivElement | null) => {
   notice?.focus();
 };
 
@@ -125,6 +127,7 @@ const useShareReview = (
   skillId: string,
   reviewing: boolean,
 ) => {
+  const t = useTranslations();
   const preview = useQuery({
     ...sharingOptions(organizationId, userId, skillId),
     enabled: reviewing,
@@ -144,6 +147,9 @@ const useShareReview = (
       ).length ?? 0)
     : 0;
   const needsReview = remaining > 0;
+  const changedReason = needsReview
+    ? t("knowledge.agentSkills.share.reviewAgain")
+    : t("knowledge.agentSkills.share.reviewUpdated");
   const staleReview =
     reviewing &&
     ((needsFreshReview(save.error) && save.variables?.reviewId !== reviewId) ||
@@ -159,14 +165,14 @@ const useShareReview = (
   );
   return {
     preview,
+    firstPreview: !consent,
     review,
     save,
     reviewId,
     accepted,
     setConsent,
     needsReview,
-    staleReview:
-      staleReview && preview.fetchStatus === "idle" && preview.isSuccess,
+    changedReason: staleReview && preview.isSuccess ? changedReason : undefined,
     hasDraft,
     draftMessage,
     disabledReason,
@@ -194,20 +200,57 @@ const ShareFiles = ({
     setConsent,
     hasDraft,
     showFailure,
-    staleReview,
+    changedReason,
   } = files;
   return (
     <>
       {reviewing && review.type === "items" && (
         <>
-          {staleReview && (
-            <p role="alert" tabIndex={-1} ref={focusReview} className="text-sm">
-              {needsReview
-                ? t("knowledge.agentSkills.share.reviewAgain")
-                : t("knowledge.agentSkills.share.reviewUpdated")}
-            </p>
+          {changedReason && (
+            <div
+              key={review.items.reviewId}
+              className="flex flex-col gap-2 sm:flex-row sm:items-center"
+            >
+              <div
+                role="alert"
+                tabIndex={-1}
+                ref={focusReview}
+                className="min-w-0 flex-1 text-sm focus:outline-none"
+              >
+                {save.isError && (
+                  <>
+                    <p>{t("knowledge.agentSkills.accessNotChanged")}</p>{" "}
+                  </>
+                )}
+                <p>{changedReason}</p>
+              </div>
+              {!needsReview && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 self-end sm:self-center"
+                  disabled={save.isPending}
+                  disabledReason={t("common.saving")}
+                  onClick={() => {
+                    save.reset();
+                    setConsent({ reviewId: review.items.reviewId, paths: [] });
+                  }}
+                >
+                  {t("common.confirm")}
+                </Button>
+              )}
+            </div>
           )}
-          <div inert={save.isPending} className="empty:hidden">
+          <div
+            ref={(node) => {
+              // Remember the first preview shown, even a cached one with no files.
+              if (node && files.firstPreview) {
+                setConsent({ reviewId: review.items.reviewId, paths: [] });
+              }
+            }}
+            inert={save.isPending}
+            className="empty:hidden"
+          >
             <SkillAccessFiles
               key={review.items.reviewId}
               review={review.items}
@@ -292,34 +335,49 @@ const useShareState = ({
     !conflict &&
     accessAvailable &&
     admin &&
-    (!reviewing || preview.fetchStatus === "idle") &&
+    // The server compares the submitted review ID under the same rules as
+    // the preview. Only the initial read needs to finish before Save.
+    (!reviewing ||
+      (preview.isFetchedAfterMount &&
+        preview.fetchStatus !== "paused" &&
+        !files.changedReason)) &&
     [view, organization, groups, ...(reviewing ? [review] : [])].every(
       (item) => item.type === "items" && item.refetchError === undefined,
     );
+  const submit = useSingleFlight();
   const confirm = () => {
     if (!ready || reviewId === undefined || needsReview || !changes.length) {
       return;
     }
-    save.mutate(
-      { reviewId, acknowledged: accepted, changes },
-      {
-        onSuccess: () => {
-          onSaved?.();
-          setChanges([]);
-          close();
-        },
-        onError: (error) => {
-          if (!needsFreshReview(error)) {
-            notifyUserError(error, t("knowledge.agentSkills.accessNotChanged"));
-          }
-          // Retain the reviewed version when the grant decision clears the error.
-          setConsent(reviewId ? { reviewId, paths: [] } : undefined);
-          if (reviewing) {
-            detached(preview.refetch(), "skill-share.review");
-          }
-          detached(access.refetch(), "skill-share.access");
-        },
-      },
+    detached(
+      submit.runSettled((settled) => {
+        save.mutate(
+          { reviewId, acknowledged: accepted, changes },
+          {
+            onSettled: settled,
+            onSuccess: () => {
+              onSaved?.();
+              setChanges([]);
+              close();
+            },
+            onError: (error) => {
+              if (!needsFreshReview(error)) {
+                notifyUserError(
+                  error,
+                  t("knowledge.agentSkills.accessNotChanged"),
+                );
+              }
+              // Retain the reviewed version when the grant decision clears the error.
+              setConsent(reviewId ? { reviewId, paths: [] } : undefined);
+              if (reviewing) {
+                detached(preview.refetch(), "skill-share.review");
+              }
+              detached(access.refetch(), "skill-share.access");
+            },
+          },
+        );
+      }),
+      "skill-share.save",
     );
   };
   const unresolved = new Set(conflicts.map((item) => item.change));
@@ -382,6 +440,21 @@ const ShareContent = (props: ShareProps) => {
   );
 
   const readReason = failedRead ? t("common.loadFailed") : t("common.loading");
+  const saveReason = files.changedReason ?? disabledReason ?? readReason;
+  const cancel = (
+    <Button
+      key="cancel"
+      variant="outline"
+      disabled={save.isPending}
+      disabledReason={t("common.saving")}
+      onClick={() => {
+        setChanges([]);
+        close();
+      }}
+    >
+      {t("common.cancel")}
+    </Button>
+  );
   return (
     <>
       <DialogHeader>
@@ -495,34 +568,33 @@ const ShareContent = (props: ShareProps) => {
         )}
       </DialogPanel>
       <DialogFooter>
-        {admin && !conflict && !save.isPending && needsReview && (
-          <span className="text-muted-foreground order-last self-center text-sm sm:order-first sm:me-auto">
-            {disabledReason}
-          </span>
-        )}
-        <Button
-          variant="outline"
-          disabled={save.isPending}
-          disabledReason={t("common.saving")}
-          onClick={() => {
-            setChanges([]);
-            close();
-          }}
-        >
-          {t("common.cancel")}
-        </Button>
-        {admin && !conflict && (
-          <Button
-            disabled={!ready || needsReview || !changes.length}
-            disabledReason={
-              disabledReason ??
-              (changes.length ? readReason : t("common.noChangesToSave"))
+        {admin && !conflict ? (
+          <DecisionBar
+            footer
+            start={
+              !save.isPending &&
+              needsReview && (
+                <span className="text-muted-foreground text-sm">
+                  {disabledReason}
+                </span>
+              )
             }
-            loading={save.isPending}
-            onClick={confirm}
-          >
-            {first ? t("chat.share.action") : t("common.save")}
-          </Button>
+            others={[cancel]}
+            main={
+              <Button
+                disabled={!ready || needsReview || !changes.length}
+                disabledReason={
+                  changes.length ? saveReason : t("common.noChangesToSave")
+                }
+                loading={save.isPending}
+                onClick={confirm}
+              >
+                {first ? t("chat.share.action") : t("common.save")}
+              </Button>
+            }
+          />
+        ) : (
+          cancel
         )}
       </DialogFooter>
     </>

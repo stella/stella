@@ -304,6 +304,7 @@
     "markUnreadFailed": "La conversation n’a pas pu être marquée comme non lue.",
     "maxAttachmentsReached": "Maximum {count} fichiers par message",
     "newChat": "Nouvelle conversation",
+    "noLongerAvailable": "Cette conversation n’est plus disponible.",
     "noMatchesDescription": "Aucun titre de conversation ni dossier ne contient « {search} ».",
     "noMatchesTitle": "Aucune conversation correspondante",
     "openChatWeb": "Ouvrir la conversation sur le Web",
@@ -409,6 +410,7 @@
       "yesterday": "Hier"
     },
     "send": "Envoyer",
+    "sendEarlierFileNotAnonymizable": "Un message précédent de cette conversation contient une pièce jointe que stella ne peut pas anonymiser, donc rien n’a été envoyé. Commencez une nouvelle conversation.",
     "sendFailed": "Votre message n’a pas pu être envoyé. Réessayez.",
     "sendFileNotAnonymizable": "Cette conversation est anonymisée et stella n’a pas pu anonymiser l’un des fichiers, donc rien n’a été envoyé. Retirez le fichier et réessayez.",
     "sendFileRefused": "Un fichier n’a pas pu être envoyé, donc le message n’a pas été envoyé. Retirez le fichier et réessayez.",
@@ -728,6 +730,7 @@
     "customer": "Client",
     "documentTitle": "{documentType, select, invoice {Facture} creditNote {Avoir} debitNote {Note de débit} advance {Facture d’acompte} other {Autre document}}",
     "documentTitleNumbered": "{documentType, select, invoice {Facture {number}} creditNote {Avoir {number}} debitNote {Note de débit {number}} advance {Facture d’acompte {number}} other {Document {number}}}",
+    "dueOn": "Échéance le {date}",
     "exemptionReason": "Motif d’exonération",
     "formatVersion": "{format} (version {version})",
     "grossTotal": "Total TTC",
@@ -1136,6 +1139,8 @@
       "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
       "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
       "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
+      "draftKept": "<bdi>{actorName}</bdi> a supprimé le document ou la version que vous modifiiez. Votre brouillon enregistré est conservé jusqu’au {keptUntil}.",
+      "inboundEmailRefused": "Un e-mail de <bdi>{actorName}</bdi> n’a pas été classé",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
       "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
       "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
@@ -1177,6 +1182,14 @@
         "comment": {
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
+        },
+        "draftKept": {
+          "description": "Quand quelqu’un supprime le document ou la version que vous modifiiez et que votre brouillon enregistré est conservé.",
+          "title": "Brouillons enregistrés"
+        },
+        "inboundEmailRefused": {
+          "description": "Quand un e-mail envoyé à un dossier n’a pas été classé.",
+          "title": "E-mails non classés"
         },
         "inboxItemPassedOn": {
           "description": "Quand quelqu’un vous transmet un élément.",
@@ -1529,6 +1542,7 @@
     },
     "priorityTitle": "Priorité",
     "readOnly": "Cette tâche provient d’un calendrier connecté et ne peut pas être modifiée ici.",
+    "renamedMeanwhile": "La tâche a été renommée entre-temps : {name}. Réessayez pour utiliser votre nom.",
     "reopen": "Rouvrir",
     "reopened": "Tâche rouverte",
     "retry": "Réessayer",

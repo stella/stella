@@ -58,6 +58,8 @@ const OWED_WORK_MEMBER_IDS = {
     "Whose tokens a provider is asked to take back; organization removal keeps them for a day at most, and matter removal leaves the person's connections.",
   "task_assigned.actorUserId":
     "Who assigned a task; the work ends without a notification once they left the organization.",
+  "draft_kept.actorUserId":
+    "Who deleted a document or version somebody was editing; the work ends without a notification once they left the organization.",
 } as const satisfies Record<OwedWorkMemberId, string>;
 
 /**
@@ -522,6 +524,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "agent_skill_drafts.text_updated_by":
     "Attribution of an unpublished change; this column grants no access.",
   "agent_skill_grants.created_by": "Historical attribution for skill access.",
+  "organization_tool_credentials.updated_by":
+    "Historical attribution for a firm key change grants no access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",
   "organization_group_members.added_by":

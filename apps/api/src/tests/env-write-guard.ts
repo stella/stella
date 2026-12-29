@@ -100,12 +100,12 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
   OPENAI_LOG: openAIClient,
   OPENAI_ORG_ID: openAIClient,
   OPENAI_PROJECT_ID: openAIClient,
-  // @tanstack/ai-openrouter@1.4.0 dist/esm/client/http.js:createCaller, whose
+  // @tanstack/ai-openrouter@1.4.1 dist/esm/client/http.js:createCaller, whose
   // caller picks its debug logger on every request
   OPENROUTER_DEBUG: {
     type: "dependency",
     package: "@tanstack/ai-openrouter",
-    version: "1.4.0",
+    version: "1.4.1",
     file: "dist/esm/client/http.js",
     symbol: "createCaller",
   },

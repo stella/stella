@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { CACHE_SAVE_REVISION } from "./ci-store-save";
 import { storeSaverCensus } from "./ci-store-save-policy";
 import { guardEnforcesLine } from "./guard-rollouts";
+import { CI_INSTALL_ACTION, CI_STORE_SAVE_ACTION } from "./workflow-actions";
 import {
   BUN_SETUP_EXEMPTIONS,
   CACHE_SAVE_EXEMPTIONS,
@@ -23,7 +24,7 @@ import {
 const raw = { uses: "oven-sh/setup-bun@fixture", with: { "no-cache": true } };
 const cached = {
   uses: "stella/.github/actions/setup-bun-cached@fixture",
-  with: { save: MAIN_ONLY_BUN_CACHE_SAVE },
+  with: { "install-cache": "none" },
 };
 const NO_CACHE_PROBLEM =
   "job 'fixture': oven-sh/setup-bun no-cache: true only turns off the cached Bun executable (setup-bun has no package cache), so every run downloads Bun from GitHub releases and fails whenever they do; drop it, or list the job in CACHE_FREE_BUN_JOBS (scripts/workflow-cache-policy.ts) with why it must restore no cache";
@@ -93,7 +94,7 @@ test("the simulator installs only the frozen mobile closure", () => {
   const problems = (...commands: string[]) =>
     workflowCacheProblems(
       {
-        on: ["pull_request"],
+        on: ["workflow_dispatch"],
         jobs: {
           share: {
             steps: [{ uses: raw.uses }, ...commands.map((run) => ({ run }))],
@@ -141,7 +142,7 @@ test("raw setup and cache prohibition share the same job classification", () => 
     const mutated = {
       steps: [
         ...contract,
-        { ...cached, with: { ...raw.with, save: MAIN_ONLY_BUN_CACHE_SAVE } },
+        { ...cached, with: { ...raw.with, ...cached.with } },
       ],
     };
     expect(jobCachePolicy({ workflow, job: mutated })).toBe(protection);
@@ -166,11 +167,42 @@ test("ordinary installs reject raw setup and accept the cached owner", () => {
   ).toEqual([]);
 });
 
+test("Windows and macOS jobs let main alone save the Bun executable", () => {
+  const problems = (runner: string, step: object, matrix?: object) =>
+    workflowCacheProblems({
+      on: ["pull_request"],
+      jobs: {
+        fixture: {
+          "runs-on": runner,
+          strategy: { matrix },
+          steps: [step, { uses: CI_INSTALL_ACTION }],
+        },
+      },
+    });
+  const warm = {
+    ...cached,
+    with: { ...cached.with, "executable-cache": "warm" },
+  };
+  const perRef = { uses: raw.uses };
+  const matrix = { include: [{ os: "windows-latest" }] };
+  for (const [runner, rows] of [
+    ["windows-latest"],
+    ["macos-15"],
+    ["xcode-27"],
+    [`\${{ matrix.os }}`, matrix],
+  ] as const) {
+    expect(problems(runner, perRef, rows), runner).toHaveLength(1);
+    expect(problems(runner, cached, rows), runner).toHaveLength(1);
+    expect(problems(runner, warm, rows), runner).toEqual([]);
+  }
+  expect(problems("ubuntu-latest", perRef)).toEqual([]);
+});
+
 test("raw pinned Bun setup is allowed only alongside the scoped install owner", () => {
   const pinnedRaw = {
     uses: "oven-sh/setup-bun@0123456789abcdef0123456789abcdef01234567",
   };
-  const owner = { uses: "./.github/actions/ci-install" };
+  const owner = { uses: CI_INSTALL_ACTION };
   const installWorkflow = { on: ["pull_request"] };
   expect(
     workflowCacheProblems({
@@ -185,7 +217,7 @@ test("raw pinned Bun setup is allowed only alongside the scoped install owner", 
       ...installWorkflow,
       jobs: {
         fixture: {
-          steps: [pinnedRaw, { uses: "./.github/actions/ci-install/" }],
+          steps: [pinnedRaw, { uses: `${CI_INSTALL_ACTION}/` }],
         },
       },
     }),
@@ -353,8 +385,7 @@ test("ordinary jobs restore a cache on every ref and save it on main alone", () 
   }
   const writers = [
     [{ uses: "actions/cache/save@fixture" }, "saves a cache"],
-    [{ uses: "$/.github/actions/ci-store-save" }, "saves a cache"],
-    [{ uses: "./.github/actions/ci-store-save" }, "saves a cache"],
+    [{ uses: CI_STORE_SAVE_ACTION }, "saves a cache"],
     [{ uses: "Swatinem/rust-cache@fixture" }, "saves a cache"],
     [
       { uses: "baptiste0928/cargo-install@fixture" },
@@ -534,21 +565,27 @@ test("every committed cache save writes the paths its job restores", () => {
   }
 });
 
-test("Bun install cache restore remains available but saves require the exact main boundary", () => {
-  for (const save of [
-    undefined,
-    true,
-    "true",
-    false,
-    `\${{ github.event_name == 'push' }}`,
-  ]) {
+test("the Bun setup keeps no package store", () => {
+  for (const mode of [undefined, "actions", "runner"]) {
     expect(
       workflowCacheProblems({
         on: ["pull_request"],
-        jobs: { fixture: { steps: [{ ...cached, with: { save } }] } },
+        jobs: {
+          fixture: {
+            steps: [
+              {
+                ...cached,
+                with: { "install-cache": mode, save: MAIN_ONLY_BUN_CACHE_SAVE },
+              },
+            ],
+          },
+        },
       }),
-    ).toEqual(["job 'fixture': Bun install cache saves must be main-only"]);
+    ).toEqual(["job 'fixture': set install-cache: none on the Bun setup"]);
   }
+});
+
+test("a workflow's own Bun store saves need the exact main boundary", () => {
   for (const path of [
     "~/.bun",
     "~/.bun/install",
@@ -602,7 +639,7 @@ test("Bun install cache restore remains available but saves require the exact ma
   }
 });
 
-test("dropping save from a real Bun caller violates the repository contract", () => {
+test("dropping install-cache from a real Bun caller violates the repository contract", () => {
   const workflow = v.parse(
     v.looseObject({
       jobs: v.record(
@@ -646,9 +683,9 @@ test("dropping save from a real Bun caller violates the repository contract", ()
   }
   const file = ".github/workflows/ci.yml";
   expect(workflowCacheProblems(workflow, file)).toEqual([]);
-  delete step.with["save"];
+  delete step.with["install-cache"];
   expect(workflowCacheProblems(workflow, file)).toContain(
-    `job '${id}': Bun install cache saves must be main-only`,
+    `job '${id}': set install-cache: none on the Bun setup`,
   );
 });
 
@@ -672,15 +709,15 @@ const census = (workflows: Record<string, unknown>) =>
     root: fileURLToPath(new URL("..", import.meta.url)),
   });
 
-test("every archived install key has exactly one declared saver and every other key none", () => {
-  const workflows = storeWorkflows();
-  const groups = census(workflows);
+test("no install store is saved while the shared cache has no room for them", () => {
+  const groups = census(storeWorkflows());
   expect(groups.length).toBeGreaterThan(0);
-  for (const group of groups) {
-    expect(group.savers, group.scope).toHaveLength(
-      group.archive === "cached" ? 1 : 0,
-    );
-  }
+  // The dispatched install benchmark measures its own save.
+  expect(
+    groups
+      .flatMap((group) => group.savers)
+      .filter((saver) => !saver.startsWith("manual-checks.yml/")),
+  ).toEqual([]);
   // Browser jobs install everything on Linux x64, where a restore is slower.
   expect(
     groups.find((group) => group.callers.includes("ci.yml/ci-browser"))
@@ -690,7 +727,7 @@ test("every archived install key has exactly one declared saver and every other 
 
 test("the census catches duplicate writers, missing writers and per-row mode drift", () => {
   const install = (write: string) => ({
-    uses: "./.github/actions/ci-install",
+    uses: CI_INSTALL_ACTION,
     with: {
       flags: '["--frozen-lockfile","--ignore-scripts"]',
       "cache-write": write,
@@ -790,7 +827,7 @@ test("scoped store saves are non-fatal in-step saves, and containers cannot rest
     ),
   );
   const save = action.runs.steps.find(
-    (step) => step["uses"] === "$/.github/actions/ci-store-save",
+    (step) => step["uses"] === CI_STORE_SAVE_ACTION,
   );
   expect(save).toBeDefined();
   expect(save?.["continue-on-error"]).toBe(true);

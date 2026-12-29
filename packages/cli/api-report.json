@@ -315,6 +315,7 @@
         "./capabilities/number-series.archive.json",
         "./capabilities/number-series.create.json",
         "./capabilities/number-series.default.update.json",
+        "./capabilities/number-series.draft.preview.json",
         "./capabilities/number-series.get.json",
         "./capabilities/number-series.list.json",
         "./capabilities/number-series.preview.json",

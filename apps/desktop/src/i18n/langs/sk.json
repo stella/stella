@@ -660,7 +660,6 @@
     },
     "plainText": "Obyčajný text",
     "plainTextPreview": "Ukážka obyčajného textu",
-    "registryActiveTradeLicences": "Aktívne živnosti",
     "registryAddCompanyFormat": "Pridať vzor špecifikácie spoločnosti",
     "registryAddRegistryFormat": "Pridať vzor výsledku z registra",
     "registryClearDefaultFormat": "Zrušiť môj predvolený formát",
@@ -684,7 +683,6 @@
     "registryFormatting": "Formátuje sa výsledok z registra…",
     "registryIdentifierSearchHint": "Zadajte {identifiers}.",
     "registryLoading": "Načítavajú sa pripojenia k registrom…",
-    "registryNoActiveTradeLicences": "ARES neuvádza žiadne aktívne živnosti.",
     "registryPreview": "Náhľad obchodného registra",
     "registryPreviewAddress": "Registrovaná adresa",
     "registryPreviewCompact": "Kompaktné",
@@ -700,8 +698,6 @@
     "registrySearchPlaceholder": "Názov spoločnosti alebo registračné číslo",
     "registrySearching": "Vyhľadáva sa…",
     "registrySelect": "Vybrať register",
-    "registryTradeLicence": "Živnosť",
-    "registryTradeRegisterUnavailable": "Údaje zo živnostenského registra sú dočasne nedostupné.",
     "registryUnavailable": "Pre vaše jurisdikcie nie sú povolené žiadne registre.",
     "registryUseAsDefaultFormat": "Vždy používať tento formát",
     "removeSourceAppExclusion": "Znova ukladať nové výstrižky z aplikácie <bdi>{source}</bdi>",
@@ -883,6 +879,7 @@
       "title": "Formátovať právne citácie"
     },
     "cleanup": {
+      "appType": "Zdieľa sa typ aplikácie, nie jej názov.",
       "description": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "descriptionCloud": "stella AI navyše opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "title": "Upraviť pomocou AI",
@@ -903,12 +900,14 @@
       "withdrawn": "Zvolený model už nie je k dispozícii, úprava preto beží automaticky."
     },
     "cleanupPlace": {
+      "appCloud": "Pri úprave sa text odosiela do cloudu.",
+      "claudeAndCloud": "Text smeruje do Claude Code a niekedy aj do cloudu.",
       "cloud": "Cloud",
       "cloudDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
-      "computer": "Váš počítač",
-      "computerDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez Claude Code na tomto počítači do vášho vlastného účtu Claude. Keď sa Claude Code nedá použiť alebo mu to trvá príliš dlho, odošle sa to isté cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
+      "computerDescription": "Claude Code používa váš účet Claude. Ak do 1,5 sekundy neodpovie alebo ohlási chybu, stella odošle text aj poskytovateľovi AI vašej organizácie. Text potom môžu dostať obe služby. Odosiela sa text bez zvuku spolu s vlastnými slovami, pokynmi a kontextom, ktorý zdieľate nižšie. stella ho neukladá.",
       "lastInCloud": "Posledná úprava prebehla v cloude.",
-      "nowInCloud": "Úprava zatiaľ beží v cloude.",
+      "modelCloud": "S týmto modelom sa text odosiela do cloudu.",
+      "nowInCloud": "Váš text sa odosiela do cloudu.",
       "reason": {
         "answerRefused": "Odpoveď z Claude Code sa nedala použiť.",
         "failed": "Claude Code neodpovedal.",
@@ -916,6 +915,7 @@
         "notOffered": "Claude Code nie je pre váš účet dostupný.",
         "notPermitted": "Vaša rola v organizácii nezahŕňa AI, diktát sa preto vkladá tak, ako bol rozpoznaný.",
         "notReady": "Claude Code nebol včas pripravený.",
+        "serverUpdate": "Na úpravu diktátu treba aktualizovať server stella vašej kancelárie. Dovtedy sa diktát vkladá tak, ako bol rozpoznaný.",
         "slower": "Cloud odpovedal skôr.",
         "usageLimit": "Váš plán Claude vyčerpal limit využitia."
       },
@@ -943,17 +943,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Najviac {limit, number} znakov dokumentu, v ktorom ste, aby diktát nadviazal na to, čo píšete.",
+        "summary": "Najviac {limit, number} znakov.",
         "title": "Zdieľať text pred kurzorom"
       },
       "windowTitle": {
         "description": "Pomôže odlíšiť zmluvu od internej poznámky. Názvy okien môžu obsahovať mená klientov alebo názvy spisov.",
+        "summary": "Názvy okien môžu obsahovať mená klientov alebo názvy spisov.",
         "title": "Zdieľať názov okna"
       }
     },
     "customWords": {
       "add": "Pridať",
       "count": "{count, number} z {limit, number}",
-      "description": "Napríklad mená klientov alebo anglické výrazy, ktoré používate v slovenčine. Ukladajú sa v tomto počítači pre tento účet a odosielajú sa len s diktátom, na prevod cez službu stella AI a na úpravu pomocou AI. Keď prepisuje model reči v tomto počítači a úprava pomocou AI je vypnutá, stella opraví ich pravopis priamo v tomto počítači.",
+      "description": "Napríklad mená klientov alebo anglické výrazy, ktoré používate v slovenčine. Slová sa ukladajú v tomto počítači pre tento účet. Pri diktátoch aj nahrávkach ich stella posiela modelom stella AI na prepis, ktoré podporujú zoznamy slov, a pri úprave pomocou AI aj službe na úpravu. Keď prepisuje model reči v tomto počítači a úprava pomocou AI je vypnutá, stella opraví ich pravopis priamo v tomto počítači.",
       "duplicate": "Toto slovo už v zozname je.",
       "failed": "Zoznam sa nepodarilo uložiť. Skúste to znova.",
       "full": "Zoznam pojme najviac {limit, number} slov. Ak chcete pridať ďalšie, niektoré odoberte.",
@@ -969,6 +971,7 @@
         "title": "Chybné prepisy výrazu {word}"
       },
       "remove": "Odobrať {word}",
+      "summary": "AI môže tieto slová dostať s diktátmi aj nahrávkami.",
       "title": "Slová a mená, ktoré má stella písať správne",
       "transfer": {
         "added": "Nové slová: {count, number}",
@@ -986,6 +989,7 @@
         "misheardLeftOut": "Vynechané chybné prepisy: {count, number}",
         "mode": "Spôsob importu",
         "notText": "Súbor nie je textový súbor ani CSV.",
+        "options": "Možnosti slov",
         "overLimit": "Nad limit {limit, number} slov, vynechané: {count, number}",
         "removed": "Zo zoznamu odídu: {count, number}",
         "repeated": "Opakované v súbore: {count, number}",
@@ -1026,6 +1030,7 @@
     "downloading": "Sťahovanie rečového modelu: {percent} %",
     "failure": {
       "accessibility": "Povoľte prístup Prístupnosť, aby stella mohla písať do iných aplikácií.",
+      "aiNotPermitted": "Vaša rola neumožňuje diktovanie v cloude.",
       "cloudTranscription": "stella AI tento diktát nepreviedla a rečový model v tomto počítači nie je. Skúste to znova alebo pri „Prevádzať pomocou“ zvoľte „Tento počítač“ a model stiahnite.",
       "focusChanged": "Kým bol text pripravený, prepli ste do inej aplikácie, takže sa nič nenapísalo. Skúste to znova.",
       "focusUnconfirmed": "stella nemohla overiť, ktorá aplikácia je aktívna, takže sa nič nenapísalo. Skúste to znova.",
@@ -1034,6 +1039,7 @@
       "modelMissing": "Najprv stiahnite rečový model.",
       "nothingHeard": "stella nepočula žiadnu reč. Skontrolujte vstupné zariadenie v nastaveniach Zvuku.",
       "passwordField": "Je vybrané pole na heslo, preto sa diktát neuložil ani nenapísal.",
+      "serverUpdate": "Na diktovanie v cloude treba aktualizovať server stella vašej kancelárie.",
       "shortcutHeld": "Pustite klávesy skratky, aby sa text mohol napísať. Nič sa nenapísalo, skúste to znova.",
       "transcription": "Prevod zlyhal. Skúste to znova."
     },
@@ -1106,6 +1112,7 @@
     "learnFromEdits": {
       "description": "Vypnuté, kým to nezapnete. Najviac {seconds, number} sekúnd po diktáte, kým je jeho pole aktívne, stella toto pole znova číta, aby videla, ako nadiktované slová opravujete. Nikdy nie pole na heslo ani okno aplikácie stella. Čo prečíta, zostáva na tomto počítači a potom sa zabudne; uchovajú sa len opravené slová, spolu s vašimi ďalšími opravami.",
       "managed": "Vaša organizácia vypla učenie z vašich úprav.",
+      "summary": "Po diktovaní číta pole znova najviac {seconds, number} sekúnd.",
       "title": "Učiť sa z vašich úprav"
     },
     "learned": {
@@ -1200,7 +1207,8 @@
       "label": "Čo ste zatiaľ nadiktovali",
       "listening": "Počúvam…",
       "locked": "Počúvam bez držania…",
-      "lockedHint": "Stlačením {key} dokončíte, klávesom Esc zrušíte."
+      "lockedHint": "Stlačením {key} dokončíte, klávesom Esc zrušíte.",
+      "tapHint": "Ak chcete diktovať bez držania klávesu, stlačte dvakrát {key}"
     },
     "removeFailed": "Model reči sa nepodarilo odstrániť. Skúste to znova.",
     "removeModel": "Odstrániť",
@@ -1353,7 +1361,7 @@
     "earlierEditsKeptBody": "{fileName}: staršia kópia s neuloženými úpravami môže byť stále otvorená. Keď ju zatvoríte, nájdete ju v Nastaveniach › Odložené úpravy a môžete ju nahrať do aplikácie stella ako novú verziu.",
     "earlierEditsKeptTitle": "Skoršie úpravy zostali zachované",
     "editingEndedTitle": "Úpravy v aplikácii stella sa skončili",
-    "editsSetAsideBody": "Neuložené úpravy zostávajú v tomto počítači v Nastaveniach › Odložené úpravy. Otvorte tam priečinok a nahrajte kópiu do aplikácie stella ako novú verziu.",
+    "editsSetAsideBody": "Neuložené úpravy zostávajú v tomto počítači v Nastaveniach › Odložené úpravy, a to pre účet, v ktorom vznikli. Ak je dokument v aplikácii stella naďalej k dispozícii, otvorte tam priečinok a nahrajte kópiu ako novú verziu.",
     "editsSetAsideTitle": "Úpravy odložené",
     "finalizeDelayedPreserved": "Vaša kópia v tomto počítači zostáva zachovaná a stella to skúsi znova",
     "finalizeDelayedResumed": "stella to o chvíľu skúsi znova",
@@ -1768,6 +1776,7 @@
       "cloud": "stella AI nedokázala prepísať časť nahrávky. Doterajší text zostáva; skúste to neskôr.",
       "load": "Okno sa nepodarilo načítať. Skúste to znova.",
       "modelMissing": "Rečový model v tomto počítači nie je. Stiahnite si ho v Nastaveniach v časti Diktovanie.",
+      "recording": "Nahrávku sa nepodarilo prepísať. Pred zatvorením okna ju uložte.",
       "start": "Prepis sa nepodarilo spustiť. Skúste to znova.",
       "thisComputer": "Rečový model v tomto počítači nedokázal prepísať časť nahrávky. Doterajší text zostáva.",
       "tooLong": "Nahrávka je dlhšia ako 4 hodiny. Doterajší text zostáva.",
@@ -1860,8 +1869,13 @@
       "matter": "spis {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "V nahrávke sa nenašla žiadna reč.",
+      "recordingDelete": "Odstrániť túto nahrávku?",
+      "recordingSaveFailed": "Nahrávku sa nepodarilo uložiť. Skúste to znova.",
+      "recordingSaved": "Nahrávka je uložená.",
+      "recordingUnsaved": "Nahrávka ešte nie je uložená.",
       "saveAs": "Uložiť ako",
       "saveFailed": "Prepis sa nepodarilo skopírovať ani uložiť. Skúste to znova.",
+      "saveRecording": "Uložiť nahrávku",
       "saveRecordingToMatter": "Uložiť nahrávku a text do spisu",
       "saveToMatter": "Uložiť text do spisu",
       "saveToMatterFailed": "Prepis sa nepodarilo uložiť do spisu. Skúste to znova.",

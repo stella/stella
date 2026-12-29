@@ -15,6 +15,9 @@ import {
   buildPeppolSkFiles,
   buildPohodaXml,
   buildUblFiles,
+  invoiceWorkbookAmount,
+  invoiceWorkbookQuantity,
+  InvoicingInputError,
 } from "@stll/invoicing";
 import type {
   InvoiceExportError,
@@ -23,9 +26,7 @@ import type {
   InvoiceTableCell,
   InvoiceTableLanguage,
 } from "@stll/invoicing";
-import { toMajorUnits } from "@stll/money";
 
-import { exportAmountText } from "@/api/lib/billing/export-amount";
 import { buildXlsxExport } from "@/api/lib/views/table-export";
 import type { ExportTableInput } from "@/api/lib/views/table-export";
 
@@ -57,7 +58,7 @@ const ZIP_MIME_TYPE = "application/zip";
 
 type ExportCell = ExportTableInput["rows"][number][number];
 
-const exportCell = (cell: InvoiceTableCell): ExportCell => {
+const exportCell = (cell: InvoiceTableCell): ExportCell | null => {
   if (cell.type === "text") {
     return { type: "text", value: cell.value, style: "default" };
   }
@@ -67,37 +68,52 @@ const exportCell = (cell: InvoiceTableCell): ExportCell => {
       value: cell.value,
       displayValue: String(cell.value),
       currency: null,
+      fractionDigits: Number.isInteger(cell.value) ? 0 : 4,
       style: "default",
     };
   }
-  const displayValue = exportAmountText(cell.amountMinor, cell.currency);
-  return {
-    type: "number",
-    value: toMajorUnits({
-      amountCents: cell.amountMinor,
-      currency: cell.currency,
-    }),
-    displayValue,
-    currency: cell.currency,
-    style: "default",
-  };
+  const amount =
+    cell.type === "quantity"
+      ? invoiceWorkbookQuantity(cell)
+      : invoiceWorkbookAmount(cell);
+  return amount === null
+    ? null
+    : { type: "number", ...amount, style: "default" };
 };
-
-const tableInput = (table: InvoiceTable): ExportTableInput => ({
-  columns: table.headers.map((header) => ({ header })),
-  rows: table.rows.map((row) => row.map(exportCell)),
-});
 
 const xlsx = async (
   table: InvoiceTable,
   worksheetName: string,
-): Promise<InvoiceExportFile> => ({
-  body: new Uint8Array(
-    await buildXlsxExport({ ...tableInput(table), worksheetName }),
-  ),
-  contentType: XLSX_MIME_TYPE,
-  extension: "xlsx",
-});
+): Promise<Result<InvoiceExportFile, InvoicingInputError>> => {
+  const rows: ExportTableInput["rows"] = [];
+  for (const row of table.rows) {
+    const cells: ExportCell[] = [];
+    for (const cell of row) {
+      const converted = exportCell(cell);
+      if (converted === null) {
+        // Substituting text would silently omit the value from spreadsheet sums.
+        return Result.err(
+          new InvoicingInputError({
+            message:
+              cell.type === "quantity"
+                ? "An invoice line quantity exceeds Excel's numeric precision. Choose another export format."
+                : "An invoice amount exceeds Excel's numeric precision. Choose another export format.",
+          }),
+        );
+      }
+      cells.push(converted);
+    }
+    rows.push(cells);
+  }
+  const columns = table.headers.map((header) => ({ header }));
+  return Result.ok({
+    body: new Uint8Array(
+      await buildXlsxExport({ columns, rows, worksheetName }),
+    ),
+    contentType: XLSX_MIME_TYPE,
+    extension: "xlsx",
+  });
+};
 
 const textFile = (
   content: string,
@@ -136,25 +152,19 @@ export const buildInvoiceExportFile = async (
   const { format, records, lang, packageId } = options;
   switch (format) {
     case "xlsx":
-      return Result.ok(
-        await xlsx(
-          buildInvoiceSummaryTable({ records, ledger: options.ledger }, lang),
-          "Invoices",
-        ),
+      return await xlsx(
+        buildInvoiceSummaryTable({ records, ledger: options.ledger }, lang),
+        "Invoices",
       );
     case "xlsx_payments":
-      return Result.ok(
-        await xlsx(
-          buildInvoicePaymentsTable({ records, ledger: options.ledger }, lang),
-          lang === "cs" ? "Úhrady a vratky" : "Payments and refunds",
-        ),
+      return await xlsx(
+        buildInvoicePaymentsTable({ records, ledger: options.ledger }, lang),
+        lang === "cs" ? "Úhrady a vratky" : "Payments and refunds",
       );
     case "xlsx_lines":
-      return Result.ok(
-        await xlsx(buildInvoiceLinesTable(records, lang), "Invoice lines"),
-      );
+      return await xlsx(buildInvoiceLinesTable(records, lang), "Invoice lines");
     case "eso9":
-      return Result.ok(await xlsx(buildEso9Table(records), "Worksheet"));
+      return await xlsx(buildEso9Table(records), "Worksheet");
     case "pohoda":
       return buildPohodaXml(records, packageId).map((xml) =>
         textFile(xml, XML_MIME_TYPE, "xml"),

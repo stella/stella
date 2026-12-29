@@ -95,10 +95,10 @@
         "title": "Un agente de IA que trabaja con tus asuntos, archivos y herramientas."
       },
       "anonymization": {
-        "blurb": "Elimina nombres, organizaciones y datos identificativos antes de que el material llegue a la IA, directamente desde el chat y la revisión de documentos, con un resultado anonimizado que puedes comprobar antes de continuar.",
+        "blurb": "Sustituye los nombres, organizaciones y datos identificativos que encuentra. Compruebas el resultado antes de enviar.",
         "discover": "Descubre la Anonimización",
         "eyebrow": "Anonimización",
-        "title": "Prepara el material para la IA sin exponer datos identificativos."
+        "title": "Sustituye nombres y otros datos antes de que la IA los vea."
       },
       "cli-mcp": {
         "blurb": "Busca, lee y trabaja con stella desde la línea de comandos o desde cualquier cliente compatible con MCP. Ambas superficies comparten el mismo registro de capacidades, los mismos permisos y los mismos datos del espacio de trabajo.",
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Elimina nombres, organizaciones y datos identificativos antes de que el material llegue a un paso con IA.",
-          "title": "Deja fuera los datos identificativos"
+          "body": "Sustituye los nombres, organizaciones y datos identificativos que encuentra.",
+          "title": "Sustituye nombres y otros datos"
         },
         "1": {
           "body": "Se ejecuta directamente en el chat y en la revisión de documentos, no en una herramienta aparte.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Mantén los datos identificativos fuera de tus flujos con IA."
+        "heading": "Primero anonimizar, luego la IA."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "¿La anonimización ya está disponible?"
         },
         "1": {
-          "answer": "Para preparar material destinado a flujos con IA sin exponer nombres, organizaciones ni datos identificativos, manteniendo el resultado anonimizado disponible para que lo revises.",
+          "answer": "Para preparar material para la IA. Sustituye los nombres y otros datos que encuentra, y tú compruebas el resultado antes de enviarlo.",
           "question": "¿Para qué sirve?"
         }
       },
-      "metaDescription": "Elimina nombres, organizaciones y datos identificativos antes de que el material llegue a la IA, desde el chat y la revisión, con un resultado que compruebas.",
+      "metaDescription": "Sustituye los nombres, organizaciones y datos identificativos que encuentra. En el chat y la revisión de documentos. Compruebas el resultado antes de enviar.",
       "metaTitle": "Anonimización de documentos para la IA jurídica | stella",
       "quickAnswer": {
-        "answer": "Elimina nombres, organizaciones y datos identificativos antes de que el material entre en un flujo con IA, y te muestra el resultado anonimizado para que confirmes qué sale del asunto. Está integrada directamente en el chat y en la revisión de documentos.",
+        "answer": "Antes de que el material llegue a la IA, stella sustituye los nombres, organizaciones y datos identificativos que encuentra y te muestra el resultado para que lo compruebes. Funciona en el propio chat y en la revisión de documentos.",
         "question": "¿Qué es la anonimización en stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Nombres, organizaciones y datos identificativos quedan fuera de los pasos con IA",
+            "0": "Sustituye los nombres, organizaciones y datos identificativos que encuentra",
             "1": "Pensada para flujos jurídicos con IA, no para un enmascaramiento genérico de documentos",
             "2": "Deja un documento anonimizado que revisas antes del siguiente paso"
           },
@@ -511,7 +511,7 @@
           "body": "Conversa con tus asuntos, archivos y fuentes, con aprobaciones y citas."
         },
         "product:anonymization": {
-          "body": "Prepara material sensible para la IA sin exponer datos identificativos."
+          "body": "Sustituye nombres y otros datos del material sensible antes de que la IA lo vea."
         },
         "product:tabular-review": {
           "body": "Convierte un conjunto de documentos en una tabla de revisión dentro del asunto."
@@ -602,7 +602,7 @@
           "body": "Conversa con tus asuntos, archivos y fuentes conectadas, con aprobaciones y vistas previas de la fuente."
         },
         "product:anonymization": {
-          "body": "Prepara material sensible para la IA sin exponer datos identificativos."
+          "body": "Sustituye nombres y otros datos del material sensible antes de que la IA lo vea."
         },
         "product:public-data": {
           "body": "Jurisprudencia oficial y registros mercantiles, llevados a un asunto."

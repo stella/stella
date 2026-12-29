@@ -567,13 +567,19 @@ export const contiguousRuns = (
 export type RangeMatterBasis =
   "majority" | "mostlyUnmatched" | "splitBetweenMatters" | "nothingRecorded";
 
-export type ActivitySuggestion = DayReviewGroup & {
+export type ActivitySuggestion = Omit<DayReviewGroup, "segmentMinutes"> & {
   endMs: number;
   runs: DayCalendarRange[];
   startMs: number;
-} & ({ type: "matched" } | { matterBasis: RangeMatterBasis; type: "manual" });
+} & (
+    | { segmentMinutes: DayReviewGroup["segmentMinutes"]; type: "matched" }
+    /** Claims the selected range, not what was recorded in it. */
+    | { matterBasis: RangeMatterBasis; type: "manual" }
+  );
 
-export const toSuggestion = (group: DayReviewGroup): ActivitySuggestion => {
+type MatchedSuggestion = Extract<ActivitySuggestion, { type: "matched" }>;
+
+export const toSuggestion = (group: DayReviewGroup): MatchedSuggestion => {
   const runs = contiguousRuns(group.segments);
   return {
     ...group,
@@ -583,6 +589,13 @@ export const toSuggestion = (group: DayReviewGroup): ActivitySuggestion => {
     type: "matched",
   };
 };
+
+const segmentClaim = (
+  { segmentMinutes }: Pick<MatchedSuggestion, "segmentMinutes">,
+  index: number,
+) =>
+  segmentMinutes[index] ??
+  panic("Each segment of a suggestion has its minutes");
 
 /** The id of the one entry several rows combine into: the same rows, in
  * any order, are the same entry. */
@@ -597,13 +610,19 @@ export const combinedSuggestionId = (ids: readonly string[]) =>
  * chooses one for all of them.
  */
 export const combinedSuggestion = (
-  parts: readonly ActivitySuggestion[],
-): ActivitySuggestion => {
+  parts: readonly MatchedSuggestion[],
+): MatchedSuggestion => {
   // `flatMap` gives a fresh array to sort in place: older WebViews lack
   // `toSorted`.
-  const segments = parts
-    .flatMap((part) => part.segments)
-    .sort((left, right) => left.startMs - right.startMs);
+  const claims = parts
+    .flatMap((part) =>
+      part.segments.map((segment, index) => ({
+        minutes: segmentClaim(part, index),
+        segment,
+      })),
+    )
+    .sort((left, right) => left.segment.startMs - right.segment.startMs);
+  const segments = claims.map(({ segment }) => segment);
   const runs = contiguousRuns(segments);
   const matter = parts.at(0)?.matter ?? null;
   const shared =
@@ -625,6 +644,7 @@ export const combinedSuggestion = (
       ),
     reason: { type: "none" },
     runs,
+    segmentMinutes: claims.map(({ minutes }) => minutes),
     segments,
     session: null,
     slivers: [],
@@ -636,43 +656,34 @@ export const combinedSuggestion = (
 
 /** One dashed piece of a suggestion in the Time entries column. */
 export type SuggestionPiece = DayCalendarRange & {
-  /** The piece's own time in whole minutes. Pieces round together, so
-   * their minutes add up to the minutes the suggestion claims. */
+  /** The whole minutes the piece claims; the pieces' add up to the
+   * suggestion's. */
   minutes: number;
 };
 
 /**
- * A suggestion's pieces, each with its own time: what was recorded in it for
- * a matched suggestion, its whole length for a selected range, so pauses
- * inside a piece never count and the pieces make up the suggestion's
- * duration.
+ * A suggestion's pieces, each with its own time: what the segments recorded
+ * in it claim for a matched suggestion, so pauses inside a piece never count,
+ * and the whole claim for a selected range, which is one piece.
  */
 export const suggestionPieces = (
   suggestion: ActivitySuggestion,
 ): SuggestionPiece[] => {
-  const durations = suggestion.runs.map((run) =>
-    suggestion.type === "manual"
-      ? run.endMs - run.startMs
-      : suggestion.segments.reduce(
-          (sum, segment) =>
-            sum +
-            Math.max(
-              0,
-              Math.min(segment.endMs, run.endMs) -
-                Math.max(segment.startMs, run.startMs),
-            ),
-          0,
-        ),
-  );
-  const minutes = apportionWhole(
-    durations.map((durationMs) => durationMs / MINUTE_MS),
-    suggestion.workedMinutes,
-  );
-  return suggestion.runs.map((run, index) => ({
-    endMs: run.endMs,
-    minutes: minutes[index] ?? 0,
-    startMs: run.startMs,
-  }));
+  if (suggestion.type === "manual") {
+    const { runs, workedMinutes } = suggestion;
+    return runs.map((run) => ({ ...run, minutes: workedMinutes }));
+  }
+  const { runs, segments } = suggestion;
+  const pieces = runs.map((run) => ({ ...run, minutes: 0 }));
+  for (const [index, segment] of segments.entries()) {
+    const piece =
+      pieces.find(
+        ({ endMs, startMs }) =>
+          segment.startMs >= startMs && segment.endMs <= endMs,
+      ) ?? panic("Each segment of a suggestion is in one of its runs");
+    piece.minutes += segmentClaim(suggestion, index);
+  }
+  return pieces;
 };
 
 /** What a suggestion card's header says about its time: the range for a
@@ -723,7 +734,7 @@ const inDayOrder = (
 export const matchedSuggestions = (
   groups: readonly DayReviewGroup[],
   leftOut: ReadonlySet<string>,
-): ActivitySuggestion[] =>
+): MatchedSuggestion[] =>
   groups
     .filter((group) => group.matter !== null && !leftOut.has(group.id))
     .map(toSuggestion)
@@ -738,7 +749,7 @@ export const matchedSuggestions = (
 export const reviewSuggestions = (
   groups: readonly DayReviewGroup[],
   skipped: ReadonlySet<string>,
-): ActivitySuggestion[] =>
+): MatchedSuggestion[] =>
   groups
     .filter((group) => !skipped.has(group.id))
     .map(toSuggestion)

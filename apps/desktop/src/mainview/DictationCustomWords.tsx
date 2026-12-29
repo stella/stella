@@ -1,5 +1,4 @@
 import { useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -20,18 +19,14 @@ import { useMountEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { PlusIcon, XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
-import {
-  SettingsRow,
-  settingsRowIds,
-  SettingsSection,
-} from "@stll/ui/settings";
+import { SettingsSection } from "@stll/ui/settings";
 import { TruncatedText } from "@stll/ui/truncated-text";
+
+import { DictationWordsTransfer } from "./DictationWordsTransfer";
 
 type Problem = "duplicate" | "failed" | "full";
 
 type FormProblem = Problem | "invalid";
-
-const ROW_ID = "dictation-custom-words";
 
 /** What a save of the whole list came to; `busy` while another save has
  *  not answered yet, so nothing was sent. */
@@ -47,20 +42,14 @@ type SaveOutcome = "saved" | "failed" | "busy";
  * native side stored the new list.
  */
 export const DictationCustomWords = ({
-  children,
   examples,
   onChange,
-  showGroupTitle = true,
   words,
 }: {
-  /** More rows at the end of the group, such as importing the list. */
-  children?: ReactNode;
   /** Ideas for what to add, such as "Your firm's name": picking one asks
    *  for it in the field; nothing is added until the speaker adds it. */
   examples?: { label: string; options: readonly string[] } | undefined;
   onChange: (words: DictationCustomWord[]) => Promise<boolean>;
-  /** Off where the screen around the list already names it. */
-  showGroupTitle?: boolean;
   words: readonly DictationCustomWord[];
 }) => {
   const t = useTranslations("dictation.customWords");
@@ -69,7 +58,6 @@ export const DictationCustomWords = ({
   const [editing, setEditing] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const ids = settingsRowIds(ROW_ID);
   const formsId = useId();
   const chips = useRef<HTMLUListElement>(null);
   const full = words.length >= MAX_TRANSCRIPTION_VOCABULARY_TERMS;
@@ -120,9 +108,24 @@ export const DictationCustomWords = ({
 
   // The word's editor closes once the word is gone, so a refused or failed
   // removal keeps what was typed in it.
-  const remove = async (word: string) => {
+  const remove = async (word: string, button: HTMLButtonElement) => {
+    const focused = document.activeElement === button;
+    const index = words.findIndex((entry) => entry.word === word);
+    const target = index + 1 < words.length ? index + 1 : index - 1;
+    const next = chips.current?.querySelector(`[data-word-index="${target}"]`);
     const removed = await save(words.filter((known) => known.word !== word));
     if (removed === "saved") {
+      if (
+        focused &&
+        (document.activeElement === button ||
+          (!button.isConnected && document.activeElement === document.body))
+      ) {
+        if (next instanceof HTMLElement && next.isConnected) {
+          next.focus();
+        } else {
+          field.current?.focus();
+        }
+      }
       setEditing((current) => (current === word ? null : current));
     }
   };
@@ -151,20 +154,14 @@ export const DictationCustomWords = ({
   };
 
   return (
-    <SettingsSection title={showGroupTitle ? t("group") : undefined}>
-      <SettingsRow
-        description={t("description")}
-        footer={
-          problem === null ? null : (
-            <p className="text-destructive-foreground text-xs" role="alert">
-              {problemText(problem)}
-            </p>
-          )
-        }
-        id={ROW_ID}
-        title={t("title")}
-      />
-      <li className="px-4 py-2.5">
+    <SettingsSection aria-label={t("group")}>
+      <DictationWordsTransfer onChange={onChange} words={words} />
+      <li className="px-4 py-3">
+        {problem !== null && (
+          <p className="text-destructive-foreground mb-2 text-xs" role="alert">
+            {problemText(problem)}
+          </p>
+        )}
         <Form
           density="compact"
           layout="inline"
@@ -174,7 +171,7 @@ export const DictationCustomWords = ({
           }}
         >
           <Input
-            aria-describedby={ids.description}
+            aria-describedby="dictation-custom-words-detail"
             aria-label={t("input")}
             autoComplete="off"
             className="min-w-0 flex-1"
@@ -190,15 +187,17 @@ export const DictationCustomWords = ({
             spellCheck={false}
             value={draft}
           />
-          <Button
-            disabled={draft.trim() === "" || full}
-            disabledReason={full ? problemText("full") : t("input")}
-            loading={saving}
-            type="submit"
-            variant="outline"
-          >
-            {t("add")}
-          </Button>
+          {(draft.trim() !== "" || saving) && (
+            <Button
+              disabled={full}
+              disabledReason={full ? problemText("full") : undefined}
+              loading={saving}
+              type="submit"
+              variant="outline"
+            >
+              {t("add")}
+            </Button>
+          )}
         </Form>
       </li>
       {examples === undefined || full ? null : (
@@ -231,7 +230,7 @@ export const DictationCustomWords = ({
           >
             {words.map(({ word, misheard }, index) => (
               <li
-                className="bg-muted flex max-w-full items-center gap-0.5 rounded-lg text-sm"
+                className="group/word bg-muted grid max-w-full grid-cols-[minmax(0,1fr)_auto] items-center rounded-lg text-sm"
                 key={word}
               >
                 <Button
@@ -246,7 +245,7 @@ export const DictationCustomWords = ({
                       ? t("misheard.chip", { count: misheard.length, word })
                       : undefined
                   }
-                  className="min-w-0"
+                  className="max-w-full min-w-0 justify-self-start"
                   data-word-index={index}
                   onClick={() => {
                     setEditing(editing === word ? null : word);
@@ -262,8 +261,10 @@ export const DictationCustomWords = ({
                 </Button>
                 <Button
                   aria-label={t("remove", { word })}
-                  onClick={() => {
-                    void remove(word);
+                  tooltip={t("remove", { word })}
+                  className="shrink-0 opacity-0 group-focus-within/word:opacity-100 group-hover/word:opacity-100 pointer-coarse:opacity-100"
+                  onClick={(event) => {
+                    void remove(word, event.currentTarget);
                   }}
                   // The page's controls share one height.
                   size="icon"
@@ -287,19 +288,19 @@ export const DictationCustomWords = ({
               words={words}
             />
           )}
-          {/* How full the list is: a quiet caption under the words. */}
-          <p
-            className="text-muted-foreground text-xs tabular-nums"
-            data-slot="custom-words-count"
-          >
-            {t("count", {
-              count: words.length,
-              limit: MAX_TRANSCRIPTION_VOCABULARY_TERMS,
-            })}
-          </p>
+          {words.length >= MAX_TRANSCRIPTION_VOCABULARY_TERMS * 0.9 && (
+            <p
+              className="text-muted-foreground text-xs tabular-nums"
+              data-slot="custom-words-count"
+            >
+              {t("count", {
+                count: words.length,
+                limit: MAX_TRANSCRIPTION_VOCABULARY_TERMS,
+              })}
+            </p>
+          )}
         </li>
       )}
-      {children}
     </SettingsSection>
   );
 };

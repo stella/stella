@@ -107,6 +107,7 @@ import { mobileUpdateScalingScenario } from "./mobile-updates";
 import { myLawSuggestionsScalingScenario } from "./my-law-suggestions";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
 import { notificationsScalingScenario } from "./notifications";
+import { numberSeriesPreviewScalingScenario } from "./number-series-preview";
 import { organizationAuditExportScalingScenario } from "./organization-audit-export";
 import { organizationCreateScalingScenario } from "./organization-create";
 import { organizationGroupScalingScenarios } from "./organization-groups";
@@ -117,6 +118,8 @@ import { pinSyncScalingScenario } from "./pin-sync";
 import { rateCardScalingScenarios } from "./rate-cards";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
 import {
+  matterRecoveryDraftDownloadScalingScenario,
+  matterRecoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
   recoveryDraftListScalingScenario,
 } from "./recovery-drafts";
@@ -209,6 +212,7 @@ const measuredApiScenarios = [
   ...skillPublicationScalingScenarios,
   organizationCreateScalingScenario,
   ...organizationGroupScalingScenarios,
+  numberSeriesPreviewScalingScenario,
   matterVocabularyScalingScenario,
   verifyQuoteApiScalingScenario,
   citationCheckApiScalingScenario,
@@ -273,6 +277,8 @@ const measuredApiScenarios = [
   ...recordingTranscriptionsScalingScenarios,
   recoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
+  matterRecoveryDraftListScalingScenario,
+  matterRecoveryDraftDownloadScalingScenario,
   unsavedCopyListScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,

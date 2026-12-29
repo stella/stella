@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { NO_ANNOUNCED_FIELDS } from "../test-support/request-fields";
 import type { AccessTokenSource, StoredSession } from "./session";
 import { createSessionEndBoundary, createSessionEndings } from "./session-end";
 
@@ -80,6 +81,7 @@ describe("ending a session once", () => {
     session: () => undefined,
     accessToken: async () => await Promise.resolve(Result.ok("access")),
     invalidate: () => undefined,
+    requestFields: NO_ANNOUNCED_FIELDS,
   };
 
   test("a second caller joins the ending under way", async () => {

@@ -478,6 +478,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `number-series.archive` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series archive` | `POST /v1/number-series/:numberSeriesId/archive` |
 | `number-series.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series create` | `POST /v1/number-series` |
 | `number-series.default.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series default-update` | `POST /v1/number-series/:numberSeriesId/default` |
+| `number-series.draft.preview` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series draft-preview` | `GET /v1/number-series/preview` |
 | `number-series.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series get` | `GET /v1/number-series/:numberSeriesId` |
 | `number-series.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series list` | `GET /v1/number-series` |
 | `number-series.preview` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability number-series preview` | `GET /v1/number-series/:numberSeriesId/preview` |
@@ -944,7 +945,7 @@ mechanics, and similar), not gaps in coverage.
 | chat_thread_ui | 66 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 35 |
+| document_processing | 37 |
 | health_infra | 2 |
 | hosted_billing | 9 |
 | human_confirmation | 8 |
@@ -952,11 +953,11 @@ mechanics, and similar), not gaps in coverage.
 | native_device | 6 |
 | native_tool_ui | 28 |
 | organization_export | 2 |
-| provider_secret | 49 |
+| provider_secret | 50 |
 | public_indexing | 15 |
 | realtime_stream | 13 |
 | search_ui | 28 |
 | session_token_exchange | 28 |
-| ui_navigation_state | 19 |
+| ui_navigation_state | 20 |
 | upload_mechanics | 41 |
 | url_preview | 2 |

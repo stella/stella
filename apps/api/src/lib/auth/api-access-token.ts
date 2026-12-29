@@ -306,6 +306,42 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:matters_write",
     handler: "apps/api/src/handlers/tasks/assignees/remove.ts",
   },
+  // What people say on a task, whom a comment can name, and silencing it.
+  "GET /v1/tasks/:workspaceId/people": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/tasks/people/list.ts",
+    client: "mobile",
+  },
+  "GET /v1/tasks/:workspaceId/:taskId/comments": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/tasks/comments/list.ts",
+    client: "mobile",
+  },
+  "POST /v1/tasks/:workspaceId/:taskId/comments": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/tasks/comments/create.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/tasks/:workspaceId/:taskId/comments/:commentId": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/tasks/comments/update.ts",
+    client: "mobile",
+  },
+  "DELETE /v1/tasks/:workspaceId/:taskId/comments/:commentId": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/tasks/comments/delete.ts",
+    client: "mobile",
+  },
+  "GET /v1/tasks/:workspaceId/:taskId/mute-state": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/tasks/mute-state/get.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/tasks/:workspaceId/:taskId/mute-state": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/tasks/mute-state/update.ts",
+    client: "mobile",
+  },
   "GET /v1/entities/:workspaceId/entity/:entityId/citations": {
     scope: "stella:read",
     handler: "apps/api/src/handlers/entities/citations/list.ts",
@@ -366,6 +402,28 @@ export const API_OAUTH_ROUTES = {
     exportName: "signaturePreviewEndpoint",
     uncataloged: "upload_mechanics",
   },
+  "GET /v1/files/:workspaceId/e-invoice/:fieldId": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/files/e-invoice.ts",
+    exportName: "eInvoicePreviewEndpoint",
+    uncataloged: "upload_mechanics",
+    client: "mobile",
+  },
+  "GET /v1/files/:workspaceId/structured-document/:fieldId": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/files/structured-document.ts",
+    uncataloged: "upload_mechanics",
+    client: "mobile",
+  },
+  // A part of a file (an email's attachment) saved to a matter is a new
+  // document there: it reads one matter's file and writes to another.
+  "POST /v1/files/:workspaceId/part/:fieldId/save": {
+    scope: "stella:documents_write",
+    alsoScope: "stella:read",
+    handler: "apps/api/src/handlers/files/part-save.ts",
+    uncataloged: "document_processing",
+    client: "mobile",
+  },
   "GET /v1/files/:workspaceId/data-box/:fieldId": {
     scope: "stella:read",
     handler: "apps/api/src/handlers/files/data-box.ts",
@@ -393,6 +451,13 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:documents_write",
     handler: "apps/api/src/handlers/entities/release-desktop-edit-lock.ts",
     uncataloged: "session_token_exchange",
+  },
+  // Whom a comment written in an open document names.
+  "POST /v1/entities/:workspaceId/comment-mentions": {
+    scope: "stella:documents_write",
+    handler: "apps/api/src/handlers/entities/comment-mentions/create.ts",
+    uncataloged: "session_token_exchange",
+    client: "mobile",
   },
   // The matter's columns, among them the file column a new document's upload
   // names as its `propertyId`.
@@ -542,6 +607,183 @@ export const API_OAUTH_ROUTES = {
     uncataloged: "chat_thread_ui",
     client: "mobile",
   },
+  // Who reads a chat, a comment that shares it with those it names, and a
+  // copy of a chat shared with the person. Only its owner shares a chat.
+  "POST /v1/chat/threads/:threadId/shares/messages/:messageId/comments": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/create-sharing.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "GET /v1/chat/threads/:threadId/shares": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/thread-shares/list.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/shares": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/thread-shares/share.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "PATCH /v1/chat/threads/:threadId/shares/members/:userId": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/thread-shares/role.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "DELETE /v1/chat/threads/:threadId/shares/members/:userId": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/thread-shares/remove.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "PUT /v1/chat/threads/:threadId/shares/matter": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/thread-shares/matter-share-set.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "DELETE /v1/chat/threads/:threadId/shares/matter": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/thread-shares/matter-share-remove.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "DELETE /v1/chat/threads/:threadId/shares/me": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/thread-shares/leave.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/fork": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/fork/create.ts",
+    client: "mobile",
+  },
+  // Messages waiting for the turn ahead of them, sent as the person's own.
+  "GET /v1/chat/threads/:threadId/queue": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/queue/read.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/queue": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/queue/enqueue.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  "PUT /v1/chat/threads/:threadId/queue/hold": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/queue/pause.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  "DELETE /v1/chat/threads/:threadId/queue/hold": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/queue/resume.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  "GET /v1/chat/threads/:threadId/queue/:messageId": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/queue/read-message.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  "DELETE /v1/chat/threads/:threadId/queue/:messageId": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/queue/cancel.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/queue/:messageId/move": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/queue/move.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/queue/:messageId/send-now": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/queue/send-now.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  // A reminder for when a used-up limit resets.
+  "GET /v1/chat/threads/:threadId/limit-reminder": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/limit-reminder/get.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "PUT /v1/chat/threads/:threadId/limit-reminder": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/limit-reminder/set.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "DELETE /v1/chat/threads/:threadId/limit-reminder": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/limit-reminder/cancel.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  // A chat's file saved to a matter is a new document there.
+  "GET /v1/chat/threads/:threadId/file-documents": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/file-documents/list.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/files/:fileId/document": {
+    scope: "stella:documents_write",
+    alsoScope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/file-documents/create.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  // The member's own computers and what a chat turn can run on there. Linking
+  // a computer's folder to a chat stays closed.
+  "GET /v1/chat/local-runners": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/local-runners.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
+  // What people say about a chat's answers, and whom a comment can name.
+  // Each handler reads the chat as its caller may.
+  "GET /v1/chat/threads/:threadId/people": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/people.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "GET /v1/chat/threads/:threadId/comments": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/list.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/messages/:messageId/comments": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/create.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "PATCH /v1/chat/threads/:threadId/comments/:commentId": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/update.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "DELETE /v1/chat/threads/:threadId/comments/:commentId": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/delete.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
   // Which chats are working or waiting on the person, for the chats list.
   "GET /v1/chat/runs/active": {
     scope: "stella:chat",
@@ -555,6 +797,23 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/chat/tool-grants/create.ts",
     uncataloged: "chat_thread_ui",
+  },
+  // The person's own notifications, and marking them read.
+  "GET /v1/notifications": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/notifications/list.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/notifications/:notificationId/read": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/notifications/read-state/update.ts",
+    client: "mobile",
+  },
+  "POST /v1/notifications/read-all": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/notifications/read-all.ts",
+    uncataloged: "native_tool_ui",
+    client: "mobile",
   },
   // The person's event stream. Its events carry no content (notifications
   // changed, chat runs changed, a resource set changed); the app re-reads
@@ -574,6 +833,13 @@ export const API_OAUTH_ROUTES = {
   "POST /v1/time-timers/start": {
     scope: "stella:billing_write",
     handler: "apps/api/src/handlers/time-timers/start.ts",
+  },
+  // One tap pauses, resumes or starts, whichever the person's timers call for.
+  "POST /v1/time-timers/quick": {
+    scope: "stella:billing_write",
+    handler: "apps/api/src/handlers/time-timers/quick.ts",
+    uncataloged: "native_device",
+    client: "mobile",
   },
   "POST /v1/time-timers/:id/pause": {
     scope: "stella:billing_write",
@@ -684,6 +950,13 @@ const ROUTE_SCOPES: ReadonlyMap<string, ApiOAuthResourceScope> = new Map(
   Object.entries(API_OAUTH_ROUTES).map(([key, { scope }]) => [key, scope]),
 );
 
+/** What a route needs besides its scope, where it reads one domain for another. */
+const ROUTE_SECOND_SCOPES: ReadonlyMap<string, ApiOAuthResourceScope> = new Map(
+  Object.entries(API_OAUTH_ROUTES).flatMap(([key, entry]) =>
+    "alsoScope" in entry ? [[key, entry.alsoScope] as const] : [],
+  ),
+);
+
 const ROUTE_CLIENTS: ReadonlyMap<string, ApiTokenClient> = new Map(
   Object.entries(API_OAUTH_ROUTES).flatMap(([key, entry]) =>
     "client" in entry ? [[key, entry.client] as const] : [],
@@ -700,6 +973,17 @@ export class ApiAccessTokenError extends TaggedError("ApiAccessTokenError")<{
     declareFingerprintFields(this, ["reason"]);
   }
 }
+
+/**
+ * One of stella's own apps called a route its token does not open, so a
+ * feature it shows cannot work: the route is missing from `API_OAUTH_ROUTES`,
+ * or the app should not offer it.
+ */
+export class NativeAppRouteClosedError extends TaggedError(
+  "NativeAppRouteClosedError",
+)<{
+  message: string;
+}> {}
 
 export type ApiAccessTokenSession = {
   readonly credential: AdmittedOAuthCredential;
@@ -868,7 +1152,9 @@ export const admitApiAccessTokenRoute = ({
   if (only !== undefined && client !== only) {
     return { admitted: false, reason: "client" };
   }
-  return scopes.includes(required)
+  const also = ROUTE_SECOND_SCOPES.get(key);
+  return scopes.includes(required) &&
+    (also === undefined || scopes.includes(also))
     ? { admitted: true }
     : { admitted: false, reason: "scope" };
 };

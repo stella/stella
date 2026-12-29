@@ -80,7 +80,7 @@ export const DottedDetail = ({
     <PopoverPanel
       align="start"
       className="w-80 max-w-(--available-width)"
-      contentClassName="gap-1 text-start select-text"
+      contentClassName="gap-1 text-start wrap-anywhere select-text"
       data-slot={`${slot}-card`}
       padding="md"
       sideOffset={6}

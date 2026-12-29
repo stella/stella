@@ -34,19 +34,21 @@ import type {
   TaskTab,
 } from "@/components/inspector/inspector-store-types";
 import { mainDecisionReaderStore } from "@/components/inspector/main-decision-reader";
+import { hasMarkdownDraft } from "@/components/inspector/markdown-drafts";
 import {
-  hasMarkdownDraft,
-  requestMarkdownDraftLeave,
-} from "@/components/inspector/markdown-drafts";
+  hasTabDraft,
+  requestTabDraftLeave,
+} from "@/components/inspector/tab-drafts";
 import { getInspectorView } from "@/components/inspector/view-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
 import {
   adoptLegalDocumentChatThread,
   ensureLegalDocumentChatThread,
 } from "@/features/chat/legal-document-chat-threads";
+import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import { documentOpenTiming } from "@/lib/analytics/document-open-timing";
 import { normalizeOptionalArray } from "@/lib/arrays";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 import { isEmailFile } from "@/lib/consts";
 import { createUuid } from "@/lib/uuid";
@@ -313,6 +315,10 @@ const upsertTaskTab = (tabs: InspectorTab[], tab: TaskTab): InspectorTab[] => {
     ...existing,
     label: tab.label || existing.label,
     openedFrom: tab.openedFrom ?? "task",
+    // Opened again from elsewhere, the tab is no longer the Agenda's to reuse.
+    agenda:
+      tab.agenda ??
+      (existing.agenda && { list: existing.agenda.list, tab: AGENDA_TAB.KEPT }),
     isNew: tab.isNew ? true : existing.isNew,
     workspaceId: tab.workspaceId,
   };
@@ -341,7 +347,7 @@ const resolveChatTabThreadId = ({
   id,
 }: ChatTabThreadIdArgs): ChatThreadId => {
   if (activeLegalKey === undefined) {
-    return id ?? createChatThreadId();
+    return id ?? startChatThread();
   }
   if (id === undefined) {
     return ensureLegalDocumentChatThread({ documentKey: activeLegalKey });
@@ -431,7 +437,7 @@ type RequestInspectorLeavesOptions = {
 
 /** Goes on once nothing the tab shows would be lost with it. */
 const requestTabLeave = (tab: InspectorTab, proceed: () => void) => {
-  requestMarkdownDraftLeave({
+  requestTabDraftLeave({
     tabId: tab.id,
     proceed:
       tab.type === "pdf"
@@ -644,6 +650,7 @@ export const createInspectorTabsSlice = (
     label = "",
     isNew = false,
     openedFrom = "task",
+    agenda,
   }) =>
     openTabs(set, {
       targets: [
@@ -654,6 +661,7 @@ export const createInspectorTabsSlice = (
           label,
           isNew,
           openedFrom,
+          agenda,
           workspaceId,
         },
       ],
@@ -751,7 +759,7 @@ export const createInspectorTabsSlice = (
           {
             type: "external",
             id,
-            chatThreadId: createChatThreadId(),
+            chatThreadId: startChatThread(),
             label: label ?? fallbackLabel,
             connectorSlug,
             iconHref,
@@ -1700,7 +1708,7 @@ export const closeTabsForDeletedEntities = (
       (tab.type === "pdf" &&
         deleted.has(tab.entityId) &&
         !hasMarkdownDraft(tab.id)) ||
-      (tab.type === "task" && deleted.has(tab.id)),
+      (tab.type === "task" && deleted.has(tab.id) && !hasTabDraft(tab.id)),
   );
 };
 
@@ -1754,14 +1762,14 @@ type SharedInspectorTabsState = Pick<
   | "tabs"
 >;
 
-/** The tabs with unsaved text that another tab list would leave out. */
+/** The tabs with unsaved input that another tab list would leave out. */
 export const unsavedTabsMissingFrom = (
   tabs: readonly InspectorTab[],
   nextTabs: readonly InspectorTab[],
 ): InspectorTab[] =>
   tabs.filter(
     (tab) =>
-      hasMarkdownDraft(tab.id) && !nextTabs.some((next) => next.id === tab.id),
+      hasTabDraft(tab.id) && !nextTabs.some((next) => next.id === tab.id),
   );
 
 /** Merge cross-window tabs without overwriting state owned by this window. */
@@ -1776,14 +1784,14 @@ export const reconcileSharedInspectorTabs = (
   const sharedChatIds = new Set(
     sharedTabs.flatMap((tab) => (tab.type === "chat" ? [tab.id] : [])),
   );
-  const localTabs = [
-    ...state.tabs.filter(
-      (tab) =>
-        isWindowLocalTab(tab) &&
-        (tab.type !== "chat" || !sharedChatIds.has(tab.id)),
-    ),
-    ...unsavedTabsMissingFrom(state.tabs, sharedTabs),
-  ];
+  const unsaved = new Set(unsavedTabsMissingFrom(state.tabs, sharedTabs));
+  // One pass, as a window-local tab can hold unsaved input too.
+  const localTabs = state.tabs.filter(
+    (tab) =>
+      unsaved.has(tab) ||
+      (isWindowLocalTab(tab) &&
+        (tab.type !== "chat" || !sharedChatIds.has(tab.id))),
+  );
   // A file tab's lane follows the route of the window it lives in, so the
   // sender's lane never applies here.
   const localMetadataLanes = new Map(

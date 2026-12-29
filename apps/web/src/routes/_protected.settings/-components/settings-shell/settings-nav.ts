@@ -52,6 +52,8 @@ export type SettingsNavAccess = {
   localRuns: boolean;
   /** The released browser extension connects to this deployment. */
   browserExtension: boolean;
+  /** The member may add a service by address in Library. */
+  addService: boolean;
   /** The organization may check citations. */
   citationCheck: boolean;
   /** Chat's browser works on some websites, as far as is known. */
@@ -292,6 +294,32 @@ type FindSettingsOptions = {
   translate: (key: FindableLabelKey | SettingsWordKey) => string;
 };
 
+export const MOST_ANSWERS_TO_A_WORD = 5;
+
+const WORD_BREAK = /[^\p{L}\p{N}]+/u;
+
+/** Arabic joins conjunctions, prepositions and the article to the noun.
+ * With ل + ال, the written prefix is لل. */
+const matchesWord = (word: string, term: string): boolean => {
+  if (word === term) {
+    return true;
+  }
+  if (!/^\p{Script=Arabic}{2,}$/u.test(term)) {
+    return false;
+  }
+  if (word.endsWith(term)) {
+    return /^[وف]?(?:[بكل]?(?:ال)?|لل)$/u.test(word.slice(0, -term.length));
+  }
+  return term.startsWith("ال") && word.replace(/^[وف]?لل/u, "ال") === term;
+};
+
+const singleWord = (query: string) => {
+  const [first, second] = foldSearchMatchText(query.toWellFormed())
+    .split(WORD_BREAK)
+    .filter(Boolean);
+  return second === undefined ? first : undefined;
+};
+
 /** Every page and setting the member can open that is called or looked for by
  *  what was typed, the best match first; a page comes before a setting that
  *  matches as well. What the menu has no row for (the keyboard shortcuts, and
@@ -300,33 +328,89 @@ export const findSettings = ({
   groups,
   query,
   translate,
-}: FindSettingsOptions): SettingsAnswer[] =>
-  rankBySearchQuery({
-    items: [...settingsFindable(groups), SHORTCUTS, ...settingsElsewhere()],
+}: FindSettingsOptions): SettingsAnswer[] => {
+  const term = singleWord(query);
+  const items = [...settingsFindable(groups), SHORTCUTS, ...settingsElsewhere()]
+    .map(({ answer, labelKey, names = [], words = [] }) => {
+      const title = translate(labelKey);
+      const name = foldSearchMatchText(title);
+      const parts = name.split(WORD_BREAK);
+      const literal = term !== undefined && parts.includes(term);
+      const whole =
+        literal ||
+        (term !== undefined && parts.some((word) => matchesWord(word, term)));
+      const aliases = [...words.map((word) => translate(word)), ...names];
+      // Include a detached spelling too, e.g. الذكاء in للذكاء.
+      const titles = whole && !literal ? [title, term] : [title];
+      return {
+        answer,
+        title,
+        aliases,
+        titles,
+        whole,
+        literal,
+        // Keep “faktura” (invoice) out of “Čas a fakturace”.
+        excluded:
+          labelKey === "common.timeBilling" &&
+          term !== undefined &&
+          !name.startsWith(term) &&
+          !whole,
+      };
+    })
+    .filter(({ excluded }) => !excluded);
+  const ranked = rankBySearchQuery({
+    items,
     query,
     matching: "word-forms",
-    fields: ({ labelKey, names = [], words = [] }) => {
-      const title = translate(labelKey);
-      // The combined preview shares a word with the billing settings.
-      // Find it by its name or a complete word, not a fragment of the
-      // second word (e.g. Czech “faktura”, an invoice).
-      if (labelKey === "common.timeBilling") {
-        const name = foldSearchMatchText(title);
-        const [term, second] = foldSearchMatchText(query.toWellFormed())
-          .split(/[^\p{L}\p{N}]+/u)
-          .filter(Boolean);
-        if (
-          term !== undefined &&
-          second === undefined &&
-          !name.startsWith(term) &&
-          !name.split(/[^\p{L}\p{N}]+/u).includes(term)
-        ) {
-          return [];
-        }
-      }
-      return [title, ...words.map((word) => translate(word)), ...names];
-    },
-  }).map(({ answer, labelKey }) => ({
+    fields: ({ titles, aliases }) => [...titles, ...aliases],
+  });
+  const result = ({ answer, title }: (typeof items)[number]) => ({
     ...answer,
-    label: translate(labelKey),
-  }));
+    label: title,
+  });
+  if (term === undefined || !ranked.some(({ whole }) => whole)) {
+    return ranked.map(result);
+  }
+
+  // Keep every matching title. Use the remaining places for aliases, so
+  // “VAT number” still finds Seller profiles before more distant matches.
+  const byTitle = rankBySearchQuery({
+    items,
+    query,
+    matching: "word-forms",
+    fields: ({ titles }) => titles,
+  });
+  const titleHits = new Set(byTitle);
+  const aliasHits = ranked.filter((item) => !titleHits.has(item));
+  const priority = (item: (typeof items)[number]) => {
+    if (item.literal) {
+      return 0;
+    }
+    if (item.whole) {
+      return 1;
+    }
+    if (titleHits.has(item)) {
+      return 2;
+    }
+    const names = item.aliases.map((alias) => foldSearchMatchText(alias));
+    if (names.some((name) => matchesWord(name, term))) {
+      return 3;
+    }
+    if (
+      names.some((name) =>
+        name.split(WORD_BREAK).some((word) => matchesWord(word, term)),
+      )
+    ) {
+      return 4;
+    }
+    return 5;
+  };
+  return [...byTitle, ...aliasHits]
+    .map((item) => ({ item, rank: priority(item) }))
+    .toSorted((a, b) => a.rank - b.rank)
+    .filter(
+      ({ item }, index) =>
+        index < MOST_ANSWERS_TO_A_WORD || titleHits.has(item),
+    )
+    .map(({ item }) => result(item));
+};

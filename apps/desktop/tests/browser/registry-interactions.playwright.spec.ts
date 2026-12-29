@@ -118,8 +118,7 @@ type BoundaryMode =
   | "reject-first-state"
   | "defer-first-state"
   | "reject-first-connect"
-  | "reject-first-activity"
-  | "reject-disconnect";
+  | "reject-first-activity";
 type BoundaryOptions = {
   mode?: BoundaryMode;
   welcome?: boolean;
@@ -281,12 +280,7 @@ const installNativeBoundary = async (
         resolveFirstSearch?.(searchResponse),
       );
       return {
-        account_disconnect: () => {
-          if (initialMode === "reject-disconnect") {
-            throw new TypeError("Deliberate disconnect failure");
-          }
-          return "erased";
-        },
+        account_disconnect: () => "erased",
         account_record_use: (args) => {
           activityCount += 1;
           if (Object.keys(args).length !== 0) {
@@ -1543,8 +1537,8 @@ for (const language of ["en", "ar"] as const) {
     });
 
     for (const surface of ["settings", "registry"] as const) {
-      for (const mode of ["normal", "reject-disconnect"] as const) {
-        test(`${surface} missing device key reconnect ${mode} clears credentials before opening the account`, async ({
+      for (const mode of ["normal", "reject-first-connect"] as const) {
+        test(`${surface} missing device key reconnect ${mode} opens browser approval without disconnecting`, async ({
           page,
         }) => {
           await installNativeBoundary(
@@ -1587,15 +1581,13 @@ for (const language of ["en", "ar"] as const) {
                 command === "account_disconnect" ||
                 command === "open_stella_account",
             );
-          if (mode === "normal") {
-            await expect.poll(accountActions).toEqual([
-              { command: "account_disconnect", args: {} },
-              { command: "open_stella_account", args: {} },
-            ]);
-          } else {
+          await expect
+            .poll(accountActions)
+            .toEqual([{ command: "open_stella_account", args: {} }]);
+          if (mode === "reject-first-connect") {
             const error =
               surface === "settings"
-                ? messages.settings.errorDisconnectAccount
+                ? messages.settings.errorOpenStellaWeb
                 : messages.clipboard.registryErrorConnect;
             if (surface === "settings") {
               await expect(
@@ -1604,9 +1596,6 @@ for (const language of ["en", "ar"] as const) {
             } else {
               await expect(area.getByRole("alert")).toHaveText(error);
             }
-            expect(await accountActions()).toEqual([
-              { command: "account_disconnect", args: {} },
-            ]);
             await expect(
               area.getByRole("button", {
                 name:

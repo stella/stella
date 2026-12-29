@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Otwórz stella, aby je przeczytać.",
       "chatShared": "Otwórz stella, aby przeczytać czat.",
+      "draftKept": "Otwórz stella, aby pobrać swoją wersję roboczą, zanim zostanie usunięta.",
       "inboxItem": "Otwórz stella, aby zobaczyć szczegóły.",
       "localRunLimitReset": "Otwórz stella, aby kontynuować czat.",
       "mention": "Otwórz stella, aby przeczytać komentarz.",
@@ -95,6 +96,8 @@
     "chatComment": "W czacie dodano nowy komentarz",
     "chatShared": "Udostępniono Ci czat",
     "comment": "Do zadania dodano nowy komentarz",
+    "draftKept": "Twoja zapisana wersja robocza została zachowana po usunięciu",
+    "inboundEmailRefused": "E-mail wysłany do sprawy nie został zapisany",
     "inboxItemPassedOn": "Przekazano Ci element",
     "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
     "mention": "Wspomniano o Tobie w komentarzu",

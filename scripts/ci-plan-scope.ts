@@ -17,6 +17,13 @@ import {
   requiresLandingBuild,
   requiresPackageChecks,
 } from "./ci-package-scope";
+import {
+  ENTRY_SCOPED_OUTPUTS,
+  gitIsAncestor,
+  narrowToEntry,
+  readBranchRules,
+  resolveEntryBase,
+} from "./ci-queue-entry-scope";
 import { cachedForRepository } from "./ci-repository-cache";
 import {
   isNonRuntimeSourceFile,
@@ -661,6 +668,11 @@ export const STACK_REDACTION_BROWSER_INPUTS = [
   ".github/workflows/ci.yml",
 ] as const;
 
+const RUST_SETUP_INPUTS = [
+  ".github/actions/setup-rust/*",
+  "scripts/retry.sh",
+] as const;
+
 export const DESKTOP_WINDOWS_DRY_RUN_INPUTS = [
   "VERSION",
   "apps/desktop/*",
@@ -682,7 +694,7 @@ export const DESKTOP_WINDOWS_DRY_RUN_INPUTS = [
   "scripts/check-api-deployment.ts",
   "scripts/check-release-publication-source.sh",
   "scripts/gh-retry.sh",
-  "scripts/retry.sh",
+  ...RUST_SETUP_INPUTS,
   "scripts/build-desktop-dmg.sh",
   ".github/actions/desktop-windows-build/*",
   ".github/workflows/release-desktop.yml",
@@ -936,7 +948,7 @@ const DESKTOP_RUST_INPUTS = [
   "scripts/ci/test-windows-primitives.sh",
   "scripts/ci/vulkan-sdk.sh",
   "scripts/env-dependency-readers.ts",
-  "scripts/retry.sh",
+  ...RUST_SETUP_INPUTS,
   "scripts/rust-source-mask.ts",
   "scripts/source-line-number.ts",
 ];
@@ -1785,6 +1797,7 @@ export const OUTPUT_RULES = {
           "packages/pst-reader/*",
           "packages/recording-wasm/*",
           "packages/pdf-engine/*",
+          ...RUST_SETUP_INPUTS,
           "scripts/ci/prepare-wasm-rust.sh",
           "scripts/ci/wasm-locks.ts",
           "scripts/ci/wasm-rust.sh",
@@ -1965,14 +1978,13 @@ const git = (args: readonly string[]) => {
   return result.exitCode === 0 ? result.stdout : undefined;
 };
 
-if (import.meta.main) {
+/** The scope of everything that changed between `baseRef` and HEAD. */
+const scopeSince = (baseRef: string) => {
   const eventName = Bun.env["EVENT_NAME"] ?? "";
   const heavyOnly = (Bun.env["HEAVY_ONLY"] ?? "false") === TRUE;
   let comparisonBase = "";
   let scopeUnknown = false;
   let changedFiles: string[] = [];
-  const baseRef =
-    Bun.env["BASE_SHA"] || `origin/${Bun.env["BASE_REF"] ?? "main"}`;
   if (eventName !== "workflow_dispatch" && !heavyOnly) {
     const mergeBase = git(["merge-base", baseRef, "HEAD"]);
     if (mergeBase === undefined) {
@@ -1994,12 +2006,6 @@ if (import.meta.main) {
       }
     }
   }
-  const runnerTemp = Bun.env["RUNNER_TEMP"] ?? ".";
-  mkdirSync(runnerTemp, { recursive: true });
-  writeFileSync(
-    path.join(runnerTemp, "api-test-changed-paths"),
-    changedFiles.length === 0 ? "" : `${changedFiles.join("\0")}\0`,
-  );
   const resolved =
     changedFiles.length === 0
       ? undefined
@@ -2020,6 +2026,56 @@ if (import.meta.main) {
     headRepoFork: Bun.env["HEAD_REPO_FORK"] === TRUE,
     versionChangedInHead,
   });
+  return { scope, changedFiles, comparisonBase };
+};
+
+/** Drops the desktop jobs only the entries ahead in the merge queue need. */
+const scopeForEntry = (target: ReturnType<typeof scopeSince>) => {
+  const entryBase = Bun.env["ENTRY_BASE_SHA"] ?? "";
+  if (ENTRY_SCOPED_OUTPUTS.every((output) => target.scope[output] !== TRUE)) {
+    if (entryBase !== "") {
+      console.log(
+        `Desktop jobs: none needed since the target base ${target.comparisonBase}; the entry ahead is ${entryBase}.`,
+      );
+    }
+    return target.scope;
+  }
+  const resolved = resolveEntryBase({
+    eventName: Bun.env["EVENT_NAME"] ?? "",
+    entryBase,
+    targetBase: target.comparisonBase,
+    isAncestor: gitIsAncestor,
+    readRules: () => readBranchRules(Bun.env),
+  });
+  if (resolved.type === "target") {
+    console.log(
+      `Desktop jobs compare against the target base ${target.comparisonBase}, not the entry ahead ${entryBase || "(none)"}: ${resolved.reason}.`,
+    );
+    return target.scope;
+  }
+  const scope = narrowToEntry(target.scope, scopeSince(resolved.base).scope);
+  const outcome = ENTRY_SCOPED_OUTPUTS.map(
+    (output) => `${output} ${target.scope[output]} -> ${scope[output]}`,
+  ).join(", ");
+  console.log(
+    `Desktop jobs compare against the entry ahead ${resolved.base}: ${outcome}.`,
+  );
+  return scope;
+};
+
+if (import.meta.main) {
+  const target = scopeSince(
+    Bun.env["BASE_SHA"] || `origin/${Bun.env["BASE_REF"] ?? "main"}`,
+  );
+  const runnerTemp = Bun.env["RUNNER_TEMP"] ?? ".";
+  mkdirSync(runnerTemp, { recursive: true });
+  writeFileSync(
+    path.join(runnerTemp, "api-test-changed-paths"),
+    target.changedFiles.length === 0
+      ? ""
+      : `${target.changedFiles.join("\0")}\0`,
+  );
+  const scope = scopeForEntry(target);
   const output = `${scopeOutputLines(scope).join("\n")}\n`;
   writeFileSync(
     path.join(runnerTemp, "changed-scope.json"),

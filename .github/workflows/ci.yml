@@ -1088,6 +1088,10 @@ jobs:
           BASE_SHA: ${{ steps.target-base.outputs.base_sha }}
           EVENT_NAME: ${{ github.event_name }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          # The desktop jobs alone compare against the entry ahead.
+          ENTRY_BASE_SHA: ${{ steps.patch-id.outputs.entry_base_sha }}
+          MERGE_GROUP_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          GH_TOKEN: ${{ github.event_name == 'merge_group' && github.token || '' }}
           SUITE_DEPTH: ${{ steps.depth.outputs.suite_depth }}
           ARMED: ${{ steps.completed-depth.outputs.armed }}
           HEAD_REPO_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
@@ -1123,9 +1127,8 @@ jobs:
         with:
           bun-version-file: package.json
 
-      - name: Install planner dependencies
-        id: planner-deps
-        if: >-
+      - name: Checkout workflow actions
+        if: &planner_install_if >-
           steps.completed-depth.outputs.run_required != 'false'
           && (
           inputs.heavy_only == true
@@ -1138,8 +1141,26 @@ jobs:
           && steps.changed-files.outputs.api_scope_unknown != 'true'
           )
           )
+        timeout-minutes: 3
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with: &workflow_actions_source
+          ref: ${{ github.workflow_sha }}
+          path: .git/workflow-actions
+          persist-credentials: false
+          first-attempt-timeout-seconds: "50"
+          second-attempt-timeout-seconds: "50"
+          sparse-checkout: |
+            .github/actions
+            packages/sha256/src/node.ts
+            scripts/ci-store-save.ts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Install planner dependencies
+        id: planner-deps
+        if: *planner_install_if
         continue-on-error: true
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
           log-file: "${{ runner.temp }}/bun-install/planner.log"
@@ -1798,8 +1819,19 @@ jobs:
         uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           persist-credentials: false
+          # One commit with all its files: fetching their contents at once
+          # saves the second round a blobless checkout makes.
+          filter: ""
           submodules: recursive
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      # Shared actions run from the workflow's own commit; a pinned run tests another
+      # one. `$/` does the same, but downloads the whole repository before the job.
+      - &checkout_workflow_actions
+        name: Checkout workflow actions
+        timeout-minutes: 3
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with: *workflow_actions_source
 
       # The manifest binds the outputs to this exact commit, so the commit is
       # the input identity: a re-run of the same tree skips the generators.
@@ -1837,7 +1869,7 @@ jobs:
           bun-version-file: package.json
       - name: Install generated source dependencies
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -1888,7 +1920,7 @@ jobs:
     needs: ci-plan
     if: ${{ !cancelled() && inputs.heavy_only != true && inputs.pr_depth_only != true && github.event_name == 'pull_request' && github.event.pull_request.draft != true && github.event.action != 'enqueued' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     permissions:
       contents: read
     steps:
@@ -1911,6 +1943,12 @@ jobs:
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
+      - name: Checkout workflow actions
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with: *workflow_actions_source
 
       - &setup_bun_package_json
         name: Setup Bun
@@ -1964,7 +2002,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: ${{ !cancelled() }}
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
           log-file: "${{ runner.temp }}/bun-install/ci-quick-checks.log"
@@ -2126,24 +2164,38 @@ jobs:
       agent-sandbox-docker: ${{ steps.install.outcome == 'success' && steps.protocol.outcome == 'success' && steps.pull.outcome == 'success' && steps.image.outcome == 'success' && steps.network.outcome == 'success' && steps.canary.outcome == 'success' && steps.isolation.outcome == 'success' && steps.assert-cleanup.outcome == 'success' && steps.cleanup.outcome == 'success' && 'success' || 'failure' }}
       api-image-deps: ${{ steps.api-deps.outcome }}
     steps:
-      # Bound each attempt. Only the first may fail without failing the job.
+      # Only the first step may fail without failing the job. A slow or silent
+      # download ends after its limit and starts again on a new connection. The
+      # limit counts for each connection: the action's first attempt ends two and
+      # lets a third run, 10 to 20 seconds apart, so that one still has time for
+      # a healthy download. The second attempt runs where the first fails early.
+      # The second step gives its first one longer, for a machine that is only slow.
       - &timed_checkout
         name: Checkout
         id: checkout
         timeout-minutes: 3
         continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: &timed_inputs
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+          filter: ""
+          first-attempt-timeout-seconds: "50"
+          second-attempt-timeout-seconds: "50"
 
       - &timed_checkout_retry
         name: Retry checkout
         id: checkout-retry
         if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
         timeout-minutes: 3
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: *timed_inputs
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          persist-credentials: false
+          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+          filter: ""
+          first-attempt-timeout-seconds: "100"
+
+      - *checkout_workflow_actions
 
       - &setup_bun_from_manifest
         name: Setup Bun
@@ -2154,9 +2206,8 @@ jobs:
       - name: Install dependencies
         id: install
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/agent-engine...","--filter","stella"]'
         env:
           NPM_TOKEN: ""
@@ -2358,6 +2409,16 @@ jobs:
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - &checkout_workflow_actions_after_checkout
+        name: Checkout workflow actions
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 3
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        env:
+          CI_CHECK_KIND: CONTEXTUAL
+          CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
+        with: *workflow_actions_source
+
       - name: Setup Bun
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -2366,6 +2427,7 @@ jobs:
 
       - name: Turbo remote cache
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
+        continue-on-error: true
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
@@ -2376,7 +2438,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -2741,6 +2803,8 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - *checkout_workflow_actions_after_checkout
+
       - &checks_setup_bun
         name: Setup Bun
         env:
@@ -2764,6 +2828,7 @@ jobs:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
+        continue-on-error: true
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
@@ -2774,7 +2839,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -2923,6 +2988,8 @@ jobs:
     steps:
       - *checks_checkout
       - *checks_checkout_prefetch
+
+      - *checkout_workflow_actions_after_checkout
 
       - *checks_setup_bun
 
@@ -3120,7 +3187,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (steps.standalone_lockfiles.outcome == 'success' || steps.static_receipts.outputs.reuse_standalone_lockfiles == 'true') && (!(github.event_name != 'workflow_dispatch' && needs.ci-plan.outputs.lockfile_ages_required == 'true') || steps.lockfile_ages.outcome == 'success') }}
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -3269,6 +3336,8 @@ jobs:
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - *checkout_workflow_actions
+
       - name: Download planned API test durations
         if: startsWith(matrix.shard, 'api-') && needs.ci-plan.outputs.api_test_durations_hash != 'missing'
         env:
@@ -3297,6 +3366,7 @@ jobs:
 
       - name: Turbo remote cache
         if: needs.ci-plan.outputs.package_checks_required == 'true'
+        continue-on-error: true
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
@@ -3306,7 +3376,7 @@ jobs:
 
       - name: Install dependencies
         if: needs.ci-plan.outputs.package_checks_required == 'true'
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -3576,12 +3646,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - *checkout_workflow_actions
+
       - *setup_bun_from_manifest
 
       - name: Install API script dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/api"]'
           log-file: "${{ runner.temp }}/bun-install/api-test-durations.log"
         env:
@@ -3703,6 +3774,8 @@ jobs:
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - *checkout_workflow_actions
+
       - name: Check desktop browser test scope
         id: desktop-browser-tests
         env:
@@ -3807,6 +3880,7 @@ jobs:
 
       - name: Turbo remote cache
         if: *browser_tests_required
+        continue-on-error: true
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
@@ -3816,7 +3890,7 @@ jobs:
 
       - name: Install dependencies
         if: *browser_tests_required
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -4001,7 +4075,7 @@ jobs:
       matrix:
         shard: [lib, handlers, rest]
     runs-on: ubuntu-24.04
-    timeout-minutes: 32
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: read
@@ -4026,6 +4100,8 @@ jobs:
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - &code_quality_turbo_cache
@@ -4033,6 +4109,7 @@ jobs:
         # code-quality runs cacheable workspace and root checks. Restore the
         # same artifact store as ci-checks instead of rebuilding on every
         # ephemeral runner; the job is restricted to trusted code above.
+        continue-on-error: true
         uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
@@ -4041,7 +4118,7 @@ jobs:
           use-relative-cache-path: "true"
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -4234,12 +4311,14 @@ jobs:
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - *code_quality_turbo_cache
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -4568,7 +4647,7 @@ jobs:
       )
     # The corpus engine image is arm64 only (QUICKWIT_V093_RUNTIME).
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 22
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: read
@@ -4576,6 +4655,8 @@ jobs:
     steps:
       - *timed_checkout
       - *timed_checkout_retry
+
+      - *checkout_workflow_actions
 
       - *setup_bun_package_json
 
@@ -4598,9 +4679,8 @@ jobs:
         run: docker logout ghcr.io
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
           NPM_TOKEN: ""
@@ -4744,7 +4824,7 @@ jobs:
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
 
       - name: Install dependencies
         timeout-minutes: 2
@@ -4797,21 +4877,27 @@ jobs:
         id: checkout
         timeout-minutes: 3
         continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: &migration_inputs
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
           persist-credentials: false
+          filter: ""
+          first-attempt-timeout-seconds: "50"
+          second-attempt-timeout-seconds: "50"
 
       - name: Retry checkout
         id: checkout-retry
         if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
         timeout-minutes: 3
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: *migration_inputs
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          persist-credentials: false
+          filter: ""
+          first-attempt-timeout-seconds: "100"
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
 
       - *login_test_service_registry
 
@@ -4948,7 +5034,7 @@ jobs:
     # The rehearsal step's budget plus the setup before it (checkout, install,
     # and each setup step's own deadline, image pulls included);
     # scripts/rehearse-migration-upgrade.test.ts derives both.
-    timeout-minutes: 88
+    timeout-minutes: 91
     permissions:
       contents: read
       packages: read # pull the promoted release's API image
@@ -4958,15 +5044,20 @@ jobs:
         uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           persist-credentials: false
+          # One commit with all its files: fetching their contents at once
+          # saves the second round a blobless checkout makes.
+          filter: ""
           # The candidate image bundles the template-pack content submodule;
           # its runtime-asset smoke fails without it.
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -5089,11 +5180,13 @@ jobs:
       - *timed_checkout
       - *timed_checkout_retry
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - &ci_install_frozen_no_scripts
         name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -5150,6 +5243,8 @@ jobs:
 
       - *full_checkout_input_sha
       - *full_checkout_input_sha_prefetch
+
+      - *checkout_workflow_actions
 
       - *setup_bun_package_json
 
@@ -5210,10 +5305,12 @@ jobs:
       - *timed_checkout
       - *timed_checkout_retry
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -5318,7 +5415,7 @@ jobs:
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           bun-version-file: package.json
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
 
       - &checkout_workflow_tooling
         name: Checkout workflow tooling
@@ -5394,6 +5491,8 @@ jobs:
       - *timed_checkout
       - *timed_checkout_retry
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - *ci_install_frozen_no_scripts
@@ -5406,7 +5505,7 @@ jobs:
 
       - name: Start the phone bundles in the app's engine
         timeout-minutes: 20
-        uses: $/.github/actions/mobile-bundle-start
+        uses: ./.git/workflow-actions/.github/actions/mobile-bundle-start
         with:
           dist: apps/mobile/dist
 
@@ -5452,12 +5551,13 @@ jobs:
       - *timed_checkout
       - *timed_checkout_retry
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/landing...","--filter","@stll/cli...","--filter","stella"]'
         env:
           # .npmrc references NPM_TOKEN, but PR installs must not expose
@@ -5496,6 +5596,8 @@ jobs:
     steps:
       - *timed_checkout
       - *timed_checkout_retry
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - *ci_install_frozen_no_scripts
@@ -5534,7 +5636,7 @@ jobs:
         mode: [network-baseline-1, network-baseline-2, phone-layouts]
     runs-on: ubuntu-24.04
     # One checkout retry and the deadlines of the steps one leg runs.
-    timeout-minutes: 42
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read
@@ -5559,6 +5661,8 @@ jobs:
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
+      - *checkout_workflow_actions
 
       - *setup_bun_package_json
 
@@ -5699,12 +5803,12 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: network-baseline, 68m of phase deadlines (incl. the 21m
+    # Longest leg: network-baseline, 74m of phase deadlines (incl. the 21m
     # production stack, whose service, browser and artifact pulls retry within
     # their budget, and 10m to fetch the comparison budget) + 2m cancellation
     # and post hooks. Playwright uses measured p95/max plus the task registry
     # margin.
-    timeout-minutes: 70
+    timeout-minutes: 76
     permissions:
       contents: read
       packages: read
@@ -5737,14 +5841,18 @@ jobs:
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
+      - *checkout_workflow_actions
+
+      # A stalled cache download is tried up to 4 times, 30 s each; after that
+      # setup-bun downloads Bun from its releases. 4 minutes let that finish.
       - name: Setup Bun
-        timeout-minutes: 1
+        timeout-minutes: 4
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
           installer-budget-ms: "90000"
@@ -5955,6 +6063,8 @@ jobs:
       - *timed_checkout
       - *timed_checkout_retry
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - *ci_install_frozen_no_scripts
@@ -6011,6 +6121,8 @@ jobs:
     steps:
       - *timed_checkout
       - *timed_checkout_retry
+
+      - *checkout_workflow_actions
 
       - *setup_bun_package_json
 
@@ -6211,10 +6323,12 @@ jobs:
       - *timed_checkout
       - *timed_checkout_retry
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/landing...","--filter","@stll/cli...","--filter","stella"]'
         env:
@@ -6356,12 +6470,13 @@ jobs:
       - *timed_checkout
       - *timed_checkout_retry
 
+      - *checkout_workflow_actions
+
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/playwright-tools","--filter","!stella"]'
         env:
           NPM_TOKEN: ""
@@ -6422,6 +6537,9 @@ jobs:
         uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           persist-credentials: false
+          # One commit with all its files: fetching their contents at once
+          # saves the second round a blobless checkout makes.
+          filter: ""
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           submodules: true
 
@@ -6606,15 +6724,49 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: *windows_dry_run_inputs
 
+      - &native_workflow_actions
+        name: Checkout workflow actions
+        id: workflow-actions
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .git/workflow-actions
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            packages/sha256/src/node.ts
+            scripts/ci-store-save.ts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+
+      - &native_workflow_actions_retry
+        name: Retry checkout of workflow actions
+        if: ${{ !cancelled() && steps.workflow-actions.outcome != 'success' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .git/workflow-actions
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            packages/sha256/src/node.ts
+            scripts/ci-store-save.ts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+
       - name: Setup Bun with install cache
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: ${{ matrix.target == 'x86_64-pc-windows-msvc' && 'save' || 'restore' }}
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts...","--filter","@stll/desktop...","--filter","!stella"]'
           log-file: "${{ runner.temp }}/bun-install/desktop-windows-dry-run-${{ matrix.target }}.log"
         env:
@@ -6631,7 +6783,8 @@ jobs:
           if-no-files-found: ignore
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        timeout-minutes: 8
+        uses: ./.git/workflow-actions/.github/actions/setup-rust
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.target }}
@@ -6652,16 +6805,38 @@ jobs:
           WINDOWS_BUILD_PROFILE: dry-run;prod;0.0.0;${{ matrix.target }};release;nsis
         run: bun scripts/ci-windows-dry-run-result.ts
 
+      # Every run stamps: the Rust cache key hashes the stamped lockfile.
       - name: Stamp dry-run metadata
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
         env:
           VERSION: 0.0.0
           CHANNEL: prod
         run: bun scripts/desktop-release-step.ts stamp
 
+      # Only main saves the Rust cache that the merge queue restores, so a reused
+      # receipt must not leave it missing. The cache action reports a failed
+      # lookup as a miss; the cache list tells the two apart.
+      - name: Check that main still has the Rust build cache
+        id: saved-build
+        if: github.ref == 'refs/heads/main' && steps.receipt.outputs.reused == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: &windows_rust_cache_key ${{ runner.os }}-desktop-rust-${{ github.job }}-${{ matrix.target }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+        run: |
+          if ! entries=$(bash scripts/gh-retry.sh api --method GET "repos/$GITHUB_REPOSITORY/actions/caches" \
+            -f key="$CACHE_KEY" -f ref=refs/heads/main \
+            --jq '[.actions_caches[] | select(.key == env.CACHE_KEY)] | length'); then
+            echo "::warning title=windows-build-cache::Could not list the Rust build cache; the queue receipt stands and nothing is rebuilt."
+          elif [[ "$entries" == 0 ]]; then
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+            echo "The Rust build cache is missing; building to save it again."
+          fi
+
       - name: Restore Rust dependencies and build artifacts
         id: rust-cache
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
+        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -6669,26 +6844,26 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/git/db
             apps/desktop/src-tauri/target
-          key: ${{ runner.os }}-desktop-rust-${{ github.job }}-${{ matrix.target }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          key: *windows_rust_cache_key
           restore-keys: |
             ${{ runner.os }}-desktop-rust-${{ github.job }}-${{ matrix.target }}-
 
       # The build action compiles offline; the locked crates download here,
       # retried as a unit. Both targets: an ARM64 build's scripts run on x64.
       - name: Fetch Rust dependencies
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
+        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true'
         timeout-minutes: 10
         run: bash scripts/retry.sh cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
 
       - name: Install the Vulkan SDK
-        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true')
+        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true')
         timeout-minutes: 20
         uses: ./.github/actions/setup-vulkan-sdk
         with:
           cache: use
 
       - name: Exercise Windows desktop release build
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
+        if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true'
         uses: ./.github/actions/desktop-windows-build
         with:
           dry-run: "true"
@@ -6700,12 +6875,12 @@ jobs:
           script-path: ${{ github.workspace }}/scripts/desktop-release-step.ts
 
       - name: Check the executable delay-loads the Vulkan loader
-        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true')
+        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true' || steps.saved-build.outputs.missing == 'true')
         shell: pwsh
         run: ./scripts/ci/check-windows-delay-load.ps1 -Executable apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/stella-desktop.exe
 
-      # A reused receipt skips the restore and builds nothing to save.
       - name: Save Rust dependencies and build artifacts
+        id: rust-save
         if: github.ref == 'refs/heads/main' && steps.rust-cache.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -6715,6 +6890,24 @@ jobs:
             ~/.cargo/git/db
             apps/desktop/src-tauri/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
+      # A changed Cargo.lock leaves two sets of Rust builds, more than the cache
+      # limit holds; the list shows whether GitHub drops the old set first.
+      - name: Report the cache room after a lockfile change
+        if: steps.rust-save.outcome == 'success' && steps.rust-cache.outputs.cache-matched-key != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/caches?sort=size_in_bytes&direction=desc&per_page=100" --jq '
+            .actions_caches
+            | (map(.size_in_bytes) | add / 1048576 | floor) as $total
+            | (if $total > 10240
+              then "::warning title=cache-room::The Rust builds of a new Cargo.lock joined the old ones: the 100 largest caches take \($total) of 10240 MiB."
+              else empty end),
+              (.[:15][] | "\(.size_in_bytes / 1048576 | floor) MiB, read \(.last_accessed_at), \(.ref), \(.key)")'
 
       - name: Upload successful queue dry-run receipt
         if: success() && github.event_name == 'merge_group' && steps.receipt.outcome == 'success' && steps.receipt.outputs.key != ''
@@ -6749,15 +6942,39 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *timed_checkout
-      - *timed_checkout_retry
+      # The shared checkout limits downloads only on Linux. Bound each native attempt here.
+      - &native_checkout
+        name: Checkout
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &native_inputs
+          persist-credentials: false
+          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
-      - *setup_bun_package_json
+      - &native_checkout_retry
+        name: Retry checkout
+        id: checkout-retry
+        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *native_inputs
+
+      - *native_workflow_actions
+
+      - *native_workflow_actions_retry
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
 
       - name: Install scripts workspace dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine..."]'
           log-file: "${{ runner.temp }}/bun-install/scripts.log"
         env:
@@ -6795,12 +7012,13 @@ jobs:
       - *timed_checkout
       - *timed_checkout_retry
 
+      - *checkout_workflow_actions
+
       - *setup_bun_from_manifest
 
       - name: Install dependencies
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scan-engine","--filter","stella"]'
           log-file: "${{ runner.temp }}/bun-install/scan-engine-wasm.log"
         env:
@@ -6809,7 +7027,8 @@ jobs:
       - *upload_failed_bun_install_logs
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        timeout-minutes: 8
+        uses: ./.git/workflow-actions/.github/actions/setup-rust
         with:
           toolchain: 1.100.1
           targets: wasm32-unknown-unknown
@@ -6945,12 +7164,17 @@ jobs:
       STELLA_SIGNING_FIXTURE_PREFIX: stella-ci-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
-      - *timed_checkout
-      - *timed_checkout_retry
+      - *native_checkout
+      - *native_checkout_retry
+
+      - *native_workflow_actions
+
+      - *native_workflow_actions_retry
 
       - &desktop_rust_toolchain
         name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        timeout-minutes: 8
+        uses: ./.git/workflow-actions/.github/actions/setup-rust
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.target }}
@@ -7036,9 +7260,11 @@ jobs:
 
       - name: Setup Bun for the desktop transport smoke
         if: matrix.os == 'macos'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          bun-version-file: "package.json"
+          bun-version-file: package.json
+          executable-cache: warm
+          install-cache: none
 
       # The crate fetch above unpacked the cited crates' sources; this script
       # imports no packages, so it runs before any install.
@@ -7048,9 +7274,8 @@ jobs:
 
       - name: Install desktop transport smoke dependencies
         if: matrix.os == 'macos'
-        uses: $/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/api"]'
         env:
           NPM_TOKEN: ""
@@ -7128,8 +7353,10 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *timed_checkout
-      - *timed_checkout_retry
+      - *native_checkout
+      - *native_checkout_retry
+      - *native_workflow_actions
+      - *native_workflow_actions_retry
       - *desktop_rust_toolchain
       - *desktop_rust_cache
       - *desktop_rust_fetch
@@ -7180,7 +7407,7 @@ jobs:
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies
@@ -7501,7 +7728,7 @@ jobs:
     needs: ci-plan
     if: ${{ !cancelled() && inputs.heavy_only != true && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     permissions:
       contents: read
       actions: write
@@ -7766,7 +7993,7 @@ jobs:
         if: failure() && steps.outcome.outcome == 'failure'
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: .workflow-tooling/package.json
 
       - name: Digest failed steps

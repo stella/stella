@@ -1422,7 +1422,9 @@ describe("validateMessage", () => {
     if (Result.isError(result)) {
       throw result.error;
     }
-    expect(result.value.message.parts.at(0)).toMatchObject(stored);
+    expect(result.value.message.parts.at(0)).toEqual(
+      expect.objectContaining(stored),
+    );
   });
 
   test("legacy history and continuation keep the same owners across tool registrations", async () => {
@@ -4256,6 +4258,7 @@ const SEND_FIELD_WHEN_QUEUED = {
   devModelId: "kept",
   docxEditRepresentation: "kept",
   editApplyMode: "kept",
+  expectedThread: "left_out",
   message: "kept",
   runId: "left_out",
   runMode: "kept",

@@ -96,6 +96,7 @@ testWriteWorkflow(
                 verification: { status: "verified" },
                 unsupported: [],
                 compatibility: { status: "standard-ooxml" },
+                unresolvedTrackedChanges: { base: 0, target: 0 },
               },
             },
             readContents: readRedline,

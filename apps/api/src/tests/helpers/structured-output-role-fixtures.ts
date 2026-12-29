@@ -407,7 +407,7 @@ export const STRUCTURED_OUTPUT_ROLE_FIXTURES: readonly StructuredOutputRoleFixtu
       outputSchema: "referenceGradeSchema",
       schema: referenceGradeSchema,
       answer:
-        '{"findings":[{"positionId":"pos-liability-cap","assessment":"different","consensus":"consistent","rationale":"The target caps liability at 50% of the annual fees, while the standard caps it at 100%.","recommendation":"Raise the liability cap to 100% of the annual fees.","impact":"unfavourable","direction":"higher-favours-target-side","delta":{"targetValue":{"text":"50 % of the annual fees","value":50,"unit":"%","blockId":"b-41"},"standardValue":{"text":"100 % of the annual fees","value":100,"unit":"%","blockId":"r-12"},"items":[],"term":"liability cap","inTarget":true,"inStandard":true},"proposedText":"The Supplier\'s aggregate liability shall not exceed 100 % of the annual fees.","targetCitations":[{"blockId":"b-41"}]}]}',
+        '{"findings":[{"positionId":"pos-liability-cap","assessment":"different","consensus":"consistent","rationale":"The target caps liability at 50% of the annual fees, while the standard caps it at 100%.","recommendation":"Raise the liability cap to 100% of the annual fees.","impact":"unfavourable","direction":"higher-favours-target-side","delta":{"targetValue":{"text":"50 % of the annual fees","value":50,"unit":"%","blockId":"b-41"},"standardValue":{"text":"100 % of the annual fees","value":100,"unit":"%","blockId":"r-12"},"items":[],"term":"liability cap","inTarget":true,"inStandard":true},"proposedText":"The Supplier\'s aggregate liability shall not exceed 100 % of the annual fees.","replacedBlockId":null,"targetCitations":[{"blockId":"b-41"}]}]}',
     },
     {
       file: "lib/document-translation/ai.ts",
@@ -546,6 +546,6 @@ export const STRUCTURED_OUTPUT_ROLE_FIXTURES: readonly StructuredOutputRoleFixtu
       outputSchema: "tierMatchBatchSchema",
       schema: tierMatchBatchSchema,
       answer:
-        '{"verdicts":[{"item":1,"tier":"compliant","rationale":"The governing law is Czech law, as the ideal requires."},{"item":2,"tier":"deviation","rationale":"Unlimited liability for indirect damages crosses the first red line.","matched":{"kind":"redLine","rank":0}}]}',
+        '{"verdicts":[{"item":1,"tier":"compliant","rationale":"The governing law is Czech law, as the ideal requires."},{"item":2,"tier":"deviation","rationale":"Unlimited liability for indirect damages crosses the first red line.","matched":{"kind":"redLine","rank":0},"deviatingPassage":"P2"}]}',
     },
   ];

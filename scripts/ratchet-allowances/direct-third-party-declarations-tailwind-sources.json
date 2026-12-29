@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "check:tailwind-sources asks Tailwind itself which unscanned names are utilities. The root declares the catalog version the apps already use, so the lockfile resolves no new package."
+}

@@ -190,7 +190,7 @@ test("so does the page of a file's thread", async () => {
         userId: ids.userA1,
         organizationId: ids.orgA,
         orgAIConfig: null,
-        webSearchAvailable: false,
+        webResearch: "none",
         thread: {
           id: threadId,
           chatModel: null,

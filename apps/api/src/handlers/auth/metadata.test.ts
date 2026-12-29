@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { ANNOUNCED_REQUEST_FIELDS } from "@stll/api-contract/announced-request-fields";
+
 import {
   AGENT_AUTH_IDENTITY_PATH,
   AGENT_AUTH_IDENTITY_TYPES,
@@ -195,6 +197,18 @@ describe("OAuth authorization server metadata", () => {
 });
 
 describe("auth capabilities", () => {
+  test("lists the request fields this server takes, for apps newer or older than it", async () => {
+    const response = await server.fetch(
+      new Request("http://localhost/auth/capabilities"),
+    );
+    const { requestFields } = v.parse(
+      v.object({ requestFields: v.array(v.string()) }),
+      await response.json(),
+    );
+    expect(requestFields).toEqual([...ANNOUNCED_REQUEST_FIELDS]);
+    expect(requestFields).toContain("chat.expectedThread");
+  });
+
   test("reports social providers as unavailable when provider credentials are not configured", async () => {
     const response = await server.fetch(
       new Request("http://localhost/auth/capabilities"),

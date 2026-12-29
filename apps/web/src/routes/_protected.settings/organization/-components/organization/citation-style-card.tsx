@@ -83,15 +83,16 @@ export const OrganizationCitationStyleCard = () => {
   return (
     <OrganizationCitationStyleRow
       title={
+        <DottedDetail
+          title={title}
+          detail={t("settings.organization.citationStyle.detail")}
+        >
+          {title}
+        </DottedDetail>
+      }
+      example={
         example && (
-          <DottedDetail
-            title={title}
-            detail={
-              <CitationStyleExampleLine example={example} id={exampleId} />
-            }
-          >
-            {title}
-          </DottedDetail>
+          <CitationStyleExampleLine compact example={example} id={exampleId} />
         )
       }
     >
@@ -101,7 +102,7 @@ export const OrganizationCitationStyleCard = () => {
         country={country}
         disabled={!canEdit || mutation.isPending}
         disabledReason={t("errors.api.forbidden")}
-        exampleId={undefined}
+        exampleId={example ? exampleId : undefined}
         labelledBy={CITATION_STYLE_LABEL_ID}
         onChange={(next) => {
           mutation.mutate(next);

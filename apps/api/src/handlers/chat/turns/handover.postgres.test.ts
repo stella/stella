@@ -445,6 +445,7 @@ const startOwner = async ({
     bound: chatTurnRunBoundOf(CHAT_RUN_TARGET_KIND.local),
     mode: CHAT_TURN_BOUNDARY_MODE.rawOverride,
     owner: {
+      sender: { organizationId: owner.organizationId, role: "member" },
       flushSearchRepairs: async () => {},
       execution: seeded.execution,
       owningAssistantMessage: undefined,

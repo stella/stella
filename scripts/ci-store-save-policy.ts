@@ -8,6 +8,11 @@ import {
   parseGlobalStoreMode,
 } from "./ci-install-store";
 import { evaluate } from "./github-expression";
+import {
+  CI_INSTALL_ACTION,
+  CI_STORE_SAVE_ACTION,
+  isBunSetup,
+} from "./workflow-actions";
 import { flattenWorkflowSteps, workflowCiInstallFlags } from "./workflow-steps";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -136,7 +141,7 @@ const assertPinnedStoreRuntime = ({
 }: PinnedStoreRuntimeOptions) => {
   const setups = steps
     .slice(0, steps.indexOf(step))
-    .filter((entry) => String(entry["uses"]).startsWith("oven-sh/setup-bun@"));
+    .filter((entry) => isBunSetup(entry["uses"]));
   // Every setup pins a package.json runtime: the checkout's, or the copy the
   // trusted tooling fetch holds at workflow_sha for steps that run before the
   // checkout. The setup the store caller actually runs under is the
@@ -204,21 +209,11 @@ export const storeSaverCensus = ({
       }
       const steps = flattenWorkflowSteps(job["steps"]);
       for (const step of steps) {
-        if (
-          [
-            "$/.github/actions/ci-store-save",
-            "./.github/actions/ci-store-save",
-          ].includes(String(step["uses"]))
-        ) {
+        if (step["uses"] === CI_STORE_SAVE_ACTION) {
           assertMeasurementSave(file, step);
           continue;
         }
-        if (
-          ![
-            "$/.github/actions/ci-install",
-            "./.github/actions/ci-install",
-          ].includes(String(step["uses"]))
-        ) {
+        if (step["uses"] !== CI_INSTALL_ACTION) {
           continue;
         }
         const inputs = isRecord(step["with"]) ? step["with"] : {};
@@ -261,7 +256,7 @@ export const storeSaverCensus = ({
           if (group === undefined) {
             group = {
               scope: `${platform}/${arch}/${globalStoreMode} ${JSON.stringify(flags)}`,
-              archive: installStoreArchive({ flags, platform, arch }),
+              archive: installStoreArchive({ flags, platform }),
               callers: [],
               savers: [],
             };

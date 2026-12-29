@@ -304,6 +304,7 @@
     "markUnreadFailed": "Chat se nepodařilo označit jako nepřečtený.",
     "maxAttachmentsReached": "Maximálně {count} souborů na zprávu",
     "newChat": "Nový chat",
+    "noLongerAvailable": "Tento chat už není k dispozici.",
     "noMatchesDescription": "Žádný název chatu ani spisu neobsahuje „{search}“.",
     "noMatchesTitle": "Žádné odpovídající chaty",
     "openChatWeb": "Otevřít chat na webu",
@@ -409,6 +410,7 @@
       "yesterday": "Včera"
     },
     "send": "Odeslat",
+    "sendEarlierFileNotAnonymizable": "Dřívější zpráva v tomto chatu obsahuje přílohu, kterou stella neumí anonymizovat, takže se nic neodeslalo. Začněte nový chat.",
     "sendFailed": "Zprávu se nepodařilo odeslat. Zkuste to znovu.",
     "sendFileNotAnonymizable": "Tento chat je anonymizovaný a stella nedokázala anonymizovat jeden ze souborů, takže se nic neodeslalo. Odeberte soubor a zkuste to znovu.",
     "sendFileRefused": "Soubor se nepodařilo odeslat, takže se zpráva neodeslala. Odeberte soubor a zkuste to znovu.",
@@ -728,6 +730,7 @@
     "customer": "Odběratel",
     "documentTitle": "{documentType, select, invoice {Faktura} creditNote {Dobropis} debitNote {Vrubopis} advance {Zálohová faktura} other {Jiný doklad}}",
     "documentTitleNumbered": "{documentType, select, invoice {Faktura {number}} creditNote {Dobropis {number}} debitNote {Vrubopis {number}} advance {Zálohová faktura {number}} other {Doklad {number}}}",
+    "dueOn": "Splatnost {date}",
     "exemptionReason": "Důvod osvobození",
     "formatVersion": "{format}, verze {version}",
     "grossTotal": "Celkem s DPH",
@@ -1136,6 +1139,8 @@
       "chatComment": "<bdi>{actorName}</bdi>: nový komentář v chatu",
       "chatShared": "<bdi>{actorName}</bdi>: sdílení chatu s vámi",
       "comment": "<bdi>{actorName}</bdi>: nový komentář k úkolu",
+      "draftKept": "<bdi>{actorName}</bdi>: smazání dokumentu nebo verze, kterou jste upravovali. Váš uložený koncept zůstane k dispozici do {keptUntil}.",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nebyl uložen do spisu",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: předaná položka pro vás",
       "localRunLimitReset": "Programovací agent ve vašem počítači může pokračovat ve vašem chatu",
       "mention": "<bdi>{actorName}</bdi>: zmínka o vás v komentáři",
@@ -1177,6 +1182,14 @@
         "comment": {
           "description": "Když někdo okomentuje váš úkol nebo úkol, který jste komentovali.",
           "title": "Komentáře k úkolům"
+        },
+        "draftKept": {
+          "description": "Když někdo smaže dokument nebo verzi, kterou jste upravovali, a váš uložený koncept zůstane zachován.",
+          "title": "Uložené koncepty"
+        },
+        "inboundEmailRefused": {
+          "description": "Když se e-mail zaslaný do spisu neuloží.",
+          "title": "Neuložené e-maily"
         },
         "inboxItemPassedOn": {
           "description": "Když vám někdo předá položku.",
@@ -1529,6 +1542,7 @@
     },
     "priorityTitle": "Priorita",
     "readOnly": "Tento úkol pochází z propojeného kalendáře a zde jej nelze měnit.",
+    "renamedMeanwhile": "Někdo mezitím úkol přejmenoval: {name}. Chcete-li použít svůj název, zkuste to znovu.",
     "reopen": "Znovu otevřít",
     "reopened": "Úkol znovu otevřen",
     "retry": "Zkusit znovu",

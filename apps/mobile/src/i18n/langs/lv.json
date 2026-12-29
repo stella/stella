@@ -304,6 +304,7 @@
     "markUnreadFailed": "Tērzēšanu neizdevās atzīmēt kā neizlasītu.",
     "maxAttachmentsReached": "Maksimāli {count} faili vienā ziņojumā",
     "newChat": "Jauna tērzēšana",
+    "noLongerAvailable": "Šī tērzēšana vairs nav pieejama.",
     "noMatchesDescription": "Neviens tērzēšanas nosaukums vai lieta nesatur “{search}”.",
     "noMatchesTitle": "Nav atbilstošu tērzēšanu",
     "openChatWeb": "Atvērt tērzēšanu pārlūkā",
@@ -409,6 +410,7 @@
       "yesterday": "Vakar"
     },
     "send": "Sūtīt",
+    "sendEarlierFileNotAnonymizable": "Kādā agrākā šīs tērzēšanas ziņā ir pielikums, ko stella nevar anonimizēt, tāpēc nekas netika nosūtīts. Sāciet jaunu tērzēšanu.",
     "sendFailed": "Ziņojumu neizdevās nosūtīt. Mēģiniet vēlreiz.",
     "sendFileNotAnonymizable": "Šī tērzēšana ir anonimizēta, un stella nevarēja anonimizēt vienu no failiem, tāpēc nekas netika nosūtīts. Noņemiet failu un mēģiniet vēlreiz.",
     "sendFileRefused": "Neizdevās nosūtīt failu, tāpēc ziņa netika nosūtīta. Noņemiet failu un mēģiniet vēlreiz.",
@@ -728,6 +730,7 @@
     "customer": "Pircējs",
     "documentTitle": "{documentType, select, invoice {Rēķins} creditNote {Kredītrēķins} debitNote {Debetrēķins} advance {Avansa rēķins} other {Cits dokuments}}",
     "documentTitleNumbered": "{documentType, select, invoice {Rēķins {number}} creditNote {Kredītrēķins {number}} debitNote {Debetrēķins {number}} advance {Avansa rēķins {number}} other {Dokuments {number}}}",
+    "dueOn": "Apmaksas termiņš {date}",
     "exemptionReason": "Atbrīvojuma iemesls",
     "formatVersion": "{format}, versija {version}",
     "grossTotal": "Kopā ar PVN",
@@ -1136,6 +1139,8 @@
       "chatComment": "<bdi>{actorName}</bdi> komentēja tērzēšanā",
       "chatShared": "<bdi>{actorName}</bdi> kopīgoja ar jums tērzēšanu",
       "comment": "<bdi>{actorName}</bdi> komentēja uzdevumu",
+      "draftKept": "<bdi>{actorName}</bdi> izdzēsa dokumentu vai versiju, ko rediģējāt. Jūsu saglabātais melnraksts būs pieejams līdz {keptUntil}.",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-pasts netika saglabāts lietā",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> nodeva jums vienumu",
       "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
       "mention": "<bdi>{actorName}</bdi> pieminēja jūs komentārā",
@@ -1177,6 +1182,14 @@
         "comment": {
           "description": "Kad kāds komentē jūsu uzdevumu vai uzdevumu, kuru esat komentējis.",
           "title": "Uzdevumu komentāri"
+        },
+        "draftKept": {
+          "description": "Kad kāds izdzēš dokumentu vai versiju, ko rediģējāt, un jūsu saglabātais melnraksts paliek pieejams.",
+          "title": "Saglabātie melnraksti"
+        },
+        "inboundEmailRefused": {
+          "description": "Kad uz lietu nosūtīts e-pasts netiek saglabāts.",
+          "title": "Nesaglabātie e-pasti"
         },
         "inboxItemPassedOn": {
           "description": "Kad kāds jums nodod vienumu.",
@@ -1529,6 +1542,7 @@
     },
     "priorityTitle": "Prioritāte",
     "readOnly": "Šis uzdevums ir no pievienota kalendāra, un to šeit nevar mainīt.",
+    "renamedMeanwhile": "Uzdevums pa šo laiku tika pārdēvēts: {name}. Lai izmantotu savu nosaukumu, mēģiniet vēlreiz.",
     "reopen": "Atvērt atkārtoti",
     "reopened": "Uzdevums atvērts no jauna",
     "retry": "Mēģināt vēlreiz",
