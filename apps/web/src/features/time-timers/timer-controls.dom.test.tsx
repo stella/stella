@@ -1403,3 +1403,28 @@ test("a refusal is told although the timer it was about is gone", async () => {
   await pressFocused(panel.getByRole("button", { name: startTimer }));
   await panel.findByLabelText(messages.billing.narrative);
 });
+
+test("a refused discard stays with its step", async () => {
+  serveOneTimer();
+  const fallback = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      return request.method === "DELETE"
+        ? Response.json({ message: "Timer refused" }, { status: 409 })
+        : await fallback(request);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { view } = mountTimer(() => undefined);
+  const panel = await openPanelByKeyboard(view);
+  await pressFocused(panel.getByRole("button", { name: discard }));
+  await panel.findByRole("button", { name: messages.common.cancel });
+  await pressFocused(panel.getByRole("button", { name: discard }));
+  await panel.findByRole("alert");
+  await pressFocused(
+    panel.getByRole("button", { name: messages.common.cancel }),
+  );
+  await waitFor(() => expect(focusedControl()).toBe(messages.common.logTime));
+  expect(panel.queryAllByRole("alert")).toHaveLength(0);
+});

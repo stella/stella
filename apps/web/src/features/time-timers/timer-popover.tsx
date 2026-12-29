@@ -185,7 +185,7 @@ const TimerPanel = ({
   editor,
   entry,
   onClose,
-  onPanelChange: setPanel,
+  onPanelChange,
   onStepShown,
   panel,
 }: TimerPanelProps) => {
@@ -231,19 +231,20 @@ const TimerPanel = ({
     focusStep();
   }, [focusStep, panel]);
 
+  /** A refusal belongs to the step it was met in, so it goes with the step. */
+  const showStep = (step: TimerPanelState) => {
+    mutation.reset();
+    onPanelChange(step);
+  };
   /** Back to the timers, or out of the panel where `ended` was the last. */
   const leaveStep = (ended?: TimeTimer) => {
     const isAnyLeft =
       items === undefined || items.some((timer) => timer.id !== ended?.id);
     if (isAnyLeft) {
-      setPanel({ type: "list" });
+      showStep({ type: "list" });
       return;
     }
     onClose();
-  };
-  const openStep = (step: TimerPanelState) => {
-    mutation.reset();
-    setPanel(step);
   };
 
   switch (panel.type) {
@@ -260,10 +261,10 @@ const TimerPanel = ({
                     ? t("common.loading")
                     : null,
                   onDiscard: canDelete
-                    ? (timer) => openStep({ type: "discard", timer })
+                    ? (timer) => showStep({ type: "discard", timer })
                     : undefined,
                   onLog: canLog
-                    ? (timer) => openStep({ type: "log", timer })
+                    ? (timer) => showStep({ type: "log", timer })
                     : undefined,
                   onToggle: canUpdate ? (timer) => toggle(timer) : undefined,
                 }}
@@ -293,7 +294,7 @@ const TimerPanel = ({
                   disabled={commandPending || start.refusal !== null}
                   disabledReason={start.refusal ?? t("common.saving")}
                   onClick={containedEventHandler(() =>
-                    openStep({ type: "start" }),
+                    showStep({ type: "start" }),
                   )}
                   ref={canLog && lead !== undefined ? undefined : entry}
                   variant="ghost"
@@ -346,7 +347,7 @@ const TimerPanel = ({
             initialMatter={null}
             timer={null}
             onCancel={() => leaveStep()}
-            onDone={() => setPanel({ type: "list" })}
+            onDone={() => showStep({ type: "list" })}
           />
         </BlockingSubmissionGroup>
       );
