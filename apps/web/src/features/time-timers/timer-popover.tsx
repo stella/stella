@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -77,6 +77,25 @@ export const TimerPopover = ({
   const editor = useSingleFlight();
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<TimerPanelState>({ type: "list" });
+  const popup = useRef<HTMLDivElement>(null);
+  const isLeftForPage = useRef(false);
+
+  // Someone who closed the panel by going elsewhere on the page stays there.
+  // Base UI would bring them back: it takes a function's answer as an order.
+  const focusAfterClose = () => {
+    const focused = document.activeElement;
+    if (
+      isLeftForPage.current &&
+      focused !== null &&
+      focused !== document.body &&
+      popup.current?.contains(focused) !== true
+    ) {
+      return false;
+    }
+    // `true` returns to the trigger.
+    return focusOnClose?.() ?? true;
+  };
+
   return (
     <Popover
       open={open}
@@ -88,6 +107,8 @@ export const TimerPopover = ({
         if (value) {
           setPanel({ type: opensAt });
         }
+        isLeftForPage.current =
+          details.reason === "outside-press" || details.reason === "focus-out";
         setOpen(value);
       }}
     >
@@ -96,8 +117,8 @@ export const TimerPopover = ({
         align={align}
         anchor={anchor}
         className="w-96 max-w-[calc(100vw-2rem)]"
-        // `true` returns to the trigger.
-        finalFocus={() => focusOnClose?.() ?? true}
+        finalFocus={focusAfterClose}
+        ref={popup}
         side={side}
       >
         <PopoverTitle>{t("billing.globalTimer.title")}</PopoverTitle>

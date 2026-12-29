@@ -48,6 +48,15 @@ const { myTimeEntriesInfiniteOptions } =
   await import("@/lib/workspaces/queries/my-time-entries");
 const TIME_TIMERS_PATH = "/v1/time-timers";
 
+// Browsers read `preventScroll`, and Base UI returns the focus after a press
+// outside only where they do; happy-dom ignores the option, which would let
+// the tests of such a press pass whatever the panel does.
+const focusElement = HTMLElement.prototype.focus;
+HTMLElement.prototype.focus = function focus(options) {
+  void options?.preventScroll;
+  focusElement.call(this, options);
+};
+
 afterEach(() => {
   cleanup();
   globalThis.fetch = originalFetch;
@@ -828,24 +837,69 @@ test("a locked day closes starting in the panel, and leaves resuming to the API"
   await waitFor(() => expect(commands).toEqual(["resume one"]));
 });
 
-/** Serves one paused timer until it is discarded. */
-const serveDiscardable = () => {
-  serveTimers([timerAt("one", "paused", "2026-09-29T12:00:00Z")]);
+const LEASE = {
+  id: toSafeId<"workspace">("lease"),
+  name: "Lease",
+  reference: "M-1",
+  color: null,
+  client: null,
+};
+
+/** Serves one paused timer until it is discarded, confirmed or `end`ed. */
+const serveOneTimer = () => {
+  serveTimers([
+    {
+      ...timerAt("one", "paused", "2026-09-29T12:00:00Z"),
+      matterId: LEASE.id,
+      accumulatedSeconds: 1800,
+    },
+  ]);
   const fallback = globalThis.fetch;
-  let discarded = false;
+  let isGone = false;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path === "/v1/workspaces/navigation") {
+        return Response.json({
+          items: [],
+          workspaces: [LEASE],
+          nextCursor: null,
+          limit: 100,
+          features: { timeBilling: true },
+        });
+      }
+      if (path === `/v1/rates/${LEASE.id}/resolve`) {
+        return Response.json({ hourlyRate: 10_000, currency: "EUR" });
+      }
       if (request.method === "DELETE") {
-        discarded = true;
+        isGone = true;
         return Response.json({});
       }
-      return discarded && new URL(request.url).pathname === TIME_TIMERS_PATH
+      if (request.method === "PATCH") {
+        return Response.json({});
+      }
+      if (path.endsWith("/confirm")) {
+        isGone = true;
+        return Response.json({
+          id: "recorded-1",
+          activityGroup: "client",
+          durationMinutes: 30,
+          billedMinutes: 30,
+        });
+      }
+      return isGone && path === TIME_TIMERS_PATH
         ? Response.json({ items: [], nextCursor: null })
         : await fallback(request);
     },
     { preconnect: originalFetch.preconnect },
   );
+  return {
+    /** The timer ends elsewhere, as in another tab. */
+    end: () => {
+      isGone = true;
+    },
+  };
 };
 
 type View = ReturnType<typeof mountTimer>["view"];
@@ -874,14 +928,14 @@ const focusedLabel = () =>
   document.activeElement?.textContent;
 
 test("closing the panel after the last timer returns to the play button", async () => {
-  serveDiscardable();
+  serveOneTimer();
   const { view } = mountTimer(() => undefined);
   await discardAndClose(view);
   await waitFor(() => expect(focusedLabel()).toBe(startTimer));
 });
 
 test("in the rail, where the control goes, focus moves to the row's link", async () => {
-  serveDiscardable();
+  serveOneTimer();
   const { view } = mountTimer(() => undefined, <TimesheetsRow />, {
     sidebarOpen: false,
   });
@@ -891,7 +945,7 @@ test("in the rail, where the control goes, focus moves to the row's link", async
 });
 
 test("in the narrow header, where the chip goes, focus moves to its neighbour", async () => {
-  serveDiscardable();
+  serveOneTimer();
   const { view } = mountTimer(
     () => undefined,
     <header>
@@ -975,3 +1029,160 @@ test.each([
     expect(view.queryByRole("alert")).toBeNull();
   },
 );
+
+const pressEscape = async (view: View) => {
+  fireEvent.keyDown(document.activeElement ?? document.body, {
+    key: "Escape",
+  });
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+};
+
+test("closing the panel after confirming the last timer returns to the play button", async () => {
+  serveOneTimer();
+  const { view } = mountTimer(() => undefined);
+  fireEvent.click(await view.findByRole("button", { name: title }));
+  const panel = within(await view.findByRole("dialog"));
+  await panel.findByText(LEASE.name);
+  const confirm = () =>
+    panel.getByRole("button", { name: messages.billing.globalTimer.confirm });
+  fireEvent.click(confirm());
+  await panel.findByLabelText(messages.billing.narrative);
+  await pressWhenEnabled(confirm);
+  await panel.findByRole("button", { name: startTimer });
+  await pressEscape(view);
+  await waitFor(() => expect(focusedLabel()).toBe(startTimer));
+});
+
+test("a member who cannot create time keeps the control under an open panel", async () => {
+  const { end } = serveOneTimer();
+  const { view, queryClient } = mountTimer(() => undefined, <TimesheetsRow />, {
+    role: "external",
+  });
+  const trigger = await view.findByRole("button", { name: title });
+  fireEvent.click(trigger);
+  await view.findByRole("dialog");
+  end();
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  await waitFor(() =>
+    expect(trigger.getAttribute("aria-label")).toBe(startTimer),
+  );
+  expect(trigger.isConnected).toBe(true);
+  await pressEscape(view);
+  await waitFor(() => expect(focusedLabel()).toBe(messages.billing.timesheets));
+  expect(view.queryAllByRole("button")).toHaveLength(0);
+});
+
+/**
+ * A press as a mouse makes it: the focus moves on the way down, and the page
+ * runs what each event queued before the next one comes.
+ */
+const pressByMouse = async (
+  element: HTMLElement,
+  moveFocus = () => element.focus(),
+) => {
+  const mouse = { pointerType: "mouse", detail: 1 };
+  const steps = [
+    () => fireEvent.pointerDown(element, mouse),
+    () => fireEvent.mouseDown(element, mouse),
+    moveFocus,
+    () => fireEvent.pointerUp(element, mouse),
+    () => fireEvent.mouseUp(element, mouse),
+    () => fireEvent.click(element, mouse),
+  ];
+  for (const step of steps) {
+    await act(async () => {
+      step();
+      await Promise.resolve();
+    });
+  }
+};
+
+test.each([
+  { place: "sidebar", surface: <TimesheetsRow />, opener: title },
+  {
+    place: "narrow header",
+    surface: (
+      <header>
+        <SidebarTrigger />
+        <TimerHeaderChip mode="chip" />
+      </header>
+    ),
+    opener: title,
+  },
+  { place: "timesheet", surface: <StartTimerButton />, opener: startTimer },
+])(
+  "a press outside the panel keeps the focus it took, and Escape returns it ($place)",
+  async ({ surface, opener }) => {
+    serveOneTimer();
+    const { view } = mountTimer(
+      () => undefined,
+      <>
+        {surface}
+        <input aria-label="Outside" dir="ltr" />
+      </>,
+    );
+    const trigger = await view.findByRole("button", { name: opener });
+    fireEvent.click(trigger);
+    await view.findByRole("dialog");
+    await pressByMouse(view.getByLabelText("Outside"));
+    await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+    // Focus returns in a microtask after the panel has gone.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(focusedLabel()).toBe("Outside");
+
+    fireEvent.click(trigger);
+    await view.findByRole("dialog");
+    await pressEscape(view);
+    await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+  },
+);
+
+test("a press outside keeps its focus where the control goes with the panel", async () => {
+  const { end } = serveOneTimer();
+  const { view, queryClient } = mountTimer(
+    () => undefined,
+    <>
+      <TimesheetsRow />
+      <input aria-label="Outside" dir="ltr" />
+    </>,
+    { sidebarOpen: false },
+  );
+  fireEvent.click(await view.findByRole("button", { name: title }));
+  const panel = within(await view.findByRole("dialog"));
+  end();
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  await panel.findByRole("button", { name: startTimer });
+  await pressByMouse(view.getByLabelText("Outside"));
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(focusedLabel()).toBe("Outside");
+});
+
+test("a press on empty space leaves no focus of its own, so it returns", async () => {
+  serveOneTimer();
+  const { view } = mountTimer(
+    () => undefined,
+    <>
+      <TimesheetsRow />
+      <div data-testid="empty-space" />
+    </>,
+  );
+  const trigger = await view.findByRole("button", { name: title });
+  fireEvent.click(trigger);
+  await view.findByRole("dialog");
+  await pressByMouse(view.getByTestId("empty-space"), () => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+  await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+});

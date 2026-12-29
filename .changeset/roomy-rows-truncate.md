@@ -2,4 +2,4 @@
 "@stll/ui": patch
 ---
 
-Sidebar rows keep room for an action beside a badge, so a long name truncates.
+A sidebar row's action stands beside its badge, and a long name truncates before both.
