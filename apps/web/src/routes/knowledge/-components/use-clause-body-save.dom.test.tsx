@@ -178,7 +178,7 @@ describe("clause body publication", () => {
     restoreRealTimers();
     await assertProperty(
       "an intervening restore supersedes the queued session save",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("restore", "promotion"),
         fc.nat(999),
         async (source, n) => {
