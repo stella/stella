@@ -32,13 +32,28 @@
              Source::Exact(l) => (Some(l), None, false),
 --- a/upstream/crates/core/src/hayro/text.rs
 +++ b/upstream/crates/core/src/hayro/text.rs
-@@ -1184,5 +1184,5 @@ impl<'a> Device<'a> for Collect {
+@@ -49,5 +49,8 @@
+ 
++/// Text is what the page draws: a marked-content property never replaces or adds to it.
++const READ_ACTUAL_TEXT: bool = false;
++
+ struct ActualText {
+     text: String,
+     start: usize,
+ }
+@@ -1184,5 +1187,5 @@ impl<'a> Device<'a> for Collect {
              self.accents |= is_accent;
              let ink = match &**g {
 -                Glyph::Outline(o) if self.styled && text.chars().next().is_some_and(|c| c.is_alphanumeric()) => {
 +                Glyph::Outline(o) if self.styled && text.chars().any(char::is_alphanumeric) => {
                      let area = *self.areas.entry(o.identifier().cache_key()).or_insert_with(|| kurbo::Shape::area(&o.outline()).abs());
                      (area / (advance * 1000.0)) as f32
+@@ -1238,4 +1241,5 @@
+         let actual = properties
++            .filter(|_| READ_ACTUAL_TEXT)
+             .and_then(|p| p.get::<PdfString<'_>>(b"ActualText"))
+             .and_then(|s| decode_actual_text(s.as_bytes()))
+             .map(|text| ActualText { text, start: self.out.glyphs.len() });
 --- a/upstream/crates/core/src/render.rs
 +++ b/upstream/crates/core/src/render.rs
 @@ -457,13 +457,16 @@ pub struct RenderRequest {
