@@ -280,6 +280,7 @@
         "keyRequired": "Für die KI ist ein Anbieterschlüssel erforderlich.",
         "ownKeys": "Die KI in dieser Organisation nutzt die Schlüssel unten."
       },
+      "keyNotChecked": "Der Schlüssel konnte nicht geprüft werden. Bitte versuchen Sie es erneut.",
       "modelForRole": "Modell für {role}",
       "modelIdPlaceholder": "Modelle suchen",
       "modelsByTask": "Modelle nach Aufgabe",

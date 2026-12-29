@@ -280,6 +280,7 @@
         "keyRequired": "Kad DI veiktų, reikia paslaugų teikėjo rakto.",
         "ownKeys": "Šios organizacijos DI naudoja toliau nurodytus raktus."
       },
+      "keyNotChecked": "Rakto patikrinti nepavyko. Bandykite dar kartą.",
       "modelForRole": "{role} modelis",
       "modelIdPlaceholder": "Ieškoti modelių",
       "modelsByTask": "Modeliai pagal užduotį",

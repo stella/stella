@@ -280,6 +280,7 @@
         "keyRequired": "Do działania AI potrzebny jest klucz dostawcy.",
         "ownKeys": "AI w tej organizacji działa na kluczach poniżej."
       },
+      "keyNotChecked": "Nie udało się sprawdzić klucza. Spróbuj ponownie.",
       "modelForRole": "Model dla roli {role}",
       "modelIdPlaceholder": "Szukaj modeli",
       "modelsByTask": "Modele według zadania",

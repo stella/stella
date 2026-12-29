@@ -280,6 +280,7 @@
         "keyRequired": "Lai AI darbotos, ir vajadzīga pakalpojumu sniedzēja atslēga.",
         "ownKeys": "Šīs organizācijas AI izmanto tālāk norādītās atslēgas."
       },
+      "keyNotChecked": "Atslēgu neizdevās pārbaudīt. Lūdzu, mēģiniet vēlreiz.",
       "modelForRole": "{role} modelis",
       "modelIdPlaceholder": "Meklēt modeļus",
       "modelsByTask": "Modeļi pēc uzdevuma",

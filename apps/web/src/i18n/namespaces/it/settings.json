@@ -280,6 +280,7 @@
         "keyRequired": "Per funzionare, l’AI richiede una chiave del fornitore.",
         "ownKeys": "L’AI in questa organizzazione usa le chiavi qui sotto."
       },
+      "keyNotChecked": "Non è stato possibile verificare la chiave. Riprova.",
       "modelForRole": "Modello {role}",
       "modelIdPlaceholder": "Cerca modelli",
       "modelsByTask": "Modelli per attività",

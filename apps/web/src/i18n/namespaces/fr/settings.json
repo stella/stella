@@ -280,6 +280,7 @@
         "keyRequired": "L’IA a besoin d’une clé de fournisseur pour fonctionner.",
         "ownKeys": "L’IA de cette organisation utilise les clés ci-dessous."
       },
+      "keyNotChecked": "La clé n’a pas pu être vérifiée. Veuillez réessayer.",
       "modelForRole": "Modèle pour {role}",
       "modelIdPlaceholder": "Rechercher des modèles",
       "modelsByTask": "Modèles par tâche",

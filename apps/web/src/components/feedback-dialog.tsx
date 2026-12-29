@@ -63,12 +63,14 @@ import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
 import type { FeedbackReportSource } from "@/lib/analytics/types";
 import { api, apiClient } from "@/lib/api";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  HTTP_TOO_MANY_REQUESTS,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
-
-const RATE_LIMITED_STATUS = 429;
 
 type FeedbackRequestBody = ReturnType<typeof buildFeedbackRequestBody>;
 
@@ -201,13 +203,14 @@ const FeedbackReport = ({
         fingerprintKey: "FeedbackReport:failure",
         scope: { type: "handler", handlerId: "FeedbackReport:failure" },
       });
-      const rateLimited =
-        APIError.is(error) && error.status === RATE_LIMITED_STATUS;
+      if (APIError.is(error) && error.status === HTTP_TOO_MANY_REQUESTS) {
+        // Says more than the general sentence of a refusal for its rate.
+        notifyUserProblem("expected", t("feedback.rateLimited"));
+        return;
+      }
       notifyUserError(
         error,
-        rateLimited
-          ? t("feedback.rateLimited")
-          : userErrorFromThrown(error, t("errors.actionFailed")),
+        userErrorFromThrown(error, t("errors.actionFailed")),
       );
     },
   });

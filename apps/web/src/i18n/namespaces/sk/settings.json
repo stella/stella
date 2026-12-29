@@ -280,6 +280,7 @@
         "keyRequired": "Aby AI fungovala, potrebuje kľúč poskytovateľa.",
         "ownKeys": "AI v tejto organizácii beží na kľúčoch nižšie."
       },
+      "keyNotChecked": "Kľúč sa nepodarilo overiť. Skúste to prosím znova.",
       "modelForRole": "Model pre rolu {role}",
       "modelIdPlaceholder": "Hľadať modely",
       "modelsByTask": "Modely podľa úloh",

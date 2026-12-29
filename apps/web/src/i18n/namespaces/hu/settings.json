@@ -280,6 +280,7 @@
         "keyRequired": "Az AI működéséhez szolgáltatói kulcs szükséges.",
         "ownKeys": "A szervezet AI-funkciói az alábbi kulcsokat használják."
       },
+      "keyNotChecked": "A kulcsot nem sikerült ellenőrizni. Kérjük, próbálja újra.",
       "modelForRole": "{role} modellje",
       "modelIdPlaceholder": "Modellek keresése",
       "modelsByTask": "Modellek feladatonként",
