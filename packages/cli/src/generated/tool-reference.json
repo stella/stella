@@ -3285,6 +3285,13 @@
     "title": "rates.entries.update"
   },
   {
+    "access": "write",
+    "command": ["capability", "rates", "first-create"],
+    "description": "Create a matter's first rate table and one person's hourly rate in its currency, effective from the given date. The amount is in minor currency units. If a table already exists, read the current rates before continuing.",
+    "name": "capability:rates.first.create",
+    "title": "rates.first.create"
+  },
+  {
     "access": "read",
     "command": ["capability", "rates", "list"],
     "description": "List a matter's rate tables oldest first with cursor pagination, returning each table's name, currency, default flag, and how many rate lines it holds. Use rates.entries.list for the lines themselves and rates.resolve for the rate that actually applies to a user on a date.",
