@@ -16,8 +16,12 @@ const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
 testEnvironment.setEnvIfAbsent("VITE_API_URL", "https://api.example.test");
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { answerPreview, answerPreviewContext } =
+  await import("./answer-preview.logic");
 const { AnswerEditPanel } = await import("./answer-edit-panel");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { APIError, toAPIError } = await import("@/lib/errors/api");
@@ -101,8 +105,11 @@ test("asks for instructions, previews the exact span diff and accepts the anchor
       },
     ],
   ]);
-  expect(view.container.querySelector("del")?.textContent).toBe("old text");
-  expect(view.container.querySelector("ins")?.textContent).toBe("new text");
+  await waitFor(() =>
+    expect(view.container.querySelector("del")?.textContent).toBe("old"),
+  );
+  expect(view.container.textContent).toContain("prefix old new text suffix");
+  expect(view.container.querySelector("ins")?.textContent).toBe("new");
   fireEvent.click(view.getByRole("button", { name: "Accept" }));
   await waitFor(() => expect(refreshed).toBe(1));
   expect(saves).toEqual([[{ threadId: "thread-1", anchor, proposal }]]);
@@ -573,4 +580,189 @@ test("a committed revision refreshes its original answer after the panel unmount
   });
   await waitFor(() => expect(refreshed).toBe(1));
   expect(cancelled).toBe(0);
+});
+for (const sample of [
+  {
+    name: "bold to bold italic",
+    before: "**Signed today.**",
+    after: "***Signed today.***",
+    start: 2,
+    end: 15,
+    selector: '[data-streamdown="strong"]',
+    text: "Signed today.",
+    format: true,
+  },
+  {
+    name: "whole Czech sentence",
+    before: "**Podpisy obou stran musí být ověřené.**",
+    after: "***Podpisy obou stran musí být ověřené.***",
+    start: 0,
+    end: "**Podpisy obou stran musí být ověřené.**".length,
+    selector: "em",
+    text: "Podpisy obou stran musí být ověřené.",
+    format: true,
+  },
+  {
+    name: "whole English sentence",
+    before: "**Both signatures must be certified.**",
+    after: "***Both signatures must be certified.***",
+    start: 0,
+    end: "**Both signatures must be certified.**".length,
+    selector: "em",
+    text: "Both signatures must be certified.",
+    format: true,
+  },
+  {
+    name: "inline code",
+    before: "Use `lease` now.",
+    after: "Use `rent` now.",
+    start: 5,
+    end: 10,
+    selector: "code ins",
+    text: "rent",
+  },
+  {
+    name: "list",
+    before: "- File\n- Sign",
+    after: "- File\n- Send",
+    start: 10,
+    end: 13,
+    selector: "li ins",
+    text: "Send",
+  },
+  {
+    name: "link",
+    before: "Read [terms](https://example.test/).",
+    after: "Read [rules](https://example.test/).",
+    start: 6,
+    end: 11,
+    selector: "ins a",
+    text: "rules",
+  },
+  {
+    name: "RTL",
+    before: "المهلة يومان.",
+    after: "المهلة أسبوع.",
+    start: 7,
+    end: 12,
+    selector: 'p[dir="rtl"] ins',
+    text: "أسبوع",
+  },
+]) {
+  test(`preview shows the formatted sentence and accepts unchanged bytes: ${sample.name}`, async () => {
+    const { before, after, start, end } = sample;
+    const selection = {
+      ...anchor,
+      start,
+      end,
+      selectedSource: before.slice(start, end),
+    };
+    const next = {
+      ...proposal,
+      edit: { ...proposal.edit, start, end },
+      replacement: after.slice(start, end + after.length - before.length),
+      content: { version: 3, data: [{ type: "text", content: after }] },
+    } as const satisfies AnswerEditProposal;
+    const saves: unknown[] = [];
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <AnswerEditPanel
+            anchor={selection}
+            threadId="thread-1"
+            disabled={false}
+            initialProposal={next}
+            onCancel={() => undefined}
+            onAnswerEdited={async () => undefined}
+            accept={async (options) => {
+              saves.push(options);
+              return Result.ok({ revision: 3, edited: true });
+            }}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    const dialog = view.getByRole("dialog");
+    await waitFor(() =>
+      expect(dialog.querySelector(sample.selector)?.textContent).toContain(
+        sample.text,
+      ),
+    );
+    if (sample.format) {
+      expect(dialog.querySelector("em")?.textContent).toBe(sample.text);
+      expect(
+        dialog.querySelector('[data-streamdown="strong"]')?.textContent,
+      ).toBe(sample.text);
+      expect(dialog.textContent).toContain("bold → bold, italic");
+      expect(dialog.querySelector("del,ins")).toBeNull();
+      expect(dialog.textContent).toContain(messages.chat.answerEdit.formatKind);
+      expect(dialog.textContent.split(sample.text)).toHaveLength(2);
+    }
+    expect(
+      [...dialog.querySelectorAll("button")].map((b) => b.textContent),
+    ).toEqual(["Undo", "Accept"]);
+    fireEvent.click(view.getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(saves).toEqual([
+        { threadId: "thread-1", anchor: selection, proposal: next },
+      ]),
+    );
+  });
+}
+
+test("an edit inside a word shows its sentence in the right answer part", () => {
+  const prior = "📄 Notes";
+  const prefix = "First sentence. Send the ";
+  const start = prior.length + prefix.length;
+  const excerpt = answerPreviewContext(
+    { ...anchor, start, end: start + 4, selectedSource: "file" },
+    {
+      ...proposal,
+      edit: { ...proposal.edit, start, end: start + 4 },
+      replacement: "record",
+      content: {
+        version: 3,
+        data: [
+          { type: "text", content: prior },
+          { type: "text", content: `${prefix}records today. Last sentence.` },
+        ],
+      },
+    },
+  );
+  expect(excerpt.original.trim()).toBe("Send the files today.");
+  expect(excerpt.replacement.trim()).toBe("Send the records today.");
+});
+test("the changed sentence excludes surrounding prose and preceding bold text", () => {
+  const original = "**First sentence.** Keep files. Last sentence.";
+  const replacement = original.replace("files", "copies");
+  const excerpt = answerPreviewContext(
+    { ...anchor, start: 0, end: original.length, selectedSource: original },
+    {
+      ...proposal,
+      replacement,
+      content: { version: 3, data: [{ type: "text", content: replacement }] },
+    },
+  );
+  expect(excerpt.original.trim()).toBe("Keep files.");
+  expect(excerpt.replacement.trim()).toBe("Keep copies.");
+});
+
+test("merging list items shows both versions", () => {
+  expect(answerPreview("- A\n- B", "- AB").kind).toBe("blocks");
+});
+
+test("a change of reading direction renders each side independently", () => {
+  expect(answerPreview("Please turn to the next chapter.", "غدًا.").kind).toBe(
+    "blocks",
+  );
+});
+
+test("only changed destinations appear in the link comparison", () => {
+  const source = "[A](https://a.test) and [B](https://b.test)";
+  const preview = answerPreview(source, source.replace("b.test", "c.test"));
+  expect(preview).toMatchObject({
+    kind: "format",
+    before: { links: ["https://b.test"] },
+    after: { links: ["https://c.test"] },
+  });
 });
