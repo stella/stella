@@ -11,7 +11,7 @@ import {
   sql,
   TransactionRollbackError,
 } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { zstdCompressSync } from "node:zlib";
 import * as v from "valibot";
 
@@ -1012,7 +1012,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("case-law-reread-bookkeeping-sequences", async () => {
       await assertProperty(
         "case-law-reread-bookkeeping-sequences",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               citationCount: fc.nat(500),
@@ -1947,7 +1947,7 @@ if (!databaseUrl || !runPostgresTests) {
       async () => {
         await assertProperty(
           "case-law-reread-writer-orders",
-          fc.asyncProperty(
+          fc.property(
             fc.shuffledSubarray(
               writerNames.filter(
                 (name) => name !== "derivation" && name !== "redistribution",
@@ -2632,7 +2632,7 @@ if (!databaseUrl || !runPostgresTests) {
       async () => {
         await assertProperty(
           "case-law-reread-saved-rows",
-          fc.asyncProperty(
+          fc.property(
             fc.shuffledSubarray([...laterWrites], { minLength: 2 }),
             async (writes) => await checkOutgoing(writes),
           ),
