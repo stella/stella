@@ -255,6 +255,7 @@ describe("chat tool execution audit", () => {
     );
     expect(thrown).toMatchObject({
       message: "The tool call could not be recorded; it was not run.",
+      cause: { message: "audit store unavailable" },
     });
     expect(ran).toBe(false);
   });

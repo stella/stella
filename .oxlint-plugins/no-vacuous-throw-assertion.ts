@@ -29,9 +29,9 @@ import type { AstNode, ScopeContext } from "./utils.ts";
 //
 // Also flagged: an error captured with `rejectionOf` whose only assertion is
 // that it exists (`toBeDefined`, `toBeTruthy`, `not.toBeNull`,
-// `not.toBeUndefined`, `toBeInstanceOf(Error)`), read directly or through one
-// `const`. Beside another use of that `const` it is a narrowing step and stays
-// valid.
+// `not.toBeUndefined`, `not.toBeFalsy`, `toBeInstanceOf(Error)`), read directly
+// or through one variable that is never reassigned. Beside another use of that
+// variable it is a narrowing step and stays valid.
 //
 // Accepted: any other argument (message substring, regex, error class, error
 // instance, object carrying `message`), because each of them discriminates
@@ -41,12 +41,12 @@ import type { AstNode, ScopeContext } from "./utils.ts";
 // Boundary: this is a syntax check on the assertion shape. It cannot prove the
 // supplied matcher is specific enough (`.toThrow("")` still matches
 // everything), only that the call site made a choice. An error taken out of a
-// destructured `Promise.all`, or captured with a hand-written `.catch`, is not
-// followed.
+// destructured `Promise.all`, put into a variable assigned later, or captured
+// with a hand-written `.catch` is not followed.
 
 const THROW_MATCHERS = new Set(["toThrow", "toThrowError"]);
 const PRESENCE_MATCHERS = new Set(["toBeDefined", "toBeTruthy"]);
-const ABSENCE_MATCHERS = new Set(["toBeNull", "toBeUndefined"]);
+const ABSENCE_MATCHERS = new Set(["toBeNull", "toBeUndefined", "toBeFalsy"]);
 const INSTANCE_MATCHER = "toBeInstanceOf";
 const NEGATION_PROPERTY = "not";
 const EXPECT_CALLEE = "expect";
@@ -142,8 +142,12 @@ const rejectionSubject = (
     return null;
   }
   const variable = resolveVariable(context, value);
+  const declaration = variable?.defs.at(0)?.node;
   if (
     variable === null ||
+    // `const { code } = await rejectionOf(...)` holds a part of the error.
+    !isAstNode(declaration) ||
+    !isIdentifier(declaration.id) ||
     !isCallTo(withoutAwait(stableInitializer(variable)), REJECTION_CALLEE)
   ) {
     return null;
@@ -219,16 +223,19 @@ export default {
             const argument = node.arguments.at(0);
             if (holdsForAnyError(context, { matcher, negated, argument })) {
               const rejection = rejectionSubject(context, subject);
+              const written = negated
+                ? `${NEGATION_PROPERTY}.${matcher}`
+                : matcher;
               if (rejection?.type === "direct") {
                 context.report({
                   node,
                   messageId: "vacuousRejection",
-                  data: { matcher },
+                  data: { matcher: written },
                 });
               }
               if (rejection?.type === "bound") {
                 const checks = presenceChecks.get(rejection.variable) ?? [];
-                checks.push({ node, matcher });
+                checks.push({ node, matcher: written });
                 presenceChecks.set(rejection.variable, checks);
               }
               return;

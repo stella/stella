@@ -61,9 +61,10 @@ test("rejects a captured rejection that is only shown to exist", async () => {
         "const twice = await rejectionOf(load());",
         "expect(twice).toBeDefined();",
         "expect(twice).toBeInstanceOf(Error);",
+        "expect(await rejectionOf(load())).not.toBeFalsy();",
       ].join("\n"),
     ),
-  ).toEqual([1, 2, 3, 4, 5, 6, 8, 10, 12, 13]);
+  ).toEqual([1, 2, 3, 4, 5, 6, 8, 10, 12, 13, 14]);
 });
 
 test("allows a rejection with its reason, a narrowing step and other values", async () => {
@@ -81,6 +82,8 @@ test("allows a rejection with its reason, a narrowing step and other values", as
         "expect(await load()).toBeDefined();",
         "const report = await load();",
         "expect(report).toBeInstanceOf(Error);",
+        "const { code } = await rejectionOf(load());",
+        "expect(code).toBeDefined();",
       ].join("\n"),
     ),
   ).toEqual([]);
