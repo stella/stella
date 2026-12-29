@@ -50,7 +50,7 @@ export type ChatTurnBody = { readonly forwardedProps: object };
 type FieldOf<T> = T extends unknown ? keyof T : never;
 
 /** The fields of `TBody` that some server the app meets would refuse. */
-export type UnannouncedField<TBody extends ChatTurnBody> =
+type UnannouncedField<TBody extends ChatTurnBody> =
   | Exclude<FieldOf<TBody>, EnvelopeField>
   | Exclude<
       FieldOf<TBody["forwardedProps"]>,
