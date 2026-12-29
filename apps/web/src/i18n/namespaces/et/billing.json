@@ -155,7 +155,7 @@
       "pause": "Peata",
       "periodLocked": "See kuu on lukustatud. Paluge administraatoril see avada.",
       "resume": "Jätka",
-      "timerUnavailable": "See taimer pole enam saadaval. Värskendage loendit.",
+      "timerUnavailable": "See taimer pole enam saadaval.",
       "title": "Taimerid"
     },
     "hourlyRateMustBeNonNegative": "Tunnitasu ei tohi olla negatiivne",

@@ -155,7 +155,7 @@
       "pause": "Pausieren",
       "periodLocked": "Dieser Monat ist gesperrt. Bitten Sie einen Administrator, ihn zu entsperren.",
       "resume": "Fortsetzen",
-      "timerUnavailable": "Dieser Timer ist nicht mehr verfügbar. Aktualisieren Sie die Liste.",
+      "timerUnavailable": "Dieser Timer ist nicht mehr verfügbar.",
       "title": "Timer"
     },
     "hourlyRateMustBeNonNegative": "Der Stundensatz darf nicht negativ sein",

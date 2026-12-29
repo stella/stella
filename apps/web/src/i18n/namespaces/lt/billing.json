@@ -155,7 +155,7 @@
       "pause": "Pristabdyti",
       "periodLocked": "Šis mėnuo užrakintas. Paprašykite administratoriaus jį atrakinti.",
       "resume": "Tęsti",
-      "timerUnavailable": "Šis laikmatis nebepasiekiamas. Atnaujinkite sąrašą.",
+      "timerUnavailable": "Šis laikmatis nebepasiekiamas.",
       "title": "Laikmačiai"
     },
     "hourlyRateMustBeNonNegative": "Valandinis įkainis negali būti neigiamas",

@@ -155,7 +155,7 @@
       "pause": "Pausa",
       "periodLocked": "Questo mese è bloccato. Chiedi a un amministratore di sbloccarlo.",
       "resume": "Riprendi",
-      "timerUnavailable": "Questo timer non è più disponibile. Aggiorna l’elenco.",
+      "timerUnavailable": "Questo timer non è più disponibile.",
       "title": "Timer"
     },
     "hourlyRateMustBeNonNegative": "La tariffa oraria non può essere negativa",

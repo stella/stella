@@ -155,7 +155,7 @@
       "pause": "إيقاف مؤقت",
       "periodLocked": "هذا الشهر مقفل. اطلب من مسؤول فتحه.",
       "resume": "استئناف",
-      "timerUnavailable": "لم يعد هذا المؤقت متاحًا. حدّث القائمة.",
+      "timerUnavailable": "لم يعد هذا المؤقت متاحًا.",
       "title": "مؤقتات"
     },
     "hourlyRateMustBeNonNegative": "لا يمكن أن يكون السعر بالساعة سالبًا",

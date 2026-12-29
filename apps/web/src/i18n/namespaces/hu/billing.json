@@ -155,7 +155,7 @@
       "pause": "Szüneteltetés",
       "periodLocked": "Ez a hónap zárolva van. Kérje meg a rendszergazdát a feloldására.",
       "resume": "Folytatás",
-      "timerUnavailable": "Ez az időmérő már nem érhető el. Frissítse a listát.",
+      "timerUnavailable": "Ez az időmérő már nem érhető el.",
       "title": "Időmérők"
     },
     "hourlyRateMustBeNonNegative": "Az óradíj nem lehet negatív",

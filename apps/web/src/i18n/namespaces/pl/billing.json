@@ -155,7 +155,7 @@
       "pause": "Wstrzymaj",
       "periodLocked": "Ten miesiąc jest zablokowany. Poproś administratora o jego odblokowanie.",
       "resume": "Wznów",
-      "timerUnavailable": "Ten stoper nie jest już dostępny. Odśwież listę.",
+      "timerUnavailable": "Ten stoper nie jest już dostępny.",
       "title": "Stopery"
     },
     "hourlyRateMustBeNonNegative": "Stawka godzinowa nie może być ujemna",

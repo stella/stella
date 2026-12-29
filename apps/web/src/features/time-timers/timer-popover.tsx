@@ -273,6 +273,12 @@ const TimerPanel = ({
                 timers={items}
               />
             )}
+            {/* A refused command may be about a timer that is gone by now. */}
+            {lead === undefined && (
+              <div className="pb-4 empty:hidden">
+                <TimerError error={mutation.error} />
+              </div>
+            )}
             {/* The buttons bring their own height: the edge below gives some up. */}
             <div
               className={cn(
@@ -412,6 +418,7 @@ const TimerReadStatus = ({ timers, matters }: TimerReadStatusProps) => {
 
 type TimerListProps = {
   actions: TimerActions;
+  /** Shown under the lead timer; without one, the panel shows it. */
   error: Error | null;
   mainAction: RefObject<HTMLButtonElement | null>;
   matterOf: (timer: TimeTimer) => MatterIdentity | undefined;

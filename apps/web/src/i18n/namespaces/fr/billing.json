@@ -155,7 +155,7 @@
       "pause": "Mettre en pause",
       "periodLocked": "Ce mois est verrouillé. Demandez à un administrateur de le déverrouiller.",
       "resume": "Reprendre",
-      "timerUnavailable": "Ce chronomètre n’est plus disponible. Actualisez la liste.",
+      "timerUnavailable": "Ce chronomètre n’est plus disponible.",
       "title": "Chronomètres"
     },
     "hourlyRateMustBeNonNegative": "Le taux horaire ne peut pas être négatif",

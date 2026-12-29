@@ -155,7 +155,7 @@
       "pause": "Pausar",
       "periodLocked": "Este mes está bloqueado. Pide a un administrador que lo desbloquee.",
       "resume": "Reanudar",
-      "timerUnavailable": "Este temporizador ya no está disponible. Actualiza la lista.",
+      "timerUnavailable": "Este temporizador ya no está disponible.",
       "title": "Temporizadores"
     },
     "hourlyRateMustBeNonNegative": "La tarifa por hora no puede ser negativa",

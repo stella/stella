@@ -155,7 +155,7 @@
       "pause": "Pauzēt",
       "periodLocked": "Šis mēnesis ir bloķēts. Lūdziet administratoram to atbloķēt.",
       "resume": "Turpināt",
-      "timerUnavailable": "Šis taimeris vairs nav pieejams. Atsvaidziniet sarakstu.",
+      "timerUnavailable": "Šis taimeris vairs nav pieejams.",
       "title": "Taimeri"
     },
     "hourlyRateMustBeNonNegative": "Stundas likme nedrīkst būt negatīva",

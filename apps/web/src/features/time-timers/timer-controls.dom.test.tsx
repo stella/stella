@@ -1370,3 +1370,36 @@ test("a touch opens a step without a field in focus, so no keyboard rises", asyn
   await panel.findByLabelText(messages.billing.narrative);
   await waitFor(() => expect(focusedControl()).toBe("dialog"));
 });
+
+test("a refusal is told although the timer it was about is gone", async () => {
+  const { end } = serveOneTimer();
+  const fallback = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (!new URL(request.url).pathname.endsWith("/resume")) {
+        return await fallback(request);
+      }
+      // Another device ended the timer while this panel showed it.
+      end();
+      return Response.json(
+        { code: "time_timer_not_found", message: "Timer not found" },
+        { status: 404 },
+      );
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { view } = mountTimer(() => undefined);
+  const panel = await openPanelByKeyboard(view);
+  await pressFocused(panel.getByRole("button", { name: resume }));
+  await waitFor(() =>
+    expect(
+      panel.queryByRole("button", { name: messages.common.logTime }) === null,
+    ).toBe(true),
+  );
+  expect(panel.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(
+    [messages.billing.globalTimer.timerUnavailable],
+  );
+  await pressFocused(panel.getByRole("button", { name: startTimer }));
+  await panel.findByLabelText(messages.billing.narrative);
+});
