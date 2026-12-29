@@ -1571,7 +1571,6 @@
   "transcribe.history.gone": "This transcript is no longer kept. Copy the text to keep your changes.",
   "transcribe.history.goneDescription": "This transcript is no longer kept on this computer, so your latest changes cannot be kept. Copy the text first, or discard the changes and go on.",
   "transcribe.history.keepFailed": "Your changes could not be kept on this computer.",
-  "transcribe.history.keepOpen": "Keep open",
   "transcribe.history.loadFailed": "Transcripts could not be loaded.",
   "transcribe.history.new": "New transcription",
   "transcribe.history.notCleaned": "This transcript was not cleaned up.",
@@ -1700,5 +1699,6 @@
   "tray.transcriptionProgress": "Transcription in progress: {done} of {total} min",
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
-  "tray.updatesManaged": "Updates managed by your organization"
+  "tray.updatesManaged": "Updates managed by your organization",
+  "settings.errorDisconnectSpace": "There isn't enough space on this computer to finish. Free some space, then try again."
 }

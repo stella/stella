@@ -28,6 +28,7 @@ import type {
   CompareFailure,
   CompareGranularity,
   CompareMode,
+  DocumentComparison,
   TrackedChangeDisposition,
 } from "@/api/handlers/documents/compare";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -153,7 +154,7 @@ export type FileComparisonRunResult =
   | {
       status: "upload_downloadable";
       baseUploadId: string;
-      comparison: CompareResult;
+      comparison: DocumentComparison;
       download: TemporaryRedlineDelivery;
       scanWarnings: string[];
       targetUploadId: string;
@@ -161,7 +162,7 @@ export type FileComparisonRunResult =
   | {
       status: "upload_previewed";
       baseUploadId: string;
-      comparison: CompareResult;
+      comparison: DocumentComparison;
       scanWarnings: string[];
       targetUploadId: string;
     }

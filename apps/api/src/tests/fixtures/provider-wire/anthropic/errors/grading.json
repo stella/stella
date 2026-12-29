@@ -87,15 +87,15 @@
       "name": "unknown",
       "origin": "sdk",
       "evidence": {
-        "status": 403,
+        "status": 400,
         "error": {
-          "type": "permission_error",
+          "type": "invalid_request_error",
           "message": "Provider rejected the request."
         }
       },
       "expected": {
         "kind": "unknown",
-        "status": 403,
+        "status": 400,
         "grade": "defect"
       }
     },

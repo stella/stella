@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { E_INVOICE_PREVIEW_MAX_LINES } from "@stll/invoicing/e-invoice-nodes";
+
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
 import {
   E_INVOICE_PREVIEW_MAX_JSON_BYTES,
   readEInvoiceFile,
 } from "@/api/lib/files/e-invoice-document";
-import { E_INVOICE_PREVIEW_MAX_LINES } from "@/api/lib/files/e-invoice-nodes";
 import { eInvoiceDocumentText } from "@/api/lib/files/e-invoice-text";
 import { listEInvoiceParts } from "@/api/lib/files/e-invoice-worker";
 import {
@@ -152,6 +153,109 @@ describe("structured invoice reading", () => {
       vatCategory: null,
       netAmount: "3000.00",
     });
+  });
+
+  test.each([
+    "<PayableAmount>0.00</PayableAmount><PayableAmount>7260.00</PayableAmount>",
+    "<PayableAmount>7260.00</PayableAmount><PayableAmount>0.00</PayableAmount>",
+    "<PayableAmount/><PayableAmount>7260.00</PayableAmount>",
+    "<PayableAmount>72<Note>6</Note>0.00</PayableAmount>",
+  ])("withholds an ambiguous ISDOC amount (%s)", async (replacement) => {
+    const xml = isdocXml().replace(
+      "<PayableAmount>7260.00</PayableAmount>",
+      () => replacement,
+    );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      payableAmount: null,
+      grossAmount: "7260.00",
+      prepaidAmount: "0.00",
+    });
+  });
+
+  test("reads ISDOC totals only in the invoice namespace", async () => {
+    const xml = isdocXml().replace(
+      "<PayableAmount>",
+      '<PayableAmount xmlns="urn:example:extension">99.00</PayableAmount><PayableAmount>',
+    );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)?.totals.payableAmount).toBe("7260.00");
+  });
+
+  test("keeps repeated ISDOC bands and checks each tax amount in its own band", async () => {
+    const xml = isdocXml().replace(
+      "</TaxSubTotal>",
+      `</TaxSubTotal>
+        <TaxSubTotal xmlns="urn:example:extension"><TaxAmount>99.00</TaxAmount></TaxSubTotal>
+        <TaxSubTotal><TaxAmount>4.00</TaxAmount><TaxAmount>7.00</TaxAmount></TaxSubTotal>`,
+    );
+    const { preview } = await read(xmlBytes(xml));
+    const invoice = preview.invoices.at(0);
+    expect(invoice?.vatBreakdown.map((band) => band.taxAmount)).toEqual([
+      "1260.00",
+      null,
+    ]);
+    expect(invoice?.totals.taxAmount).toBe("1260.00");
+  });
+
+  test("withholds repeated ISDOC totals without losing the invoice lines", async () => {
+    const xml = isdocXml().replace(
+      "</Invoice>",
+      "<LegalMonetaryTotal/><TaxTotal/></Invoice>",
+    );
+    const { preview } = await read(xmlBytes(xml));
+    const invoice = preview.invoices.at(0);
+    expect(invoice?.totals).toMatchObject({
+      netAmount: null,
+      taxAmount: null,
+      grossAmount: null,
+      prepaidAmount: null,
+      payableAmount: null,
+    });
+    expect(invoice?.lines).toHaveLength(2);
+  });
+
+  test("keeps the ISDOC gross deduction and difference apart from paid deposits", async () => {
+    const xml = isdocXml()
+      .replace(
+        "<PaidDepositsAmount>0.00</PaidDepositsAmount>",
+        `<AlreadyClaimedTaxInclusiveAmount>1210.00</AlreadyClaimedTaxInclusiveAmount>
+         <DifferenceTaxInclusiveAmount>6050.00</DifferenceTaxInclusiveAmount>
+         <PaidDepositsAmount>50.00</PaidDepositsAmount>`,
+      )
+      .replace("<PayableAmount>7260.00", "<PayableAmount>6000.00")
+      .replace("<PaidAmount>7260.00", "<PaidAmount>6000.00");
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      grossAmount: "7260.00",
+      alreadyClaimedGross: "1210.00",
+      grossDifference: "6050.00",
+      prepaidAmount: "50.00",
+      payableAmount: "6000.00",
+    });
+    expect(eInvoiceDocumentText(preview)).toContain(
+      "already claimed with VAT 1210.00 CZK; difference with VAT 6050.00 CZK; prepaid 50.00 CZK; payable 6000.00 CZK",
+    );
+  });
+
+  test("reads only stated ISDOC totals and keeps a stated zero", async () => {
+    const xml = isdocXml()
+      .replace(
+        "<TaxSubTotal>",
+        "<TaxSubTotal><AlreadyClaimedTaxInclusiveAmount>1.00</AlreadyClaimedTaxInclusiveAmount>",
+      )
+      .replace(
+        "<PaidDepositsAmount>",
+        "<DifferenceTaxInclusiveAmount>0.00</DifferenceTaxInclusiveAmount><PaidDepositsAmount>",
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      alreadyClaimedGross: null,
+      grossDifference: "0.00",
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).not.toContain("already claimed");
+    expect(text).toContain("difference with VAT 0.00 CZK");
   });
 
   test("keeps the line count when a long invoice is cut short", async () => {

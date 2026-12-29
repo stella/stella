@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { panic, Result } from "better-result";
+import { Stack, useRouter } from "expo-router";
 import { ActionSheetIOS, Alert, Platform, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
@@ -24,27 +25,39 @@ import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Separator } from "@stll/ui/separator";
+import {
+  Sheet,
+  SheetClose,
+  SheetHeader,
+  SheetPanel,
+  SheetPopup,
+  SheetTitle,
+} from "@stll/ui/sheet";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { Text, textFontFamily } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
+import { DetailFieldRow } from "@/components/detail-field-row";
+import { BackIcon } from "@/components/direction-icons";
 import { DueDatePicker } from "@/components/due-date-picker";
+import { MatterName } from "@/components/matter-name";
 import { SectionTitle } from "@/components/matter-team";
+import { MatterTile } from "@/components/matter-tile";
 import { PickerCard, PickerRow } from "@/components/picker-row";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { TaskAssignees } from "@/components/task-assignees";
 import { TaskComments } from "@/components/task-comments";
-import { TaskFieldRow } from "@/components/task-field-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
-  CalendarIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleCheckIcon,
   CircleIcon,
+  EllipsisIcon,
   FlagIcon,
   LinkIcon,
 } from "@/icons.gen";
@@ -58,6 +71,7 @@ import {
   taskDraft,
   taskDraftOver,
   taskDueControl,
+  taskDueEmphasis,
   taskNameChange,
 } from "@/state/task-edit";
 import {
@@ -79,8 +93,11 @@ type TaskProps = {
   readonly matterId: string;
   /** That comment is laid out. */
   readonly onCommentShown: (row: React.ComponentRef<typeof View>) => void;
-  /** The task is gone: its sheet or pane closes. */
-  readonly onDeleted: () => void;
+  /** Close the sheet when leaving or after deletion. */
+  readonly fallbackHeader?: React.ReactNode;
+  readonly inline: boolean;
+  readonly transition: ReturnType<typeof useTransition>;
+  readonly onClose: () => void;
   readonly source: AccessTokenSource;
   readonly taskId: string;
 };
@@ -148,7 +165,14 @@ export const TaskEditor = (props: TaskProps) => {
   };
 
   return (
-    <Suspense fallback={<Loader />}>
+    <Suspense
+      fallback={
+        <>
+          {props.fallbackHeader}
+          <Loader />
+        </>
+      }
+    >
       <LoadedTask
         load={load}
         draft={draft}
@@ -190,7 +214,10 @@ const LoadedTask = ({
   const loaded = use(load);
   if (Result.isError(loaded)) {
     return loaded.error._tag === "SignedOutError" ? null : (
-      <Text variant="caption">{t("loadOneFailed")}</Text>
+      <>
+        {props.fallbackHeader}
+        <Text variant="caption">{t("loadOneFailed")}</Text>
+      </>
     );
   }
   return <TaskFields read={loaded.value} {...props} />;
@@ -202,7 +229,9 @@ const TaskFields = ({
   draft: stored,
   setDraft,
   matterId,
-  onDeleted,
+  inline,
+  transition,
+  onClose,
   onOutdated,
   read: { children, task, writer },
   source,
@@ -210,6 +239,7 @@ const TaskFields = ({
 }: TaskProps & DraftProps & { readonly read: ReadTask }) => {
   const t = useTranslations("tasks");
   const matter = useTranslations("matter");
+  const router = useRouter();
   const { end } = useSession();
   const changed = useChanged();
   const editable = useCan({ entity: ["update"] }) && task.readOnly !== true;
@@ -217,7 +247,7 @@ const TaskFields = ({
   const draft = stored ?? taskDraft(taskValuesOf(task));
   const [values, show] = useOptimistic(draft.saved, applyTaskChange);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
-  const [saving, startSaving] = useTransition();
+  const [saving, startSaving] = transition;
   const displayName = useTaskDisplayName(values.name);
   const placeholder = useTaskDisplayName("");
   const savingName = useRef(false);
@@ -234,6 +264,9 @@ const TaskFields = ({
     }
   };
   const notice = nameFailure();
+  const priorityName = isEntityPriority(values.priority)
+    ? t(`priority.${values.priority}`)
+    : values.priority;
 
   const save = (change: TaskChange, name?: TaskDraft["name"]) => {
     const submitted = name ?? draft.name;
@@ -293,7 +326,7 @@ const TaskFields = ({
     }
   };
 
-  const remove = () => {
+  const remove = (onFailure?: () => void) => {
     Alert.alert(
       t("deleteTitle"),
       t("deleteMessage", { name: displayName.label }),
@@ -311,13 +344,14 @@ const TaskFields = ({
               });
               if (Result.isOk(deleted)) {
                 changed("tasks");
-                onDeleted();
+                onClose();
                 return;
               }
               if (deleted.error._tag === "SignedOutError") {
                 end(source);
                 return;
               }
+              onFailure?.();
               setFailure(writeFailure(deleted.error));
             });
           },
@@ -329,11 +363,18 @@ const TaskFields = ({
   };
 
   return (
-    <View className="gap-4 pb-4">
+    <View className="gap-3 pb-4">
+      <TaskHeader
+        inline={inline}
+        saving={saving}
+        deletable={deletable}
+        onClose={onClose}
+        remove={remove}
+      />
       <RoleFailureNotice />
       <Input
         accessibilityLabel={t("name")}
-        className="min-h-11 text-xl"
+        className="min-h-11 text-2xl"
         disabled={!editable || saving}
         multiline
         onChangeText={(text) => {
@@ -383,7 +424,7 @@ const TaskFields = ({
         <Text variant="caption">{t("readOnly")}</Text>
       ) : null}
       <WriteFailureNotice failure={failure} message={t("saveFailed")} />
-      <View className="bg-secondary overflow-hidden rounded-xl">
+      <View className="flex-row flex-wrap gap-2">
         <TaskChoiceRow
           disabled={!editable || saving}
           icon={isTaskClosed(values.status) ? CircleCheckIcon : CircleIcon}
@@ -404,16 +445,12 @@ const TaskFields = ({
             },
           }))}
         />
-        <Separator />
         <TaskChoiceRow
           disabled={!editable || saving}
           icon={FlagIcon}
+          empty={values.priority === "none"}
           label={t("priorityTitle")}
-          value={
-            isEntityPriority(values.priority)
-              ? t(`priority.${values.priority}`)
-              : values.priority
-          }
+          value={values.priority === "none" ? t("priorityTitle") : priorityName}
           choices={ENTITY_PRIORITIES.map((priority) => ({
             key: priority,
             label: t(`priority.${priority}`),
@@ -425,14 +462,34 @@ const TaskFields = ({
             },
           }))}
         />
-        <Separator />
+      </View>
+      <View className="border-border border-y">
         <TaskDue
+          editable={editable}
+          closed={isTaskClosed(values.status)}
           disabled={!editable || saving}
           dueDate={values.dueDate}
           onChange={(dueDate) => {
             save({ type: "dueDate", value: dueDate });
           }}
         />
+        <Separator />
+        <MatterName matterId={matterId} fallback={t("openMatter")}>
+          {(name, details) => (
+            <DetailFieldRow
+              media={details ? <MatterTile matter={details} size={22} /> : null}
+              label={t("matterTitle")}
+              value={name}
+              disabled={saving}
+              onPress={() =>
+                router.push({
+                  pathname: "/matter/[workspaceId]",
+                  params: { workspaceId: matterId, name },
+                })
+              }
+            />
+          )}
+        </MatterName>
         <Separator />
         <TaskAssignees
           disabled={!editable || saving}
@@ -460,19 +517,133 @@ const TaskFields = ({
         source={source}
         taskId={taskId}
       />
-      {deletable ? (
-        <Button disabled={saving} onPress={remove} variant="destructive-ghost">
-          {t("delete")}
-        </Button>
-      ) : null}
     </View>
+  );
+};
+
+const TaskHeader = ({
+  inline,
+  saving,
+  deletable,
+  onClose,
+  remove,
+}: {
+  inline: boolean;
+  saving: boolean;
+  deletable: boolean;
+  onClose: () => void;
+  remove: (onFailure?: () => void) => void;
+}) => {
+  const t = useTranslations("tasks");
+  const matter = useTranslations("matter");
+  const tabs = useTranslations("tabs");
+
+  const ui = useUiColors();
+  const [actions, setActions] = useState(false);
+  const back = (
+    <Button
+      variant="plain"
+      className="size-11 items-center justify-center"
+      accessibilityLabel={tabs("close")}
+      disabled={saving}
+      onPress={onClose}
+    >
+      <BackIcon color={ui.foreground} size={20} />
+    </Button>
+  );
+  const openActions = () => {
+    if (Platform.OS !== "ios") {
+      setActions(true);
+      return;
+    }
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        options: [t("delete"), t("cancel")],
+        cancelButtonIndex: 1,
+        destructiveButtonIndex: 0,
+      },
+      (index) => {
+        if (index === 0) {
+          remove();
+        }
+      },
+    );
+  };
+  const more = deletable ? (
+    <Button
+      variant="plain"
+      className="size-11 items-center justify-center"
+      accessibilityLabel={tabs("more")}
+      accessibilityState={Platform.OS === "ios" ? {} : { expanded: actions }}
+      disabled={saving}
+      onPress={openActions}
+    >
+      <EllipsisIcon color={ui.foreground} size={22} />
+    </Button>
+  ) : null;
+  const title = matter("kind.task");
+  return (
+    <>
+      {inline ? (
+        <View className="flex-row items-center gap-2">
+          {back}
+          <Text accessibilityRole="header" className="flex-1" variant="label">
+            {title}
+          </Text>
+          {more}
+        </View>
+      ) : (
+        <Stack.Screen
+          options={{
+            headerShown: true,
+            gestureEnabled: !saving,
+            headerBackVisible: false,
+            title,
+            headerLeft: () => back,
+            headerRight: () => more,
+          }}
+        />
+      )}
+      {deletable ? (
+        <Sheet
+          open={actions}
+          onOpenChange={(open) => {
+            if (!saving) {
+              setActions(open);
+            }
+          }}
+        >
+          <SheetPopup>
+            <SheetPanel>
+              <SheetHeader>
+                <SheetTitle>{matter("kind.task")}</SheetTitle>
+                <SheetClose disabled={saving}>{tabs("close")}</SheetClose>
+              </SheetHeader>
+              <Button
+                disabled={saving}
+                onPress={() => {
+                  // Keep the native menu over Android’s draggable detail sheet until deletion finishes.
+                  remove(() => setActions(false));
+                }}
+                variant="destructive-ghost"
+              >
+                {t("delete")}
+              </Button>
+              {saving ? <Loader /> : null}
+            </SheetPanel>
+          </SheetPopup>
+        </Sheet>
+      ) : null}
+    </>
   );
 };
 
 const TaskChoiceRow = ({
   choices,
   disabled,
-  icon,
+  icon: Icon,
+  empty = false,
+  tone,
   label,
   value,
 }: {
@@ -483,13 +654,18 @@ const TaskChoiceRow = ({
     choose: () => void;
   }[];
   disabled: boolean;
-  icon: LucideIcon;
+  icon?: LucideIcon;
+  empty?: boolean;
+  tone?: "overdue" | "today" | undefined;
   label: string;
   value: string;
 }) => {
   const t = useTranslations("tasks");
   const ui = useUiColors();
-  const [expanded, setExpanded] = useState(false);
+  const [showChoices, setExpanded] = useState(false);
+  const expanded = showChoices && !disabled;
+  const selectedLabel =
+    choices.find((choice) => choice.selected)?.label ?? value;
   const open = () => {
     if (Platform.OS !== "ios") {
       setExpanded((current) => !current);
@@ -498,7 +674,7 @@ const TaskChoiceRow = ({
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title: label,
-        message: value,
+        message: selectedLabel,
         options: [...choices.map((choice) => choice.label), t("cancel")],
         cancelButtonIndex: choices.length,
       },
@@ -511,16 +687,41 @@ const TaskChoiceRow = ({
   };
   return (
     <>
-      <TaskFieldRow
-        disabled={disabled}
-        {...(Platform.OS === "ios" ? {} : { expanded })}
-        icon={icon}
-        label={label}
-        onPress={open}
-        value={value}
-      />
-      {expanded && !disabled ? (
-        <View className="px-3">
+      {Icon ? (
+        <Button
+          className="max-w-full flex-row items-center gap-2"
+          size="touch"
+          variant="outline"
+          accessibilityLabel={label}
+          accessibilityValue={{ text: selectedLabel }}
+          accessibilityState={Platform.OS === "ios" ? {} : { expanded }}
+          disabled={disabled}
+          onPress={open}
+        >
+          <Icon size={16} color={ui.mutedForeground} />
+          <Text
+            className={empty ? "text-muted-foreground shrink" : "shrink"}
+            variant="label"
+          >
+            {value}
+          </Text>
+          {disabled ? null : (
+            <ChevronDownIcon color={ui.mutedForeground} size={14} />
+          )}
+        </Button>
+      ) : (
+        <DetailFieldRow
+          empty={empty}
+          tone={tone}
+          disabled={disabled}
+          {...(Platform.OS === "ios" ? {} : { expanded })}
+          label={label}
+          onPress={open}
+          value={value}
+        />
+      )}
+      {expanded ? (
+        <View className="w-full px-3">
           {choices.map((choice) => (
             <Button
               accessibilityRole="radio"
@@ -550,11 +751,15 @@ const TaskChoiceRow = ({
  * calendar, as the new task sheet offers them. A choice saves at once.
  */
 const TaskDue = ({
+  editable,
+  closed,
   disabled,
   dueDate,
   onChange,
 }: {
+  editable: boolean;
   disabled: boolean;
+  closed: boolean;
   dueDate: string | null;
   onChange: (dueDate: string | null) => void;
 }) => {
@@ -572,17 +777,31 @@ const TaskDue = ({
     setPicking,
     today,
   });
-  const { shown } = control;
-  const value =
-    shown === "pick" && dueDate !== null
-      ? format.dateTime(pickerDate(dueDate, { timeZone, plainTime: "12:00" }), {
+
+  const date =
+    dueDate === null
+      ? t(editable ? "addDate" : "dueChoice.none")
+      : format.dateTime(pickerDate(dueDate, { timeZone, plainTime: "12:00" }), {
           day: "numeric",
           month: "short",
-          timeZone,
           weekday: "short",
-        })
-      : t(`dueChoice.${shown}`);
-  const row = { icon: CalendarIcon, label: t("dueTitle"), value, disabled };
+          timeZone,
+        });
+  const tone = taskDueEmphasis(dueDate, today, closed);
+  let value = date;
+  if (tone === "today") {
+    value = t("due.today");
+  }
+  if (tone === "overdue") {
+    value = `${date} · ${t("due.overdue")}`;
+  }
+  const row = {
+    tone,
+    empty: dueDate === null,
+    label: t("dueTitle"),
+    value,
+    disabled,
+  };
   if (control.type === "menu") {
     return (
       <TaskChoiceRow
@@ -596,7 +815,7 @@ const TaskDue = ({
   }
   return (
     <View>
-      <TaskFieldRow
+      <DetailFieldRow
         {...row}
         expanded={control.calendar !== null}
         onPress={control.onPress}
@@ -687,7 +906,7 @@ const Subtasks = ({
 
   return (
     <View className="gap-2">
-      <SectionTitle title={t("subtasks")} />
+      <SectionTitle title={`${t("subtasks")} (${initial.length})`} />
       <PickerCard>
         {initial.map((child, index) => {
           const done = isTaskClosed(statuses.get(child.id) ?? TASK_STATUS.OPEN);
@@ -724,7 +943,7 @@ const Subtasks = ({
 
 /** The items the task links to and that link to it, as the web lists them. */
 const LinkedItems = ({ task }: { task: TaskDetail }) => {
-  const t = useTranslations("tasks");
+  const t = useTranslations("search.type");
   const matter = useTranslations("matter");
   const ui = useUiColors();
   const links = taskLinks(task);
@@ -733,7 +952,7 @@ const LinkedItems = ({ task }: { task: TaskDetail }) => {
   }
   return (
     <View className="gap-2">
-      <SectionTitle title={t("linked")} />
+      <SectionTitle title={t("link")} />
       <View className="border-border bg-card rounded-xl border px-3">
         {links.map((link, index) => (
           <View

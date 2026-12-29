@@ -1472,11 +1472,12 @@
   },
   "tasks": {
     "add": "إضافة",
+    "addDate": "إضافة تاريخ",
     "addFailed": "تعذّرت إضافة المهمة. حاول مرة أخرى.",
     "assign": "إسناد",
     "assignFailed": "تعذّر إسناد المهمة. حاول مرة أخرى.",
-    "assignedTo": "مُسندة إلى",
     "cancel": "إلغاء",
+    "chooseMatter": "اختيار ملف قانوني",
     "comments": {
       "add": "أضف تعليقًا…",
       "cannotBeUndone": "لا يمكن التراجع عن هذا الإجراء.",
@@ -1518,7 +1519,6 @@
     "emptyFilteredTitle": "لا توجد مهام",
     "emptyTitle": "لا توجد مهام مفتوحة",
     "findMatter": "البحث عن ملف قانوني",
-    "linked": "العناصر المرتبطة",
     "loadFailed": "تعذّر تحميل مهامك.",
     "loadMore": "تحميل المزيد",
     "loadMoreFailed": "تعذّر تحميل المزيد من المهام.",
@@ -1533,6 +1533,7 @@
     "nobody": "غير مُسند",
     "openMatter": "فتح الملف القانوني",
     "overdueOn": "متأخرة منذ {day}",
+    "people": "الأشخاص",
     "pickDescription": "اختر مهمة من القائمة لرؤيتها هنا.",
     "pickTitle": "اختر مهمة",
     "priority": {

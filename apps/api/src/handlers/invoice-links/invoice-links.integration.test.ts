@@ -104,6 +104,7 @@ import {
   transitionBatch,
 } from "@/api/lib/db/transitions";
 import { EMAIL_DELIVERY_MAX_MS } from "@/api/lib/email/email";
+import { readEInvoiceFile } from "@/api/lib/files/e-invoice-document";
 import { cents } from "@/api/lib/money";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -148,6 +149,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 
 let testDb: TestDatabase;
 let ids: TestIds;
+const buyerLegalName = "Example Client";
 const sellerLegalName = "Example Law Office";
 let sellerA: SafeId<"sellerProfile">;
 let server: TestServer;
@@ -391,7 +393,7 @@ const seedInvoice = async ({
     language: "cs",
     status,
     sellerProfileId: tenant === "A" ? sellerA : null,
-    buyerName: "Example Client",
+    buyerName: buyerLegalName,
     buyerRegistrationId: "87654321",
     buyerAddressLine1: "Client street 2",
     buyerCity: "Brno",
@@ -445,7 +447,7 @@ const seedCreditNote = async (
     language: "cs",
     status,
     sellerProfileId: sellerA,
-    buyerName: "Example Client",
+    buyerName: buyerLegalName,
     buyerRegistrationId: "87654321",
     buyerAddressLine1: "Client street 2",
     buyerCity: "Brno",
@@ -2737,7 +2739,7 @@ describe("opening an invoice link", () => {
     expect(body).toMatchObject({
       language: "cs",
       seller: "Example Law Office",
-      buyer: { label: INVOICE_PDF_LABELS.cs.buyer, value: "Example Client" },
+      buyer: { label: INVOICE_PDF_LABELS.cs.buyer, value: buyerLegalName },
       settlement: { kind: "open" },
       files: {
         pdf: { fileName: expect.stringContaining("LINK-") },
@@ -2776,7 +2778,31 @@ describe("opening an invoice link", () => {
       file: "e_invoice",
     });
     expect(eInvoice.status).toBe(200);
-    expect(await eInvoice.text()).toContain("<Invoice");
+    const downloaded = await readEInvoiceFile(
+      new Uint8Array(await eInvoice.arrayBuffer()),
+    );
+    expect(downloaded.unwrap()?.preview).toMatchObject({
+      syntax: "isdoc",
+      version: "6.0.2",
+      invoices: [
+        {
+          number: numberOf(invoiceId),
+          currency: "CZK",
+          seller: { name: sellerLegalName },
+          buyer: { name: buyerLegalName },
+          lines: [{ description: "Contract review", netAmount: "1000.00" }],
+          totals: {
+            netAmount: "1000.00",
+            taxAmount: "0.00",
+            grossAmount: "1000.00",
+            alreadyClaimedGross: "0.00",
+            grossDifference: "1000.00",
+            prepaidAmount: "0.00",
+            payableAmount: "1000.00",
+          },
+        },
+      ],
+    });
 
     const downloads = await testDb
       .select({ action: auditLogs.action })
@@ -3358,7 +3384,7 @@ describe("opening an invoice link", () => {
         const opened = await post(server, "view", { token });
         expect(opened.status).toBe(200);
         expect(await opened.json()).toMatchObject({
-          buyer: { value: "Example Client" },
+          buyer: { value: buyerLegalName },
         });
         for (const file of ["pdf", "e_invoice"]) {
           const downloaded = await post(server, "download", { token, file });

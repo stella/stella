@@ -1472,11 +1472,12 @@
   },
   "tasks": {
     "add": "Pridėti",
+    "addDate": "Pridėti datą",
     "addFailed": "Nepavyko pridėti užduoties. Bandykite dar kartą.",
     "assign": "Priskirti",
     "assignFailed": "Užduoties priskirti nepavyko. Bandykite dar kartą.",
-    "assignedTo": "Priskirta",
     "cancel": "Atšaukti",
+    "chooseMatter": "Pasirinkti bylą",
     "comments": {
       "add": "Pridėti komentarą…",
       "cannotBeUndone": "Šio veiksmo negalima atšaukti.",
@@ -1518,7 +1519,6 @@
     "emptyFilteredTitle": "Užduočių nėra",
     "emptyTitle": "Atvirų užduočių nėra",
     "findMatter": "Rasti bylą",
-    "linked": "Susieti elementai",
     "loadFailed": "Nepavyko įkelti jūsų užduočių.",
     "loadMore": "Įkelti daugiau",
     "loadMoreFailed": "Daugiau užduočių įkelti nepavyko.",
@@ -1533,6 +1533,7 @@
     "nobody": "Nepriskirta",
     "openMatter": "Atidaryti bylą",
     "overdueOn": "Vėluoja nuo {day}",
+    "people": "Asmenys",
     "pickDescription": "Pasirinkite užduotį iš sąrašo, kad ją matytumėte čia.",
     "pickTitle": "Pasirinkite užduotį",
     "priority": {

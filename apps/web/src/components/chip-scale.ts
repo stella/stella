@@ -10,7 +10,9 @@ import { cn } from "@stll/ui/utils";
  */
 // One height under every pointer: a chip is a label in a line of text or a
 // row of chips, so it never grows to a finger's size; its controls do, below.
-export const CHIP_HEIGHT_CLASS = "h-5";
+// Single-line labels have the same normal leading as TruncatedText. At
+// text-xs the 18px line fits the 20px surface with a border on each side.
+export const CHIP_HEIGHT_CLASS = "h-5 leading-normal";
 
 export const CHIP_ICON_CLASS = "size-3 shrink-0";
 

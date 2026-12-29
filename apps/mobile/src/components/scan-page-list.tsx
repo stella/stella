@@ -1,14 +1,16 @@
 import { useRef, useState } from "react";
 
-import { Animated, Image, View } from "react-native";
+import { AccessibilityInfo, Animated, Image, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { useLayoutSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
-import { GripVerticalIcon, MinusIcon, RotateCwIcon } from "@/icons.gen";
-import { dropIndex, rowShift } from "@/state/scan-pages";
+import { REORDER_ROW_INSET, ReorderHandle } from "@/components/reorder-handle";
+import { MinusIcon, RotateCwIcon } from "@/icons.gen";
+import { rowShift } from "@/state/reorder";
+import { dropIndex } from "@/state/scan-pages";
 import type { ReviewPage } from "@/state/scan-pages";
 import { useUiColors } from "@/theme";
 import { UI_COLORS } from "@/ui-theme.gen";
@@ -45,6 +47,24 @@ export const ScanPageList = ({
   onRotate: (key: string) => void;
   pages: readonly ReviewPage[];
 }) => {
+  const t = useTranslations("scan");
+  const requested = useRef<{ key: string; to: number } | null>(null);
+  const moveTo = (from: number, to: number) => {
+    const page = pages[from];
+    if (page) {
+      requested.current = { key: page.key, to };
+      onMove(from, to);
+    }
+  };
+  useExternalSyncEffect(() => {
+    const moved = requested.current;
+    requested.current = null;
+    if (moved && pages[moved.to]?.key === moved.key) {
+      AccessibilityInfo.announceForAccessibility(
+        t("page", { number: moved.to + 1 }),
+      );
+    }
+  }, [pages, t]);
   const [drag, setDrag] = useState<Drag | null>(null);
   // The drag as the gesture last left it, read by the next gesture event
   // before React has rendered the last one.
@@ -84,13 +104,13 @@ export const ScanPageList = ({
       setDrag(current.current);
     }
   };
-  const end = () => {
+  const end = (cancelled: boolean) => {
     const finished = current.current;
     current.current = null;
     setDrag(null);
     onDragging(false);
-    if (finished !== null && finished.to !== finished.from) {
-      onMove(finished.from, finished.to);
+    if (!cancelled && finished !== null && finished.to !== finished.from) {
+      moveTo(finished.from, finished.to);
     }
   };
 
@@ -109,7 +129,7 @@ export const ScanPageList = ({
           onDragBegin={begin}
           onDragEnd={end}
           onDragMove={move}
-          onMove={onMove}
+          onMove={moveTo}
           onRemove={onRemove}
           onRotate={onRotate}
           page={page}
@@ -146,7 +166,7 @@ const ScanPageRow = ({
   offset: Animated.Value;
   onArm: (key: string | null) => void;
   onDragBegin: (from: number) => void;
-  onDragEnd: () => void;
+  onDragEnd: (cancelled: boolean) => void;
   onDragMove: (dy: number) => void;
   onMove: (from: number, to: number) => void;
   onRemove: (key: string) => void;
@@ -158,8 +178,6 @@ const ScanPageRow = ({
   const ui = useUiColors();
   const number = index + 1;
   const shifted = useShift(shift, dragging);
-  // Where the finger touched the handle; a drag is measured from there.
-  const touchedAt = useRef(0);
 
   // VoiceOver cannot drag; the row's actions move, turn and remove a page.
   const actions = [
@@ -196,13 +214,14 @@ const ScanPageRow = ({
       label: t("removePage", { number }),
       name: "remove",
       run: () => {
-        onRemove(page.key);
+        onArm(armed ? null : page.key);
       },
     },
   ];
 
   return (
     <Animated.View
+      className="border-border border-b"
       style={{
         height: ROW_HEIGHT,
         transform: [{ translateY: dragged ? offset : shifted }],
@@ -210,23 +229,24 @@ const ScanPageRow = ({
       }}
     >
       <View
-        className={`border-border h-full flex-row items-center gap-3 border-b ${dragged ? "bg-card" : "bg-background"}`}
+        style={!armed && count > 1 ? REORDER_ROW_INSET : undefined}
+        className={`h-full flex-row items-center gap-2 ${dragged ? "bg-card" : "bg-background"}`}
       >
-        <Button
-          accessibilityLabel={t("removePage", { number })}
-          onPress={() => {
-            onArm(armed ? null : page.key);
-          }}
-          size="icon"
-          variant="ghost"
-        >
-          <View
-            className="bg-destructive size-6 items-center justify-center rounded-full"
-            style={{ transform: [{ rotate: armed ? "90deg" : "0deg" }] }}
-          >
-            <MinusIcon color={UI_COLORS.light.background} size={16} />
-          </View>
-        </Button>
+        {!armed && count > 1 ? (
+          <ReorderHandle
+            key={page.key}
+            count={count}
+            index={index}
+            title={t("page", { number })}
+            label={t("movePage", { number })}
+            up={t("moveUp")}
+            down={t("moveDown")}
+            onDragBegin={onDragBegin}
+            onDragMove={onDragMove}
+            onDragEnd={onDragEnd}
+            onMove={onMove}
+          />
+        ) : null}
         <View
           accessibilityActions={actions.map(({ label, name }) => ({
             label,
@@ -272,40 +292,34 @@ const ScanPageRow = ({
             {t("deletePage")}
           </Button>
         ) : (
-          <>
-            <Button
-              accessibilityLabel={t("rotatePage", { number })}
-              onPress={() => {
-                onRotate(page.key);
-              }}
-              size="icon"
-              variant="ghost"
-            >
-              <RotateCwIcon color={ui.foreground} size={20} />
-            </Button>
-            <View
-              accessibilityLabel={t("movePage", { number })}
-              className="size-11 items-center justify-center"
-              // The handle answers the touch itself, from its start, and
-              // keeps it: holding a page, the list must not take it to scroll.
-              onMoveShouldSetResponderCapture={() => true}
-              onResponderGrant={(event) => {
-                touchedAt.current = event.nativeEvent.pageY;
-                onDragBegin(index);
-              }}
-              onResponderMove={(event) => {
-                onDragMove(event.nativeEvent.pageY - touchedAt.current);
-              }}
-              onResponderRelease={onDragEnd}
-              onResponderTerminate={onDragEnd}
-              onResponderTerminationRequest={() => false}
-              onStartShouldSetResponder={() => true}
-              onStartShouldSetResponderCapture={() => true}
-            >
-              <GripVerticalIcon color={ui.mutedForeground} size={22} />
-            </View>
-          </>
+          <Button
+            accessibilityLabel={t("rotatePage", { number })}
+            onPress={() => {
+              onRotate(page.key);
+            }}
+            size="icon"
+            variant="ghost"
+          >
+            <RotateCwIcon color={ui.foreground} size={20} />
+          </Button>
         )}
+        {/* Keep the minus in place when Delete replaces Rotate, so a
+            second tap at the same point cancels instead of confirming. */}
+        <Button
+          accessibilityLabel={t("removePage", { number })}
+          onPress={() => {
+            onArm(armed ? null : page.key);
+          }}
+          size="icon"
+          variant="ghost"
+        >
+          <View
+            className="bg-destructive size-6 items-center justify-center rounded-full"
+            style={{ transform: [{ rotate: armed ? "90deg" : "0deg" }] }}
+          >
+            <MinusIcon color={UI_COLORS.light.background} size={16} />
+          </View>
+        </Button>
       </View>
     </Animated.View>
   );

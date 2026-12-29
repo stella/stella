@@ -1472,11 +1472,12 @@
   },
   "tasks": {
     "add": "Aggiungi",
+    "addDate": "Aggiungi una data",
     "addFailed": "Non è stato possibile aggiungere l’attività. Riprova.",
     "assign": "Assegna",
     "assignFailed": "Non è stato possibile assegnare l’attività. Riprova.",
-    "assignedTo": "Assegnata a",
     "cancel": "Annulla",
+    "chooseMatter": "Scegli una pratica",
     "comments": {
       "add": "Aggiungi un commento…",
       "cannotBeUndone": "Questa azione non può essere annullata.",
@@ -1518,7 +1519,6 @@
     "emptyFilteredTitle": "Nessuna attività",
     "emptyTitle": "Nessuna attività aperta",
     "findMatter": "Trova una pratica",
-    "linked": "Elementi collegati",
     "loadFailed": "Non è stato possibile caricare le tue attività.",
     "loadMore": "Carica altri",
     "loadMoreFailed": "Non è stato possibile caricare altre attività.",
@@ -1533,6 +1533,7 @@
     "nobody": "Non assegnato",
     "openMatter": "Apri la pratica",
     "overdueOn": "Scaduta dal {day}",
+    "people": "Persone",
     "pickDescription": "Scegli un’attività dall’elenco per vederla qui.",
     "pickTitle": "Scegli un’attività",
     "priority": {

@@ -34,6 +34,7 @@ const version = {
   diffWordsRemoved: null,
   sourceKind: "upload",
   browserDownload: null,
+  unresolvedTrackedChanges: null,
   createdAt: "2026-10-01T12:00:00.000Z",
   author: null,
   file: {
@@ -56,7 +57,10 @@ afterEach(() => {
 });
 afterAll(unregisterDomEnvironment);
 
-const mount = (reply: (request: Request) => Response | Promise<Response>) => {
+const mount = (
+  reply: (request: Request) => Response | Promise<Response>,
+  shown: Version = version,
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -92,7 +96,7 @@ const mount = (reply: (request: Request) => Response | Promise<Response>) => {
               currentVersionId={version.id}
               entityId={entityId}
               onSwitchVersion={() => undefined}
-              versions={[version]}
+              versions={[shown]}
               workspaceId={workspaceId}
             />
           </QueryClientProvider>
@@ -177,6 +181,20 @@ test("a refused label stays in the open editor, and saving it closes the editor"
     { label: "Signed by both" },
     { label: "Signed by both" },
   ]);
+});
+
+test("a saved comparison says which tracked changes stayed, and only where some did", () => {
+  const { queryByText } = mount(refusal, {
+    ...version,
+    sourceKind: "comparison",
+    unresolvedTrackedChanges: { base: 3, target: 0 },
+  });
+  expect(
+    queryByText(
+      "3 tracked changes in the base version could not be accepted or rejected and are still in it.",
+    ),
+  ).not.toBeNull();
+  expect(queryByText(/in the target version/u)).toBeNull();
 });
 
 test("a version says what its file was called on upload", () => {

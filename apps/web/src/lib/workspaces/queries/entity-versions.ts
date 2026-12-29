@@ -39,6 +39,8 @@ export type EntityVersion = {
   sourceKind: EntityVersionSourceKind;
   /** Where a file the member's browser downloaded for a chat came from. */
   browserDownload: EntityVersionsResponseData["versions"][number]["browserDownload"];
+  /** What a saved comparison could not accept or reject in each version. */
+  unresolvedTrackedChanges: EntityVersionsResponseData["versions"][number]["unresolvedTrackedChanges"];
   createdAt: string;
   author: { id: string; name: string; image: string | null } | null;
   file: {

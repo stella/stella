@@ -1,3 +1,5 @@
+import { useTransition } from "react";
+
 import { Stack, useLocalSearchParams } from "expo-router";
 
 import { EntityDetailSheet } from "@/components/entity-detail-sheet";
@@ -16,22 +18,25 @@ const EntityScreen = () => {
     entityId: string;
   }>();
   const { state } = useSession();
+  const transition = useTransition();
   const screen = useLinkedScreen({
+    busy: transition[0],
     fallback: "/tasks",
     presentation: "detail",
   });
 
   return state.status === "signed-in" ? (
-    <>
-      <Stack.Screen options={{ ...screen.options, title: "" }} />
-      <EntityDetailSheet
-        commentId={commentId}
-        entityId={entityId}
-        onDeleted={screen.completed}
-        source={state.source}
-        workspaceId={workspaceId}
-      />
-    </>
+    <EntityDetailSheet
+      fallbackHeader={
+        <Stack.Screen options={{ ...screen.options, title: "" }} />
+      }
+      transition={transition}
+      commentId={commentId}
+      entityId={entityId}
+      onDeleted={screen.completed}
+      source={state.source}
+      workspaceId={workspaceId}
+    />
   ) : null;
 };
 

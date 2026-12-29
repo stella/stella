@@ -11,12 +11,15 @@ import {
   measuredTestRssTable,
   readTestRssCommit,
   readTestRssEnvironment,
+  readTestRssHash,
   readTestRssInstant,
   readTestRssSource,
   readTestRssTable,
+  rssWindow,
   TEST_RSS_RECEIPT_VERSION,
   type TestRssEnvironment,
   type TestRssFile,
+  testRssHash,
   type TestRssShard,
   type TestRssSource,
   type TestRssTable,
@@ -73,7 +76,11 @@ const parseMeasurement = ({
     reject(`Invalid exit code for ${file}`);
   }
   // A failed test's peak says nothing about the passing run it plans for.
-  return { file, passed: exitCode === 0, row: { peakMb, baselineMb, source } };
+  return {
+    file,
+    passed: exitCode === 0,
+    row: { peakMb, baselineMb, source, ...readTestRssHash(value["hash"]) },
+  };
 };
 
 const parseShard = (value: unknown, receipt: string): TestRssShard => {
@@ -175,7 +182,23 @@ const parseReceipt = ({
   };
 };
 
+const appendSample = (
+  previous: TestRssFile | undefined,
+  row: TestRssFile,
+): TestRssFile => {
+  if (!row.window || !previous?.window) {
+    return row;
+  }
+  const [hash, older] = previous.window.split(":");
+  if (hash !== row.window) {
+    return row;
+  }
+  const next = `${hash}:${previous.peakMb}/${previous.baselineMb}`;
+  return { ...row, window: older === undefined ? next : `${next}:${older}` };
+};
+
 type RowPlanOptions = {
+  changedSinceMeasured: ReadonlySet<string>;
   files: readonly string[];
   measured: ReadonlyMap<string, TestRssFile>;
   failed: ReadonlyMap<string, TestRssFile>;
@@ -193,6 +216,7 @@ type RowPlanOptions = {
  * the run set out to replace it.
  */
 const planRows = ({
+  changedSinceMeasured,
   files,
   measured,
   failed,
@@ -225,10 +249,10 @@ const planRows = ({
         unmeasuredFiles.push(file);
       } else if (
         failedRow !== undefined &&
-        failedRow.peakMb > previousRow.peakMb
+        failedRow.peakMb > rssWindow(previousRow).peakMb
       ) {
         raisedFiles.push(file);
-        rows.push([file, failedRow]);
+        rows.push([file, appendSample(previousRow, failedRow)]);
       } else {
         if (wasPlanned(file)) {
           keptFiles.push(file);
@@ -239,7 +263,7 @@ const planRows = ({
       }
       continue;
     }
-    rows.push([file, row]);
+    rows.push([file, appendSample(previousRow, row)]);
     if (previousRow === undefined) {
       newFiles.push(file);
       continue;
@@ -265,8 +289,11 @@ const planRows = ({
       keptFiles,
       raisedFiles,
       unmeasuredFiles,
-      // A file added after the run started may wait for the next one.
-      missingFiles: unmeasuredFiles.filter(wasPlanned),
+      // New or edited files wait for the next run. A missing receipt still counts.
+      changedSinceMeasured: [...changedSinceMeasured].toSorted(),
+      missingFiles: unmeasuredFiles.filter(
+        (file) => wasPlanned(file) && !changedSinceMeasured.has(file),
+      ),
       carriedFiles,
       biggestRelativeChange,
     },
@@ -297,6 +324,39 @@ type RefreshTestPeakRssOptions = {
   apiRoot: string;
   /** The committed table, whose rows a file without a new passing peak keeps. */
   previous?: Pick<TestRssTable, "runs" | "files">;
+};
+
+// A refresh can check out newer main or receive runs out of order. Leave
+// previous rows intact so the next census can pick up edits.
+const discardStale = (
+  observations: Map<string, TestRssFile>,
+  {
+    apiRoot,
+    previous,
+    measuredAt,
+    runId,
+    changedSinceMeasured,
+  }: {
+    apiRoot: string;
+    previous: RefreshTestPeakRssOptions["previous"];
+    changedSinceMeasured: Set<string>;
+    measuredAt: string;
+    runId: string;
+  },
+) => {
+  for (const [file, row] of observations) {
+    const old = previous?.files[file];
+    const last = old && previous.runs[old.source.runId];
+    if (row.window && row.window !== testRssHash(apiRoot, file)) {
+      changedSinceMeasured.add(file);
+      observations.delete(file);
+    } else if (
+      (old?.window && !row.window) ||
+      (last && (last.measuredAt >= measuredAt || old.source.runId === runId))
+    ) {
+      observations.delete(file);
+    }
+  }
 };
 
 /**
@@ -415,7 +475,19 @@ export const refreshTestPeakRss = ({
   if (measured.size === 0) {
     return reject("No passing measurement: the table keeps its rows");
   }
+  const failedFiles = [...failed.keys()].toSorted();
+  const changedSinceMeasured = new Set<string>();
+  const context = {
+    apiRoot,
+    previous,
+    measuredAt,
+    runId,
+    changedSinceMeasured,
+  };
+  discardStale(measured, context);
+  discardStale(failed, context);
   const { rows, changes } = planRows({
+    changedSinceMeasured,
     files,
     measured,
     failed,
@@ -426,18 +498,21 @@ export const refreshTestPeakRss = ({
   const table = {
     environment,
     runs: runsBehind(rows, {
-      ...previous?.runs,
       [runId]: { commit, measuredAt },
+      ...previous?.runs,
     }),
     // The table baseline bounds every row's, kept rows included.
-    baselineMb: maxOf([baselineMb, ...rows.map(([, row]) => row.baselineMb)]),
+    baselineMb: maxOf([
+      baselineMb,
+      ...rows.map(([, row]) => rssWindow(row).baselineMb),
+    ]),
     files: Object.fromEntries(rows),
   } as const satisfies TestRssTable;
   return {
     table,
     changes: {
       ...changes,
-      failedFiles: [...failed.keys()].toSorted(),
+      failedFiles,
       incompleteShards: [
         ...incompleteShards,
         ...silentShards(shardIndexes, shardCount),

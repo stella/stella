@@ -5,6 +5,8 @@ import type {
   ReactNode,
 } from "react";
 
+import { isPlainPrimaryClick } from "@stll/decision-reader/citation-click";
+import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -32,7 +34,8 @@ import Tooltip from "@/components/tooltip";
  *    keeps the surrounding paragraph's font so the pill reads as
  *    inline prose rather than a UI control.
  *
- * `onActivate` toggles the rendered element: present → focusable
+ * An href supplies a native link, including the browser’s modified clicks.
+ * Otherwise `onActivate` toggles the rendered element: present → focusable
  * `<button type="button">`, absent → `<span>`. `tooltip` wires the
  * shared `<Tooltip>` so hover, focus, and long-press all surface
  * the same content.
@@ -55,6 +58,7 @@ type InlinePillProps = {
    * values do not (their text is the actual prose word being annotated).
    */
   truncate?: boolean;
+  href?: string | null | undefined;
   onActivate?: MouseEventHandler<HTMLElement> | undefined;
   /**
    * Override the accessible name when the visible text alone
@@ -97,6 +101,7 @@ export const InlinePill = ({
   leadingIcon,
   tooltip,
   truncate = false,
+  href,
   onActivate,
   ariaLabel,
   className,
@@ -105,7 +110,7 @@ export const InlinePill = ({
   title,
   ...dataAttrs
 }: InlinePillProps): ReactElement => {
-  const clickable = onActivate !== undefined;
+  const clickable = href !== undefined || onActivate !== undefined;
   const hint =
     tooltip === undefined ||
     tooltip === null ||
@@ -147,56 +152,88 @@ export const InlinePill = ({
     // the 1ch it leaves free holds the space and caret after the chip, which
     // would otherwise wrap onto a line of their own.
     truncate && !renderAsButton && "max-w-[min(14rem,calc(100%-1ch))]",
-    renderAsButton && cn("max-w-full", TONE_INTERACTIVE[tone]),
+    renderAsButton && "max-w-full",
+    href === undefined && renderAsButton && TONE_INTERACTIVE[tone],
+    href !== undefined &&
+      "group-hover/chip:bg-foreground/14 group-active/chip:bg-foreground/22 dark:group-hover/chip:bg-foreground/20 dark:group-active/chip:bg-foreground/28",
     className,
   );
 
-  // Two render paths because base UI's Tooltip merges its props
-  // into a single `render` element — splitting span vs button
-  // lets us pin the right semantics without a runtime cast.
-  const element = renderAsButton ? (
-    // A plain Button draws no box of its own: the pill inside it keeps its
-    // height from the chip scale (or the line, for an inherit pill), and the
-    // button adds only the focus ring and the line bound.
-    <Button
-      aria-label={ariaLabel}
-      className={cn(
-        "inline-flex max-w-full min-w-0",
-        size === "inherit" ? "align-baseline" : "align-middle",
-        size === "chip" &&
-          cn(CHIP_TOUCH_TARGET_CLASS, CHIP_LINE_CLEARANCE_CLASS),
-        truncate && "max-w-[min(14rem,calc(100%-1ch))]",
-        // Annotation-only pills (no click handler) signal "this is
-        // informational, hover to see more" rather than "click to
-        // activate". `cursor-help` is the standard cue.
-        !clickable && "cursor-help",
-      )}
-      data-chip-kind={chipKind}
-      onClick={onActivate}
-      variant="plain"
-      {...dataAttrs}
-    >
-      <span
-        className={sharedClass}
-        data-slot="inline-pill-surface"
-        style={style}
-      >
-        {body}
-      </span>
-    </Button>
-  ) : (
-    <span
-      aria-label={ariaLabel}
-      className={sharedClass}
-      data-chip-kind={chipKind}
-      role="group"
-      style={style}
-      {...dataAttrs}
-    >
+  const controlClass = cn(
+    "inline-flex max-w-full min-w-0",
+    size === "inherit" ? "align-baseline" : "align-middle",
+    size === "chip" && cn(CHIP_TOUCH_TARGET_CLASS, CHIP_LINE_CLEARANCE_CLASS),
+    truncate && "max-w-[min(14rem,calc(100%-1ch))]",
+    // Annotation-only pills (no click handler) signal "this is
+    // informational, hover to see more" rather than "click to
+    // activate". `cursor-help` is the standard cue.
+    !clickable && "cursor-help",
+  );
+  const surface = (
+    <span className={sharedClass} data-slot="inline-pill-surface" style={style}>
       {body}
     </span>
   );
 
+  let element: ReactElement;
+  if (href !== undefined) {
+    element = (
+      <a
+        aria-label={ariaLabel}
+        className={cn(
+          controlClass,
+          "group/chip focus-visible:ring-ring cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset",
+        )}
+        data-chip-kind={chipKind}
+        href={sanitizeHref(href)}
+        aria-disabled={href === null || undefined}
+        tabIndex={href === null ? -1 : undefined}
+        onClick={(event) => {
+          if (href === null) {
+            event.preventDefault();
+            return;
+          }
+          if (
+            onActivate &&
+            !event.defaultPrevented &&
+            isPlainPrimaryClick(event)
+          ) {
+            event.preventDefault();
+            onActivate(event);
+          }
+        }}
+        {...dataAttrs}
+      >
+        {surface}
+      </a>
+    );
+  } else if (renderAsButton) {
+    element = (
+      <Button
+        aria-label={ariaLabel}
+        className={controlClass}
+        data-chip-kind={chipKind}
+        onClick={onActivate}
+        variant="plain"
+        {...dataAttrs}
+      >
+        {surface}
+      </Button>
+    );
+  } else {
+    element = (
+      <span
+        aria-label={ariaLabel}
+        className={sharedClass}
+        data-chip-kind={chipKind}
+        role="group"
+        style={style}
+        {...dataAttrs}
+      >
+        {body}
+      </span>
+    );
+  }
   if (!hasHint) {
     return element;
   }

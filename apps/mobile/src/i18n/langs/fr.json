@@ -1472,11 +1472,12 @@
   },
   "tasks": {
     "add": "Ajouter",
+    "addDate": "Ajouter une date",
     "addFailed": "La tâche n’a pas pu être ajoutée. Réessayez.",
     "assign": "Attribuer",
     "assignFailed": "La tâche n’a pas pu être attribuée. Réessayez.",
-    "assignedTo": "Attribuée à",
     "cancel": "Annuler",
+    "chooseMatter": "Choisir un dossier",
     "comments": {
       "add": "Ajouter un commentaire…",
       "cannotBeUndone": "Cette action est irréversible.",
@@ -1518,7 +1519,6 @@
     "emptyFilteredTitle": "Aucune tâche",
     "emptyTitle": "Aucune tâche en cours",
     "findMatter": "Rechercher un dossier",
-    "linked": "Éléments liés",
     "loadFailed": "Vos tâches n’ont pas pu être chargées.",
     "loadMore": "Charger plus",
     "loadMoreFailed": "Les tâches suivantes n’ont pas pu être chargées.",
@@ -1533,6 +1533,7 @@
     "nobody": "Non attribué",
     "openMatter": "Ouvrir le dossier",
     "overdueOn": "En retard depuis le {day}",
+    "people": "Personnes",
     "pickDescription": "Choisissez une tâche dans la liste pour l’afficher ici.",
     "pickTitle": "Choisissez une tâche",
     "priority": {

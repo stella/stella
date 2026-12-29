@@ -1472,11 +1472,12 @@
   },
   "tasks": {
     "add": "Dodaj",
+    "addDate": "Dodaj datę",
     "addFailed": "Nie udało się dodać zadania. Spróbuj ponownie.",
     "assign": "Przypisz",
     "assignFailed": "Nie udało się przypisać zadania. Spróbuj ponownie.",
-    "assignedTo": "Przypisano do",
     "cancel": "Anuluj",
+    "chooseMatter": "Wybierz sprawę",
     "comments": {
       "add": "Dodaj komentarz…",
       "cannotBeUndone": "Tej operacji nie można cofnąć.",
@@ -1518,7 +1519,6 @@
     "emptyFilteredTitle": "Brak zadań",
     "emptyTitle": "Brak otwartych zadań",
     "findMatter": "Znajdź sprawę",
-    "linked": "Powiązane elementy",
     "loadFailed": "Nie udało się wczytać Twoich zadań.",
     "loadMore": "Wczytaj więcej",
     "loadMoreFailed": "Nie udało się wczytać kolejnych zadań.",
@@ -1533,6 +1533,7 @@
     "nobody": "Nieprzypisane",
     "openMatter": "Otwórz sprawę",
     "overdueOn": "Po terminie od {day}",
+    "people": "Osoby",
     "pickDescription": "Wybierz zadanie z listy, aby zobaczyć je tutaj.",
     "pickTitle": "Wybierz zadanie",
     "priority": {

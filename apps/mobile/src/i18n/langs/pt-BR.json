@@ -1472,11 +1472,12 @@
   },
   "tasks": {
     "add": "Adicionar",
+    "addDate": "Adicionar uma data",
     "addFailed": "Não foi possível adicionar a tarefa. Tente novamente.",
     "assign": "Atribuir",
     "assignFailed": "Não foi possível atribuir a tarefa. Tente novamente.",
-    "assignedTo": "Atribuída a",
     "cancel": "Cancelar",
+    "chooseMatter": "Escolher um caso",
     "comments": {
       "add": "Adicione um comentário…",
       "cannotBeUndone": "Esta ação não pode ser desfeita.",
@@ -1518,7 +1519,6 @@
     "emptyFilteredTitle": "Nenhuma tarefa",
     "emptyTitle": "Nenhuma tarefa em aberto",
     "findMatter": "Encontrar um caso",
-    "linked": "Itens vinculados",
     "loadFailed": "Não foi possível carregar suas tarefas.",
     "loadMore": "Carregar mais",
     "loadMoreFailed": "Não foi possível carregar mais tarefas.",
@@ -1533,6 +1533,7 @@
     "nobody": "Não atribuído",
     "openMatter": "Abrir caso",
     "overdueOn": "Atrasada desde {day}",
+    "people": "Pessoas",
     "pickDescription": "Escolha uma tarefa da lista para vê-la aqui.",
     "pickTitle": "Escolha uma tarefa",
     "priority": {
