@@ -14,9 +14,8 @@ import {
   parseDocumentAst,
 } from "@stll/legal-ast/document-ast";
 import { BidiText } from "@stll/ui/bidi-text";
-import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
+import { Quote } from "@stll/ui/prose";
 import { Skeleton } from "@stll/ui/skeleton";
-import { cn } from "@stll/ui/utils";
 
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 
@@ -123,13 +122,7 @@ export const CitationPassageQuote = ({
       const to = Math.min(passage.text.length, passage.end + CONTEXT_CHARS);
 
       return (
-        <blockquote
-          className={cn(
-            LEGAL_TEXT_CLASS_NAME,
-            "text-foreground-strong-muted border-border/60 m-0 border-s-2 ps-2 text-xs leading-snug",
-          )}
-          style={{ fontFamily: "var(--reader-body-font)" }}
-        >
+        <Quote variant="citation">
           <BidiText as="span">
             {from > 0 ? "… " : ""}
             {passage.text.slice(from, passage.start)}
@@ -139,7 +132,7 @@ export const CitationPassageQuote = ({
             {passage.text.slice(passage.end, to)}
             {to < passage.text.length ? " …" : ""}
           </BidiText>
-        </blockquote>
+        </Quote>
       );
     }
     default: {

@@ -453,7 +453,9 @@ test("from the linked file's section, the question outlasts the settled conflict
     surface: SURFACE.entry,
   });
 
-  fireEvent.click(await screen.findByRole("button", { name: copy.choose }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.choose }),
+  );
   await keepBothAskedWhoReads();
   fireEvent.click(
     screen.getByRole("button", { name: messages.sharepoint.save.title }),

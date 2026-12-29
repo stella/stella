@@ -124,6 +124,7 @@
     "paymentDueDate": "Fecha de vencimiento",
     "paymentMeansCode": "Código del medio de pago",
     "paymentReference": "Referencia de pago",
+    "precedingInvoice": "Factura anterior",
     "prepaidAmount": "Pagado por adelantado",
     "quantity": "Cantidad y unidad",
     "quantityWithUnit": "{quantity} {unit}",
@@ -400,7 +401,6 @@
     "conflict": {
       "changed": "El archivo cambió en SharePoint antes de que llegara allí una versión guardada aquí. Esa versión permanece en el historial de versiones.",
       "changedInSharepoint": "Este archivo cambió en SharePoint. Su versión más reciente se añade cuando termine la edición.",
-      "choose": "Elegir",
       "compareDescription": "Guarda una comparación de la versión de SharePoint con la versión guardada aquí como una versión para revisar. La versión actual no cambia.",
       "compared": "Comparación guardada como versión {versionNumber, number}.",
       "comparedUnresolved": "{count, plural, one {# cambio controlado no se pudo aceptar ni rechazar y sigue en las versiones comparadas.} many {# cambios controlados no se pudieron aceptar ni rechazar y siguen en las versiones comparadas.} other {# cambios controlados no se pudieron aceptar ni rechazar y siguen en las versiones comparadas.}}",

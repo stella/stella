@@ -470,6 +470,37 @@ const serveWeek = ({
     return json({ id: current.id });
   };
 
+  const billingRead = (request: Request, path: string) => {
+    if (
+      request.method === "GET" &&
+      path.startsWith("/rates/") &&
+      !path.endsWith("/resolve")
+    ) {
+      return Response.json({
+        items: path.endsWith("/entries")
+          ? []
+          : [{ id: "table-1", currency: "EUR", isDefault: true }],
+      });
+    }
+    if (path.includes("get-full-organization")) {
+      return Response.json({
+        members: [
+          {
+            userId: USER_ID,
+            user: { name: "Timekeeper", email: "timekeeper@example.test" },
+          },
+        ],
+      });
+    }
+    if (request.method === "GET" && /^\/rates\/[^/]+\/resolve$/u.test(path)) {
+      return json(
+        noRate
+          ? { hourlyRate: null, currency: null }
+          : { hourlyRate: 10_000, currency: "EUR" },
+      );
+    }
+    return null;
+  };
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
@@ -486,12 +517,9 @@ const serveWeek = ({
         search: url.searchParams,
         body,
       });
-      if (request.method === "GET" && /^\/rates\/[^/]+\/resolve$/u.test(path)) {
-        return json(
-          noRate
-            ? { hourlyRate: null, currency: null }
-            : { hourlyRate: 10_000, currency: "EUR" },
-        );
+      const rateReply = billingRead(request, path);
+      if (rateReply) {
+        return rateReply;
       }
       const summary = /^\/time-entries\/([^/]+)\/summary$/u.exec(path);
       if (request.method === "GET" && summary) {
@@ -2250,11 +2278,6 @@ describe("my week", () => {
 });
 
 describe("missing effective rate", () => {
-  const missingRateMessage = messages.billing.rates.clearBillableOrAdd.replace(
-    "{billable}",
-    () => messages.billing.billable,
-  );
-
   test.each([
     { role: "member", message: messages.billing.rates.askForRate },
     { role: "owner", message: messages.billing.rates.effectiveRateRequired },
@@ -2309,23 +2332,33 @@ describe("missing effective rate", () => {
       noRate: true,
     });
     const dialog = await openCreate();
-    await within(dialog).findByText(missingRateMessage, {
+    await within(dialog).findByText(/The new one applies from/u, {
       selector: "p",
     });
     const save = () =>
       within(dialog).getByRole("button", {
         name: messages.common.save,
       });
-    expect(save().getAttribute("aria-disabled")).toBe("true");
+    expect(
+      within(dialog).queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
     await act(async () => {
-      submitCreateForm(dialog);
+      const form = within(dialog)
+        .getByRole("button", {
+          name: messages.billing.rates.saveRateAndLogTime,
+        })
+        .closest("form");
+      if (!form) {
+        throw new Error("Missing time form");
+      }
+      fireEvent.submit(form);
     });
     expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(0);
     expect(
-      within(dialog)
-        .getByRole("link", { name: messages.billing.rates.addRate })
-        .getAttribute("href"),
-    ).toContain("rates=manage");
+      within(dialog).getByRole("button", {
+        name: messages.billing.rates.saveRateAndLogTime,
+      }),
+    ).toBeTruthy();
     await act(async () => {
       fireEvent.click(billableBox(dialog));
     });
@@ -2368,11 +2401,13 @@ describe("missing effective rate", () => {
         await refusal.promise;
       });
     }
-    await within(dialog).findByText(missingRateMessage, {
+    await within(dialog).findByText(/The new one applies from/u, {
       selector: "p",
     });
     expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(1);
-    expect(save().getAttribute("aria-disabled")).toBe("true");
+    expect(
+      within(dialog).queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
     await act(async () => {
       fireEvent.click(billableBox(dialog));
     });
@@ -2390,9 +2425,10 @@ describe("missing effective rate", () => {
     });
   });
 
-  test("blocks a billable edit without an effective rate", async () => {
+  test("blocks switching an edit to billable without an effective rate", async () => {
+    const entries = [draftEntry({ billable: false })];
     const calls = serveWeek({
-      entries: [draftEntry()],
+      entries,
       suggestions: [],
       noRate: true,
     });
@@ -2404,14 +2440,19 @@ describe("missing effective rate", () => {
       fireEvent.click(edit);
     });
     const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText(missingRateMessage, {
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.duration),
+        { target: { value: "45" } },
+      );
+      fireEvent.click(billableBox(dialog));
+    });
+    await within(dialog).findByText(/The new one applies from/u, {
       selector: "p",
     });
     expect(
-      within(dialog)
-        .getByRole("button", { name: messages.common.save })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
+      within(dialog).queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
     expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(0);
     await act(async () => {
       fireEvent.click(billableBox(dialog));
@@ -2425,8 +2466,12 @@ describe("missing effective rate", () => {
       expect(
         calls.find(({ method }) => method === "PATCH")?.body,
       ).toMatchObject({
-        billable: false,
+        durationMinutes: 45,
       }),
     );
+    expect(
+      calls.find(({ method }) => method === "PATCH")?.body,
+    ).not.toHaveProperty("billable");
+    expect(entries.at(0)?.billable).toBe(false);
   });
 });

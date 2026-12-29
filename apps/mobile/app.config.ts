@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 import {
+  AndroidConfig,
   IOSConfig,
+  withAndroidManifest,
   withDangerousMod,
   withPodfile,
   withPodfileProperties,
@@ -670,6 +672,20 @@ export const copyBarGlyphs = (projectRoot: string) => {
   });
 };
 
+/**
+ * Keeps the app's data on the phone; modules/device-privacy holds the rules for
+ * transfers to another phone, which this alone does not cover. Not set as
+ * `android.allowBackup`: the iOS fingerprint hashes the whole app config, so
+ * that would end the updates of every installed iOS build.
+ */
+const withAndroidDataOnPhone: ConfigPlugin = (config) =>
+  withAndroidManifest(config, (mod) => {
+    AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults).$[
+      "android:allowBackup"
+    ] = "false";
+    return mod;
+  });
+
 const withBarGlyphs: ConfigPlugin = (config) =>
   withDangerousMod(config, [
     "ios",
@@ -1010,15 +1026,17 @@ export const appConfigFor = ({
   // And a keyboard profile, likewise.
   const keyboardExtension =
     signing === undefined || signing.keyboardProfileUuid !== undefined;
-  const config = withBarGlyphs(
-    withIosDeploymentTarget(
-      appConfigBase({
-        ...inputs,
-        keyboardExtension,
-        liveActivities: storeCapabilities,
-        pushNotifications: storeCapabilities,
-        shareExtension,
-      }),
+  const config = withAndroidDataOnPhone(
+    withBarGlyphs(
+      withIosDeploymentTarget(
+        appConfigBase({
+          ...inputs,
+          keyboardExtension,
+          liveActivities: storeCapabilities,
+          pushNotifications: storeCapabilities,
+          shareExtension,
+        }),
+      ),
     ),
   );
   // The native module is autolinked even when the extension is omitted.

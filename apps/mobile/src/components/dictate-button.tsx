@@ -35,6 +35,7 @@ import { useUiColors } from "@/theme";
 export const DictateButton = ({
   atEdge = false,
   disabled = false,
+  recordLabel,
   field,
   matterId,
   onBusyChange,
@@ -42,6 +43,7 @@ export const DictateButton = ({
 }: {
   disabled?: boolean;
   atEdge?: boolean;
+  recordLabel?: string;
   field: DictationField;
   matterId?: string | undefined;
   onBusyChange?: ((busy: boolean) => void) | undefined;
@@ -52,6 +54,7 @@ export const DictateButton = ({
   const dictation = useDictation(onText, { disabled, field, matterId });
   const status = useDictationStatus(dictation);
   const busy = dictation.phase !== "idle";
+  const main = recordLabel !== undefined && !busy;
   const reportBusy = useLatestCallback((value: boolean) => {
     onBusyChange?.(value);
   });
@@ -62,11 +65,17 @@ export const DictateButton = ({
   return (
     <View className="gap-1">
       <KeptDictationBar dictation={dictation} disabled={disabled} />
-      <View className="flex-row items-center justify-end gap-2">
+      <View
+        className={
+          main
+            ? "items-center gap-3"
+            : "flex-row items-center justify-end gap-2"
+        }
+      >
         {status === undefined ? null : (
           <Text
             accessibilityLiveRegion="polite"
-            className="flex-1"
+            className={main ? "text-center" : "flex-1"}
             variant={
               dictation.notice === undefined && !dictation.noSignal
                 ? "caption"
@@ -93,18 +102,23 @@ export const DictateButton = ({
             the microphone is still the same press when recording starts. */}
         {dictation.phase === "idle" ? (
           <Button
-            className={atEdge ? "justify-end" : ""}
             accessibilityHint={t("dictateHoldHint")}
-            accessibilityLabel={t("dictate")}
+            accessibilityLabel={recordLabel ?? t("dictate")}
             delayLongPress={HOLD_TO_TALK_MS}
             disabled={disabled}
-            icon={<DictateIcon color={ui.foreground} size={18} />}
+            className={`${atEdge ? "justify-end" : ""} ${main ? "size-20" : ""}`}
+            icon={
+              <DictateIcon
+                color={main ? ui.primaryForeground : ui.foreground}
+                size={main ? 36 : 18}
+              />
+            }
             key="microphone"
             onLongPress={dictation.hold}
             onPress={dictation.start}
             onPressOut={dictation.release}
-            size="icon-sm"
-            variant="ghost"
+            size={main ? "icon-xl" : "icon-sm"}
+            variant={main ? "default" : "ghost"}
           />
         ) : (
           <Button
@@ -119,6 +133,11 @@ export const DictateButton = ({
             variant="outline"
           />
         )}
+        {main ? (
+          <Text variant="title" accessible={false}>
+            {recordLabel}
+          </Text>
+        ) : null}
       </View>
     </View>
   );

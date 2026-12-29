@@ -1284,18 +1284,18 @@ jobs:
           DESKTOP_REQUIRED: ${{ steps.changed-files.outputs.desktop_browser_required }}
           BROWSER_SUITE_LEGS: ${{ steps.browser-suite-plan.outputs.legs || steps.browser-suite-fallback.outputs.legs || '[]' }}
         run: |
+          all_specs=$(find apps/web/e2e/ui-playground -maxdepth 1 -name '*.spec.ts' -print | sort | jq -Rsc 'split("\n") | map(select(length > 0))')
           if [[ "$SCOPE_UNKNOWN" == "true" ]]; then
-            echo "::warning::Changed files are unknown; running every geometry spec."
+            echo "::warning::Changed files are unknown; running every playground spec."
             specs=""
           else
             specs=$(bun scripts/ui-playground-selection.ts) || specs=""
           fi
           if ! jq -e 'type == "array" and all(.[]; type == "string")' <<< "$specs" >/dev/null; then
-            [[ "$SCOPE_UNKNOWN" == "true" ]] || echo "::warning::UI playground selection failed; running every geometry spec."
-            specs=$(find apps/web/e2e/ui-playground -maxdepth 1 -name '*.geometry.spec.ts' -print | sort | jq -Rsc 'split("\n") | map(select(length > 0))')
+            [[ "$SCOPE_UNKNOWN" == "true" ]] || echo "::warning::UI playground selection failed; running every playground spec."
+            specs=$all_specs
           fi
           echo "specs=$specs" >> "$GITHUB_OUTPUT"
-          all_specs=$(find apps/web/e2e/ui-playground -maxdepth 1 -name '*.geometry.spec.ts' -print | sort | jq -Rsc 'split("\n") | map(select(length > 0))')
           matrix=$(UI_PLAYGROUND_SELECTED_SPECS="$specs" UI_PLAYGROUND_ALL_SPECS="$all_specs" bun scripts/ui-playground-shards.ts)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -4198,12 +4198,17 @@ jobs:
           FLAKY_TEST_QUARANTINE_DIGEST=$(bun scripts/flaky-test-quarantine.ts digest)
           export FLAKY_TEST_QUARANTINE_DIGEST
           output="$RUNNER_TEMP/api-tear.log"
+          cgroup="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)"
+          report_memory() {
+            for file in memory.stat memory.events memory.peak; do
+              if [[ -r "$cgroup/$file" ]]; then
+                awk -v phase="$1" -v file="$file" 'file == "memory.peak" || $1 ~ /^(anon|file|high|oom|oom_kill)$/ { print "API lib", phase, file, $0 }' "$cgroup/$file"
+              fi
+            done
+          }
+          report_memory before
+          trap 'report_memory after' EXIT
           /usr/bin/time -f 'API Tear maximum RSS: %M KiB' bun --bun turbo run test:tear --filter=@stll/api --concurrency=2 --output-logs=full --log-order=stream 2>&1 | tee "$output"
-          # Include concurrent children and earlier lib work where the runner exposes its cgroup peak.
-          peak="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.peak"
-          if [[ -r "$peak" ]]; then
-            echo "API lib cgroup peak: $(cat "$peak") bytes"
-          fi
           bun scripts/test-shards.ts --verify-tear "$output"
           echo 'verified=true' >> "$GITHUB_OUTPUT"
 

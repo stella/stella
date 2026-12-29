@@ -124,6 +124,7 @@
     "paymentDueDate": "Fizetési határidő",
     "paymentMeansCode": "Fizetési mód kódja",
     "paymentReference": "Közlemény",
+    "precedingInvoice": "Korábbi számla",
     "prepaidAmount": "Előlegként fizetve",
     "quantity": "Mennyiség és egység",
     "quantityWithUnit": "{quantity} {unit}",
@@ -400,7 +401,6 @@
     "conflict": {
       "changed": "A fájl megváltozott a SharePointban, mielőtt egy itt mentett verzió odakerült volna. Ez a verzió a verzióelőzményekben marad.",
       "changedInSharepoint": "Ez a fájl megváltozott a SharePointban. Az újabb verzió a szerkesztés végén kerül hozzáadásra.",
-      "choose": "Kiválasztás",
       "compareDescription": "A SharePoint-verzió és az itt mentett verzió összehasonlítása áttekinthető verzióként menthető. Az aktuális verzió nem változik.",
       "compared": "Az összehasonlítás {versionNumber, number}. verzióként mentve.",
       "comparedUnresolved": "{count, plural, one {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradt az összehasonlított verziókban.} other {# követett módosítást nem lehetett sem elfogadni, sem elutasítani, ezért benne maradtak az összehasonlított verziókban.}}",

@@ -41,6 +41,7 @@
     "scripts/capability-shard-pack.test.ts": ["**"],
     "scripts/cargo-deny-fetch.test.ts": ["**"],
     "scripts/cargo-deny-install.test.ts": ["**"],
+    "scripts/changed-journeys.test.ts": ["**"],
     "scripts/changeset-entry.test.ts": ["**"],
     "scripts/changeset-guard.test.ts": ["**"],
     "scripts/check-action-commit-pins.test.ts": ["**"],

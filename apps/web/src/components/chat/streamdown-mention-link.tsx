@@ -46,6 +46,7 @@ import type {
   CITATION_LEAD_IN_ATTRIBUTE,
 } from "@/components/chat/rehype-citation-lead-in";
 import { activateSourceCitation } from "@/components/chat/source-citation-navigation";
+import { CHIP_ICON_CLASS } from "@/components/chip-scale";
 import { InlinePill } from "@/components/inline-pill";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -515,7 +516,7 @@ const CellCitationChip = ({
 
   return (
     <InlinePill
-      leadingIcon={<TableIcon className="size-3 shrink-0" />}
+      leadingIcon={<TableIcon className={CHIP_ICON_CLASS.text} />}
       onActivate={
         interactive
           ? () => {
@@ -604,7 +605,7 @@ const EmailCitationChip = ({
         ? { tooltip: retryLabel }
         : {})}
       data-block-id={target.blockId}
-      leadingIcon={<MailIcon className="size-3 shrink-0" />}
+      leadingIcon={<MailIcon className={CHIP_ICON_CLASS.text} />}
       onActivate={
         interactive && (citation.type === "error" || Boolean(workspaceId))
           ? handleActivate

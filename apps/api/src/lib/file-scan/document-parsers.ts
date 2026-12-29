@@ -105,6 +105,17 @@ export const openScannedDocxReviewer = async (
 export const openScannedRoomBase = async (file: ScannedFile) =>
   await FolioDocxReviewer.openRoomBase(file.bytes);
 
+// A decision may succeed in memory while its mark remains in a saved part.
+// Count the changes in the bytes that actually enter the comparison.
+const savedComparisonInput = async (
+  file: ScannedFile,
+  reviewer: FolioDocxReviewer,
+) => {
+  const output = derivedScannedFile(file, await reviewer.toBuffer());
+  const saved = await openScannedDocxReviewer(output);
+  return { file: output, saved, unresolved: saved.getChanges() };
+};
+
 // Remove this fallback after upgrading to a release containing folio PR #5155.
 // The engine exposes this specific batch refusal only by its message.
 const JOINED_INSERTION = "A facing insertion is a pending change with joins.";
@@ -117,24 +128,25 @@ const rejectIndividually = async (file: ScannedFile, failure: Error) => {
       fresh.rejectChange(change);
     }
   }
-  const output = derivedScannedFile(file, await fresh.toBuffer());
-  const saved = await openScannedDocxReviewer(output);
-  const remaining = saved.getChanges();
-  if (remaining.length === 0) {
-    return Result.ok({ file: output, unresolved: [] });
+  const {
+    file: output,
+    saved,
+    unresolved,
+  } = await savedComparisonInput(file, fresh);
+  if (unresolved.length > 0) {
+    // Ask the engine on a disposable copy which remaining changes are
+    // intentionally kept (including locked controls). Never save that probe.
+    const { resolved, skipped } = saved.rejectAll();
+    if (resolved !== 0 || skipped.length !== unresolved.length) {
+      return Result.err(failure);
+    }
   }
-  // Ask the engine on a disposable copy which remaining changes are
-  // intentionally kept (including locked controls). Never save that probe.
-  const { resolved, skipped } = saved.rejectAll();
-  if (resolved !== 0 || skipped.length !== remaining.length) {
-    return Result.err(failure);
-  }
-  return Result.ok({ file: output, unresolved: skipped });
+  return Result.ok({ file: output, unresolved });
 };
 
 /**
- * The document with its tracked changes accepted or rejected, and the ones
- * folio cannot resolve, which are still in that document as they were.
+ * Apply the requested decisions and list any tracked changes still present
+ * in the saved document.
  */
 export const resolveScannedTrackedChanges = async (
   file: ScannedFile,
@@ -165,8 +177,9 @@ export const resolveScannedTrackedChanges = async (
     });
     return Result.isError(retry) ? Result.err(retry.error) : retry.value;
   }
-  return Result.ok({
-    file: derivedScannedFile(file, await reviewer.toBuffer()),
-    unresolved: result.value.skipped,
-  });
+  const { file: output, unresolved } = await savedComparisonInput(
+    file,
+    reviewer,
+  );
+  return Result.ok({ file: output, unresolved });
 };

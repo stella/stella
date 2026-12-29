@@ -5,7 +5,6 @@ import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/ut
 import { useTranslations } from "use-intl";
 
 import { isTaskStatus } from "@stll/api-contract";
-import type { TaskStatus } from "@stll/api-contract";
 import { CalendarEntryButton } from "@stll/ui/calendar-primitives";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
@@ -25,14 +24,6 @@ import { captureInvalidTaskOption } from "@/lib/task-option-telemetry";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
 import type { CalendarTask } from "@/lib/workspaces/queries/calendar-tasks";
 import { useInspectorFlash } from "@/routes/_protected.workspaces/$workspaceId/-components/hooks/use-inspector-flash";
-
-const TASK_STATUS_BORDER_COLORS = {
-  open: "border-s-muted-foreground",
-  in_progress: "border-s-foreground-strong-muted",
-  in_review: "border-s-warning",
-  done: "border-s-success",
-  cancelled: "border-s-destructive",
-} as const satisfies Record<TaskStatus, string>;
 
 type CalendarEntityChipProps = {
   entity: CalendarTask;
@@ -106,12 +97,9 @@ export const CalendarEntityChip = ({
     <CalendarEntryButton
       ref={dragRef}
       className={cn(
-        "bg-card w-full rounded-sm border border-s-2 px-1.5 py-0.5",
+        "bg-card w-full rounded-sm border px-1.5 py-0.5",
         "hover:bg-accent text-start text-xs",
         isEditable && "cursor-grab active:cursor-grabbing",
-        status === null
-          ? TASK_STATUS_BORDER_COLORS.open
-          : TASK_STATUS_BORDER_COLORS[status],
       )}
       onClick={containedEventHandler(handleClick)}
     >
@@ -119,6 +107,14 @@ export const CalendarEntityChip = ({
         <TruncatedText hint={false}>
           <TaskName name={entity.name} />
         </TruncatedText>
+        {status !== null && (
+          <TruncatedText
+            className="text-muted-foreground text-2xs ms-auto max-w-1/2 shrink-0"
+            hint={false}
+          >
+            {t(`tasks.statusValues.${status}`)}
+          </TruncatedText>
+        )}
       </span>
     </CalendarEntryButton>
   );
@@ -133,6 +129,7 @@ export const CalendarEntityChip = ({
           <span className="font-medium">
             <TaskName name={entity.name} />
           </span>
+          {status !== null && <span>{t(`tasks.statusValues.${status}`)}</span>}
           <span className="text-muted-foreground">
             {t("workspaces.views.calendar.createdAt")}: {createdLabel}
           </span>

@@ -32,6 +32,7 @@ import {
   XIcon,
 } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { Quote } from "@stll/ui/prose";
 import type {
   ReviewDecisionEmphasis,
   ReviewDecisionState,
@@ -228,12 +229,9 @@ export const ClaimDetailPanel = ({
           />
           <SaveIndicator state={saveState} />
         </div>
-        <blockquote
-          className="border-foreground-disabled border-s-2 py-0.5 ps-3 font-serif text-base leading-relaxed"
-          dir="auto"
-        >
+        <Quote variant="passage" dir="auto">
           {claim.text}
-        </blockquote>
+        </Quote>
         <QualifierNotes claim={claim} />
 
         {override !== null && (
@@ -1207,12 +1205,9 @@ const FactBody = ({ scope, fact }: { scope: FactScope; fact: ShownFact }) => {
       )}
       <InterpNote note={fact.interpretationNote} />
       {quote !== null && (
-        <p
-          className="text-muted-foreground border-s-2 ps-2 text-xs italic"
-          dir="auto"
-        >
+        <Quote variant="excerpt" dir="auto">
           {quote}
-        </p>
+        </Quote>
       )}
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         {/* The fact as it stands now, the footing the claim's qualifiers

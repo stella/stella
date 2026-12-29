@@ -9,7 +9,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { getMatterColor, MATTER_SWATCHES } from "../lib/matter-colors";
 import { DayCalendar } from "./day-calendar";
-import type { DayCalendarColumn } from "./day-calendar";
+import type { DayCalendarColumn, DayCalendarTone } from "./day-calendar";
 import {
   DAY_CALENDAR_SLOT_HEIGHT_PX,
   getDayBounds,
@@ -40,8 +40,11 @@ const activityColumn = {
       startMs: at(8, 5),
       title: "Editor · Service agreement draft",
       tone: {
-        color: null,
-        matterId: "matter-service-agreement",
+        matter: {
+          color: null,
+          id: "matter-service-agreement",
+          name: "Service agreement",
+        },
         type: "matter",
       },
     },
@@ -72,8 +75,11 @@ const entriesColumn = {
       state: "draft",
       title: "Lease review",
       tone: {
-        color: "--option-violet",
-        matterId: "matter-lease",
+        matter: {
+          color: "--option-violet",
+          id: "matter-lease",
+          name: "Lease renewal",
+        },
         type: "matter",
       },
     },
@@ -425,26 +431,40 @@ describe("DayCalendar", () => {
       startMs: at(13),
       endMs: at(13, 15),
     };
+    const briefMatter = {
+      ...block("brief matter", 10),
+      kind: "segment",
+      startMs: at(14),
+      endMs: at(14, 10),
+      tone: {
+        type: "matter",
+        matter: { id: "lease", name: "Lease", color: null },
+      },
+    } as const;
     const { cleanup, container } = await renderCalendar({
-      columns: [{ ...activityColumn, blocks: [tooShort, oneLine] }],
+      columns: [
+        { ...activityColumn, blocks: [tooShort, oneLine, briefMatter] },
+      ],
     });
     const surface = (label: string) =>
       container.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 
     expect(surface("brief label")?.textContent).toBe("");
+    expect(
+      surface("brief matter label")?.querySelector('[data-slot="matter-tile"]')
+        ?.textContent,
+    ).toBe("L");
+    expect(surface("brief matter label")?.textContent).not.toContain("caption");
     expect(surface("line label")?.textContent).toBe("line titleline caption");
     await cleanup();
   });
 
-  test("a topic block tints from the topic set without a matter's edge, and switching stays plain", async () => {
+  test("a matter block uses its tile colour and switching stays neutral", async () => {
     const block = (
       id: string,
       hour: number,
       kind: "mixed" | "segment",
-      tone:
-        | { key: string; type: "topic" }
-        | { color: null; matterId: string; type: "matter" }
-        | { type: "neutral" },
+      tone: DayCalendarTone,
     ) =>
       ({
         accessibleLabel: id,
@@ -466,8 +486,7 @@ describe("DayCalendar", () => {
               type: "topic",
             }),
             block("matter", 13, "segment", {
-              color: null,
-              matterId: "lease",
+              matter: { color: null, id: "lease", name: "Lease renewal" },
               type: "matter",
             }),
             block("switching", 15, "mixed", { type: "neutral" }),
@@ -489,15 +508,17 @@ describe("DayCalendar", () => {
     // it mixes from is read back from the block's tone property.
     const tone = (label: string) =>
       surface(label).style.getPropertyValue("--day-calendar-tone");
-    expect(surface("topic").className).not.toContain("bg-muted");
     expect(surface("topic").className).toBe(surface("same topic").className);
-    expect(surface("topic").className).not.toContain("border-s-[3px]");
-    expect(surface("matter").className).toContain("border-s-[3px]");
-    expect(surface("switching").className).toContain("bg-muted");
+    const tile = '[data-slot="matter-tile"]';
+    expect(surface("topic").querySelector(tile)).toBeNull();
+    expect(surface("switching").querySelector(tile)).toBeNull();
+    expect(surface("matter").querySelector(tile)?.textContent).toBe("L");
+    expect(surface("matter").style.borderInlineStartColor).toBe("");
+    expect(tone("switching")).toBe("var(--foreground)");
+    expect(tone("matter")).toBe(getMatterColor("lease"));
     // A topic takes its stable swatch from the topic set, never a matter's.
     expect(tone("topic")).toBe(getTopicColor("title:lease"));
     expect(tone("same topic")).toBe(tone("topic"));
-    expect(tone("matter")).toBe(getMatterColor("lease"));
     expect(MATTER_SWATCHES.map((swatch) => `var(${swatch})`)).not.toContain(
       tone("topic"),
     );
@@ -516,7 +537,7 @@ describe("DayCalendar", () => {
     await cleanup();
   });
 
-  test("a suggestion is a dashed button that acts without starting a range selection", async () => {
+  test("a suggestion is an outlined button that acts without starting a range selection", async () => {
     const activated: string[] = [];
     const { cleanup, container, selected } = await renderCalendar({
       columns: [
@@ -551,7 +572,9 @@ describe("DayCalendar", () => {
     );
     expect(suggestion?.tagName).toBe("BUTTON");
     expect(suggestion?.dataset["state"]).toBe("suggestion");
-    expect(suggestion?.className).toContain("border-dashed");
+    expect(suggestion?.className).toContain("border-solid");
+    expect(suggestion?.style.backgroundColor).toBe("var(--card)");
+    expect(draft?.className).toContain("border-solid");
     expect(draft?.tagName).toBe("ARTICLE");
     expect(draft?.dataset["state"]).toBe("draft");
     if (suggestion === null) {

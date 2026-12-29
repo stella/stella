@@ -1082,39 +1082,92 @@ function shareOf(durationMs: number, totalMs: number) {
   return totalMs > 0 ? Math.min(1, durationMs / totalMs) : 0;
 }
 
-type DraftedBlock = DayCalendarRange & {
+type SavedTime = { matterId: string; durationMinutes: number };
+export type DraftedRange = {
+  start: string;
+  end: string;
   entryId: string;
-  matter: Pick<DesktopTimeEntryMatterCandidate, "id" | "name" | "color"> | null;
+  saved?: SavedTime;
 };
 
-/** Several entries can cover exactly the same recording. Their matter comes
- * from the saved entry, never from a guess about that recording. */
+type DraftedBlock = DayCalendarRange & {
+  entryId: string;
+  matter: { id: string; name: string; color: string | null } | null;
+  durationMinutes: number | null;
+};
+
+type RecordedEntry = SavedTime & {
+  id: string;
+  matterName: string;
+  splitFrom: string | null;
+};
+
+/** What the day's read holds of an entry: its own record or, once it was split
+ * elsewhere, its parts' minutes and the matter they share. */
+const recordedTime = (entryId: string, entries: readonly RecordedEntry[]) => {
+  const own = entries.find(({ id }) => id === entryId);
+  const records =
+    own === undefined
+      ? entries.filter(({ splitFrom }) => splitFrom === entryId)
+      : [own];
+  const first = records.at(0);
+  if (first === undefined) {
+    return undefined;
+  }
+  let durationMinutes = 0;
+  for (const record of records) {
+    durationMinutes += record.durationMinutes;
+  }
+  return {
+    durationMinutes,
+    matter: records.every(({ matterId }) => matterId === first.matterId)
+      ? { id: first.matterId, name: first.matterName }
+      : null,
+  };
+};
+
+/** The range locates a block. Only the saved entry knows its matter and
+ * worked minutes, both of which can change independently of the range. */
 export const draftedBlocks = (
-  draftedEntries: readonly { start: string; end: string; entryId: string }[],
-  entries: readonly { id: string; matterId: string; matterName: string }[],
+  draftedEntries: readonly DraftedRange[],
+  entries: readonly RecordedEntry[],
   matters: ReadonlyMap<string, DesktopTimeEntryMatterCandidate>,
 ): DraftedBlock[] => {
-  const saved = new Map(entries.map((entry) => [entry.id, entry]));
   const byEntry = new Map<string, DayCalendarRange[]>();
-  for (const { start, end, entryId } of draftedEntries) {
+  const receipts = new Map<string, SavedTime>();
+  for (const { start, end, entryId, saved } of draftedEntries) {
     const ranges = byEntry.get(entryId) ?? [];
     ranges.push({
       endMs: Temporal.Instant.from(end).epochMilliseconds,
       startMs: Temporal.Instant.from(start).epochMilliseconds,
     });
     byEntry.set(entryId, ranges);
+    if (saved) {
+      receipts.set(entryId, saved);
+    }
   }
   return [...byEntry].flatMap(([entryId, ranges]) => {
-    const entry = saved.get(entryId);
-    const matter =
-      entry === undefined
+    const recorded = recordedTime(entryId, entries);
+    const receipt = receipts.get(entryId);
+    const saved = recorded ?? receipt;
+    const matter = (() => {
+      if (recorded !== undefined) {
+        return recorded.matter === null
+          ? null
+          : {
+              ...recorded.matter,
+              color: matters.get(recorded.matter.id)?.color ?? null,
+            };
+      }
+      return receipt === undefined
         ? null
-        : {
-            id: entry.matterId,
-            name: entry.matterName,
-            color: matters.get(entry.matterId)?.color ?? null,
-          };
-    return contiguousRuns(ranges).map((run) => ({ ...run, entryId, matter }));
+        : (matters.get(receipt.matterId) ?? null);
+    })();
+    const runs = contiguousRuns(ranges);
+    // The minutes are the whole entry's, so no one piece of several shows them.
+    const durationMinutes =
+      runs.length === 1 ? (saved?.durationMinutes ?? null) : null;
+    return runs.map((run) => ({ ...run, entryId, matter, durationMinutes }));
   });
 };
 

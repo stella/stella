@@ -12,7 +12,9 @@ import { compareCodeUnit } from "@stll/collation";
 import {
   buildCzechQrPaymentPayload,
   buildInvoiceSummaryTable,
+  buildIsdocFiles,
   buildMoneyS3Xml,
+  buildUblFiles,
   INVOICE_PDF_LABELS,
   variableSymbolOf,
 } from "@stll/invoicing";
@@ -3998,6 +4000,55 @@ describe("invoice exports state a payment only for money received", () => {
         .matchAll(/<Uhrazeno>([^<]*)<\/Uhrazeno>/gu),
     ].map(([, day]) => day),
     summaryPaidOn: paidOnColumn(buildInvoiceSummaryTable(records, "en")),
+  });
+
+  test("a credit note names the preceding invoice in both structured previews", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    const creditId = await seedCreditNote(invoiceId, {
+      amount: 40_000,
+      status: INVOICE_STATUS.FINALIZED,
+    });
+    await testDb.insert(invoiceLines).values({
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      invoiceId: creditId,
+      position: 0,
+      description: "Consultation adjustment",
+      quantity: "1",
+      unitPrice: cents(40_000),
+      vatRateBps: 0,
+      vatTreatment: "not_vat_payer",
+      netAmount: cents(-40_000),
+      vatAmount: cents(0),
+      grossAmount: cents(-40_000),
+      source: INVOICE_LINE_SOURCE.MANUAL,
+    });
+    const { authenticated } = await exportRecords(creditId);
+    const previews = await Promise.all(
+      [buildIsdocFiles(authenticated), buildUblFiles(authenticated)].map(
+        async (result) => {
+          const [file] = result.unwrap();
+          const document = (
+            await readEInvoiceFile(new TextEncoder().encode(file?.content))
+          ).unwrap();
+          return document?.preview.invoices.at(0);
+        },
+      ),
+    );
+    expect(previews).toMatchObject([
+      {
+        number: numberOf(creditId),
+        lineCount: 1,
+        precedingInvoices: [{ number: numberOf(invoiceId), issueDate: null }],
+      },
+      {
+        number: numberOf(creditId),
+        lineCount: 1,
+        precedingInvoices: [
+          { number: numberOf(invoiceId), issueDate: "2026-10-01" },
+        ],
+      },
+    ]);
   });
 
   test("a fully credited invoice is exported without a payment", async () => {

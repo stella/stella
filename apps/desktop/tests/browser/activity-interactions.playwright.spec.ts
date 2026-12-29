@@ -143,6 +143,7 @@ type InstallNativeBoundaryOptions = {
 };
 
 type DraftingFixture = {
+  earlierNarrative?: string;
   mode: "off" | "plain" | "guided";
   consent: "granted" | "revoked";
   generation: "write" | "fail";
@@ -273,7 +274,10 @@ const installNativeBoundary = async ({
       drafting,
       generatedNarrative: GENERATED_NARRATIVE,
       refinedNarrative: REFINED_NARRATIVE,
-      earlierEntry: EARLIER_ENTRY,
+      earlierEntry: {
+        ...EARLIER_ENTRY,
+        narrative: drafting.earlierNarrative ?? EARLIER_ENTRY.narrative,
+      },
       releaseDraftKey: RELEASE_DRAFT,
       candidates,
       releaseCandidatesKey: RELEASE_CANDIDATES,
@@ -1194,6 +1198,54 @@ test("only Accept sends the edited billing fields and the suggestion becomes a d
       '[data-column-id="entries"] [data-slot="day-calendar-block"][data-state="final"]',
     ),
   ).toHaveCount(1);
+});
+
+test("the calendar shows the saved matter colour and worked time over the recorded range", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: {
+      ...SNAPSHOT,
+      draftedEntries: [
+        {
+          entryId: "moved",
+          start: "2026-10-07T09:00:00Z",
+          end: "2026-10-07T09:30:00Z",
+        },
+      ],
+    },
+    dayEntries: [
+      {
+        id: "moved",
+        matterId: "matter-2",
+        matterName: "Second matter",
+        matterReference: "S/2",
+        narrative: "Reviewed agreement",
+        durationMinutes: 45,
+        billedMinutes: 45,
+        splitFrom: null,
+      },
+    ],
+  });
+  const entry = page.locator(
+    '[data-column-id="entries"] [data-slot="day-calendar-block"][data-state="final"]',
+  );
+  await expect(entry).toHaveAttribute(
+    "aria-label",
+    /Second matter, Entered 45 min/u,
+  );
+  await expect(entry.getByText("45 min", { exact: true })).toBeVisible();
+  await expect(entry.locator('[data-slot="matter-tile"] rect')).toHaveAttribute(
+    "fill",
+    "var(--option-violet-soft)",
+  );
+  await expect(entry).toHaveCSS(
+    "--day-calendar-tone",
+    await entry.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue("--option-violet"),
+    ),
+  );
 });
 
 test("a rejected acceptance stays editable and the next acceptance uses a new batch key", async ({
@@ -3241,13 +3293,9 @@ for (const motion of ["no-preference", "reduce"] as const) {
     );
     await expect(matterSegments).toHaveCount(previewApps.length);
     for (const segment of await matterSegments.all()) {
-      expect(
-        await segment.evaluate((element) =>
-          element instanceof HTMLElement
-            ? element.style.borderInlineStartColor
-            : null,
-        ),
-      ).toBe("var(--option-teal)");
+      await expect(
+        segment.locator('[data-slot="matter-tile"] rect'),
+      ).toHaveAttribute("fill", "var(--option-teal-soft)");
     }
     const proposed = preview.locator("[data-activity-preview-matter]");
     if (motion === "reduce") {
@@ -3418,13 +3466,14 @@ test("call recording is on by default and changes only on explicit choice", asyn
   );
 });
 
-test("suggestions render as dashed blocks and the day is triaged from the keyboard", async ({
+test("suggestions have a solid outline and the day is triaged from the keyboard", async ({
   page,
 }) => {
   await installNativeBoundary({ page, snapshot: TRIAGE_SNAPSHOT });
   const suggestions = page.locator(SUGGESTION_BLOCKS);
   await expect(suggestions).toHaveCount(4);
-  await expect(suggestions.first()).toHaveClass(/border-dashed/u);
+  await expect(suggestions.first()).toHaveCSS("border-top-style", "solid");
+  await expect(suggestions.first()).toHaveCSS("border-top-width", "1px");
   await openSuggestion(page, "Example matter");
   await pressCardShortcut(page, "Enter");
   await expect(suggestionCard(page, "Second matter")).toBeFocused();
@@ -3826,9 +3875,36 @@ test("a card asks for consent once, names what a draft sends, drafts only when a
     },
   });
   await expect(card.getByText(AI_DRAFT_CONSENT_TEXT)).toHaveCount(0);
+  const detail = page.locator("[data-slot=dotted-detail-card]");
+  const sent = sends.getByRole("button", {
+    name: enMessages.activity.aiDraftWhatIsSent,
+  });
+  await sent.press("Enter");
+  await expect(detail).toContainText("Example Editor");
+  await expect(
+    detail.getByRole("listitem").filter({ hasText: "Lease draft.docx" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
+  await narrative.focus();
+  await sent.hover();
+  await expect(detail).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
+  await expect(narrative).toBeFocused();
+  const aboutDraft = page.locator("[data-slot=ai-label-card]");
+  await card.locator("[data-slot=ai-label]").hover();
+  await expect(aboutDraft).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(aboutDraft).toBeHidden();
+  await expect(narrative).toBeFocused();
   // The English plural for one earlier entry.
   await card.getByRole("button", { name: "Follows 1 earlier entry" }).click();
-  await expect(card.getByText(EARLIER_ENTRY.narrative)).toBeVisible();
+  await expect(
+    detail.getByRole("listitem").filter({ hasText: EARLIER_ENTRY.narrative }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
   // The next card opens on its template: consent is asked once, and a draft
   // still waits to be asked for.
   await pressCardShortcut(page, "Backspace");
@@ -3842,6 +3918,53 @@ test("a card asks for consent once, names what a draft sends, drafts only when a
   ).not.toHaveValue(GENERATED_NARRATIVE);
   await expect(page.getByText(AI_DRAFT_CONSENT_TEXT)).toHaveCount(0);
   expect(await draftInvocations(page)).toHaveLength(1);
+});
+
+test("the keyboard reaches the end of a long earlier entry", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: TRIAGE_SNAPSHOT,
+    drafting: {
+      ...DRAFTING,
+      consent: "granted",
+      earlierNarrative:
+        "Reviewed the lease. ".repeat(45) + "Appendix".repeat(20),
+    },
+  });
+  await openSuggestion(page, "Example matter");
+  const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
+  await card
+    .getByRole("button", { name: "Follows 1 earlier entry" })
+    .press("Enter");
+  const area = page.locator(
+    "[data-slot=dotted-detail-card] [data-slot=scroll-area-viewport]",
+  );
+  await expect(area).toBeVisible();
+  await expect(area).toHaveAttribute("tabindex", "0");
+  if (!(await area.evaluate((el) => el === document.activeElement))) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(area).toBeFocused();
+  expect(await area.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
+    true,
+  );
+  await page.keyboard.press("End");
+  await expect
+    .poll(
+      async () =>
+        await area.evaluate(
+          (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+        ),
+    )
+    .toBeLessThanOrEqual(1);
+  expect(
+    await area.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
+  await expect(card).toBeVisible();
 });
 
 test("a long card keeps its actions in view in the activity window, its details scrolling inside", async ({
