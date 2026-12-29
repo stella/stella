@@ -34,6 +34,8 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
+import { majorUnitInput } from "@/components/billing/amount-input.logic";
+import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { inlinePlainDate } from "@/components/billing/format-plain-date";
 import type { useTimeEntryRate } from "@/components/billing/use-time-entry-rate";
 import type { useBlockingSubmission } from "@/components/blocking-form";
@@ -142,6 +144,7 @@ type Props = {
   write: (
     draft: DraftRate,
     create: () => Promise<unknown>,
+    reloadTable: () => Promise<void>,
     failed: (error: unknown) => void,
   ) => Promise<void>;
   complete: boolean;
@@ -239,7 +242,11 @@ const Editor = ({ form, grant, workspaceId }: EditorProps) => {
   const tables = useQuery(rateTablesOptions(grant, { owner }));
   const table = tables.data?.find((row) => row.isDefault);
   const lines = useQuery({
-    ...rateEntriesOptions(grant, { owner, rateTableId: table?.id ?? "" }),
+    ...rateEntriesOptions(grant, {
+      owner,
+      rateTableId: table?.id ?? "",
+      period: { userId, date },
+    }),
     enabled: !!table,
   });
   const first = tables.data?.length === 0;
@@ -302,6 +309,9 @@ const Editor = ({ form, grant, workspaceId }: EditorProps) => {
       workspaceId={workspaceId}
       key={JSON.stringify([table?.id, table?.currency])}
       tableId={table?.id ?? null}
+      reloadTable={async () => {
+        await tables.refetch();
+      }}
       initialCurrency={currency}
       name={person.name || person.email}
       end={end}
@@ -309,6 +319,7 @@ const Editor = ({ form, grant, workspaceId }: EditorProps) => {
   );
 };
 type PriceProps = {
+  reloadTable: () => Promise<void>;
   form: Props;
   workspaceId: string;
   tableId: string | null;
@@ -317,6 +328,7 @@ type PriceProps = {
   end: string | null;
 };
 const Price = ({
+  reloadTable,
   form,
   workspaceId,
   tableId,
@@ -330,7 +342,11 @@ const Price = ({
   const format = useFormatter();
   const locale = useFormattingLocale();
   const [currency, setCurrency] = useState(initialCurrency);
-  const [amount, setAmount] = useState(EMPTY_LOCALE_INPUT_TEXT);
+  const [amount, setAmount] = useState(() =>
+    rate.competing?.currency === initialCurrency
+      ? majorUnitInput(rate.competing.hourlyRate, initialCurrency, locale)
+      : EMPTY_LOCALE_INPUT_TEXT,
+  );
   const [failure, setFailure] = useState<string | null>(null);
   const id = useId();
   const from = inlinePlainDate(format, date);
@@ -357,6 +373,7 @@ const Price = ({
     await form.write(
       draft,
       async () => await mutation.mutateAsync(draft),
+      reloadTable,
       (error) => {
         if (tableId === null && APIError.is(error) && error.status === 404) {
           setFailure(
@@ -482,18 +499,33 @@ export const useTimeRateSave = ({
   const write = async (
     draft: DraftRate,
     create: () => Promise<unknown>,
+    reloadTable: () => Promise<void>,
     failed: (error: unknown) => void,
   ) => {
     if (!complete || !allowed || rate.status !== "missing") {
       return;
     }
     setMessage(null);
+    rate.setCompeting(null);
     const result = await Result.tryPromise(create);
     if (!mounted() || current().key !== key) {
       return;
     }
     if (result.isErr()) {
-      failed(result.error.cause);
+      const error = result.error.cause;
+      if (
+        draft.tableId === null &&
+        APIError.is(error) &&
+        error.status === 409
+      ) {
+        rate.setCompeting({
+          hourlyRate: draft.hourlyRate,
+          currency: draft.currency,
+        });
+        await Promise.all([reloadTable(), rate.retry()]);
+        return;
+      }
+      failed(error);
       return;
     }
     const verified = await rate.verify(draft);
@@ -507,7 +539,28 @@ export const useTimeRateSave = ({
     }
     await latest.saveTime();
   };
-  return { write, message: message && <p role="alert">{message}</p> };
+  const { competing, resolvedRate } = rate;
+  const notice =
+    competing && resolvedRate
+      ? t("billing.rates.competingRate", {
+          current: formatCurrencyAmount(
+            resolvedRate.hourlyRate,
+            resolvedRate.currency,
+          ),
+          entered: formatCurrencyAmount(
+            competing.hourlyRate,
+            competing.currency,
+          ),
+        })
+      : message;
+  return {
+    write,
+    message: notice && (
+      <p role="alert" className="text-sm">
+        {notice}
+      </p>
+    ),
+  };
 };
 export const MissingRateNotice = (form: Props) => {
   const t = useTranslations();

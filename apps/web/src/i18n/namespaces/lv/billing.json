@@ -560,6 +560,7 @@
       "addRate": "Pievienot likmi",
       "askForRate": "Šai lietai, personai un datumam nav noteikta likme. Lūdziet administratoram to noteikt vai reģistrējiet laiku kā neapmaksājamu.",
       "chooseCurrency": "Izvēlēties",
+      "competingRate": "Stundas likme tagad ir {current}. Jūs ievadījāt {entered}.",
       "createRateCard": "Izveidot likmju sarakstu",
       "createRateTable": "Izveidot likmju tabulu",
       "defaultRate": "Noklusējuma likme",

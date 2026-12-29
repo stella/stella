@@ -55,6 +55,7 @@ export type ManualTimeEntryValues = {
 type ManualTimeEntryFormProps = {
   /** Where the edited entry is stored now; null for time not yet recorded. */
   recordedDay: RecordedDay | null;
+  moved?: boolean | undefined;
   /** The zone the caller sends with the day picked here. */
   timezoneId: string;
   defaultValues: ManualTimeEntryValues;
@@ -83,12 +84,8 @@ type ManualTimeEntryFormProps = {
   onSubmit: (
     values: ManualTimeEntryValues,
   ) => Promise<void | Result<void, unknown>>;
-  onSaveAndNew?: (
-    values: ManualTimeEntryValues,
-  ) => Promise<void | Result<void, unknown>>;
-  onSaveAndAddExpense?: (
-    values: ManualTimeEntryValues,
-  ) => Promise<void | Result<void, unknown>>;
+  onSaveAndNew?: ManualTimeEntryFormProps["onSubmit"] | undefined;
+  onSaveAndAddExpense?: ManualTimeEntryFormProps["onSubmit"] | undefined;
 };
 
 type TimeEntrySaveDisabledReasonOptions = {
@@ -195,6 +192,13 @@ const useEntrySave = (
   };
   return { submit, resume };
 };
+const keepsPrice = (
+  recordedDay: RecordedDay | null,
+  date: string,
+  moved: boolean | undefined,
+  wasBillable: boolean,
+) => !moved && recordedDay?.dateWorked === date && wasBillable;
+
 const entryLayout = (missingRate: boolean) =>
   ({
     density: missingRate ? "compact" : "default",
@@ -206,6 +210,7 @@ const entryLayout = (missingRate: boolean) =>
 
 export const ManualTimeEntryForm = ({
   recordedDay,
+  moved,
   timezoneId,
   defaultValues,
   editedValues,
@@ -270,6 +275,14 @@ export const ManualTimeEntryForm = ({
     userId,
     activityCode: activityCode ?? null,
     date: dateWorked,
+    // A narrative or duration edit keeps its recorded price. If a legacy
+    // entry was never priced, the save refusal opens the rate field.
+    keepRecordedPrice: keepsPrice(
+      recordedDay,
+      dateWorked,
+      moved,
+      defaultValues.billable,
+    ),
     billable,
   });
   const missingRate = rate.status === "missing";

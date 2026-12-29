@@ -560,6 +560,7 @@
       "addRate": "Añadir tarifa",
       "askForRate": "No hay ninguna tarifa establecida para este asunto, esta persona y esta fecha. Pida a un administrador que establezca una o registre el tiempo como no facturable.",
       "chooseCurrency": "Elegir",
+      "competingRate": "La tarifa por hora es ahora de {current}. Has introducido {entered}.",
       "createRateCard": "Crear tarifario",
       "createRateTable": "Crear tabla de tarifas",
       "defaultRate": "Tarifa predeterminada",

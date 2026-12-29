@@ -68,6 +68,8 @@ type ServeOptions = {
   first?: boolean;
   firstRefusal?: "route" | "matter";
   later?: boolean;
+  laterPage?: "general" | "error" | "endless" | "firstError";
+  concurrent?: boolean;
   loadError?: boolean;
   role: Role;
   matterHasRate: boolean;
@@ -89,10 +91,14 @@ const serve = ({
   first = false,
   firstRefusal,
   later = false,
+  laterPage,
+  concurrent = false,
   loadError = false,
   beforeAnswer = async () => undefined,
 }: ServeOptions) => {
   let added = false;
+  const pages: string[] = [];
+  let tableReads = 0;
   const rateWrites: unknown[] = [];
   const rateReads: string[] = [];
   const saves: { billable: boolean }[] = [];
@@ -123,6 +129,24 @@ const serve = ({
         return Response.json({ items: [], nextCursor: null });
       }
       if (request.method === "GET" && path.endsWith("/entries")) {
+        if (laterPage) {
+          const cursor = new URL(request.url).searchParams.get("cursor");
+          pages.push(cursor ?? "");
+          if (laterPage === "firstError" || (cursor && laterPage === "error")) {
+            return Response.json({ message: "Offline" }, { status: 503 });
+          }
+          const match = cursor && laterPage === "general";
+          return Response.json({
+            items: [
+              {
+                userId: "user-1",
+                activityCodeId: match ? null : "call",
+                effectiveFrom: match ? "2027-02-01" : "2027-01-03",
+              },
+            ],
+            nextCursor: String(pages.length),
+          });
+        }
         return Response.json({
           items: later
             ? [
@@ -144,7 +168,8 @@ const serve = ({
         if (loadError) {
           return Response.json({ code: "forbidden" }, { status: 403 });
         }
-        if (first) {
+        tableReads += 1;
+        if (first && !added) {
           return Response.json({ items: [] });
         }
         return Response.json({
@@ -186,6 +211,16 @@ const serve = ({
               ? { message: "Not Found" }
               : { code: "not_found", message: "Matter not found" },
             { status: 404 },
+          );
+        }
+        if (concurrent && path.endsWith("/first")) {
+          added = true;
+          return Response.json(
+            {
+              code: "conflict",
+              message: "This matter already has a rate table",
+            },
+            { status: 409 },
           );
         }
         if (refuseRate) {
@@ -236,21 +271,24 @@ const serve = ({
     },
     { preconnect: () => undefined },
   );
-  return { rateReads, saves, rateWrites };
+  return { rateReads, saves, rateWrites, pages, tableReads: () => tableReads };
 };
 
 const ManualForm = ({
   workspaceId = TIME_ENTRY_MATTER.id,
   edit,
+  moved,
   minutes = 30,
 }: {
   workspaceId?: string;
+  moved?: boolean;
   edit?: (text: string) => void;
   minutes?: number;
 }) => {
   const create = useCreateTimeEntry();
   return (
     <ManualTimeEntryForm
+      moved={moved}
       recordedDay={
         edit
           ? {
@@ -291,7 +329,7 @@ const ManualForm = ({
   );
 };
 
-const showManual = async (element: React.ReactElement) => {
+const renderManual = (element: React.ReactElement) => {
   const client = seedTimeEntryForms(
     new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
   );
@@ -300,6 +338,9 @@ const showManual = async (element: React.ReactElement) => {
       {element}
     </TimeEntryFormsHost>,
   );
+};
+const showManual = async (element: React.ReactElement) => {
+  renderManual(element);
   const input = await screen.findByLabelText("Hourly rate (EUR)");
   fireEvent.change(input, { target: { value: "100" } });
   return screen;
@@ -338,6 +379,29 @@ test("a rate saved for the earlier matter cannot log time in the next one", asyn
   expect(saves).toEqual([]);
 });
 
+test("a narrative edit keeps its recorded price even when no current rate exists", async () => {
+  const { rateReads, rateWrites } = serve({
+    role: "owner",
+    matterHasRate: false,
+  });
+  const edits: string[] = [];
+  renderManual(
+    <ManualForm
+      edit={(text) => {
+        edits.push(text);
+      }}
+    />,
+  );
+  fireEvent.change(await screen.findByDisplayValue("Review lease schedule"), {
+    target: { value: "Edited narrative" },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.save }),
+  );
+  await waitFor(() => expect(edits).toEqual(["Edited narrative"]));
+  expect(rateReads).toEqual([]);
+  expect(rateWrites).toEqual([]);
+});
 test("the edit resumes with the changed narrative without creating a second entry", async () => {
   const { saves } = serve({ role: "owner", matterHasRate: false });
   const edits: string[] = [];
@@ -347,6 +411,7 @@ test("the edit resumes with the changed narrative without creating a second entr
   render(
     <TimeEntryFormsHost client={client} messages={messages}>
       <ManualForm
+        moved
         edit={(text) => {
           edits.push(text);
         }}
@@ -611,6 +676,72 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
         expect(rateWrites[1]).toEqual(rateWrites[0]);
         expect(saves[0]).toMatchObject({ billable: true });
       }
+    });
+  }
+  test("a competing first rate leaves both amounts for the person to decide", async () => {
+    const { rateWrites, saves, tableReads } = serve({
+      role: "owner",
+      matterHasRate: false,
+      first: true,
+      concurrent: true,
+      savedRate: 12_500,
+    });
+    mount("owner").show();
+    fireEvent.change(
+      await screen.findByLabelText(messages.billing.rates.hourlyRate),
+      { target: { value: "100" } },
+    );
+    await chooseEuro();
+    await press(messages.billing.rates.saveRateAndLogTime);
+    const notice = await screen.findByText(/The hourly rate is now/u);
+    expect(notice.textContent).toContain("125");
+    expect(notice.textContent).toContain("100");
+    expect(tableReads()).toBeGreaterThan(1);
+    expect(
+      screen.getByDisplayValue(
+        subject.form === "timer" ? TIMER.description : "Review lease schedule",
+      ),
+    ).toBeTruthy();
+    expect(saves).toEqual([]);
+    await ready();
+    await press(subject.submit);
+    await waitFor(() => expect(saves).toEqual([{ billable: true }]));
+    expect(rateWrites).toHaveLength(1);
+  });
+  test("the first later general rate on the next page ends the period", async () => {
+    const { pages, rateWrites } = serve({
+      role: "owner",
+      matterHasRate: false,
+      laterPage: "general",
+    });
+    mount("owner").show();
+    fireEvent.change(await openRate(), { target: { value: "100" } });
+    expect(pages).toEqual(["", "1"]);
+    expect(screen.getByText(/31 January 2027/u)).toBeTruthy();
+    await press(messages.billing.rates.saveRateAndLogTime);
+    await waitFor(() =>
+      expect(rateWrites[0]).toMatchObject({ effectiveTo: "2027-01-31" }),
+    );
+  });
+  for (const { laterPage, count } of [
+    { laterPage: "firstError", count: 1 },
+    { laterPage: "error", count: 2 },
+    { laterPage: "endless", count: 10 },
+  ] as const) {
+    test(`an incomplete rate list (${laterPage}) claims no end date`, async () => {
+      const { pages, rateWrites } = serve({
+        role: "owner",
+        matterHasRate: false,
+        laterPage,
+      });
+      mount("owner").show();
+      fireEvent.change(await openRate(), { target: { value: "100" } });
+      expect(pages).toHaveLength(count);
+      expect(screen.queryByText(/ to 31 January/u)).toBeNull();
+      await press(messages.billing.rates.saveRateAndLogTime);
+      await waitFor(() =>
+        expect(rateWrites[0]).toMatchObject({ effectiveTo: null }),
+      );
     });
   }
   test("only the next general rate limits this period", async () => {

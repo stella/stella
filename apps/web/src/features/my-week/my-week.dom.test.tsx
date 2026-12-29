@@ -2433,9 +2433,10 @@ describe("missing effective rate", () => {
     });
   });
 
-  test("blocks a billable edit without an effective rate", async () => {
+  test("blocks switching an edit to billable without an effective rate", async () => {
+    const entries = [draftEntry({ billable: false })];
     const calls = serveWeek({
-      entries: [draftEntry()],
+      entries,
       suggestions: [],
       noRate: true,
     });
@@ -2447,6 +2448,13 @@ describe("missing effective rate", () => {
       fireEvent.click(edit);
     });
     const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.change(
+        within(dialog).getByLabelText(messages.billing.duration),
+        { target: { value: "45" } },
+      );
+      fireEvent.click(billableBox(dialog));
+    });
     await within(dialog).findByText(/The new one applies from/u, {
       selector: "p",
     });
@@ -2470,8 +2478,12 @@ describe("missing effective rate", () => {
       expect(
         calls.find(({ method }) => method === "PATCH")?.body,
       ).toMatchObject({
-        billable: false,
+        durationMinutes: 45,
       }),
     );
+    expect(
+      calls.find(({ method }) => method === "PATCH")?.body,
+    ).not.toHaveProperty("billable");
+    expect(entries.at(0)?.billable).toBe(false);
   });
 });

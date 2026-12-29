@@ -4,7 +4,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
-import { useLatestCallback } from "@stll/ui/effects";
+import { useKeyedState, useLatestCallback } from "@stll/ui/effects";
 
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -35,6 +35,7 @@ type TimeEntryRateOptions = {
   activityCode: string | null;
   date: string;
   billable: boolean;
+  keepRecordedPrice?: boolean;
 };
 
 export type TimeEntryRateStatus = "ready" | "loading" | "failed" | "missing";
@@ -55,10 +56,22 @@ export const useTimeEntryRate = ({
   activityCode,
   date,
   billable,
+  keepRecordedPrice = false,
 }: TimeEntryRateOptions) => {
   const access = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
   const [refusal, setRefusal] = useState<TimeEntryRateOptions | null>(null);
-  const needed = billable && workspaceId !== null;
+  // A rate read before, during or just after the refused save says nothing
+  // about it, so only the person ends a refusal: with a retry, or by changing
+  // what the entry says.
+  const refused =
+    refusal !== null &&
+    refusal.workspaceId === workspaceId &&
+    refusal.userId === userId &&
+    refusal.date === date &&
+    refusal.activityCode === activityCode &&
+    refusal.billable === billable;
+  const needed =
+    billable && workspaceId !== null && (!keepRecordedPrice || refused);
   const query = useResolvedRate(
     needed && date.length > 0 && access.type === "granted"
       ? {
@@ -70,16 +83,6 @@ export const useTimeEntryRate = ({
         }
       : null,
   );
-  // A rate read before, during or just after the refused save says nothing
-  // about it, so only the person ends a refusal: with a retry, or by changing
-  // what the entry says.
-  const refused =
-    refusal !== null &&
-    refusal.workspaceId === workspaceId &&
-    refusal.userId === userId &&
-    refusal.date === date &&
-    refusal.activityCode === activityCode &&
-    refusal.billable === billable;
   // The refusal may arrive renders after the save began. Recorded for what the
   // form holds then, it is always shown.
   const recordRefusal = useLatestCallback(() =>
@@ -102,10 +105,17 @@ export const useTimeEntryRate = ({
     return query?.isError === true ? "failed" : "loading";
   })();
 
+  const target = { workspaceId, userId, date, activityCode, billable };
+  const [competing, setCompeting] = useKeyedState<{
+    hourlyRate: number;
+    currency: string;
+  } | null>(JSON.stringify(target), null);
   return {
+    competing,
+    setCompeting,
     status,
     refused,
-    target: { workspaceId, userId, date, activityCode, billable },
+    target,
     verify: async (saved: { hourlyRate: number; currency: string }) => {
       const result = await query?.refetch();
       if (

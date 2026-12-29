@@ -170,6 +170,9 @@ const editFormProps = (dialog: WeekDialog) =>
   dialog.type === "edit"
     ? {
         recordedDay: dialog.entry,
+        moved:
+          dialog.matter !== null &&
+          dialog.matter.id !== dialog.entry.workspaceId,
         editedValues: dialog.kept,
         storedValues: dialog.stored,
         activityCode: dialog.entry.activityCode,

@@ -560,6 +560,7 @@
       "addRate": "Dodaj stawkę",
       "askForRate": "Nie ustawiono stawki dla tej sprawy, osoby i daty. Poproś administratora o jej ustawienie lub zapisz czas jako niepodlegający rozliczeniu.",
       "chooseCurrency": "Wybierz",
+      "competingRate": "Stawka godzinowa wynosi teraz {current}. Wpisana kwota to {entered}.",
       "createRateCard": "Utwórz cennik",
       "createRateTable": "Utwórz tabelę stawek",
       "defaultRate": "Stawka domyślna",
