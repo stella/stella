@@ -340,6 +340,7 @@
         "amountTooHigh": "Summa ületab tasumata jäägi {amount}.",
         "confirmVoid": "Makse jääb arvele tühistatuna ega lähe enam selle arve tasumise arvestusse.",
         "credited": "Krediteeritud",
+        "legacySettlement": "Varasem arveldus",
         "method": "Makseviis",
         "methods": {
           "bank_transfer": "Pangaülekanne",
@@ -358,6 +359,7 @@
         "remainingAfter": "Pärast seda makset jääks tasuda {amount}.",
         "title": "Maksed",
         "unconfirmed": "Makse võib olla juba registreeritud. Enne uuesti proovimist kontrollige selle arve makseid.",
+        "unverified": "Makse kuupäev ja viis on kinnitamata",
         "void": "Tühista makse",
         "voidPreview": "Pärast makse tühistamist · {balance}.",
         "voidTitle": "Kas tühistada makse summas {amount}?",

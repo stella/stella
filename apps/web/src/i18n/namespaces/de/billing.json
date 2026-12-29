@@ -340,6 +340,7 @@
         "amountTooHigh": "Der Betrag übersteigt den offenen Betrag von {amount}.",
         "confirmVoid": "Die Zahlung bleibt als storniert erfasst und wird dieser Rechnung nicht mehr angerechnet.",
         "credited": "Gutgeschrieben",
+        "legacySettlement": "Übernommener Ausgleich",
         "method": "Zahlungsart",
         "methods": {
           "bank_transfer": "Überweisung",
@@ -358,6 +359,7 @@
         "remainingAfter": "Nach dieser Zahlung wären noch {amount} offen.",
         "title": "Zahlungen",
         "unconfirmed": "Die Zahlung wurde möglicherweise bereits erfasst. Prüfen Sie die Zahlungen zu dieser Rechnung, bevor Sie es erneut versuchen.",
+        "unverified": "Zahlungsdatum und Zahlungsart nicht bestätigt",
         "void": "Zahlung stornieren",
         "voidPreview": "Nach Stornierung dieser Zahlung · {balance}.",
         "voidTitle": "Zahlung über {amount} stornieren?",

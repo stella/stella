@@ -340,6 +340,7 @@
         "amountTooHigh": "Kwota przekracza pozostałą do zapłaty kwotę {amount}.",
         "confirmVoid": "Płatność pozostanie w ewidencji jako anulowana i nie będzie już zaliczana na poczet tej faktury.",
         "credited": "Skorygowana",
+        "legacySettlement": "Wcześniejsze rozliczenie",
         "method": "Forma płatności",
         "methods": {
           "bank_transfer": "Przelew bankowy",
@@ -358,6 +359,7 @@
         "remainingAfter": "Po tej płatności do zapłaty pozostałoby {amount}.",
         "title": "Płatności",
         "unconfirmed": "Płatność mogła już zostać zarejestrowana. Przed ponowną próbą sprawdź płatności za tę fakturę.",
+        "unverified": "Data i sposób płatności niezweryfikowane",
         "void": "Anuluj płatność",
         "voidPreview": "Po anulowaniu tej płatności · {balance}.",
         "voidTitle": "Anulować płatność w kwocie {amount}?",

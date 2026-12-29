@@ -154,6 +154,22 @@ export const invoicePaymentState = (
     : { status: "not_payable" };
 };
 
+export type InvoicePaymentSource = {
+  origin: "recorded" | "legacy";
+  method: InvoicePaymentMethod;
+  paidOn: string;
+};
+
+/** A repaired settlement establishes the balance alone. */
+export const invoicePaymentEvidence = ({
+  origin,
+  method,
+  paidOn,
+}: InvoicePaymentSource) =>
+  origin === "recorded"
+    ? { kind: "recorded" as const, method, paidOn }
+    : { kind: "settlement" as const };
+
 /** Receipts increase cash. Payments on credit notes are refunds. */
 export const signedInvoicePayment = (
   documentType: InvoiceDocumentType,

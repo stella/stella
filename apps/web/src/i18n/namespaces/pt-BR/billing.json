@@ -340,6 +340,7 @@
         "amountTooHigh": "O valor é maior que o saldo em aberto de {amount}.",
         "confirmVoid": "O pagamento continua registrado como cancelado e deixa de ser abatido desta fatura.",
         "credited": "Creditada",
+        "legacySettlement": "Liquidação anterior",
         "method": "Forma de pagamento",
         "methods": {
           "bank_transfer": "Transferência bancária",
@@ -358,6 +359,7 @@
         "remainingAfter": "Após este pagamento, ainda restariam {amount} a pagar.",
         "title": "Pagamentos",
         "unconfirmed": "Este pagamento pode já ter sido registrado. Confira os pagamentos desta fatura antes de tentar novamente.",
+        "unverified": "Data e forma de pagamento não verificadas",
         "void": "Cancelar pagamento",
         "voidPreview": "Após o cancelamento deste pagamento · {balance}.",
         "voidTitle": "Cancelar o pagamento de {amount}?",
