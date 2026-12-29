@@ -13,6 +13,25 @@ import { detached } from "@/lib/detached";
 
 type Save = () => Promise<unknown>;
 
+/** Finish tracking the attempt before the page learns that the write ended. */
+export const trackFieldSave = async (
+  run: Save,
+  finish: (stored: boolean) => void,
+) =>
+  await duringPageWork(
+    "write",
+    async () => {
+      let stored = false;
+      try {
+        stored = (await run()) !== false;
+        return stored;
+      } finally {
+        finish(stored);
+      }
+    },
+    { isDone: (stored) => stored },
+  );
+
 type UseTimedSaveOptions<TArgs extends unknown[]> = {
   waitMs: number;
   /** False when it stores only what the person chose, not what they typed. */
@@ -41,22 +60,12 @@ export const useTimedSave = <TArgs extends unknown[]>({
     const attempt = { status: "saving", run } as const;
     latest.current = attempt;
     detached(
-      duringPageWork(
-        "write",
-        async () => {
-          let stored = false;
-          try {
-            stored = (await run()) !== false;
-            return stored;
-          } finally {
-            // An older reply must not clear a newer draft or put it back.
-            if (latest.current === attempt) {
-              latest.current = stored ? null : { status: "failed", run };
-            }
-          }
-        },
-        { isDone: (stored) => stored },
-      ),
+      trackFieldSave(run, (stored) => {
+        // An older reply must not clear a newer draft or put it back.
+        if (latest.current === attempt) {
+          latest.current = stored ? null : { status: "failed", run };
+        }
+      }),
       "timed-save.run",
     );
   });

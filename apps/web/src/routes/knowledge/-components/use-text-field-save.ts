@@ -11,9 +11,8 @@ import { memberHasPermissions, type PermissionInput } from "@stll/permissions";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { SAVE_ANSWER_WAIT_MS } from "@/hooks/open-work";
-import { useTimedSave } from "@/hooks/use-timed-save";
+import { trackFieldSave, useTimedSave } from "@/hooks/use-timed-save";
 import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
-import { duringPageWork } from "@/lib/account/page-work";
 import { clientKeyedState } from "@/lib/account/query-client-state";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
@@ -289,21 +288,18 @@ export const useTextFieldSave = (options: UseTextFieldSaveOptions) => {
   });
   const save = (choice?: TextVersion) => {
     detached(
-      duringPageWork(
-        "write",
+      trackFieldSave(
         async () => {
           if (choice) {
             setChoosing(true);
           }
-          try {
-            return await submit(choice);
-          } finally {
-            if (choice) {
-              setChoosing(false);
-            }
+          return await submit(choice);
+        },
+        () => {
+          if (choice) {
+            setChoosing(false);
           }
         },
-        { isDone: (stored) => stored },
       ),
       "knowledge.text-field-save",
     );
