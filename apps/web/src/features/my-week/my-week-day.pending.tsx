@@ -78,7 +78,9 @@ export const MyWeekDayShell = ({
           {duration}
         </span>
       </div>
-      <div className="flex shrink-0 items-center gap-2">{action}</div>
+      <div className="flex flex-wrap items-center justify-end gap-2 sm:shrink-0">
+        {action}
+      </div>
     </div>
     {children}
   </section>
