@@ -55,7 +55,7 @@
     "approvalAlwaysAllow": "Mindig engedélyezés",
     "approvalBrowserNote": "Engedélyezés után a számítógépe böngészőjében fut, a stella bővítményen keresztül.",
     "approvalDeny": "Elutasítás",
-    "approvalPlaceholders": "Ezt kapja meg a szolgáltatás. A(z) {placeholder} típusú helyőrzők olyan adatokat jelölnek, amelyeket nem tőle kaptunk.",
+    "approvalPlaceholders": "Ez a szöveg egy harmadik félhez kerül. A harmadik fél nem fogja látni, mi állt eredetileg az olyan helyőrzők mögött, mint {placeholder}.",
     "approvalTitle": "Engedélyezi ezt a műveletet?",
     "attachFile": "Fájl csatolása",
     "attachment": "Melléklet",

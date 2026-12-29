@@ -1848,7 +1848,7 @@
   "chat.approval.denied": "Denied",
   "chat.approval.deny": "Deny",
   "chat.approval.externalMcpDescription": "Only the information needed for this tool call will be sent.",
-  "chat.approval.externalMcpPlaceholders": "This is what the service receives. Placeholders like {placeholder} stand for details it didn't give us.",
+  "chat.approval.externalMcpPlaceholders": "This text will be sent to a third party. They won't see what was originally behind labels like {placeholder}.",
   "chat.approval.externalMcpQuestion": "Can stella send this request to {provider}?",
   "chat.approval.externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
   "chat.approval.memory.noMatter": "Not saved: this chat has no matter",

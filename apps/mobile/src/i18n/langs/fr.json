@@ -55,7 +55,7 @@
     "approvalAlwaysAllow": "Toujours autoriser",
     "approvalBrowserNote": "Une fois autorisée, l’action s’exécute dans votre navigateur sur votre ordinateur, via l’extension stella.",
     "approvalDeny": "Refuser",
-    "approvalPlaceholders": "Voici ce que le service reçoit. Les marqueurs comme {placeholder} remplacent les données qu’il ne nous a pas fournies.",
+    "approvalPlaceholders": "Ce texte sera envoyé à un tiers. Ce tiers ne verra pas ce qui se trouvait à l’origine derrière des marqueurs comme {placeholder}.",
     "approvalTitle": "Autoriser cette action ?",
     "attachFile": "Joindre un fichier",
     "attachment": "Pièce jointe",

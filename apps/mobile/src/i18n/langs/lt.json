@@ -55,7 +55,7 @@
     "approvalAlwaysAllow": "Visada leisti",
     "approvalBrowserNote": "Leidus, tai vyks jūsų kompiuterio naršyklėje, per stella plėtinį.",
     "approvalDeny": "Atmesti",
-    "approvalPlaceholders": "Tai gaus paslauga. Vietos rezervavimo ženklai, pvz., {placeholder}, žymi duomenis, kurių iš jos negavome.",
+    "approvalPlaceholders": "Šis tekstas bus išsiųstas trečiajai šaliai. Ji nematys, kas iš pradžių buvo už tokių vietaženklių kaip {placeholder}.",
     "approvalTitle": "Leisti šį veiksmą?",
     "attachFile": "Prisegti failą",
     "attachment": "Priedas",

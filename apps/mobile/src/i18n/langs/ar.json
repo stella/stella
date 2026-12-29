@@ -55,7 +55,7 @@
     "approvalAlwaysAllow": "السماح دائماً",
     "approvalBrowserNote": "عند السماح بها، تعمل في متصفحك على حاسوبك عبر إضافة stella.",
     "approvalDeny": "رفض",
-    "approvalPlaceholders": "هذا ما ستتلقاه الخدمة. تشير العناصر النائبة مثل {placeholder} إلى بيانات لم نحصل عليها منها.",
+    "approvalPlaceholders": "سيُرسَل هذا النص إلى طرف ثالث. ولن يرى هذا الطرف ما كان في الأصل خلف العناصر النائبة مثل {placeholder}.",
     "approvalTitle": "هل تسمح بهذا الإجراء؟",
     "attachFile": "إرفاق ملف",
     "attachment": "مرفق",

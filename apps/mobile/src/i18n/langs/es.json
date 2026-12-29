@@ -55,7 +55,7 @@
     "approvalAlwaysAllow": "Permitir siempre",
     "approvalBrowserNote": "Si lo permites, se ejecuta en tu navegador del ordenador, mediante la extensión de stella.",
     "approvalDeny": "Denegar",
-    "approvalPlaceholders": "Esto es lo que recibe el servicio. Los marcadores como {placeholder} sustituyen datos que no nos ha dado él.",
+    "approvalPlaceholders": "Este texto se enviará a un tercero. Ese tercero no verá qué había originalmente detrás de marcadores como {placeholder}.",
     "approvalTitle": "¿Permitir esta acción?",
     "attachFile": "Adjuntar archivo",
     "attachment": "Adjunto",

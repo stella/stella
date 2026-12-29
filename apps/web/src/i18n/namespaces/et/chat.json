@@ -194,7 +194,7 @@
       "denied": "Keelatud",
       "deny": "Keela",
       "externalMcpDescription": "Saadetakse ainult selle tööriistakutse jaoks vajalik teave.",
-      "externalMcpPlaceholders": "Selle saab teenus. Kohatäited nagu {placeholder} tähistavad andmeid, mida me ei saanud sellelt teenuselt.",
+      "externalMcpPlaceholders": "See tekst saadetakse kolmandale isikule. Ta ei näe, mis oli algselt kohatäidete nagu {placeholder} taga.",
       "externalMcpQuestion": "Kas stella tohib selle päringu saata teenusepakkujale {provider}?",
       "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
       "memory": {

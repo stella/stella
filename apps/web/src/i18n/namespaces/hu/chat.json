@@ -194,7 +194,7 @@
       "denied": "Elutasítva",
       "deny": "Elutasítás",
       "externalMcpDescription": "Csak az ehhez az eszközhíváshoz szükséges információ kerül elküldésre.",
-      "externalMcpPlaceholders": "Ezt kapja meg a szolgáltatás. A(z) {placeholder} típusú helyőrzők olyan adatokat jelölnek, amelyeket nem tőle kaptunk.",
+      "externalMcpPlaceholders": "Ez a szöveg egy harmadik félhez kerül. A harmadik fél nem fogja látni, mi állt eredetileg az olyan helyőrzők mögött, mint {placeholder}.",
       "externalMcpQuestion": "Elküldheti a stella ezt a kérést a következőnek: {provider}?",
       "externalMcpToolQuestion": "Futtathatja a stella a(z) „{tool}” eszközt itt: {provider}?",
       "memory": {

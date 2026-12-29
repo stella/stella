@@ -44,7 +44,7 @@
   "chat.approvalAlwaysAllow": "Always allow",
   "chat.approvalBrowserNote": "Allowed, it runs in your browser on your computer, through the stella extension.",
   "chat.approvalDeny": "Deny",
-  "chat.approvalPlaceholders": "This is what the service receives. Placeholders like {placeholder} stand for details it didn't give us.",
+  "chat.approvalPlaceholders": "This text will be sent to a third party. They won't see what was originally behind labels like {placeholder}.",
   "chat.approvalTitle": "Allow this action?",
   "chat.attachFile": "Attach file",
   "chat.attachment": "Attachment",

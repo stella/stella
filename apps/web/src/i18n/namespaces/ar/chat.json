@@ -194,7 +194,7 @@
       "denied": "تم الرفض",
       "deny": "رفض",
       "externalMcpDescription": "لن يُرسَل سوى المعلومات اللازمة لاستدعاء هذه الأداة.",
-      "externalMcpPlaceholders": "هذا ما ستتلقاه الخدمة. تشير العناصر النائبة مثل {placeholder} إلى بيانات لم نحصل عليها منها.",
+      "externalMcpPlaceholders": "سيُرسَل هذا النص إلى طرف ثالث. ولن يرى هذا الطرف ما كان في الأصل خلف العناصر النائبة مثل {placeholder}.",
       "externalMcpQuestion": "هل يمكن أن ترسل stella هذا الطلب إلى {provider}؟",
       "externalMcpToolQuestion": "هل يمكن أن تشغّل stella الأداة «{tool}» في {provider}؟",
       "memory": {
