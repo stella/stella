@@ -225,7 +225,7 @@ esac
         cwd: root,
         env: {
           ...process.env,
-          PATH: `${dir}:${process.env.PATH}`,
+          PATH: `${dir}:${process.env["PATH"] ?? ""}`,
           LOG: log,
           TMPDIR: dir,
           CACHED: String(cached),

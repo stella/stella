@@ -36,6 +36,8 @@ const REVIEWED_LOCAL_ACTIONS: Record<string, string> = {
   "./.github/actions/provenance":
     "subject validation and pinned attestation actions only; no cache",
   "./.github/actions/desktop-windows-build": DESKTOP_WINDOWS_BUILD_CACHE_USE,
+  "./.github/actions/setup-rust":
+    "installs the pinned toolchain with the runner's rustup; no cache",
   "./.github/actions/setup-vulkan-sdk":
     "uses the Vulkan SDK cache only when its cache input is `use`; release builds pass `none` and install the checksum-pinned SDK afresh",
   "./.github/actions/ci-install":
