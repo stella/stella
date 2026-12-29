@@ -1,7 +1,7 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 import { NUMBER_ALLOCATION_SERIES_NUMBER_UNIQUE_INDEXES } from "../online-unique-indexes";
 
-const INTRODUCED_BY = "20261229041500_number_allocation_indexes";
+const INTRODUCED_BY = "20261229123204_number_allocation_indexes";
 
 // The unique build meets no repeat: the primary key keeps a number to one row of
 // an organization and document type, and no code changes a series' type.

@@ -488,7 +488,7 @@ export const INVOICE_SELLER_NUMBER_UNIQUE_INDEXES = [
 /** A series gives a number once. */
 export const NUMBER_ALLOCATION_SERIES_NUMBER_UNIQUE_INDEXES = [
   {
-    introducedBy: "20261229041500_number_allocation_indexes",
+    introducedBy: "20261229123204_number_allocation_indexes",
     createSql:
       'CREATE UNIQUE INDEX CONCURRENTLY "number_series_allocations_series_number_uidx" ON public."number_series_allocations" USING btree ("series_id", "number")',
     definitionBody:
