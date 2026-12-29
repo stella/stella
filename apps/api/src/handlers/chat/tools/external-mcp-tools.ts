@@ -466,7 +466,7 @@ const loadConnectorTools = async ({
       return {
         account: connectorAccountOf({
           ...row,
-          accountRevision: clientOutcome.accountRevision,
+          account: clientOutcome.account,
         }),
         client,
         connector: {

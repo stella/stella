@@ -93,6 +93,7 @@ const createMcpConnection = createSafeRootHandler(
             userId: user.id,
             staticTokenEncrypted: encrypted.ciphertext,
             staticTokenIv: encrypted.iv,
+            accountCredentialIv: encrypted.iv,
             status: "connected",
             responseDisposition: MCP_RESPONSE_DISPOSITION.normal,
             responseTargetUrl: null,
@@ -107,6 +108,7 @@ const createMcpConnection = createSafeRootHandler(
             ],
             set: {
               accountRevision: nextMcpAccountRevision(),
+              accountCredentialIv: encrypted.iv,
               accessTokenEncrypted: null,
               accessTokenIv: null,
               expiresAt: null,

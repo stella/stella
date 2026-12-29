@@ -24,6 +24,7 @@ import createMcpConnection from "@/api/handlers/mcp-connectors/create-connection
 import { saveOAuthConnection } from "@/api/handlers/mcp-connectors/oauth-callback";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { mcpAccountOf } from "@/api/lib/mcp-upstream/account-revision";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
@@ -162,14 +163,51 @@ const CONNECTS: Record<
   },
 };
 
-const storedConnections = async ({ id }: Connector) =>
-  await testDb
+const storedConnections = async ({ id }: Connector) => {
+  const rows = await testDb
     .select({
       id: mcpUserConnections.id,
       revision: mcpUserConnections.accountRevision,
+      accountCredentialIv: mcpUserConnections.accountCredentialIv,
+      accessTokenIv: mcpUserConnections.accessTokenIv,
+      staticTokenIv: mcpUserConnections.staticTokenIv,
     })
     .from(mcpUserConnections)
     .where(eq(mcpUserConnections.connectorId, id));
+  return rows.map(({ id: connectionId, revision, ...credential }) => ({
+    account: mcpAccountOf({ ...credential, accountRevision: revision }),
+    id: connectionId,
+    revision,
+  }));
+};
+
+const IV = Buffer.alloc(12, 1);
+const OTHER_IV = Buffer.alloc(12, 2);
+
+test("a credential its writer did not name is another account's for as long as it is stored", () => {
+  const account = (
+    accountCredentialIv: Buffer | null,
+    credential: { accessTokenIv?: Buffer; staticTokenIv?: Buffer },
+  ) =>
+    mcpAccountOf({
+      accountCredentialIv,
+      accountRevision: 1,
+      accessTokenIv: null,
+      staticTokenIv: null,
+      ...credential,
+    });
+  for (const kind of ["accessTokenIv", "staticTokenIv"] as const) {
+    expect(account(IV, { [kind]: Buffer.from(IV) })).toBe("1");
+    const unnamed = [
+      account(null, { [kind]: IV }),
+      account(IV, { [kind]: OTHER_IV }),
+    ];
+    expect(new Set([...unnamed, "1"]).size).toBe(3);
+    expect(account(OTHER_IV, { [kind]: IV })).toBe(unnamed[0] ?? "");
+  }
+  expect(account(null, {})).toBe("1");
+  expect(account(IV, {})).not.toBe("1");
+});
 
 describe("the account a member's connection holds", () => {
   test.each(Object.entries(CONNECTS))(
@@ -180,11 +218,17 @@ describe("the account a member's connection holds", () => {
       const id =
         (await storedConnections(connector)).at(0)?.id ??
         panic("The member is connected");
-      expect(await storedConnections(connector)).toEqual([{ id, revision: 1 }]);
+      expect(await storedConnections(connector)).toEqual([
+        { account: "1", id, revision: 1 },
+      ]);
       await connect(connector);
-      expect(await storedConnections(connector)).toEqual([{ id, revision: 2 }]);
+      expect(await storedConnections(connector)).toEqual([
+        { account: "2", id, revision: 2 },
+      ]);
       await connect(connector);
-      expect(await storedConnections(connector)).toEqual([{ id, revision: 3 }]);
+      expect(await storedConnections(connector)).toEqual([
+        { account: "3", id, revision: 3 },
+      ]);
     },
   );
 

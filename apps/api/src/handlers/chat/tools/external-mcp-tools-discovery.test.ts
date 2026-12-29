@@ -78,6 +78,7 @@ const buildRow = (): LoadedMcpConnection => ({
   slug: "test-connector",
   type: "none",
   url: "https://mcp.example.test",
+  account: "1",
   accountRevision: 1,
   userConnectionId: toSafeId<"mcpUserConnection">("connection-test"),
 });
@@ -158,7 +159,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     });
     createMcpClientForConnectionMock.mockResolvedValue({
       status: "connected",
-      accountRevision: 1,
+      account: "1",
       client: asMcpClient(fakeClient),
     });
 
@@ -189,7 +190,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     });
     createMcpClientForConnectionMock.mockResolvedValue({
       status: "connected",
-      accountRevision: 1,
+      account: "1",
       client: asMcpClient(fakeClient),
     });
 
@@ -227,7 +228,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
 
     const clientCreation = createDeferred<{
       status: "connected";
-      accountRevision: number;
+      account: string;
       client: MCPClient;
     }>();
     const closeCalled = createDeferred<undefined>();
@@ -265,7 +266,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     // Discovery settles well after the timeout already gave up on it.
     clientCreation.resolve({
       status: "connected",
-      accountRevision: 1,
+      account: "1",
       client: asMcpClient(fakeClient),
     });
     await closeCalled.promise;
@@ -288,7 +289,7 @@ describe("loadExternalMcpToolsForUser client lifecycle", () => {
     });
     createMcpClientForConnectionMock.mockResolvedValue({
       status: "connected",
-      accountRevision: 1,
+      account: "1",
       client: asMcpClient(fakeClient),
     });
 
@@ -337,6 +338,7 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
       ...buildRow(),
       connectorId: toSafeId<"mcpConnector">("connector-first"),
       slug: "first",
+      account: "1",
       accountRevision: 1,
       userConnectionId: toSafeId<"mcpUserConnection">("connection-first"),
     };
@@ -344,6 +346,7 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
       ...buildRow(),
       connectorId: toSafeId<"mcpConnector">("connector-second"),
       slug: "second",
+      account: "1",
       accountRevision: 1,
       userConnectionId: toSafeId<"mcpUserConnection">("connection-second"),
     };
@@ -363,7 +366,7 @@ describe("loadExternalMcpToolsForUser across connectors", () => {
         }
         return {
           status: "connected" as const,
-          accountRevision: row.accountRevision,
+          account: row.account,
           client: asMcpClient(
             buildFakeClient({
               tools: mock(async (): Promise<AnyServerTool[]> => [
@@ -411,7 +414,7 @@ describe("loadExternalMcpToolsForUser for a member who connects again", () => {
     });
     createMcpClientForConnectionMock.mockResolvedValue({
       status: "connected",
-      accountRevision: 2,
+      account: "2",
       client: asMcpClient(
         buildFakeClient({
           tools: mock(async (): Promise<AnyServerTool[]> => [
@@ -432,7 +435,7 @@ describe("loadExternalMcpToolsForUser for a member who connects again", () => {
       userId,
     });
     expect([...loaded.source.accounts.values()]).toEqual([
-      connectorAccountOf({ ...row, accountRevision: 2 }),
+      connectorAccountOf({ ...row, account: "2" }),
     ]);
     await loaded.close();
   });

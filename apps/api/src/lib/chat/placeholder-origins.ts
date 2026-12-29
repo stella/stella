@@ -18,17 +18,18 @@ export type ConnectorAccount = {
 };
 
 export const connectorAccountOf = ({
-  accountRevision,
+  account,
   url,
   userConnectionId,
 }: {
-  accountRevision: number;
+  /** The account the connection holds (`mcpAccountOf`). */
+  account: string;
   url: string;
   userConnectionId: SafeId<"mcpUserConnection">;
 }): ConnectorAccount => ({
   connectionId: userConnectionId,
   sourceKey: sha256Hex(
-    JSON.stringify([userConnectionId, accountRevision, new URL(url).href]),
+    JSON.stringify([userConnectionId, account, new URL(url).href]),
   ),
 });
 

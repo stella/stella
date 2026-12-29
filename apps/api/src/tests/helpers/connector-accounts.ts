@@ -12,7 +12,7 @@ export const connectorAccountsOf = (
   connection: Partial<Parameters<typeof connectorAccountOf>[0]> = {},
 ): ReadonlyMap<string, ConnectorAccount> => {
   const account = connectorAccountOf({
-    accountRevision: 1,
+    account: "1",
     url: "https://mcp.example.test/mcp",
     userConnectionId: createSafeId<"mcpUserConnection">(),
     ...connection,
@@ -24,4 +24,5 @@ export const connectorAccountsOf = (
 export const NO_WAITING_CALLS: WaitingCallInputs = {
   replace: () => panic("No call of this turn waits"),
   take: () => panic("No call of this turn waited"),
+  notMade: new Map(),
 };

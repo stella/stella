@@ -105,7 +105,7 @@ const seedConnection = async () => {
     userId: ids.userA1,
     status: "connected",
   });
-  return { accountRevision: 1, url: URL_WITH_TOKEN, userConnectionId };
+  return { account: "1", url: URL_WITH_TOKEN, userConnectionId };
 };
 
 type ApprovalCall = Parameters<
@@ -298,7 +298,7 @@ describe("a value a connected service returned", () => {
     };
     expect(await sentWith(connection)).toEqual([{ query: RETURNED }]);
     for (const other of [
-      { ...connection, accountRevision: 2 },
+      { ...connection, account: "2" },
       { ...connection, url: "https://other.example.test/mcp" },
       await seedConnection(),
     ]) {

@@ -43,6 +43,11 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { getCuratedMcpOAuthApproval } from "@/api/lib/mcp-connectors/catalog-metadata";
 import {
+  holdsKnownMcpAccount,
+  mcpAccountOf,
+  nextMcpAccountRevision,
+} from "@/api/lib/mcp-upstream/account-revision";
+import {
   approvedMcpAuthorizationReview,
   recordMcpAuthorizationReview,
   resolveMcpIssuerBinding,
@@ -198,6 +203,7 @@ type RawConnectionRow = {
   staticTokenIv: Buffer | null;
   url: string;
   accountRevision: number;
+  accountCredentialIv: Buffer | null;
   userConnectionId: SafeId<"mcpUserConnection">;
 };
 
@@ -210,6 +216,8 @@ type McpConnectionBase = {
   displayName: string;
   slug: string;
   url: string;
+  /** The account it holds (`mcpAccountOf`). */
+  account: string;
   accountRevision: number;
   userConnectionId: SafeId<"mcpUserConnection">;
 };
@@ -224,6 +232,9 @@ export type LoadedMcpConnection =
   | (McpConnectionBase & {
       accessTokenEncrypted: Buffer;
       accessTokenIv: Buffer;
+      /** Whether that token is known to be its account's
+       *  (`holdsKnownMcpAccount`). */
+      accountKnown: boolean;
       expiresAt: Date | null;
       oauthAuthorizationServerUrl: string;
       oauthIssuerBinding: McpIssuerBinding;
@@ -272,6 +283,7 @@ const selectConnectionFields = {
   writePolicy: mcpUserConnections.writePolicy,
   userConnectionId: mcpUserConnections.id,
   accountRevision: mcpUserConnections.accountRevision,
+  accountCredentialIv: mcpUserConnections.accountCredentialIv,
   connectorId: mcpConnectors.id,
   slug: mcpConnectors.slug,
   displayName: mcpConnectors.displayName,
@@ -313,7 +325,7 @@ type CreateMcpClientOutcome =
       status: "connected";
       /** The account whose credential the client sends. It is not the given
        *  row's when the member connected again meanwhile. */
-      accountRevision: number;
+      account: string;
       client: MCPClient;
     }
   | { status: "unavailable" };
@@ -727,7 +739,7 @@ export const createMcpClientForConnection = async ({
 
   return {
     status: "connected",
-    accountRevision: token.accountRevision,
+    account: token.account,
     client: await openConnectorClient({
       createClient: dependencies.createMCPClient,
       endpoint: createBoundMcpTransport({
@@ -1115,6 +1127,7 @@ type RefreshLeaseWriteValues = Partial<
     typeof mcpUserConnections.$inferInsert,
     | "accessTokenEncrypted"
     | "accessTokenIv"
+    | "accountCredentialIv"
     | "expiresAt"
     | "refreshLeaseExpiresAt"
     | "refreshRetryAfter"
@@ -1123,7 +1136,7 @@ type RefreshLeaseWriteValues = Partial<
     | "status"
     | "updatedAt"
   >
->;
+> & { accountRevision?: ReturnType<typeof nextMcpAccountRevision> };
 
 type WriteUnderRefreshLeaseOptions = {
   safeDb: SafeDb;
@@ -1300,8 +1313,7 @@ type ResolveAuthorizationTokenOptions = {
 
 type ResolvedAuthorizationToken =
   /** The token with the account it was stored for, both of one read. */
-  | { type: "ok"; accountRevision: number; value: string | null }
-  | { type: "skip" };
+  { type: "ok"; account: string; value: string | null } | { type: "skip" };
 
 const resolveAuthorizationToken = async ({
   dependencies,
@@ -1312,13 +1324,13 @@ const resolveAuthorizationToken = async ({
   userId,
 }: ResolveAuthorizationTokenOptions): Promise<ResolvedAuthorizationToken> => {
   if (row.type === "none") {
-    return { type: "ok", accountRevision: row.accountRevision, value: null };
+    return { type: "ok", account: row.account, value: null };
   }
 
   if (row.type === "bearer") {
     return {
       type: "ok",
-      accountRevision: row.accountRevision,
+      account: row.account,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.staticTokenEncrypted,
         connectorId: row.connectorId,
@@ -1440,7 +1452,7 @@ const resolveMcpTokenDuringRefresh = async ({
   if (row.expiresAt && row.expiresAt.getTime() > now.getTime()) {
     return {
       type: "ok",
-      accountRevision: row.accountRevision,
+      account: row.account,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.accessTokenEncrypted,
         connectorId: row.connectorId,
@@ -1499,7 +1511,7 @@ const resolveMcpTokenDuringRefresh = async ({
     }
     return {
       type: "ok",
-      accountRevision: refreshedRow.accountRevision,
+      account: refreshedRow.account,
       value: await dependencies.decryptMcpSecret({
         ciphertext: refreshedRow.accessTokenEncrypted,
         connectorId: refreshedRow.connectorId,
@@ -1645,7 +1657,7 @@ const resolveOAuthAuthorizationToken = async ({
   ) {
     return {
       type: "ok",
-      accountRevision: row.accountRevision,
+      account: row.account,
       value: await dependencies.decryptMcpSecret({
         ciphertext: row.accessTokenEncrypted,
         connectorId: row.connectorId,
@@ -1787,6 +1799,11 @@ const resolveOAuthAuthorizationToken = async ({
     values: {
       accessTokenEncrypted: encryptedAccess.ciphertext,
       accessTokenIv: encryptedAccess.iv,
+      accountCredentialIv: encryptedAccess.iv,
+      // The new token stays with the account only where the former one did.
+      ...(row.accountKnown
+        ? {}
+        : { accountRevision: nextMcpAccountRevision() }),
       refreshTokenEncrypted:
         encryptedRefresh?.ciphertext ?? row.refreshTokenEncrypted,
       refreshTokenIv: encryptedRefresh?.iv ?? row.refreshTokenIv,
@@ -1808,7 +1825,7 @@ const resolveOAuthAuthorizationToken = async ({
 
   return {
     type: "ok",
-    accountRevision: row.accountRevision,
+    account: String(row.accountRevision + (row.accountKnown ? 0 : 1)),
     value: refreshed.value.access_token,
   };
 };
@@ -1837,6 +1854,7 @@ const normalizeMcpConnectionRow = (
     displayName: rawRow.displayName,
     slug: rawRow.slug,
     url: rawRow.url,
+    account: mcpAccountOf(rawRow),
     accountRevision: rawRow.accountRevision,
     userConnectionId: rawRow.userConnectionId,
   } satisfies McpConnectionBase;
@@ -1877,6 +1895,7 @@ const normalizeMcpConnectionRow = (
       ...base,
       accessTokenEncrypted: rawRow.accessTokenEncrypted,
       accessTokenIv: rawRow.accessTokenIv,
+      accountKnown: holdsKnownMcpAccount(rawRow),
       expiresAt: rawRow.expiresAt,
       oauthAuthorizationServerUrl: rawRow.oauthAuthorizationServerUrl,
       oauthIssuerBinding: resolveMcpIssuerBinding({

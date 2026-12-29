@@ -834,8 +834,9 @@ describe("MCP connector authorization reviews", () => {
     expect(authorizationHeaders).toEqual(["Bearer stored-access-token"]);
   });
 
-  /** A member's expired connection to a connector of its own. */
-  const expiredConnection = async () => {
+  /** A member's expired connection to a connector of its own, whose
+   *  credential is `known` to be its account's or not. */
+  const expiredConnection = async (known = true) => {
     const id = createSafeId<"mcpConnector">();
     const issuer = `https://auth.example.test/${id}`;
     const url = `https://mcp.example.test/${id}`;
@@ -866,6 +867,7 @@ describe("MCP connector authorization reviews", () => {
       status: "connected",
       accessTokenEncrypted: Buffer.from("first"),
       accessTokenIv: Buffer.from("iv"),
+      accountCredentialIv: known ? Buffer.from("iv") : null,
       refreshTokenEncrypted: Buffer.from("first-refresh"),
       refreshTokenIv: Buffer.from("iv"),
       expiresAt: new Date(now.getTime() - 1000),
@@ -899,6 +901,8 @@ describe("MCP connector authorization reviews", () => {
       .update(mcpUserConnections)
       .set({
         accessTokenEncrypted: Buffer.from("second"),
+        accessTokenIv: Buffer.from("second-iv"),
+        accountCredentialIv: Buffer.from("second-iv"),
         accountRevision: 2,
         expiresAt: null,
         refreshLeaseExpiresAt: null,
@@ -982,13 +986,83 @@ describe("MCP connector authorization reviews", () => {
       expect(headers).toEqual(["Bearer second"]);
       expect(outcome).toMatchObject({
         status: "connected",
-        accountRevision: 2,
+        account: "2",
       });
       const [stored] = await testDb
         .select({ token: mcpUserConnections.accessTokenEncrypted })
         .from(mcpUserConnections)
         .where(eq(mcpUserConnections.id, id));
       expect(stored?.token?.toString()).toBe("second");
+    },
+  );
+
+  test.each([
+    { known: true, revision: 1 },
+    { known: false, revision: 2 },
+  ])(
+    "a refreshed token stays with the account only where the former one is its own: %o",
+    async ({ known, revision }) => {
+      const {
+        connectionId: id,
+        issuer,
+        now,
+        row,
+        safeDb,
+      } = await expiredConnection(known);
+      const outcome = await createMcpClientForConnection({
+        organizationId,
+        permit: outboundPermit,
+        row,
+        safeDb,
+        userId: ownerId,
+        dependencies: asTestRaw<
+          NonNullable<
+            Parameters<typeof createMcpClientForConnection>[0]["dependencies"]
+          >
+        >({
+          now: () => now,
+          decryptMcpSecret: async ({ ciphertext }: { ciphertext: Buffer }) =>
+            ciphertext.toString(),
+          encryptMcpSecret: async ({ secret }: { secret: string }) => ({
+            ciphertext: Buffer.from(secret),
+            iv: Buffer.from(`iv-of-${secret}`),
+          }),
+          tokenExpiresAt: () => null,
+          discoverOAuthMetadata: async () =>
+            Result.ok({ authorizationServer: { issuer } }),
+          refreshOAuthToken: async () =>
+            Result.ok({ access_token: "refreshed" }),
+          createMCPClient: async () => ({ close: async () => {} }),
+        }),
+        outboundFetch: asTestRaw<
+          NonNullable<
+            Parameters<typeof createMcpClientForConnection>[0]["outboundFetch"]
+          >
+        >({
+          validateOutboundFetchTarget: async (url: string) =>
+            Result.ok({ addresses: [], url: new URL(url) }),
+        }),
+      });
+      expect(outcome).toMatchObject({
+        status: "connected",
+        account: String(revision),
+      });
+      // As stored, the connection names the same account, now its own.
+      const loaded = await loadMcpConnectionById({
+        connectionId: id,
+        organizationId,
+        safeDb,
+        userId: ownerId,
+      });
+      expect(loaded).toMatchObject({
+        status: "loaded",
+        connection: {
+          account: String(revision),
+          accountKnown: true,
+          accountRevision: revision,
+        },
+      });
+      expect(row.account === String(revision)).toBe(known);
     },
   );
 

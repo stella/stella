@@ -488,6 +488,7 @@ export const saveOAuthConnection = async ({
         userId,
         accessTokenEncrypted: encryptedAccess.ciphertext,
         accessTokenIv: encryptedAccess.iv,
+        accountCredentialIv: encryptedAccess.iv,
         refreshTokenEncrypted: encryptedRefresh?.ciphertext ?? null,
         refreshTokenIv: encryptedRefresh?.iv ?? null,
         tokenType: token.token_type ?? "Bearer",
@@ -508,6 +509,7 @@ export const saveOAuthConnection = async ({
         ],
         set: {
           accountRevision: nextMcpAccountRevision(),
+          accountCredentialIv: encryptedAccess.iv,
           accessTokenEncrypted: encryptedAccess.ciphertext,
           accessTokenIv: encryptedAccess.iv,
           refreshTokenEncrypted: encryptedRefresh?.ciphertext ?? null,

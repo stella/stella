@@ -1,12 +1,14 @@
 -- What a connected service returned itself may go back to it. The connection
 -- counts the accounts it has held, since a member who connects again keeps the
--- row; one table keeps which placeholder stands for a value of which source,
--- the other what a waiting call will send. Both tables are new and empty, so
--- their keys check no row; the column has a constant default and rewrites none.
--- Every lock is awaited no longer than the lock timeout.
+-- row, and names the credential known to be the account's; one table keeps
+-- which placeholder stands for a value of which source, the other what a
+-- waiting call will send. Both tables are new and empty, so their keys check no
+-- row; one column has a constant default, the other none, and neither rewrites
+-- a row. Every lock is awaited no longer than the lock timeout.
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 ALTER TABLE "mcp_user_connections" ADD COLUMN "account_revision" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "mcp_user_connections" ADD COLUMN "account_credential_iv" bytea;--> statement-breakpoint
 CREATE TABLE "chat_placeholder_origins" (
 	"thread_id" uuid NOT NULL,
 	"label" varchar(64) NOT NULL,
@@ -18,7 +20,7 @@ CREATE TABLE "chat_placeholder_origins" (
 	CONSTRAINT "chat_placeholder_origins_pkey" PRIMARY KEY ("thread_id", "label", "number", "source_key")
 );--> statement-breakpoint
 ALTER TABLE "chat_placeholder_origins" ADD CONSTRAINT "chat_placeholder_origins_placeholder_fkey" FOREIGN KEY ("thread_id", "label", "number") REFERENCES "chat_thread_placeholders"("thread_id", "label", "number") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "chat_placeholder_origins" ADD CONSTRAINT "chat_placeholder_origins_connection_id_mcp_user_connections_id_fkey" FOREIGN KEY ("connection_id") REFERENCES "mcp_user_connections"("id") ON DELETE SET NULL;--> statement-breakpoint
+ALTER TABLE "chat_placeholder_origins" ADD CONSTRAINT "chat_placeholder_origins_connection_id_fkey" FOREIGN KEY ("connection_id") REFERENCES "mcp_user_connections"("id") ON DELETE SET NULL;--> statement-breakpoint
 CREATE INDEX "chat_placeholder_origins_connection_id_idx" ON "chat_placeholder_origins" ("connection_id");--> statement-breakpoint
 -- Not forced: a function below deletes as the table's owner.
 ALTER TABLE "chat_placeholder_origins" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

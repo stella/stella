@@ -295,6 +295,7 @@ export const saveChatSecretForFuture = async ({
     responseTargetUrl: chatSecretTargetOrigin(targetUrl),
     staticTokenEncrypted: encrypted.ciphertext,
     staticTokenIv: encrypted.iv,
+    accountCredentialIv: encrypted.iv,
     accessTokenEncrypted: null,
     accessTokenIv: null,
     refreshTokenEncrypted: null,

@@ -31,10 +31,7 @@ export const chatPlaceholderOrigins = p.pgTable(
     number: p.bigint({ mode: "number" }).notNull(),
     sourceKey: p.varchar("source_key", { length: 64 }).notNull(),
     /** Null once the connection is removed. */
-    connectionId: safeUuid<"mcpUserConnection">("connection_id").references(
-      () => mcpUserConnections.id,
-      { onDelete: "set null" },
-    ),
+    connectionId: safeUuid<"mcpUserConnection">("connection_id"),
     value: p.text().notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
@@ -54,6 +51,13 @@ export const chatPlaceholderOrigins = p.pgTable(
         name: "chat_placeholder_origins_placeholder_fkey",
       })
       .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [table.connectionId],
+        foreignColumns: [mcpUserConnections.id],
+        name: "chat_placeholder_origins_connection_id_fkey",
+      })
+      .onDelete("set null"),
     p
       .index("chat_placeholder_origins_connection_id_idx")
       .on(table.connectionId),

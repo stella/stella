@@ -267,6 +267,10 @@ export const mcpUserConnections = p.pgTable(
     /** Which of the accounts this connection has held it holds now; raised
      *  when the member connects again (`nextMcpAccountRevision`). */
     accountRevision: p.integer("account_revision").notNull().default(1),
+    /** The credential the account of that revision is known to hold, by its
+     *  iv, which every stored credential has its own of. Another credential,
+     *  or none here, may be another account's (`mcpAccountOf`). */
+    accountCredentialIv: bytea("account_credential_iv"),
     lastUsedAt: timestamptz("last_used_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")

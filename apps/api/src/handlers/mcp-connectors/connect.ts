@@ -132,6 +132,7 @@ export const createConnectMcpConnectorHandler = ({
                 ],
                 set: {
                   accountRevision: nextMcpAccountRevision(),
+                  accountCredentialIv: null,
                   status: "connected",
                   responseDisposition: MCP_RESPONSE_DISPOSITION.normal,
                   responseTargetUrl: null,

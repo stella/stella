@@ -70,6 +70,7 @@ const row = ({
 const activeConnection = {
   responseDisposition: "normal",
   writePolicy: "ask_before_writing",
+  account: "1",
   accountRevision: 1,
   allowedTools: null,
   connectorId,
