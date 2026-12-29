@@ -222,6 +222,7 @@ test("planFastPreflightSteps plans ci-checks guards for .github/ci-checks/** and
   expect(planned(".github/ci-checks/ci-checks-rest.yml")).toEqual([
     "ci-checks-guards",
     "env-usages",
+    "root-check-closure",
     "install-free-ci",
     "ci-gate-coverage",
     "workflow-cache-policy",
@@ -229,6 +230,7 @@ test("planFastPreflightSteps plans ci-checks guards for .github/ci-checks/** and
   ]);
   expect(planned(".github/global-rule-inputs.json")).toEqual([
     "ci-checks-guards",
+    "root-check-closure",
   ]);
 });
 
@@ -543,7 +545,7 @@ test("planFastPreflightSteps plans design-lint-baseline check", () => {
         "origin/main",
       ),
     ),
-  ).toEqual(["design-lint-baseline"]);
+  ).toEqual(["design-lint-baseline", "root-check-closure"]);
 });
 
 test("planFastPreflightSteps plans instruction-references for agent docs or moved/deleted src files", () => {
@@ -585,14 +587,16 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
 });
 
 test("planFastPreflightSteps plans module-ownership check", () => {
-  for (const file of [
-    "scripts/ownership/modules.json",
-    "docs/module-ownership/index.md",
-  ]) {
-    expect(ids(planFastPreflightSteps([file], "origin/main"))).toEqual([
-      "module-ownership",
-    ]);
-  }
+  expect(
+    ids(
+      planFastPreflightSteps(["scripts/ownership/modules.json"], "origin/main"),
+    ),
+  ).toEqual(["root-check-closure", "module-ownership"]);
+  expect(
+    ids(
+      planFastPreflightSteps(["docs/module-ownership/index.md"], "origin/main"),
+    ),
+  ).toEqual(["module-ownership"]);
 });
 
 const guardCases = [
@@ -650,6 +654,39 @@ const guardCases = [
     command: ["bun", "run", "check:projection-totality"],
   },
 ];
+const censusCommand = [
+  "bun",
+  "test",
+  "scripts/ci-root-checks.test.ts",
+  "scripts/flaky-test-evidence.test.ts",
+  "scripts/global-rule-inputs.test.ts",
+];
+test("a reader edit or a new workflow command runs the three CI censuses once", () => {
+  const commands = (paths: string[]) =>
+    planFastPreflightSteps(paths, "origin/main")
+      .filter((step) => step.id === "root-check-closure")
+      .map((step) => step.command);
+  const paths = [
+    "apps/api/scripts/test-batch-plan.ts",
+    ".github/workflows/ci.yml",
+    ".github/actions/checkout/action.yml",
+    ".github/ci-checks/ci-checks-rest.yml",
+    ".github/global-rule-inputs.json",
+    "scripts/ci-root-check-inputs.json",
+    "scripts/flaky-test-evidence.ts",
+  ];
+  for (const file of paths) {
+    expect(commands([file]), file).toEqual([censusCommand]);
+  }
+  expect(commands(paths)).toEqual([censusCommand]);
+  expect(
+    commands([
+      "apps/api/src/handlers/chat/list.ts",
+      "apps/web/src/routes/help.tsx",
+    ]),
+  ).toEqual([]);
+});
+
 test.each(guardCases)(
   "fast guards select $id once and skip unrelated paths",
   ({ id, files, command }) => {
@@ -681,7 +718,7 @@ test.each([
     "packages/a/src/a.ts",
   ],
   ["api-test-timeouts", "apps/api/src/a.test.ts", "apps/api/src/a.ts"],
-  ["root-check-closure", "scripts/ratchet.ts", "apps/api/scripts/a.ts"],
+  ["root-check-closure", "scripts/ratchet.ts", "apps/api/src/handlers/a.ts"],
   ["install-free-ci", "scripts/diff-scoped-steps.ts", "apps/web/src/a.ts"],
   [
     "ci-gate-coverage",
@@ -1225,14 +1262,9 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
         .map((step) => step.command);
     };
     writeFileSync(script, 'import "./old";\nexport const limit = 2;\n');
-    expect(closure()).toEqual([]);
-    const command = [
-      "bun",
-      "test",
-      "scripts/ci-root-checks.test.ts",
-      "-t",
-      "narrow Bun root checks declare their static module closure and file readers",
-    ];
+    // A new call to an existing import can turn a module into a reader.
+    const command = censusCommand;
+    expect(closure()).toEqual([command]);
     writeFileSync(script, 'import "./new";\n');
     expect(closure()).toEqual([command]);
     writeFileSync(script, 'import "./old";\nexport const limit = 1;\n');
