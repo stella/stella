@@ -16,7 +16,7 @@ export const SEND_FAILURES = [
 ] as const;
 export type SendFailure = (typeof SEND_FAILURES)[number]["refusal"];
 
-export const refuseSend = (kind: SendFailure | "attachment") => {
+export const refuseSend = async (kind: SendFailure | "attachment") => {
   switch (kind) {
     case "changed page":
       return Response.json(
@@ -44,7 +44,7 @@ export const refuseSend = (kind: SendFailure | "attachment") => {
         { status: 422 },
       );
     case "offline":
-      return Promise.reject(new TypeError("Failed to fetch"));
+      return await Promise.reject(new TypeError("Failed to fetch"));
     case "server":
       return Response.json(
         { message: "Service unavailable." },

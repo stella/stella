@@ -763,8 +763,10 @@ const attachLease = async () => {
       name: messages.chat.attachFile,
     }),
   );
+  // The chat picker is appended to the body. Studio also has a file input
+  // inside its document editor.
   const picker =
-    document.querySelector('input[type="file"]') ??
+    document.querySelector('body > input[type="file"][multiple]') ??
     panic("File picker missing");
   testing.fireEvent.change(picker, {
     target: { files: [new File(["one"], "lease.txt", { type: "text/plain" })] },
@@ -857,7 +859,7 @@ test("the shield controls the kept attachment and the next question separately",
   ]) {
     expect(testing.screen.queryByRole("button", { name })).toBeNull();
   }
-  serve({ thread, answerTurn: () => Promise.resolve(answered()) });
+  serve({ thread, answerTurn: async () => await Promise.resolve(answered()) });
   await pressWhenEnabled(shield);
   expect(shield().getAttribute("aria-pressed")).toBe("false");
   await send();
