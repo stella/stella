@@ -263,6 +263,10 @@
         "chooseLine": "Pasirinkite bent vieną kredituojamą eilutę",
         "create": "Sukurti kreditinę sąskaitą",
         "description": "Išrašius kreditinę sąskaitą, už visa suma kredituotos eilutės darbą vėl galima išrašyti sąskaitą. Kredituojant dalį sumos darbas lieka įtrauktas į sąskaitą.",
+        "exceedsOriginal": "Kreditinės sąskaitos kartu viršytų pradinės sąskaitos sumą.",
+        "exceedsOriginalChangedLine": "Šios eilutės suma be mokesčių gali būti daugiausia {amount}. Jei ji būtų didesnė, kreditinės sąskaitos viršytų pradinę sąskaitą.",
+        "exceedsOriginalLastLine": "Paskutinės kredituojamos eilutės suma be mokesčių gali būti daugiausia {amount}. Jei ji būtų didesnė, kreditinės sąskaitos viršytų pradinę sąskaitą.",
+        "exceedsOriginalNothingLeft": "Kreditinės sąskaitos jau apima visą pradinės sąskaitos sumą, todėl daugiau nieko kredituoti negalima.",
         "full": "Visa suma",
         "none": "Nekredituoti"
       },
@@ -296,6 +300,7 @@
       },
       "deleteDraftTitle": "Ištrinti šį sąskaitos juodraštį?",
       "dueDate": "Mokėjimo terminas",
+      "dueLater": "Mokėtina vėliau",
       "editInvoice": "Redaguoti sąskaitą",
       "emptyDescription": "Paverskite šioje byloje įrašytą laiką sąskaita.",
       "export": {
@@ -464,7 +469,8 @@
       "unsavedLineEdits": "Prieš patvirtinant išsaugokite arba atstatykite neišsaugotus eilučių pakeitimus.",
       "void": "Panaikinti",
       "voidInvoice": "Panaikinti sąskaitą",
-      "voidTitle": "Panaikinti šią sąskaitą?"
+      "voidTitle": "Panaikinti šią sąskaitą?",
+      "withoutDueDate": "Be mokėjimo termino"
     },
     "loading": "Kraunama…",
     "markBillableSelected": "Pažymėti kaip apmokestinamus",

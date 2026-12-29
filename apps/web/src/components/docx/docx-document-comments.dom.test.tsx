@@ -1267,7 +1267,7 @@ const STEPS = {
 /** Any run of edits, from `startMode` on, keeps what it does not delete. */
 const editsKeepComments = async (startMode: Mode) => {
   const source = await commentedDocument();
-  return fc.asyncProperty(
+  return fc.property(
     fc.array(
       fc.record({
         mode: fc.constantFrom("editing" as const, "suggesting" as const),

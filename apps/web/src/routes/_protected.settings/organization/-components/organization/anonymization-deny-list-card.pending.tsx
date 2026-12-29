@@ -15,7 +15,7 @@ import { SettingsFoldPending } from "@/routes/_protected.settings/-components/se
 import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 /*
- * The list of terms that are always anonymized, drawn by both phases: the
+ * The list of terms stella always looks for, drawn by both phases: the
  * line that adds a term, the terms, and the closed fold on the files an
  * import reads. The live card (`./anonymization-deny-list-card.tsx`) fills
  * it; while only the terms load it shows `AnonymizationEntriesPending` in

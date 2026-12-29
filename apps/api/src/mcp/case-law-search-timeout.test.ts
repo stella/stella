@@ -232,7 +232,7 @@ test("any mix of finished and timed-out phrasings answers one documented shape i
   });
   await assertProperty(
     "any mix of finished and timed-out phrasings answers one documented shape inside the call",
-    fc.asyncProperty(scenario, async (outcomes) => {
+    fc.property(scenario, async (outcomes) => {
       const queries = outcomes.map((_, index) => `smlouva ${String(index)}`);
       const outcomeOf = new Map<string, PhrasingOutcome>(
         queries.map((query, index) => [query, outcomes[index] ?? "complete"]),

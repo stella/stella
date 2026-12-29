@@ -180,9 +180,11 @@
     "severityUnspecified": "Nicht angegeben",
     "skipped": "Konnte nicht angewendet werden: {reason}",
     "staleResolution": "Dieser Vorschlag wurde bereits an anderer Stelle bearbeitet.",
-    "standingClauseKept": "Diese Klausel steht bereits im Dokument und wurde daher nicht noch einmal eingefügt.",
+    "standingClauseKept": "Der Text dieses Vorschlags steht bereits im Dokument und wurde daher nicht noch einmal eingefügt.",
     "standingClauseStays": "Der Text dieses Vorschlags steht weiterhin im Dokument. Löschen Sie ihn dort, wenn Sie ihn nicht möchten.",
     "suggestionOutOfDate": "Der Text wurde geändert, nachdem dieser Vorschlag erstellt wurde.",
+    "suggestionsKeepOpen": "Lassen Sie dieses Fenster geöffnet, bis die Vorschläge gespeichert sind.",
+    "suggestionsNotSavable": "Diese Vorschläge können nicht gespeichert werden. Was Sie angenommen haben, steht im Dokument; die übrigen Vorschläge sind nur in diesem Fenster.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Einen Absatz kommentieren} other {Absatz {label} kommentieren}}",
       "commentOnSelection": "Ausgewählten Text kommentieren",

@@ -327,7 +327,7 @@ describe("browser site notes (database)", () => {
   test("notes stay with their member and organization", async () => {
     await assertProperty(
       "notes stay with their member and organization",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             who: fc.constantFrom("a1-orgA", "a2-orgA", "a1-orgB"),

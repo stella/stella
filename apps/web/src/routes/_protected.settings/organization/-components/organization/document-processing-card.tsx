@@ -9,6 +9,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
+import { AIFirmRule, useRuleValue } from "./ai-firm-rule";
 import { AISettingsSectionFeedback } from "./ai-settings-section";
 import type { ToggleSettingsSectionProps } from "./ai-settings-section";
 import {
@@ -26,6 +27,7 @@ export const DocumentProcessingCard = ({
   feedback,
 }: ToggleSettingsSectionProps) => {
   const t = useTranslations();
+  const ruleValue = useRuleValue();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const settingsQuery = useQuery(
     organizationSettingsOptions({
@@ -52,31 +54,40 @@ export const DocumentProcessingCard = ({
     value ?? settings.documentProcessingMode === SEARCHABLE_TEXT_MODE;
   const ids = settingsRowIds(DOCUMENT_PROCESSING_CARD.id);
   return (
-    <AIToggleCardFrame
-      description={DOCUMENT_PROCESSING_CARD.description}
-      id={DOCUMENT_PROCESSING_CARD.id}
+    <AIFirmRule
+      title={t(DOCUMENT_PROCESSING_CARD.title)}
+      detail={t("settings.organization.documentProcessing.description")}
+      status={ruleValue(enabled)}
       notice={
-        settingsView.type === "items" &&
-        settingsView.refetchError !== undefined ? (
-          <QueryViewFeedback view={settingsView} />
-        ) : undefined
-      }
-      title={DOCUMENT_PROCESSING_CARD.title}
-      toggle={
-        <Switch
-          aria-describedby={ids.description}
-          aria-labelledby={ids.label}
-          id={ids.control}
-          checked={enabled}
-          disabled={disabled}
-          disabledReason={t("common.saving")}
-          onCheckedChange={onChange}
-        />
+        feedback.status === "idle" ? undefined : (
+          <AISettingsSectionFeedback feedback={feedback} />
+        )
       }
     >
-      {feedback.status === "idle" ? undefined : (
-        <AISettingsSectionFeedback feedback={feedback} />
-      )}
-    </AIToggleCardFrame>
+      <ul>
+        <AIToggleCardFrame
+          description={DOCUMENT_PROCESSING_CARD.description}
+          id={DOCUMENT_PROCESSING_CARD.id}
+          notice={
+            settingsView.type === "items" &&
+            settingsView.refetchError !== undefined ? (
+              <QueryViewFeedback view={settingsView} />
+            ) : undefined
+          }
+          title={DOCUMENT_PROCESSING_CARD.title}
+          toggle={
+            <Switch
+              aria-describedby={ids.description}
+              aria-labelledby={ids.label}
+              id={ids.control}
+              checked={enabled}
+              disabled={disabled}
+              disabledReason={t("common.saving")}
+              onCheckedChange={onChange}
+            />
+          }
+        />
+      </ul>
+    </AIFirmRule>
   );
 };

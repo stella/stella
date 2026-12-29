@@ -15,7 +15,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { INLINE_FIELD_SAVE } from "@/routes/knowledge/-components/use-last-field-save";
 
-import { FieldSaveConflict } from "./field-save-conflict";
+import { FieldSaveConflict, UnsavedFieldText } from "./field-save-conflict";
 import { type FieldRefresh, useTextFieldSave } from "./use-text-field-save";
 
 /** Both guidance notes, each saved on blur as its own field of the template
@@ -89,6 +89,7 @@ export const GuidanceFields = ({
         placeholder={t("templates.whenToUsePlaceholder")}
         value={canEdit ? whenNote.text : (whenToUse ?? "")}
       />
+      {!canEdit && <UnsavedFieldText text={whenNote.unsaved} />}
       <FieldSaveConflict
         choice={canEdit ? whenNotNote.choice : null}
         title={t("folio.versionConflictTitle")}
@@ -101,6 +102,7 @@ export const GuidanceFields = ({
         placeholder={t("templates.whenNotToUsePlaceholder")}
         value={canEdit ? whenNotNote.text : (whenNotToUse ?? "")}
       />
+      {!canEdit && <UnsavedFieldText text={whenNotNote.unsaved} />}
     </div>
   );
 };

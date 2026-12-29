@@ -58,6 +58,7 @@ describe.skipIf(process.env["STELLA_RUN_SHARED_POSTGRES_TESTS"] !== "true")(
           "scripts/shared-test-postgres.sh",
           "apps/api/scripts/shared-test-postgres.ts",
           "packages/scripts/src/shared-test-postgres.ts",
+          "packages/scripts/src/shared-test-clones.ts",
           "packages/scripts/src/postgres-readiness.ts",
           "packages/scripts/src/dev-readiness.ts",
           "packages/scripts/src/local-database-gate.ts",

@@ -263,6 +263,10 @@
         "chooseLine": "Valige krediteerimiseks vähemalt üks rida",
         "create": "Loo kreeditarve",
         "description": "Täies ulatuses krediteeritud rida muutub pärast kreeditarve väljastamist uuesti arveldatavaks. Osalise summa korral jääb töö arveldatuks.",
+        "exceedsOriginal": "Kreeditarved ületaksid kokku algse arve summa.",
+        "exceedsOriginalChangedLine": "See rida võib olla kõige rohkem {amount} enne makse. Suurema summa korral ületaksid kreeditarved algse arve.",
+        "exceedsOriginalLastLine": "Viimane krediteeritud rida võib olla kõige rohkem {amount} enne makse. Suurema summa korral ületaksid kreeditarved algse arve.",
+        "exceedsOriginalNothingLeft": "Kreeditarved katavad juba kogu algse arve summa, seega ei saa rohkem midagi krediteerida.",
         "full": "Täies ulatuses",
         "none": "Ei krediteerita"
       },
@@ -296,6 +300,7 @@
       },
       "deleteDraftTitle": "Kas kustutada see arvemustand?",
       "dueDate": "Tähtaeg",
+      "dueLater": "Hilisema maksetähtajaga",
       "editInvoice": "Muuda arvet",
       "emptyDescription": "Tehke selles toimikus kirja pandud ajast arve.",
       "export": {
@@ -464,7 +469,8 @@
       "unsavedLineEdits": "Salvestage või lähtestage enne lõplikku vormistamist salvestamata rea muudatused.",
       "void": "Tühista",
       "voidInvoice": "Tühista arve",
-      "voidTitle": "Kas tühistada see arve?"
+      "voidTitle": "Kas tühistada see arve?",
+      "withoutDueDate": "Maksetähtaeg puudub"
     },
     "loading": "Laadimine…",
     "markBillableSelected": "Märgi arveldatavaks",

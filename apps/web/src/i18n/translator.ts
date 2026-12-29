@@ -153,10 +153,15 @@ export const createTranslators = (
         locale: "en",
         ...handlers,
       });
-      return { core, full: createShellFullTranslator(core, missing) };
+      return {
+        locale: "en",
+        core,
+        full: createShellFullTranslator(core, missing),
+      };
     }
     case "ready":
       return {
+        locale: catalog.locale,
         core: createCoreTranslator({
           locale: catalog.locale,
           messages: catalog.messages,
@@ -192,6 +197,12 @@ export const getCoreTranslator = () => installedTranslators().core;
  * locale only `core` keys resolve; any other is a reported missing message.
  */
 export const getTranslator = () => installedTranslators().full;
+
+/**
+ * The locale the translators write numbers in, region and digits included. For
+ * modules `@/i18n/i18n-store` imports; others read `getFormattingLocale` there.
+ */
+export const getTranslatorLocale = () => installedTranslators().locale;
 
 export const setTranslators = (next: Translators): void => {
   installed = next;

@@ -485,7 +485,7 @@ const splitReadProperty = async (cassette: ProviderWireCassette) => {
   };
   await expectSame({ every: 1 });
   const length = firstBodyOf(multibyte).length;
-  return fc.asyncProperty(
+  return fc.property(
     fc.uniqueArray(fc.integer({ min: 1, max: Math.max(1, length - 1) }), {
       minLength: 1,
       maxLength: 48,

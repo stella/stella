@@ -1014,6 +1014,7 @@
       "retainsData": "Saugo jūsų garsą",
       "retainsDataTitle": "{provider} saugo tai, ką diktuojate",
       "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Nediktuokite juo konfidencialios informacijos ar klientų duomenų.",
+      "retentionSummary": "{provider} saugo garsą. Nesiųskite klientų duomenų.",
       "title": "Paversti naudojant",
       "unavailable": "Pavertimas naudojant stella DI šiuo metu nepasiekiamas. Bandykite vėliau.",
       "unavailableProvider": "Jūsų organizacijos DI paslaugų teikėjas nesiūlo kalbos pavertimo tekstu.",
@@ -1748,7 +1749,7 @@
       "localMissing": "Norėdami transkribuoti šiame kompiuteryje, atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas.",
       "localMissingCloud": "Atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas, arba transkribuokite naudodami stella DI.",
       "modelFailed": "Nepavyko nuskaityti stella DI modelio, todėl stella DI dabar negali transkribuoti. Bandykite dar kartą arba transkribuokite šiame kompiuteryje.",
-      "retainsData": "Atkreipkite dėmesį į {provider} duomenų tvarkymo sąlygas.",
+      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis. stella to nekontroliuoja. Nesiųskite konfidencialios informacijos ar klientų duomenų.",
       "thisComputer": "Šį kompiuterį",
       "title": "Transkribuoti naudojant",
       "useLocal": "Pasirinkite šį kompiuterį įrašui transkribuoti."

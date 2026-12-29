@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
 import {
@@ -7,12 +9,6 @@ import {
 } from "@stll/api-contract";
 import { STELLA_CLI_INSTALL_COMMAND } from "@stll/api-contract/stella-cli";
 import {
-  Accordion,
-  AccordionItem,
-  AccordionPanel,
-  AccordionTrigger,
-} from "@stll/ui/accordion";
-import {
   AnonymizationIcon,
   CaseLawIcon,
   CheckIcon,
@@ -21,10 +17,20 @@ import {
   type LucideIcon,
   ServerIcon,
 } from "@stll/ui/icons";
-import { ItemRow, RowsSection } from "@stll/ui/rows";
+import { ItemRow } from "@stll/ui/rows";
+import { SettingsRow } from "@stll/ui/settings";
 
-import { useCopyControl, useCopyControlLabel } from "@/components/copy-control";
+import {
+  CopyControl,
+  useCopyControl,
+  useCopyControlLabel,
+} from "@/components/copy-control";
 import { detached } from "@/lib/detached";
+import {
+  GUIDE_ANCHOR,
+  GUIDE_URL,
+} from "@/routes/_protected.settings/-components/assistant-setup";
+import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 
 type SetupRow = {
   id: string;
@@ -38,8 +44,28 @@ type SetupRow = {
 /** Everything needed to bring your own client: the MCP endpoints and the CLI.
  *  One-time setup, so it sits below the live connections and hides while the
  *  user searches. */
-export const ClientSetupGroups = ({ apiOrigin }: { apiOrigin: string }) => {
+export const ClientSetupGroups = ({
+  apiOrigin,
+  restricted,
+  children,
+}: {
+  apiOrigin: string;
+  restricted: boolean;
+  children: ReactNode;
+}) => {
   const t = useTranslations();
+  if (restricted) {
+    return (
+      <SettingsFold label={t("settings.connections.developerTitle")}>
+        <ul>
+          {children}
+          <ItemRow title={t("settings.connections.mcpTitle")} />
+          <ItemRow title={t("settings.connections.cliTitle")} />
+          <ItemRow title={t("settings.connections.restricted")} />
+        </ul>
+      </SettingsFold>
+    );
+  }
   const baseUrl = apiOrigin.replace(/\/$/u, "");
 
   const mcpRows: SetupRow[] = [
@@ -83,40 +109,34 @@ export const ClientSetupGroups = ({ apiOrigin }: { apiOrigin: string }) => {
   // Addresses, variants and commands are for developers; everyone else sets
   // up through their assistant above, so this stays folded away.
   return (
-    <Accordion>
-      <AccordionItem value="developer">
-        <AccordionTrigger className="min-h-11">
-          <span className="flex flex-col items-start gap-0.5 text-start">
-            <span className="text-foreground text-sm font-medium">
-              {t("settings.connections.developerTitle")}
-            </span>
-            <span className="text-muted-foreground text-desc font-normal">
-              {t("settings.connections.developerDescription")}
-            </span>
-          </span>
-        </AccordionTrigger>
-        <AccordionPanel>
-          <div className="flex flex-col gap-(--rows-section-gap) px-px py-2">
-            <RowsSection
-              title={t("settings.connections.mcpTitle")}
-              description={t("settings.connections.mcpSetupHint")}
-            >
-              {mcpRows.map((row) => (
-                <SetupItem key={row.id} row={row} />
-              ))}
-            </RowsSection>
-            <RowsSection
-              title={t("settings.connections.cliTitle")}
-              description={t("settings.connections.cliDescription")}
-            >
-              {cliRows.map((row) => (
-                <SetupItem key={row.id} row={row} />
-              ))}
-            </RowsSection>
-          </div>
-        </AccordionPanel>
-      </AccordionItem>
-    </Accordion>
+    <SettingsFold label={t("settings.connections.developerTitle")}>
+      <ul>
+        {children}
+        <SettingsRow
+          title={t("settings.connections.mcpTitle")}
+          description={t("settings.connections.mcpSetupHint")}
+        >
+          <CopyControl
+            label={t("agentSetup.copy")}
+            text={t("agentSetup.instructions", {
+              guideUrl: `${GUIDE_URL}${GUIDE_ANCHOR.agent}`,
+              mcpUrl: `${baseUrl}${MCP_HTTP_PATH}`,
+            })}
+            size="sm"
+          />
+        </SettingsRow>
+        {mcpRows.map((row) => (
+          <SetupItem key={row.id} row={row} />
+        ))}
+        <ItemRow
+          title={t("settings.connections.cliTitle")}
+          description={t("settings.connections.cliDescription")}
+        />
+        {cliRows.map((row) => (
+          <SetupItem key={row.id} row={row} />
+        ))}
+      </ul>
+    </SettingsFold>
   );
 };
 

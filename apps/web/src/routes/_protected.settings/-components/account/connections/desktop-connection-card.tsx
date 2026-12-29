@@ -1,17 +1,18 @@
-import { useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
-import { DownloadIcon, ExternalLinkIcon, LinkIcon } from "@stll/ui/icons";
 import {
-  ItemRow,
-  type RowAction,
-  RowsSection,
-  type RowState,
-} from "@stll/ui/rows";
+  DownloadIcon,
+  ExternalLinkIcon,
+  LinkIcon,
+  MonitorIcon,
+} from "@stll/ui/icons";
+import { ItemRow, type RowAction, type RowState } from "@stll/ui/rows";
+import { SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
 import { env } from "@/env";
@@ -35,6 +36,7 @@ import { DESKTOP_INSTALLERS } from "@/lib/desktop-downloads";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
+import { SettingsFold } from "@/routes/_protected.settings/-components/settings-fold";
 
 const noopSubscribe = () => () => undefined;
 const serverHost = () => window.location.host;
@@ -60,7 +62,11 @@ const noChallengeOnServer = () => false;
  * server a link would use, and offers the action that moves it forward (and
  * the download while nothing is set up here).
  */
-export const DesktopConnectionGroup = () => {
+export const DesktopConnectionGroup = ({
+  children,
+}: {
+  children?: ReactNode;
+}) => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const platform = useHydrationSafeDesktopPlatform();
@@ -232,16 +238,19 @@ export const DesktopConnectionGroup = () => {
   });
   const control = action();
   const [primary, secondary] = DESKTOP_INSTALLERS[platform];
-  return (
-    <RowsSection
-      title={t("settings.account.security.desktopApp")}
-      footnote={t("settings.account.desktopPrivacyDescription")}
-    >
+  const setupLabel =
+    card.type === "missing" ? t("common.download") : t("common.connect");
+  const localLink = card.type === "connected" && card.onThisComputer;
+  const content = () => (
+    <>
       <ItemRow
         title={t(copy.titleKey)}
         description={[
           device,
           detail,
+          requiresAttention
+            ? t("settings.account.desktopPrivacyDescription")
+            : undefined,
           env.VITE_SELFHOST
             ? t("settings.account.desktopSelfHostDescription")
             : undefined,
@@ -260,7 +269,41 @@ export const DesktopConnectionGroup = () => {
           ]}
         />
       ) : null}
-    </RowsSection>
+    </>
+  );
+  // A challenge or recovery action must be in sight immediately. A record
+  // from a different computer never takes away this computer's installers.
+  const requiresAttention =
+    card.type === "outdated" ||
+    card.type === "approve" ||
+    card.type === "opening" ||
+    card.type === "verifying" ||
+    connection.status === "refused" ||
+    connection.status === "error" ||
+    connection.status === "update-required";
+  return (
+    <SettingsSection title={t("settings.connections.computer")}>
+      {requiresAttention ? (
+        content()
+      ) : (
+        <SettingsFold
+          label={t("settings.account.security.desktopApp")}
+          icon={MonitorIcon}
+          status={localLink ? t("common.connected") : setupLabel}
+        >
+          <ul>{content()}</ul>
+          {localLink && (
+            <p className="text-muted-foreground text-sm">
+              {t("settings.connections.desktopDisconnect")}
+            </p>
+          )}
+          <p className="text-muted-foreground text-sm">
+            {t("settings.account.desktopPrivacyDescription")}
+          </p>
+        </SettingsFold>
+      )}
+      {children}
+    </SettingsSection>
   );
 };
 

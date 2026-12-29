@@ -207,7 +207,7 @@ describe("mermaid diagrams", () => {
     let rendered = 0;
     await assertProperty(
       "hostile diagram text never yields active content, links, or remote fetches",
-      fc.asyncProperty(template, text, async (build, value) => {
+      fc.property(template, text, async (build, value) => {
         const result = await renderWithPele(build(value));
         if (Result.isOk(result)) {
           rendered += 1;

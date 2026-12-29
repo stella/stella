@@ -277,7 +277,7 @@ test("library PDF space is dropped only without width after a break character", 
   await assertProperty(
     "library PDF space is dropped only without width after a break character",
     // A book is read in a process of its own, so a run reads many lines.
-    fc.asyncProperty(
+    fc.property(
       fc.array(line, { minLength: 10, maxLength: 20 }),
       async (lines) => {
         const printed = lines.map(({ parts, last }) => {

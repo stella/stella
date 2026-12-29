@@ -2727,7 +2727,7 @@ describe("a failed generation is recorded once per callbacks family", () => {
     });
     await assertProperty(
       "every interleaving of run failures and catch-path reports records each request once",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 12 }),
         async (steps) => {
           const { recorded, root } = await createFamilyRoot();

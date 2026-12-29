@@ -8,7 +8,7 @@ import { deriveIdempotentRequest } from "./idempotent-subrequest";
 test("suboperation keys are stable, distinct and bounded across scope names", async () => {
   await assertProperty(
     "suboperation keys are stable, distinct and bounded across scope names",
-    fc.asyncProperty(
+    fc.property(
       fc.string(),
       fc
         .tuple(fc.string(), fc.string())

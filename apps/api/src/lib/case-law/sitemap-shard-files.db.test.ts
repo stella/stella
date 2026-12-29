@@ -424,7 +424,7 @@ test(
     let run = 0;
     await assertProperty(
       "a stored file answers exactly as the live read of the same shard state",
-      fc.asyncProperty(monthArbitrary, async ({ undated, documents, cuts }) => {
+      fc.property(monthArbitrary, async ({ undated, documents, cuts }) => {
         await resetFixture();
         run += 1;
         const year = undated ? "undated" : String(1900 + run);

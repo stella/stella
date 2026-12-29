@@ -325,6 +325,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // overview included, refresh.
     changedEntity: "entityId",
   },
+  createTaskLink: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
   // A comment's readers refresh with its task's.
   createTaskComment: {
     resources: [RESOURCE_TYPE.ENTITY],
@@ -836,6 +840,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   updateMcpConnection: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
+  },
+  disconnectOAuthConnection: {
+    resources: [RESOURCE_TYPE.USER],
   },
   // The member removes research notes the agent kept about a website, one
   // by one or a whole website's; the Settings list refreshes.

@@ -403,8 +403,8 @@ describe("invoice summary settlement", () => {
     ]);
   });
 
-  test("invoice payment rows conserve signed cash by document", () => {
-    assertProperty(
+  test("invoice payment rows conserve signed cash by document", async () => {
+    await assertProperty(
       "invoice payment rows conserve signed cash by document",
       fc.property(
         fc.constantFrom(DOMESTIC_INVOICE, CREDIT_NOTE, ADVANCE_INVOICE),
@@ -431,7 +431,7 @@ describe("invoice summary settlement", () => {
             (sum, entry) => sum + sign * entry.amount,
             0,
           );
-          expect(buildInvoiceSummaryTable(input, "cs").rows[0]?.at(-4)).toEqual(
+          expect(buildInvoiceSummaryTable(input, "cs").rows[0]?.at(24)).toEqual(
             amount(total),
           );
         },
@@ -460,15 +460,15 @@ describe("invoice summary settlement", () => {
     ]);
     const plain = buildInvoiceSummaryTable(records, "cs");
     const table = buildInvoiceSummaryTable({ records, ledger }, "cs");
-    expect(table.headers.slice(plain.headers.length)).toEqual([
+    expect(table.headers.slice(23, 28)).toEqual([
       "Aktuální vypořádání",
       "Úhrady (+) / vratky (−)",
       "Uplatněné dobropisy",
       "Pohledávka za klientem",
       "Přeplatek na dokladu",
     ]);
-    expect(table.rows.map((row) => row.slice(0, -5))).toEqual(plain.rows);
-    expect(table.rows.map((row) => row.slice(-5))).toEqual([
+    expect(table.rows.map((row) => row.toSpliced(23, 5))).toEqual(plain.rows);
+    expect(table.rows.map((row) => row.slice(23, 28))).toEqual([
       [
         text("Otevřeno"),
         amount(40_000),
@@ -490,7 +490,7 @@ describe("invoice summary settlement", () => {
       { records, ledger },
       "en",
     );
-    expect(headers.at(-5)).toBe("Current settlement");
+    expect(headers.at(23)).toBe("Current settlement");
     const unverified = [
       text("Unverified"),
       text(""),
@@ -498,7 +498,7 @@ describe("invoice summary settlement", () => {
       text(""),
       text(""),
     ];
-    expect(rows.map((row) => row.slice(-5))).toEqual([
+    expect(rows.map((row) => row.slice(23, 28))).toEqual([
       [text("Credited"), amount(0), amount(1_833_500), amount(0), amount(0)],
       unverified,
       unverified,
@@ -522,7 +522,7 @@ describe("invoice summary settlement", () => {
       ],
     ]);
     const { rows } = buildInvoiceSummaryTable({ records, ledger }, "en");
-    expect(rows.map((row) => row.slice(-5))).toEqual([
+    expect(rows.map((row) => row.slice(23, 28))).toEqual([
       [
         text("Overpaid"),
         amount(gross),
@@ -551,7 +551,7 @@ describe("invoice summary settlement", () => {
             "en",
           );
           const remaining = gross - paid - creditedAmount;
-          expect(rows[0]?.slice(-4)).toEqual([
+          expect(rows[0]?.slice(24, 28)).toEqual([
             amount(paid),
             amount(creditedAmount),
             amount(Math.max(0, remaining)),
@@ -564,6 +564,65 @@ describe("invoice summary settlement", () => {
 });
 
 describe("spreadsheets", () => {
+  test.each([
+    ["en", "Seller", "Seller company ID", "Invoice", "Credit note"],
+    ["cs", "Dodavatel", "IČO dodavatele", "Faktura", "Dobropis"],
+  ] as const)(
+    "keeps repeated numbers and seller names separate in %s",
+    (lang, seller, registration, invoice, credit) => {
+      const { number } = DOMESTIC_INVOICE;
+      const records = [
+        DOMESTIC_INVOICE,
+        { ...CREDIT_NOTE, number, originalNumber: "20260015" },
+        {
+          ...EURO_INVOICE,
+          number,
+          seller: {
+            ...DOMESTIC_INVOICE.seller,
+            registrationNumber: "00001234",
+          },
+        },
+        {
+          ...MIXED_RATES_INVOICE,
+          number,
+          seller: { name: "Office", homeCurrency: "CZK" },
+        },
+      ];
+      const summary = buildInvoiceSummaryTable(records, lang);
+      const lines = buildInvoiceLinesTable(records, lang);
+      const payments = buildInvoicePaymentsTable(
+        { records, ledger: new Map() },
+        lang,
+      );
+      expect(summary.headers.slice(23)).toEqual([seller, registration]);
+      expect(lines.headers.slice(16)).toEqual([
+        ...payments.headers.slice(1, 4),
+        registration,
+      ]);
+      const name = DOMESTIC_INVOICE.seller.name;
+      const expected = [
+        [invoice, DOMESTIC_INVOICE.issueDate, name, "12345678"],
+        [credit, CREDIT_NOTE.issueDate, name, "12345678"],
+        [invoice, EURO_INVOICE.issueDate, name, "00001234"],
+        [invoice, MIXED_RATES_INVOICE.issueDate, "Office", ""],
+      ].map((cells) =>
+        cells.map((value) => ({ type: "text" as const, value })),
+      );
+      expect(
+        summary.rows.map((row) => [row[1], row[8], ...row.slice(23)]),
+      ).toEqual(expected);
+      expect(lines.rows.map((row) => row.slice(16))).toEqual(
+        records.flatMap((record, i) => {
+          const cells = expected[i];
+          if (!cells) {
+            throw new TypeError("Missing expected invoice columns");
+          }
+          return record.lines.map(() => cells);
+        }),
+      );
+    },
+  );
+
   test("summarises one row per invoice in the chosen language", () => {
     const table = buildInvoiceSummaryTable([DOMESTIC_INVOICE], "cs");
     expect(table.headers[0]).toBe("Číslo faktury");
@@ -853,14 +912,14 @@ describe("final invoices after paid advances", () => {
         [FINAL, CREDIT_NOTE, EURO_INVOICE],
         lang,
       );
-      expect(summary.headers.slice(19)).toEqual([...labels]);
-      expect(summary.rows.map((row) => row.length)).toEqual([23, 23, 23]);
+      expect(summary.headers.slice(19, 23)).toEqual([...labels]);
+      expect(summary.rows.map((row) => row.length)).toEqual([25, 25, 25]);
       const [final, credit, foreign] = summary.rows;
       expect(final?.at(15)).toMatchObject({
         type: "amount",
         amountMinor: 7_260_000,
       });
-      expect(final?.slice(19)).toEqual([
+      expect(final?.slice(19, 23)).toEqual([
         { type: "text", value: "ZF-2026-0007 (2026-08-31)" },
         { type: "amount", amountMinor: 4_000_000, currency: "CZK" },
         { type: "amount", amountMinor: 840_000, currency: "CZK" },

@@ -374,7 +374,8 @@
       ".oxlint-plugins/**",
       "@stll/api-contract",
       "@stll/case-law-parsers",
-      "@stll/collections"
+      "@stll/collections",
+      "@stll/sha256"
     ],
     "Queue authority": ["**"],
     "Design token docs": [

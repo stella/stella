@@ -51,6 +51,10 @@ import type {
   RedistributableDecisionSubject,
 } from "@/api/lib/case-law/public-subject";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdentityPage,
+  decisionSourceAttributionUrl,
+} from "@/api/lib/case-law/source-attribution";
 import type {
   TextRead,
   UnsettledText,
@@ -130,12 +134,12 @@ const DECISION_READ_FIELD_KINDS = {
   languageGroupKey: DECISION_READ_FIELD_KIND.METADATA,
   decisionDate: DECISION_READ_FIELD_KIND.METADATA,
   decisionType: DECISION_READ_FIELD_KIND.METADATA,
-  citationCount: DECISION_READ_FIELD_KIND.METADATA,
+  citationCount: DECISION_READ_FIELD_KIND.STATE,
   appealReviews: DECISION_READ_FIELD_KIND.METADATA,
-  sourceUrl: DECISION_READ_FIELD_KIND.METADATA,
+  sourceUrl: DECISION_READ_FIELD_KIND.STATE,
   sourceAttribution: DECISION_READ_FIELD_KIND.METADATA,
-  sourceAttributionUrl: DECISION_READ_FIELD_KIND.METADATA,
-  documentUrl: DECISION_READ_FIELD_KIND.METADATA,
+  sourceAttributionUrl: DECISION_READ_FIELD_KIND.STATE,
+  documentUrl: DECISION_READ_FIELD_KIND.STATE,
   sourceLanguages: DECISION_READ_FIELD_KIND.METADATA,
   createdAt: DECISION_READ_FIELD_KIND.METADATA,
   updatedAt: DECISION_READ_FIELD_KIND.METADATA,
@@ -205,14 +209,10 @@ const decisionReadMetadata = (
   languageGroupKey: read.languageGroupKey,
   decisionDate: read.decisionDate,
   decisionType: read.decisionType,
-  citationCount: read.citationCount,
   appealReviews: read.appealReviews,
-  sourceUrl: read.sourceUrl,
   ...(read.sourceAttribution === undefined
     ? {}
     : { sourceAttribution: read.sourceAttribution }),
-  sourceAttributionUrl: read.sourceAttributionUrl,
-  documentUrl: read.documentUrl,
   sourceLanguages: read.sourceLanguages,
   createdAt: read.createdAt,
   updatedAt: read.updatedAt,
@@ -321,7 +321,18 @@ const withheldDecisionRead = ({
 }: WithheldDecisionReadOptions): ReadableDecision => {
   const { textIncompleteReason, textWithheldReason } =
     decisionTextCompletionReasons(completion);
+  const identityOnly = textIncompleteReason === "not_served";
+  const adapterKey = read.source.adapterKey;
+  const sourceUrl = identityOnly
+    ? decisionIdentityPage({ adapterKey, sourceUrl: read.sourceUrl })
+    : read.sourceUrl;
   const state: DecisionReadPart<"state"> = {
+    citationCount: identityOnly ? null : read.citationCount,
+    documentUrl: identityOnly ? null : read.documentUrl,
+    sourceUrl,
+    sourceAttributionUrl: identityOnly
+      ? decisionSourceAttributionUrl({ adapterKey, sourceUrl })
+      : read.sourceAttributionUrl,
     textIncompleteReason,
     textWithheldReason,
     documentPending: false,
@@ -378,13 +389,14 @@ export const prepareDecisionDocumentRead = async ({
     countries: subject.countries,
   });
   if (completion === undefined) {
+    // The gate already found this published id, country and source in
+    // subject.tx's repeatable-read snapshot. Text visibility cannot remove it.
     return panic("Prepared public decision has no text-completion snapshot");
   }
   return {
     type: "decision" as const,
     read,
-    expectedFingerprint: completion.textEligibilityFingerprint,
-    textRevisionFingerprint: completion.textRevisionFingerprint,
+    completion,
     countries: subject.countries,
     [PREPARED_DOCUMENT]: true as const,
   };
@@ -421,6 +433,13 @@ export const completeDecisionDocumentRead = async ({
     return prepared.read;
   }
   const { read } = prepared;
+  if (!prepared.completion.textShown) {
+    return withheldDecisionRead({
+      read,
+      completion: { type: "incomplete", reason: "not_served" },
+      allowsDerivedAi: false,
+    });
+  }
   const served =
     replaceDocument === undefined ? read : await replaceDocument(read);
   const current = await readDecisionTextCompletionSafely(
@@ -437,7 +456,7 @@ export const completeDecisionDocumentRead = async ({
   const currentSnapshot = current.isOk() ? current.value : undefined;
   const completion = current.match({
     ok: (snapshot) =>
-      checkDecisionTextCompletion(prepared.expectedFingerprint, snapshot),
+      checkDecisionTextCompletion(prepared.completion, snapshot),
     err: (error) => ({ type: "incomplete", reason: error.reason }) as const,
   });
   if (completion.type !== "eligible") {
@@ -445,7 +464,8 @@ export const completeDecisionDocumentRead = async ({
       read,
       completion,
       allowsDerivedAi:
-        currentSnapshot?.textWithheldReason === null &&
+        currentSnapshot?.textShown === true &&
+        currentSnapshot.textWithheldReason === null &&
         currentSnapshot.textIncompleteReason === null,
     });
   }
@@ -456,7 +476,7 @@ export const completeDecisionDocumentRead = async ({
   ) {
     requestDocument({
       decisionId: read.id,
-      textRevisionFingerprint: prepared.textRevisionFingerprint,
+      textRevisionFingerprint: prepared.completion.textRevisionFingerprint,
       documentUrl: read.documentUrl,
     });
   }

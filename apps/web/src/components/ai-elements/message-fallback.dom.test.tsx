@@ -176,7 +176,7 @@ describe("MessageResponseFallback", () => {
   test("message fallback reads as the rendered message", async () => {
     await assertProperty(
       "message fallback reads as the rendered message",
-      fc.asyncProperty(messageArbitrary, async (source) => {
+      fc.property(messageArbitrary, async (source) => {
         const fallback = await renderedText(
           <MessageResponseFallback className={undefined} source={source} />,
         );

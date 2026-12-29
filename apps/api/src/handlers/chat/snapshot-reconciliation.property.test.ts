@@ -31,12 +31,14 @@ import {
   classifyChatPartForPersistence,
   toPersistableChatMessage,
 } from "./chat-message-parts";
+import { UNRESOLVED_CALL_ERROR } from "./chat-turn-settlement";
 import {
   SnapshotPartReconciler,
   type SnapshotReconciliationError,
 } from "./snapshot-reconciliation";
 import { processServerChatStream, toChatMessage } from "./stream-chat";
 import { createChatMessageIdMapper } from "./stream-message-identity";
+import type { ChatTurnOutcome } from "./types";
 
 // Compare the SDK union, including synthetic tool names outside Stella's registry.
 const sdkParts = (message: UIMessage) => message.parts;
@@ -55,6 +57,27 @@ const snapshot = (parts: UIMessage["parts"]): StreamChunk => {
       messages: [message],
     } satisfies StreamChunk,
   );
+};
+
+/** `parts` as a turn that ran to its end settles them: `call`, which nothing
+ *  answered, is closed as an error, its result last. */
+const settledWithout = (
+  call: ToolCallPart,
+  parts: UIMessage["parts"],
+): UIMessage["parts"] => {
+  const output = { error: UNRESOLVED_CALL_ERROR };
+  return [
+    ...parts.map((part) =>
+      part === call ? { ...call, output, state: "error" as const } : part,
+    ),
+    {
+      type: "tool-result",
+      toolCallId: call.id,
+      state: "error",
+      content: JSON.stringify(output),
+      error: UNRESOLVED_CALL_ERROR,
+    },
+  ];
 };
 
 const scheduleArbitrary = fc.record({
@@ -186,9 +209,10 @@ const collectTurn = async (
     initialMessages: [],
     capture: toChatMessage,
   });
-  const terminal: { response: ReturnType<typeof toChatMessage> } = {
-    response: null,
-  };
+  const terminal: {
+    outcome: ChatTurnOutcome["type"] | null;
+    response: ReturnType<typeof toChatMessage>;
+  } = { outcome: null, response: null };
   const source = async function* () {
     yield* chunks;
   };
@@ -202,7 +226,8 @@ const collectTurn = async (
       toSafeId<"chatMessage">(MESSAGE_ID),
     ),
     getResponseMessage: capture.message,
-    onFinish: ({ responseMessage }) => {
+    onFinish: ({ outcome, responseMessage }) => {
+      terminal.outcome = outcome.type;
       terminal.response = responseMessage;
     },
     processor: capture.processor,
@@ -251,7 +276,7 @@ const collectTurn = async (
         }),
     ),
   ).toEqual(view(reload.parts));
-  return { emitted, persisted, reload };
+  return { emitted, outcome: terminal.outcome, persisted, reload };
 };
 
 const expectTerminalMonotonicity = (emitted: StreamChunk[]) => {
@@ -291,7 +316,7 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves generated interleavings across live persistence and reload",
-      fc.asyncProperty(scheduleArbitrary, async (scenario) => {
+      fc.property(scheduleArbitrary, async (scenario) => {
         // Distinct markers make missing, duplicated or substituted content visible.
         const text = `Answer ${scenario.token}`;
         const thinking = `Reason ${scenario.token}`;
@@ -456,7 +481,7 @@ test(
             snapshot([requested]),
           ],
         ];
-        const expected = [
+        const produced = [
           { type: "text", content: finalText },
           { type: "thinking", content: finalThinking },
           call,
@@ -511,7 +536,20 @@ test(
           threadId: "property-thread",
           finishReason: "stop",
         });
-        const { emitted, persisted, reload } = await collectTurn(chunks);
+        const { emitted, outcome, persisted, reload } =
+          await collectTurn(chunks);
+        // The first client call the page would resolve decides the turn: it
+        // completes if the call's input ended, and fails otherwise. Storing a
+        // failed turn closes its calls; a completed one closed them itself.
+        const inputEnded =
+          callOrder.find(
+            (id) =>
+              id === call.id || (id === requested.id && scenario.approved),
+          ) === call.id
+            ? scenario.callDelta
+            : scenario.approvalDelta;
+        expect(outcome).toBe(inputEnded ? "completed" : "failed");
+        const expected = inputEnded ? settledWithout(call, produced) : produced;
         expect(
           persisted.parts.flatMap((part) =>
             part.type === "tool-call" ? [part.id] : [],
@@ -884,7 +922,7 @@ test(
   async () => {
     await assertProperty(
       "textual snapshots preserve segmentation changes and delta content",
-      fc.asyncProperty(resegmentationArbitrary, async (scenario) => {
+      fc.property(resegmentationArbitrary, async (scenario) => {
         const reference: Record<TextualKind, TextualReference> = {
           text: { origin: "snapshot-derived", segments: scenario.text },
           thinking: { origin: "snapshot-derived", segments: scenario.thinking },
@@ -1217,7 +1255,7 @@ test(
   async () => {
     await assertProperty(
       "subagent snapshots preserve suspend resume cycles and terminal finality",
-      fc.asyncProperty(subagentLifecycleArbitrary, async (scenario) => {
+      fc.property(subagentLifecycleArbitrary, async (scenario) => {
         const active = [
           subagentLifecyclePart("running", "Initial child transcript"),
         ];
@@ -1307,7 +1345,7 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves exact ordered parts around lifecycle anchors",
-      fc.asyncProperty(orderedSnapshotsArbitrary, async (layouts) => {
+      fc.property(orderedSnapshotsArbitrary, async (layouts) => {
         const anchors = resegmentationAncillary("ordered").expected;
         const snapshots = layouts.map((gaps) => {
           const parts: UIMessage["parts"] = [];
@@ -1385,7 +1423,7 @@ test(
   async () => {
     await assertProperty(
       "mixed provenance preserves exact delta placement and snapshot insertions",
-      fc.asyncProperty(orderedMixedArbitrary, async (scenario) => {
+      fc.property(orderedMixedArbitrary, async (scenario) => {
         const call = {
           type: "tool-call",
           metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
@@ -1482,6 +1520,7 @@ test(
           parseResultOutput: ({ content }) => content,
         });
         expect(actual).toEqual(expected);
+        const settled = settledWithout(call, expected);
         const { reload, emitted } = await collectTurn(
           [
             {
@@ -1499,10 +1538,10 @@ test(
             },
           ],
           (persistedParts) => {
-            expect(persistedParts).toEqual(expected);
+            expect(persistedParts).toEqual(settled);
           },
         );
-        expect(sdkParts(reload)).toEqual(expected);
+        expect(sdkParts(reload)).toEqual(settled);
         const live = createStreamMessageCapture({
           initialMessages: [],
           capture: (message) => message,
@@ -1514,7 +1553,14 @@ test(
           live.processor
             .getMessages()
             .flatMap(({ parts: messageParts }) => messageParts),
-        ).toEqual(expected);
+        ).toEqual(
+          // The live result keeps the mark its event carried.
+          settled.map((part) =>
+            part.type === "tool-result"
+              ? { ...part, metadata: { tanstack: { state: "output-error" } } }
+              : part,
+          ),
+        );
         expectTerminalMonotonicity(emitted);
       }),
       { numRuns: 100 },
@@ -1603,7 +1649,7 @@ test(
   async () => {
     await assertProperty(
       "terminal calls without sibling results preserve settled payloads across later result snapshots",
-      fc.asyncProperty(terminalCallArbitrary, async (scenario) => {
+      fc.property(terminalCallArbitrary, async (scenario) => {
         for (const output of [scenario.output, undefined]) {
           for (const contentMode of ["text", "parts"] as const) {
             const { call, before, after, stale } = terminalCallScenario(
@@ -1896,7 +1942,7 @@ test(
   async () => {
     await assertProperty(
       "streamed textual completions preserve newly introduced lifecycle anchors",
-      fc.asyncProperty(introducedAnchorsArbitrary, async (scenario) => {
+      fc.property(introducedAnchorsArbitrary, async (scenario) => {
         for (const completion of [scenario.completion, ""]) {
           const content = scenario.streamed + completion;
           const layout = anchoredText(
@@ -2350,7 +2396,7 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves duplicate occurrences of every SDK part kind",
-      fc.asyncProperty(duplicateOccurrencesArbitrary, async (scenario) => {
+      fc.property(duplicateOccurrencesArbitrary, async (scenario) => {
         for (const references of ["distinct", "aliased"] as const) {
           const examples = Object.values(occurrenceFixtures(scenario.token));
           const approval = {

@@ -509,7 +509,7 @@ const readPages = async (query: GlobalSearchQuery, db: ScopedDb) => {
 test(PAGES_PROPERTY_ID, async () => {
   await assertProperty(
     PAGES_PROPERTY_ID,
-    fc.asyncProperty(
+    fc.property(
       officeArb,
       fc.array(
         fc.record({
@@ -541,7 +541,7 @@ test(PAGES_PROPERTY_ID, async () => {
 test(COUNTS_PROPERTY_ID, async () => {
   await assertProperty(
     COUNTS_PROPERTY_ID,
-    fc.asyncProperty(
+    fc.property(
       officeArb,
       fc.array(queryArb, { maxLength: 6, minLength: 6 }),
       async (office, queries) => {

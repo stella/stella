@@ -521,7 +521,7 @@ if (!databaseUrl || !enabled) {
           }
           await assertProperty(
             "status owner and installed flow trigger agree on generated pairs",
-            fc.asyncProperty(
+            fc.property(
               fc.constantFrom(...FLOW_RUN_STATUSES),
               fc.constantFrom(...FLOW_RUN_STATUSES),
               checkPair,

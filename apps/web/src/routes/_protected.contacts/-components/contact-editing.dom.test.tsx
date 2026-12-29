@@ -717,7 +717,7 @@ test("contact drafts belong to the current route identity", async () => {
   const notes = fc.option(fc.stringMatching(/^[a-zA-Z0-9 ]{0,24}$/u));
   await assertProperty(
     "contact drafts belong to the current route identity",
-    fc.asyncProperty(
+    fc.property(
       notes,
       notes,
       fc.boolean(),

@@ -162,9 +162,11 @@ import type {
 } from "@/api/lib/templates/template-fill-service";
 import type { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import {
+  loadOrgWebSearchRow,
   type OrgWebSearchKeyRow,
   resolveWebSearchProvidersResultFromOrgSettingsRow,
 } from "@/api/lib/web-search/load-org-keys";
+import type { WebSearchDeployConfig } from "@/api/lib/web-search/select-provider";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
 import type { withTimeout } from "@/api/lib/with-timeout";
 import type { startWorkflow } from "@/api/lib/workflow-queue";
@@ -590,7 +592,9 @@ export const resolveEnabledMcpWebSearchProvider = async ({
   disabledNativeToolSlugs,
   organizationId,
   row,
+  deploy,
 }: {
+  deploy?: WebSearchDeployConfig;
   disabledNativeToolSlugs: readonly string[] | undefined;
   organizationId: SafeId<"organization">;
   row: OrgWebSearchKeyRow | null | undefined;
@@ -601,6 +605,7 @@ export const resolveEnabledMcpWebSearchProvider = async ({
   const resolved = await resolveWebSearchProvidersResultFromOrgSettingsRow(
     organizationId,
     row,
+    deploy,
   );
   if (resolved.isErr()) {
     observeFailure(resolved.error, {
@@ -638,18 +643,8 @@ const readMcpWebSearchProvider = async ({
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
 }): Promise<Result<McpWebSearchAvailability, SafeDbError>> => {
-  const settings = await safeDb((tx) =>
-    tx.query.organizationSettings.findFirst({
-      where: { organizationId: { eq: organizationId } },
-      columns: {
-        practiceJurisdictions: true,
-        nativeToolOverrides: true,
-        webSearchApiKeyEncrypted: true,
-        webSearchApiKeyIv: true,
-        urlFetchApiKeyEncrypted: true,
-        urlFetchApiKeyIv: true,
-      },
-    }),
+  const settings = await safeDb(
+    async (tx) => await loadOrgWebSearchRow(tx, organizationId),
   );
   if (Result.isError(settings)) {
     return settings;

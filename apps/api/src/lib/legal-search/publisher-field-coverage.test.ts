@@ -49,63 +49,60 @@ describe("publisher field retention", () => {
   test("publisher-field-retention: every unmapped field is archived unchanged and counted once", async () => {
     await assertProperty(
       "publisher-field-retention: every unmapped field is archived unchanged and counted once",
-      fc.asyncProperty(
-        fc.dictionary(fc.string(), fc.jsonValue()),
-        async (extra) => {
-          const payload = { ...extra, known: "stored" };
-          const record = JSON.stringify(payload);
-          const sourceRaw = encodeSourceRawEnvelope({ record });
-          const result = Object.freeze({
-            sourceRaw,
-            sourceDocumentId: "12345",
-          });
-          const { reports, report } = captureReports();
-          await inspectPublisherFieldCoverage({
-            adapterKey: ADAPTER_KEYS.CZ_NSS,
-            inventory,
-            result,
-            report,
-          });
-          expect(result.sourceRaw).toBe(sourceRaw);
-          expect(decodeSourceRawEnvelope(result.sourceRaw)?.["record"]).toBe(
-            record,
-          );
-          const count = Object.keys(payload).filter(
-            (field) => field !== "known",
-          ).length;
-          expect(reports).toEqual(
-            count === 0
-              ? []
-              : [
-                  [
-                    PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
-                    {
-                      adapterKey: ADAPTER_KEYS.CZ_NSS,
-                      sourceDocumentId: "12345",
-                      recordCount: 1,
-                      unmappedFieldCount: count,
-                      unmappedFields: Object.keys(extra)
-                        .filter((key) => key !== "known")
-                        .map((key) =>
-                          /\s/u.test(key)
-                            ? `<label:${key.length}>`
-                            : key.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ""),
-                        )
-                        .toSorted(),
-                      retainedRaw: true,
-                    },
-                  ],
+      fc.property(fc.dictionary(fc.string(), fc.jsonValue()), async (extra) => {
+        const payload = { ...extra, known: "stored" };
+        const record = JSON.stringify(payload);
+        const sourceRaw = encodeSourceRawEnvelope({ record });
+        const result = Object.freeze({
+          sourceRaw,
+          sourceDocumentId: "12345",
+        });
+        const { reports, report } = captureReports();
+        await inspectPublisherFieldCoverage({
+          adapterKey: ADAPTER_KEYS.CZ_NSS,
+          inventory,
+          result,
+          report,
+        });
+        expect(result.sourceRaw).toBe(sourceRaw);
+        expect(decodeSourceRawEnvelope(result.sourceRaw)?.["record"]).toBe(
+          record,
+        );
+        const count = Object.keys(payload).filter(
+          (field) => field !== "known",
+        ).length;
+        expect(reports).toEqual(
+          count === 0
+            ? []
+            : [
+                [
+                  PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
+                  {
+                    adapterKey: ADAPTER_KEYS.CZ_NSS,
+                    sourceDocumentId: "12345",
+                    recordCount: 1,
+                    unmappedFieldCount: count,
+                    unmappedFields: Object.keys(extra)
+                      .filter((key) => key !== "known")
+                      .map((key) =>
+                        /\s/u.test(key)
+                          ? `<label:${key.length}>`
+                          : key.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ""),
+                      )
+                      .toSorted(),
+                    retainedRaw: true,
+                  },
                 ],
-          );
-        },
-      ),
+              ],
+        );
+      }),
     );
   });
 
   test("publisher-field-retention: empty observations alert and preserve every raw payload", async () => {
     await assertProperty(
       "publisher-field-retention: empty observations alert and preserve every raw payload",
-      fc.asyncProperty(fc.jsonValue(), async (value) => {
+      fc.property(fc.jsonValue(), async (value) => {
         const record = JSON.stringify(value);
         const sourceRaw = encodeSourceRawEnvelope({ record });
         const result = Object.freeze({ sourceRaw, sourceDocumentId: "12345" });

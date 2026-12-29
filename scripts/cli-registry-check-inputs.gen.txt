@@ -165,6 +165,8 @@ apps/api/src/lib/uploads/staged-object-deletion.ts
 apps/api/src/lib/usage/model-run-caps/caps.ts
 apps/api/src/lib/usage/model-run-caps/config.ts
 apps/api/src/lib/user-files/types.ts
+apps/api/src/lib/web-search/tool-services/choices.ts
+apps/api/src/lib/web-search/tool-services/ids.ts
 apps/api/src/lib/workspaces/author-identities.ts
 apps/api/src/lib/workspaces/authorized-workspace-ids.ts
 apps/api/src/lib/workspaces/create-workspace-row.ts
@@ -234,6 +236,7 @@ packages/mojibake/src/dos-code-pages.ts
 packages/mojibake/src/exemplars.generated.ts
 packages/mojibake/src/undeclared-charset.ts
 packages/money/src/cents.ts
+packages/money/src/display.ts
 packages/money/src/format.ts
 packages/money/src/index.ts
 packages/money/src/minor-unit-amount.ts

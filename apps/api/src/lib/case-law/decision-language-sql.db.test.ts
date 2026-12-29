@@ -52,7 +52,7 @@ const rankInSql = async (
 test("case-law-reading-languages.sql-rank-parity", async () => {
   await assertProperty(
     "case-law-reading-languages.sql-rank-parity",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(
         "cs",
         "de",

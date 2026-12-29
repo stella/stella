@@ -298,10 +298,10 @@ describe("language versions of one judgment", () => {
     );
   });
 
-  test("the generated histories move links", () => {
+  test("the generated histories move links", async () => {
     // Not vacuous: some flip moves a link to another version.
     let moved = 0;
-    for (const { value } of drawPropertySamples(
+    for (const { value } of await drawPropertySamples(
       fc.record({ generated: caseArbitrary, flips: flipsArbitrary }),
       { numRuns: 4000, seed: 20_261_215 },
     )) {
@@ -369,14 +369,17 @@ describe("court-country markers", () => {
     );
   });
 
-  test("the generated cases link marked citations into every holding", () => {
+  test("the generated cases link marked citations into every holding", async () => {
     // Not vacuous: the second property's assertions run on links from both
     // citing states into each holding, across the border and at home.
     const links = new Set<string>();
-    for (const { value: generated } of drawPropertySamples(caseArbitrary, {
-      numRuns: 4000,
-      seed: 20_261_130,
-    })) {
+    for (const { value: generated } of await drawPropertySamples(
+      caseArbitrary,
+      {
+        numRuns: 4000,
+        seed: 20_261_130,
+      },
+    )) {
       const holders = holdersOf(generated);
       for (const courtCountry of CITATION_COURT_COUNTRIES) {
         if (targetOf(resolve(generated, courtCountry, holders), holders)) {

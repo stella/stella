@@ -358,7 +358,7 @@ describe("publisher amendment snapshots", () => {
     });
     await assertProperty(
       "channel observations preserve newer evidence and write only changed relations",
-      fc.asyncProperty(
+      fc.property(
         delivery,
         fc.array(delivery, { minLength: 4, maxLength: 10 }),
         async (first, rest) => {

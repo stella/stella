@@ -95,10 +95,10 @@
         "title": "Agent AI, który działa w Twoich sprawach, plikach i narzędziach."
       },
       "anonymization": {
-        "blurb": "Usuń nazwiska, nazwy organizacji i dane identyfikujące, zanim materiały trafią do AI, prosto z czatu i z przeglądu dokumentów, z zanonimizowanym wynikiem, który sprawdzisz, zanim cokolwiek pójdzie dalej.",
+        "blurb": "Zastępuje znalezione nazwiska, nazwy organizacji i dane identyfikujące. Wynik sprawdzisz przed wysłaniem.",
         "discover": "Poznaj Anonimizację",
         "eyebrow": "Anonimizacja",
-        "title": "Przygotuj materiały dla AI bez ujawniania danych identyfikujących."
+        "title": "Zastąp nazwiska i inne dane, zanim zobaczy je AI."
       },
       "cli-mcp": {
         "blurb": "Szukaj, czytaj i pracuj z aplikacją stella z wiersza poleceń albo z dowolnego klienta zgodnego z MCP. Oba interfejsy korzystają z tego samego rejestru możliwości, uprawnień i danych obszaru roboczego.",
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Usuwa nazwiska, nazwy organizacji i dane identyfikujące, zanim materiały trafią do AI.",
-          "title": "Dane identyfikujące zostają poza AI"
+          "body": "Zastępuje znalezione nazwiska, nazwy organizacji i dane identyfikujące.",
+          "title": "Zastępuje nazwiska i inne dane"
         },
         "1": {
           "body": "Działa wprost na czacie i w przeglądzie dokumentów, a nie w osobnym narzędziu.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Trzymaj dane identyfikujące z dala od pracy z AI."
+        "heading": "Najpierw anonimizacja, potem AI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Czy anonimizacja jest już dostępna?"
         },
         "1": {
-          "answer": "W przygotowaniu materiałów do pracy z AI bez ujawniania nazwisk, nazw organizacji ani danych identyfikujących, z zanonimizowanym wynikiem do sprawdzenia.",
+          "answer": "W przygotowaniu materiałów dla AI. Zastępuje znalezione nazwiska i inne dane, a wynik sprawdzisz przed wysłaniem.",
           "question": "W czym pomaga?"
         }
       },
-      "metaDescription": "Usuń nazwiska, nazwy organizacji i dane identyfikujące, zanim materiały trafią do AI, prosto z czatu i przeglądu dokumentów, z wynikiem do sprawdzenia.",
+      "metaDescription": "Zastępuje znalezione nazwiska, nazwy organizacji i dane identyfikujące. Wprost na czacie i w przeglądzie dokumentów. Wynik sprawdzisz przed wysłaniem.",
       "metaTitle": "Anonimizacja dokumentów przed wysłaniem do AI | stella",
       "quickAnswer": {
-        "answer": "Usuwa nazwiska, nazwy organizacji i dane identyfikujące, zanim materiały trafią do pracy z AI, i pokazuje zanonimizowany wynik, więc potwierdzasz, co opuszcza sprawę. Jest wbudowana wprost w czat i w przegląd dokumentów.",
+        "answer": "Zanim materiały trafią do AI, stella zastępuje znalezione w nich nazwiska, nazwy organizacji i dane identyfikujące, a wynik pokazuje Ci do sprawdzenia. Działa to wprost na czacie i w przeglądzie dokumentów.",
         "question": "Czym jest anonimizacja w aplikacji stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Nazwiska, nazwy organizacji i dane identyfikujące nie trafiają do AI",
+            "0": "Zastępuje znalezione nazwiska, nazwy organizacji i dane identyfikujące",
             "1": "Zbudowana z myślą o pracy prawników z AI, nie o ogólnym maskowaniu dokumentów",
             "2": "Przed kolejnym krokiem zostaje zanonimizowany dokument do sprawdzenia"
           },
@@ -511,7 +511,7 @@
           "body": "Rozmawiaj o sprawach, plikach i źródłach, z zatwierdzeniami i cytowaniami."
         },
         "product:anonymization": {
-          "body": "Przygotuj wrażliwe materiały dla AI bez ujawniania danych identyfikujących."
+          "body": "Zastąp nazwiska i inne dane w poufnych materiałach, zanim zobaczy je AI."
         },
         "product:tabular-review": {
           "body": "Zamień zbiór dokumentów w tabelę przeglądu w sprawie."
@@ -602,7 +602,7 @@
           "body": "Rozmawiaj o sprawach, plikach i podłączonych źródłach, z zatwierdzeniami i podglądem źródeł."
         },
         "product:anonymization": {
-          "body": "Przygotuj wrażliwe materiały dla AI bez ujawniania danych identyfikujących."
+          "body": "Zastąp nazwiska i inne dane w poufnych materiałach, zanim zobaczy je AI."
         },
         "product:public-data": {
           "body": "Oficjalne orzecznictwo i rejestry firm, dostępne wprost w sprawie."

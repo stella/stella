@@ -164,18 +164,15 @@ export const completeInstallStoreKey = ({
 };
 
 /**
- * Whether an install's store travels through the Actions cache. On Linux x64
+ * Whether an install's store travels through the Actions cache. On Linux
  * unpacking the archive of a full install takes longer than downloading its
  * packages, so that install always starts cold.
  */
 export const installStoreArchive = ({
   flags,
   platform = process.platform,
-  arch = process.arch,
-}: Pick<InstallStoreIdentityOptions, "flags" | "platform" | "arch">) =>
-  platform === "linux" &&
-  arch === "x64" &&
-  !flags.some((flag) => flag.startsWith("--filter"))
+}: Pick<InstallStoreIdentityOptions, "flags" | "platform">) =>
+  platform === "linux" && !flags.some((flag) => flag.startsWith("--filter"))
     ? "none"
     : "cached";
 

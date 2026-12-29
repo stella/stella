@@ -629,7 +629,7 @@ describe("a decision's sheet from any source", () => {
     async () => {
       await assertProperty(
         "the resolver's SQL admits exactly the decisions a lookup of the sources it reads says carry the printed sheet",
-        fc.asyncProperty(scenarioArb, async (scenario) => {
+        fc.property(scenarioArb, async (scenario) => {
           const written = await writeScenario(scenario, scenario.decisions);
           const admitted = await admittedBySql(scenario, written);
           const carried = await carriedByLookup(

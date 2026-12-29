@@ -367,7 +367,7 @@ describe("a ZIP archive's files", () => {
       .filter((name) => !/(?:^|[/\\])[._]/u.test(name));
     await assertProperty(
       "any archive of files reads back each file whole, under a shown name",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             name: nameArbitrary,

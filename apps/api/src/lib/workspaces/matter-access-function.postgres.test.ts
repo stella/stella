@@ -254,7 +254,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
           const told = new Set<RuleBranch>();
           await assertProperty(
             "the matter access function returns what the rule returns for every person and firm",
-            fc.asyncProperty(
+            fc.property(
               seatsArbitrary,
               fc.array(matterArbitrary, { minLength: 1, maxLength: 10 }),
               leaverArbitrary,

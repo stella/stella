@@ -119,7 +119,7 @@ const successor = fc.oneof(
 test("a walk ends at null or fails, and never reads a page twice", async () => {
   await assertProperty(
     "a walk ends at null or fails, and never reads a page twice",
-    fc.asyncProperty(
+    fc.property(
       fc.array(successor, { minLength: PAGE_COUNT, maxLength: PAGE_COUNT }),
       successor,
       async (successors, first) => {

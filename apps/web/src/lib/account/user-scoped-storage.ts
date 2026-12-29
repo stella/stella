@@ -42,6 +42,13 @@ export const storageOwner = (): StorageOwner => currentOwner;
 export const isCurrentStorageOwner = (owner: StorageOwner): boolean =>
   owner === currentOwner;
 
+/** Whether somebody other than `owner` is signed in now. Unlike
+ *  `isCurrentStorageOwner`, `owner` may have signed out and come back. */
+export const belongsToAnotherUser = (owner: StorageOwner): boolean =>
+  currentOwner.kind === "user" &&
+  owner.kind === "user" &&
+  owner.userId !== currentOwner.userId;
+
 /** The key an entry of `base` has for `owner`. */
 export const userStorageKey = (
   base: string,

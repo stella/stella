@@ -69,7 +69,7 @@ test(
   async () => {
     await assertProperty(
       "JSON boundary rejects missing and mistyped response fields with registry errors",
-      fc.asyncProperty(response, async (raw) => {
+      fc.property(response, async (raw) => {
         const original = await expectRegistryResponse(raw, async () =>
           validateVat("DE136695976", { observer: "unobserved" }),
         );

@@ -180,9 +180,11 @@
     "severityUnspecified": "Non précisée",
     "skipped": "Impossible d’appliquer : {reason}",
     "staleResolution": "Cette suggestion a déjà été traitée ailleurs.",
-    "standingClauseKept": "Cette clause figure déjà dans le document ; elle n’a donc pas été insérée à nouveau.",
+    "standingClauseKept": "Le texte de cette suggestion figure déjà dans le document ; il n’a donc pas été inséré à nouveau.",
     "standingClauseStays": "Le texte de cette suggestion figure toujours dans le document. Supprimez-le si vous n’en voulez pas.",
     "suggestionOutOfDate": "Le texte a changé depuis la création de cette suggestion.",
+    "suggestionsKeepOpen": "Laissez cette fenêtre ouverte jusqu’à ce que les suggestions soient enregistrées.",
+    "suggestionsNotSavable": "Ces suggestions ne peuvent pas être enregistrées. Ce que vous avez accepté est dans le document ; les autres ne sont que dans cette fenêtre.",
     "summary": {
       "commentOnParagraph": "{label, select, none {Commenter un paragraphe} other {Commenter le paragraphe {label}}}",
       "commentOnSelection": "Commenter le texte sélectionné",

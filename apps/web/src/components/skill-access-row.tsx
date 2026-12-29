@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 
-import { ListItem, ListItemActions, ListItemContent } from "@stll/ui/list";
+import { ListItemActions, ListItemContent } from "@stll/ui/list";
+import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 type SkillAccessRowProps = {
   media: ReactNode;
-  flush?: boolean;
+  compact?: boolean;
   below?: ReactNode;
   name: string;
   detail?: ReactNode;
@@ -16,7 +18,7 @@ export const SharingRows = ({ children }: { children: ReactNode }) => (
 );
 
 export const SkillAccessRow = ({
-  flush = false,
+  compact = false,
   below,
   media,
   name,
@@ -26,10 +28,16 @@ export const SkillAccessRow = ({
   const content = (
     <>
       {media}
-      <ListItemContent>
-        <span className="text-sm font-medium wrap-anywhere">
-          <bdi>{name}</bdi>
-        </span>
+      <ListItemContent className={cn(compact && "items-start")}>
+        {compact ? (
+          <TruncatedText className="max-w-full text-sm font-medium">
+            <bdi>{name}</bdi>
+          </TruncatedText>
+        ) : (
+          <span className="text-sm font-medium wrap-anywhere">
+            <bdi>{name}</bdi>
+          </span>
+        )}
         {detail !== undefined && detail !== null && (
           <span className="text-muted-foreground text-xs wrap-anywhere">
             {detail}
@@ -39,12 +47,17 @@ export const SkillAccessRow = ({
       <ListItemActions>{children}</ListItemActions>
     </>
   );
-  return flush ? (
+  return (
     <li>
-      <div className="flex min-h-14 items-center gap-3 py-2.5">{content}</div>
+      <div
+        className={cn(
+          "flex items-center",
+          compact ? "min-h-11 gap-2 py-1.5" : "min-h-14 gap-3 py-2.5",
+        )}
+      >
+        {content}
+      </div>
       {below}
     </li>
-  ) : (
-    <ListItem>{content}</ListItem>
   );
 };

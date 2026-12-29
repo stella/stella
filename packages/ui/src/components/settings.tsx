@@ -3,6 +3,7 @@
 import { useId } from "react";
 import type * as React from "react";
 
+import { CircleIcon } from "../icons";
 import { cn } from "../lib/utils";
 import {
   List,
@@ -24,6 +25,31 @@ import type { ListGroupTitleTone } from "./list-shell";
  * `SettingsPanel` on the same surface. No Base UI and no popup, so a pending
  * view draws the same section and rows the page that loads does.
  */
+
+/** Marks the saved choice when opening an alternative only starts setup. */
+export const SettingsSelectionMark = ({
+  selected,
+  selectedLabel,
+}: {
+  selected: boolean;
+  selectedLabel: string;
+}) => (
+  <>
+    <span
+      aria-hidden="true"
+      className="grid size-5 shrink-0 place-items-center"
+    >
+      {selected ? (
+        <span className="border-foreground bg-foreground grid size-4 place-items-center rounded-full border-4">
+          <span className="bg-background size-1.5 rounded-full" />
+        </span>
+      ) : (
+        <CircleIcon className="text-muted-foreground size-5" />
+      )}
+    </span>
+    {selected && <span className="sr-only">{selectedLabel}</span>}
+  </>
+);
 
 type SettingsSectionProps = Omit<React.ComponentProps<"section">, "title"> & {
   /** The section's name; none when the page header already names it. */

@@ -785,7 +785,7 @@ describe("offline shard file", () => {
       let serial = 0;
       await assertProperty(
         "offline-build.assembly",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               documents: fc.integer({ min: 1, max: 4 }),

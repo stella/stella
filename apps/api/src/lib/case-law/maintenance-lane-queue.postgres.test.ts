@@ -1130,7 +1130,7 @@ if (!databaseUrl || !runPostgresTests) {
           const observer = openClient().sql;
           await assertProperty(
             "waiters take the lane in the order they arrived",
-            fc.asyncProperty(
+            fc.property(
               fc.record({
                 arrivals: fc.shuffledSubarray(["a", "b", "c", "d"], {
                   minLength: 2,

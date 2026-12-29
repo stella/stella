@@ -95,10 +95,10 @@
         "title": "Ein KI-Agent, der über Ihre Akten, Dateien und Tools hinweg arbeitet."
       },
       "anonymization": {
-        "blurb": "Entfernen Sie Namen, Organisationen und identifizierende Angaben, bevor Material die KI erreicht, direkt aus dem Chat und der Dokumentenprüfung, mit einem anonymisierten Ergebnis, das Sie prüfen, bevor irgendetwas weitergeht.",
+        "blurb": "Ersetzt die Namen, Organisationen und identifizierenden Angaben, die sie findet. Das Ergebnis prüfen Sie vor dem Senden.",
         "discover": "Entdecken Sie die Anonymisierung",
         "eyebrow": "Anonymisierung",
-        "title": "Material für KI vorbereiten, ohne identifizierende Angaben preiszugeben."
+        "title": "Ersetzen Sie Namen und weitere Angaben, bevor die KI sie sieht."
       },
       "cli-mcp": {
         "blurb": "Suchen, lesen und arbeiten Sie mit stella über die Kommandozeile oder jeden MCP-kompatiblen Client. Beide Oberflächen teilen dieselbe Capability-Registry, dieselben Berechtigungen und dieselben Arbeitsbereichsdaten.",
@@ -248,8 +248,8 @@
       },
       "capabilities": {
         "0": {
-          "body": "Entfernt Namen, Organisationen und identifizierende Angaben, bevor Material an die KI geht.",
-          "title": "Identifizierende Angaben bleiben draußen"
+          "body": "Ersetzt die Namen, Organisationen und identifizierenden Angaben, die sie findet.",
+          "title": "Ersetzt Namen und weitere Angaben"
         },
         "1": {
           "body": "Läuft direkt im Chat und in der Dokumentenprüfung, nicht in einem separaten Werkzeug.",
@@ -265,7 +265,7 @@
         }
       },
       "cta": {
-        "heading": "Halten Sie identifizierende Angaben aus Ihren KI-Workflows heraus."
+        "heading": "Erst anonymisieren, dann KI."
       },
       "faqs": {
         "0": {
@@ -273,20 +273,20 @@
           "question": "Ist die Anonymisierung schon verfügbar?"
         },
         "1": {
-          "answer": "Sie bereitet Material für KI-Workflows auf, ohne Namen, Organisationen oder identifizierende Angaben preiszugeben; das anonymisierte Ergebnis bleibt zur Prüfung erhalten.",
+          "answer": "Beim Vorbereiten von Material für die KI. Sie ersetzt die Namen und weiteren Angaben, die sie findet, und Sie prüfen das Ergebnis vor dem Senden.",
           "question": "Wobei hilft sie?"
         }
       },
-      "metaDescription": "Entfernen Sie Namen, Organisationen und identifizierende Angaben, bevor Material die KI erreicht, direkt aus Chat und Prüfung, mit prüfbarem Ergebnis.",
+      "metaDescription": "Ersetzt die Namen, Organisationen und identifizierenden Angaben, die sie findet. Direkt in Chat und Dokumentenprüfung. Das Ergebnis prüfen Sie vor dem Senden.",
       "metaTitle": "Dokumente anonymisieren für KI in der Kanzlei | stella",
       "quickAnswer": {
-        "answer": "Sie entfernt Namen, Organisationen und identifizierende Angaben, bevor Material in einen KI-Workflow geht, und zeigt Ihnen das anonymisierte Ergebnis, damit Sie bestätigen, was die Akte verlässt. Sie ist direkt in Chat und Dokumentenprüfung integriert.",
+        "answer": "Bevor Material an die KI geht, ersetzt stella darin gefundene Namen, Organisationen und identifizierende Angaben und zeigt Ihnen das Ergebnis zur Prüfung. Das geht direkt im Chat und in der Dokumentenprüfung.",
         "question": "Was ist Anonymisierung in stella?"
       },
       "sections": {
         "0": {
           "bullets": {
-            "0": "Hält Namen, Organisationen und identifizierende Angaben aus KI-Schritten heraus",
+            "0": "Ersetzt die Namen, Organisationen und identifizierenden Angaben, die sie findet",
             "1": "Für juristische KI-Workflows gebaut, nicht für generisches Maskieren",
             "2": "Vor dem nächsten Schritt liegt ein prüfbares anonymisiertes Dokument vor"
           },
@@ -511,7 +511,7 @@
           "body": "Chatten Sie über Akten, Dateien und Quellen hinweg, mit Freigaben und Fundstellen."
         },
         "product:anonymization": {
-          "body": "Bereiten Sie sensibles Material für KI auf, ohne identifizierende Angaben preiszugeben."
+          "body": "Ersetzen Sie Namen und weitere Angaben in sensiblem Material, bevor die KI es sieht."
         },
         "product:tabular-review": {
           "body": "Machen Sie aus einem Dokumentenbestand eine Prüftabelle in der Akte."
@@ -602,7 +602,7 @@
           "body": "Chatten Sie über Akten, Dateien und angebundene Quellen hinweg, mit Freigaben und Quellvorschauen."
         },
         "product:anonymization": {
-          "body": "Bereiten Sie sensibles Material für KI auf, ohne identifizierende Angaben preiszugeben."
+          "body": "Ersetzen Sie Namen und weitere Angaben in sensiblem Material, bevor die KI es sieht."
         },
         "product:public-data": {
           "body": "Offizielle Rechtsprechung und Handelsregister, direkt in der Akte."

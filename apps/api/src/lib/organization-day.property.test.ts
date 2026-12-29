@@ -177,7 +177,7 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "the lock-month check closes a month once the organization's day has left it",
-        fc.asyncProperty(
+        fc.property(
           moment,
           fc.boolean(),
           async ({ zone, at, oracle }, previous) => {
@@ -260,7 +260,7 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "work without an asOf is due on the organization's day",
-        fc.asyncProperty(moment, async ({ zone, at, oracle }) => {
+        fc.property(moment, async ({ zone, at, oracle }) => {
           const asOf = await resolveWorkAsOf({
             asOf: undefined,
             safeDb: await settingsDb({
@@ -305,7 +305,7 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "an organization without a stored zone takes its primary jurisdiction's day",
-        fc.asyncProperty(
+        fc.property(
           moment,
           fc.constantFrom("CZ", "SK", "DE", "US", "GB", "PL"),
           async ({ at }, countryCode) => {

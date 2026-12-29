@@ -467,6 +467,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/organization-settings/feature-access": "crud",
   "GET /v1/organization-settings/feature-enrolments": "crud",
   "GET /v1/organization-settings/my-law-suggestions": "crud",
+  "GET /v1/organization-settings/tool-services": "crud",
   "GET /v1/organization-settings/web-search-config": "crud",
   "GET /v1/outbound-actions/:actionId": "crud",
   "GET /v1/organizations/audit-export": "crud",

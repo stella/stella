@@ -285,7 +285,7 @@ const runArb = (topology: CorpusIndexIngestTopology) =>
 test("an attempt never resends what a remote ingester may have written", async () => {
   await assertProperty(
     "an attempt never resends what a remote ingester may have written",
-    fc.asyncProperty(
+    fc.property(
       runArb("multi_ingester"),
       async ({ script, commitTimeoutSecs, random }) => {
         const { sends, copies } = await runScripted({
@@ -306,7 +306,7 @@ test("an attempt never resends what a remote ingester may have written", async (
 test("a single ingester's refusals are resent within the attempt's budget, and the revision lands once", async () => {
   await assertProperty(
     "a single ingester's refusals are resent within the attempt's budget, and the revision lands once",
-    fc.asyncProperty(
+    fc.property(
       runArb("single_ingester"),
       async ({ script, commitTimeoutSecs, random }) => {
         const budgetMs = corpusIndexCommittedIngestTimeoutMs(commitTimeoutSecs);

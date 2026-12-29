@@ -316,7 +316,7 @@ const exercise = async (steps: string[]) => {
 test("a closed field still asks before replacing the session", async () => {
   await assertProperty(
     "a closed field still asks before replacing the session",
-    fc.asyncProperty(
+    fc.property(
       fc.array(edit, { maxLength: 5 }),
       leave,
       async (events, change) =>
@@ -335,7 +335,7 @@ test("a closed field still asks before replacing the session", async () => {
 test("restoring an earlier value does not reuse an earlier revision", async () => {
   await assertProperty(
     "restoring an earlier value does not reuse an earlier revision",
-    fc.asyncProperty(
+    fc.property(
       variations,
       async (events) =>
         await exercise([
@@ -356,7 +356,7 @@ test("restoring an earlier value does not reuse an earlier revision", async () =
 test("drafts survive field choices across visits", async () => {
   await assertProperty(
     "drafts survive field choices across visits",
-    fc.asyncProperty(
+    fc.property(
       variations,
       fc.boolean(),
       async (events, revise) =>

@@ -54,7 +54,10 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed .ts/.tsx fil
     "result-consumption-rest",
     "transfer-read-guard",
     "ui-usage-ledger",
+    "env-usages",
     "child-output-buffer",
+    "root-check-closure",
+    "install-free-ci",
     "result-boundary",
     "ratchet-changed-files",
   ]);
@@ -81,6 +84,7 @@ test("planFastPreflightSteps plans dedupe + lint:ws for bun.lock or any package.
     "dedupe-check",
     "lint-ws",
     "tailwind-sources",
+    "install-free-ci",
     "patched-dependencies",
     "resolution-ranges",
   ]);
@@ -107,9 +111,11 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
     "property-ids",
     "api-memory-batches",
     "projection-totality",
+    "env-usages",
     "failure-tags",
     "child-output-buffer",
     "connection-budget",
+    "api-test-timeouts",
     "ci-gate-coverage",
     "result-boundary",
     "ratchet-changed-files",
@@ -125,9 +131,11 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
     "bun-lint-type-aware",
     "property-ids",
     "projection-totality",
+    "env-usages",
     "failure-tags",
     "child-output-buffer",
     "connection-budget",
+    "api-test-timeouts",
     "ci-gate-coverage",
     "result-boundary",
     "ratchet-changed-files",
@@ -143,9 +151,11 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
     "property-ids",
     "api-memory-batches",
     "projection-totality",
+    "env-usages",
     "failure-tags",
     "child-output-buffer",
     "connection-budget",
+    "api-test-timeouts",
     "ci-gate-coverage",
     "result-boundary",
     "ratchet-changed-files",
@@ -211,6 +221,8 @@ test("planFastPreflightSteps plans ci-checks guards for .github/ci-checks/** and
     ids(planFastPreflightSteps([file], "origin/main"));
   expect(planned(".github/ci-checks/ci-checks-rest.yml")).toEqual([
     "ci-checks-guards",
+    "env-usages",
+    "install-free-ci",
     "ci-gate-coverage",
     "workflow-cache-policy",
     "flaky-test-quarantine",
@@ -263,6 +275,7 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
     "bun-lint-type-aware",
     "transfer-read-guard",
     "ui-usage-ledger",
+    "env-usages",
     "child-output-buffer",
     "result-boundary",
     "ratchet-changed-files",
@@ -294,6 +307,7 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
     "transfer-read-guard",
     "ui-usage-ledger",
     "projection-totality",
+    "env-usages",
     "failure-tags",
     "child-output-buffer",
     "connection-budget",
@@ -554,6 +568,7 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
     "transfer-read-guard",
     "ui-usage-ledger",
     "instruction-references",
+    "env-usages",
     "child-output-buffer",
     "result-boundary",
     "ratchet-changed-files",
@@ -665,6 +680,9 @@ test.each([
     "apps/api/scripts/run-postgres-tests.ts",
     "packages/a/src/a.ts",
   ],
+  ["api-test-timeouts", "apps/api/src/a.test.ts", "apps/api/src/a.ts"],
+  ["root-check-closure", "scripts/ratchet.ts", "apps/api/scripts/a.ts"],
+  ["install-free-ci", "scripts/diff-scoped-steps.ts", "apps/web/src/a.ts"],
   [
     "ci-gate-coverage",
     "apps/api/scripts/a.postgres.test.ts",
@@ -700,6 +718,27 @@ test.each([
     expect(planned(other)).toEqual([]);
   },
 );
+
+test("the bridge version step runs for every file its script holds", () => {
+  const listed = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      `source scripts/bridge-surface-files.sh; printf '%s\\n' "\${bridge_files[@]}"`,
+    ],
+    { cwd: path.resolve(import.meta.dir, ".."), stdout: "pipe" },
+  );
+  const files = listed.stdout.toString().trim().split("\n");
+  expect(files).toContain("apps/desktop/src-tauri/src/bridge.rs");
+  for (const file of files) {
+    expect(ids(planFastPreflightSteps([file], "origin/main")), file).toContain(
+      "bridge-version",
+    );
+  }
+  expect(
+    ids(planFastPreflightSteps(["apps/desktop/src/app.tsx"], "origin/main")),
+  ).not.toContain("bridge-version");
+});
 
 test("the failure tag step is its generated family's check, for each of its inputs", () => {
   const family = GENERATORS.find(({ id }) => id === "failure-tags");
@@ -1123,6 +1162,9 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
     git(["init", "-q"]);
     git(["config", "user.email", "test@example.com"]);
     git(["config", "user.name", "Test"]);
+    mkdirSync(path.join(tempRepo, "scripts"));
+    const script = path.join(tempRepo, "scripts/guard.ts");
+    writeFileSync(script, 'import "./old";\nexport const limit = 1;\n');
     writeFileSync(path.join(tempRepo, "README.md"), "hello\n");
     git(["add", "."]);
     git(["commit", "-q", "-m", "init"]);
@@ -1155,7 +1197,9 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "dedupe-check",
       "lint-ws",
       "tailwind-sources",
+      "env-usages",
       "child-output-buffer",
+      "install-free-ci",
       "patched-dependencies",
       "resolution-ranges",
     ]);
@@ -1165,11 +1209,41 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",
       "fast: Tailwind sources — bun run check:tailwind-sources",
+      "fast: Cataloged environment reads — bun --no-env-file scripts/env-tool.ts usages new-file.ts",
       "fast: Child process output limits — bun test --timeout 35000 scripts/child-output-buffer.test.ts",
+      "fast: Steps before the install — bun test --timeout 35000 scripts/install-free-ci.test.ts",
       "fast: Patched dependencies apply — bun scripts/check-patched-dependencies.ts",
       "fast: Resolution range guard — bun scripts/check-resolution-ranges.ts",
       "verify --fast: not seen here, only in CI: unchanged callers of a function that now returns a Result",
+      "verify --fast: not seen here, only in CI: environment keys that nothing reads",
     ]);
+
+    const closure = () => {
+      const diff = collectFastPreflightDiff(tempRepo, baseSha);
+      return planFastPreflightSteps(diff.changedFiles, diff.base, diff.context)
+        .filter((step) => step.id === "root-check-closure")
+        .map((step) => step.command);
+    };
+    writeFileSync(script, 'import "./old";\nexport const limit = 2;\n');
+    expect(closure()).toEqual([]);
+    const command = [
+      "bun",
+      "test",
+      "scripts/ci-root-checks.test.ts",
+      "-t",
+      "narrow Bun root checks declare their static module closure and file readers",
+    ];
+    writeFileSync(script, 'import "./new";\n');
+    expect(closure()).toEqual([command]);
+    writeFileSync(script, 'import "./old";\nexport const limit = 1;\n');
+    writeFileSync(
+      path.join(tempRepo, "scripts/new.ts"),
+      'export * from "./guard";\n',
+    );
+    expect(closure()).toEqual([command]);
+    rmSync(path.join(tempRepo, "scripts/new.ts"));
+    rmSync(script);
+    expect(closure()).toEqual([command]);
   } finally {
     rmSync(tempRepo, { recursive: true, force: true });
   }

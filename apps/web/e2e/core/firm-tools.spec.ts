@@ -56,6 +56,10 @@ test(
       path: `/v1${BILLING_DRAFTS}`,
     });
     await page.goto("/settings/organization/models", { waitUntil: "commit" });
+    const draftSettings = page.getByRole("button", {
+      name: /^Draft invoices with AI (On|Off)$/u,
+    });
+    await draftSettings.click(ready);
     const drafts = page.getByRole("switch", {
       exact: true,
       name: "Write drafts with AI",
@@ -108,6 +112,7 @@ test(
     await expect(ledes).toBeEnabled(ready);
 
     await page.reload({ waitUntil: "commit" });
+    await draftSettings.click(ready);
     await expect(drafts).not.toBeChecked(ready);
     await chooseClient(client.displayName);
     await expect(ledes).toBeChecked(ready);

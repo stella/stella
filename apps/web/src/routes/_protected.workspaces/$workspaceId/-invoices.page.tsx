@@ -25,7 +25,6 @@ import {
 } from "@stll/ui/select";
 import { TableRow } from "@stll/ui/table";
 
-import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
   MEDIUM_DATE,
   plainDateEpoch,
@@ -58,6 +57,7 @@ import { useInvoiceDay } from "@/routes/_protected.workspaces/$workspaceId/-comp
 import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import { BillingListFooter } from "./-components/billing/billing-page.pending";
+import { InvoiceShare } from "./-components/billing/invoice-share";
 import { OutstandingLead } from "./-components/billing/matter-outstanding";
 import { isOverdue } from "./-components/billing/matter-outstanding.logic";
 import {
@@ -284,14 +284,17 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
   const { day, today } = useInvoiceDay();
   const view = queryView(everyInvoice);
   useQueryViewError(view, "InvoicesBody:query");
-  if (everyInvoice.data === undefined) {
+  if (
+    view.type !== "items" ||
+    (view.refetchError !== undefined && !everyInvoice.isFetchNextPageError)
+  ) {
     return view.type === "pending" ? (
       <InvoicesBodySkeleton />
     ) : (
       <QueryViewFeedback view={view} />
     );
   }
-  const { data, hasNextPage } = everyInvoice;
+  const { items: data } = view;
   const invoices = data.pages.flatMap((page) => page.items);
 
   if (invoices.length === 0) {
@@ -328,7 +331,7 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
       {today !== null ? (
         <OutstandingLead
           invoices={invoices}
-          complete={!hasNextPage}
+          complete={!everyInvoice.hasNextPage}
           today={today}
         />
       ) : (
@@ -408,8 +411,7 @@ const InvoicesList = ({
     invoiceDate: (invoice) => plainDate(invoice.invoiceDate),
     dueDate: (invoice) =>
       invoice.dueDate === null ? null : plainDate(invoice.dueDate),
-    totalAmount: (invoice) =>
-      formatCurrencyAmount(invoice.matterShare, invoice.currency),
+    totalAmount: (invoice) => <InvoiceShare invoice={invoice} />,
   };
   const listed = useInfiniteQuery(
     invoicesInfiniteOptions(grant, {
@@ -420,7 +422,10 @@ const InvoicesList = ({
   );
   const view = queryView(listed);
   useQueryViewError(view, "InvoicesList:query");
-  if (listed.data === undefined) {
+  if (
+    view.type !== "items" ||
+    (view.refetchError !== undefined && !listed.isFetchNextPageError)
+  ) {
     return view.type === "pending" ? (
       <ListSurface>
         <InvoicesTableSkeleton />
@@ -429,7 +434,8 @@ const InvoicesList = ({
       <QueryViewFeedback view={view} />
     );
   }
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = listed;
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = listed;
+  const { items: data } = view;
   const invoices = data.pages.flatMap((page) => page.items);
 
   if (invoices.length === 0) {

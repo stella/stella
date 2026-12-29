@@ -1276,12 +1276,12 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
     // The spawned CLI must agree with the in-process verdict the properties
     // assert: no finding exactly when it prints no error and exits 0. Ten
     // spawns measure ~1 s; 30 s leaves a cold runner a margin above 20x.
-    it("the CLI reports exactly the in-process findings for drawn samples", () => {
+    it("the CLI reports exactly the in-process findings for drawn samples", async () => {
       for (const { value: sql, label } of [
-        ...drawPropertySamples(maskedSql, { numRuns: 5 }).map(
+        ...(await drawPropertySamples(maskedSql, { numRuns: 5 })).map(
           ({ value, label: drawn }) => ({ value, label: `maskedSql ${drawn}` }),
         ),
-        ...drawPropertySamples(executedSql, { numRuns: 5 }).map(
+        ...(await drawPropertySamples(executedSql, { numRuns: 5 })).map(
           ({ value, label: drawn }) => ({
             value,
             label: `executedSql ${drawn}`,

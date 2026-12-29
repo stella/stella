@@ -99,7 +99,7 @@ describe("a numbered list written as one text", () => {
     );
     await assertProperty(
       "the items and the separators between them are the text, character for character",
-      fc.asyncProperty(
+      fc.property(
         fc.array(sentence, { minLength: 2, maxLength: 7 }),
         fc.array(separator, { minLength: 6, maxLength: 6 }),
         family,

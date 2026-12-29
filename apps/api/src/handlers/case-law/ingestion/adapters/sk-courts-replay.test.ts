@@ -183,7 +183,7 @@ describe("SK courts stored document replay", () => {
     });
     await assertProperty(
       "SK courts never advances the document parser without captured layout",
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.constantFrom(
           "captured",

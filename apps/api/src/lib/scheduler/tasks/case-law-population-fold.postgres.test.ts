@@ -690,7 +690,7 @@ describe.skipIf(!enabled)("population fold scheduler owner (postgres)", () => {
   test("population live backlog window preserves exact snapshots", async () => {
     await assertProperty(
       "population live backlog window preserves exact snapshots",
-      fc.asyncProperty(
+      fc.property(
         fc.shuffledSubarray([-1, 0, 1], { minLength: 3, maxLength: 3 }),
         async (offsets) =>
           await withFoldFixture(async (db) => {

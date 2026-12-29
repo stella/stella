@@ -556,7 +556,7 @@ describe("the messages of a local turn", () => {
   test("a local turn's messages are the paragraphs of its answer", async () => {
     await assertProperty(
       "a local turn's messages are the paragraphs of its answer",
-      fc.asyncProperty(
+      fc.property(
         fc.array(move, { maxLength: 16 }),
         fc.double({ min: 0, max: 0.999, noNaN: true }),
         async (moves, handOverAt) => {

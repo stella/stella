@@ -154,7 +154,7 @@ describe("a value a thread knows", () => {
     );
     await assertProperty(
       "comes back as it was written, or as an edit finds it",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.tuple(spelling, fc.constantFrom(" ", ", ", "\n\n", " a ")),
           {

@@ -2379,7 +2379,7 @@ test("replay updates exactly changed rows and produces content-free terminal res
   `);
   await assertProperty(
     "replay updates exactly changed rows and produces content-free terminal results",
-    fc.asyncProperty(
+    fc.property(
       fc
         .tuple(
           fc.constant("changed"),

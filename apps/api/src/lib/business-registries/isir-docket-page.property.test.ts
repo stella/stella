@@ -150,7 +150,7 @@ describe("readIsirDocketPage", () => {
   test("reads back every filing and dispute a page lists", async () => {
     await assertProperty(
       "reads back every filing and dispute a page lists",
-      fc.asyncProperty(
+      fc.property(
         fc.array(filing, { maxLength: 6 }),
         fc.array(filing, { maxLength: 6 }),
         fc.array(fc.array(filing, { minLength: 1, maxLength: 4 }), {

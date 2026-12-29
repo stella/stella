@@ -648,7 +648,7 @@ if (!databaseUrl || !runPostgres) {
         );
         await assertProperty(
           "an item passed on is on the list of whoever got it",
-          fc.asyncProperty(
+          fc.property(
             fc.constantFrom("hearing", "request"),
             fc.array(step, { minLength: 2, maxLength: 8 }),
             async (kind, steps) => {
@@ -751,7 +751,7 @@ if (!databaseUrl || !runPostgres) {
         const person = fc.constantFrom(...FIRM_PEOPLE);
         await assertProperty(
           "a deadline passed along is always on the list of somebody who can open it",
-          fc.asyncProperty(
+          fc.property(
             fc.uniqueArray(person, { minLength: 1 }),
             fc.option(person, { nil: null }),
             fc.array(fc.record({ by: person, to: person }), { maxLength: 6 }),

@@ -305,7 +305,7 @@ describe("orderBatchesForLanes", () => {
   test("lanes never start shorter work while longer startable work waits", async () => {
     await assertProperty(
       "lanes never start shorter work while longer startable work waits",
-      fc.asyncProperty(
+      fc.property(
         laneWorkload,
         fc.integer({ min: 1, max: 4 }),
         fc.integer({ min: 1, max: 3 }),

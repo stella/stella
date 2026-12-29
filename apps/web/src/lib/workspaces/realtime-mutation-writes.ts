@@ -432,6 +432,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/tasks/:workspaceId",
     },
   ],
+  createTaskLink: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/tasks/:workspaceId/links",
+    },
+  ],
   createTaskComment: [
     {
       type: "handler-route",
@@ -1281,6 +1288,13 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PATCH",
       route: "/mcp/connections/:connectionId",
+    },
+  ],
+  disconnectOAuthConnection: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/me/oauth-connections/:consentId",
     },
   ],
   removeBrowserSiteNote: [

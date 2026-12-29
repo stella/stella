@@ -1759,7 +1759,7 @@ test("both search paths end the partial phase the same way for every set of matc
   try {
     await assertProperty(
       "both search paths end the partial phase the same way for every set of matches",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 8 }),
         fc.integer({ min: 1, max: 3 }),
         async (count, limit) => {

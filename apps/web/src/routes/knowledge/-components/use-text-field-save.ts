@@ -260,7 +260,7 @@ export const useTextFieldSave = (options: UseTextFieldSaveOptions) => {
       notifyUserError(error, failureTitle, {
         description: userErrorFromThrown(error, t("common.unexpectedError")),
       });
-      if (choice && APIError.is(error) && error.status === 409) {
+      if (APIError.is(error) && error.status === 409) {
         await refresh();
       }
       return false;
@@ -306,6 +306,7 @@ export const useTextFieldSave = (options: UseTextFieldSaveOptions) => {
   };
   return {
     text: draft?.text ?? accepted?.text ?? value ?? "",
+    unsaved: draft?.text ?? null,
     change,
     save: (_text: string) => save(),
     submit: async () => await submit(),
@@ -342,6 +343,7 @@ export const useTimedTextFieldSave = (options: UseTextFieldSaveOptions) => {
   }, [draft, timed]);
   return {
     text: draft.text,
+    unsaved: draft.unsaved,
     choice: draft.choice,
     change: (text: string) => {
       draft.change(text);

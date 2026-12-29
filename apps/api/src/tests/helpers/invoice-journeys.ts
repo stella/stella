@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { user as authUser } from "@/api/db/auth-schema";
@@ -100,14 +100,20 @@ export const openInvoiceJourneys = () => {
   const seededInvoices: SafeId<"invoice">[] = [];
   const seededEntries: SafeId<"timeEntry">[] = [];
 
-  const removeSeededInvoices = async () => {
-    if (seededInvoices.length > 0) {
+  // Each journey starts without the documents and work of the one before.
+  afterEach(async () => {
+    const invoiceIds = seededInvoices.splice(0);
+    if (invoiceIds.length > 0) {
       await testDb
         .delete(invoiceLines)
-        .where(inArray(invoiceLines.invoiceId, seededInvoices));
-      await testDb.delete(invoices).where(inArray(invoices.id, seededInvoices));
+        .where(inArray(invoiceLines.invoiceId, invoiceIds));
+      await testDb.delete(invoices).where(inArray(invoices.id, invoiceIds));
     }
-  };
+    const entryIds = seededEntries.splice(0);
+    if (entryIds.length > 0) {
+      await testDb.delete(timeEntries).where(inArray(timeEntries.id, entryIds));
+    }
+  });
 
   beforeAll(async () => {
     const fixture = await getRlsFixture();
@@ -129,12 +135,6 @@ export const openInvoiceJourneys = () => {
   });
 
   afterAll(async () => {
-    await removeSeededInvoices();
-    if (seededEntries.length > 0) {
-      await testDb
-        .delete(timeEntries)
-        .where(inArray(timeEntries.id, seededEntries));
-    }
     await removeIssuingSeller(testDb, sellerId);
     await releaseRlsFixture();
   });
@@ -260,7 +260,6 @@ export const openInvoiceJourneys = () => {
     fixture: () => ({ testDb, ids }),
     seededInvoices,
     seededEntries,
-    removeSeededInvoices,
     contextFor,
     seedWork,
     tryInvoice,
@@ -282,7 +281,6 @@ export const INVOICE_GROSS = 59_500;
 export const openCorrectionJourneys = ({
   fixture,
   seededInvoices,
-  removeSeededInvoices,
   contextFor,
   seedWork,
   invoice,
@@ -345,7 +343,6 @@ export const openCorrectionJourneys = ({
   });
 
   afterAll(async () => {
-    await removeSeededInvoices();
     await openScope()(async (tx) => {
       await tx
         .delete(numberSeriesAllocations)
@@ -500,8 +497,21 @@ export const openCorrectionJourneys = ({
     return { hour, other, original };
   };
 
-  /** Lines written by hand, at the standard rate or exempt from VAT. */
-  type HandwrittenLine = { net: number; vat: "standard" | "exempt" };
+  /** VAT of a handwritten line; `outside_scope` states a rate and charges none. */
+  const HANDWRITTEN_VAT = {
+    standard: { vatRateBps: 1900, vatTreatment: "domestic_vat" },
+    outside_scope: {
+      vatRateBps: 1900,
+      vatTreatment: "outside_scope",
+      exemptionReason: "§ 3a Abs. 2 UStG",
+    },
+    exempt: {
+      vatRateBps: 0,
+      vatTreatment: "exempt",
+      exemptionReason: "§ 4 Nr. 11 UStG",
+    },
+  } as const;
+  type HandwrittenLine = { net: number; vat: keyof typeof HANDWRITTEN_VAT };
   const writeLines = async (
     invoiceId: SafeId<"invoice">,
     lines: readonly HandwrittenLine[],
@@ -519,13 +529,7 @@ export const openCorrectionJourneys = ({
                 unit: null,
                 unitPriceMinor: net,
               },
-              ...(vat === "standard"
-                ? { vatRateBps: 1900, vatTreatment: "domestic_vat" }
-                : {
-                    vatRateBps: 0,
-                    vatTreatment: "exempt",
-                    exemptionReason: "§ 4 Nr. 11 UStG",
-                  }),
+              ...HANDWRITTEN_VAT[vat],
             },
             { invoiceId },
           ),
@@ -555,16 +559,16 @@ export const openCorrectionJourneys = ({
     return original;
   };
 
-  const changeLine = async (
+  const tryChangeLine = async (
     invoiceId: SafeId<"invoice">,
     lineId: SafeId<"invoiceLine">,
     change: Record<string, unknown>,
-  ) => {
-    expect(
-      await updateLine.handler(
-        contextFor(updateLine.handler, change, { invoiceId, lineId }),
-      ),
-    ).not.toHaveProperty("code");
+  ) =>
+    await updateLine.handler(
+      contextFor(updateLine.handler, change, { invoiceId, lineId }),
+    );
+  const changeLine = async (...change: Parameters<typeof tryChangeLine>) => {
+    expect(await tryChangeLine(...change)).not.toHaveProperty("code");
   };
 
   type CreditLine = { lineId: SafeId<"invoiceLine"> } & (
@@ -615,7 +619,9 @@ export const openCorrectionJourneys = ({
     pay,
     sentInvoice,
     sentLines,
+    writeLines,
     creditByHand,
+    tryChangeLine,
     changeLine,
     owed,
   };

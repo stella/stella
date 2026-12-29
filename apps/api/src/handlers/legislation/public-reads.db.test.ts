@@ -1272,7 +1272,7 @@ describe("public statute list", () => {
     });
     await assertProperty(
       "the title fold agrees with the client-side fold",
-      fc.asyncProperty(latinText, async (text) => {
+      fc.property(latinText, async (text) => {
         const folded = await legislationDb(async (tx) => {
           const [row] = await tx
             .select({ folded: sql<string>`legislation_title_fold(${text})` })

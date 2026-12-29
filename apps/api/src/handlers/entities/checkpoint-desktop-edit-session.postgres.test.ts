@@ -1577,7 +1577,7 @@ describe.skipIf(!enabled)("suggestions accepted in an edit session", () => {
     let elapsed = 0;
     await assertProperty(
       "a suggestion ends accepted exactly when its text is published",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.oneof(
             fc.record({

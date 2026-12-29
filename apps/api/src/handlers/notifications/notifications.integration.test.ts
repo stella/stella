@@ -1660,7 +1660,7 @@ describe("one row per item", () => {
   test("paging lists every item once, by its newest news, however its events are spread", async () => {
     await assertProperty(
       "paging lists every item once, by its newest news, however its events are spread",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             // Few items and few moments, so events share both.

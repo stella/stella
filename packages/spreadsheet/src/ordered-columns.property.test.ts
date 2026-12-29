@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
 import { orderedColumns } from "./ordered-columns.ts";
 
-test("replays the first occurrence of each visible column and appends new columns in schema order", () => {
-  assertProperty(
+test("replays the first occurrence of each visible column and appends new columns in schema order", async () => {
+  await assertProperty(
     "replays the first occurrence of each visible column and appends new columns in schema order",
     fc.property(
       fc.uniqueArray(fc.integer({ min: 0, max: 32 })),

@@ -1076,6 +1076,29 @@ export const readInvoiceDocumentLines = (invoice: InvoiceForDocumentLines) => {
 export const readInvoiceTotals = (invoice: InvoiceForReadTotals) =>
   readInvoiceAmounts(invoice).totals;
 
+type StoredLineInput = LineAmountInput &
+  Pick<typeof invoiceLines.$inferSelect, "id" | "position" | "workspaceId">;
+
+/**
+ * The line a refused credit note names an amount for: the one the request
+ * changed, or the last. Lines of several matters are stored matter by matter,
+ * so their last is not the last the request stated, and none is named.
+ */
+export const limitedLine = (
+  stored: readonly StoredLineInput[],
+  changedLineId: SafeId<"invoiceLine"> | undefined,
+) => {
+  const ordered = stored.toSorted((a, b) => a.position - b.position);
+  const lines = ordered.map(toLineInput);
+  const changedIndex = ordered.findIndex(({ id }) => id === changedLineId);
+  if (changedIndex !== -1) {
+    return { lines, index: changedIndex, line: "changed" } as const;
+  }
+  return new Set(ordered.map((line) => line.workspaceId)).size === 1
+    ? ({ lines, index: lines.length - 1, line: "last" } as const)
+    : undefined;
+};
+
 /**
  * Recomputes the invoice's stored totals from all of its lines (a voided
  * invoice keeps its released lines, and its document keeps their totals).
@@ -1088,6 +1111,8 @@ export const recalculateInvoiceTotals = async (
   tx: Transaction,
   scope: Omit<InvoiceScope, "organizationId"> & {
     lineChange?: "changed" | "unchanged";
+    /** The one line the request changed, which a refusal is then about. */
+    changedLineId?: SafeId<"invoiceLine">;
   },
   recordAuditEvent: AuditRecorder,
 ): Promise<Result<InvoiceTotals, HandlerError>> => {
@@ -1154,13 +1179,17 @@ export const recalculateInvoiceTotals = async (
   }
   const lines = await tx
     .select({
+      id: invoiceLines.id,
+      position: invoiceLines.position,
+      workspaceId: invoiceLines.workspaceId,
       description: invoiceLines.description,
       netAmount: invoiceLines.netAmount,
       vatRateBps: invoiceLines.vatRateBps,
       vatTreatment: invoiceLines.vatTreatment,
     })
     .from(invoiceLines)
-    .where(and(eq(invoiceLines.invoiceId, scope.invoiceId)));
+    .where(eq(invoiceLines.invoiceId, scope.invoiceId));
+  const lineInputs = lines.map(toLineInput);
   const deductionRead = await readBounded(
     tx
       .select({
@@ -1189,7 +1218,7 @@ export const recalculateInvoiceTotals = async (
   // lines is refused here rather than stored as a negative bucket.
   const calculated = calculateDocumentTotals({
     documentType: stored.documentType,
-    lines: lines.map(toLineInput),
+    lines: lineInputs,
     advanceDeductions: deductions.map(deductionAmountsOf),
   });
   if (calculated.isErr()) {
@@ -1210,6 +1239,7 @@ export const recalculateInvoiceTotals = async (
     originalInvoiceId: stored.originalInvoiceId,
     currency: stored.currency,
     totalAmount: totals.grossAmountMinor,
+    limited: limitedLine(lines, scope.changedLineId),
   });
   if (valid.isErr()) {
     return Result.err(valid.error);

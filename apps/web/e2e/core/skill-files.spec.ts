@@ -37,7 +37,7 @@ test(
       .getByRole("combobox", { name: "Visibility", exact: true })
       .click(ready);
     await page
-      .getByRole("option", { name: "Everyone in the team", exact: true })
+      .getByRole("option", { name: "Everyone in the firm", exact: true })
       .click(ready);
     await templates
       .getByRole("button", { name: /^Check against rules/u })

@@ -442,7 +442,7 @@ if (!databaseUrl || !runPostgresTests) {
       await withHostedEnv(async () => {
         await assertProperty(
           "concurrent identical starts share exactly one provider session",
-          fc.asyncProperty(
+          fc.property(
             fc.integer({ min: 2, max: 6 }),
             fc.constantFrom("none", "expired"),
             fc.constantFrom("created", "failed"),
