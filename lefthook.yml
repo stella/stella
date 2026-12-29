@@ -100,6 +100,8 @@ pre-push:
       run: bash scripts/pre-push-checkout.sh --report bun scripts/changeset-guard.ts
     # Compare source blobs from the pushed commit, even in a dirty checkout.
     ratchet:
+      files: git diff --no-renames --name-only origin/main...HEAD
+      glob: "{apps,packages,scripts}/{*,**/*}.{ts,tsx,js,jsx,cts,ctsx,cjs,cjsx,mts,mtsx,mjs,mjsx,css,astro}"
       use_stdin: true
       run: bash scripts/pre-push-checkout.sh bun scripts/ratchet.ts --check --changed --pushed
     # Same check as merge-queue admission: a branch that merged main must stamp

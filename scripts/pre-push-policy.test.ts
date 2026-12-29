@@ -7,6 +7,10 @@ import path from "node:path";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { PARSER_VERSION_HOOK_GLOBS } from "./check-parser-versions";
 import { CLASSIFICATION_INPUT_GLOBS } from "./ci-job-classification/inputs";
+import { RATCHET_SOURCE_RE } from "./ratchet-sources";
+
+const RATCHET_GLOB =
+  "{apps,packages,scripts}/{*,**/*}.{ts,tsx,js,jsx,cts,ctsx,cjs,cjsx,mts,mtsx,mjs,mjsx,css,astro}";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -31,7 +35,11 @@ const assertLightweightPush = (config: unknown) => {
     parallel: true,
     commands: {
       changeset: checkout("--report bun scripts/changeset-guard.ts"),
-      ratchet: checkout("bun scripts/ratchet.ts --check --changed --pushed"),
+      ratchet: {
+        files: pushFiles,
+        glob: RATCHET_GLOB,
+        ...checkout("bun scripts/ratchet.ts --check --changed --pushed"),
+      },
       "migration-order": {
         files: pushFiles,
         glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}",
@@ -62,6 +70,26 @@ const assertLightweightPush = (config: unknown) => {
     },
   });
 };
+
+test("the push glob selects the same sources as fast verification", () => {
+  // Lefthook requires an explicit match for sources directly under scripts/.
+  const glob = new Bun.Glob(RATCHET_GLOB);
+  for (const file of [
+    "scripts/a.ts",
+    "apps/web/src/components/Dialog.tsx",
+    "packages/styles/base.css",
+    "apps/site/page.astro",
+    "scripts/helper.mjs",
+    "packages/test/fixture.cts",
+    "README.md",
+    ".github/workflows/ci.yml",
+    "scripts/plan.json",
+    "scripts/guard.sh",
+    "other/file.ts",
+  ]) {
+    expect(glob.match(file), file).toBe(RATCHET_SOURCE_RE.test(file));
+  }
+});
 
 test("no push runs compiler work", () => {
   assertLightweightPush(readYaml("../lefthook.yml"));
