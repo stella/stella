@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -142,17 +143,23 @@ describe("what a write says of the chat it goes to", () => {
   });
 
   test("chats are started also where the browser keeps nothing", () => {
-    const setItem = Storage.prototype.setItem;
-    Storage.prototype.setItem = () => {
-      throw new DOMException("Full", "QuotaExceededError");
-    };
+    const kept =
+      Object.getOwnPropertyDescriptor(window, "localStorage") ??
+      panic("The window has no storage to block");
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get: () => {
+        throw new DOMException("Blocked", "SecurityError");
+      },
+    });
     try {
       const threadId = startChatThread();
+      expect(area.getItem(markKeyOf(threadId))).toBeNull();
       expect(expectedChatThread(threadId)).toBe(startsChat);
       chatAcceptedByServer(threadId, storageOwner());
       expect(expectedChatThread(threadId)).toBe(storedChat);
     } finally {
-      Storage.prototype.setItem = setItem;
+      Object.defineProperty(window, "localStorage", kept);
     }
   });
 

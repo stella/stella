@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 
 import type { ChatBackgroundTasks } from "@stll/api-contract/chat-background-tasks";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
@@ -41,8 +41,7 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-const session = {
-  signInId: "sign-in-1",
+const signIn = {
   serverUrl: "https://stella.example.test",
   issuer: "https://stella.example.test",
   tokenEndpoint: "https://stella.example.test/oauth2/token",
@@ -52,6 +51,14 @@ const session = {
   refreshToken: "refresh-1",
   userId: "user-1",
 };
+// What the phone holds of its chats goes with the sign-in, and every test
+// opens the same chat, so each signs in anew.
+let signIns = 0;
+let session = { ...signIn, signInId: "" };
+beforeEach(() => {
+  signIns += 1;
+  session = { ...signIn, signInId: `sign-in-${String(signIns)}` };
+});
 
 const testSource = () => {
   const store = createSessionStore({
@@ -107,7 +114,7 @@ const show = async (
 ) => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
-      const answered = answer(
+      const answered = await answer(
         new URL(input instanceof Request ? input.url : input.toString()),
       );
       return answered instanceof Response ? answered : Response.json(answered);
@@ -183,6 +190,19 @@ test("a chat that can no longer be opened says so, with no retry", async () => {
   expect(container.textContent).toContain(messages.chat.noLongerAvailable);
   expect(container.textContent).not.toContain(messages.chat.threadLoadFailed);
   expect(container.textContent).not.toContain(messages.chat.retry);
+});
+
+test("a chat still being read is not called gone", async () => {
+  const read = Promise.withResolvers<unknown>();
+  const container = await openChat(async () => await read.promise, {
+    fresh: false,
+  });
+  expect(container.textContent).not.toContain(messages.chat.noLongerAvailable);
+  await act(async () => {
+    read.resolve(emptyChat({ kind: "cloud", approvals: "ask" }));
+    await read.promise;
+  });
+  expect(container.textContent).not.toContain(messages.chat.noLongerAvailable);
 });
 
 test("what was not sent to a chat deleted elsewhere stays, in place of the chat", async () => {
