@@ -282,7 +282,7 @@ describe("chat turn resume", () => {
   test("resume from any delivered cursor yields every later event exactly once, including events appended during the resume", async () => {
     await assertProperty(
       "resume from any delivered cursor yields every later event exactly once, including events appended during the resume",
-      fc.asyncProperty(
+      fc.property(
         fc
           .tuple(
             fc.integer({ min: 1, max: 20 }),

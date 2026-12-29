@@ -234,7 +234,7 @@ test("both guidance notes wait for edit permission to return", async () => {
 test("repeated guidance text keeps the newest edit across queued answers", async () => {
   await assertProperty(
     "repeated guidance text keeps the newest edit across queued answers",
-    fc.asyncProperty(
+    fc.property(
       fc.boolean(),
       fc.array(fc.nat(999), { minLength: 1, maxLength: 4 }),
       async (reverse, middle) =>
@@ -268,7 +268,7 @@ test("repeated guidance text keeps the newest edit across queued answers", async
 test("a guidance undo still submits after a lost answer", async () => {
   await assertProperty(
     "a guidance undo still submits after a lost answer",
-    fc.asyncProperty(
+    fc.property(
       fc.boolean(),
       fc.nat(1000),
       async (reverse, n) =>
@@ -310,7 +310,7 @@ test("a guidance undo still submits after a lost answer", async () => {
 test("a cached guidance reopen retains the undo until a later read", async () => {
   await assertProperty(
     "a cached guidance reopen retains the undo until a later read",
-    fc.asyncProperty(
+    fc.property(
       fc.boolean(),
       fc.integer({ min: 1, max: 3 }),
       fc.nat(999),
@@ -358,7 +358,7 @@ test("a cached guidance reopen retains the undo until a later read", async () =>
 test("typing in the sibling during a guidance save follows only its unchanged read", async () => {
   await assertProperty(
     "typing in the sibling during a guidance save follows only its unchanged read",
-    fc.asyncProperty(
+    fc.property(
       fc.boolean(),
       fc.array(fc.nat(99), { minLength: 1, maxLength: 4 }),
       fc.boolean(),
@@ -402,7 +402,7 @@ test("typing in the sibling during a guidance save follows only its unchanged re
 test("a sibling retries a failed guidance read before writing", async () => {
   await assertProperty(
     "a sibling retries a failed guidance read before writing",
-    fc.asyncProperty(
+    fc.property(
       fc.boolean(),
       fc.nat(999),
       fc.constantFrom("once", "always", "retry", "changed"),
@@ -466,7 +466,7 @@ test("a sibling retries a failed guidance read before writing", async () => {
 test("overlapping edits to both guidance fields follow the record revision", async () => {
   await assertProperty(
     "overlapping edits to both guidance fields follow the record revision",
-    fc.asyncProperty(
+    fc.property(
       fc.boolean(),
       fc.array(fc.boolean(), { maxLength: 4 }),
       async (reverse, tail) =>

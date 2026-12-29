@@ -109,7 +109,7 @@ test(
     try {
       await assertProperty(
         "all compatible fallback observation orders preserve the original publication UUID",
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...INITIAL_STATES),
           sequence,
           async (initial, steps) => {
@@ -353,7 +353,7 @@ test(
     try {
       await assertProperty(
         "generated fallback sequences preserve contradictory and different-document siblings",
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(...SIBLING_KINDS),
           fc.constantFrom(...SIBLING_STARTS),
           fc.array(fc.integer({ min: 0, max: 1 }), {

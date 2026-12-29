@@ -786,7 +786,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
     );
     await assertProperty(
       "generated-artefact.storage-validation",
-      fc.asyncProperty(envelope, async (value) => {
+      fc.property(envelope, async (value) => {
         const decoded = Result.try(() => readArtefactOrigin(value, "title"));
         const stored = await Result.tryPromise(
           async () =>

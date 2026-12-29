@@ -244,7 +244,7 @@ test(
   async () => {
     await assertProperty(
       "statute sitemap stored shard equals its live read",
-      fc.asyncProperty(corpusArbitrary, async (versions) => {
+      fc.property(corpusArbitrary, async (versions) => {
         await storeBodies(versions);
         const shards = await listedShards();
         const stored = await Promise.all(

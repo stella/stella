@@ -292,7 +292,7 @@ test("both readings agree for arbitrary stored absence shapes", async () => {
 
   await assertProperty(
     "both readings agree for arbitrary stored absence shapes",
-    fc.asyncProperty(sidecar, safeString, async (value, candidateText) => {
+    fc.property(sidecar, safeString, async (value, candidateText) => {
       const metadata = {
         [DECISION_TEXT_ABSENCE_METADATA_KEY]: value,
         legalArea: "Fallback classification",

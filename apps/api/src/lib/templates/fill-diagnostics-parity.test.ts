@@ -456,7 +456,7 @@ describe("fill completion parity across surfaces", () => {
   test("every surface reports the owner's verdict", async () => {
     await assertProperty(
       "every surface reports the owner's verdict",
-      fc.asyncProperty(
+      fc.property(
         fillSources,
         unrestoredPaths,
         async (sources, unrestoredFields) => {

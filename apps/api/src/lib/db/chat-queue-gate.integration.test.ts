@@ -1548,7 +1548,7 @@ test(
   async () => {
     await assertProperty(
       "an expired message blocks nobody, whatever happens to its queue",
-      fc.asyncProperty(
+      fc.property(
         queueStart,
         fc.array(queueOperation, { minLength: 8, maxLength: 20 }),
         async (start, operations) => {

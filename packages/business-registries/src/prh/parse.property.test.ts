@@ -191,7 +191,7 @@ test(
   async () => {
     await assertProperty(
       "client responses validate generated missing, null and wrong nested field types",
-      fc.asyncProperty(entity, async (generated) => {
+      fc.property(entity, async (generated) => {
         const query = "1234567-1";
         const raw = {
           ...generated,

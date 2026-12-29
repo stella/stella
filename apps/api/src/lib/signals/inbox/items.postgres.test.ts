@@ -862,7 +862,7 @@ if (!databaseUrl || !runPostgres) {
     test("no unfinished work with a near or past day is missing from every list", async () => {
       await assertProperty(
         "no unfinished work with a near or past day is missing from every list",
-        fc.asyncProperty(
+        fc.property(
           fc.array(generatedTask, { minLength: 1, maxLength: 8 }),
           fc.array(generatedMark, { maxLength: 8 }),
           fc.record({

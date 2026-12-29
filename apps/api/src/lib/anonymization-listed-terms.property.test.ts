@@ -237,7 +237,7 @@ describe("a listed term is hidden under any stored label", () => {
     async () => {
       await assertProperty(
         "chat and MCP exits",
-        fc.asyncProperty(storedTerms, async (rows) => {
+        fc.property(storedTerms, async (rows) => {
           for (const [exit, send] of Object.entries(EXITS)) {
             const sent = visibleText(await send(rows));
             expect({
@@ -259,7 +259,7 @@ describe("a listed term is hidden under any stored label", () => {
     async () => {
       await assertProperty(
         "document mask",
-        fc.asyncProperty(storedTerms, async (rows) => {
+        fc.property(storedTerms, async (rows) => {
           const matches = await documentMaskMatches(TEXT, rows);
           expect(matches.map(({ surface }) => surface).toSorted()).toEqual(
             SPELLINGS.toSorted(),

@@ -116,7 +116,7 @@ const expectTypedOutput = (output: DenueEstablishment) => {
 test("establishment response mutations retain typed addresses or registry failures", async () => {
   await assertProperty(
     "establishment response mutations retain typed addresses or registry failures",
-    fc.asyncProperty(
+    fc.property(
       establishment,
       fc.nat(),
       registryMutation,

@@ -404,7 +404,7 @@ describe("an answer its run went on with", () => {
   test("is stored as it was, but for what the run did itself", async () => {
     await assertProperty(
       "is stored as it was, but for what the run did itself",
-      fc.asyncProperty(
+      fc.property(
         fc.array(handedPart, { maxLength: 6 }),
         fc.array(partName, { maxLength: 2 }),
         fc.boolean(),

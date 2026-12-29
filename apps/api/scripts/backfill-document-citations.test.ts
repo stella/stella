@@ -287,7 +287,7 @@ test("document citation backfill names every document it leaves waiting", async 
   );
   await assertProperty(
     "document citation backfill names every document it leaves waiting",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.oneof<fc.Arbitrary<Setbacks>[]>(
           setbacksArb,

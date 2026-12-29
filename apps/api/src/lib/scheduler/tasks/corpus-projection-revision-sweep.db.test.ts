@@ -177,7 +177,7 @@ test(
   async () => {
     await assertProperty(
       "the sweep keeps each generation's latest revision and only that, in bounded batches",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 12 }),
         fc.integer({ min: 0, max: 12 }),
         fc.integer({ min: 1, max: 5 }),

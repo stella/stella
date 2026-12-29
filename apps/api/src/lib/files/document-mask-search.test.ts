@@ -51,7 +51,7 @@ const LONG_SEARCH = {
 test("the worker answers what the search in place answers", async () => {
   await assertProperty(
     "the worker answers what the search in place answers",
-    fc.asyncProperty(
+    fc.property(
       fc.shuffledSubarray(LISTED, { minLength: 1 }),
       fc.array(fc.constantFrom(...PIECES), { minLength: 1, maxLength: 12 }),
       async (terms, pieces) => {

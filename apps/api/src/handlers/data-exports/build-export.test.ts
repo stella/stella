@@ -1343,7 +1343,7 @@ describe("organisation data export checksums", () => {
   test("every part's SHA256SUMS lists each other entry once with its SHA-256", async () => {
     await assertProperty(
       "every part's SHA256SUMS lists each other entry once with its SHA-256",
-      fc.asyncProperty(
+      fc.property(
         worldSpecArbitrary,
         fc.integer({ min: 1, max: 4096 }),
         async (spec, partTargetBytes) => {

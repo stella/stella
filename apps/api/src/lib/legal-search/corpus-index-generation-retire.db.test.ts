@@ -651,7 +651,7 @@ test(
   async () => {
     await assertProperty(
       "canonical writes interleaved with retire and purge never leave a desired state the retired generation did not already hold",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 1, maxLength: 10 }),
         async (steps) => {
           await reset();

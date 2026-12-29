@@ -872,7 +872,7 @@ describe("a third party's answer at its OAuth endpoints", () => {
     try {
       await assertProperty(
         "mcp-upstream.refusal-code",
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 400, max: 499 }),
           refusalBodies,
           async (status, body) => {

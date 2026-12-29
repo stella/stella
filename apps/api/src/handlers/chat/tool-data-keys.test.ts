@@ -225,7 +225,7 @@ describe("the keys of a value sent to a provider", () => {
     const detector = recogniseNames(["vrbický", "harbourline"]);
     await assertProperty(
       "restore entry by entry, in order",
-      fc.asyncProperty(
+      fc.property(
         objectOf(
           fc.constantFrom(
             ...spellings,

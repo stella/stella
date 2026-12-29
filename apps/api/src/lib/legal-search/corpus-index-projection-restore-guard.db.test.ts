@@ -54,7 +54,7 @@ describe("the restore guard", () => {
   test("corpus-projection.restore-guard-matches-predicate", async () => {
     await assertProperty(
       "corpus-projection.restore-guard-matches-predicate",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           claimedBefore: fc.boolean(),
           lastError: fc.boolean(),

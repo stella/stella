@@ -189,7 +189,9 @@ const caseArbitrary = schemaArbitrary
     fc.record({
       schema: fc.constant(schema),
       value: valueOf(schema),
-      spellings: fc.infiniteStream(fc.boolean()),
+      spellings: fc.iterator(fc.boolean(), {
+        minLength: Number.POSITIVE_INFINITY,
+      }),
     }),
   );
 

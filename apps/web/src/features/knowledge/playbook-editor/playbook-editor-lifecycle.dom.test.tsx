@@ -2220,7 +2220,7 @@ test.each([{ result: "failed" }, { result: "rejected" }] as const)(
 test("real editor lifecycle preserves user intent and rejects stale writes across generated commands", async () => {
   await assertProperty(
     "real editor lifecycle preserves user intent and rejects stale writes across generated commands",
-    fc.asyncProperty(
+    fc.property(
       lifecycleText,
       fc.commands(lifecycleCommandArbitraries, { maxCommands: 8 }),
       async (localName, commands) => {

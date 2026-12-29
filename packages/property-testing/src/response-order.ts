@@ -41,7 +41,7 @@ export const responseOrderProperty = <Scenario>({
   run,
   act,
 }: ResponseOrderPropertyOptions<Scenario>) =>
-  fc.asyncProperty(
+  fc.property(
     fc.scheduler(act === undefined ? undefined : { act }),
     scenario,
     async (scheduler, input) => {

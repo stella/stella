@@ -178,7 +178,7 @@ describe("clause body publication", () => {
     restoreRealTimers();
     await assertProperty(
       "an intervening restore supersedes the queued session save",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom("restore", "promotion"),
         fc.nat(999),
         async (source, n) => {
@@ -403,7 +403,7 @@ describe("clause body publication", () => {
   test("clause publication preserves the captured revision and the latest later edit", async () => {
     await assertProperty(
       "clause publication preserves the captured revision and the latest later edit",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.string({ maxLength: 40 }), { minLength: 1, maxLength: 4 }),
         fc.array(fc.string({ maxLength: 40 }), { maxLength: 4 }),
         async (before, after) => {

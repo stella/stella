@@ -981,7 +981,7 @@ test(
   async () => {
     await assertProperty(
       "statute observations and interrupted uploads publish only complete revisions",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             version: fc.integer({ min: 1, max: 4 }),

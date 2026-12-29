@@ -562,7 +562,7 @@ test("loading domains is idempotent in any order and overlap", async () => {
   const firstResults = new Map<string, object>();
   await assertProperty(
     "loading domains is idempotent in any order and overlap",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.array(fc.constantFrom(...MESSAGE_DOMAINS))),
       async (waves) => {
         for (const wave of waves) {

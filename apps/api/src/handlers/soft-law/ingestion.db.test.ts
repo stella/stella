@@ -3050,7 +3050,7 @@ if (!databaseUrl || !enabled) {
     test("undated unnumbered title collisions are rejected and replay cannot churn versions", async () =>
       await assertProperty(
         "undated unnumbered title collisions are rejected and replay cannot churn versions",
-        fc.asyncProperty(
+        fc.property(
           fc
             .string({ minLength: 1, maxLength: 30 })
             .filter((value) => value.trim().length > 0),
@@ -3120,7 +3120,7 @@ if (!databaseUrl || !enabled) {
     test("soft-law observation replay is idempotent", async () =>
       await assertProperty(
         "soft-law observation replay is idempotent",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               reference: fc.uuid(),

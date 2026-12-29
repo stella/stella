@@ -562,7 +562,7 @@ describe("online index gate", () => {
     );
     await assertProperty(
       "never starts below the configured floor and cancels within one poll after two real low readings",
-      fc.asyncProperty(
+      fc.property(
         fc.array(metric, { minLength: 3, maxLength: 12 }),
         async (sequence) => {
           const gateConfig = config();

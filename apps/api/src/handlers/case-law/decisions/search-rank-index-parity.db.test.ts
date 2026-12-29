@@ -933,7 +933,7 @@ test("phrasings sharing one call's reader rank as each would alone, and probe ea
   let excludedSeen = 0;
   await assertProperty(
     "phrasings sharing one call's reader rank as each would alone, and probe each copy once",
-    fc.asyncProperty(
+    fc.property(
       fc.array(
         fc.record({
           body: fc.constantFrom(...PHRASING_BODIES),

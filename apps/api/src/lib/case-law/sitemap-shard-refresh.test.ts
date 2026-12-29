@@ -1895,7 +1895,7 @@ test(
     };
     await assertProperty(
       "any sequence of writes interleaved with refreshes ends equal to a full recount",
-      fc.asyncProperty(
+      fc.property(
         fc.array(operation, { minLength: 1, maxLength: 12 }),
         async (steps) => {
           for (const step of steps) {

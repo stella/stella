@@ -36,7 +36,7 @@ const acceptsInDatabase = async (value: unknown) => {
 test("citation evidence window validity agrees with database constraints", async () => {
   await assertProperty(
     "citation evidence window validity agrees with database constraints",
-    fc.asyncProperty(
+    fc.property(
       fc.oneof(
         fc.jsonValue(),
         fc.array(

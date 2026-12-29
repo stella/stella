@@ -158,7 +158,7 @@ describe("pg-fts tsquery robustness", () => {
       // nightly sweep still gets full depth via PROPERTY_TEST_NUM_RUNS_FACTOR.
       await assertProperty(
         "arbitrary Unicode queries never raise a tsquery syntax error",
-        fc.asyncProperty(queryArb, async (query) => {
+        fc.property(queryArb, async (query) => {
           await runQuery(query);
         }),
         { numRuns: 60 },

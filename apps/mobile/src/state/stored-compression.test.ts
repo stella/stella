@@ -27,7 +27,7 @@ const compressed = async (
 const READERS = { "deflate-raw": inflateRawSync, gzip: gunzipSync } as const;
 
 const readsBack = (format: keyof typeof READERS) =>
-  fc.asyncProperty(
+  fc.property(
     fc.array(fc.uint8Array({ maxLength: 400 }), { maxLength: 5 }),
     async (chunks) => {
       const parts = chunks.map((chunk) => new Uint8Array(chunk));

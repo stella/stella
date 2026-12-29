@@ -246,7 +246,7 @@ describe("adding a file to a book", () => {
     );
     await assertProperty(
       "library sections stay when files are added",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...ORIGINS),
         headings,
         fc.array(fc.tuple(fc.constantFrom(...ROUTES), headings), {
@@ -495,7 +495,7 @@ describe("reading the files of a book again", () => {
     const TITLES = ["Louky", "Mraky", "Řeky", "Lesy"];
     await assertProperty(
       "library notes are as many after a new reading as before",
-      fc.asyncProperty(
+      fc.property(
         fc.uniqueArray(fc.constantFrom(...TITLES), {
           minLength: 1,
           maxLength: 3,

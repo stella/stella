@@ -710,7 +710,7 @@ describe.skipIf(!runEngineTests)(
       async () => {
         await assertProperty(
           "paging visits every Work once and strict hits precede relaxed hits",
-          fc.asyncProperty(fc.integer({ min: 3, max: 6 }), async (limit) => {
+          fc.property(fc.integer({ min: 3, max: 6 }), async (limit) => {
             const shown: { eli: string; type: string }[] = [];
             let cursor: string | undefined;
             for (const _page of VERSIONS) {

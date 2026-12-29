@@ -911,7 +911,7 @@ describe("crawl cancellation", () => {
     async () => {
       await assertProperty(
         "cancelled decisions remain reachable on replay",
-        fc.asyncProperty(fc.integer({ min: 3, max: 10 }), async (cancelAt) => {
+        fc.property(fc.integer({ min: 3, max: 10 }), async (cancelAt) => {
           const sourceId = await crawlSource();
           const decisions = records(4);
           const transfer = landingTransfer();

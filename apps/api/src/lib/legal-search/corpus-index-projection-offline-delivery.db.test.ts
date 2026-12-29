@@ -1139,7 +1139,7 @@ describe("offline delivery", () => {
       const reached = tally();
       await assertProperty(
         "offline delivery converges under a crash at any step with no cleanup",
-        fc.asyncProperty(
+        fc.property(
           fc.array(crashCommand, { minLength: 1, maxLength: 12 }),
           async (commands) => {
             const model = await newModel();
@@ -1187,7 +1187,7 @@ describe("offline delivery", () => {
       const reached = tally();
       await assertProperty(
         "every offline revision ends decided, and none it gave up holds a document",
-        fc.asyncProperty(
+        fc.property(
           fc.array(anyCommand, { minLength: 1, maxLength: 12 }),
           async (commands) => {
             const model = await newModel();

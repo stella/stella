@@ -1373,7 +1373,7 @@ test(
     const corpus = corpusArbitrary(SIZE);
     await assertProperty(
       "replacing any stored corpus stores what inserting the newer one would, and replacing again writes nothing",
-      fc.asyncProperty(corpus, corpus, async (before, after) => {
+      fc.property(corpus, corpus, async (before, after) => {
         await clear();
         await insertAll(after, "run-oracle");
         const inserted = await contentByDocument();

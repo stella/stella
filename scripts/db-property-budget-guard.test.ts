@@ -20,7 +20,7 @@ const inspect = (body: string, relativePath = DATABASE_FILE) =>
 test("every property in a database-backed file needs an explicit budget", () => {
   const assertion = (config: string) =>
     inspect(
-      `assertProperty("p", fc.asyncProperty(fc.string(), seedThroughHelper)${config});`,
+      `assertProperty("p", fc.property(fc.string(), seedThroughHelper)${config});`,
     );
   expect(assertion("")).toEqual([
     `${DATABASE_FILE}:6: property in a database-backed test file must configure an explicit numRuns`,

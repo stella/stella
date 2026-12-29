@@ -316,7 +316,7 @@ describe.skipIf(!runPostgresTests)(
     test("every app-side access helper agrees with the authorization view", async () => {
       await assertProperty(
         "every app-side access helper agrees with the authorization view",
-        fc.asyncProperty(worldArbitrary, async (world) => {
+        fc.property(worldArbitrary, async (world) => {
           await withWorld(world, async ({ db, seeded }) => {
             for (const [index, userId] of seeded.userIds.entries()) {
               const role = roleOf(world.roles[index] ?? panic("role"));

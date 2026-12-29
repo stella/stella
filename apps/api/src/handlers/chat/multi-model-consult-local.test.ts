@@ -1320,7 +1320,7 @@ describe("local-only multi-model consult", () => {
   test("property: concurrent local workers always publish exactly one terminal record even on unexpected throws", async () => {
     await assertProperty(
       "property: concurrent local workers always publish exactly one terminal record even on unexpected throws",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom("ok" as const, "throw" as const, "limit" as const),
           {

@@ -444,7 +444,7 @@ describe("delivery link length", () => {
     const lengths = new Set<number>();
     await assertProperty(
       "every delivery link fits the edge and its route's parameter, whatever the file",
-      fc.asyncProperty(
+      fc.property(
         storageUrl,
         fc.option(ownedFile, { nil: undefined }),
         async (url, file) => {

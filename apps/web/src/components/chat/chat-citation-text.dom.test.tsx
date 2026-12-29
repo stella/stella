@@ -358,7 +358,7 @@ describe("citation text", () => {
   test("never repeats the court word and never leaves a loose bracket", async () => {
     await assertProperty(
       "never repeats the court word and never leaves a loose bracket",
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(
           fc
             .constantFrom(...ABSORBED_ABBREVIATION_LEAD_INS)

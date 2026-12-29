@@ -498,7 +498,7 @@ test(
     let run = 0;
     await assertProperty(
       "interleaved statute pages retain the newest successful observation per version",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.tuple(
             fc.shuffledSubarray([0, 1, 2], { minLength: 3 }),

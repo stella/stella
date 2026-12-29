@@ -121,7 +121,7 @@ const expectTypedOutput = (output: GcisCompany) => {
 test("company response mutations retain typed dates and capital or registry failures", async () => {
   await assertProperty(
     "company response mutations retain typed dates and capital or registry failures",
-    fc.asyncProperty(
+    fc.property(
       company,
       fc.nat(),
       registryMutation,

@@ -368,7 +368,7 @@ test(
   async () => {
     await assertProperty(
       "any mix of revisions and page sizes keeps exactly the rows that are not old cancellations",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom<Kind>("cancelled_old", "cancelled_recent", "applied"),
           { minLength: 0, maxLength: 120 },

@@ -353,7 +353,7 @@ describe("a code step's ledger", () => {
       );
       await assertProperty(
         "does not depend on what the script returns",
-        fc.asyncProperty(returnedArb, async (returned) => {
+        fc.property(returnedArb, async (returned) => {
           expect(await ledgerOf(returned)).toEqual(reference);
         }),
         { numRuns: 15 },

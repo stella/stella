@@ -810,7 +810,7 @@ describe("graph edge decisions", () => {
     const writes = writesOf(matter);
     await assertProperty(
       "writes in any order and number never change an edge, and the decision is the fold of the Spot's events",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 8 }),
         async (steps) => {
           await scoped(matter.workspaceId, async (tx) => {

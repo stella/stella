@@ -156,7 +156,7 @@ describe("the weight of a fill's document", () => {
   test("a loop around a row weighs the same in its cells and in paragraphs of its own", async () => {
     await assertProperty(
       "a loop around a row weighs the same in its cells and in paragraphs of its own",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.stringMatching(/^[a-z]{1,20}$/u), {
           minLength: 2,
           maxLength: 5,
@@ -246,7 +246,7 @@ describe("the weight of a fill's document", () => {
   test("a document never weighs less for another paragraph or row", async () => {
     await assertProperty(
       "a document never weighs less for another paragraph or row",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.stringMatching(/^[a-z ]{0,40}$/u), { maxLength: 8 }),
         fc.nat({ max: 8 }),
         async (paragraphs, rows) => {

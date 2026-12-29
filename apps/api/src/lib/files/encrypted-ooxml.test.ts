@@ -239,7 +239,7 @@ describe("properties", () => {
   test("an OOXML zip is never flagged encrypted", async () => {
     await assertProperty(
       "an OOXML zip is never flagged encrypted",
-      fc.asyncProperty(
+      fc.property(
         ooxmlZip,
         fc.constantFrom(...OOXML_MIME_TYPES),
         async (zipBytes, mimeType) => {

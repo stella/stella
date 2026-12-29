@@ -189,7 +189,7 @@ describe("personal API key authority", () => {
     async () => {
       await assertProperty(
         "personal keys never exceed the owner's current role",
-        fc.asyncProperty(
+        fc.property(
           roleArbitrary,
           roleArbitrary,
           fc.shuffledSubarray([...PERSONAL_API_KEY_SCOPES], { minLength: 1 }),

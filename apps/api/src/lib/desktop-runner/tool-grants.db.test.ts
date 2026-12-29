@@ -610,7 +610,7 @@ describe("the call a card shows", () => {
     })).value;
     await assertProperty(
       "desktop-runner.tool-grant-matches-shown-input",
-      fc.asyncProperty(
+      fc.property(
         fc.dictionary(text, json, { minKeys: 1, maxKeys: 4 }),
         // The second is a desktop app that does not know the tool yet.
         fc.constantFrom(
@@ -657,7 +657,7 @@ describe("the call a card shows", () => {
     );
     await assertProperty(
       "desktop-runner.tool-grant-tells-masked-text-apart",
-      fc.asyncProperty(
+      fc.property(
         credentials,
         plain,
         plain,

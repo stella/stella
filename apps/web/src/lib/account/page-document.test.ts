@@ -218,7 +218,7 @@ const runSteps = async (scheduler: Scheduler, steps: readonly Step[]) => {
 test("whatever happens, a page keeps its member, and its saves run for them or not at all", async () => {
   await assertProperty(
     "whatever happens, a page keeps its member, and its saves run for them or not at all",
-    fc.asyncProperty(
+    fc.property(
       fc.scheduler(),
       fc.array(step, { minLength: 1, maxLength: 7 }),
       async (scheduler, steps) => {

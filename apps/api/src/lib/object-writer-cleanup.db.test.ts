@@ -43,7 +43,7 @@ test(
   async () => {
     await assertProperty(
       "object cleanup respects publication and write certainty",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           published: fc.boolean(),
           status: fc.constantFrom(
