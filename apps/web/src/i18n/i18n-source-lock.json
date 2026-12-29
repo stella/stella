@@ -6884,7 +6884,7 @@
   "settings.account.security.emails.kind.twoFactorBackupCodesRegenerated": "Backup codes regenerated",
   "settings.account.security.emails.kind.twoFactorDisabled": "Two-factor authentication disabled",
   "settings.account.security.emails.kind.twoFactorEnabled": "Two-factor authentication enabled",
-  "settings.account.security.emails.outcome.accepted": "Dispatched",
+  "settings.account.security.emails.outcome.accepted": "Sent",
   "settings.account.security.emails.outcome.failed": "Failed to send",
   "settings.account.security.emails.outcome.skipped": "Not sent",
   "settings.account.security.emails.title": "Security emails",
