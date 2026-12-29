@@ -80,8 +80,8 @@ test.each(completionCases)(
     const completion = decisionTextCompletionOf(current);
     expect(
       checkDecisionTextCompletion(
-        prepared.textEligibilityFingerprint,
-        completion,
+        { ...prepared, textShown: true },
+        { ...completion, textShown: true },
       ),
     ).toEqual(expected);
   },
@@ -99,7 +99,7 @@ test("completion reads require the admitted countries at every boundary", () => 
 test("a disappeared completion snapshot cannot return prepared text", () => {
   const prepared = decisionTextCompletionOf(preparedInput);
   expect(
-    checkDecisionTextCompletion(prepared.textEligibilityFingerprint, undefined),
+    checkDecisionTextCompletion({ ...prepared, textShown: true }, undefined),
   ).toEqual({
     type: "incomplete",
     reason: "not_served",

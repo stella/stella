@@ -378,13 +378,14 @@ export const prepareDecisionDocumentRead = async ({
     countries: subject.countries,
   });
   if (completion === undefined) {
+    // The gate already found this published id, country and source in
+    // subject.tx's repeatable-read snapshot. Text visibility cannot remove it.
     return panic("Prepared public decision has no text-completion snapshot");
   }
   return {
     type: "decision" as const,
     read,
-    expectedFingerprint: completion.textEligibilityFingerprint,
-    textRevisionFingerprint: completion.textRevisionFingerprint,
+    completion,
     countries: subject.countries,
     [PREPARED_DOCUMENT]: true as const,
   };
@@ -422,7 +423,9 @@ export const completeDecisionDocumentRead = async ({
   }
   const { read } = prepared;
   const served =
-    replaceDocument === undefined ? read : await replaceDocument(read);
+    prepared.completion.textShown && replaceDocument !== undefined
+      ? await replaceDocument(read)
+      : read;
   const current = await readDecisionTextCompletionSafely(
     async () =>
       await caseLawDb(
@@ -437,7 +440,7 @@ export const completeDecisionDocumentRead = async ({
   const currentSnapshot = current.isOk() ? current.value : undefined;
   const completion = current.match({
     ok: (snapshot) =>
-      checkDecisionTextCompletion(prepared.expectedFingerprint, snapshot),
+      checkDecisionTextCompletion(prepared.completion, snapshot),
     err: (error) => ({ type: "incomplete", reason: error.reason }) as const,
   });
   if (completion.type !== "eligible") {
@@ -445,18 +448,20 @@ export const completeDecisionDocumentRead = async ({
       read,
       completion,
       allowsDerivedAi:
-        currentSnapshot?.textWithheldReason === null &&
+        currentSnapshot?.textShown === true &&
+        currentSnapshot.textWithheldReason === null &&
         currentSnapshot.textIncompleteReason === null,
     });
   }
   if (
+    prepared.completion.textShown &&
     caller === "attributed" &&
     !readsSharedPublicLawCorpus() &&
     storedDecisionDocumentFetchable(read)
   ) {
     requestDocument({
       decisionId: read.id,
-      textRevisionFingerprint: prepared.textRevisionFingerprint,
+      textRevisionFingerprint: prepared.completion.textRevisionFingerprint,
       documentUrl: read.documentUrl,
     });
   }
