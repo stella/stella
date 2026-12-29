@@ -3,8 +3,8 @@ import { NUMBER_ALLOCATION_SERIES_NUMBER_UNIQUE_INDEXES } from "../online-unique
 
 const INTRODUCED_BY = "20261229041500_number_allocation_indexes";
 
-// Neither build can meet a repeat: the primary key already keeps a number to
-// one row of an organization and document type.
+// The unique build meets no repeat: the primary key keeps a number to one row of
+// an organization and document type, and no code changes a series' type.
 export default {
   id: "indexes-number-series-allocations-number",
   introducedBy: INTRODUCED_BY,

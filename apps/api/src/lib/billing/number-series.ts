@@ -36,7 +36,7 @@ import {
   lockNumberSeriesSettings,
 } from "@/api/lib/db/aggregate-lock";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 
@@ -403,31 +403,34 @@ const readNumberAllocation = async (
     invoiceNumber,
   }: NumberReleaseSubject,
 ) => {
-  const [allocation, another] = await tx
-    .select({
-      seriesId: numberSeriesAllocations.seriesId,
-      issuedAt: numberSeriesAllocations.issuedAt,
-      invoiceId: numberSeriesAllocations.invoiceId,
-    })
-    .from(numberSeriesAllocations)
-    .where(
-      and(
-        eq(numberSeriesAllocations.organizationId, organizationId),
-        eq(numberSeriesAllocations.documentType, documentType),
-        eq(numberSeriesAllocations.number, invoiceNumber),
+  const read = await readCapped(
+    tx
+      .select({
+        seriesId: numberSeriesAllocations.seriesId,
+        issuedAt: numberSeriesAllocations.issuedAt,
+        invoiceId: numberSeriesAllocations.invoiceId,
+      })
+      .from(numberSeriesAllocations)
+      .where(
+        and(
+          eq(numberSeriesAllocations.organizationId, organizationId),
+          eq(numberSeriesAllocations.documentType, documentType),
+          eq(numberSeriesAllocations.number, invoiceNumber),
+        ),
+      )
+      .orderBy(
+        desc(
+          sql`${numberSeriesAllocations.invoiceId} IS NOT DISTINCT FROM ${invoiceId}`,
+        ),
       ),
-    )
-    .orderBy(
-      desc(
-        sql`${numberSeriesAllocations.invoiceId} IS NOT DISTINCT FROM ${invoiceId}`,
-      ),
-    )
-    .limit(2);
+    1,
+  );
+  const allocation = (read.type === "complete" ? read.rows : read.shown).at(0);
   if (allocation === undefined) {
     return undefined;
   }
   const owned = allocation.invoiceId === invoiceId;
-  if (!owned && another !== undefined) {
+  if (!owned && read.type === "partial") {
     return undefined;
   }
   const series =

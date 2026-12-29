@@ -720,14 +720,17 @@ if (!databaseUrl || !runPostgres) {
         return { seen, left };
       };
 
-      const own = await inUndoneTransaction(otherOwner, id);
-      expect(own.seen).toMatchObject([
-        "next_reuses",
-        { type: "next_reuses", seriesId: scenario.seriesId },
-      ]);
-      expect(own.left).toEqual([
-        { seriesId: otherSeries, invoiceId: otherOwner },
-      ]);
+      for (const second of [otherOwner, null]) {
+        // db-await-in-loop: each case drops the key in a transaction of its own.
+        const own = await inUndoneTransaction(second, id);
+        expect(own.seen).toMatchObject([
+          "next_reuses",
+          { type: "next_reuses", seriesId: scenario.seriesId },
+        ]);
+        expect(own.left).toEqual([
+          { seriesId: otherSeries, invoiceId: second },
+        ]);
+      }
 
       for (const [second, first] of [
         [null, null],
