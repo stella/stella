@@ -63,8 +63,10 @@ own, filed in the original's transaction and linked to it in
 the covering's files; with a quoted original the files stay with the original,
 because the message does not say whose they are. The attachment limit counts both
 records together. A covering is always a direct delivery and an original never is,
-so links do not chain. The matter's list and activity show the original; the
-covering stays, as an entry of its own, once its original is gone.
+so links do not chain. The original is part of the covering's key: the same words sent
+with another original, or by themselves, are another record. The matter's list and
+activity show the original; the covering stays, as an entry of its own, once its
+original is gone.
 
 Attachment completion
 commits each document and ordinal link atomically through `createEntityFromBuffer`.

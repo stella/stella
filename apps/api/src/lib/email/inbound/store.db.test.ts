@@ -90,6 +90,7 @@ const candidate = (sender: string): Candidate => {
     authentication,
     attachments: [],
     covering: null,
+    recordKey: "not filed before",
     message: {
       direction: "out",
       channel: "email",

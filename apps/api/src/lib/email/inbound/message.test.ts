@@ -711,9 +711,7 @@ describe("inbound MIME normalization", () => {
       ),
     );
   const names = (attachments: { fileName: string }[]) =>
-    attachments
-      .map(({ fileName }) => String(fileName))
-      .toSorted(compareCodeUnit);
+    attachments.map(({ fileName }) => fileName).toSorted(compareCodeUnit);
 
   type ForwardCase = {
     name: string;
@@ -791,6 +789,19 @@ describe("inbound MIME normalization", () => {
     expect(empty.covering).toBeNull();
   });
 
+  test("the same words sent with another original are another message", async () => {
+    const identity = async (...parts: string[][]) => {
+      const parsed = (await forward(...parts)).unwrap();
+      return parsed.forwardSource === "none"
+        ? parsed.message.contentHash
+        : parsed.covering?.contentHash;
+    };
+    const withFirst = await identity(note, attachedMail("one.pdf"));
+    expect(await identity(note, attachedMail("one.pdf"))).toBe(withFirst);
+    expect(await identity(note, attachedMail("two.pdf"))).not.toBe(withFirst);
+    expect(await identity(note)).not.toBe(withFirst);
+  });
+
   test("several attached mails all stay as files of the member's message", async () => {
     const parsed = (
       await forward(note, attachedMail("one.pdf"), attachedMail("two.pdf"))
@@ -811,6 +822,10 @@ describe("inbound MIME normalization", () => {
     const split = async (beside: string[]) =>
       await forward(note, attachedMail(...files.slice(1)), ...beside.map(file));
     expect((await split(["beside.pdf"])).isOk()).toBe(true);
+    // The attached original itself is none of the files.
+    expect((await forward(attachedMail(), ...files.map(file))).isOk()).toBe(
+      true,
+    );
     const refused = await split(["beside.pdf", "one-too-many.pdf"]);
     expect(refused.isErr() && refused.error).toMatchObject({
       reason: "tooManyAttachments",

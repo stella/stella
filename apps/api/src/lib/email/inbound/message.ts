@@ -786,13 +786,33 @@ const parseForwardHeaders = (lines: string[], marker: number) => {
   return { headers, index };
 };
 
-const coveringOf = (
-  message: NormalizedInboundMessage,
-): NormalizedInboundMessage | null =>
-  message.text !== "" ||
-  message.attachments.length > 0 ||
-  (message.html !== null && load(message.html).text().trim() !== "")
-    ? message
+type CoveringOfOptions = {
+  original: NormalizedInboundMessage;
+  sent: NormalizedInboundMessage;
+};
+
+/**
+ * What was sent with an original, null if nothing was. The original is part of
+ * its identity: the same words sent with another original, or by themselves,
+ * are another message.
+ */
+const coveringOf = ({
+  original,
+  sent,
+}: CoveringOfOptions): NormalizedInboundMessage | null =>
+  sent.text !== "" ||
+  sent.attachments.length > 0 ||
+  (sent.html !== null && load(sent.html).text().trim() !== "")
+    ? {
+        ...sent,
+        contentHash: hashSha256Hex(
+          JSON.stringify([
+            sent.contentHash,
+            original.messageId,
+            original.contentHash,
+          ]),
+        ),
+      }
     : null;
 
 type InlineForward = ForwardedWith & { message: NormalizedInboundMessage };
@@ -855,9 +875,13 @@ const parseInlineForward = (
     html: null,
     attachments: [],
   };
+  const original = { ...message, contentHash: contentHash(message) };
   return {
-    message: { ...message, contentHash: contentHash(message) },
-    covering: coveringOf({ ...note, contentHash: contentHash(note) }),
+    message: original,
+    covering: coveringOf({
+      original,
+      sent: { ...note, contentHash: contentHash(note) },
+    }),
   };
 };
 
@@ -885,28 +909,39 @@ export const parseInboundMessage = async (
     ...refusal,
     outerSender: outerSender.value,
   });
-  const message = normalizeMessage({
-    fields: mimeMessageFields(outerEmail),
-    date: outerDate,
-    policy: ATTACHMENT_POLICY_BY_SOURCE.delivery,
-  }).mapError(statedBySender);
-  if (message.isErr()) {
-    return message;
-  }
-  if (
-    (message.value.inReplyTo !== null || message.value.references.length > 0) &&
-    !FORWARD_SUBJECT_PREFIX.test(message.value.subject ?? "")
-  ) {
-    return Result.ok({
-      outerSender: outerSender.value,
-      message: message.value,
-      forwardSource: "none",
-    } satisfies ParsedInboundMessage);
-  }
   const rfc822Parts = outerEmail.attachments.filter(
     ({ mimeType }) => mimeType.toLowerCase() === "message/rfc822",
   );
   const part = rfc822Parts.length === 1 ? rfc822Parts.at(0) : undefined;
+  const outerFields = mimeMessageFields(outerEmail);
+  const normalizeOuter = (attachments: MessageFields["attachments"]) =>
+    normalizeMessage({
+      fields: { ...outerFields, attachments },
+      date: outerDate,
+      policy: ATTACHMENT_POLICY_BY_SOURCE.delivery,
+    }).mapError(statedBySender);
+  const wholeMessage = () =>
+    normalizeOuter(outerFields.attachments).map(
+      (message) =>
+        ({
+          outerSender: outerSender.value,
+          message,
+          forwardSource: "none",
+        }) satisfies ParsedInboundMessage,
+    );
+  // An attached original is no file of the message it came with.
+  const beside = normalizeOuter(
+    outerFields.attachments.filter((attachment) => attachment !== part),
+  );
+  if (beside.isErr()) {
+    return beside;
+  }
+  if (
+    (beside.value.inReplyTo !== null || beside.value.references.length > 0) &&
+    !FORWARD_SUBJECT_PREFIX.test(beside.value.subject ?? "")
+  ) {
+    return wholeMessage();
+  }
   if (part) {
     const bytes =
       typeof part.content === "string"
@@ -937,20 +972,6 @@ export const parseInboundMessage = async (
       if (original.isErr()) {
         return original;
       }
-      const outerFields = mimeMessageFields(outerEmail);
-      const beside = normalizeMessage({
-        fields: {
-          ...outerFields,
-          attachments: outerFields.attachments.filter(
-            (attachment) => attachment !== part,
-          ),
-        },
-        date: outerDate,
-        policy: ATTACHMENT_POLICY_BY_SOURCE.delivery,
-      }).mapError(statedBySender);
-      if (beside.isErr()) {
-        return beside;
-      }
       if (
         original.value.attachments.length + beside.value.attachments.length >
         INBOUND_MAIL_LIMITS.attachmentCount
@@ -962,31 +983,22 @@ export const parseInboundMessage = async (
         message: original.value,
         forwardSource: "attached",
         originalRaw: bytes,
-        covering: coveringOf(beside.value),
+        covering: coveringOf({ original: original.value, sent: beside.value }),
       } satisfies ParsedInboundMessage);
     }
   }
-  if (rfc822Parts.length > 1) {
-    return Result.ok({
-      outerSender: outerSender.value,
-      message: message.value,
-      forwardSource: "none",
-    } satisfies ParsedInboundMessage);
+  const whole = wholeMessage();
+  if (whole.isErr() || rfc822Parts.length > 1) {
+    return whole;
   }
-  const forwarded = parseInlineForward(message.value);
-  return Result.ok(
-    forwarded
-      ? ({
-          outerSender: outerSender.value,
-          ...forwarded,
-          forwardSource: "inline",
-        } satisfies ParsedInboundMessage)
-      : ({
-          outerSender: outerSender.value,
-          message: message.value,
-          forwardSource: "none",
-        } satisfies ParsedInboundMessage),
-  );
+  const forwarded = parseInlineForward(whole.value.message);
+  return forwarded === null
+    ? whole
+    : Result.ok({
+        outerSender: outerSender.value,
+        ...forwarded,
+        forwardSource: "inline",
+      } satisfies ParsedInboundMessage);
 };
 
 export const EMAIL_FILE_FORMATS = ["eml", "msg"] as const;

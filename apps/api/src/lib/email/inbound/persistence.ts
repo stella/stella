@@ -18,7 +18,6 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createCorrespondence } from "@/api/lib/email/correspondence/create";
 import { announceCorrespondenceChanged } from "@/api/lib/email/correspondence/realtime";
-import { deliveredCorrespondenceKey } from "@/api/lib/email/correspondence/uploaded-content";
 import type { InboundFiler } from "@/api/lib/email/inbound/acceptance";
 import {
   type InboundDeliveryStore,
@@ -559,7 +558,7 @@ export const createInboundMailPersistence =
                   sender: candidate.sender,
                   attachmentName: attachment.fileName,
                   authentication: candidate.authentication,
-                  recordKey: deliveredCorrespondenceKey(candidate.message),
+                  recordKey: candidate.recordKey,
                 },
               });
             }

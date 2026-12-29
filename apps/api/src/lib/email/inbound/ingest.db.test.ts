@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import { compareCodeUnit } from "@stll/collation";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -34,6 +35,7 @@ import {
   receiveSesInboundMail,
   SesInboundError,
 } from "@/api/lib/email/inbound/ses";
+import { FileScanRejectedError } from "@/api/lib/file-scan/scan-upload";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
   type GatedTestDb,
@@ -725,6 +727,50 @@ if (!databaseUrl || !runPostgresTests) {
       expect(await coverings()).toHaveLength(1);
     });
 
+    test("a forward refused for its own file is listed, though a colleague filed the same original before", async () => {
+      const original = await fixture("attached-forward.eml");
+      expect((await deliver(original)).isOk()).toBe(true);
+      const withFile = encode(
+        decode(original)
+          .replace(
+            "Member <member@example.test>",
+            "Colleague <colleague@example.test>",
+          )
+          .replace(
+            "Please file this message.",
+            'Please file this message.\n--outer\nContent-Disposition: attachment; filename="refused.txt"\n\nRefused',
+          ),
+      );
+      const persist = createInboundMailPersistence({
+        database: db,
+        scopedDbForMatter,
+        scanAttachment: async () =>
+          Result.err(
+            new FileScanRejectedError({
+              message: "File rejected",
+              rejection: {
+                code: API_FILE_SECURITY_REJECTED_ERROR_CODE,
+                message: "File rejected",
+                hint: "Send another file",
+                issues: [],
+              },
+              inspectionFailures: [],
+            }),
+          ),
+      });
+      const refused = await deliver(withFile, token, verify, persist);
+      expect(refused.isOk() && refused.value).toEqual([
+        { status: "dropped", reason: "attachment_rejected" },
+      ]);
+      expect(await drops()).toMatchObject([
+        {
+          senderAddress: "colleague@example.test",
+          attachmentName: "refused.txt",
+        },
+      ]);
+      expect(await records()).toHaveLength(2);
+    });
+
     test("a stored covering forwarded again becomes an original of its own, never a chain", async () => {
       const first = await fixture("attached-forward.eml");
       const note = [
@@ -758,15 +804,19 @@ if (!databaseUrl || !runPostgresTests) {
           "",
         ].join("\r\n"),
       );
-      for (const raw of [first, again, first, again]) {
+      for (const raw of [first, again, encode(note), first, again]) {
         expect((await deliver(raw)).isOk()).toBe(true);
       }
-      const stored = await records();
-      expect(stored).toHaveLength(4);
-      // The first covering and the second original hold one and the same message.
-      expect(new Set(stored.map(({ contentHash }) => contentHash)).size).toBe(
-        3,
+      // One message, stored as a covering, as an original and by itself.
+      const alike = (await records()).filter(
+        ({ bodyText }) => bodyText === "Please file this message.",
       );
+      expect(new Set(alike.map(({ messageId }) => messageId)).size).toBe(1);
+      expect(alike.map(({ intake }) => intake).toSorted()).toEqual([
+        "direct",
+        "direct",
+        "forwarded_attachment",
+      ]);
       const links = await coverings();
       expect(links).toHaveLength(2);
       const originals = new Set(links.map(({ originalId }) => originalId));

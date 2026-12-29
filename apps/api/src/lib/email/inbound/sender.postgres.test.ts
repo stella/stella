@@ -89,6 +89,7 @@ if (!databaseUrl || !runPostgresTests) {
           authentication,
           attachments: [],
           covering: null,
+          recordKey: "not filed before",
           message: {
             direction: "out",
             channel: "email",
