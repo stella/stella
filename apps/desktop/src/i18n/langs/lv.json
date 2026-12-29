@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Pie ikonas uzdevumjoslā",
       "floating": "Peldoša",
-      "title": "Diktēšanas josla",
-      "underIcon": "Zem ikonas izvēļņu joslā"
+      "statusIconMac": "Zem ikonas izvēļņu joslā",
+      "statusIconPc": "Pie ikonas uzdevumjoslā",
+      "title": "Diktēšanas josla"
     },
     "citations": {
       "description": "Diktētas atsauces tiek rakstītas kā tiesību aktos: “divdesmit piektā panta otrās daļas pirmais punkts” kļūst par “25. panta otrās daļas 1. punkts”.",

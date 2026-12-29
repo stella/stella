@@ -1,8 +1,4 @@
 .dictation-preview-window[data-floating] {
-  --bar-surface: #0c0c0e;
-  --bar-text: #f2f2f3;
-  --bar-finish: #ff6961;
-  --bar-silent: #77777c;
   display: flex;
   height: 100dvh;
   flex-direction: column;
@@ -11,7 +7,7 @@
   gap: 8px;
   padding: 8px 16px 20px;
   user-select: none;
-  color: var(--bar-text);
+  color: var(--dictation-text);
   font-size: 13px;
   line-height: 18px;
 }
@@ -19,10 +15,10 @@
 [data-slot="dictation-capsule"],
 [data-slot="dictation-speech"] {
   max-width: 100%;
-  background: var(--bar-surface);
+  background: var(--dictation-surface);
   box-shadow:
-    0 0 0 0.5px #ffffff2e,
-    0 6px 18px -4px #0007;
+    0 0 0 0.5px var(--dictation-edge),
+    0 6px 18px -4px var(--dictation-shadow);
 }
 
 [data-slot="dictation-speech"] {
@@ -84,44 +80,39 @@
   width: 3px;
   border-radius: 1.5px;
   background: currentColor;
-  transition: height 80ms ease-out;
 }
 
 [data-slot="dictation-wave"] span:nth-child(1) {
-  color: #8f7f78;
+  color: var(--dictation-wave-1);
 }
 [data-slot="dictation-wave"] span:nth-child(2) {
-  color: #b58d78;
+  color: var(--dictation-wave-2);
 }
 [data-slot="dictation-wave"] span:nth-child(3) {
-  color: #c79a86;
+  color: var(--dictation-wave-3);
 }
 [data-slot="dictation-wave"] span:nth-child(4) {
-  color: #a9a08f;
+  color: var(--dictation-wave-4);
 }
 [data-slot="dictation-wave"] span:nth-child(5) {
-  color: #86a594;
+  color: var(--dictation-wave-5);
 }
 [data-slot="dictation-wave"] span:nth-child(6) {
-  color: #7fa79f;
+  color: var(--dictation-wave-6);
 }
 [data-slot="dictation-wave"] span:nth-child(7) {
-  color: #8a9cae;
+  color: var(--dictation-wave-7);
 }
 [data-slot="dictation-wave"] span:nth-child(8) {
-  color: #9c93b0;
+  color: var(--dictation-wave-8);
 }
 [data-slot="dictation-wave"] span:nth-child(9) {
-  color: #a98ba0;
+  color: var(--dictation-wave-9);
 }
 
 @media (prefers-reduced-motion: reduce) {
   [data-slot="dictation-wave"] {
     --amplitude: 1;
-  }
-
-  [data-slot="dictation-wave"] span {
-    transition: none;
   }
 }
 
@@ -130,7 +121,7 @@
 }
 
 [data-slot="dictation-wave"][data-muted="true"] span {
-  background: var(--bar-silent);
+  background: var(--dictation-silent);
 }
 
 [data-slot="dictation-no-sound"] {
@@ -159,11 +150,11 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 6px;
-  background: var(--bar-surface);
-  color: var(--bar-text);
+  background: var(--dictation-surface);
+  color: var(--dictation-text);
   box-shadow:
-    0 0 0 0.5px #ffffff2e,
-    0 6px 18px -4px #0007;
+    0 0 0 0.5px var(--dictation-edge),
+    0 6px 18px -4px var(--dictation-shadow);
 }
 
 [data-slot="microphone-menu"] button {
@@ -176,7 +167,7 @@
 }
 
 [data-slot="microphone-menu"] button:hover {
-  background: #ffffff1a;
+  background: var(--dictation-menu-hover);
 }
 
 [data-slot="dictation-speech"] .dictation-preview-text p {
@@ -202,5 +193,5 @@
 }
 
 [data-slot="dictation-buttons"] button:last-child {
-  color: var(--bar-finish);
+  color: var(--dictation-finish);
 }

@@ -3,6 +3,7 @@ import type { PointerEvent, RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -28,7 +29,14 @@ type Action = "pause" | "resume" | "discard" | "finish";
 
 const roundedRegion = (node: HTMLElement) => {
   const { x, y, width, height } = node.getBoundingClientRect();
-  const radius = Number.parseFloat(getComputedStyle(node).borderTopLeftRadius);
+  const corner = getComputedStyle(node).borderTopLeftRadius;
+  // Unknown units must not turn a transparent corner into a click target.
+  const radius = parseDecimalToken(
+    corner.endsWith("px") ? corner.slice(0, -2) : null,
+    {
+      sign: "unsigned",
+    },
+  ).unwrapOr(Math.min(width, height) / 2);
   return { x, y, width, height, radius };
 };
 

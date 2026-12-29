@@ -2340,6 +2340,7 @@ export const AMBIENT_ENV_KEYS = new Set([
   // Cargo's home; env-dependency-readers.ts reads cited crates from its registry.
   "CARGO_HOME",
   "CARGO_CFG_TARGET_ARCH",
+  "CARGO_CFG_TARGET_ENV",
   "CARGO_CFG_TARGET_OS",
   "CARGO_MANIFEST_DIR",
   "CARGO_PKG_VERSION",

@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Pri ikone na paneli úloh",
       "floating": "Plávajúca",
-      "title": "Lišta diktovania",
-      "underIcon": "Pod ikonou v lište menu"
+      "statusIconMac": "Pod ikonou v lište menu",
+      "statusIconPc": "Pri ikone na paneli úloh",
+      "title": "Lišta diktovania"
     },
     "citations": {
       "description": "Nadiktované citácie sa zapíšu ako v právnych predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",

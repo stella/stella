@@ -875,10 +875,10 @@
   },
   "dictation": {
     "barPlacement": {
-      "byTaskbarIcon": "Junto ao ícone na barra de tarefas",
       "floating": "Flutuante",
-      "title": "Barra de ditado",
-      "underIcon": "Abaixo do ícone na barra de menus"
+      "statusIconMac": "Abaixo do ícone na barra de menus",
+      "statusIconPc": "Junto ao ícone na barra de tarefas",
+      "title": "Barra de ditado"
     },
     "citations": {
       "description": "Citações ditadas são escritas como na legislação: “artigo cinco parágrafo segundo inciso três” vira “art. 5º, § 2º, inciso III”.",
