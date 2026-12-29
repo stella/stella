@@ -1120,6 +1120,8 @@
       "accountRequired": "Táto aplikácia vyžaduje prihlásenie mimo organizácie.",
       "appAccess": "Aplikácia môže pracovať s organizáciou {organization}. Ak chcete vytvoriť novú organizáciu, prihláste sa {method} a aplikáciu znova pripojte.",
       "appOnly": "Aplikácia môže pracovať iba s organizáciou {organization}.",
+      "chooseCode": "Inú organizáciu otvoríte pomocou kódu z e-mailu.",
+      "chooseProvider": "Cez organizáciu {organization} sa dostanete iba do nej.",
       "continueWithSso": "Pokračovať cez SSO",
       "created": "Organizácia {organization} bola vytvorená.",
       "different": "S týmto prihlásením nemôžete otvoriť túto organizáciu.",

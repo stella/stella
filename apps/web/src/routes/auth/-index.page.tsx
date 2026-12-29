@@ -70,6 +70,9 @@ export function SignInPage() {
       return (
         <SignInShell>
           <SignInPanel
+            emailEntry={
+              mode === SIGN_IN_MODE.reauthenticate ? "choose" : "discover"
+            }
             entryMethod={entryMethod}
             mode={mode}
             initialProvider={initialProvider}

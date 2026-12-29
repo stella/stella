@@ -169,13 +169,16 @@ test("a capability refetch failure keeps the confirmed sign-in options beside re
   ).not.toContain(messages.common.somethingWentWrong);
 });
 
-test("an empty company picker returns to the same app after a wrong code and a fresh email sign-in", async () => {
+const returnFromPicker = async (discovery: "found" | "slow" | "failed") => {
+  const delayed = Promise.withResolvers<Response>();
+  let asked = false;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   let current = MEMBER_SESSION;
+  let sent = 0;
   const correct = "1".repeat(AUTH_EMAIL_CODE_LENGTH);
   const codes: unknown[] = [];
   globalThis.fetch = Object.assign(
@@ -190,7 +193,29 @@ test("an empty company picker returns to the same app after a wrong code and a f
       if (pathname.endsWith("/capabilities")) {
         return Response.json(capabilities);
       }
+      if (pathname.endsWith("/sso/discover")) {
+        asked = true;
+        if (discovery === "slow") {
+          return await delayed.promise;
+        }
+        if (discovery === "failed") {
+          return Response.json({ message: "Unavailable" }, { status: 503 });
+        }
+        return Response.json({
+          providers: [
+            {
+              providerId: "sso_firm_1a2b3c4d",
+              displayName: "Firm Entra",
+              protocol: "saml",
+              brand: "microsoft",
+              organizationName: "Harbrook",
+              organizationLogo: null,
+            },
+          ],
+        });
+      }
       if (pathname.endsWith("/send-verification-otp")) {
+        sent += 1;
         return Response.json({ success: true });
       }
       if (pathname.endsWith("/sign-in/email-otp")) {
@@ -283,12 +308,22 @@ test("an empty company picker returns to the same app after a wrong code and a f
       await ui.findByPlaceholderText(messages.auth.emailPlaceholder),
       { target: { value: "reader@example.test" } },
     );
+    await waitFor(() => expect(asked).toBe(true));
+    if (discovery === "found") {
+      await ui.findByRole("button", { name: "Continue with Microsoft" });
+      ui.getByText(messages.session.sso.chooseCode);
+      ui.getByText(
+        /Signing in through .*Harbrook.* opens only that organization/u,
+      );
+    }
+    expect(sent).toBe(0);
     fireEvent.click(
-      ui.getByRole("button", { name: messages.auth.continueWithEmail }),
+      ui.getByRole("button", { name: messages.auth.useEmailCode }),
     );
     await waitFor(() =>
       expect(appRouter.state.location.pathname).toBe("/auth/otp"),
     );
+    expect(sent).toBe(1);
     fireEvent.change(await ui.findByRole("textbox"), {
       target: { value: "2".repeat(AUTH_EMAIL_CODE_LENGTH) },
     });
@@ -307,9 +342,17 @@ test("an empty company picker returns to the same app after a wrong code and a f
       (await client.query({ ...sessionOptions, staleTime: 0 }))?.session.id,
     ).toBe("fresh-email");
   } finally {
+    delayed.resolve(Response.json({ providers: [] }));
     open.mockRestore();
   }
-});
+};
+
+test("an empty company picker returns to the same app after a wrong code and a fresh email sign-in", async () =>
+  await returnFromPicker("found"));
+test("a slow provider lookup does not delay a requested email code", async () =>
+  await returnFromPicker("slow"));
+test("a failed provider lookup leaves the email code available", async () =>
+  await returnFromPicker("failed"));
 
 for (const mode of Object.values(SIGN_IN_MODE)) {
   test(`${mode} email entry carries its mode to the OTP route with an existing session`, async () => {

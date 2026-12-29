@@ -83,7 +83,10 @@ import {
   useSsoLaunch,
 } from "./sso-sign-in";
 
+type EmailEntry = "discover" | "choose";
+
 type SignInPanelProps = {
+  emailEntry?: EmailEntry;
   mode?: SignInMode;
   className?: string;
   /** The method a link asked this page to open with. */
@@ -177,6 +180,7 @@ const SignInOptionsPanel = ({
   heading,
   feedback,
   mode = SIGN_IN_MODE.signIn,
+  emailEntry,
   onOtpSent,
   authCapabilities,
   singleSignOn,
@@ -449,6 +453,7 @@ const SignInOptionsPanel = ({
         ) : (
           showEmailOtp && (
             <EmailCodeSignInForm
+              emailEntry={emailEntry}
               autoFocus={!showSocialProviders && singleSignOn === "none"}
               initialEmail={passwordEntry.email}
               lastUsed={lastUsed}
@@ -485,6 +490,7 @@ const SSO_DETECTION_DEBOUNCE_MS = 350;
  */
 const EmailCodeSignInForm = ({
   autoFocus,
+  emailEntry = "discover",
   initialEmail,
   lastUsed,
   onCodeSent,
@@ -493,6 +499,7 @@ const EmailCodeSignInForm = ({
   singleSignOn,
 }: {
   autoFocus: boolean;
+  emailEntry: EmailEntry | undefined;
   initialEmail: string;
   lastUsed: SignInMethod | null;
   /** The code was requested under `signInAttempt`. */
@@ -537,7 +544,10 @@ const EmailCodeSignInForm = ({
       defaultValues: { email: initialEmail },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
-        const ssoProviders = await findSsoProviders(value.email);
+        // When choosing another sign-in, submitting the code button must
+        // neither wait for discovery nor hand the choice back to the provider.
+        const ssoProviders =
+          emailEntry === "choose" ? [] : await findSsoProviders(value.email);
         const [only, ...others] = ssoProviders;
         if (only !== undefined) {
           // A fast submit must not skip the choice between SSO and a password.
@@ -593,6 +603,7 @@ const EmailCodeSignInForm = ({
     detection.lookupEmail === ssoLookupEmail(email)
       ? detection.providers
       : [];
+  const organization = detectedProviders.at(0)?.organizationName;
 
   return (
     <Form
@@ -624,11 +635,19 @@ const EmailCodeSignInForm = ({
         )}
       </form.Field>
       <div aria-live="polite" className="empty:hidden">
-        {detectedProviders.length > 0 && (
-          <SsoOrganizationNotice providers={detectedProviders} />
+        {emailEntry === "choose" && organization ? (
+          <p className="text-sm">
+            {t("session.sso.chooseProvider", {
+              organization: `\u2068${organization}\u2069`,
+            })}
+          </p>
+        ) : (
+          detectedProviders.length > 0 && (
+            <SsoOrganizationNotice providers={detectedProviders} />
+          )
         )}
       </div>
-      {detectedProviders.length > 0 ? (
+      {detectedProviders.length > 0 && (
         <>
           <SsoProviderChoice
             launcher={ssoLauncher}
@@ -650,7 +669,11 @@ const EmailCodeSignInForm = ({
             </SignInMethodSwitch>
           )}
         </>
-      ) : (
+      )}
+      {emailEntry === "choose" && detectedProviders.length > 0 && (
+        <p className="text-sm">{t("session.sso.chooseCode")}</p>
+      )}
+      {(detectedProviders.length === 0 || emailEntry === "choose") && (
         <form.Subscribe
           selector={(s) => ({
             isSubmitting: s.isSubmitting,
@@ -675,7 +698,9 @@ const EmailCodeSignInForm = ({
                 fallback: "default",
               })}
             >
-              {t("auth.continueWithEmail")}
+              {emailEntry === "choose"
+                ? t("auth.useEmailCode")
+                : t("auth.continueWithEmail")}
             </Button>
           )}
         </form.Subscribe>

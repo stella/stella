@@ -1120,6 +1120,8 @@
       "accountRequired": "Šai lietotnei ir jāpierakstās, neizmantojot organizācijas starpniecību.",
       "appAccess": "Šī lietotne var piekļūt organizācijai “{organization}”. Lai izveidotu jaunu organizāciju, piesakieties {method} un vēlreiz savienojiet lietotni.",
       "appOnly": "Šī lietotne var piekļūt tikai organizācijai “{organization}”.",
+      "chooseCode": "Lai atvērtu citu organizāciju, izmantojiet e-pastā saņemto kodu.",
+      "chooseProvider": "Pierakstoties ar {organization}, tiek atvērta tikai šī organizācija.",
       "continueWithSso": "Turpināt ar SSO",
       "created": "Izveidota organizācija {organization}.",
       "different": "Šādi pierakstoties, šo organizāciju nevar atvērt.",

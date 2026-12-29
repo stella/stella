@@ -1120,6 +1120,8 @@
       "accountRequired": "Šiai programai reikia prisijungti ne per organizaciją.",
       "appAccess": "Ši programa gali pasiekti organizaciją „{organization}“. Norėdami sukurti naują organizaciją, prisijunkite {method} ir iš naujo prijunkite programą.",
       "appOnly": "Ši programa gali pasiekti tik organizaciją „{organization}“.",
+      "chooseCode": "Norėdami atidaryti kitą organizaciją, naudokite el. paštu gautą kodą.",
+      "chooseProvider": "Prisijungus per „{organization}“, atidaroma tik ši organizacija.",
       "continueWithSso": "Tęsti per SSO",
       "created": "Sukurta organizacija {organization}.",
       "different": "Taip prisijungę negalite atidaryti šios organizacijos.",

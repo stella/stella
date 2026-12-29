@@ -1120,6 +1120,8 @@
       "accountRequired": "Esta aplicación requiere que inicies sesión sin pasar por una organización.",
       "appAccess": "Esta aplicación puede acceder a {organization}. Para crear una organización, inicia sesión {method} y vuelve a conectar la aplicación.",
       "appOnly": "Esta aplicación solo puede acceder a {organization}.",
+      "chooseCode": "Usa un código por correo electrónico para abrir otra organización.",
+      "chooseProvider": "Si inicias sesión a través de {organization}, solo se abre esa organización.",
       "continueWithSso": "Continuar con SSO",
       "created": "Has creado {organization}.",
       "different": "Este inicio de sesión no permite abrir esta organización.",
