@@ -268,9 +268,6 @@
     "wordsRemoved": "palavras removidas"
   },
   "inbox": {
-    "ask": "Perguntar sobre isto",
-    "askPrompt": "Conte-me mais sobre este item da caixa de entrada e o que devo fazer a seguir.\n\n{title}\n{summary}",
-    "assignTo": "Atribuir a",
     "confidence": "{percent} de confiança",
     "dismissReason": "Motivo (opcional)",
     "evidence": {
@@ -335,9 +332,6 @@
       "notice": "Aviso",
       "warning": "Alerta"
     },
-    "snooze": "Adiar",
-    "snoozeNextWeek": "Até a próxima semana",
-    "snoozeTomorrow": "Até amanhã",
     "snoozedUntil": "Adiado até {date}",
     "suggestion": {
       "assign": "Atribuir"

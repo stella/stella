@@ -268,9 +268,6 @@
     "wordsRemoved": "žodžių pašalinta"
   },
   "inbox": {
-    "ask": "Paklausti apie tai",
-    "askPrompt": "Papasakok daugiau apie šį gautųjų įrašą ir ką turėčiau daryti toliau.\n\n{title}\n{summary}",
-    "assignTo": "Priskirti",
     "confidence": "Patikimumas {percent}",
     "dismissReason": "Priežastis (neprivaloma)",
     "evidence": {
@@ -335,9 +332,6 @@
       "notice": "Pranešimas",
       "warning": "Įspėjimas"
     },
-    "snooze": "Atidėti",
-    "snoozeNextWeek": "Iki kitos savaitės",
-    "snoozeTomorrow": "Iki rytojaus",
     "snoozedUntil": "Atidėta iki {date}",
     "suggestion": {
       "assign": "Priskirti"

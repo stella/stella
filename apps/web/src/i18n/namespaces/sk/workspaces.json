@@ -268,9 +268,6 @@
     "wordsRemoved": "slov odobratých"
   },
   "inbox": {
-    "ask": "Opýtať sa",
-    "askPrompt": "Povedz mi viac o tejto položke doručených a čo mám urobiť ďalej.\n\n{title}\n{summary}",
-    "assignTo": "Priradiť",
     "confidence": "Istota {percent}",
     "dismissReason": "Dôvod (nepovinné)",
     "evidence": {
@@ -335,9 +332,6 @@
       "notice": "Upozornenie",
       "warning": "Varovanie"
     },
-    "snooze": "Odložiť na neskôr",
-    "snoozeNextWeek": "Do budúceho týždňa",
-    "snoozeTomorrow": "Do zajtra",
     "snoozedUntil": "Odložené do {date}",
     "suggestion": {
       "assign": "Priradiť"

@@ -268,9 +268,6 @@
     "wordsRemoved": "words removed"
   },
   "inbox": {
-    "ask": "Ask about this",
-    "askPrompt": "Tell me more about this inbox item and what I should do next.\n\n{title}\n{summary}",
-    "assignTo": "Assign to",
     "confidence": "{percent} confidence",
     "dismissReason": "Reason (optional)",
     "evidence": {
@@ -335,9 +332,6 @@
       "notice": "Notice",
       "warning": "Warning"
     },
-    "snooze": "Snooze",
-    "snoozeNextWeek": "Until next week",
-    "snoozeTomorrow": "Until tomorrow",
     "snoozedUntil": "Snoozed until {date}",
     "suggestion": {
       "assign": "Assign"

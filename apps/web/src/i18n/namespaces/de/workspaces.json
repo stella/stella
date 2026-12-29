@@ -268,9 +268,6 @@
     "wordsRemoved": "Wörter entfernt"
   },
   "inbox": {
-    "ask": "Dazu fragen",
-    "askPrompt": "Erkläre mir diesen Posteingangseintrag und was ich als Nächstes tun sollte.\n\n{title}\n{summary}",
-    "assignTo": "Zuweisen an",
     "confidence": "{percent} Konfidenz",
     "dismissReason": "Grund (optional)",
     "evidence": {
@@ -335,9 +332,6 @@
       "notice": "Hinweis",
       "warning": "Warnung"
     },
-    "snooze": "Zurückstellen",
-    "snoozeNextWeek": "Bis nächste Woche",
-    "snoozeTomorrow": "Bis morgen",
     "snoozedUntil": "Zurückgestellt bis {date}",
     "suggestion": {
       "assign": "Zuweisen"

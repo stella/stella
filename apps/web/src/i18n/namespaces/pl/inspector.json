@@ -737,8 +737,7 @@
       "decision": "Decyzja",
       "decisionFailed": "Nie udało się zapisać decyzji",
       "decisions": {
-        "accepted": "Zaakceptowano",
-        "dismissed": "Odrzucono"
+        "accepted": "Zaakceptowano"
       },
       "dismissFinding": "Może zostać",
       "documentChanged": "Ten dokument zmienił się po tej weryfikacji.",

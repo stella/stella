@@ -268,9 +268,6 @@
     "wordsRemoved": "vārdi noņemti"
   },
   "inbox": {
-    "ask": "Jautāt par šo",
-    "askPrompt": "Pastāsti vairāk par šo iesūtnes ierakstu un ko man darīt tālāk.\n\n{title}\n{summary}",
-    "assignTo": "Piešķirt",
     "confidence": "Ticamība {percent}",
     "dismissReason": "Iemesls (neobligāti)",
     "evidence": {
@@ -335,9 +332,6 @@
       "notice": "Paziņojums",
       "warning": "Brīdinājums"
     },
-    "snooze": "Atlikt",
-    "snoozeNextWeek": "Līdz nākamajai nedēļai",
-    "snoozeTomorrow": "Līdz rītdienai",
     "snoozedUntil": "Atlikts līdz {date}",
     "suggestion": {
       "assign": "Piešķirt"

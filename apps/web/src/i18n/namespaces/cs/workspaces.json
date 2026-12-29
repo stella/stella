@@ -268,9 +268,6 @@
     "wordsRemoved": "slov odebráno"
   },
   "inbox": {
-    "ask": "Zeptat se",
-    "askPrompt": "Vysvětlete mi tuto položku agendy a navrhněte další postup.\n\n{title}\n{summary}",
-    "assignTo": "Přiřadit",
     "confidence": "Jistota {percent}",
     "dismissReason": "Důvod (nepovinné)",
     "evidence": {
@@ -335,9 +332,6 @@
       "notice": "Upozornění",
       "warning": "Varování"
     },
-    "snooze": "Odložit na později",
-    "snoozeNextWeek": "Do příštího týdne",
-    "snoozeTomorrow": "Do zítřka",
     "snoozedUntil": "Odloženo do {date}",
     "suggestion": {
       "assign": "Přiřadit"

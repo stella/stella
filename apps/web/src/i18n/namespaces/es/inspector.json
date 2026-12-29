@@ -737,8 +737,7 @@
       "decision": "Decisión",
       "decisionFailed": "No se pudo registrar tu decisión",
       "decisions": {
-        "accepted": "Aceptado",
-        "dismissed": "Descartado"
+        "accepted": "Aceptado"
       },
       "dismissFinding": "Correcto tal como está",
       "documentChanged": "Este documento cambió después de esta revisión.",
