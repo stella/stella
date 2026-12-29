@@ -437,15 +437,18 @@ test.each([0, 7])(
 );
 
 const runWorkerFixture = async ({
+  onClone,
   exitCode = 0,
   signal,
 }: {
+  onClone?: (name: string) => Promise<void>;
   exitCode?: number;
   signal?: (handler: (signal: NodeJS.Signals) => void) => void;
 } = {}) => {
   const fixture = adminFixture();
   let signalHandler: ((signal: NodeJS.Signals) => void) | undefined;
   const status = await runPostgresWorkers({
+    ...(onClone ? { onClone } : {}),
     files: ["ordinary.test.ts"],
     durations: { "ordinary.test.ts": 2 },
     exclusivePaths: new Set(),
@@ -497,6 +500,19 @@ test("template cloning precedes workers and databases drop in cleanup on success
   expect(terminate).toBeGreaterThan(create);
   expect(drop).toBeGreaterThan(terminate);
   expect(calls.at(-1)).toBe("CLOSE");
+});
+
+test("losing the optional clone registration connection preserves the test result and cleanup", async () => {
+  const names: string[] = [];
+  const { calls, status } = await runWorkerFixture({
+    onClone: async (name) => {
+      names.push(name);
+      throw new Error("lost connection");
+    },
+  });
+  expect(names).toHaveLength(1);
+  expect(status).toBe(0);
+  expect(calls).toContain(`DROP DATABASE IF EXISTS "${names.at(0) ?? ""}" []`);
 });
 
 test("worker failure still drops its cloned database", async () => {

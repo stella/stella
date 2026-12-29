@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -136,6 +136,7 @@ type RunPostgresWorkersOptions = PlanPostgresWorkersOptions & {
   poolMaxPerWorker?: number;
   reserve?: number;
   admin: PostgresAdmin;
+  onClone?: (name: string) => Promise<void>;
   runWorker: (options: {
     files: readonly string[];
     databaseUrl: string;
@@ -249,6 +250,7 @@ export const runPostgresWorkers = async ({
   poolMaxPerWorker = POSTGRES_TEST_POOL_MAX_PER_WORKER,
   reserve = POSTGRES_TEST_CONNECTION_RESERVE,
   admin,
+  onClone,
   runWorker,
   registerSignal = (handler) => {
     const signals = ["SIGINT", "SIGTERM"] as const;
@@ -319,6 +321,16 @@ export const runPostgresWorkers = async ({
     await admin.query(
       `CREATE DATABASE ${quoteIdentifier(databaseName)} TEMPLATE ${quoteIdentifier(template)}`,
     );
+    if (onClone) {
+      const tracked = await Result.tryPromise(async () =>
+        onClone(databaseName),
+      );
+      if (tracked.isErr()) {
+        log(
+          "Clone registration unavailable. Only normal runner cleanup applies.",
+        );
+      }
+    }
   };
 
   try {
