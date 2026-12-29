@@ -616,7 +616,7 @@ const getResponseHeader = (
     ?.at(1);
 
 const applyRetryAfterHeader = (
-  ctx: SafeHandlerLogContext,
+  ctx: Pick<SafeHandlerLogContext, "set">,
   retryAfterMs: number | undefined,
 ) => {
   const retryAfter = retryAfterHeaderValue(retryAfterMs);
