@@ -740,7 +740,8 @@ export const huKollegiumsOf = (value: string | undefined): string[] =>
  * decision carries, the migration key a legacy one does — and it is what the
  * download is addressed by. `Azonosito` alone is not an identity: the same
  * docket recurs at two courts, and the collection covers every court of the
- * country (rule 17).
+ * country (rule 17). `EgyediAzonosito` is no alias of it: two documents can
+ * carry one BHGY identifier, so it stays metadata.
  */
 export const huBhgyListingIdentity = (row: HuBhgyRow): ListingIdentity => {
   const { IndexId } = row;
@@ -751,20 +752,6 @@ export const huBhgyListingIdentity = (row: HuBhgyRow): ListingIdentity => {
   return caseNumber === undefined
     ? { type: "unidentifiable" }
     : { type: "case-number", caseNumber, language: HU_BHGY_LANGUAGE };
-};
-
-/**
- * The exact publisher keys a row exposes beside `IndexId`.
- *
- * `EgyediAzonosito` is the BHGY identifier per 29/2007. (V. 31.) IRM rendelet
- * and names the same document; emitted as an alias so an observation keyed
- * either way converges on one row (rule 20).
- */
-const aliasesOf = (row: HuBhgyRow): string[] => {
-  const alias = row.EgyediAzonosito;
-  return alias !== undefined && isPersistableSourceDocumentId(alias)
-    ? [alias]
-    : [];
 };
 
 // ── Build ────────────────────────────────────────────────
@@ -939,9 +926,6 @@ export const assembleHuBhgyDecision = async ({
     // numeral the document keeps. Both are exact, so both are stated.
     identifiers: decisionIdentifiers(caseNumber, read?.documentDocket),
     sourceDocumentId: IndexId,
-    ...(aliasesOf(row).length === 0
-      ? {}
-      : { sourceDocumentIdAliases: aliasesOf(row) }),
     court,
     country: ADAPTER_MANIFESTS[ADAPTER_KEYS.HU_BHGY].country,
     language: HU_BHGY_LANGUAGE,

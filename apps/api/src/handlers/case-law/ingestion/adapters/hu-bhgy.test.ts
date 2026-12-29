@@ -1172,6 +1172,34 @@ describe("the publisher gate", () => {
   });
 });
 
+// ── Identity ─────────────────────────────────────────────
+
+describe("the identity a decision is stored under", () => {
+  test("two documents with one BHGY identifier share no source identity", async () => {
+    const [row] = await listingFixture();
+    const shared = { ...(isRecord(row) ? row : {}), EgyediAzonosito: "K-XX-1" };
+    const built = await Promise.all(
+      ["document-a", "document-b"].map(
+        async (IndexId) =>
+          await assembleHuBhgyDecision({
+            row: normalizeHuBhgyRow({ ...shared, IndexId }),
+            document: undefined,
+            rawParts: huBhgyRawPartsOf({ ...shared, IndexId }, undefined),
+          }),
+      ),
+    );
+    const identities = built.map((outcome) =>
+      outcome.type === "unkeyable"
+        ? []
+        : [
+            outcome.decision.sourceDocumentId,
+            ...(outcome.decision.sourceDocumentIdAliases ?? []),
+          ],
+    );
+    expect(identities).toEqual([["document-a"], ["document-b"]]);
+  });
+});
+
 // ── Metadata ─────────────────────────────────────────────
 
 describe("what a stored row keeps", () => {
