@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { QueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as v from "valibot";
@@ -142,6 +143,7 @@ const stored = (
 type Server = {
   allowed: boolean;
   receipts?: Set<string>;
+  delayBody?: Promise<undefined>;
   /** Settles before a send is answered. */
   answers: Promise<undefined>;
   stored: StoredMessage[];
@@ -317,8 +319,20 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
           timestamp: 5,
         },
       ];
+      const responseBody = events
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join("");
+      const { delayBody } = state;
       return new Response(
-        events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+        delayBody
+          ? new ReadableStream<Uint8Array>({
+              async start(controller) {
+                await delayBody;
+                controller.enqueue(new TextEncoder().encode(responseBody));
+                controller.close();
+              },
+            })
+          : responseBody,
         {
           headers: {
             "content-type": "text/event-stream",
@@ -713,8 +727,13 @@ test.each([REFUSED_TEXT, EDITED])(
     const server = serve([], "offline");
     const receipts = new Set<string>();
     server.receipts = receipts;
-    const open = async () =>
+    const gate = Promise.withResolvers<undefined>();
+    // Only the edited question starts a new stream. Reopen after acceptance
+    // but before its answer arrives, while the tab still owns the live turn.
+    server.delayBody = gate.promise;
+    const open = async (queryClient?: QueryClient) =>
       await openChatThreadDomPage({
+        queryClient,
         organizationId: ORGANIZATION_ID,
         threadId: THREAD_ID,
       });
@@ -748,7 +767,12 @@ test.each([REFUSED_TEXT, EDITED])(
       true,
     );
     act(() => live.view.unmount());
-    const reopened = await open();
+    const reopened = await open(live.queryClient);
+    if (edited) {
+      const runtime = currentChatRuntime(reopened.session().activitySession);
+      expect(runtime.getSnapshot().isLoading).toBe(true);
+    }
+    await act(async () => gate.resolve(undefined));
     const expected = [
       FIRST_ID,
       FIRST_ANSWER_ID,
