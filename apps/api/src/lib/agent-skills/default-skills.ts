@@ -8,7 +8,6 @@ import { agentSkills } from "@/api/db/schema";
 import { sharedLockTimeoutSql } from "@/api/db/shared-pool-timeouts";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
 import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
-import { createErrorCapture } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -45,40 +44,48 @@ export const seedDefaultSkills = async ({
   userId,
   tx,
 }: SeedDefaultSkillsOptions): Promise<void> => {
-  const captureSeedFailure = createErrorCapture(
-    handlerErrorContext("skills.seedDefaults", {
-      source: DEFAULT_SKILL_SEED_SOURCE,
-    }),
-  );
-  const seeded = await Result.tryPromise(
-    async () =>
-      await withAggregateSavepoint(tx, async (inner) => {
-        // Owner transactions do not carry the new member's identity. The capacity
-        // function uses these settings even when the caller itself bypasses RLS.
-        const [previous] = await inner
-          .select({
-            granted: tryLockPersonalSkillCapacity({ organizationId, userId }),
-            organization: sql<string>`coalesce(current_setting('app.organization_id', true), '')`,
-            user: sql<string>`coalesce(current_setting('app.user_id', true), '')`,
-            timeout: sql<string>`current_setting('lock_timeout')`,
-          })
-          .from(sql`(SELECT 1) AS seed_context`);
-        if (!previous) {
-          panic("Missing membership transaction settings");
-        }
-        if (!previous.granted) {
-          captureSeedFailure(
-            new StarterSkillCapacityBusy({
-              message: "Personal skill capacity is busy",
-            }),
-          );
-          return;
-        }
-        await insertDefaults({ organizationId, userId, tx: inner, previous });
-      }),
+  const seeded = Result.flatten(
+    await Result.tryPromise(
+      async () =>
+        await withAggregateSavepoint(tx, async (inner) => {
+          // Owner transactions do not carry the new member's identity. The capacity
+          // function uses these settings even when the caller itself bypasses RLS.
+          const [previous] = await inner
+            .select({
+              granted: tryLockPersonalSkillCapacity({ organizationId, userId }),
+              organization: sql<string>`coalesce(current_setting('app.organization_id', true), '')`,
+              user: sql<string>`coalesce(current_setting('app.user_id', true), '')`,
+              timeout: sql<string>`current_setting('lock_timeout')`,
+            })
+            .from(sql`(SELECT 1) AS seed_context`);
+          if (!previous) {
+            panic("Missing membership transaction settings");
+          }
+          if (!previous.granted) {
+            return Result.err(
+              new StarterSkillCapacityBusy({
+                message: "Personal skill capacity is busy",
+              }),
+            );
+          }
+          await insertDefaults({ organizationId, userId, tx: inner, previous });
+          return Result.ok();
+        }),
+    ),
   );
   if (Result.isError(seeded)) {
-    captureSeedFailure(seeded.error);
+    // Migrations load this module without telemetry settings. Even a failed
+    // reporter must leave the caller's admission transaction intact.
+    const reported = await Result.tryPromise(async () => {
+      const { captureError } = await import("@/api/lib/analytics/capture");
+      captureError(
+        seeded.error,
+        handlerErrorContext("skills.seedDefaults", {
+          source: DEFAULT_SKILL_SEED_SOURCE,
+        }),
+      );
+    });
+    reported.unwrapOr(undefined);
   }
 };
 

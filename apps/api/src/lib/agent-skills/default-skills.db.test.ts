@@ -4,15 +4,18 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { member } from "@/api/db/auth-schema";
 import { agentSkills, auditLogs } from "@/api/db/schema";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
+import * as capture from "@/api/lib/analytics/capture";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { getAuth } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -21,6 +24,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import * as capacity from "@/api/lib/skills/capacity";
 import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
@@ -161,6 +165,40 @@ describe("default skills for a new membership", () => {
       organizationId,
       userId: brandPersistedUserId(invitee.userId),
     });
+  });
+
+  test("membership commits when both starter seeding and reporting fail", async () => {
+    const owner = await signInHuman(
+      `default-skills-report-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const read = spyOn(
+      capacity,
+      "availablePrivateSkills",
+    ).mockRejectedValueOnce(new TypeError("Capacity unavailable"));
+    const report = spyOn(capture, "captureError").mockImplementation(() => {
+      throw new TypeError("Capture unavailable");
+    });
+    try {
+      const organizationId = await createOrganization(owner);
+      const userId = brandPersistedUserId(owner.userId);
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(
+        await testDb
+          .select({ id: member.userId })
+          .from(member)
+          .where(
+            and(
+              eq(member.organizationId, organizationId),
+              eq(member.userId, userId),
+            ),
+          ),
+      ).toEqual([{ id: userId }]);
+      expect(await memberSkills({ organizationId, userId })).toEqual([]);
+      expect(await skillCreationAudits({ organizationId, userId })).toEqual([]);
+    } finally {
+      report.mockRestore();
+      read.mockRestore();
+    }
   });
 
   test("seeding the same membership again writes nothing", async () => {
