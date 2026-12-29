@@ -13,10 +13,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import type { SkillLastChange } from "@/components/chat-editor-slash-items";
 import { SkillAuthorByline } from "@/components/chat/skill-author";
-import {
-  LibraryUsageMark,
-  useLibraryUsageLabel,
-} from "@/features/knowledge/views/library-usage-mark";
+import { useLibraryRecentUsageLabel } from "@/features/knowledge/views/library-usage-mark";
 import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
 
 /** Long enough that moving past a row does not flash its preview card. */
@@ -46,12 +43,12 @@ export const SkillPreviewCard = ({
   usage,
 }: SkillPreviewCardProps) => {
   const [open, setOpen] = useState(false);
-  const formatUsageLabel = useLibraryUsageLabel();
+  const formatRecentUsageLabel = useLibraryRecentUsageLabel();
 
   const trimmedDescription = description.trim();
   const hasAuthor = lastChange.type !== "unknown";
   const hasUsage = usage !== undefined && usage.uses > 0;
-  const usageLabel = hasUsage ? formatUsageLabel(usage) : null;
+  const usageLabel = hasUsage ? formatRecentUsageLabel(usage) : null;
   const showFooter = hasAuthor || hasUsage;
 
   return (
@@ -83,6 +80,7 @@ export const SkillPreviewCard = ({
           {trimmedDescription.length > 0 ? (
             <TruncatedText
               className="text-muted-foreground text-xs leading-relaxed text-pretty"
+              data-slot="skill-preview-card-description"
               hint={false}
               lines={4}
               render={<BidiText as="p" />}
@@ -92,16 +90,17 @@ export const SkillPreviewCard = ({
           ) : null}
           {showFooter ? (
             <div
-              className="border-border/60 text-muted-foreground flex min-w-0 items-center justify-between gap-3 border-t pt-2 text-xs"
+              className="border-border/60 text-muted-foreground flex min-w-0 flex-col gap-1.5 border-t pt-2 text-xs"
               data-slot="skill-preview-card-footer"
             >
-              {hasAuthor ? (
-                <SkillAuthorByline author={lastChange} />
-              ) : (
-                <span aria-hidden="true" />
-              )}
-              {hasUsage && usageLabel !== null ? (
-                <LibraryUsageMark label={usageLabel} usage={usage} />
+              {hasAuthor ? <SkillAuthorByline author={lastChange} /> : null}
+              {usageLabel !== null ? (
+                <p
+                  className="text-muted-foreground text-xs leading-snug text-pretty"
+                  data-slot="skill-preview-card-usage"
+                >
+                  {usageLabel}
+                </p>
               ) : null}
             </div>
           ) : null}

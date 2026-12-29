@@ -43,6 +43,7 @@ export const LandingButton = ({
 );
 
 type LandingItemTextProps = {
+  hint?: boolean;
   icon?: ReactElement;
   iconTone?: "muted" | "matter" | undefined;
   meta?: ReactNode | undefined;
@@ -50,6 +51,7 @@ type LandingItemTextProps = {
 };
 
 export const LandingItemText = ({
+  hint = true,
   icon,
   iconTone = "muted",
   meta,
@@ -64,12 +66,13 @@ export const LandingItemText = ({
     <span className="min-w-0 flex-1">
       <TruncatedText
         className="text-foreground text-sm font-medium"
+        hint={hint}
         render={<BidiText as="span" />}
       >
         {title}
       </TruncatedText>
       {meta !== undefined && meta !== null ? (
-        <TruncatedText className="text-muted-foreground text-xs">
+        <TruncatedText className="text-muted-foreground text-xs" hint={hint}>
           {meta}
         </TruncatedText>
       ) : null}

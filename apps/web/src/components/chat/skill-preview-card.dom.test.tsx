@@ -117,8 +117,15 @@ describe("SkillPreviewCard", () => {
       card?.querySelector('[data-slot="skill-author-byline"]'),
     ).not.toBeNull();
     expect(card?.textContent).toContain("Petra Novotná");
-    expect(card?.querySelector('[data-slot="library-usage"]')).not.toBeNull();
-    expect(card?.textContent).toContain("14");
+    const usageLine = card?.querySelector(
+      '[data-slot="skill-preview-card-usage"]',
+    );
+    expect(usageLine).not.toBeNull();
+    expect(usageLine?.textContent).toBe(
+      "14 uses by 4 people in the last 90 days",
+    );
+    expect(card?.textContent).not.toContain("28 uses in all");
+    expect(card?.querySelector('[data-slot="library-usage"]')).toBeNull();
   });
 
   test("stella-authored skill shows the stella mark and label", async () => {
@@ -137,7 +144,9 @@ describe("SkillPreviewCard", () => {
     expect(byline).not.toBeNull();
     expect(byline?.textContent).toContain(messages.catalogue.firstParty);
     expect(byline?.querySelector("svg")).not.toBeNull();
-    expect(card?.querySelector('[data-slot="library-usage"]')).toBeNull();
+    expect(
+      card?.querySelector('[data-slot="skill-preview-card-usage"]'),
+    ).toBeNull();
   });
 
   test("unknown author, zero usage and empty description omit their sections", async () => {
@@ -154,9 +163,14 @@ describe("SkillPreviewCard", () => {
 
     const card = popup();
     expect(card?.textContent).toContain("Commercial lease review");
+    expect(
+      card?.querySelector('[data-slot="skill-preview-card-description"]'),
+    ).toBeNull();
     expect(card?.querySelector("p")).toBeNull();
     expect(card?.querySelector('[data-slot="skill-author-byline"]')).toBeNull();
-    expect(card?.querySelector('[data-slot="library-usage"]')).toBeNull();
+    expect(
+      card?.querySelector('[data-slot="skill-preview-card-usage"]'),
+    ).toBeNull();
     expect(
       card?.querySelector('[data-slot="skill-preview-card-footer"]'),
     ).toBeNull();

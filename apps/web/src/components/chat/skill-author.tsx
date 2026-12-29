@@ -2,12 +2,10 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
-import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import type { SkillLastChange } from "@/components/chat-editor-slash-items";
 import { StellaMark } from "@/components/stella-mark";
-import Tooltip from "@/components/tooltip";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import { getDisplayName } from "@/lib/get-display-name";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -101,12 +99,10 @@ const SkillAuthorMark = ({
   }
 };
 
-const AVATAR_TRIGGER_CLASS = "inline-flex shrink-0";
-
 /**
- * Compact skill-author avatar for list rows, revealing the author and edit
- * time in a tooltip on hover or focus. Renders nothing when the author is
- * unknown.
+ * Compact skill-author avatar for list rows, exposing the author label to
+ * screen readers without adding a tooltip or repeating initials. Renders
+ * nothing when the author is unknown.
  */
 export const SkillAuthorAvatar = ({ author }: { author: SkillLastChange }) => {
   const resolved = useResolvedSkillAuthor(author);
@@ -114,12 +110,12 @@ export const SkillAuthorAvatar = ({ author }: { author: SkillLastChange }) => {
     return null;
   }
   return (
-    <Tooltip
-      content={resolved.label}
-      render={<span className={AVATAR_TRIGGER_CLASS} />}
-    >
-      <SkillAuthorMark author={resolved} size="md" />
-    </Tooltip>
+    <span className="inline-flex shrink-0" data-slot="skill-author-avatar">
+      <span aria-hidden="true" className="inline-flex">
+        <SkillAuthorMark author={resolved} size="md" />
+      </span>
+      <span className="sr-only">{resolved.label}</span>
+    </span>
   );
 };
 
@@ -137,10 +133,15 @@ export const SkillAuthorByline = ({ author }: { author: SkillLastChange }) => {
       className="flex min-w-0 items-center gap-1.5"
       data-slot="skill-author-byline"
     >
-      <SkillAuthorMark author={resolved} size="sm" />
-      <TruncatedText hint={false} render={<BidiText as="span" />}>
+      <span aria-hidden="true" className="inline-flex shrink-0">
+        <SkillAuthorMark author={resolved} size="sm" />
+      </span>
+      <BidiText
+        as="span"
+        className="min-w-0 leading-snug text-pretty wrap-anywhere"
+      >
         {resolved.label}
-      </TruncatedText>
+      </BidiText>
     </span>
   );
 };
