@@ -245,6 +245,8 @@
     "noLabel": "Nincs címke",
     "peopleInDocument": "{count, plural, one {# személy a dokumentumban} other {# személy a dokumentumban}}",
     "recoveryDraftExpiry": "A másolat letöltésének határideje: {expiresAt}.",
+    "recoveryDraftKeptUntil": "Megőrzési határidő: {keptUntil}",
+    "recoveryDraftSavedAt": "Mentve: {savedAt}",
     "recoveryDraftStartedFrom": "Kiinduló verzió: {version, number}",
     "recoveryDrafts": "Mentett piszkozatok",
     "recoveryDraftsEmpty": "Ebben az ügyben nincs az Ön számára mentett piszkozat.",

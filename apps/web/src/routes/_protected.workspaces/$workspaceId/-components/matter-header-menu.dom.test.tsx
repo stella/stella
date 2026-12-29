@@ -11,8 +11,10 @@ GlobalRegistrator.register({
 const originalFetch = globalThis.fetch;
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+// An answer is rendered before `act` ends, so "still absent" is a finding.
+notifyManager.setScheduler((notify) => notify());
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -111,6 +113,8 @@ const mount = async (answer: () => Promise<Response>) => {
   return {
     listed,
     reading: () => queryClient.isFetching() > 0,
+    refresh: async () =>
+      await act(async () => await queryClient.invalidateQueries()),
     open: async () => {
       fireEvent.click(trigger);
       await screen.findByRole("menuitem", { name: messages.common.delete });
@@ -140,6 +144,29 @@ test("the saved drafts are asked for when the menu opens and added below the res
   );
   expect(menu.items()).toEqual([...before, SAVED_DRAFTS]);
 });
+
+test.each([
+  ["none", []],
+  ["one", [DRAFT]],
+])(
+  "a refused refresh leaves no saved drafts in the open menu, after %s",
+  async (_case, drafts) => {
+    let refused = false;
+    const menu = await mount(async () =>
+      refused
+        ? Response.json({ message: "Forbidden" }, { status: 403 })
+        : Response.json({ drafts, nextCursor: null }),
+    );
+    await menu.open();
+    await waitFor(() => expect(menu.reading()).toBe(false));
+    expect(menu.items().includes(SAVED_DRAFTS)).toBe(drafts.length > 0);
+
+    refused = true;
+    await menu.refresh();
+    expect(menu.listed).toEqual([LIST, LIST]);
+    expect(menu.items()).not.toContain(SAVED_DRAFTS);
+  },
+);
 
 test.each([
   ["there is none", () => Response.json({ drafts: [], nextCursor: null })],

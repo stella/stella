@@ -245,6 +245,8 @@
     "noLabel": "Silt puudub",
     "peopleInDocument": "{count, plural, one {Dokumendis on # inimene} other {Dokumendis on # inimest}}",
     "recoveryDraftExpiry": "Koopia saab alla laadida kuni {expiresAt}.",
+    "recoveryDraftKeptUntil": "Säilib kuni {keptUntil}",
+    "recoveryDraftSavedAt": "Salvestatud {savedAt}",
     "recoveryDraftStartedFrom": "Aluseks versioon {version, number}",
     "recoveryDrafts": "Salvestatud mustandid",
     "recoveryDraftsEmpty": "Selles toimikus pole teie jaoks salvestatud mustandeid.",

@@ -155,6 +155,23 @@ test("the matter's list asks for the whole matter and says when it is empty", as
   expect(calls).toEqual([`GET /v1/entities/${workspaceId}/recovery-drafts`]);
 });
 
+test("a draft on the matter's page says until when it is kept, and the rest behind its name", async () => {
+  const { view } = mount(
+    "member",
+    () => Response.json({ drafts: [OWN], nextCursor: null }),
+    "en",
+    null,
+  );
+  const name = await view.findByRole("button", { name: OWN.fileName });
+  expect(view.getByRole("listitem").textContent).toBe(
+    `${OWN.fileName}Kept until May 4, 2026${messages.common.download}`,
+  );
+
+  fireEvent.click(name);
+  await view.findByText("Started from version 3");
+  expect(view.getByText(/^Saved Apr 4, 2026/u).textContent).toContain("kB");
+});
+
 test("drafts beyond the first page are loaded on request", async () => {
   const cursors: (string | null)[] = [];
   const { view } = mount(

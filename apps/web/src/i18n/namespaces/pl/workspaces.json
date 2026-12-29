@@ -245,6 +245,8 @@
     "noLabel": "Brak oznaczenia",
     "peopleInDocument": "{count, plural, one {# osoba w dokumencie} few {# osoby w dokumencie} many {# osób w dokumencie} other {# osoby w dokumencie}}",
     "recoveryDraftExpiry": "Kopię można pobrać do {expiresAt}.",
+    "recoveryDraftKeptUntil": "Dostępna do {keptUntil}",
+    "recoveryDraftSavedAt": "Zapisano {savedAt}",
     "recoveryDraftStartedFrom": "Na podstawie wersji {version, number}",
     "recoveryDrafts": "Zapisane wersje robocze",
     "recoveryDraftsEmpty": "W tej sprawie nie ma zapisanych wersji roboczych dla Ciebie.",

@@ -7,7 +7,7 @@ import { MenuItem, MenuSeparator } from "@stll/ui/menu";
 
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { queryView } from "@/lib/query-view.logic";
+import { queryView, queryViewError } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
 
@@ -23,7 +23,7 @@ export const SavedDraftsMenuItem = ({
 }: SavedDraftsMenuItemProps) => {
   const role = queryView(useQuery(roleOptions));
   useQueryViewError(role, "SavedDraftsMenuItem:role");
-  return role.type === "items" ? (
+  return role.type === "items" && queryViewError(role) === undefined ? (
     <ListedDraftsItem role={role.items} workspaceId={workspaceId} />
   ) : null;
 };
@@ -49,13 +49,16 @@ const ListedDraftsItem = ({
     },
   );
   useQueryViewError(view, "SavedDraftsMenuItem:list");
-  if (view.type !== "items") {
+  // A refusal after a permission change takes back what was listed before.
+  if (view.type !== "items" || queryViewError(view) !== undefined) {
     return null;
   }
   return (
     <>
       <MenuSeparator />
+      {/* A longer name wraps: widening the open menu would shift the others. */}
       <MenuItem
+        className="contain-inline-size"
         render={
           <Link
             params={{ workspaceId }}

@@ -245,6 +245,8 @@
     "noLabel": "Keine Bezeichnung",
     "peopleInDocument": "{count, plural, one {# Person im Dokument} other {# Personen im Dokument}}",
     "recoveryDraftExpiry": "Kopie bis {expiresAt} herunterladen.",
+    "recoveryDraftKeptUntil": "Verfügbar bis {keptUntil}",
+    "recoveryDraftSavedAt": "Gespeichert am {savedAt}",
     "recoveryDraftStartedFrom": "Ausgehend von Version {version, number}",
     "recoveryDrafts": "Gespeicherte Entwürfe",
     "recoveryDraftsEmpty": "In dieser Akte gibt es keine gespeicherten Entwürfe für Sie.",

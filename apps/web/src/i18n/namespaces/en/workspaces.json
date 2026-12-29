@@ -245,6 +245,8 @@
     "noLabel": "No label",
     "peopleInDocument": "{count, plural, one {# person in the document} other {# people in the document}}",
     "recoveryDraftExpiry": "Download a copy by {expiresAt}.",
+    "recoveryDraftKeptUntil": "Kept until {keptUntil}",
+    "recoveryDraftSavedAt": "Saved {savedAt}",
     "recoveryDraftStartedFrom": "Started from version {version, number}",
     "recoveryDrafts": "Saved drafts",
     "recoveryDraftsEmpty": "There are no saved drafts for you in this matter.",

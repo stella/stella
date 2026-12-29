@@ -245,6 +245,8 @@
     "noLabel": "Nėra žymės",
     "peopleInDocument": "{count, plural, one {Dokumente # žmogus} few {Dokumente # žmonės} many {Dokumente # žmogaus} other {Dokumente # žmonių}}",
     "recoveryDraftExpiry": "Kopiją galite atsisiųsti iki {expiresAt}.",
+    "recoveryDraftKeptUntil": "Saugomas iki {keptUntil}",
+    "recoveryDraftSavedAt": "Įrašyta {savedAt}",
     "recoveryDraftStartedFrom": "Pradėta nuo {version, number} versijos",
     "recoveryDrafts": "Įrašyti juodraščiai",
     "recoveryDraftsEmpty": "Šioje byloje jums skirtų įrašytų juodraščių nėra.",
