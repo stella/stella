@@ -940,6 +940,7 @@
     "sendErrorModelUnavailable": "The configured AI model is no longer available. Ask your workspace admin to update the model in organization settings.",
     "sendErrorNotStarted": "The chat is still busy. Wait a moment and try again.",
     "sendErrorPdfHiddenText": "A PDF contains text you cannot see, and stella could not leave it out. Ask for a clean copy, or send your message without the file.",
+    "sendErrorPdfNotChecked": "stella could not check a PDF, so your message was not sent. The file may need a password, be damaged or be very long. Attach a copy without a password or a shorter one, or send your message without the file.",
     "sendErrorPreparationFailed": "Your message could not be prepared. Reopen the chat and try again.",
     "sendErrorProviderBilling": "The AI provider reported a billing problem. Contact your workspace admin.",
     "sendErrorProviderCredentialsRejected": "The AI provider rejected the configured credentials. Ask your workspace admin to check the API key in organization settings.",

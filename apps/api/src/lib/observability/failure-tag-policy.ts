@@ -507,6 +507,7 @@ export const TAGGED_FAILURE_REASON = {
   PdfEngineError: "tagged_failure",
   PdfFirstPageError: "tagged_failure",
   PdfHiddenTextFindingsError: "tagged_failure",
+  PdfNotCheckedError: "tagged_failure",
   PdfReadError: "tagged_failure",
   PdfRenderError: "tagged_failure",
   PdfRenderInputError: "tagged_failure",

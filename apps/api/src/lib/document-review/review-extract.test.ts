@@ -13,7 +13,6 @@ import type {
   ReviewAsk,
 } from "@/api/lib/document-review/review-extract";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
-import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { brandDerivedPropertyId } from "@/api/lib/safe-id-boundaries";
 import type { WorkflowDataOutput } from "@/api/lib/workflow/ai-generate-batch";
 import type { PreparedInputFile } from "@/api/lib/workflow/generate-batch";
@@ -25,8 +24,9 @@ import type {
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
 import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { createTestModelPdf } from "@/api/tests/helpers/model-pdf";
 
-const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
+const modelPdf = await createTestModelPdf();
 
 const field = (id: string): SafeId<"field"> => toSafeId<"field">(id);
 

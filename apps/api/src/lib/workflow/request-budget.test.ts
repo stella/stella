@@ -8,7 +8,6 @@ import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { DocumentTooLargeError } from "@/api/lib/errors/tagged-errors";
-import { ModelPdf } from "@/api/lib/files/visible-pdf";
 import { logger } from "@/api/lib/observability/logger";
 import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
 import {
@@ -26,8 +25,9 @@ import {
   PROMPT_INPUT_TRUNCATED_EVENT,
   requestBudgetBytes,
 } from "@/api/lib/workflow/request-budget";
+import { createTestModelPdf } from "@/api/tests/helpers/model-pdf";
 
-const modelPdf = (await ModelPdf.read(new Uint8Array([1, 2, 3]))).unwrap();
+const modelPdf = await createTestModelPdf();
 
 const block = (id: string, text: string): FolioAIBlock => ({
   id,

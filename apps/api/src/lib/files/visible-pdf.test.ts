@@ -58,15 +58,8 @@ describe("the PDF worker's visible operation", () => {
 
   test("gives a model the source itself when nothing is hidden", async () => {
     const source = contract({ hides: false });
-    const { bytes, check } = (await ModelPdf.read(source)).unwrap();
+    const { bytes } = (await ModelPdf.read(source)).unwrap();
     expect(bytes).toEqual(source);
-    expect(check).toEqual({
-      status: "read",
-      pageCount: 2,
-      hidden: [],
-      hiddenTotal: 0,
-      shown: null,
-    });
   });
 
   test("names why a file could not be checked", async () => {
@@ -77,15 +70,33 @@ describe("the PDF worker's visible operation", () => {
     });
   });
 
-  test("passes a file it could not check, and says so", async () => {
-    const source = contract({ hides: true });
-    const { bytes, check } = (
-      await ModelPdf.read(source, {
-        timeoutMs: 1, // timeout under test
-      })
-    ).unwrap();
-    expect(bytes).toEqual(source);
-    expect(check).toEqual({ status: "unfinished" });
+  test("a model gets no file whose check did not finish", async () => {
+    const read = await ModelPdf.read(contract({ hides: false }), {
+      timeoutMs: 1, // timeout under test
+    });
+    expect(read.isErr() && read.error._tag).toBe("PdfNotCheckedError");
+  });
+
+  test("a model gets no file the check cannot read", async () => {
+    const read = await ModelPdf.read(new TextEncoder().encode("not a PDF"));
+    expect(read.isErr() && read.error._tag).toBe("PdfNotCheckedError");
+  });
+
+  test("a page that cannot be compared goes as a picture, the others as they are", async () => {
+    const fixture = new PdfFixture();
+    fixture.addPage().drawText("First page", { x: 72, y: 700, size: 12 });
+    fixture
+      .addPage()
+      .operators(
+        `1 g BT /Helvetica 900 Tf ${"1 0 0 1 0 100 Tm (M) Tj ".repeat(5000)} ET`,
+      );
+    const source = fixture.bytes();
+    expect((await readVisiblePdf(source)).unwrap()).toEqual({
+      status: "refused",
+      reason: "too_complex",
+    });
+    const { bytes } = (await ModelPdf.read(source)).unwrap();
+    expect(await textOf(bytes)).toEqual(["First page", ""]);
   });
 
   test("a very long hidden text is listed in part and left out in full", async () => {

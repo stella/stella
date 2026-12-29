@@ -99,7 +99,7 @@ import {
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { createUserFileKey } from "@/api/lib/files/utils";
-import { ModelPdf } from "@/api/lib/files/visible-pdf";
+import { ModelPdf, PdfNotCheckedError } from "@/api/lib/files/visible-pdf";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -595,8 +595,10 @@ export const readChatModelPdf = async (bytes: Uint8Array) =>
     (cause) =>
       new HandlerError({
         status: 422,
-        code: CHAT_INPUT_REFUSAL_CODE.pdfHiddenText,
-        message: "The PDF contains hidden text that could not be left out",
+        code: PdfNotCheckedError.is(cause)
+          ? CHAT_INPUT_REFUSAL_CODE.pdfNotChecked
+          : CHAT_INPUT_REFUSAL_CODE.pdfHiddenText,
+        message: cause.message,
         cause,
       }),
   );
