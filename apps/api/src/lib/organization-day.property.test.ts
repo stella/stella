@@ -307,7 +307,7 @@ describe("organization day (properties)", () => {
         "an organization without a stored zone takes its primary jurisdiction's day",
         fc.property(
           moment,
-          fc.constantFrom("CZ", "SK", "DE", "US", "GB", "PL"),
+          fc.constantFrom(...(["CZ", "SK", "DE", "US", "GB", "PL"] as const)),
           async ({ at }, countryCode) => {
             const asOf = await resolveWorkAsOf({
               asOf: undefined,
@@ -321,10 +321,15 @@ describe("organization day (properties)", () => {
               organizationId: ids.orgA,
               at,
             });
-            const expectedZone =
-              countryCode === "CZ" || countryCode === "SK"
-                ? "Europe/Prague"
-                : "UTC";
+            // Independent examples for sole, primary and ambiguous zones.
+            const expectedZone = {
+              CZ: "Europe/Prague",
+              SK: "Europe/Bratislava",
+              DE: "Europe/Berlin",
+              US: "UTC",
+              GB: "Europe/London",
+              PL: "Europe/Warsaw",
+            }[countryCode];
             expect(asOf.unwrap()).toBe(
               localDateOracle(expectedZone, at.epochMilliseconds),
             );
