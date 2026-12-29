@@ -760,8 +760,11 @@ export const classifyRejectedProviderRequest = (
   }
 };
 
-export const classifyAIBoundaryFailure = (error: unknown): AIErrorKind => {
-  const kind = classifyAIError(error);
+export const classifyAIBoundaryFailure = (
+  error: unknown,
+  /** A kind the caller read from more than the error, such as its model. */
+  kind: AIErrorKind = classifyAIError(error),
+): AIErrorKind => {
   if (kind !== "unknown" && typeof error === "object" && error !== null) {
     classifyFailure(error, AI_ERROR_KIND_FAILURE_REASON[kind]);
   }
