@@ -514,12 +514,13 @@ test("template prompts offer precisely the unbound methods the field reader can 
     expect(
       await call({ query: { promptCatalog: "team", workspaceId: ids.wsA2 } }),
     ).toMatchObject({ code: 404 });
+    const plain = skillIds.get("plain");
+    if (plain === undefined) {
+      throw new TypeError("Expected the seeded plain skill");
+    }
     const expected = new Map([
       [team, { slug: sharedSlug, body: "Shared method" }],
-      [
-        skillIds.get("plain"),
-        { slug: SKILL.plain.slug, body: `Follow ${SKILL.plain.slug}.` },
-      ],
+      [plain, { slug: SKILL.plain.slug, body: `Follow ${SKILL.plain.slug}.` }],
     ]);
     const offered = new Set(result.catalogIds);
     expect(offered).toEqual(new Set(expected.keys()));
