@@ -2061,6 +2061,9 @@ export const TOOLING_ENV_KEYS = new Set([
   "ARMED",
   // ci-plan: the event's record that the pull request's head lives in a fork.
   "HEAD_REPO_FORK",
+  // ci-plan in a merge group: the entry ahead and the branch whose rules it reads.
+  "ENTRY_BASE_SHA",
+  "MERGE_GROUP_BASE_REF",
   "TESTED_TREE",
   "WORKFLOW_TREE",
   "PRODUCT_MEDIA_S3_BUCKET",

@@ -1088,6 +1088,10 @@ jobs:
           BASE_SHA: ${{ steps.target-base.outputs.base_sha }}
           EVENT_NAME: ${{ github.event_name }}
           PR_TITLE: ${{ github.event.pull_request.title }}
+          # The desktop jobs alone compare against the entry ahead.
+          ENTRY_BASE_SHA: ${{ steps.patch-id.outputs.entry_base_sha }}
+          MERGE_GROUP_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          GH_TOKEN: ${{ github.event_name == 'merge_group' && github.token || '' }}
           SUITE_DEPTH: ${{ steps.depth.outputs.suite_depth }}
           ARMED: ${{ steps.completed-depth.outputs.armed }}
           HEAD_REPO_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
