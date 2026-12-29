@@ -1,6 +1,6 @@
 {
   "identifier": "dictation-preview",
-  "description": "Panel under the status icon that shows the running transcript while the dictation key is held",
+  "description": "Dictation preview and hands-free recording controls",
   "windows": ["dictation-preview"],
   "permissions": [
     "core:event:allow-listen",
@@ -10,6 +10,8 @@
     "allow-set-desktop-language",
     "allow-account-record-use",
     "allow-desktop-report-error",
-    "allow-dictation-preview-get-snapshot"
+    "allow-dictation-preview-get-snapshot",
+    "allow-dictation-preview-control",
+    "allow-dictation-preview-drag"
   ]
 }
