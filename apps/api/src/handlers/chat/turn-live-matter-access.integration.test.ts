@@ -434,7 +434,7 @@ describe("a chat turn whose sender leaves the matter while it runs", () => {
   test.each([
     {
       asked: saveCall("Waiting draft"),
-      refusal: "This matter is missing a file property",
+      refusal: "Matter not found or not accessible",
       stored: "Waiting draft.docx",
     },
     {
