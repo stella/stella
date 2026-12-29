@@ -1110,6 +1110,25 @@ describe("suggestions", () => {
     ]);
   });
 
+  test("an entry in several pieces shows its minutes on none of them", () => {
+    const pieces = [
+      { start: at(0), end: at(20), entryId: "entry-1" },
+      { start: at(40), end: at(60), entryId: "entry-1" },
+    ];
+    const entry = {
+      id: "entry-1",
+      matterId: LEASE.id,
+      matterName: LEASE.name,
+      durationMinutes: 40,
+    };
+    const minutesOf = (ranges: typeof pieces) =>
+      draftedBlocks(ranges, [entry], new Map([[LEASE.id, LEASE]])).map(
+        ({ durationMinutes }) => durationMinutes,
+      );
+    expect(minutesOf(pieces)).toEqual([null, null]);
+    expect(minutesOf(pieces.slice(0, 1))).toEqual([40]);
+  });
+
   test("entries sharing a recording show their own saved matters", () => {
     const range = { start: at(0), end: at(20) };
     const markers = [

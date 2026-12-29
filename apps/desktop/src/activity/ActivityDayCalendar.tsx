@@ -695,7 +695,7 @@ export function useActivityDaySession({
    * for the day. */
   const [chosenMatterIds, setChosenMatterIds] = useState<readonly string[]>([]);
   const savedIds = new Set(
-    snapshot.draftedEntries.map(({ entryId }) => entryId),
+    [...snapshot.draftedEntries, ...localDrafts].map(({ entryId }) => entryId),
   );
   const savedMatterIds =
     elsewhere.dayEntries.type === "ready"

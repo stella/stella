@@ -1128,12 +1128,11 @@ export const draftedBlocks = (
           color: known?.color ?? null,
         }
       : (known ?? null);
-    return contiguousRuns(ranges).map((run) => ({
-      ...run,
-      entryId,
-      matter,
-      durationMinutes: saved?.durationMinutes ?? null,
-    }));
+    const runs = contiguousRuns(ranges);
+    // The minutes are the whole entry's, so no one piece of several shows them.
+    const durationMinutes =
+      runs.length === 1 ? (saved?.durationMinutes ?? null) : null;
+    return runs.map((run) => ({ ...run, entryId, matter, durationMinutes }));
   });
 };
 
