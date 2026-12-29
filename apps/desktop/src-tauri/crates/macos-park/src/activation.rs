@@ -1,10 +1,10 @@
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, available};
+use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol};
+use objc2::{MainThreadMarker, Message, available};
 use objc2_app_kit::{
   NSApplication, NSApplicationActivationOptions, NSEvent, NSEventMask,
-  NSRunningApplication, NSWindow, NSWindowStyleMask,
+  NSRunningApplication, NSView, NSWindow, NSWindowStyleMask,
 };
 use std::cell::{OnceCell, RefCell};
 use std::ptr::NonNull;
@@ -59,15 +59,20 @@ pub enum EditingWindowActivation {
 /// ring. A non-activating panel cannot serve here: making one key lets the
 /// app's window take keystrokes while the app stays inactive.
 ///
+/// The page is made the first responder as well: a window built out of sight,
+/// as the prewarmed editor is, holds the keyboard itself, and WebKit then
+/// matches no `:focus` and draws no caret however active the app is.
+///
 /// From macOS 14 activation is cooperative: `activate()` is a request the
 /// system honours "after considering the user's intent and larger system
 /// context"
 /// (<https://developer.apple.com/documentation/appkit/passing-control-from-one-app-to-another-with-cooperative-activation>),
 /// and it "doesn't guarantee app activation"
 /// (<https://developer.apple.com/documentation/appkit/nsapplication/activate()>).
-/// Callers therefore request it while handling the user's own action. Before
-/// macOS 14, `activate(ignoringOtherApps: true)` activates "regardless" of the
-/// active app
+/// Callers therefore request it while handling the user's own action, and
+/// `activate(ignoringOtherApps: true)` is asked too, the request behind every
+/// other window stella opens (tao's `set_focus`). Before macOS 14 it activates
+/// "regardless" of the active app
 /// (<https://developer.apple.com/documentation/appkit/nsapplication/activate(ignoringotherapps:)>).
 pub(crate) fn activate_with_key_window(
   application: &NSApplication,
@@ -76,7 +81,38 @@ pub(crate) fn activate_with_key_window(
   // "When you send a makeKey() message to an NSWindow object, you ensure that
   // it's the key window when the app is active" (activate(ignoringOtherApps:)).
   ns_window.makeKeyAndOrderFront(None);
+  focus_page(ns_window);
   activate(application)
+}
+
+/// Makes the page in `ns_window` its first responder when the window itself, or
+/// a view around the page, holds the keyboard. A control that took the keyboard
+/// on its own keeps it.
+fn focus_page(ns_window: &NSWindow) {
+  let Some(page) = ns_window
+    .contentView()
+    .and_then(|content| page_in(&content))
+  else {
+    return;
+  };
+  let held_elsewhere = ns_window
+    .firstResponder()
+    .and_then(|responder| responder.downcast::<NSView>().ok())
+    .is_some_and(|view| {
+      std::ptr::eq::<NSView>(&*view, &*page) || !page.isDescendantOf(&view)
+    });
+  if !held_elsewhere {
+    ns_window.makeFirstResponder(Some(&page));
+  }
+}
+
+/// The web view at or under `view`.
+fn page_in(view: &NSView) -> Option<Retained<NSView>> {
+  let web_view = AnyClass::get(c"WKWebView")?;
+  if view.isKindOfClass(web_view) {
+    return Some(view.retain());
+  }
+  view.subviews().iter().find_map(|child| page_in(&child))
 }
 
 /// Requests activation for a dialog of the system's own, which opens without
@@ -97,11 +133,10 @@ fn activate(application: &NSApplication) -> ActivationRequest {
   }
   if available!(macos = 14.0) {
     application.activate();
-    return ActivationRequest::Requested;
   }
   #[allow(
     deprecated,
-    reason = "activate() exists from macOS 14; this branch runs only below it"
+    reason = "the system may decline activate() for an app outside the Dock"
   )]
   application.activateIgnoringOtherApps(true);
   ActivationRequest::Requested
@@ -186,10 +221,16 @@ fn activate_for_input(
   event: &NSEvent,
 ) -> InputActivation {
   let application = NSApplication::sharedApplication(main_thread);
+  let event_window = event.window(main_thread);
   if application.isActive() {
+    // An active app is not enough: input that reaches the editor while its
+    // window holds the keyboard would be swallowed, with no caret drawn.
+    if let Some(ns_window) = event_window.filter(|window| is_editing_window(window)) {
+      focus_page(&ns_window);
+    }
     return InputActivation::AlreadyActive;
   }
-  let Some(ns_window) = event.window(main_thread) else {
+  let Some(ns_window) = event_window else {
     return InputActivation::NotEditingWindow;
   };
   if ns_window
