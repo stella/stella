@@ -12,6 +12,7 @@ import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets
 import { watchColleague } from "./evidence";
 import { CORE_WORKFLOW } from "./workflows";
 
+const OWNER = "Milan Doubek";
 const COLLEAGUE = "Irena Kalina";
 const QUESTION =
   "Summarize the indemnity cap and survival period for the Northwind supply agreement.";
@@ -23,6 +24,7 @@ test(
   { tag: CORE_WORKFLOW.chatShare },
   async ({ browser, browserErrors, colleague: member, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+    await nameSignedInUser(request, OWNER);
     await nameSignedInUser(member.api, COLLEAGUE);
 
     await page.goto("/chat", { waitUntil: "commit" });
@@ -115,7 +117,8 @@ test(
       ).toBeVisible(ready);
       await expect(
         colleague.getByText(
-          messages.chat.share.readerFooter.split("{name}")[0],
+          messages.chat.share.readerFooter.replace("{name}", () => OWNER),
+          { exact: true },
         ),
       ).toBeVisible(ready);
 
