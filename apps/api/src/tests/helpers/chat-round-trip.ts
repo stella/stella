@@ -60,10 +60,11 @@ export type ScriptedTurn =
  * One provider iteration shaped like a reasoning model's: optional thinking,
  * optional text, then any number of tool calls in one response. With no tool
  * calls it ends the run as a text answer. A `finishReason` of `length` cuts
- * the response off at the output limit, its calls included.
+ * the response off at the output limit, its calls included, and one of
+ * `content_filter` ends it by the provider's filter.
  */
 type ScriptedStep = {
-  finishReason?: "length" | "stop" | undefined;
+  finishReason?: "content_filter" | "length" | "stop" | undefined;
   reasoning?: string | undefined;
   /**
    * Where the provider goes quiet and stays quiet until the run is aborted
@@ -297,7 +298,9 @@ async function* scriptedStepChunks({
     runId,
     threadId,
     finishReason:
-      step.toolCalls.length > 0 && step.finishReason !== "length"
+      step.toolCalls.length > 0 &&
+      step.finishReason !== "length" &&
+      step.finishReason !== "content_filter"
         ? "tool_calls"
         : (step.finishReason ?? "stop"),
     model,
