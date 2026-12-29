@@ -365,10 +365,12 @@ export const matchesRootInput = (target: string, input: string): boolean => {
   return target === directory || target.startsWith(`${directory}/`);
 };
 
-type Workspace = {
+export type Workspace = {
   readonly dependencies: readonly string[];
   readonly dir: string;
   readonly name: string;
+  /** Names of its package.json scripts. */
+  readonly scripts: readonly string[];
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -393,7 +395,7 @@ const workspaceDependencies = (manifest: Record<string, unknown>): string[] => {
   return names;
 };
 
-const readWorkspaces = (root: string): readonly Workspace[] => {
+export const readWorkspaces = (root: string): readonly Workspace[] => {
   const workspaces: Workspace[] = [];
   for (const parent of WORKSPACE_PARENTS) {
     const parentDir = path.join(root, parent);
@@ -414,6 +416,9 @@ const readWorkspaces = (root: string): readonly Workspace[] => {
         dependencies: workspaceDependencies(manifest),
         dir,
         name: manifest["name"],
+        scripts: isRecord(manifest["scripts"])
+          ? Object.keys(manifest["scripts"])
+          : [],
       });
     }
   }
