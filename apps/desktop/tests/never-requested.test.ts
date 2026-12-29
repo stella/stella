@@ -136,7 +136,7 @@ describe("never-requested claims", () => {
         "SetWindowsHookExW",
         "SetWindowsHookExW",
       ]);
-      const kind = source.match(/\bSetWindowsHookExW\s*\(\s*(\w+)\s*,/u)?.[1];
+      const kind = /\bSetWindowsHookExW\s*\(\s*(\w+)\s*,/u.exec(source)?.[1];
       if (kind === "WH_CBT") {
         expect(source).toMatch(
           /SetWindowsHookExW\s*\(\s*WH_CBT,\s*Some\(preview_focus\),\s*ptr::null_mut\(\),\s*GetCurrentThreadId\(\),?\s*\)/u,
