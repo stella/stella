@@ -14,7 +14,7 @@ import {
 } from "./utils.ts";
 import type { AstNode } from "./utils.ts";
 
-const RULE = "decision-bar-owns-choices";
+const RULE_NAME = "decision-bar-owns-choices";
 const surfaces = new Set([
   "DialogFooter",
   "AlertDialogFooter",
@@ -168,9 +168,9 @@ const popoverControls = (row: AstNode, choices: Choice[]) => {
 };
 
 export default {
-  meta: { name: RULE },
+  meta: { name: RULE_NAME },
   rules: {
-    [RULE]: {
+    [RULE_NAME]: {
       meta: {
         type: "problem",
         schema: [],
@@ -330,7 +330,7 @@ export default {
             ).line;
             const end = context.sourceCode.getLocFromIndex(node.range[1]).line;
             for (let line = start; line <= end; line += 1) {
-              if (guardEnforcesLine({ guard: RULE, file, line })) {
+              if (guardEnforcesLine({ guard: RULE_NAME, file, line })) {
                 context.report({
                   node: node.openingElement,
                   messageId: "useBar",
