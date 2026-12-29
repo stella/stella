@@ -3,6 +3,8 @@ import type { NodeViewProps } from "@tiptap/react";
 
 import { cn } from "@stll/ui/utils";
 
+import { InlinePill } from "@/components/inline-pill";
+
 export const TemplateFieldMentionNode = (props: NodeViewProps) => {
   const label =
     typeof props.node.attrs["label"] === "string"
@@ -13,13 +15,13 @@ export const TemplateFieldMentionNode = (props: NodeViewProps) => {
 
   return (
     <NodeViewWrapper className="inline w-fit">
-      <span
-        className={cn(
-          "bg-info/10 text-info-foreground rounded-sm px-1 py-0.5 font-medium",
-        )}
+      <InlinePill
+        className={cn(props.selected && "ring-ring ring-1")}
+        size="text"
+        tone="info"
       >
         {label || path}
-      </span>
+      </InlinePill>
     </NodeViewWrapper>
   );
 };

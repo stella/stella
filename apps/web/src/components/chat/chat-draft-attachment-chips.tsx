@@ -21,6 +21,7 @@ import {
   ChatThumbnailCard,
   THUMBNAIL_CARD_SIZE_PX,
 } from "@/components/chat/chat-image-attachment";
+import type { ChipScale } from "@/components/chip-scale";
 import { DocumentIcon } from "@/components/document-icon";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
@@ -50,11 +51,13 @@ type ChatAttachmentChipProps = {
         onExpand: (id: string) => void;
       }
     | { type: "sent" };
+  size?: ChipScale | undefined;
 };
 
 export const ChatAttachmentChip = ({
   item,
   behavior,
+  size = "row",
 }: ChatAttachmentChipProps) => {
   const t = useTranslations();
   const [disclosure, setDisclosure] = useState<"collapsed" | "expanded">(
@@ -113,7 +116,12 @@ export const ChatAttachmentChip = ({
   }
 
   return (
-    <div className="max-w-full min-w-0">
+    <div
+      className={cn(
+        "max-w-full min-w-0",
+        size === "text" && "inline-flex align-middle",
+      )}
+    >
       <AttachmentChip
         actions={actions}
         icon={({ className }) =>
@@ -124,6 +132,7 @@ export const ChatAttachmentChip = ({
           )
         }
         kind={chipKind(item)}
+        size={size}
         title={title}
       />
       {item.type === "pasted_text" && behavior.type === "sent" && (
@@ -144,10 +153,17 @@ export const ChatAttachmentChip = ({
  * A reserved slash command such as `/new` in the composer: an action trigger,
  * not editable content, so it has no expand or remove action of its own.
  */
-export const ChatCommandChip = ({ label }: { label: string }) => (
+export const ChatCommandChip = ({
+  label,
+  size = "row",
+}: {
+  label: string;
+  size?: ChipScale | undefined;
+}) => (
   <AttachmentChip
     icon={({ className }) => <CommandIcon className={className} />}
     kind="command"
+    size={size}
     title={label}
   />
 );

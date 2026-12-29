@@ -10,10 +10,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import {
-  CHIP_HEIGHT_CLASS,
-  CHIP_LINE_CLEARANCE_CLASS,
-  CHIP_TOUCH_TARGET_CLASS,
+  CHIP_PILL_CLASS,
+  CHIP_PILL_MAX_WIDTH_CLASS,
 } from "@/components/chip-scale";
+import type { ChipScale } from "@/components/chip-scale";
 import Tooltip from "@/components/tooltip";
 
 /**
@@ -27,10 +27,10 @@ import Tooltip from "@/components/tooltip";
  *
  *  - `tone` picks the colour pair (accent for references, success
  *    for anonymized values).
- *  - `size` picks the typography mode. `"chip"` is the badge look
- *    used by mention references (`text-xs font-medium`); `"inherit"`
- *    keeps the surrounding paragraph's font so the pill reads as
- *    inline prose rather than a UI control.
+ *  - `size` picks the scale from `chip-scale.ts`. `"text"` (default)
+ *    inherits the surrounding font size and weight and sizes in `em`
+ *    so the pill reads as part of its sentence; `"row"` uses the fixed
+ *    20px control-row scale shared with attachment chips and context lines.
  *
  * `onActivate` toggles the rendered element: present → focusable
  * `<button type="button">`, absent → `<span>`. `tooltip` wires the
@@ -42,17 +42,16 @@ import Tooltip from "@/components/tooltip";
  * (different shell shape and lives outside the prose flow).
  */
 type InlinePillTone = "accent" | "info" | "success";
-type InlinePillSize = "chip" | "inherit";
 
 type InlinePillProps = {
   tone?: InlinePillTone;
-  size?: InlinePillSize;
+  size?: ChipScale;
   leadingIcon?: ReactNode;
   tooltip?: ReactNode;
   /**
-   * Clamp the pill to 14rem or its line, whichever is narrower, and
-   * ellipsis the label inside. The mention chips set this; anonymized
-   * values do not (their text is the actual prose word being annotated).
+   * Clamp the pill to its scale's line bound (14rem in a row, 16em in
+   * running text) or its line, whichever is narrower, and ellipsis the
+   * label inside. Mention chips set this; anonymized values do not.
    */
   truncate?: boolean;
   onActivate?: MouseEventHandler<HTMLElement> | undefined;
@@ -80,20 +79,14 @@ const TONE_INTERACTIVE: Record<InlinePillTone, string> = {
   success: "hover:bg-success/20",
 };
 
-// A chip takes its height from the chip scale it shares with every
-// attachment chip; an inherit pill follows the line it sits in. The touch
-// target belongs to the button around a pill that has one, never to the
-// painted surface, so a pill stays its drawn size under a finger.
-const SIZE: Record<InlinePillSize, string> = {
-  chip: cn("text-xs font-medium", CHIP_HEIGHT_CLASS),
-  inherit: "font-[inherit] text-[inherit] leading-[inherit] py-0.5",
-};
-
-const BASE = "inline-flex items-center gap-0.5 align-middle rounded-sm px-1";
+// `inline-flex items-center align-middle` centres the text in the pill box and
+// aligns the pill's vertical midpoint to `baseline + 0.5 * x-height`, placing
+// the pill's own text on the surrounding baseline with or without a leading icon.
+const BASE = "inline-flex items-center align-middle";
 
 export const InlinePill = ({
   tone = "accent",
-  size = "chip",
+  size = "text",
   leadingIcon,
   tooltip,
   truncate = false,
@@ -114,7 +107,6 @@ export const InlinePill = ({
       ? title
       : tooltip;
   const hasHint = hint !== undefined && hint !== "";
-  const chipKind = size === "chip" ? "reference" : undefined;
   // A tooltip-bearing pill must be keyboard-focusable so screen-
   // reader users (and tab users) can pop the placeholder content,
   // even when the pill itself doesn't trigger an action. Base UI's
@@ -142,11 +134,11 @@ export const InlinePill = ({
   const sharedClass = cn(
     BASE,
     TONE_BASE[tone],
-    SIZE[size],
+    CHIP_PILL_CLASS[size],
     // The line bound keeps a long label inside a narrow composer or bubble;
     // the 1ch it leaves free holds the space and caret after the chip, which
     // would otherwise wrap onto a line of their own.
-    truncate && !renderAsButton && "max-w-[min(14rem,calc(100%-1ch))]",
+    truncate && !renderAsButton && CHIP_PILL_MAX_WIDTH_CLASS[size],
     renderAsButton && cn("max-w-full", TONE_INTERACTIVE[tone]),
     className,
   );
@@ -155,23 +147,22 @@ export const InlinePill = ({
   // into a single `render` element — splitting span vs button
   // lets us pin the right semantics without a runtime cast.
   const element = renderAsButton ? (
-    // A plain Button draws no box of its own: the pill inside it keeps its
-    // height from the chip scale (or the line, for an inherit pill), and the
-    // button adds only the focus ring and the line bound.
+    // A plain Button draws no box of its own and already carries the shared
+    // coarse-pointer touch reach (`TOUCH_TARGET_CLASS`): the pill inside it
+    // keeps its height from the chip scale, and the button adds only the focus
+    // ring, 24px coarse-pointer line clearance and line bound.
     <Button
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex max-w-full min-w-0",
-        size === "inherit" ? "align-baseline" : "align-middle",
-        size === "chip" &&
-          cn(CHIP_TOUCH_TARGET_CLASS, CHIP_LINE_CLEARANCE_CLASS),
-        truncate && "max-w-[min(14rem,calc(100%-1ch))]",
+        "inline-flex max-w-full min-w-0 align-middle pointer-coarse:my-0.5",
+        truncate && CHIP_PILL_MAX_WIDTH_CLASS[size],
         // Annotation-only pills (no click handler) signal "this is
         // informational, hover to see more" rather than "click to
         // activate". `cursor-help` is the standard cue.
         !clickable && "cursor-help",
       )}
-      data-chip-kind={chipKind}
+      data-chip-kind="reference"
+      data-chip-scale={size}
       onClick={onActivate}
       variant="plain"
       {...dataAttrs}
@@ -188,7 +179,8 @@ export const InlinePill = ({
     <span
       aria-label={ariaLabel}
       className={sharedClass}
-      data-chip-kind={chipKind}
+      data-chip-kind="reference"
+      data-chip-scale={size}
       role="group"
       style={style}
       {...dataAttrs}

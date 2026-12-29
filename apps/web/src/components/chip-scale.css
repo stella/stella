@@ -1,0 +1,22 @@
+/* Proportional em metrics for chips in running text (`ChipScale = "text"`).
+ * Kept in `@layer components` so Tailwind utilities such as
+ * `pointer-coarse:gap-2` override them cleanly while radius, padding and gap
+ * scale with the surrounding font size rather than root rem tokens. */
+@layer components {
+  [data-chip-scale="text"][data-chip-kind="reference"]:not(button),
+  [data-chip-scale="text"] > [data-slot="inline-pill-surface"] {
+    gap: 0.2em;
+    border-radius: 0.25em;
+    padding-inline: 0.25em;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  [data-chip-scale="text"]:not([data-chip-kind="reference"]) {
+    gap: 0.25em;
+    border-radius: 0.35em;
+    padding-inline: 0.35em;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+}

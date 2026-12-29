@@ -249,6 +249,7 @@ export const ChatComposerReferencePlayground = () => {
           <InlinePill
             ariaLabel="Title fallback"
             className="max-w-24"
+            size="row"
             title="Full matter name from title"
             truncate
           >
@@ -258,13 +259,14 @@ export const ChatComposerReferencePlayground = () => {
             ariaLabel="Rich hint"
             className="max-w-24"
             onActivate={() => setActivations((value) => value + 1)}
+            size="row"
             title="Plain fallback"
             tooltip={<strong>Rich matter context</strong>}
             truncate
           >
             Another matter name longer than its chip
           </InlinePill>
-          <InlinePill>No hint or activation</InlinePill>
+          <InlinePill size="row">No hint or activation</InlinePill>
           <Button data-testid="hint-end">End hint navigation</Button>
           <output data-testid="hint-activations">{activations}</output>
         </section>

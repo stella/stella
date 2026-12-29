@@ -4,6 +4,7 @@ import type { NodeViewProps } from "@tiptap/react";
 
 import { cn } from "@stll/ui/utils";
 
+import { InlinePill } from "@/components/inline-pill";
 import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 
@@ -47,13 +48,13 @@ export const MentionNode = ({ workspaceId, ...props }: MentionNodeProps) => {
 
   return (
     <NodeViewWrapper className="inline w-fit">
-      <span
-        className={cn(
-          "bg-info/10 text-info-foreground rounded-sm px-1 py-0.5 font-medium",
-        )}
+      <InlinePill
+        className={cn(props.selected && "ring-ring ring-1")}
+        size="text"
+        tone="info"
       >
         {property === undefined ? attributes.label : displayName(property)}
-      </span>
+      </InlinePill>
     </NodeViewWrapper>
   );
 };

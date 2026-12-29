@@ -9,11 +9,13 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import {
-  CHIP_GAP_CLASS,
-  CHIP_HEIGHT_CLASS,
+  CHIP_ATTACHMENT_ACTION_CLASS,
+  CHIP_ATTACHMENT_CLASS,
   CHIP_ICON_CLASS,
+  CHIP_LINE_CLEARANCE_CLASS,
   CHIP_TOUCH_TARGET_CLASS,
 } from "@/components/chip-scale";
+import type { ChipScale } from "@/components/chip-scale";
 
 export type AttachmentChipKind = "command" | "file" | "image" | "pasted_text";
 
@@ -43,6 +45,11 @@ type AttachmentChipProps = {
    * it was not scanned (`UnscannedContentMark`); drawn at the chip's scale.
    */
   notice?: ReactNode;
+  /**
+   * `"row"` (default) for attachment trays and sent-message rows; `"text"`
+   * when inserted inside a composer's text line beside reference pills.
+   */
+  size?: ChipScale | undefined;
 };
 
 // Every Button draws the shared coarse-pointer touch reach itself; a link
@@ -137,16 +144,18 @@ export const AttachmentChip = ({
   open = OPEN_NONE,
   actions = NO_ACTIONS,
   notice,
+  size = "row",
 }: AttachmentChipProps) => (
   <span
     className={cn(
-      "bg-muted/50 inline-flex w-fit max-w-full items-center rounded-md border px-1.5 align-middle text-xs",
-      CHIP_GAP_CLASS,
-      CHIP_HEIGHT_CLASS,
+      "bg-muted/50 inline-flex w-fit max-w-full items-center border align-middle",
+      CHIP_ATTACHMENT_CLASS[size],
+      size === "text" && CHIP_LINE_CLEARANCE_CLASS,
     )}
     data-chip-kind={kind}
+    data-chip-scale={size}
   >
-    {icon({ className: cn(CHIP_ICON_CLASS, "text-muted-foreground") })}
+    {icon({ className: cn(CHIP_ICON_CLASS[size], "text-muted-foreground") })}
     <Tooltip>
       <TooltipTrigger render={titleElement(open, title)} />
       <TooltipPopup>
@@ -165,15 +174,23 @@ export const AttachmentChip = ({
               aria-controls={action.disclosure?.controls}
               aria-expanded={action.disclosure?.expanded}
               aria-label={action.label}
-              className="relative inline-flex size-4 shrink-0 items-center justify-center"
+              className={cn(
+                "relative inline-flex items-center justify-center",
+                CHIP_ATTACHMENT_ACTION_CLASS[size],
+              )}
               onClick={action.onClick}
               title={action.label}
               variant="plain"
             />
           }
         >
-          <span className="hover:bg-accent inline-flex size-4 items-center justify-center rounded-sm">
-            {action.icon({ className: "size-3" })}
+          <span
+            className={cn(
+              "hover:bg-accent inline-flex items-center justify-center rounded-sm",
+              CHIP_ATTACHMENT_ACTION_CLASS[size],
+            )}
+          >
+            {action.icon({ className: CHIP_ICON_CLASS[size] })}
           </span>
         </TooltipTrigger>
         <TooltipPopup>{action.label}</TooltipPopup>
