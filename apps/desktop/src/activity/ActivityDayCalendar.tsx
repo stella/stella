@@ -700,7 +700,11 @@ export function useActivityDaySession({
   const savedMatterIds =
     elsewhere.dayEntries.type === "ready"
       ? elsewhere.dayEntries.entries
-          .filter(({ id }) => savedIds.has(id))
+          .filter(
+            ({ id, splitFrom }) =>
+              savedIds.has(id) ||
+              (splitFrom !== null && savedIds.has(splitFrom)),
+          )
           .map(({ matterId }) => matterId)
       : [];
   const review = useDayReview({

@@ -1096,11 +1096,41 @@ type DraftedBlock = DayCalendarRange & {
   durationMinutes: number | null;
 };
 
+type RecordedEntry = SavedTime & {
+  id: string;
+  matterName: string;
+  splitFrom: string | null;
+};
+
+/** What the day's read holds of an entry: its own record or, once it was split
+ * elsewhere, its parts' minutes and the matter they share. */
+const recordedTime = (entryId: string, entries: readonly RecordedEntry[]) => {
+  const own = entries.find(({ id }) => id === entryId);
+  const records =
+    own === undefined
+      ? entries.filter(({ splitFrom }) => splitFrom === entryId)
+      : [own];
+  const first = records.at(0);
+  if (first === undefined) {
+    return undefined;
+  }
+  let durationMinutes = 0;
+  for (const record of records) {
+    durationMinutes += record.durationMinutes;
+  }
+  return {
+    durationMinutes,
+    matter: records.every(({ matterId }) => matterId === first.matterId)
+      ? { id: first.matterId, name: first.matterName }
+      : null,
+  };
+};
+
 /** The range locates a block. Only the saved entry knows its matter and
  * worked minutes, both of which can change independently of the range. */
 export const draftedBlocks = (
   draftedEntries: readonly DraftedRange[],
-  entries: readonly (SavedTime & { id: string; matterName: string })[],
+  entries: readonly RecordedEntry[],
   matters: ReadonlyMap<string, DesktopTimeEntryMatterCandidate>,
 ): DraftedBlock[] => {
   const byEntry = new Map<string, DayCalendarRange[]>();
@@ -1116,18 +1146,23 @@ export const draftedBlocks = (
       receipts.set(entryId, saved);
     }
   }
-  const current = new Map(entries.map((entry) => [entry.id, entry]));
   return [...byEntry].flatMap(([entryId, ranges]) => {
-    const entry = current.get(entryId);
-    const saved = entry ?? receipts.get(entryId);
-    const known = saved && matters.get(saved.matterId);
-    const matter = entry
-      ? {
-          id: entry.matterId,
-          name: entry.matterName,
-          color: known?.color ?? null,
-        }
-      : (known ?? null);
+    const recorded = recordedTime(entryId, entries);
+    const receipt = receipts.get(entryId);
+    const saved = recorded ?? receipt;
+    const matter = (() => {
+      if (recorded !== undefined) {
+        return recorded.matter === null
+          ? null
+          : {
+              ...recorded.matter,
+              color: matters.get(recorded.matter.id)?.color ?? null,
+            };
+      }
+      return receipt === undefined
+        ? null
+        : (matters.get(receipt.matterId) ?? null);
+    })();
     const runs = contiguousRuns(ranges);
     // The minutes are the whole entry's, so no one piece of several shows them.
     const durationMinutes =

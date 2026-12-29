@@ -1094,6 +1094,7 @@ describe("suggestions", () => {
             id: "entry-1",
             matterId: LEASE.id,
             matterName: LEASE.name,
+            splitFrom: null,
             durationMinutes: 45,
           },
         ],
@@ -1119,6 +1120,7 @@ describe("suggestions", () => {
       id: "entry-1",
       matterId: LEASE.id,
       matterName: LEASE.name,
+      splitFrom: null,
       durationMinutes: 40,
     };
     const minutesOf = (ranges: typeof pieces) =>
@@ -1127,6 +1129,39 @@ describe("suggestions", () => {
       );
     expect(minutesOf(pieces)).toEqual([null, null]);
     expect(minutesOf(pieces.slice(0, 1))).toEqual([40]);
+  });
+
+  test("an entry split elsewhere shows its parts, not what was first saved", () => {
+    const marker = {
+      start: at(0),
+      end: at(45),
+      entryId: "whole",
+      saved: { matterId: LEASE.id, durationMinutes: 45 },
+    };
+    const part = (id: string, of: typeof LEASE, durationMinutes: number) => ({
+      id,
+      matterId: of.id,
+      matterName: of.name,
+      splitFrom: "whole",
+      durationMinutes,
+    });
+    const shown = (entries: ReturnType<typeof part>[]) =>
+      draftedBlocks([marker], entries, new Map([[LEASE.id, LEASE]])).map(
+        ({ durationMinutes, matter: shownMatter }) => ({
+          durationMinutes,
+          matterId: shownMatter?.id ?? null,
+        }),
+      );
+    expect(shown([])).toEqual([{ durationMinutes: 45, matterId: LEASE.id }]);
+    expect(shown([part("a", LEASE, 10), part("b", LEASE, 5)])).toEqual([
+      { durationMinutes: 15, matterId: LEASE.id },
+    ]);
+    expect(shown([part("a", SERVICES, 10), part("b", SERVICES, 5)])).toEqual([
+      { durationMinutes: 15, matterId: SERVICES.id },
+    ]);
+    expect(shown([part("a", LEASE, 10), part("b", SERVICES, 5)])).toEqual([
+      { durationMinutes: 15, matterId: null },
+    ]);
   });
 
   test("entries sharing a recording show their own saved matters", () => {
@@ -1141,12 +1176,14 @@ describe("suggestions", () => {
         id: "two",
         matterId: SERVICES.id,
         matterName: SERVICES.name,
+        splitFrom: null,
         durationMinutes: 10,
       },
       {
         id: "one",
         matterId: LEASE.id,
         matterName: LEASE.name,
+        splitFrom: null,
         durationMinutes: 25,
       },
     ];

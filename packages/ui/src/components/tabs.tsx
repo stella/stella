@@ -127,7 +127,7 @@ const TabsList = ({
         "data-[orientation=vertical]:flex-col",
         variant === "default"
           ? TABS_LIST_DEFAULT_CLASS
-          : "*:data-[slot=tabs-tab]:hover:bg-accent data-[orientation=horizontal]:py-1 data-[orientation=vertical]:px-1",
+          : "*:data-[slot=tabs-tab]:hover:bg-accent data-[orientation=vertical]:*:data-[slot=tabs-tab]:hover:bg-accent/50 data-[orientation=horizontal]:py-1 data-[orientation=vertical]:px-1",
         variant === "flush" && "gap-x-5",
         className,
       )}
