@@ -2,6 +2,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { nextMacrotask } from "@stll/concurrency/event-loop";
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
 
 // The platform is read from the user agent when the modules load.
 GlobalRegistrator.register({
@@ -33,14 +37,13 @@ const {
 // React's scheduler and the mocked IPC answers run on a macrotask; each
 // test and the file let one pass while the DOM is still registered.
 afterEach(async () => {
-  await act(nextMacrotask);
+  await act(drainReactScheduler);
   cleanup();
   clearMocks();
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const onboarding = defaultMessages.onboarding;

@@ -34,12 +34,11 @@ const MICROPHONE_FAILURE =
 
 /** The text (`dictation.*`) that names a failure on this system. */
 export const dictationFailureText = (failure: DictationFailure) => {
-  switch (failure) {
-    case "microphone":
-      return MICROPHONE_FAILURE;
-    case "microphoneSilent":
-      return "microphone.noSound";
-    default:
-      return `failure.${failure}` as const;
+  if (failure === "microphone") {
+    return MICROPHONE_FAILURE;
   }
+  if (failure === "microphoneSilent") {
+    return "microphone.noSound";
+  }
+  return `failure.${failure}` as const;
 };

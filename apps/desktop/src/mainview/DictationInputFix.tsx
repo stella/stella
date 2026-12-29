@@ -37,7 +37,7 @@ export const DictationInputFix = ({
 
   useMountEffect(() => {
     if (failure === "microphoneSilent") {
-      return;
+      return undefined;
     }
     let disposed = false;
     const read = async () => {

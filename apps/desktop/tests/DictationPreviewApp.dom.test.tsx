@@ -140,7 +140,7 @@ test.each(["listening", "hidden"])(
       noSoundDevice: "Built-in Microphone",
     });
     await waitFor(() => {
-      expect(region?.textContent?.replaceAll(/[\u2068\u2069]/gu, "")).toContain(
+      expect(region?.textContent.replaceAll(/[\u2068\u2069]/gu, "")).toContain(
         "No sound from Built-in Microphone.",
       );
     });
