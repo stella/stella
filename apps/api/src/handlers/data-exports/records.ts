@@ -441,8 +441,8 @@ export const EXPENSE_COLUMNS = {
 } as const satisfies ColumnMap<typeof expenses>;
 
 export const CLAUSE_COLUMNS = {
-  bodyUpdatedBy: "omit",
-  bodyUpdatedAt: "omit",
+  bodyUpdatedBy: "export",
+  bodyUpdatedAt: "export",
   id: "export",
   organizationId: "omit",
   categoryId: "export",
@@ -462,7 +462,7 @@ export const CLAUSE_COLUMNS = {
 
 export const CLAUSE_VERSION_COLUMNS = {
   kind: "export",
-  bodyUpdatedBy: "omit",
+  bodyUpdatedBy: "export",
   bodyUpdatedAt: "export",
   id: "export",
   organizationId: "omit",
