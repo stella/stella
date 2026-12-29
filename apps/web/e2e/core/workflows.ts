@@ -12,6 +12,7 @@ import {
   MOCK_ANNOTATION,
   OVERLAPPING_READ_ANNOTATION,
   SCREEN_ANNOTATION,
+  UNREAD_ANSWER_ANNOTATION,
   type WorkflowSequence,
 } from "./evidence";
 
@@ -104,7 +105,16 @@ const evidenceFailures = (
   const reason = overlapped
     ? `; each ${first} read overlapped a write or navigation in the browser`
     : "";
-  return [`${tag} missing ordered evidence: ${missing.join(", ")}${reason}`];
+  const unread = annotations
+    .filter(({ type }) => type === UNREAD_ANSWER_ANNOTATION)
+    .map(({ description }) => description);
+  const lost =
+    unread.length > 0
+      ? `; the browser's answer could not be read: ${unread.join(", ")}`
+      : "";
+  return [
+    `${tag} missing ordered evidence: ${missing.join(", ")}${reason}${lost}`,
+  ];
 };
 
 const screenFailures = (
