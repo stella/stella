@@ -1192,9 +1192,9 @@ export const ComposerContextMenu = ({
     <>
       {mentionSearch.failures.map((failure) => (
         <div key={`${failure.sourceId}:${failure.operation}`}>
-          <BidiText as="span" className="ps-2">
-            {t(failure.labelKey)}
-          </BidiText>
+          <div className="ps-2">
+            <BidiText as="span">{t(failure.labelKey)}</BidiText>
+          </div>
           <QueryViewFeedback
             layout="menu"
             view={{ type: "error", error: failure, retry: mentionSearch.retry }}
