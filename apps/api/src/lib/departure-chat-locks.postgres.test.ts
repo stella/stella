@@ -1,11 +1,12 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import { member, organization, user, verification } from "@/api/db/auth-schema";
 import {
+  accountDeletionRequests,
   chatKeptQueuedMessages,
   chatMessages,
   chatQueuedMessages,
@@ -21,8 +22,10 @@ import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-messag
 import { endInFlightCoworkOnTx } from "@/api/handlers/chat/thread-shares/shared";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { takeQueuedChatMessageOnTx } from "@/api/lib/db/chat-queue-gate";
+import { verifyAndDeleteUser } from "@/api/lib/delete-account";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
@@ -37,6 +40,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import {
   type GatedTestTransaction,
+  isWaiting,
   openWorks,
   someoneWaitsFor,
   waitUntilWaitingOrSettled,
@@ -166,7 +170,15 @@ const fixture = async (db: GatedTestDb, work: "queue" | "turn") => {
       createdAt: AT,
     });
   }
+  const code = await createConfirmationOtp({
+    purpose: "delete-account",
+    email,
+  });
+  if (Result.isError(code)) {
+    return panic(code.error.message);
+  }
   return {
+    code: code.value,
     organizationId,
     ownerId,
     leaverId,
@@ -188,7 +200,13 @@ const fixture = async (db: GatedTestDb, work: "queue" | "turn") => {
         .where(eq(legalHolds.organizationId, organizationId));
       await db.delete(chatThreads).where(eq(chatThreads.id, threadId));
       await deleteOrganizationsForTest(db, [organizationId]);
+      await db
+        .delete(accountDeletionRequests)
+        .where(eq(accountDeletionRequests.userId, leaverId));
       await db.delete(user).where(inArray(user.id, userIds));
+      await db
+        .delete(verification)
+        .where(eq(verification.identifier, `delete-account:${email}`));
     },
   };
 };
@@ -208,6 +226,22 @@ type Departure = {
   name: string;
   /** Rejects or answers with the refusal, and changes nothing then. */
   leave: (db: GatedTestDb, data: Fixture) => Promise<unknown>;
+  /** Leaves up to the end, with everything it changed still held. */
+  leaveAndHold: (scope: {
+    data: Fixture;
+    db: GatedTestDb;
+    openDb: () => GatedTestDb;
+    works: ReturnType<typeof openWorks>;
+  }) => Promise<{ finish: () => Promise<unknown> }>;
+};
+
+const deleteAccount = async (data: Fixture): Promise<unknown> => {
+  const deleted = await verifyAndDeleteUser(
+    data.leaverId,
+    data.email,
+    data.code,
+  );
+  return Result.isError(deleted) ? deleted.error : null;
 };
 
 const DEPARTURES: readonly Departure[] = [
@@ -222,6 +256,46 @@ const DEPARTURES: readonly Departure[] = [
           () => null,
           (error: unknown) => error,
         ),
+    leaveAndHold: async ({ data, openDb, works }) => {
+      const removal = works.open(
+        openDb(),
+        async (tx) => await removeLeaver(tx, data),
+      );
+      await removal.worked;
+      return {
+        finish: async () => {
+          await removal.finish();
+          await removal.done;
+        },
+      };
+    },
+  },
+  {
+    name: "deleting the account",
+    leave: async (_db, data) => await deleteAccount(data),
+    leaveAndHold: async ({ data, db, openDb, works }) => {
+      // The deletion records itself last, and stops there while the table of
+      // those records takes no new one.
+      const pause = works.open(
+        openDb(),
+        async (tx) =>
+          await tx.execute(
+            sql`LOCK TABLE ${accountDeletionRequests} IN SHARE MODE`,
+          ),
+      );
+      await pause.worked;
+      const deletion = deleteAccount(data);
+      await waitUntilWaitingOrSettled(db, {
+        waits: someoneWaitsFor(await pause.pid),
+        settles: deletion,
+      });
+      return {
+        finish: async () => {
+          await pause.finish();
+          expect(await deletion).toBeNull();
+        },
+      };
+    },
   },
 ];
 
@@ -270,6 +344,23 @@ const expectLeaverGone = async (db: GatedTestDb, data: Fixture) => {
   ).toEqual([{ id: data.colleagueMessageId, position: 1 }]);
   expect(await db.$count(member, eq(member.userId, data.leaverId))).toBe(0);
 };
+
+const holdMatter = async (db: GatedTestDb, data: Fixture) => {
+  await db.insert(legalHolds).values({
+    id: createSafeId<"legalHold">(),
+    organizationId: data.organizationId,
+    scopeType: "matter",
+    workspaceId: data.workspaceId,
+    placedBy: data.ownerId,
+    reason: "Preserve matter evidence",
+  });
+};
+
+const keptMessages = async (db: GatedTestDb, data: Fixture) =>
+  await db.$count(
+    chatKeptQueuedMessages,
+    eq(chatKeptQueuedMessages.threadId, data.threadId),
+  );
 
 const turnStatus = async (db: GatedTestDb, data: Fixture) =>
   (
@@ -342,52 +433,54 @@ if (!databaseUrl || !runPostgresTests) {
       );
     });
 
-    test.each(["queue", "turn"] as const)(
-      "a change of the %s waits for the removal and finds the work ended",
-      async (work) => {
-        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-          const { db } = openClient();
-          const { db: removalDb } = openClient();
-          const { db: chatDb } = openClient();
-          const data = await fixture(db, work);
-          const works = openWorks();
-          try {
-            const removal = works.open(
-              removalDb,
-              async (tx) => await removeLeaver(tx, data),
-            );
-            await removal.worked;
-            const written = chatDb.transaction(async (tx) => {
-              await lockChatThreadForTurnOnTx({
-                threadId: data.threadId,
-                tx: testTransaction(tx),
+    describe.each([...DEPARTURES])("$name", ({ leaveAndHold }) => {
+      test.each(["queue", "turn"] as const)(
+        "makes a change of the %s wait, which then finds the work ended",
+        async (work) => {
+          await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+            const { db } = openClient();
+            const data = await fixture(db, work);
+            const works = openWorks();
+            try {
+              const departure = await leaveAndHold({
+                data,
+                db,
+                openDb: () => openClient().db,
+                works,
               });
-              return await takeQueuedChatMessageOnTx({
-                id: data.headId,
-                revision: 0,
-                threadId: data.threadId,
-                tx: testTransaction(tx),
+              const chat = works.open(openClient().db, async (tx) => {
+                await lockChatThreadForTurnOnTx({
+                  threadId: data.threadId,
+                  tx: testTransaction(tx),
+                });
+                return await takeQueuedChatMessageOnTx({
+                  id: data.headId,
+                  revision: 0,
+                  threadId: data.threadId,
+                  tx: testTransaction(tx),
+                });
               });
-            });
-            await waitUntilWaitingOrSettled(db, {
-              waits: someoneWaitsFor(await removal.pid),
-              settles: written,
-            });
-            expect(Bun.peek.status(written)).toBe("pending");
-            await removal.finish();
-            await removal.done;
-            expect(await written).toBe("not-due");
-            await expectLeaverGone(db, data);
-            expect(await turnStatus(db, data)).toEqual(
-              work === "turn" ? ["cancelled"] : [],
-            );
-          } finally {
-            await works.finish();
-            await data.cleanUp();
-          }
-        });
-      },
-    );
+              await waitUntilWaitingOrSettled(db, {
+                waits: isWaiting(await chat.pid),
+                settles: chat.worked,
+              });
+              expect(Bun.peek.status(chat.worked)).toBe("pending");
+              await departure.finish();
+              await chat.worked;
+              await chat.finish();
+              await chat.done;
+              await expectLeaverGone(db, data);
+              expect(await turnStatus(db, data)).toEqual(
+                work === "turn" ? ["cancelled"] : [],
+              );
+            } finally {
+              await works.finish();
+              await data.cleanUp();
+            }
+          });
+        },
+      );
+    });
 
     test("a turn sent while the member is being removed has the removal tried again", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -556,6 +649,25 @@ if (!databaseUrl || !runPostgresTests) {
         }
       });
     });
+
+    test.each([...DEPARTURES])(
+      "$name keeps the messages a legal hold retains beside the queue",
+      async ({ leave }) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient();
+          const { db: departureDb } = openClient();
+          const data = await fixture(db, "queue");
+          try {
+            await holdMatter(db, data);
+            expect(await leave(departureDb, data)).toBeNull();
+            await expectLeaverGone(db, data);
+            expect(await keptMessages(db, data)).toBe(2);
+          } finally {
+            await data.cleanUp();
+          }
+        });
+      },
+    );
 
     test("work in a chat ends only with the chat's row held", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {

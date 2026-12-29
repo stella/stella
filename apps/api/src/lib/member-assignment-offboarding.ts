@@ -92,6 +92,7 @@ import { TIME_ENTRY_REVIEW_TRANSITIONS } from "@/api/lib/billing/time-entry-appr
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import type { ChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   lockChatOwnerStoredContentTransitionOnTx,
   tryLockAccountChatOwnerStoredContentTransitionsOnTx,
@@ -1420,6 +1421,24 @@ const othersChatsWithWorkOf = ({
     )
   )`;
 
+type LockedMemberships = {
+  organizationIds: readonly SafeId<"organization">[];
+};
+
+/**
+ * Refuses when the account joined an organization after its locks were taken:
+ * its work there would end without them. The retry locks that one as well.
+ */
+export const refuseUnlockedMemberships = (
+  locked: LockedMemberships,
+  current: LockedMemberships,
+): void => {
+  const lockedIds = new Set(locked.organizationIds);
+  if (current.organizationIds.some((id) => !lockedIds.has(id))) {
+    abortTransaction(memberCleanupBusy());
+  }
+};
+
 /** Holds chats without waiting, or refuses for a retry. */
 const tryLockChats = async (tx: Transaction, threadIds: SQL): Promise<void> => {
   const chats = await Result.tryPromise({
@@ -1495,7 +1514,7 @@ export const tryLockDeletedAccountContent = async (
 export const tryLockAccountMemberCleanup = async (
   tx: Transaction,
   userId: SafeId<"user">,
-) => {
+): Promise<LockedMemberships> => {
   const organizationIds = (
     await tx
       .selectDistinct({ organizationId: member.organizationId })
@@ -1537,7 +1556,13 @@ export const tryLockAccountMemberCleanup = async (
     .for("update");
   // After the memberships, which a chat's writer locks before the chat, and
   // before the matters.
-  await tryLockChats(tx, accountContentChatIds(userId));
+  const contentChats = accountContentChatIds(userId);
+  await tryLockChats(
+    tx,
+    organizationIds.length === 0
+      ? contentChats
+      : sql`(${contentChats} UNION ${othersChatsWithWorkOf({ organizationIds, userId })})`,
+  );
   await tryLockMatters(
     tx,
     await selectMemberCleanupWorkspaceIds({
@@ -1554,6 +1579,7 @@ export const tryLockAccountMemberCleanup = async (
     .from(workspaceMembers)
     .where(eq(workspaceMembers.userId, userId))
     .for("update");
+  return { organizationIds };
 };
 
 /**
@@ -2034,13 +2060,16 @@ type ClearMemberConnectorAuthorizationOptions = Pick<
  * threads since it took the membership, or is refused for a retry. Runs on the
  * offboarding's own connection, which every row policy admits.
  */
-const endMemberCoworkOnTx = async ({
+export const endMemberCoworkOnTx = async ({
   tx,
+  pings,
   organizationId,
   recordAuditEvent,
   userId,
 }: {
   tx: Transaction;
+  /** Rung once the departure's transaction has ended. */
+  pings: ChatRunPings;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
   userId: SafeId<"user">;
@@ -2068,16 +2097,14 @@ const endMemberCoworkOnTx = async ({
   for (const { id: threadId } of threads.toSorted((a, b) =>
     compareCodeUnit(a.id, b.id),
   )) {
-    const ended = await withChatRunPings(
-      async (pings) =>
-        await endInFlightCoworkOnTx({
-          of: { type: "member", userId },
-          organizationId,
-          pings,
-          threadId,
-          tx,
-        }),
-    );
+    // db-await-in-loop: one thread at a time, under its own lock and queue order
+    const ended = await endInFlightCoworkOnTx({
+      of: { type: "member", userId },
+      organizationId,
+      pings,
+      threadId,
+      tx,
+    });
     // What it ended is recorded, as a share change records it.
     if (ended.queuedMessageIds.length > 0 || ended.turn.type !== "none") {
       // db-await-in-loop: one entry per thread whose work ended, beside that thread's own cleanup
@@ -2113,7 +2140,16 @@ const clearMemberConnectorAuthorization = async ({
   // What they left in flight in threads other members own and shared with
   // them (queued messages, an unsettled turn) ends by the same routine as
   // leaving, before the shares that let them write go.
-  await endMemberCoworkOnTx({ tx, organizationId, recordAuditEvent, userId });
+  await withChatRunPings(
+    async (pings) =>
+      await endMemberCoworkOnTx({
+        tx,
+        pings,
+        organizationId,
+        recordAuditEvent,
+        userId,
+      }),
+  );
   // The member's own chat settings: tool grants, limit reminders, browser
   // site approvals and the agent's notes about websites. Also every share of
   // another member's thread that names them, so rejoining the organization

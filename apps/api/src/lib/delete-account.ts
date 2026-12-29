@@ -30,6 +30,7 @@ import {
   deletePushDevices,
   deleteSearchHistory,
   endOrganizationPresence,
+  leaveOthersChats,
   readTaskHandOver,
   reassignActiveTaskAssignmentsAndDropMemberships,
   recordAccountDeletionRemainders,
@@ -40,6 +41,7 @@ import {
 } from "@/api/lib/account-deletion-steps";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { runConfirmedTransaction } from "@/api/lib/confirmation-otp";
 import {
   anonymizeDeletedAccountRow,
@@ -51,6 +53,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import {
   memberCleanupBusy,
+  refuseUnlockedMemberships,
   tryLockAccountMemberCleanup,
 } from "@/api/lib/member-assignment-offboarding";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -222,128 +225,148 @@ export const verifyAndDeleteUser = async (
       const deletionRequestId = createSafeId<"accountDeletionRequest">();
       const s3KeysToDelete: string[] = [];
       const memberOfOrganizationIds: SafeId<"organization">[] = [];
+      const lockedOrganizationIds: SafeId<"organization">[] = [];
 
       // The code is consumed inside the deletion transaction, after every
       // lock the deletion needs. A busy matter refuses before the code is
       // read, and any refusal after a correct code rolls the consume back, so
       // the same code retries. A wrong or expired code commits its burn.
-      const deletion = await runConfirmedTransaction({
-        confirmation: {
-          purpose: "delete-account",
-          email,
-          code,
-          errorCode: {
-            invalid: ACCOUNT_DELETION_ERROR_CODE.otpInvalid,
-            expired: ACCOUNT_DELETION_ERROR_CODE.otpExpired,
-          },
-        },
-        beforeConsume: async (tx) => {
-          // Directory rows, the account, then its organizations and their hold
-          // fences.
-          await lockAccountDirectoryRows(tx, currentUserId);
-          await lockAccountRow(tx, currentUserId);
-          const { organizationIds } =
-            await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          if (
-            (await lockAccountHoldFences({
-              tx,
-              organizationIds,
-              userId: currentUserId,
-            })) === "busy"
-          ) {
-            abortTransaction(memberCleanupBusy());
-          }
-          // Ownership check with SELECT FOR UPDATE locks on owner rows.
-          await assertUserIsNotSoleOrgOwner(tx, currentUserId);
-          // Organization membership -> the chats with the account's content ->
-          // every affected matter; chats and matters without waiting.
-          await tryLockAccountMemberCleanup(tx, currentUserId);
-        },
-        afterConsume: async (tx) => {
-          const { organizationIds, workspaceIds } =
-            await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          pushEach(memberOfOrganizationIds, organizationIds);
+      const deletion = await withChatRunPings(
+        async (pings) =>
+          await runConfirmedTransaction({
+            confirmation: {
+              purpose: "delete-account",
+              email,
+              code,
+              errorCode: {
+                invalid: ACCOUNT_DELETION_ERROR_CODE.otpInvalid,
+                expired: ACCOUNT_DELETION_ERROR_CODE.otpExpired,
+              },
+            },
+            beforeConsume: async (tx) => {
+              // Directory rows, the account, then its organizations and their hold
+              // fences.
+              await lockAccountDirectoryRows(tx, currentUserId);
+              await lockAccountRow(tx, currentUserId);
+              const { organizationIds } =
+                await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
+              if (
+                (await lockAccountHoldFences({
+                  tx,
+                  organizationIds,
+                  userId: currentUserId,
+                })) === "busy"
+              ) {
+                abortTransaction(memberCleanupBusy());
+              }
+              // Ownership check with SELECT FOR UPDATE locks on owner rows.
+              await assertUserIsNotSoleOrgOwner(tx, currentUserId);
+              // Organization membership -> the chats with the account's content ->
+              // every affected matter; chats and matters without waiting.
+              const locked = await tryLockAccountMemberCleanup(
+                tx,
+                currentUserId,
+              );
+              // One joined since the fences were taken has none.
+              refuseUnlockedMemberships({ organizationIds }, locked);
+              pushEach(lockedOrganizationIds, locked.organizationIds);
+            },
+            afterConsume: async (tx) => {
+              const { organizationIds, workspaceIds } =
+                await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
+              refuseUnlockedMemberships(
+                { organizationIds: lockedOrganizationIds },
+                { organizationIds },
+              );
+              pushEach(memberOfOrganizationIds, organizationIds);
 
-          // The user row is retained for historical attribution in collaborative
-          // records. Account deletion revokes access and clears private profile
-          // fields, but completed/cancelled task history can still show who did
-          // the work with a deleted-account marker.
+              // The user row is retained for historical attribution in collaborative
+              // records. Account deletion revokes access and clears private profile
+              // fields, but completed/cancelled task history can still show who did
+              // the work with a deleted-account marker.
 
-          await revokeAuthCredentialsAndInvitations({
-            tx,
-            currentUserId,
-            email,
-          });
-          await revokeOAuthTokensAndGrants(tx, currentUserId);
-          await deleteConnectedCredentialsAndOAuthState(tx, currentUserId);
-          await endOrganizationPresence({
-            tx,
-            currentUserId,
-            organizationIds,
-          });
-          await clearWorkspaceLeadRole(tx, currentUserId);
-          await resetFolioCollabUserState({ tx, currentUserId });
+              await revokeAuthCredentialsAndInvitations({
+                tx,
+                currentUserId,
+                email,
+              });
+              await revokeOAuthTokensAndGrants(tx, currentUserId);
+              await deleteConnectedCredentialsAndOAuthState(tx, currentUserId);
+              await endOrganizationPresence({
+                tx,
+                currentUserId,
+                organizationIds,
+              });
+              await clearWorkspaceLeadRole(tx, currentUserId);
+              await resetFolioCollabUserState({ tx, currentUserId });
 
-          const taskReassignmentCount =
-            await reassignActiveTaskAssignmentsAndDropMemberships({
-              tx,
-              currentUserId,
-              deletionRequestId,
-              reassignments,
-            });
+              const taskReassignmentCount =
+                await reassignActiveTaskAssignmentsAndDropMemberships({
+                  tx,
+                  currentUserId,
+                  deletionRequestId,
+                  reassignments,
+                });
 
-          await deleteFileComparisonUploads({
-            tx,
-            currentUserId,
-            s3KeysToDelete,
-          });
-          const storageCleanupNotBefore = await deleteAccountExports({
-            tx,
-            currentUserId,
-            s3KeysToDelete,
-          });
-          await deleteHoldGovernedContent({
-            tx,
-            currentUserId,
-            s3KeysToDelete,
-          });
-          await deletePrivateLegalReaderAnswers(tx, currentUserId);
-          await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
-            tx,
-            currentUserId,
-          );
-          await deletePersonalBillingRates(tx, currentUserId);
-          await deleteSearchHistory(tx, currentUserId);
-          await deletePushDevices(tx, currentUserId);
-          await deleteDesktopRunners(tx, currentUserId);
-          await deletePersonalRecords(tx, currentUserId);
-          await deleteLibraryUsage(tx, currentUserId);
+              await deleteFileComparisonUploads({
+                tx,
+                currentUserId,
+                s3KeysToDelete,
+              });
+              const storageCleanupNotBefore = await deleteAccountExports({
+                tx,
+                currentUserId,
+                s3KeysToDelete,
+              });
+              await deleteHoldGovernedContent({
+                tx,
+                currentUserId,
+                s3KeysToDelete,
+              });
+              await leaveOthersChats({
+                tx,
+                currentUserId,
+                organizationIds,
+                pings,
+              });
+              await deletePrivateLegalReaderAnswers(tx, currentUserId);
+              await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
+                tx,
+                currentUserId,
+              );
+              await deletePersonalBillingRates(tx, currentUserId);
+              await deleteSearchHistory(tx, currentUserId);
+              await deletePushDevices(tx, currentUserId);
+              await deleteDesktopRunners(tx, currentUserId);
+              await deletePersonalRecords(tx, currentUserId);
+              await deleteLibraryUsage(tx, currentUserId);
 
-          // What the steps left under a hold, not what the fences saw.
-          const retained = await retainedMatterIdsForAccount({
-            tx,
-            organizationIds,
-            userId: currentUserId,
-          });
-          if (retained.type === "unfenced") {
-            abortTransaction(memberCleanupBusy());
-          }
-          await recordAccountDeletionRemainders(tx, currentUserId);
-          await recordAccountDeletionRequest({
-            tx,
-            deletionRequestId,
-            currentUserId,
-            organizationIds,
-            workspaceIds,
-            taskReassignmentCount,
-            s3KeysToDelete,
-            storageCleanupNotBefore,
-            retainedWorkspaceIds: retained.workspaceIds,
-          });
+              // What the steps left under a hold, not what the fences saw.
+              const retained = await retainedMatterIdsForAccount({
+                tx,
+                organizationIds,
+                userId: currentUserId,
+              });
+              if (retained.type === "unfenced") {
+                abortTransaction(memberCleanupBusy());
+              }
+              await recordAccountDeletionRemainders(tx, currentUserId);
+              await recordAccountDeletionRequest({
+                tx,
+                deletionRequestId,
+                currentUserId,
+                organizationIds,
+                workspaceIds,
+                taskReassignmentCount,
+                s3KeysToDelete,
+                storageCleanupNotBefore,
+                retainedWorkspaceIds: retained.workspaceIds,
+              });
 
-          await anonymizeDeletedAccountRow(tx, currentUserId);
-        },
-      });
+              await anonymizeDeletedAccountRow(tx, currentUserId);
+            },
+          }),
+      );
       if (Result.isError(deletion)) {
         throw deletion.error;
       }
