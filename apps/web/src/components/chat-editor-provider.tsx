@@ -1716,6 +1716,7 @@ export const useChatEditor = ({
         return;
       }
 
+      useChatDraftStore.getState().noticesByThreadKey[threadKey]?.dismiss();
       const previousPastedAttachments = attachmentsRef.current.filter(
         (attachment) => attachment.type === "pasted_text",
       );

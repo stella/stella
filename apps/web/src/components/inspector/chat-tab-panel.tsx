@@ -350,6 +350,7 @@ const LoadedChatTabPanel = ({
 
   const {
     activitySession,
+    draftNotice,
     error,
     hasSentMessages,
     hasSentOrQueuedMessages,
@@ -441,7 +442,9 @@ const LoadedChatTabPanel = ({
       destination,
       prompt,
       files,
+      source = "composer",
     }: {
+      source?: "composer" | "action";
       destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
@@ -462,9 +465,14 @@ const LoadedChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value, destination, {
-          body: { runTarget },
-        });
+        return await sendMessage(
+          message.value,
+          destination,
+          {
+            body: { runTarget },
+          },
+          source,
+        );
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -667,7 +675,8 @@ const LoadedChatTabPanel = ({
     isPageReady: composerModels.models.state.type !== "loading",
     onSubmitError: capturePromptSubmitError,
     sendGate,
-    submit: handlePromptSubmit,
+    submit: async (draft) =>
+      await handlePromptSubmit({ ...draft, source: "action" }),
     threadRef,
   });
 
@@ -959,6 +968,7 @@ const LoadedChatTabPanel = ({
               in the transcript, not over it. */}
           <PromptBar
             sendGate={sendGate}
+            draftNotice={draftNotice}
             anonymized={anonymized}
             attachmentsEnabled
             context={{ activeOrganizationId, threadRef }}

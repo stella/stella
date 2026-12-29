@@ -16,6 +16,12 @@ import {
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
+import {
+  SESSION_REFUSED_FOR_PAGE,
+  SESSION_REFUSED_FOR_PAGE_READ,
+  SESSION_REFUSED_HEADER,
+} from "@stll/api-contract/session-refusal";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
@@ -24,7 +30,10 @@ import {
   type SendFailure,
   sendFailures,
 } from "@/__fixtures__/chat-send-refusal";
-import type { ChatEditorController } from "@/components/chat-editor-provider";
+import type {
+  ChatEditorController,
+  ChatSend,
+} from "@/components/chat-editor-provider";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -60,8 +69,9 @@ const {
   currentChatRuntime,
   showReadChatMessages,
 } = await import("@/features/chat/chat-runtime-registry");
+const { hasChatErrorCode } = await import("@/features/chat/chat-runtime");
 const { nextChatThreadTick } = await import("@/features/chat/queries");
-const { CHAT_SEND_KEPT, CHAT_SEND_SENT, useChatEditor } =
+const { CHAT_SEND_KEPT, CHAT_SEND_SENT, useChatEditor, useChatComposerWiring } =
   await import("@/components/chat-editor-provider");
 const { getLiveEditor } = await import("@/components/live-editor");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -86,6 +96,7 @@ afterEach(async () => {
   useChatDraftStore.setState({
     draftMattersByThreadKey: {},
     draftsByThreadKey: {},
+    noticesByThreadKey: {},
   });
 });
 afterAll(async () => {
@@ -144,6 +155,7 @@ type Server = {
   allowed: boolean;
   receipts?: Set<string>;
   delayBody?: Promise<undefined>;
+  refusal?: (header: string) => Response;
   /** Settles before a send is answered. */
   answers: Promise<undefined>;
   stored: StoredMessage[];
@@ -152,6 +164,15 @@ type Server = {
   queued: ChatQueueItem[];
   unexpected: string[];
 };
+
+const pageRefusal = (header: string) =>
+  Response.json(
+    {
+      code: PAGE_MEMBER_CHANGED_CODE,
+      message: "Another organization is open.",
+    },
+    { status: 412, headers: { [SESSION_REFUSED_HEADER]: header } },
+  );
 
 const serve = (history: StoredMessage[], refusal?: SendFailure) => {
   const state: Server = {
@@ -179,6 +200,9 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
       // browser has moved to another organization or gone offline.
       if (refusal !== undefined && !state.allowed && state.posted.length > 0) {
         return await refuseSend(refusal);
+      }
+      if (state.refusal) {
+        return state.refusal(SESSION_REFUSED_FOR_PAGE_READ);
       }
       return Response.json({
         activeSkill: null,
@@ -237,6 +261,10 @@ const serve = (history: StoredMessage[], refusal?: SendFailure) => {
       }
       const posted = Object.fromEntries(Object.entries(body));
       state.posted.push(posted);
+      if (state.refusal) {
+        // Refused before the route touches the thread, even its revision.
+        return state.refusal(SESSION_REFUSED_FOR_PAGE);
+      }
       state.revision += 1;
       await state.answers;
       if (state.receipts) {
@@ -579,6 +607,106 @@ test("a first message refused after the person left the chat waits in its compos
   expect(server.unexpected).toEqual([]);
 });
 
+const SendingComposer = ({ send }: { send: ChatSend }) => {
+  const controller = useChatEditor({
+    threadRef: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
+  });
+  useChatComposerWiring({
+    controller,
+    inputDisabled: false,
+    submitDisabled: false,
+    onSubmit: send,
+  });
+  return <EditorContent editor={controller.editor} />;
+};
+
+test("a refusal about permissions still appears in the thread", async () => {
+  serve(
+    [
+      stored(FIRST_ID, "user", "First question"),
+      stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+    ],
+    "computer",
+  );
+  const live = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    threadId: THREAD_ID,
+  });
+  await act(async () => {
+    await live
+      .session()
+      .sendMessage(
+        { content: REFUSED_TEXT, id: toSafeId<"chatMessage">(REFUSED_ID) },
+        live.session().sendDestinationOf("send"),
+      );
+  });
+  await within(live.view.container).findByText(
+    en.chat.localRun.refusalPermissionAboveLimit,
+  );
+});
+
+test("a switch back leaves the refused draft ready for one Enter without a second organization notice", async () => {
+  const server = serve([
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ]);
+  const live = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    threadId: THREAD_ID,
+    renderComposer: (session) => (
+      <SendingComposer
+        send={async (draft) => {
+          const message = (await buildChatRequestMessage(draft)).unwrap();
+          return await session.sendMessage(
+            { ...message, id: toSafeId<"chatMessage">(REFUSED_ID) },
+            session.sendDestinationOf("send"),
+          );
+        }}
+      />
+    ),
+  });
+  const page = within(live.view.container);
+  const editor = await page.findByRole("textbox");
+  const enter = () =>
+    fireEvent.keyDown(editor, { key: "Enter", code: "Enter", keyCode: 13 });
+  editor.textContent = REFUSED_TEXT;
+  fireEvent.input(editor);
+  server.refusal = pageRefusal;
+  enter();
+  await waitFor(() => {
+    if (!hasChatErrorCode(live.session().error, PAGE_MEMBER_CHANGED_CODE)) {
+      panic("Page refusal not received yet");
+    }
+  });
+  await waitFor(() => {
+    if (editor.textContent !== REFUSED_TEXT) {
+      panic("The draft has not returned yet");
+    }
+  });
+  const notice = en.admin.leaveRefusedOrganizationChanged;
+  expect(page.queryByText(notice)).toBeNull();
+  delete server.refusal;
+  server.allowed = true;
+  await act(
+    async () =>
+      await live.queryClient.refetchQueries({
+        type: "active",
+        predicate: (query) =>
+          hasChatErrorCode(query.state.error, PAGE_MEMBER_CHANGED_CODE),
+      }),
+  );
+  expect(page.queryByText(notice)).toBeNull();
+  expect(editor.textContent).toBe(REFUSED_TEXT);
+  expect(server.posted).toHaveLength(1);
+  enter();
+  await page.findByText(ANSWER);
+  expect(server.posted.map(intentOf)).toEqual([undefined, undefined]);
+  expect(page.getAllByText(REFUSED_TEXT)).toHaveLength(1);
+  expect(page.getByText("First answer.")).toBeDefined();
+  expect(editor.textContent).toBe("");
+  expect(server.unexpected).toEqual([]);
+});
+
 test("a send refused before it is stored leaves the page for the composer, and is answered when sent again", async () => {
   const server = serve([
     stored(FIRST_ID, "user", "First question"),
@@ -657,7 +785,14 @@ test.each(sendFailures(en))(
     });
     const page = within(live.view.container);
     expect(page.getByText("First answer.")).toBeDefined();
-    expect(page.getByText(text)).toBeDefined();
+    if (kind === "computer") {
+      expect(page.getByText(text)).toBeDefined();
+    } else {
+      expect(page.queryByText(text)).toBeNull();
+    }
+    if (kind === "usage limit" || kind === "plan limit") {
+      expect(live.session().draftNotice?.key).toBe("sendDraftLimit");
+    }
     expect(server.stored).toEqual(earlier);
     const attempts = server.posted.length;
     const uncertain = kind === "offline" || kind === "server";
@@ -666,7 +801,10 @@ test.each(sendFailures(en))(
     );
     expect(
       page.queryAllByText(en.chat.replyKept.messageUnconfirmed),
-    ).toHaveLength(uncertain ? 1 : 0);
+    ).toHaveLength(0);
+    if (uncertain) {
+      expect(live.session().draftNotice?.key).toBe("sendDraftUnknown");
+    }
     expect(attempts).toBeGreaterThan(0);
     expect(new Set(server.posted.map(messageIdOf))).toEqual(
       new Set([REFUSED_ID]),
@@ -682,6 +820,7 @@ test.each(sendFailures(en))(
     await waitFor(() => expect(page.getByText(ANSWER)).toBeDefined());
     expect(page.getByText("First answer.")).toBeDefined();
     expect(live.session().error).toBeUndefined();
+    expect(live.session().draftNotice).toBeUndefined();
     expect(server.stored.slice(0, 2)).toEqual(earlier);
     expect(server.stored.map(({ id }) => id)).toEqual([
       FIRST_ID,

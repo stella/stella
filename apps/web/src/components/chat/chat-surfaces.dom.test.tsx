@@ -34,6 +34,7 @@ import {
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import type { ChatQueueItem } from "@/features/chat/chat-queue";
 import type { WebApiRoutes } from "@/lib/api-contract";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
 
@@ -382,7 +383,7 @@ afterEach(() => {
   threadReads.length = 0;
   queuedMessages.length = 0;
   __resetChatRequestStateForTests();
-  useChatDraftStore.setState({ draftsByThreadKey: {} });
+  useChatDraftStore.setState({ draftsByThreadKey: {}, noticesByThreadKey: {} });
   useChatAnonymizedStore.setState({ sendModes: {} });
   // What a case left waiting or refused is not the next one's question.
   settleQueuedChatSend(threadRef, "sent");
@@ -816,6 +817,44 @@ test.each(
         0,
       );
     });
+    if (refusal === "computer") {
+      // The refusal also appears in a transient toast. The thread retains
+      // the instruction after the toast closes.
+      await testing.screen.findByText(
+        messages.chat.localRun.refusalPermissionAboveLimit,
+        { selector: "p" },
+      );
+      await testing.screen.findByText(
+        messages.chat.localRun.refusalPermissionAboveLimit,
+        { selector: '[data-slot="toast-title"]' },
+      );
+      expect(
+        testing.screen.queryByText(messages.chat.sendDraftRefused),
+      ).toBeNull();
+    } else if (refusal === "changed page") {
+      expect(
+        testing.screen.queryByText(
+          messages.admin.leaveRefusedOrganizationChanged,
+        ),
+      ).toBeNull();
+      expect(
+        testing.screen.queryByText(messages.chat.sendDraftRefused),
+      ).toBeNull();
+    } else {
+      const expected =
+        refusal === "offline" || refusal === "server"
+          ? messages.chat.sendDraftUnknown
+          : messages.chat.sendDraftLimit;
+      const notice = await testing.screen.findByText(expected);
+      expect(notice.getAttribute("role")).toBe("status");
+      expect(
+        testing.screen.queryByText(messages.chat.replyKept.messageUnconfirmed),
+      ).toBeNull();
+      await write(" More");
+      await testing.waitFor(() =>
+        expect(testing.screen.queryByText(expected) === null).toBe(true),
+      );
+    }
     expect(JSON.stringify(turns.at(0))).toContain("lease.txt");
     expect(
       testing.screen.queryByRole("button", { name: messages.chat.resend }),
@@ -1010,6 +1049,58 @@ const openTabs = async (panel: (typeof PANELS)[number]["panel"]) => {
     await isShown(id);
   };
 };
+
+test("an uncertain Ask in chat leaves the composer's own draft alone", async () => {
+  serve({
+    thread: { type: "stored", usedAnonymization: false },
+    refusal: "server",
+  });
+  await openTabs("own");
+  await write(NEXT_QUESTION);
+  queueChatSend(threadRef, QUESTION);
+  await refusal();
+  await testing.screen.findByText(messages.chat.replyKept.messageUnconfirmed);
+  expect(testing.screen.queryByText(messages.chat.sendDraftUnknown)).toBeNull();
+  expect(testing.screen.getByRole("textbox").textContent).toContain(
+    NEXT_QUESTION,
+  );
+});
+
+test.each(PANELS)(
+  "a draft notice follows the tab that submitted it ($panel panel)",
+  async ({ panel }) => {
+    const answer = Promise.withResolvers<Response>();
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      answerTurn: async () => await answer.promise,
+    });
+    const show = await openTabs(panel);
+    await write(QUESTION);
+    await pressWhenEnabled(() =>
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+    await testing.waitFor(() => expect(turns).toHaveLength(1));
+    await show(NEXT_THREAD_ID);
+    answer.resolve(await refuseSend("usage limit"));
+    await testing.waitFor(() =>
+      expect(
+        useChatDraftStore.getState().noticesByThreadKey[
+          getChatThreadKey(threadRef)
+        ]?.key,
+      ).toBe("sendDraftLimit"),
+    );
+    expect(testing.screen.queryByText(messages.chat.sendDraftLimit)).toBeNull();
+    await show(THREAD_ID);
+    await testing.screen.findByText(messages.chat.sendDraftLimit);
+    await attachLease();
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.queryByText(messages.chat.sendDraftLimit) === null,
+      ).toBe(true),
+    );
+    expect(turns).toHaveLength(1);
+  },
+);
 
 test.each(PANELS)(
   "a question whose tab was left while the AI check ran waits for its tab ($panel panel)",

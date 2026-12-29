@@ -789,6 +789,7 @@ const OpenTemplateStudioChat = ({
 
   const {
     activitySession,
+    draftNotice,
     error,
     hasSentOrQueuedMessages,
     messages,
@@ -871,9 +872,14 @@ const OpenTemplateStudioChat = ({
       return;
     }
     activeScopedPresetTurnMessageIdRef.current = message.value.id;
-    await sendMessage(message.value, THREAD_MESSAGE, {
-      body: { toolScope: SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE },
-    });
+    await sendMessage(
+      message.value,
+      THREAD_MESSAGE,
+      {
+        body: { toolScope: SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE },
+      },
+      "action",
+    );
   });
   useMountEffect(() => {
     dispatchPendingPresetSend().catch((promptError: unknown) =>
@@ -1538,6 +1544,7 @@ const OpenTemplateStudioChat = ({
           workspaceId={threadRef.threadId}
         />
         <PromptBar
+          draftNotice={draftNotice}
           anonymized={anonymized}
           attachmentsEnabled
           canSubmitNow={canSubmitWithCurrentSnapshot}
