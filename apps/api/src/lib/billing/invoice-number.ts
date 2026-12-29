@@ -3,7 +3,6 @@ import * as v from "valibot";
 
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
-import { ONLINE_UNIQUE_INDEX_NAMES } from "@/api/db/online-unique-indexes";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -62,15 +61,12 @@ export const isNumberOnOtherInvoice = async (
   return v.parse(otherInvoiceRows, executedRows(result))[0].held;
 };
 
-const INVOICE_NUMBER_TAKEN_HINT =
-  "Set another invoiceNumber with invoices.update, or set it to null to get the next one from the number series, then finalize again.";
-
 export const invoiceNumberTaken = (number: string) =>
   new HandlerError({
     status: 409,
     code: "invoice_number_taken",
     message: `Invoice number ${number} is already used by this seller`,
-    hint: INVOICE_NUMBER_TAKEN_HINT,
+    hint: "Set another invoiceNumber with invoices.update, or set it to null to get the next one from the number series, then finalize again.",
   });
 
 export const invoiceNumberInOtherSeries = (number: string) =>
@@ -95,23 +91,11 @@ const INVOICE_NUMBER_INDEXES = [
   "invoices_client_number_uidx",
 ];
 
-const violates = (error: unknown, index: string) =>
-  isPgConstraintError(error, PG_ERROR.UNIQUE_VIOLATION, index);
-
-/**
- * An issue whose number an index refuses: another invoice of the same matter or
- * client holds it, or a server that does not ask first gave it to this seller.
- */
-export const invoiceNumberConflict = (error: unknown): HandlerError | null => {
-  if (violates(error, ONLINE_UNIQUE_INDEX_NAMES.INVOICES_SELLER_NUMBER_UIDX)) {
-    return new HandlerError({
-      status: 409,
-      code: "invoice_number_taken",
-      message: "This invoice number is already used by this seller",
-      hint: INVOICE_NUMBER_TAKEN_HINT,
-    });
-  }
-  return INVOICE_NUMBER_INDEXES.some((index) => violates(error, index))
+/** An issue whose number another invoice of the same matter or client holds. */
+export const invoiceNumberConflict = (error: unknown): HandlerError | null =>
+  INVOICE_NUMBER_INDEXES.some((index) =>
+    isPgConstraintError(error, PG_ERROR.UNIQUE_VIOLATION, index),
+  )
     ? new HandlerError({
         status: 409,
         code: "invoice_number_taken_in_matter",
@@ -120,4 +104,3 @@ export const invoiceNumberConflict = (error: unknown): HandlerError | null => {
         hint: "Set a different invoiceNumber with invoices.update, then finalize again.",
       })
     : null;
-};

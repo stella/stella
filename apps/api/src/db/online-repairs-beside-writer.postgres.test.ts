@@ -37,10 +37,13 @@ import {
   templateVersions,
   workObligations,
 } from "@/api/db/schema";
-import { invoiceNumberConflict } from "@/api/lib/billing/invoice-number";
 import { INVOICE_NUMBER_DUPLICATE_REPAIR } from "@/api/lib/billing/invoice-number-duplicates";
 import { toSafeId } from "@/api/lib/branded-types";
-import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
+import {
+  getPgErrorCode,
+  isPgConstraintError,
+  PG_ERROR,
+} from "@/api/lib/pg-error";
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
 
 import { contendSession } from "../../../../scripts/migration-rehearsal-contender";
@@ -3775,10 +3778,13 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
             `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${CONTACT_ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'Inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T12:00:00Z')`,
           ),
         );
-        expect(invoiceNumberConflict(issuedAgain)).toMatchObject({
-          status: 409,
-          code: "invoice_number_taken",
-        });
+        expect(
+          isPgConstraintError(
+            issuedAgain,
+            PG_ERROR.UNIQUE_VIOLATION,
+            index.name,
+          ),
+        ).toBe(true);
       } finally {
         await builder.release();
         await observer.release();

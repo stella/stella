@@ -51,6 +51,10 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import {
+  installRecordingAnalytics,
+  installRecordingLogger,
+} from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
@@ -896,6 +900,79 @@ if (!databaseUrl || !runPostgres) {
       });
       await buildNumberIndex();
     });
+
+    test.each([
+      { from: "typed", number: "HELD-1", held: "HELD-1" },
+      { from: "given by the series", number: null, held: "INV-001" },
+    ])(
+      "an issue the seller's number index refuses changes nothing, is reported once, and can be tried again: a number $from",
+      async ({ number, held }) => {
+        const firm = await seedFirm();
+        const draft = await seedInvoice(firm, { number });
+        const readState = async () => ({
+          invoice: await stored(draft),
+          counter: await counterOf(firm, firm.series),
+          given: await db
+            .select({ number: numberSeriesAllocations.number })
+            .from(numberSeriesAllocations)
+            .where(eq(numberSeriesAllocations.seriesId, firm.series)),
+        });
+        const before = await readState();
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const observer = openClient().sql;
+          const holder = openClient();
+          const issuer = openClient();
+          const pair = {
+            waitingPid: await pidOf(issuer.sql),
+            holdingPid: await pidOf(holder.sql),
+          };
+          const analytics = installRecordingAnalytics();
+          const logs = installRecordingLogger();
+          const pending: ReturnType<typeof transition>[] = [];
+          try {
+            // Written past the seller's lock, so the issue cannot see it.
+            await holder.db.transaction(async (tx) => {
+              await tx.insert(invoices).values(
+                invoiceRow(firm, {
+                  number: held,
+                  matter: firm.secondMatter,
+                  issuedAt: new Date("2026-10-01T10:00:00Z"),
+                }),
+              );
+              pending.push(transition(firm, draft, { connection: issuer.db }));
+              await waitForBlockedPid(observer, pair);
+            });
+            // Tried again by itself it would find the number, now committed.
+            expect(await Promise.all(pending)).toMatchObject([{ code: 500 }]);
+            expect(
+              logs
+                .at("ERROR")
+                .filter(({ message }) => message === "request.failed"),
+            ).toHaveLength(1);
+            expect(analytics.exceptions()).toHaveLength(1);
+          } finally {
+            await Promise.allSettled(pending);
+            logs.restore();
+            analytics.restore();
+          }
+        });
+        expect(await readState()).toEqual(before);
+
+        if (number === null) {
+          expect(await transition(firm, draft)).toHaveProperty("id");
+          expect(await numberOf(draft)).toBe("INV-002");
+          return;
+        }
+        expect(await transition(firm, draft)).toMatchObject(
+          refusal("invoice_number_taken"),
+        );
+        await db
+          .update(invoices)
+          .set({ invoiceNumber: "HELD-2" })
+          .where(eq(invoices.id, draft));
+        expect(await transition(firm, draft)).toHaveProperty("id");
+      },
+    );
 
     test("without any number index, a client's invoices issued at the same moment never share a number", async () => {
       const firm = await seedFirm();
