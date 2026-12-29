@@ -1890,6 +1890,62 @@ test("without a company name the cloud model is described only when selected", a
   ).toBeVisible();
 });
 
+test("blank live speech offers a manual save and asks before closing", async ({
+  page,
+}) => {
+  await open(page, "light");
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "done",
+    job: 1,
+    durationMs: 5000,
+    recording: true,
+  });
+  const button = page.getByRole("button", {
+    name: en.transcribe.result.saveRecording,
+    exact: true,
+  });
+  await expect(button).toBeVisible();
+  await emitTauriEvent(page, "transcribe-close-requested");
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(en.transcribe.result.recordingUnsaved);
+  await dialog
+    .getByRole("button", { name: en.transcribe.history.cancel })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  expect(await callCount(page, "transcribe_save_recording")).toBe(0);
+  await button.click();
+  expect(await lastCall(page, "transcribe_save_recording")).toEqual({ job: 1 });
+});
+
+test("silence ends a live recording without a save or delete question", async ({
+  page,
+}) => {
+  await open(page, "light");
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "done",
+    job: 1,
+    durationMs: 5000,
+    recording: false,
+  });
+  await expect(
+    page.getByText(en.transcribe.result.noSpeech, { exact: true }),
+  ).toBeVisible();
+  await newTranscription(page).click();
+  await expect(
+    page.getByRole("button", { name: en.transcribe.drop.record }),
+  ).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(await callCount(page, "transcribe_save_recording")).toBe(0);
+});
+
 test("a failed live transcription offers its recording once and keeps it through cancellation and a write error", async ({
   page,
 }) => {

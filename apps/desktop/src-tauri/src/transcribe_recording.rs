@@ -231,6 +231,7 @@ enum Finished {
   Done {
     job: u64,
     duration_ms: u64,
+    recording: bool,
   },
   Stopped {
     job: u64,
@@ -1159,7 +1160,11 @@ async fn run(
 ) {
   let job = plan.job;
   let finished = match transcribe(&app, path, format, &plan, &stop).await {
-    Ok(duration_ms) => Finished::Done { job, duration_ms },
+    Ok(duration_ms) => Finished::Done {
+      job,
+      duration_ms,
+      recording: false,
+    },
     Err(failure) => Finished::Failed {
       job,
       failure,
@@ -1417,15 +1422,27 @@ impl Inner {
     audio: Option<TempLiveAudio>,
   ) -> Finished {
     self.job = None;
-    self.finished = result.is_ok();
     self.drop_live_audio();
     self.live_audio = audio.and_then(TempLiveAudio::into_path);
+    // Only stretches that passed holds_speech advance live progress. Keep
+    // silence and accidental presses out of the manual save offer.
+    let recording = self.live_audio.is_some()
+      && !self.has_transcript
+      && match result {
+        Ok(duration_ms) => duration_ms >= 1_000 && self.transcribed_ms > 0,
+        Err(_) => true,
+      };
+    self.finished = result.is_ok() && !recording;
     match result {
-      Ok(duration_ms) => Finished::Done { job, duration_ms },
+      Ok(duration_ms) => Finished::Done {
+        job,
+        duration_ms,
+        recording,
+      },
       Err(failure) => Finished::Failed {
         job,
         failure,
-        recording: self.live_audio.is_some() && !self.has_transcript,
+        recording,
       },
     }
   }
@@ -2211,7 +2228,7 @@ pub struct SaveTextRequest {
 }
 
 impl Inner {
-  fn failed_recording(&self, job: u64, namespace: &str) -> Option<&Path> {
+  fn unsaved_recording(&self, job: u64, namespace: &str) -> Option<&Path> {
     let (owner_job, owner) = self.result_account.as_ref()?;
     if self.job.is_some()
       || !self.window_open
@@ -2271,7 +2288,7 @@ pub async fn transcribe_save_recording(
     .state::<TranscribeState>()
     .update(|inner| {
       inner
-        .failed_recording(job, &binding.1)
+        .unsaved_recording(job, &binding.1)
         .map(Path::to_path_buf)
     })
     .ok_or(SAVE_FAILED)?;
@@ -2300,7 +2317,7 @@ pub async fn transcribe_save_recording(
               return Err(refused());
             }
             app.state::<TranscribeState>().update(|inner| {
-              if inner.failed_recording(job, &binding.1) != Some(source.as_path()) {
+              if inner.unsaved_recording(job, &binding.1) != Some(source.as_path()) {
                 return Err(refused());
               }
               publish()
@@ -2428,11 +2445,11 @@ mod tests {
           ..
         }
       ));
-      assert_eq!(inner.failed_recording(7, "owner"), Some(source.as_path()));
-      assert!(inner.failed_recording(8, "owner").is_none());
-      assert!(inner.failed_recording(7, "another").is_none());
+      assert_eq!(inner.unsaved_recording(7, "owner"), Some(source.as_path()));
+      assert!(inner.unsaved_recording(8, "owner").is_none());
+      assert!(inner.unsaved_recording(7, "another").is_none());
       inner.window_open = false;
-      assert!(inner.failed_recording(7, "owner").is_none());
+      assert!(inner.unsaved_recording(7, "owner").is_none());
       inner.window_open = true;
       assert!(matches!(
         inner.finish_live(7, Err(Failure::Cloud), None),
@@ -2449,7 +2466,7 @@ mod tests {
       Finished::Done { .. }
     ));
     assert_eq!(inner.live_audio.as_deref(), Some(source.as_path()));
-    assert!(inner.failed_recording(7, "owner").is_none());
+    assert!(inner.unsaved_recording(7, "owner").is_none());
     inner.clear();
     assert!(!source.exists());
   }
@@ -2496,6 +2513,39 @@ mod tests {
     assert_eq!(std::fs::read(&output).unwrap(), b"RIFF audio");
     assert_eq!(std::fs::read(&source).unwrap(), b"RIFF audio");
     std::fs::remove_dir_all(&folder).unwrap();
+  }
+
+  #[cfg(dictation)]
+  #[test]
+  fn blank_live_speech_offers_saving_but_silence_and_short_presses_do_not() {
+    for (duration, speech_end, has_text, offer) in [
+      (5_000, 0, false, false),
+      (999, 999, false, false),
+      (5_000, 2_000, true, false),
+      (1_000, 1_000, false, true),
+    ] {
+      let source = std::env::temp_dir().join(format!("{}.wav", uuid::Uuid::new_v4()));
+      crate::local_store::write_test_fixture(&source, b"RIFF").unwrap();
+      let mut inner = Inner {
+        window_open: true,
+        job: Some(running(7)),
+        result_account: Some((7, "owner".into())),
+        has_transcript: has_text,
+        ..Inner::default()
+      };
+      if speech_end > 0 {
+        inner.progressed(7, speech_end);
+      }
+      let result =
+        inner.finish_live(7, Ok(duration), Some(TempLiveAudio(Some(source.clone()))));
+      assert!(matches!(result, Finished::Done { .. }));
+      let event = serde_json::to_value(result).unwrap();
+      assert_eq!(event["recording"] == true, offer);
+      assert_eq!(inner.unsaved_recording(7, "owner").is_some(), offer);
+      assert!(inner.unsaved_recording(7, "another").is_none());
+      inner.clear();
+      assert!(!source.exists());
+    }
   }
 
   #[cfg(dictation)]
@@ -2754,10 +2804,11 @@ mod tests {
     assert_eq!(
       serde_json::to_value(Finished::Done {
         job: 3,
-        duration_ms: 5
+        duration_ms: 5,
+        recording: false,
       })
       .unwrap(),
-      serde_json::json!({ "outcome": "done", "job": 3, "durationMs": 5 })
+      serde_json::json!({ "outcome": "done", "job": 3, "durationMs": 5, "recording":false })
     );
     assert_eq!(
       serde_json::to_value(Finished::Failed {

@@ -296,7 +296,7 @@ const TranscribeApp = () => {
       ? null
       : (finished.find((entry) => entry.job === session.job) ?? null);
   const { guardRecording, recordingView, deleteQuestion, unsaved } =
-    useFailedRecording(session, outcome);
+    useUnsavedRecording(session, outcome);
 
   /** Ends the session the window shows, once its transcript is kept. */
   const endSession = () => {
@@ -2328,19 +2328,19 @@ const StatusRow = ({
   );
 };
 
-const useFailedRecording = (
+const useUnsavedRecording = (
   session: Session | null,
   outcome: Finished | null,
 ) => {
   const t = useTranslations("transcribe");
-  const failedRecording =
+  const recordingOffer =
     session?.source === "live" &&
-    outcome?.outcome === "failed" &&
+    (outcome?.outcome === "failed" || outcome?.outcome === "done") &&
     outcome.recording === true
       ? outcome
       : null;
   const [savedJob, setSavedJob] = useState<number | null>(null);
-  const unsaved = failedRecording !== null && failedRecording.job !== savedJob;
+  const unsaved = recordingOffer !== null && recordingOffer.job !== savedJob;
   const [deletion, setDeletion] = useState<{
     proceed: () => void;
     cancel: () => void;
@@ -2359,11 +2359,11 @@ const useFailedRecording = (
   );
 
   const recordingView =
-    session === null || failedRecording === null ? null : (
+    session === null || recordingOffer === null ? null : (
       <SaveRecording
         key={session.job}
         fileName={session.file.name}
-        outcome={failedRecording}
+        outcome={recordingOffer}
         saved={savedJob === session.job}
         onSaved={() => {
           setSavedJob(session.job);
@@ -2434,7 +2434,7 @@ const SaveRecording = ({
   });
   useMountEffect(() => {
     const frame = requestAnimationFrame(() => {
-      if (!offeredRecordings.has(outcome)) {
+      if (outcome.outcome === "failed" && !offeredRecordings.has(outcome)) {
         void save();
       }
     });
