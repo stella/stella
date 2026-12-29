@@ -299,6 +299,7 @@ import {
 } from "@/features/chat/chat-queue.logic";
 import {
   chatErrorTranslationKey,
+  findDraftSendFailure,
   offersSendWithoutAnonymization,
 } from "@/features/chat/chat-request-error";
 import {
@@ -2077,13 +2078,7 @@ const ScopeLockedWayOut = ({
     />
   ) : null;
 
-export const ChatErrorMessage = ({
-  error,
-  isGenerating,
-  onResend,
-  onSendWithoutAnonymization,
-  threadRef,
-}: {
+type ChatErrorMessageProps = {
   error: Error;
   isGenerating: boolean;
   /** The chat the error belongs to; offers the limit reminder when set. */
@@ -2091,11 +2086,27 @@ export const ChatErrorMessage = ({
   onResend?:
     ((options?: ChatResendOptions) => void | PromiseLike<void>) | undefined;
   onSendWithoutAnonymization?: (() => void | PromiseLike<void>) | undefined;
-}) => {
+};
+
+const errorActions = (props: ChatErrorMessageProps) => {
+  // These actions regenerate the last stored answer, which belongs to a
+  // different question when the new message is back in the composer.
+  const draft = findDraftSendFailure(props.error);
+  return {
+    onResend: draft ? undefined : props.onResend,
+    onSendWithoutAnonymization:
+      !draft && offersSendWithoutAnonymization(props.error)
+        ? props.onSendWithoutAnonymization
+        : undefined,
+    unconfirmed: draft?.delivery === "unknown",
+  };
+};
+
+export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
+  const { error, isGenerating, threadRef } = props;
   const t = useTranslations();
-  const canSendWithoutAnonymization =
-    onSendWithoutAnonymization !== undefined &&
-    offersSendWithoutAnonymization(error);
+  const { onResend, onSendWithoutAnonymization, unconfirmed } =
+    errorActions(props);
   const providerDiagnostic = providerDiagnosticFromThrown(error);
   const settingsFailure = aiSettingsFailureKind(error);
   const settingsStep = useAISettingsStep({
@@ -2183,12 +2194,15 @@ export const ChatErrorMessage = ({
             <LocalRunLimitResetMessage resetsAt={limitResetsAt} />
           )}
         </p>
+        {unconfirmed && (
+          <p className="text-sm">{t("chat.replyKept.messageUnconfirmed")}</p>
+        )}
         {desktopSettingsFix && (
           <p className="text-sm">{t("chat.localRun.desktopSettingsSteps")}</p>
         )}
         <ProviderSetupGuidanceNotice code={setupCode} />
         <div className="flex flex-wrap gap-2">
-          {canSendWithoutAnonymization && (
+          {onSendWithoutAnonymization && (
             <Button
               disabled={isGenerating}
               disabledReason={t("chat.answerEdit.waitForAnswer")}
