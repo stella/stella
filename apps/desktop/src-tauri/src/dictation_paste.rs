@@ -46,7 +46,12 @@ enum Next {
   Continue,
 }
 
-fn next(sent: Instant, read: Option<Instant>, now: Instant, owner: Ownership) -> Next {
+fn next<T: Copy + Ord + std::ops::Add<Duration, Output = T>>(
+  sent: T,
+  read: Option<T>,
+  now: T,
+  owner: Ownership,
+) -> Next {
   match owner {
     Ownership::Unknown => return Next::Wait,
     Ownership::Replaced => return Next::Replaced,
@@ -95,24 +100,24 @@ fn recapture<S>(
 }
 
 #[derive(Clone)]
-struct Pending<S> {
+struct Pending<S, T = Instant> {
   count: isize,
   original: S,
-  signal: Arc<OnceLock<Instant>>,
+  signal: Arc<OnceLock<T>>,
 }
 
 // A failed publication or a refusal before the shortcut must roll back
 // without waiting for a read. Once sent, only this run's signal counts.
 #[derive(Clone)]
-struct Run {
-  signal: Arc<OnceLock<Instant>>,
-  sent: Option<Instant>,
+struct Run<T = Instant> {
+  signal: Arc<OnceLock<T>>,
+  sent: Option<T>,
 }
 
-impl Run {
+impl<T: Copy + Ord + std::ops::Add<Duration, Output = T>> Run<T> {
   // A partial write has already changed the clipboard generation. Only
   // advance this publication, preserving its original data and read.
-  fn cleared<S>(&self, pending: Option<&mut Pending<S>>, count: isize) {
+  fn cleared<S>(&self, pending: Option<&mut Pending<S, T>>, count: isize) {
     if let Some(slot) = pending.filter(|p| Arc::ptr_eq(&p.signal, &self.signal)) {
       slot.count = count;
     }
@@ -120,9 +125,9 @@ impl Run {
 
   fn status<S>(
     &self,
-    pending: Option<&Pending<S>>,
+    pending: Option<&Pending<S, T>>,
     current: Option<isize>,
-    now: Instant,
+    now: T,
   ) -> Next {
     let Some(backup) = pending.filter(|p| Arc::ptr_eq(&p.signal, &self.signal)) else {
       return Next::Replaced;
@@ -145,13 +150,10 @@ const CAPTURE_LIMIT: Duration = Duration::from_secs(1);
 // slow provider's result. The worker has no publication or restore handle.
 fn receive_capture<T>(
   rx: mpsc::Receiver<T>,
-  deadline: Instant,
-  clock: impl Fn() -> Instant,
+  remaining: impl Fn() -> Duration,
 ) -> Option<T> {
-  let value = rx
-    .recv_timeout(deadline.checked_duration_since(clock())?)
-    .ok()?;
-  (clock() < deadline).then_some(value)
+  let value = rx.recv_timeout(remaining()).ok()?;
+  (!remaining().is_zero()).then_some(value)
 }
 
 const RESTORE_BACKOFF: [u64; 4] = [50, 100, 200, 400];
@@ -508,7 +510,7 @@ pub mod delivery {
         drop(tx.send(result));
       })
       .map_err(|_spawn| TypingReason::SnapshotUnavailable)?;
-    receive_capture(rx, deadline, Instant::now)
+    receive_capture(rx, || deadline.saturating_duration_since(Instant::now()))
       .unwrap_or(Err(TypingReason::SnapshotUnavailable))
   }
 
@@ -728,7 +730,7 @@ mod tests {
 
   #[test]
   fn read_with_unknown_ownership_finishes_without_authorizing_restore() {
-    let sent = Instant::now();
+    let sent = Duration::ZERO;
     for read in [sent, sent + READ_TIMEOUT] {
       let status = next(sent, Some(read), sent + READ_TIMEOUT, Ownership::Unknown);
       assert_eq!(status, Next::Wait);
@@ -774,7 +776,7 @@ mod tests {
 
   #[test]
   fn unavailable_generation_never_authorizes_restore_even_after_timeout() {
-    let sent = Instant::now();
+    let sent = Duration::ZERO;
     let late = sent + READ_TIMEOUT;
     let run = Run {
       signal: Arc::default(),
@@ -807,26 +809,24 @@ mod tests {
 
   #[test]
   fn abandoned_capture_cannot_deliver_into_another_turn() {
-    let start = Instant::now();
-    let deadline = start + CAPTURE_LIMIT;
     let (late, rx) = mpsc::sync_channel(1);
-    assert!(receive_capture(rx, deadline, || deadline).is_none());
+    assert!(receive_capture(rx, || Duration::ZERO).is_none());
     let (current, rx) = mpsc::sync_channel(1);
     assert!(late.send(1).is_err());
     current.send(2).unwrap();
-    assert_eq!(receive_capture(rx, deadline, || start), Some(2));
+    assert_eq!(receive_capture(rx, || CAPTURE_LIMIT), Some(2));
     let (tx, rx) = mpsc::sync_channel(1);
     tx.send(3).unwrap();
-    let clock = std::cell::Cell::new(start);
+    let remaining = std::cell::Cell::new(CAPTURE_LIMIT);
     assert_eq!(
-      receive_capture(rx, deadline, || clock.replace(deadline)),
+      receive_capture(rx, || remaining.replace(Duration::ZERO)),
       None
     );
   }
 
   #[test]
   fn a_failed_restore_retains_the_original_and_rechecks_ownership() {
-    let now = Instant::now();
+    let now = Duration::ZERO;
     let run = Run {
       signal: Arc::default(),
       sent: Some(now),
@@ -952,7 +952,7 @@ mod tests {
 
   #[test]
   fn read_after_command_settles_before_the_next_key_or_restore() {
-    let sent = Instant::now();
+    let sent = Duration::ZERO;
     let read = sent + Duration::from_millis(30);
     assert_eq!(next(sent, None, sent, Ownership::Ours), Next::Wait);
     assert_eq!(next(sent, Some(read), read, Ownership::Ours), Next::Wait);
@@ -968,7 +968,7 @@ mod tests {
 
   #[test]
   fn early_reader_does_not_authorize_an_immediate_restore() {
-    let early = Instant::now();
+    let early = Duration::ZERO;
     let sent = early + Duration::from_secs(2);
     for read in [early, sent] {
       assert_eq!(
@@ -984,7 +984,7 @@ mod tests {
 
   #[test]
   fn unread_stays_available_until_a_late_read_or_a_new_copy() {
-    let sent = Instant::now();
+    let sent = Duration::ZERO;
     let late = sent + READ_TIMEOUT * 10;
     for now in [sent + READ_TIMEOUT, late] {
       assert_eq!(next(sent, None, now, Ownership::Ours), Next::Unread);

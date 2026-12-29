@@ -1182,11 +1182,12 @@ fn observe_clipboard(
     let generation = {
       let mut manager = state
         .lock()
-        .map_err(|_| DesktopTelemetryErrorCode::LockPoisoned)?;
+        .map_err(|_poisoned| DesktopTelemetryErrorCode::LockPoisoned)?;
       let current = count().ok_or(DesktopTelemetryErrorCode::ClipboardUnavailable)?;
       if !manager.pasteboard_turn.begin_read(current) {
         return Ok(());
       }
+      drop(manager);
       current
     };
     let mut turn = PasteboardRead {
@@ -1237,6 +1238,7 @@ pub(crate) fn with_dictation_write<R>(
   if let Some(count) = written {
     manager.pasteboard_turn = PasteboardTurn::Dictation(count);
   }
+  drop(manager);
   Some(result)
 }
 
@@ -4229,6 +4231,13 @@ impl ClipboardHandler for HistoryClipboardHandler {
 }
 
 impl HistoryClipboardHandler {
+  #[cfg_attr(
+    not(target_os = "windows"),
+    expect(
+      clippy::needless_pass_by_ref_mut,
+      reason = "Windows advances ClipboardTurns and drains its missed clip count."
+    )
+  )]
   fn read_clipboard(&mut self) {
     // The app that copied may no longer be in front after the wait below.
     let source_capture = frontmost_source_app(&self.app);
@@ -5510,6 +5519,7 @@ mod tests {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
       assert!(manager.pasteboard_turn.can_write(8, true));
       assert!(manager.pasteboard_turn.begin_read(9));
+      drop(manager);
     }
   }
 

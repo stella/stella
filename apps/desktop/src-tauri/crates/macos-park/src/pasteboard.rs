@@ -432,8 +432,9 @@ pub mod tests {
         .flatten()
         .map(|(kind, bytes)| size_of::<Representation>() + kind.len() + bytes.len())
         .sum::<usize>();
-      let deadline = Instant::now() + std::time::Duration::from_secs(10);
-      assert!(capture(&board, count, size, Instant::now()).is_none());
+      let start = Instant::now(); // kit-allow: bounds real private pasteboard IPC
+      let deadline = start + std::time::Duration::from_secs(10);
+      assert!(capture(&board, count, size, start).is_none());
       assert!(capture(&board, count, size - 1, deadline).is_none());
       let captured = capture(&board, count, size, deadline).unwrap();
       assert_eq!(captured.0, original.0);

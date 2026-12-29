@@ -202,6 +202,13 @@ pub enum Failure {
   /// No clipboard read yet. The user can still paste the text.
   PasteUnread,
   /// The app uses Shift+Insert to paste.
+  #[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(
+      dead_code,
+      reason = "Only Windows sends Shift+Insert. Both targets test the shared failure and notice mapping."
+    )
+  )]
   PasteUnreadInsert,
   /// Another copy interrupted the paste. Pasting would insert that copy.
   PasteReplaced,

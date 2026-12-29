@@ -599,6 +599,7 @@ mod native {
       return Err(WriteError::Replaced);
     };
     item.generation = Some(count);
+    drop(active);
     if complete && known {
       Ok(count)
     } else {
