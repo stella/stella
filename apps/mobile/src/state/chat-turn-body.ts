@@ -9,6 +9,10 @@ import type { ServerRequestFields } from "@/connection/server-request-fields";
  * What every server the app meets takes in a turn's request. Closed: servers
  * refuse a field they do not know, and an installed one learns no new names.
  * A field the app starts to send goes into `CHAT_SEND_ANNOUNCED_FIELDS`.
+ *
+ * The types check names, not values. Servers also refuse a value they do not
+ * know inside one of these fields, such as a new kind of `runTarget`: it gets
+ * its own name in `ANNOUNCED_REQUEST_FIELDS`, and is sent once `takes` it.
  */
 type FieldEveryServerTakes =
   | "message"
