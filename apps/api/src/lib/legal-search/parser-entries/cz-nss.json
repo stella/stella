@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NSS",
   "key": "cz-nss",
-  "parserVersion": 57,
+  "parserVersion": 58,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Darkline 1.8 lists text a page draws twice in one place once. Stored decisions do not index which pages this affects."
+    "reason": "Darkline 1.8 lists text a page draws twice in one place once, and page text comes from the drawn glyphs alone. Stored decisions do not index which pages this affects."
   }
 }
