@@ -582,6 +582,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/sha256/src/bun.ts",
     "packages/uuid-codec/src/index.ts",
     "apps/api/src/lib/email/deliverability-config.ts",
+    "apps/api/src/lib/email/from.ts",
     "apps/api/src/lib/email/sqs-queue-url.ts",
   ],
   "failure-tags": ["scripts/generated-artifacts.ts"],
@@ -650,6 +651,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/text-normalize/src/*",
     "packages/uuid-codec/src/index.ts",
     "apps/api/src/lib/email/deliverability-config.ts",
+    "apps/api/src/lib/email/from.ts",
     "apps/api/src/lib/email/sqs-queue-url.ts",
     "apps/api/src/lib/case-law/doctrine.ts",
     "packages/legal-morphology/src/dictionary.ts",
@@ -742,6 +744,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/sha256/src/bun.ts",
     "packages/uuid-codec/src/index.ts",
     "apps/api/src/lib/email/deliverability-config.ts",
+    "apps/api/src/lib/email/from.ts",
     "apps/api/src/lib/email/sqs-queue-url.ts",
   ],
   "skill-manifests": [
