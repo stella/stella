@@ -306,7 +306,7 @@ pub fn local_mcp_copy_config(window: WebviewWindow) -> Result<(), String> {
     );
   };
   let text = format_config_snippet(&current_executable_path(), token)?;
-  crate::clipboard::write_plain_text(text).map_err(with_cause_logged(
+  crate::clipboard::write_concealed_text(text).map_err(with_cause_logged(
     "Could not copy local MCP config to clipboard",
   ))
 }
