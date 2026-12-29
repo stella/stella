@@ -152,7 +152,7 @@ export const RunHistorySheet = ({
             <SheetTitle>{t("avt.history.runTitle")}</SheetTitle>
           </SheetHeader>
           <SheetPanel>
-            <div className="mb-3 flex flex-wrap gap-2">
+            <div className="mb-3 flex flex-col gap-2">
               <Select
                 onValueChange={(value) =>
                   setKind(
@@ -163,7 +163,6 @@ export const RunHistorySheet = ({
               >
                 <SelectTrigger
                   aria-label={t("avt.history.filters.kind")}
-                  className="min-w-40 flex-1"
                   size="sm"
                 >
                   <SelectValue />
@@ -241,11 +240,7 @@ const ReviewerFilter = ({
       }
       value={actorId ?? ALL}
     >
-      <SelectTrigger
-        aria-label={t("avt.history.filters.reviewer")}
-        className="min-w-40 flex-1"
-        size="sm"
-      >
+      <SelectTrigger aria-label={t("avt.history.filters.reviewer")} size="sm">
         <SelectValue />
       </SelectTrigger>
       <SelectPopup>

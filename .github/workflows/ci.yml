@@ -1284,18 +1284,18 @@ jobs:
           DESKTOP_REQUIRED: ${{ steps.changed-files.outputs.desktop_browser_required }}
           BROWSER_SUITE_LEGS: ${{ steps.browser-suite-plan.outputs.legs || steps.browser-suite-fallback.outputs.legs || '[]' }}
         run: |
+          all_specs=$(find apps/web/e2e/ui-playground -maxdepth 1 -name '*.spec.ts' -print | sort | jq -Rsc 'split("\n") | map(select(length > 0))')
           if [[ "$SCOPE_UNKNOWN" == "true" ]]; then
-            echo "::warning::Changed files are unknown; running every geometry spec."
+            echo "::warning::Changed files are unknown; running every playground spec."
             specs=""
           else
             specs=$(bun scripts/ui-playground-selection.ts) || specs=""
           fi
           if ! jq -e 'type == "array" and all(.[]; type == "string")' <<< "$specs" >/dev/null; then
-            [[ "$SCOPE_UNKNOWN" == "true" ]] || echo "::warning::UI playground selection failed; running every geometry spec."
-            specs=$(find apps/web/e2e/ui-playground -maxdepth 1 -name '*.geometry.spec.ts' -print | sort | jq -Rsc 'split("\n") | map(select(length > 0))')
+            [[ "$SCOPE_UNKNOWN" == "true" ]] || echo "::warning::UI playground selection failed; running every playground spec."
+            specs=$all_specs
           fi
           echo "specs=$specs" >> "$GITHUB_OUTPUT"
-          all_specs=$(find apps/web/e2e/ui-playground -maxdepth 1 -name '*.geometry.spec.ts' -print | sort | jq -Rsc 'split("\n") | map(select(length > 0))')
           matrix=$(UI_PLAYGROUND_SELECTED_SPECS="$specs" UI_PLAYGROUND_ALL_SPECS="$all_specs" bun scripts/ui-playground-shards.ts)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 

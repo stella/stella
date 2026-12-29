@@ -160,7 +160,7 @@ export const InvoicesPending = framePendingView(() => {
         )
       }
       viewSwitch={
-        <SelectTriggerFace className="w-auto max-w-56 min-w-0" size="sm">
+        <SelectTriggerFace className="w-auto max-w-full min-w-0" size="sm">
           <PendingText id="billing.invoices.allDocuments" />
         </SelectTriggerFace>
       }

@@ -17,6 +17,10 @@ right-to-left baselines with:
 bun --filter @stll/web test:e2e:ui-playground:update
 ```
 
-The committed PNGs use Linux font rendering. Regenerate canonical baselines in
-the Playwright CI image; screenshots produced on macOS are useful for local
-review but should not replace the committed files.
+The committed PNGs use Linux font rendering, so take them from CI: a failed
+playground leg uploads the artifact `ui-playground-failures-<leg>`, which holds
+the new picture of each project as `<name>-actual.png`. Look at it, then copy it
+over the reference in `__screenshots__/<project>/`. A new browser image changes
+every picture this way; take the new ones and leave the limits as they are.
+Screenshots produced on macOS are useful for local review but should not replace
+the committed files.

@@ -77,7 +77,7 @@ export const RoleCell = ({
       >
         <SelectTrigger
           aria-label={t("common.role")}
-          className="w-36 max-sm:w-28 max-sm:min-w-0"
+          className="w-auto max-w-full max-sm:min-w-28"
           size="sm"
         >
           <SelectValue>
