@@ -452,9 +452,10 @@ test("a phone counts a reader who is alone and shows one photo once somebody joi
   const { leave, openMenu, row } = await mount({
     awareness,
     isPhone: true,
-    status: "saved",
+    status: "synced",
     surface: "fullView",
   });
+  expect(within(row).queryByText(messages.folio.synced)).toBeNull();
   const menu = await openMenu();
   expect(within(menu).getByText("1 person in the document")).toBeDefined();
   expect(within(row).queryByLabelText(user.name)).toBeNull();
@@ -481,9 +482,11 @@ test("a computer shows everyone in the document", async () => {
   const { row } = await mount({
     awareness,
     isPhone: false,
-    status: "saved",
+    status: "synced",
     surface: "fullView",
   });
+  await within(row).findByText(messages.folio.synced);
+  expect(within(row).queryByText(messages.common.saved)).toBeNull();
   await within(row).findByLabelText("Second person");
   expect(within(row).getByLabelText(user.name)).toBeDefined();
   awareness.destroy();

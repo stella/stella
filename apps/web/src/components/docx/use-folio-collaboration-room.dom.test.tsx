@@ -125,6 +125,8 @@ const { IntlProvider } = await import("use-intl");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
 const { OpenWorkQuestion } = await import("@/routes/-open-work-question");
+const { resolveDocxDocumentStatus } =
+  await import("./docx-document-status.logic");
 const { useFolioCollaborationRoom } =
   await import("./use-folio-collaboration-room");
 
@@ -213,6 +215,18 @@ test("the last words of a shared document are confirmed before the session chang
   await waitFor(() =>
     expect(screen.queryByText(messages.common.saving) === null).toBe(true),
   );
+});
+
+test("room sync does not promise a saved document version", async () => {
+  const { room } = await openRoom();
+  expect(
+    resolveDocxDocumentStatus({
+      autosaveStatus: "synced",
+      collaborationState: { status: "synced", room },
+      isLoadingDraft: false,
+      isUnlocked: true,
+    }),
+  ).toBe("synced");
 });
 
 test("a shared document with every edit confirmed holds nothing back", async () => {

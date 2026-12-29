@@ -27,6 +27,7 @@ const LABELS = {
   saved: "common.saved",
   saveFailed: "common.notSaved",
   saving: "folio.savingDocument",
+  synced: "folio.synced",
   viewOnly: "folio.viewOnly",
 } as const satisfies Record<Status, TranslationKey>;
 
