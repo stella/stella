@@ -88,7 +88,7 @@
     "apps/web/src/components/workspaces/properties/sort-property.tsx": 1,
     "apps/web/src/components/workspaces/table/metadata-popover.tsx": 1,
     "apps/web/src/components/workspaces/table/table-find-bar.tsx": 2,
-    "apps/web/src/components/workspaces/tasks/task-metadata.tsx": 16,
+    "apps/web/src/components/workspaces/tasks/task-metadata.tsx": 8,
     "apps/web/src/features/case-law/components/case-viewer/decision-workspace.tsx": 3,
     "apps/web/src/features/case-law/components/citation-timeline-panel.tsx": 3,
     "apps/web/src/features/case-law/components/top-bar-country.tsx": 2,

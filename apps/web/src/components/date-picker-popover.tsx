@@ -34,12 +34,26 @@ type DatePickerPopoverProps = Omit<
           UIDatePickerPopoverProps["variant"],
           "field" | undefined
         >;
-        yearlessDate?: never;
+        yearlessDate?: NonNullable<UIDatePickerPopoverProps["yearlessDate"]>;
       }
   );
 
 export const getPickerToday = () =>
   todayFor(Temporal.Now.timeZoneId()).toString();
+
+export const useDateFieldLabels = (): NonNullable<
+  UIDatePickerPopoverProps["fieldLabels"]
+> => {
+  const language = useMessageLocale();
+  const t = useTranslations();
+  return {
+    language,
+    hint: t("common.datePicker.hint"),
+    invalid: t("common.datePicker.invalid"),
+    monthLimit: ({ month, days, year }) =>
+      t("common.datePicker.monthLimit", { month, days, year }),
+  };
+};
 
 const LocalizedDatePicker = ({
   clearLabel,
@@ -57,19 +71,13 @@ const LocalizedDatePicker = ({
   ...props
 }: UIDatePickerPopoverProps) => {
   const appLocale = useFormattingLocale();
-  const language = useMessageLocale();
+  const fieldLabels = useDateFieldLabels();
   const t = useTranslations();
 
   return (
     <UIDatePickerPopover
       {...props}
-      fieldLabels={{
-        language,
-        hint: t("common.datePicker.hint"),
-        invalid: t("common.datePicker.invalid"),
-        monthLimit: ({ month, days, year }) =>
-          t("common.datePicker.monthLimit", { month, days, year }),
-      }}
+      fieldLabels={fieldLabels}
       outOfRangeLabel={t("common.datePicker.outOfRange")}
       clearLabel={clearLabel ?? t("common.clearDate")}
       dialogLabel={dialogLabel ?? t("common.datePicker.label")}
