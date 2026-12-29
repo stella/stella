@@ -1367,7 +1367,9 @@
         "src/mcp/generated/capability-dispatch.ts",
         "src/mcp/generated/capability-catalog.ts",
         "src/mcp/generated/capability-feature-bindings.ts",
-        "src/mcp/generated/capability-dispatch/**"
+        "src/mcp/generated/capability-dispatch/**",
+        // Names inputs and hashes, so a restored set is kept as it is.
+        ".cache/generated-records/capability-runtime.json"
       ]
     },
     // Build alone restores generated artifacts; diagnostic consumers wait for
