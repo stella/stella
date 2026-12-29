@@ -115,18 +115,57 @@ const networkCallsOf = async (
   );
 };
 
-describe("third-party outbound permits", () => {
-  test("are granted only at the listed direct call boundaries", async () => {
-    const granting = [...productionSources()]
-      .filter(([file, text]) =>
+// registerModule grants only for a literal resolving to this module. The
+// segment can come from the importer directory or be escaped in the literal.
+const mayGrant = (file: string, text: string): boolean =>
+  text.includes("third-party-outbound-permit") ||
+  text.includes("\\") ||
+  file.includes("third-party-outbound-permit");
+
+const grantingSources = (sources: ReadonlyMap<string, string>): string[] =>
+  [...sources]
+    .filter(
+      ([file, text]) =>
+        mayGrant(file, text) &&
         outboundTransportReferences({
           file: path.posix.normalize(`apps/api/src/${file}`),
           text,
         }).includes("permit:grant"),
-      )
-      .map(([file]) => file)
-      .toSorted();
-    expect(granting).toEqual([...PERMIT_GRANTING_SOURCES].toSorted());
+    )
+    .map(([file]) => file)
+    .toSorted();
+
+describe("third-party outbound permits", () => {
+  test("are granted only at the listed direct call boundaries", async () => {
+    expect(grantingSources(productionSources())).toEqual(
+      [...PERMIT_GRANTING_SOURCES].toSorted(),
+    );
+  });
+
+  test("an escaped namespace import counts as a direct boundary", () => {
+    const sources = new Map([
+      [
+        "lib/auth/example.ts",
+        String.raw`import * as tools from "./\x74hird-\u0070arty-\x6futbound-\u0070ermit";`,
+      ],
+    ]);
+    expect(grantingSources(sources)).toEqual(["lib/auth/example.ts"]);
+  });
+
+  test("a renamed re-export counts at the unlisted boundary", () => {
+    // The re-export itself must be listed, so its consumer need not name the original module.
+    const sources = new Map([
+      [
+        "lib/auth/a.ts",
+        'export { grantThirdPartyOutboundPermit as issue } from "./third-party-outbound-permit";',
+      ],
+      ["lib/auth/b.ts", 'import { issue } from "./a"; issue();'],
+    ]);
+    expect(
+      grantingSources(sources).filter(
+        (file) => !PERMIT_GRANTING_SOURCES.includes(file),
+      ),
+    ).toEqual(["lib/auth/a.ts"]);
   });
 
   test("guard every third-party network call a package exports", async () => {
