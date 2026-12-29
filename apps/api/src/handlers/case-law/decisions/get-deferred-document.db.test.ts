@@ -50,6 +50,7 @@ const INITIAL_DESCRIPTOR = {
 } as const;
 
 const STORED_ANALYSIS_TEXT = "Stored analysis of the decision.";
+const TEXT_WITHDRAWN_AT = new Date("2025-02-01T00:00:00.000Z");
 const REVISED_CONTENT_HASH = "f".repeat(64);
 
 const WITHHELD_EXPECTATIONS = {
@@ -61,6 +62,13 @@ const WITHHELD_EXPECTATIONS = {
     bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
   deleted: {
+    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
+    textIncompleteReason: "not_served",
+    textWithheldReason: null,
+    allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
+  },
+  "text withdrawn": {
     absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
     textIncompleteReason: "not_served",
     textWithheldReason: null,
@@ -134,6 +142,7 @@ const MID_READ_ANSWERS = {
   "permission withdrawn": LICENCE_ANSWERS,
   "publication changed": LEFT_CORPUS_ANSWER,
   deleted: LEFT_CORPUS_ANSWER,
+  "text withdrawn": LEFT_CORPUS_ANSWER,
   "country changed": LEFT_CORPUS_ANSWER,
   "revision changed": {
     read: {
@@ -336,6 +345,12 @@ const checkDeferredRead = async (
             })
             .where(eq(caseLawDecisions.id, decisionId));
         }
+        if (change === "text withdrawn") {
+          await db
+            .update(caseLawDecisions)
+            .set({ textWithdrawnAt: TEXT_WITHDRAWN_AT })
+            .where(eq(caseLawDecisions.id, decisionId));
+        }
         if (change === "permission withdrawn") {
           await db
             .update(caseLawSources)
@@ -530,6 +545,87 @@ test("a deferred document is withheld when publication changes during the read",
 
 test("a deferred document is withheld when it is deleted during the read", async () => {
   await checkDeferredRead("deleted");
+});
+
+test("a deferred document is withheld when its text is withdrawn during the read", async () => {
+  await checkDeferredRead("text withdrawn");
+});
+
+test("a decision with withdrawn text completes with its identity alone", async () => {
+  const client = await createTestPglite();
+  try {
+    const db = drizzle({ client, relations: databaseRelations });
+    const caseLawDb = Object.assign(
+      async <T>(fn: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
+        await withPublicLawReaderRole(
+          db,
+          async (tx) => await fn(asTestRaw<CaseLawPublicReadTransaction>(tx)),
+        ),
+      caseLawPublicReadDb,
+    );
+    const sourceId = createSafeId<"caseLawSource">();
+    const decisionId = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawSources).values(
+      caseLawSourceRow({
+        adapterKey: "sk-courts",
+        descriptor: INITIAL_DESCRIPTOR,
+        id: sourceId,
+        name: "Withdrawn text source",
+      }),
+    );
+    await db.insert(caseLawDecisions).values({
+      id: decisionId,
+      sourceId,
+      caseNumber: "withdrawn-text",
+      court: "Court",
+      country: "CZE",
+      language: "cs",
+      documentUrl: "https://example.test/withdrawn-text",
+      metadata: { headnote: "Stored publisher headnote." },
+      sections: initialSections,
+      textWithdrawnAt: TEXT_WITHDRAWN_AT,
+    });
+
+    const prepared = await withRedistributableSubject(
+      caseLawDb,
+      TEST_SURFACE,
+      { kind: "id", id: decisionId },
+      async (subject) => await prepareDecisionDocumentRead({ subject }),
+    );
+    if (prepared === null) {
+      panic("Expected a prepared decision");
+    }
+    const requested: string[] = [];
+    const completed = await completeDecisionDocumentRead({
+      prepared,
+      caseLawDb,
+      caller: "attributed",
+      requestDocument: ({ decisionId: requestedId }) => {
+        requested.push(requestedId);
+      },
+    });
+
+    expect(requested).toEqual([]);
+    expect(completed).toMatchObject({
+      id: decisionId,
+      caseNumber: "withdrawn-text",
+      textIncompleteReason: null,
+      textWithheldReason: null,
+      documentAst: null,
+      fulltext: null,
+      sections: null,
+      metadata: {},
+      documentPending: false,
+      bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+    });
+    const serialized = JSON.stringify(completed);
+    expect(serialized).not.toContain("Stored publisher headnote.");
+    for (const { text } of initialSections) {
+      expect(serialized).not.toContain(text);
+    }
+  } finally {
+    await client.close();
+  }
 });
 
 test("a deferred document is withheld when its source revokes redistribution during the read", async () => {

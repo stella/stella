@@ -19,6 +19,7 @@ const preparedInput = {
   descriptor: {
     allowsDerivedAi: true,
   },
+  textShown: true,
 } as const satisfies Parameters<typeof decisionTextCompletionOf>[0];
 
 type CompletionCase = {
@@ -55,6 +56,11 @@ const completionCases = [
     expected: { type: "incomplete", reason: "text_changed" },
   },
   {
+    state: "text no longer shown",
+    current: { ...preparedInput, textShown: false },
+    expected: { type: "incomplete", reason: "not_served" },
+  },
+  {
     state: "redistribution withdrawn",
     current: { ...preparedInput, redistributable: false },
     expected: { type: "incomplete", reason: "redistribution_withheld" },
@@ -86,6 +92,22 @@ test.each(completionCases)(
     ).toEqual(expected);
   },
 );
+
+test("a read prepared without shown text completes while that is unchanged", () => {
+  const hidden = decisionTextCompletionOf({
+    ...preparedInput,
+    textShown: false,
+  });
+  expect(
+    checkDecisionTextCompletion(hidden.textEligibilityFingerprint, hidden),
+  ).toEqual({ type: "eligible" });
+  expect(
+    checkDecisionTextCompletion(
+      hidden.textEligibilityFingerprint,
+      decisionTextCompletionOf(preparedInput),
+    ),
+  ).toEqual({ type: "incomplete", reason: "text_changed" });
+});
 
 test("completion reads require the admitted countries at every boundary", () => {
   type Single = Parameters<typeof readDecisionTextCompletion>[0];

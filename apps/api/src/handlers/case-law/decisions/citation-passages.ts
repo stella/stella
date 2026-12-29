@@ -273,6 +273,8 @@ export const readPassageSourcePointers = async (
           documentUrl,
           textRevisionFingerprint,
           descriptor,
+          // The read above admits only decisions whose text is shown.
+          textShown: true,
         });
       return { ...row, textEligibilityFingerprint, textWithheldReason };
     },

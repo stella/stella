@@ -383,6 +383,7 @@ test("a citing decision country change invalidates text even within the admitted
     textRevisionFingerprint: "same-text-revision",
     descriptor: { allowsDerivedAi: true },
     documentUrl: null,
+    textShown: true,
   };
   const original = decisionTextCompletionOf({ ...eligibility, country: "CZE" });
   const changed = decisionTextCompletionOf({ ...eligibility, country: "SVK" });

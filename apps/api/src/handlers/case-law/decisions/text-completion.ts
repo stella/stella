@@ -54,6 +54,7 @@ type DecisionTextCompletionInput = {
   textRevisionFingerprint: string;
   documentUrl: string | null;
   descriptor: Pick<CorpusSourceDescriptor, "allowsDerivedAi"> | null;
+  textShown: boolean;
 };
 
 /** Both phases bind country, document identity and source disposition to the publication gate. */
@@ -63,14 +64,17 @@ export const decisionTextCompletionOf = ({
   textRevisionFingerprint,
   documentUrl,
   descriptor,
+  textShown,
 }: DecisionTextCompletionInput) => ({
   textRevisionFingerprint,
+  textShown,
   textEligibilityFingerprint: JSON.stringify([
     country,
     textRevisionFingerprint,
     documentUrl,
     redistributable,
     decisionTextWithheldReason(descriptor),
+    textShown,
   ]),
   textWithheldReason: decisionTextWithheldReason(descriptor),
   textIncompleteReason: redistributable
@@ -113,7 +117,13 @@ export const checkDecisionTextCompletion = (
   expectedFingerprint: string,
   current: DecisionTextCompletionSnapshot | undefined,
 ): DecisionTextCompletionCheck => {
-  if (current === undefined) {
+  if (
+    current === undefined ||
+    // A read prepared while the text was already not shown carries none, so
+    // only a change since then holds it back.
+    (!current.textShown &&
+      current.textEligibilityFingerprint !== expectedFingerprint)
+  ) {
     return { type: "incomplete", reason: "not_served" };
   }
   if (current.textIncompleteReason !== null) {
@@ -134,7 +144,11 @@ type ReadDecisionTextCompletionsOptions = {
   countries: readonly string[];
 };
 
-/** Read every text-return gate for one caller-bounded batch from one snapshot. */
+/**
+ * Read every text-return gate for one caller-bounded batch from one snapshot.
+ * A published decision whose text is not shown is still served by its
+ * identity, so it has a snapshot that says so.
+ */
 export const readDecisionTextCompletions = async ({
   tx,
   decisionIds,
@@ -149,6 +163,7 @@ export const readDecisionTextCompletions = async ({
     .select({
       id: publishedCaseLawDecisions.id,
       ...decisionTextCompletionColumns,
+      textShown: decisionTextShownSql(publishedCaseLawDecisions),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -158,7 +173,6 @@ export const readDecisionTextCompletions = async ({
     .where(
       and(
         inArray(publishedCaseLawDecisions.id, [...decisionIds]),
-        decisionTextShownSql(publishedCaseLawDecisions),
         inArray(publishedCaseLawDecisions.country, [...countries]),
       ),
     )

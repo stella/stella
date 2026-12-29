@@ -445,7 +445,8 @@ export const completeDecisionDocumentRead = async ({
       read,
       completion,
       allowsDerivedAi:
-        currentSnapshot?.textWithheldReason === null &&
+        currentSnapshot?.textShown === true &&
+        currentSnapshot.textWithheldReason === null &&
         currentSnapshot.textIncompleteReason === null,
     });
   }
