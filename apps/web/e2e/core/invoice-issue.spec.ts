@@ -303,13 +303,13 @@ test(
       [last.id, `${invoiceDate.slice(0, 4)}-0002`],
     ]);
     expect(await numbers()).toEqual(given);
+    const reused = page.getByRole("heading", { name: number, exact: true });
     await page.goto(`/workspaces/${matter.id}/invoices/${next.id}`, {
       waitUntil: "commit",
     });
+    await expect(reused).toBeVisible(ready);
     await page.reload({ waitUntil: "commit" });
-    await expect(
-      page.getByRole("heading", { name: number, exact: true }),
-    ).toBeVisible(ready);
+    await expect(reused).toBeVisible(ready);
 
     // Now it is no longer the last one: the dialog says that its number stays
     // a gap, and leaving it deletes nothing.
