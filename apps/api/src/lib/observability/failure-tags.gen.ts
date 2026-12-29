@@ -430,6 +430,7 @@ export const FAILURE_TAGS = [
   "MboxParseError",
   "McpAuthenticationError",
   "McpClientError",
+  "McpCredentialLimitedError",
   "McpDiscoveryError",
   "McpGatewayLoadError",
   "McpGatewayRedisReplyError",

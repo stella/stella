@@ -32,6 +32,11 @@ import { McpAuthenticationError } from "@/api/mcp/errors";
 const verifyApiKey = mock();
 const resolveMemberAuthorization = mock();
 
+/** A key store without the presented key. */
+const noStoredKey = {
+  adapter: { findOne: async () => await Promise.resolve(null) },
+};
+
 const resolveMachineApiKeySession = async (
   credential: string,
   options: { mode?: McpMode | undefined } = {},
@@ -39,6 +44,7 @@ const resolveMachineApiKeySession = async (
   await resolveMachineApiKeySessionWithDependencies(credential, {
     ...options,
     verifyApiKey,
+    getAuthContext: async () => await Promise.resolve(noStoredKey),
     resolveAuthorization: resolveMemberAuthorization,
   });
 
@@ -460,7 +466,13 @@ describe("resolveMachineApiKeySession", () => {
     givenMemberRole(null);
     const notAMember = await expectRejected();
 
-    verifyApiKey.mockResolvedValue({ error: null, key: null, valid: false });
+    // The plugin's answer for a key it does not hold, which is then read
+    // back: `noStoredKey` finds none.
+    verifyApiKey.mockResolvedValue({
+      error: { code: "INVALID_API_KEY" },
+      key: null,
+      valid: false,
+    });
     const unknown = await expectRejected();
 
     const messages = new Set([
@@ -470,6 +482,7 @@ describe("resolveMachineApiKeySession", () => {
       unknown.message,
     ]);
     expect(messages.size).toBe(1);
+    expect(unknown).toBeInstanceOf(McpAuthenticationError);
   });
 });
 

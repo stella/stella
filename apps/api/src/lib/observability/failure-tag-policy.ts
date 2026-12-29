@@ -446,6 +446,7 @@ export const TAGGED_FAILURE_REASON = {
   MboxParseError: "tagged_failure",
   McpAuthenticationError: "tagged_failure",
   McpClientError: "tagged_failure",
+  McpCredentialLimitedError: "usage_limited",
   McpDiscoveryError: "tagged_failure",
   McpGatewayLoadError: "tagged_failure",
   McpGatewayRedisReplyError: "tagged_failure",

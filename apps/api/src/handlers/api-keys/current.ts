@@ -6,7 +6,10 @@ import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { MACHINE_API_KEY_PREFIX } from "@/api/lib/machine-api-key-config";
 import { resolveOwnMachineApiKeyCredential } from "@/api/mcp/api-key-auth";
-import { McpAuthenticationError } from "@/api/mcp/errors";
+import {
+  McpAuthenticationError,
+  McpCredentialLimitedError,
+} from "@/api/mcp/errors";
 
 type MachineApiKeyCredential = Awaited<
   ReturnType<typeof resolveOwnMachineApiKeyCredential>
@@ -33,12 +36,22 @@ const verifyMachineApiKeyCaller =
     return await Result.tryPromise({
       try: async () => await resolveCredential(authorization.slice(7)),
       catch: (cause) =>
-        new HandlerError({
-          status: cause instanceof McpAuthenticationError ? 401 : 503,
-          code: "internal_error",
-          message: "Could not inspect API key expiry",
-          cause,
-        }),
+        cause instanceof McpCredentialLimitedError
+          ? new HandlerError({
+              status: 429,
+              code: "rate_limited",
+              message: cause.message,
+              retryable: true,
+              ...(cause.retryAfterMs === undefined
+                ? {}
+                : { retryAfterMs: cause.retryAfterMs }),
+            })
+          : new HandlerError({
+              status: cause instanceof McpAuthenticationError ? 401 : 503,
+              code: "internal_error",
+              message: "Could not inspect API key expiry",
+              cause,
+            }),
     });
   };
 
