@@ -21,7 +21,7 @@ import {
   E2E_API_ORIGIN,
 } from "../helpers/api";
 import { expectSavedTextTurns } from "../helpers/chat-history";
-import { ask, converse } from "../helpers/chat-page";
+import { openedThread, retryOf } from "../helpers/chat-page";
 import { readDocumentHistory } from "../helpers/docx";
 import { readOrganizationSession } from "../helpers/member-test";
 import {
@@ -206,7 +206,32 @@ test(
       await page.goto("about:blank");
       await activateOrganization(page.request, second.id);
       const original = "What does this agreement cover?";
-      const thread = await converse(page, [original]);
+      await page.goto("/chat", { waitUntil: "commit" });
+      const composer = page.locator('[role="textbox"][contenteditable="true"]');
+      // The first draft loads both lists. A later draft may use the cache.
+      const readList = async (list: "connections" | "connectors") => {
+        const response = await page.waitForResponse(
+          (answer) =>
+            answer.request().method() === "GET" &&
+            answer.url() === `${E2E_API_ORIGIN}/v1/mcp/${list}`,
+          ready,
+        );
+        expect(response.status()).toBe(200);
+        expect(response.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(
+          second.id,
+        );
+        expect(await response.finished()).toBeNull();
+      };
+      await Promise.all([
+        readList("connections"),
+        readList("connectors"),
+        composer.fill(original, ready),
+      ]);
+      await page.getByRole("button", { name: "Send message" }).click(ready);
+      const thread = await openedThread(page);
+      await expect(retryOf(page, original)).toBeVisible(ready);
+      const question = "Which notice period applies?";
+      await composer.fill(question, ready);
       const other = await page.context().newPage();
       await other.goto("/chat", { waitUntil: "commit" });
       await switchOrganization(other, { email, name: first.name });
@@ -216,7 +241,6 @@ test(
         open: first.name,
       });
       await expect(notice.stillShown).toBeVisible(ready);
-      const question = "Which notice period applies?";
       browserErrors.expectCaptured(
         /status of 412 \(Precondition Failed\).*\/v1\/chat\)$/u,
       );
@@ -235,7 +259,7 @@ test(
             response.url() === `${E2E_API_ORIGIN}/v1/chat`,
           ready,
         ),
-        ask(page, question),
+        composer.press("Enter", ready),
       ]);
       expect(answer.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(
         second.id,
@@ -245,7 +269,6 @@ test(
         code: PAGE_MEMBER_CHANGED_CODE,
       });
       await expect(notice.unsaved).toBeVisible(ready);
-      const composer = page.locator('[role="textbox"][contenteditable="true"]');
       await expect(composer).toHaveText(question, ready);
       await notice.switchBack.click(ready);
       await expect(notice.title).toBeHidden(ready);

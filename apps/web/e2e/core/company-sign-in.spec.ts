@@ -314,7 +314,8 @@ const visitBothOrganizations = async ({
     await Promise.all([contactsReturned(), chatReturned()]);
   } finally {
     try {
-      await page.goto("about:blank");
+      // Stop every tab before deleting the account they are reading.
+      await context.close();
       await deleteTemporaryUser(member, email);
     } finally {
       await member.dispose();
