@@ -6,6 +6,7 @@ import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
+import { RATCHET_SOURCE_RE } from "./ratchet-sources";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -51,8 +52,6 @@ const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
 const OXLINT_FIXTURES_DIR = ".oxlint-plugins/__fixtures__/";
-const RATCHET_SOURCE_RE =
-  /^(?:apps|packages|scripts)\/.+\.(?:[cm]?[jt]sx?|css|astro)$/u;
 const TOP_LEVEL_API_LIB_RE = /^apps\/api\/src\/lib\/[^/]+$/u;
 
 const normalizePath = (filePath: string): string =>

@@ -34,6 +34,7 @@
   "scripts/provider-client-modules.ts",
   "scripts/published-packages.ts",
   "scripts/ratchet-base-cache.ts",
+  "scripts/ratchet-sources.ts",
   "scripts/ratchet-definition-paths.json",
   "scripts/ratchet.ts",
   "scripts/result-boundary-globs.ts",

@@ -31,6 +31,7 @@ const assertLightweightPush = (config: unknown) => {
     parallel: true,
     commands: {
       changeset: checkout("--report bun scripts/changeset-guard.ts"),
+      ratchet: checkout("bun scripts/ratchet.ts --check --changed --pushed"),
       "migration-order": {
         files: pushFiles,
         glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}",
