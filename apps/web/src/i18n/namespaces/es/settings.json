@@ -587,8 +587,7 @@
             "twoFactorEnabled": "Autenticación en dos pasos activada"
           },
           "outcome": {
-            "accepted": "Despachado",
-            "acceptedUntracked": "Enviado (sin seguimiento)",
+            "accepted": "Enviado",
             "failed": "Error al enviar",
             "skipped": "No enviado"
           },

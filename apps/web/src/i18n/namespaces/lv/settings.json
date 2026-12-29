@@ -587,8 +587,7 @@
             "twoFactorEnabled": "Divu faktoru autentifikācija ieslēgta"
           },
           "outcome": {
-            "accepted": "Nodots nosūtīšanai",
-            "acceptedUntracked": "Nosūtīts (bez izsekošanas)",
+            "accepted": "Nosūtīts",
             "failed": "Nosūtīšana neizdevās",
             "skipped": "Nav nosūtīts"
           },

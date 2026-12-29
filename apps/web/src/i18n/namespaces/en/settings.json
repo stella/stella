@@ -587,8 +587,7 @@
             "twoFactorEnabled": "Two-factor authentication enabled"
           },
           "outcome": {
-            "accepted": "Dispatched",
-            "acceptedUntracked": "Sent (untracked)",
+            "accepted": "Sent",
             "failed": "Failed to send",
             "skipped": "Not sent"
           },

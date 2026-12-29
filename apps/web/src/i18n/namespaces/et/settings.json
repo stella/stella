@@ -587,8 +587,7 @@
             "twoFactorEnabled": "Kaheastmeline autentimine lubatud"
           },
           "outcome": {
-            "accepted": "Edastatud",
-            "acceptedUntracked": "Saadetud (jälgimata)",
+            "accepted": "Saadetud",
             "failed": "Saatmine ebaõnnestus",
             "skipped": "Ei saadetud"
           },

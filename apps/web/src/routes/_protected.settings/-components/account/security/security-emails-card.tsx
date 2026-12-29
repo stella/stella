@@ -38,17 +38,18 @@ const SECURITY_EMAIL_KIND_KEY = {
     "settings.account.security.emails.kind.organizationRoleElevated",
 } as const satisfies Record<SecurityEmailKind, TranslationKey>;
 
+// Whether the provider returned an id to track the message by changes nothing
+// for its reader: either way it was sent.
 const SECURITY_EMAIL_OUTCOME_KEY = {
   accepted: "settings.account.security.emails.outcome.accepted",
-  accepted_untracked:
-    "settings.account.security.emails.outcome.acceptedUntracked",
+  accepted_untracked: "settings.account.security.emails.outcome.accepted",
   skipped: "settings.account.security.emails.outcome.skipped",
   failed: "settings.account.security.emails.outcome.failed",
 } as const satisfies Record<SecurityEmailOutcome, TranslationKey>;
 
 const SECURITY_EMAIL_OUTCOME_TONE = {
   accepted: "ok",
-  accepted_untracked: "inactive",
+  accepted_untracked: "ok",
   skipped: "inactive",
   failed: "failure",
 } as const satisfies Record<SecurityEmailOutcome, RowStatusTone>;

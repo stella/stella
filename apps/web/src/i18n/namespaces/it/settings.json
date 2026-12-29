@@ -588,7 +588,6 @@
           },
           "outcome": {
             "accepted": "Inviata",
-            "acceptedUntracked": "Inviata (senza tracciamento)",
             "failed": "Invio non riuscito",
             "skipped": "Non inviata"
           },

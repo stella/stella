@@ -587,8 +587,7 @@
             "twoFactorEnabled": "Kétlépcsős hitelesítés bekapcsolva"
           },
           "outcome": {
-            "accepted": "Továbbítva",
-            "acceptedUntracked": "Elküldve (nem követett)",
+            "accepted": "Elküldve",
             "failed": "Küldés sikertelen",
             "skipped": "Nem küldve"
           },

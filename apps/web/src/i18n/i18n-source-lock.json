@@ -6885,7 +6885,6 @@
   "settings.account.security.emails.kind.twoFactorDisabled": "Two-factor authentication disabled",
   "settings.account.security.emails.kind.twoFactorEnabled": "Two-factor authentication enabled",
   "settings.account.security.emails.outcome.accepted": "Dispatched",
-  "settings.account.security.emails.outcome.acceptedUntracked": "Sent (untracked)",
   "settings.account.security.emails.outcome.failed": "Failed to send",
   "settings.account.security.emails.outcome.skipped": "Not sent",
   "settings.account.security.emails.title": "Security emails",

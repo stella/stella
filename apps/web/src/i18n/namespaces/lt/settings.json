@@ -587,8 +587,7 @@
             "twoFactorEnabled": "Dviejų veiksnių autentifikavimas įjungtas"
           },
           "outcome": {
-            "accepted": "Perduota",
-            "acceptedUntracked": "Išsiųsta (nesekama)",
+            "accepted": "Išsiųsta",
             "failed": "Nepavyko išsiųsti",
             "skipped": "Neišsiųsta"
           },

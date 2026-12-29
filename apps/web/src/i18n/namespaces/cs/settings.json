@@ -587,8 +587,7 @@
             "twoFactorEnabled": "Dvoufaktorové ověřování zapnuto"
           },
           "outcome": {
-            "accepted": "Předáno k doručení",
-            "acceptedUntracked": "Odesláno (nesledováno)",
+            "accepted": "Odesláno",
             "failed": "Odeslání selhalo",
             "skipped": "Neodesláno"
           },

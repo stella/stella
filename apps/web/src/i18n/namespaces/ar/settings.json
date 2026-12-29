@@ -588,7 +588,6 @@
           },
           "outcome": {
             "accepted": "تم الإرسال",
-            "acceptedUntracked": "تم الإرسال (غير متتبَّع)",
             "failed": "فشل الإرسال",
             "skipped": "لم يُرسل"
           },
