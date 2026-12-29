@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -10,14 +10,21 @@ import {
   ComboboxItem,
   ComboboxList,
   ComboboxPopup,
+  ComboboxSeparator,
   ComboboxTrigger,
 } from "@stll/ui/combobox";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronRightIcon, ChevronsUpDownIcon } from "@stll/ui/icons";
+import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { SearchFindsRest } from "@/components/search-finds-rest";
 import { useLikelyFirst } from "@/hooks/use-likely-first";
-import { timeZoneOptions, timeZoneTexts } from "@/lib/time-zone-picker.logic";
+import {
+  timeZoneCity,
+  timeZoneOptions,
+  timeZoneTexts,
+} from "@/lib/time-zone-picker.logic";
 import type {
   TimeZoneFollowOption,
   TimeZoneOption,
@@ -69,17 +76,32 @@ export const TimeZonePicker = ({
     items.find((item) => item.value === value) ??
     panic(`Missing selected time zone ${value}`);
 
+  const prague = t("settings.organization.timeZone.prague");
+  const city = (zone: string) => timeZoneCity(zone, prague);
+  let summary = selected.label;
+  if (follow !== undefined) {
+    summary =
+      selected.value === follow.value
+        ? (follow.trigger ?? selected.label)
+        : city(selected.value);
+  }
   const { props, query } = useLikelyFirst({
     items,
     keyOf: (item) => item.value,
     likely: [
-      value,
       ...(follow === undefined ? [] : [follow.value]),
+      value,
       browserZone,
       ...jurisdictionZones,
       "UTC",
     ],
-    fields: timeZoneTexts,
+    fields:
+      follow === undefined
+        ? timeZoneTexts
+        : (item) => {
+            const zone = item.value === follow.value ? follow.zone : item.value;
+            return [...timeZoneTexts(item), zone, city(zone)];
+          },
   });
 
   return (
@@ -101,14 +123,23 @@ export const TimeZonePicker = ({
       }}
     >
       <ComboboxTrigger
-        aria-label={`${label}: ${selected.label}`}
+        aria-label={`${label}: ${summary}`}
         id={id}
-        variant={variant}
+        variant={follow ? "field" : variant}
+        className={cn(
+          follow && "w-60 max-sm:w-fit max-sm:max-w-52 max-sm:min-w-0",
+        )}
       >
-        <span className="min-w-0 flex-1 wrap-break-word whitespace-normal">
-          {selected.label}
-        </span>
-        {variant === "row" ? (
+        {follow ? (
+          <TruncatedText className="min-w-0 flex-1 max-sm:text-xs">
+            {summary}
+          </TruncatedText>
+        ) : (
+          <span className="min-w-0 flex-1 wrap-break-word whitespace-normal">
+            {summary}
+          </span>
+        )}
+        {variant === "row" && !follow ? (
           <DirectionalIcon
             icon={ChevronRightIcon}
             className="size-4 shrink-0"
@@ -125,16 +156,30 @@ export const TimeZonePicker = ({
         />
         <ComboboxList>
           {(item: TimeZoneOption) => (
-            <ComboboxItem key={item.value} value={item}>
-              <div className="flex items-center justify-between gap-3">
-                <span className="min-w-0 wrap-break-word whitespace-normal">
-                  {item.label}
-                </span>
-                <span className="text-muted-foreground shrink-0 tabular-nums">
-                  {item.offset}
-                </span>
-              </div>
-            </ComboboxItem>
+            <Fragment key={item.value}>
+              <ComboboxItem value={item}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 wrap-break-word whitespace-normal">
+                    {follow &&
+                    item.value !== follow.value &&
+                    item.value.includes("/") ? (
+                      <>
+                        {city(item.value)}
+                        <bdi className="text-muted-foreground block text-xs">
+                          {item.value}
+                        </bdi>
+                      </>
+                    ) : (
+                      item.label
+                    )}
+                  </span>
+                  <span className="text-muted-foreground shrink-0 tabular-nums">
+                    {item.offset}
+                  </span>
+                </div>
+              </ComboboxItem>
+              {item.value === follow?.value && <ComboboxSeparator />}
+            </Fragment>
           )}
         </ComboboxList>
         <ComboboxEmpty>{t("common.noResults")}</ComboboxEmpty>

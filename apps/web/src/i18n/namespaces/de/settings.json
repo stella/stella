@@ -1100,7 +1100,10 @@
         "toggle": "Entwürfe mit KI erstellen"
       },
       "citationStyle": {
+        "detail": "Jede Person kann zum Kopieren aus Chat, Gesetzen und Bibliothek einen eigenen Zitierstil wählen. Gespeicherte Daten bleiben unverändert.",
         "example": "Beispiel:",
+        "hint": "So sieht ein Zitat nach dem Kopieren aus.",
+        "shortCzech": "Tschechischer Stil",
         "styles": {
           "cz": "Tschechischer Stil (ISO 690)",
           "eu": "Stil der EU-Institutionen",
@@ -1112,7 +1115,6 @@
       "connections": {
         "noneOffered": "SharePoint und OneDrive sind für diese Installation nicht eingerichtet. Bitten Sie die Person, die sie betreibt, sie einzurichten."
       },
-      "copyHandle": "Kurznamen kopieren",
       "copyOrganizationId": "ID kopieren",
       "dataBoxes": {
         "description": "Nachrichten, die von diesen Databoxen gesendet werden, werden als ausgehend abgelegt, Nachrichten an sie als eingehend. Änderungen gelten auch für bereits abgelegte Nachrichten.",
@@ -1205,22 +1207,27 @@
       },
       "logo": "Logo",
       "logoInvalid": "Wählen Sie ein PNG-, JPEG- oder WebP-Bild mit höchstens 5 MB.",
+      "mainCountry": "Hauptland",
+      "makeMain": "Als Hauptland wählen",
       "matterNumbering": "Aktennummerierung",
       "memoryExtraction": {
         "description": "Wenn aktiviert, prüft stella zusammengefasste Chats im Hintergrund und schlägt Erinnerungen vor, die eine Person bestätigen muss, bevor sie den Assistenten beeinflussen. Dies läuft über den eigenen KI-Anbieterschlüssel Ihres Teams, lassen Sie es daher deaktiviert, sofern Sie diese Hintergrund-KI-Nutzung nicht über Ihren Schlüssel abrechnen möchten.",
         "summary": "Schlägt aus früheren Chats Erinnerungen vor, die eine Person bestätigt. Wird über Ihren eigenen Anbieterschlüssel abgerechnet.",
         "title": "Gedächtnis-Extraktion"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Benachrichtigungs-E-Mails und Push-Benachrichtigungen sagen nur, was passiert ist, nicht welche Aufgabe, Akte oder Person betroffen ist.",
         "title": "Details in Benachrichtigungen ausblenden"
       },
       "organizationData": "Kanzleidaten",
-      "organizationIdHint": "Ändert sich nie. Für Supportanfragen und Integrationen.",
+      "organizationIdHint": "Nur wenn der Support oder Ihre IT danach fragt.",
       "pastInvitations": "Frühere Einladungen",
       "pendingInvitations": "Ausstehende Einladungen",
+      "practiceCountries": "Länder Ihrer Tätigkeit",
+      "practiceCountriesDetail": "Das Hauptland steht bei der Suche an erster Stelle. Es bestimmt die Vorschläge für Register, Zitierstil und Zeitzone. Der Chat kennt die ausgewählten Länder. Gespeicherte Daten bleiben unverändert.",
       "practiceJurisdictions": "Jurisdiktionen",
-      "practiceJurisdictionsDescription": "Das primäre steht an erster Stelle.",
+      "practiceJurisdictionsDescription": "Ihr Recht erscheint zuerst in der Suche, ihre Register als Vorschlag.",
       "privacyAndDetails": "Datenschutz und Details",
       "promptCaching": {
         "description": "Der Fachbegriff dafür ist Prompt-Caching. Wenn aktiviert, fügt stella Cache-Markierungen hinzu, sodass wiederholte KI-Anfragen über dasselbe Dokument oder denselben Chat ca. 10× weniger kosten und schneller abschließen. Zwischengespeicherte Prompts verbleiben bis zu 5 Minuten beim KI-Anbieter und sind auf Ihre Organisation beschränkt. Beim Deaktivieren sendet stella keine Cache-Markierungen mehr, Anbieter können jedoch weiterhin opportunistisch zwischenspeichern; nur ein Zero-Data-Retention-Vertrag mit dem Anbieter deaktiviert das serverseitige Caching vollständig.",
@@ -1511,6 +1518,7 @@
           "testTitle": "Anmeldung testen"
         }
       },
+      "supportId": "ID für den Support",
       "timePolicy": {
         "editWindow": "Tage, an denen ein Eintrag noch geändert werden kann",
         "editWindowHelp": "Gezählt ab dem Tag der Arbeit. Bei 0 nur an diesem Tag selbst.",
@@ -1526,10 +1534,14 @@
         "title": "Zeiterfassung"
       },
       "timeZone": {
-        "description": "Der Kalendertag für gesperrte Monate, Rechnungsdaten und fällige Arbeit.",
+        "choose": "Zeitzone wählen",
+        "description": "Legt fest, welcher Tag für Rechnungen, Fristen und Monatsabschlüsse gilt.",
+        "detail": "Wählen Sie eine Stadt, wenn Ihr Tag zu einer anderen Uhrzeit beginnt als im Hauptland. Gespeicherte Daten bleiben unverändert.",
         "followJurisdiction": "Der Hauptjurisdiktion folgen",
-        "followingJurisdiction": "Der Hauptjurisdiktion folgen ({timeZone})",
+        "followingJurisdiction": "{timeZone} · nach Hauptland",
+        "prague": "Prag",
         "title": "Zeitzone",
+        "untilChosen": "Bis dahin gilt UTC.",
         "updated": "Zeitzone aktualisiert"
       },
       "twoFactor": {

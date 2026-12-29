@@ -1100,7 +1100,10 @@
         "toggle": "Vázlatok írása AI-jal"
       },
       "citationStyle": {
+        "detail": "Mindenki saját stílust választhat, amikor a csevegésből, jogszabályokból és a könyvtárból másol. A mentett adatok nem változnak.",
         "example": "Példa:",
+        "hint": "Így néz ki az idézet másoláskor.",
+        "shortCzech": "Cseh stílus",
         "styles": {
           "cz": "Cseh stílus (ISO 690)",
           "eu": "Az uniós intézmények stílusa",
@@ -1112,7 +1115,6 @@
       "connections": {
         "noneOffered": "A SharePoint és a OneDrive nincs beállítva ehhez a telepítéshez. Kérje meg a telepítés üzemeltetőjét, hogy állítsa be őket."
       },
-      "copyHandle": "Rövid név másolása",
       "copyOrganizationId": "Azonosító másolása",
       "dataBoxes": {
         "description": "Az ezekből az adatfiókokból küldött üzenetek kimenőként, a nekik küldöttek bejövőként kerülnek iktatásra. A módosítások a már iktatott üzenetekre is vonatkoznak.",
@@ -1182,7 +1184,7 @@
         "reorder": "Dokumentumtípus átrendezése",
         "title": "Dokumentumtípusok"
       },
-      "handleAndId": "Rövid név és azonosító",
+      "handleAndId": "Rövid név és azonosító (ID)",
       "knowhowGroupNameTaken": "Már létezik ilyen nevű csoport.",
       "knowhowGroups": "Tudásmegosztó csoportok",
       "knowhowGroupsEmpty": "Még nincsenek csoportok.",
@@ -1205,22 +1207,27 @@
       },
       "logo": "Logó",
       "logoInvalid": "Válasszon legfeljebb 5 MB méretű PNG-, JPEG- vagy WebP-képet.",
+      "mainCountry": "Elsődleges",
+      "makeMain": "Legyen elsődleges",
       "matterNumbering": "Ügyszámozás",
       "memoryExtraction": {
         "description": "Ha be van kapcsolva, a stella a háttérben áttekinti az összefoglalt csevegéseket, és memóriabejegyzéseket javasol, amelyeket egy embernek meg kell erősítenie, mielőtt befolyásolnák az asszisztenst. Ez a csapata saját AI-szolgáltatói kulcsával fut, ezért hagyja kikapcsolva, hacsak nem szeretné, hogy ezt a háttérben zajló AI-használatot az Ön kulcsára számlázzák.",
         "summary": "Korábbi csevegésekből javasol emlékeket, amelyeket egy személy hagy jóvá. A saját szolgáltatói kulcsára számlázva.",
         "title": "Memóriakinyerés"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Az értesítő e-mailek és a push értesítések csak azt mondják el, mi történt, azt nem, hogy melyik feladatról, ügyről vagy személyről van szó.",
         "title": "Részletek elrejtése az értesítésekben"
       },
       "organizationData": "Az iroda adatai",
-      "organizationIdHint": "Soha nem változik. Az ügyfélszolgálathoz és az integrációkhoz kell.",
+      "organizationIdHint": "Csak ha az ügyfélszolgálat vagy az informatikus kéri.",
       "pastInvitations": "Korábbi meghívók",
       "pendingInvitations": "Függőben lévő meghívók",
+      "practiceCountries": "Működési országok",
+      "practiceCountriesDetail": "A keresés az elsődleges országgal kezdődik. Ez alapján ajánlunk nyilvántartást, idézési stílust és időzónát. A csevegés ismeri a kiválasztott országokat. A mentett adatok nem változnak.",
       "practiceJurisdictions": "Joghatóságok",
-      "practiceJurisdictionsDescription": "Az elsődleges áll az első helyen.",
+      "practiceJurisdictionsDescription": "A keresés előre sorolja jogukat, és ajánljuk nyilvántartásaikat.",
       "privacyAndDetails": "Adatvédelem és részletek",
       "promptCaching": {
         "description": "Ennek szakmai neve prompt-gyorsítótárazás. Bekapcsolva a stella gyorsítótár-jelzőket ad hozzá, így az ugyanazon dokumentumra vagy csevegésre vonatkozó ismételt AI-kérések ~10× kevesebbe kerülnek és gyorsabban befejeződnek. A gyorsítótárazott promptok legfeljebb 5 percig maradnak az AI-szolgáltatónál, a szervezetére korlátozva. Kikapcsolás esetén a stella nem küld többé gyorsítótár-jelzőket, de a szolgáltatók továbbra is opportunista módon gyorsítótárazhatnak; csak az AI-szolgáltatóval kötött Zero Data Retention szerződés tiltja le teljesen a szerveroldali gyorsítótárazást.",
@@ -1511,6 +1518,7 @@
           "testTitle": "Tesztelje a bejelentkezést"
         }
       },
+      "supportId": "Azonosító a támogatáshoz",
       "timePolicy": {
         "editWindow": "Hány napig módosítható még egy bejegyzés",
         "editWindowHelp": "A munkavégzés napjától számítva. 0 esetén csak aznap.",
@@ -1526,10 +1534,14 @@
         "title": "Idő rögzítése"
       },
       "timeZone": {
-        "description": "A zárolt hónapok, a számlák dátuma és az esedékes munka naptári napja.",
+        "choose": "Időzóna választása",
+        "description": "A számlák, határidők és havi zárás napját határozza meg.",
+        "detail": "Válasszon várost, ha a napja máskor kezdődik, mint az elsődleges országban. A mentett adatok nem változnak.",
         "followJurisdiction": "Az elsődleges joghatóság szerint",
-        "followingJurisdiction": "Az elsődleges joghatóság szerint ({timeZone})",
+        "followingJurisdiction": "{timeZone} · az elsődleges ország szerint",
+        "prague": "Prága",
         "title": "Időzóna",
+        "untilChosen": "Addig az UTC érvényes.",
         "updated": "Időzóna frissítve"
       },
       "twoFactor": {

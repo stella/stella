@@ -1100,7 +1100,10 @@
         "toggle": "Připravovat návrhy pomocí AI"
       },
       "citationStyle": {
+        "detail": "Každý si může zvolit vlastní styl pro kopírování citací z chatu, předpisů a knihovny. Co už máte uložené, se nezmění.",
         "example": "Ukázka:",
+        "hint": "Jak bude citace vypadat po zkopírování.",
+        "shortCzech": "Český styl",
         "styles": {
           "cz": "Český styl (ISO 690)",
           "eu": "Styl institucí EU",
@@ -1112,7 +1115,6 @@
       "connections": {
         "noneOffered": "SharePoint a OneDrive nejsou pro tuto instalaci nastaveny. Požádejte toho, kdo ji spravuje, aby je nastavil."
       },
-      "copyHandle": "Kopírovat krátký název",
       "copyOrganizationId": "Kopírovat ID",
       "dataBoxes": {
         "description": "Zprávy odeslané z těchto schránek se zakládají jako odchozí, zprávy do nich jako příchozí. Změny se projeví i u již založených zpráv.",
@@ -1205,22 +1207,27 @@
       },
       "logo": "Logo",
       "logoInvalid": "Vyberte obrázek PNG, JPEG nebo WebP o velikosti do 5 MB.",
+      "mainCountry": "Hlavní",
+      "makeMain": "Nastavit jako hlavní",
       "matterNumbering": "Číslování spisů",
       "memoryExtraction": {
         "description": "Když je zapnuto, stella na pozadí prochází shrnutí chatů a navrhuje záznamy do paměti, které musí člověk potvrdit, než ovlivní asistenta. Běží to na vlastním klíči poskytovatele AI vašeho týmu, takže to nechte vypnuté, pokud nechcete, aby se toto využití AI na pozadí účtovalo na váš klíč.",
         "summary": "Z dřívějších chatů navrhuje záznamy do paměti, které potvrzuje člověk. Účtuje se na váš vlastní klíč poskytovatele.",
         "title": "Extrakce paměti"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "E-maily a push oznámení uvedou jen, co se stalo, ne jakého úkolu, spisu nebo člověka se to týká.",
         "title": "Skrýt podrobnosti v oznámeních"
       },
       "organizationData": "Data kanceláře",
-      "organizationIdHint": "Nikdy se nemění. Slouží pro podporu a integrace.",
+      "organizationIdHint": "Jen když si o něj řekne podpora nebo vaše IT.",
       "pastInvitations": "Dřívější pozvánky",
       "pendingInvitations": "Čekající pozvánky",
+      "practiceCountries": "Země, kde působíte",
+      "practiceCountriesDetail": "Hlavní země má při hledání přednost. Podle ní vám nabídneme rejstřík, citační styl i časové pásmo. Vybrané země zná i chat. Co už máte uložené, se nezmění.",
       "practiceJurisdictions": "Jurisdikce",
-      "practiceJurisdictionsDescription": "Hlavní je uvedena první.",
+      "practiceJurisdictionsDescription": "Jejich právo najdete jako první. Nabídneme vám i jejich rejstříky.",
       "privacyAndDetails": "Soukromí a údaje",
       "promptCaching": {
         "description": "Technicky se tomu říká cachování promptů. Pokud je zapnuto, stella přidává cache značky tak, aby opakované AI dotazy nad stejným dokumentem nebo chatem stály ~10× méně a byly rychlejší. Cachované prompty zůstávají u poskytovatele AI až 5 minut a jsou omezené na vaši organizaci. Vypnutí zastaví zasílání cache značek, ale poskytovatelé si mohou prompty stále cachovat oportunisticky; pouze smlouva Zero Data Retention s poskytovatelem zcela vypne cachování na straně serveru.",
@@ -1511,6 +1518,7 @@
           "testTitle": "Vyzkoušejte přihlášení"
         }
       },
+      "supportId": "ID pro podporu",
       "timePolicy": {
         "editWindow": "Kolik dní lze záznam ještě upravit",
         "editWindowHelp": "Počítá se ode dne, kdy byla práce provedena. Při hodnotě 0 jen v tentýž den.",
@@ -1526,10 +1534,14 @@
         "title": "Vykazování času"
       },
       "timeZone": {
-        "description": "Podle něj se počítá kalendářní den uzamčených měsíců, dat faktur a splatné práce.",
+        "choose": "Vyberte pásmo",
+        "description": "Určuje dnešní datum na fakturách, u termínů i při uzavírání měsíce.",
+        "detail": "Pokud u vás den začíná jindy než v hlavní zemi, vyberte si město. Co už máte uložené, se nezmění.",
         "followJurisdiction": "Podle hlavní jurisdikce",
-        "followingJurisdiction": "Podle hlavní jurisdikce ({timeZone})",
+        "followingJurisdiction": "{timeZone} · podle hlavní země",
+        "prague": "Praha",
         "title": "Časové pásmo",
+        "untilChosen": "Do té doby platí UTC.",
         "updated": "Časové pásmo bylo aktualizováno"
       },
       "twoFactor": {

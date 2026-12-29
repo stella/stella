@@ -1100,7 +1100,10 @@
         "toggle": "Rengti juodraščius su DI"
       },
       "citationStyle": {
+        "detail": "Kiekvienas gali pasirinkti savo stilių kopijuodamas citatas iš pokalbio, teisės aktų ir bibliotekos. Įrašyti duomenys nesikeičia.",
         "example": "Pavyzdys:",
+        "hint": "Taip atrodo nukopijuota citata.",
+        "shortCzech": "Čekiškas stilius",
         "styles": {
           "cz": "Čekiškas stilius (ISO 690)",
           "eu": "ES institucijų stilius",
@@ -1112,7 +1115,6 @@
       "connections": {
         "noneOffered": "SharePoint ir OneDrive šiame diegime nesukonfigūruoti. Paprašykite diegimą prižiūrinčio asmens juos sukonfigūruoti."
       },
-      "copyHandle": "Kopijuoti trumpąjį pavadinimą",
       "copyOrganizationId": "Kopijuoti ID",
       "dataBoxes": {
         "description": "Pranešimai, išsiųsti iš šių dėžučių, registruojami kaip siunčiami, o joms išsiųsti – kaip gaunami. Pakeitimai taikomi ir jau užregistruotiems pranešimams.",
@@ -1205,22 +1207,27 @@
       },
       "logo": "Logotipas",
       "logoInvalid": "Pasirinkite iki 5 MB dydžio PNG, JPEG arba WebP paveikslėlį.",
+      "mainCountry": "Pagrindinė",
+      "makeMain": "Nustatyti pagrindine",
       "matterNumbering": "Bylų numeravimas",
       "memoryExtraction": {
         "description": "Kai įjungta, stella fone peržiūri apibendrintus pokalbius ir siūlo atminties įrašus, kuriuos žmogus turi patvirtinti, kol jie nepaveikė asistento. Tai veikia naudojant jūsų komandos pačios DI teikėjo raktą, todėl palikite išjungtą, nebent norite, kad šis fone vykstantis DI naudojimas būtų apmokestinamas jūsų raktui.",
         "summary": "Iš ankstesnių pokalbių siūlo atminties įrašus, kuriuos patvirtina žmogus. Apmokestinama jūsų pačių teikėjo raktui.",
         "title": "Atminties išgavimas"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Pranešimų el. laiškai ir push pranešimai nurodo tik tai, kas įvyko, bet ne kokios užduoties, bylos ar asmens tai liečia.",
         "title": "Slėpti pranešimų informaciją"
       },
       "organizationData": "Kontoros duomenys",
-      "organizationIdHint": "Niekada nesikeičia. Reikalingas pagalbai ir integracijoms.",
+      "organizationIdHint": "Tik jei prašo pagalbos tarnyba arba IT skyrius.",
       "pastInvitations": "Ankstesni kvietimai",
       "pendingInvitations": "Laukiantys kvietimai",
+      "practiceCountries": "Šalys, kuriose dirbate",
+      "practiceCountriesDetail": "Paieška prasideda pagrindinėje šalyje. Pagal ją siūlome registrą, citavimo stilių ir laiko juostą. Pokalbyje žinomos pasirinktos šalys. Įrašyti duomenys nesikeičia.",
       "practiceJurisdictions": "Jurisdikcijos",
-      "practiceJurisdictionsDescription": "Pagrindinė nurodoma pirma.",
+      "practiceJurisdictionsDescription": "Jų teisės aktai rodomi pirmiausia, siūlomi jų registrai.",
       "privacyAndDetails": "Privatumas ir informacija",
       "promptCaching": {
         "description": "Techninis pavadinimas – užklausų talpyklavimas. Įjungus stella prideda talpyklos žymes, kad pakartotinės DI užklausos dėl to paties dokumento ar pokalbio kainuotų ~10× pigiau ir baigtųsi greičiau. Talpyklavime saugomos užklausos lieka pas DI teikėją iki 5 minučių ir yra ribotos jūsų organizacijai. Išjungus stella nustoja siųsti talpyklos žymes, tačiau teikėjai vis tiek gali talpyklavti oportunistiškai; tik Zero Data Retention sutartis su teikėju visiškai išjungia talpyklavimą serverio pusėje.",
@@ -1511,6 +1518,7 @@
           "testTitle": "Bandomasis prisijungimas"
         }
       },
+      "supportId": "ID pagalbos tarnybai",
       "timePolicy": {
         "editWindow": "Kiek dienų dar galima keisti įrašą",
         "editWindowHelp": "Skaičiuojama nuo darbo atlikimo dienos. Jei 0, tik tą pačią dieną.",
@@ -1526,10 +1534,14 @@
         "title": "Laiko apskaita"
       },
       "timeZone": {
-        "description": "Kalendorinė diena užrakintiems mėnesiams, sąskaitų datoms ir terminuotiems darbams.",
+        "choose": "Pasirinkite laiko juostą",
+        "description": "Nustato sąskaitų, terminų ir mėnesio uždarymo dieną.",
+        "detail": "Pasirinkite miestą, jei jūsų diena prasideda kitu laiku nei pagrindinėje šalyje. Įrašyti duomenys nesikeičia.",
         "followJurisdiction": "Pagal pagrindinę jurisdikciją",
-        "followingJurisdiction": "Pagal pagrindinę jurisdikciją ({timeZone})",
+        "followingJurisdiction": "{timeZone} · pagal pagrindinę šalį",
+        "prague": "Praha",
         "title": "Laiko juosta",
+        "untilChosen": "Iki tol naudojamas UTC.",
         "updated": "Laiko juosta atnaujinta"
       },
       "twoFactor": {
