@@ -28,7 +28,7 @@ const classificationWorkflow = `jobs:
         name: Checkout
         uses: actions/checkout@0000000000000000000000000000000000000000
       - name: Install
-        uses: $/.github/actions/ci-install
+        uses: ./.workflow-actions/.github/actions/ci-install
       - name: Pull the pinned browser image
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
       - name: Test

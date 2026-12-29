@@ -15,6 +15,7 @@ import { isPathInside } from "@stll/portable-path";
 
 import { repoRelativePath } from "../packages/portable-path/src/index";
 import { lexShell } from "./install-free-ci";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps, workflowJobSteps } from "./workflow-steps";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -61,10 +62,7 @@ const installFilters = (command: string) => {
 
 const actionFlags = (step: Record<string, unknown>) => {
   const selector = v.parse(v.string(), step["uses"]);
-  expect([
-    "$/.github/actions/ci-install",
-    "./.github/actions/ci-install",
-  ]).toContain(selector);
+  expect(selector).toBe(CI_INSTALL_ACTION);
   const inputs = v.parse(v.object({ flags: v.string() }), step["with"]);
   return v.parse(v.array(v.string()), JSON.parse(inputs.flags));
 };
@@ -196,11 +194,7 @@ const selectedWorkspaces = (filters: readonly string[]) => {
 };
 
 const scopedFlags = (step: Record<string, unknown>) => {
-  if (
-    ["$/.github/actions/ci-install", "./.github/actions/ci-install"].includes(
-      v.parse(v.optional(v.string(), ""), step["uses"]),
-    )
-  ) {
+  if (step["uses"] === CI_INSTALL_ACTION) {
     return actionFlags(step);
   }
   if (typeof step["run"] !== "string") {
@@ -300,12 +294,7 @@ const scopedInstallCoverageProblems = (source: unknown) => {
         requireDirectory(directory, name);
       }
       const uses = step["uses"];
-      if (
-        [
-          "$/.github/actions/ci-install",
-          "./.github/actions/ci-install",
-        ].includes(v.parse(v.optional(v.string(), ""), uses))
-      ) {
+      if (uses === CI_INSTALL_ACTION) {
         const scope = selectedWorkspaces(
           v.parse(v.array(v.string()), filtersFromFlags(actionFlags(step))),
         );
@@ -513,7 +502,7 @@ test("the scope census rejects omitted workspaces in merge-only and scheduled jo
           if: "github.event_name != 'pull_request'",
           steps: [
             {
-              uses: "./.github/actions/ci-install",
+              uses: CI_INSTALL_ACTION,
               with: {
                 flags:
                   '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts"]',
@@ -576,9 +565,7 @@ test("later browser jobs inherit the exact installed global store", () => {
       }
       const steps = flattenWorkflowSteps(configuration.steps);
       if (
-        !steps.some(
-          (candidate) => candidate["uses"] === "$/.github/actions/ci-install",
-        ) ||
+        !steps.some((candidate) => candidate["uses"] === CI_INSTALL_ACTION) ||
         !steps.some(
           (candidate) =>
             candidate["uses"] === "./.github/actions/setup-playwright" ||

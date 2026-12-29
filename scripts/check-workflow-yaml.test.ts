@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -25,10 +26,16 @@ import {
   validateLocalActionsAfterCheckout,
   validateNoRubyProcessSpawns,
   validateNoRubyShell,
+  validateWorkflowActionRevision,
   validateWorkflowJobTimeouts,
   validateWorkflowSize,
   WORKFLOW_SIZE_LIMIT_BYTES,
 } from "./check-workflow-yaml";
+import {
+  WORKFLOW_ACTIONS_PREFIX,
+  WORKFLOW_REVISION_ACTIONS,
+} from "./workflow-actions";
+import { flattenWorkflowSteps } from "./workflow-steps";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FIXTURES = path.join(import.meta.dirname, "__fixtures__/workflow-yaml");
@@ -124,15 +131,15 @@ test("iOS signing stops when the existing keychain list cannot be read", () => {
   expect(result.published).toBe("");
 });
 
-test("archive action lint rewrites are one-to-one and preserve workflow semantics", () => {
+test("workflow action lint rewrites are one-to-one and preserve workflow semantics", () => {
   const source = `jobs:
   check:
     steps:
-      - uses: $/.github/actions/ci-install # archive action
+      - uses: ./.workflow-actions/.github/actions/ci-install # shared action
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
-      - uses: '$/.github/actions/ci-install'
-      - run: echo '$/.github/actions/ci-install'
+      - uses: './.workflow-actions/.github/actions/ci-install'
+      - run: echo './.workflow-actions/.github/actions/ci-install'
 `;
   const normalized = actionlintWorkflowSource({
     source,
@@ -140,57 +147,63 @@ test("archive action lint rewrites are one-to-one and preserve workflow semantic
     file: "fixture.yml",
   });
   expect(normalized).toBe(
-    source.replace("uses: $/", "uses: ./").replace("uses: '$/", "uses: './"),
+    source
+      .replace("uses: ./.workflow-actions/", "uses: ./")
+      .replace("uses: './.workflow-actions/", "uses: './"),
   );
-  expect(source.match(/uses: ['"]?\$\//gu)).toHaveLength(2);
-  expect(normalized.match(/uses: ['"]?\.\//gu)).toHaveLength(2);
-  expect(normalized).toContain("run: echo '$/.github/actions/ci-install'");
+  expect(normalized).toContain(
+    "run: echo './.workflow-actions/.github/actions/ci-install'",
+  );
 });
 
-test("archive normalization preserves shared step aliases and repeated references", () => {
+test("workflow action normalization preserves shared step aliases and repeated references", () => {
   const source = `jobs:
   first:
     steps: &shared
-      - uses: $/.github/actions/ci-install
+      - uses: ./.workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile"]'
   second:
     steps: *shared
   third:
     steps:
-      - uses: $/.github/actions/ci-install
+      - uses: ./.workflow-actions/.github/actions/ci-install
 `;
   const normalized = actionlintWorkflowSource({
     source,
     root: ROOT,
     file: "fixture.yml",
   });
-  expect(normalized).toBe(source.replaceAll("uses: $/", "uses: ./"));
-  const expected = Bun.YAML.parse(source.replaceAll("uses: $/", "uses: ./"));
+  expect(normalized).toBe(
+    source.replaceAll("uses: ./.workflow-actions/", "uses: ./"),
+  );
+  const expected = Bun.YAML.parse(
+    source.replaceAll("uses: ./.workflow-actions/", "uses: ./"),
+  );
   expect(Bun.YAML.parse(normalized)).toEqual(expected);
 });
 
-test("archive normalization never rewrites text inside a script body", () => {
+test("workflow action normalization never rewrites text inside a script body", () => {
   const source = `jobs:
   check:
     steps:
-      - uses: $/.github/actions/ci-install
+      - uses: ./.workflow-actions/.github/actions/ci-install
       - run: |
-          uses: $/.github/actions/ci-install
+          uses: ./.workflow-actions/.github/actions/ci-install
 `;
   expect(() =>
     actionlintWorkflowSource({ source, root: ROOT, file: "fixture.yml" }),
   ).toThrow("normalization must be one-to-one");
 });
 
-test("archive normalization preserves scalar spelling, indentation and line endings", () => {
+test("workflow action normalization preserves scalar spelling, indentation and line endings", () => {
   for (const quote of ["", "'", '"']) {
     for (const newline of ["\n", "\r\n"]) {
       const source = [
         "jobs:",
         "  check:",
         "    steps:",
-        `      - uses: ${quote}$/.github/actions/ci-install${quote} # archive`,
+        `      - uses: ${quote}./.workflow-actions/.github/actions/ci-install${quote} # shared`,
         "      - name: padding",
         `        run: echo ${" ".repeat(10_000)}safe`,
         "",
@@ -199,7 +212,7 @@ test("archive normalization preserves scalar spelling, indentation and line endi
         actionlintWorkflowSource({ source, root: ROOT, file: "fixture.yml" }),
       ).toBe(
         source.replace(
-          "$/.github/actions/ci-install",
+          "./.workflow-actions/.github/actions/ci-install",
           "./.github/actions/ci-install",
         ),
       );
@@ -207,9 +220,9 @@ test("archive normalization preserves scalar spelling, indentation and line endi
   }
 });
 
-test("missing archive targets fail both the workflow guard and lint normalization", () => {
+test("missing workflow action targets fail both the workflow guard and lint normalization", () => {
   const source =
-    "jobs:\n  check:\n    steps:\n      - uses: $/.github/actions/absent-archive-target\n";
+    "jobs:\n  check:\n    steps:\n      - uses: ./.workflow-actions/.github/actions/absent-target\n";
   expect(() =>
     validateLocalActionReferences({
       value: Bun.YAML.parse(source),
@@ -226,13 +239,14 @@ test("missing archive targets fail both the workflow guard and lint normalizatio
   ).toThrow("must have exactly one metadata file");
 });
 
-test("archive normalization rejects ambiguous source rewrites and escaping targets", () => {
+test("workflow action normalization rejects ambiguous source rewrites and escaping targets", () => {
   const flow =
-    "jobs: {check: {steps: [{uses: '$/.github/actions/ci-install'}]}}";
+    "jobs: {check: {steps: [{uses: './.workflow-actions/.github/actions/ci-install'}]}}";
   expect(() =>
     actionlintWorkflowSource({ source: flow, root: ROOT, file: "fixture.yml" }),
   ).toThrow("normalization must be one-to-one");
-  const escaping = "jobs:\n  check:\n    steps:\n      - uses: $/../outside\n";
+  const escaping =
+    "jobs:\n  check:\n    steps:\n      - uses: ./.workflow-actions/../outside\n";
   expect(() =>
     actionlintWorkflowSource({
       source: escaping,
@@ -618,6 +632,177 @@ describe("workspace actions run after the checkout that brings them", () => {
         file,
       ),
     ).toThrow("before checking out the repository there");
+  });
+});
+
+describe("shared actions run from the workflow's own commit", () => {
+  const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+  const file = "workflow.yml";
+  const revision = {
+    uses: CHECKOUT,
+    with: {
+      ref: `\${{ github.workflow_sha }}`,
+      path: ".workflow-actions",
+      "persist-credentials": false,
+    },
+  };
+  const install = { uses: "./.workflow-actions/.github/actions/ci-install" };
+  const check = (...steps: Record<string, unknown>[]) =>
+    validateWorkflowActionRevision({ jobs: { build: { steps } } }, file);
+
+  test("a checkout of the workflow revision brings them", () => {
+    expect(() => check({ uses: CHECKOUT }, revision, install)).not.toThrow();
+    const condition = "steps.plan.outputs.run == 'true'";
+    expect(() =>
+      check(
+        { id: "plan", run: "echo run=true" },
+        { ...revision, if: condition },
+        { ...install, if: condition },
+      ),
+    ).not.toThrow();
+    // Other workspace actions may come from the tested commit.
+    expect(() =>
+      check({ uses: CHECKOUT }, { uses: "./.github/actions/docker-login" }),
+    ).not.toThrow();
+  });
+
+  test("an action of the whole-repository download is rejected", () => {
+    expect(() => check({ uses: "$/.github/actions/docker-login" })).toThrow(
+      "use ./.workflow-actions/.github/actions/docker-login",
+    );
+    expect(() =>
+      validateWorkflowActionRevision(
+        { runs: { steps: [{ uses: "$/.github/actions/ci-store-save" }] } },
+        file,
+      ),
+    ).toThrow("downloads the whole repository");
+  });
+
+  test("the tested commit's copy is rejected", () => {
+    for (const name of WORKFLOW_REVISION_ACTIONS) {
+      expect(() =>
+        check({ uses: CHECKOUT }, revision, {
+          uses: `./.github/actions/${name}`,
+        }),
+      ).toThrow("must run from the workflow's own commit");
+    }
+  });
+
+  test("another commit or stored credentials in the folder are rejected", () => {
+    for (const change of [
+      { ref: undefined },
+      { ref: `\${{ inputs.sha }}` },
+      { "persist-credentials": undefined },
+    ]) {
+      expect(() =>
+        check({ ...revision, with: { ...revision.with, ...change } }, install),
+      ).toThrow("must check .workflow-actions out at");
+    }
+  });
+
+  test("a folder that may be missing at the step is rejected", () => {
+    for (const steps of [
+      [install, revision],
+      [{ ...revision, if: "github.event_name == 'push'" }, install],
+      // An earlier failure skips the checkout, not the install.
+      [revision, { ...install, if: `\${{ !cancelled() }}` }],
+      [revision, { uses: CHECKOUT }, install],
+    ]) {
+      expect(() => check(...steps)).toThrow("without a checkout");
+    }
+  });
+
+  test("every checkout holds each file the actions read beside themselves", async () => {
+    const needed = new Set<string>();
+    const visit = (source: string) => {
+      if (needed.has(source)) {
+        return;
+      }
+      needed.add(source);
+      const text = readFileSync(path.join(ROOT, source), "utf-8");
+      const directory = path.dirname(source);
+      if (/\.m?[jt]s$/u.test(source)) {
+        for (const { path: target } of new Bun.Transpiler({
+          loader: "ts",
+        }).scanImports(text)) {
+          if (target.startsWith(".")) {
+            visit(path.join(directory, target));
+          }
+        }
+        return;
+      }
+      for (const [, target] of text.matchAll(
+        /\$\{?GITHUB_ACTION_PATH\}?\/([\w./-]+)/gu,
+      )) {
+        visit(path.join(directory, target ?? ""));
+      }
+    };
+    for (const name of WORKFLOW_REVISION_ACTIONS) {
+      const directory = `.github/actions/${name}`;
+      const action = `${directory}/action.yml`;
+      visit(action);
+      const { runs } = v.parse(
+        v.object({ runs: v.object({ main: v.optional(v.string()) }) }),
+        await parseWorkflowYaml(path.join(ROOT, action)),
+      );
+      if (runs.main !== undefined) {
+        visit(path.join(directory, runs.main));
+      }
+    }
+    expect(needed).toContain("packages/sha256/src/node.ts");
+
+    let checkouts = 0;
+    for (const name of new Bun.Glob("*.yml").scanSync(
+      path.join(ROOT, ".github/workflows"),
+    )) {
+      const { jobs } = v.parse(
+        v.object({
+          jobs: v.record(
+            v.string(),
+            v.object({ steps: v.optional(v.array(v.unknown()), []) }),
+          ),
+        }),
+        await parseWorkflowYaml(path.join(ROOT, ".github/workflows", name)),
+      );
+      for (const [job, { steps }] of Object.entries(jobs)) {
+        const flattened = flattenWorkflowSteps(steps);
+        if (
+          !flattened.some(({ uses }) =>
+            WORKFLOW_REVISION_ACTIONS.some(
+              (action) =>
+                uses === `${WORKFLOW_ACTIONS_PREFIX}.github/actions/${action}`,
+            ),
+          )
+        ) {
+          continue;
+        }
+        for (const step of flattened) {
+          const inputs = v.safeParse(
+            v.object({
+              path: v.literal(".workflow-actions"),
+              "sparse-checkout": v.string(),
+            }),
+            step["with"],
+          );
+          if (!inputs.success) {
+            continue;
+          }
+          checkouts += 1;
+          const patterns = inputs.output["sparse-checkout"].trim().split("\n");
+          expect(
+            [...needed].filter(
+              (source) =>
+                !patterns.some(
+                  (pattern) =>
+                    source === pattern || source.startsWith(`${pattern}/`),
+                ),
+            ),
+            `${name}: ${job}`,
+          ).toEqual([]);
+        }
+      }
+    }
+    expect(checkouts).toBeGreaterThan(0);
   });
 });
 

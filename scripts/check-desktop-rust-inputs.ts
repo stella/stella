@@ -74,6 +74,7 @@ import {
   WORKSPACE_DEPENDENCY_FIELDS,
 } from "./landing-deploy-scope.ts";
 import { sourceLineNumber } from "./source-line-number.ts";
+import { repositoryActionPath } from "./workflow-actions";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -103,7 +104,6 @@ const ACTION_PATH_PREFIX =
   /\$\{\{\s*github\.action_path\s*\}\}\/|\$GITHUB_ACTION_PATH\/|\$\{GITHUB_ACTION_PATH\}\//gu;
 // Regular-expression syntax characters; `-` is literal outside a class.
 const REGEX_SPECIAL = /[$()*+.?[\\\]^{|}/]/gu;
-const LOCAL_ACTION = /^[$.]\//u;
 // Commands that run package.json scripts or a Makefile's recipes.
 const SCRIPT_RUNNERS = new Set(["make", "npm", "npx", "pnpm", "yarn"]);
 // Bun's own commands, which run no package script.
@@ -635,10 +635,10 @@ const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
       );
     }
   }
-  if (typeof uses === "string" && LOCAL_ACTION.test(uses)) {
+  if (typeof uses === "string" && uses.startsWith("./")) {
     for (const target of actionFiles(
       scan.root,
-      path.posix.normalize(uses.slice(2)),
+      path.posix.normalize(repositoryActionPath(uses).slice(2)),
     )) {
       scan.pending.push({ target, from });
     }

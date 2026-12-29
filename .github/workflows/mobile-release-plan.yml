@@ -183,13 +183,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Checkout workflow actions
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workflow-actions
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            packages/sha256/src/node.ts
+            scripts/ci-store-save.ts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: "package.json"
 
       - name: Install dependencies
-        uses: ./.github/actions/ci-install
+        uses: ./.workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
 
@@ -202,7 +216,7 @@ jobs:
 
       - name: Start them in the app's engine
         timeout-minutes: 20
-        uses: ./.github/actions/mobile-bundle-start
+        uses: ./.workflow-actions/.github/actions/mobile-bundle-start
         with:
           dist: ${{ runner.temp }}/dist
 

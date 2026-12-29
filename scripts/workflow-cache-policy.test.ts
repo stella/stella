@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { CACHE_SAVE_REVISION } from "./ci-store-save";
 import { storeSaverCensus } from "./ci-store-save-policy";
 import { guardEnforcesLine } from "./guard-rollouts";
+import { CI_INSTALL_ACTION, CI_STORE_SAVE_ACTION } from "./workflow-actions";
 import {
   BUN_SETUP_EXEMPTIONS,
   CACHE_SAVE_EXEMPTIONS,
@@ -170,7 +171,7 @@ test("raw pinned Bun setup is allowed only alongside the scoped install owner", 
   const pinnedRaw = {
     uses: "oven-sh/setup-bun@0123456789abcdef0123456789abcdef01234567",
   };
-  const owner = { uses: "./.github/actions/ci-install" };
+  const owner = { uses: CI_INSTALL_ACTION };
   const installWorkflow = { on: ["pull_request"] };
   expect(
     workflowCacheProblems({
@@ -185,7 +186,7 @@ test("raw pinned Bun setup is allowed only alongside the scoped install owner", 
       ...installWorkflow,
       jobs: {
         fixture: {
-          steps: [pinnedRaw, { uses: "./.github/actions/ci-install/" }],
+          steps: [pinnedRaw, { uses: `${CI_INSTALL_ACTION}/` }],
         },
       },
     }),
@@ -353,8 +354,7 @@ test("ordinary jobs restore a cache on every ref and save it on main alone", () 
   }
   const writers = [
     [{ uses: "actions/cache/save@fixture" }, "saves a cache"],
-    [{ uses: "$/.github/actions/ci-store-save" }, "saves a cache"],
-    [{ uses: "./.github/actions/ci-store-save" }, "saves a cache"],
+    [{ uses: CI_STORE_SAVE_ACTION }, "saves a cache"],
     [{ uses: "Swatinem/rust-cache@fixture" }, "saves a cache"],
     [
       { uses: "baptiste0928/cargo-install@fixture" },
@@ -696,7 +696,7 @@ test("every archived install key has exactly one declared saver and every other 
 
 test("the census catches duplicate writers, missing writers and per-row mode drift", () => {
   const install = (write: string) => ({
-    uses: "./.github/actions/ci-install",
+    uses: CI_INSTALL_ACTION,
     with: {
       flags: '["--frozen-lockfile","--ignore-scripts"]',
       "cache-write": write,
@@ -796,7 +796,7 @@ test("scoped store saves are non-fatal in-step saves, and containers cannot rest
     ),
   );
   const save = action.runs.steps.find(
-    (step) => step["uses"] === "$/.github/actions/ci-store-save",
+    (step) => step["uses"] === CI_STORE_SAVE_ACTION,
   );
   expect(save).toBeDefined();
   expect(save?.["continue-on-error"]).toBe(true);

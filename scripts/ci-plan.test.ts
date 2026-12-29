@@ -97,6 +97,7 @@ import {
 } from "./plan-output-codec";
 import { unlistedTests } from "./run-unlisted-script-tests";
 import { TEST_JOB_SHARDS, type TestShardId } from "./test-shards";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 // Ordinary events never run the main PR-depth caller and reuse nothing unless
@@ -590,8 +591,7 @@ test("the plan installs dependencies once and never generates sources", () => {
   ).steps;
   const installs = steps.filter(
     ({ uses, run }) =>
-      uses === "$/.github/actions/ci-install" ||
-      /\bbun (?:ci|install)\b/u.test(run ?? ""),
+      uses === CI_INSTALL_ACTION || /\bbun (?:ci|install)\b/u.test(run ?? ""),
   );
   expect(installs.map(({ name }) => name)).toEqual([
     "Install planner dependencies",
@@ -10052,8 +10052,8 @@ test("both quick-check jobs use the identical shared step list", () => {
     ciJobs["ci-quick-checks"],
   );
   expect(gate.steps).toEqual(standalone.steps);
-  expect(gate["timeout-minutes"]).toBe(15);
-  expect(standalone["timeout-minutes"]).toBe(15);
+  expect(gate["timeout-minutes"]).toBe(18);
+  expect(standalone["timeout-minutes"]).toBe(18);
 });
 
 test("a failed PR quick check fails ci-result and skips a heavy suite", () => {

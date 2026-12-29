@@ -1,0 +1,35 @@
+/**
+ * Where a job checks out the shared actions from the workflow's own commit. A
+ * pinned run tests another commit, and `$/` would download the whole
+ * repository before the first step. This module imports nothing, so guards
+ * that run before an install can load it.
+ */
+export const WORKFLOW_ACTIONS_PATH = ".workflow-actions";
+
+/** The folders CI fills from the workflow's own commit. */
+export const WORKFLOW_REVISION_PATHS: readonly unknown[] = [
+  WORKFLOW_ACTIONS_PATH,
+  ".workflow-tooling",
+];
+
+/** How a step names an action of that checkout: `./` is the workspace root. */
+export const WORKFLOW_ACTIONS_PREFIX = `./${WORKFLOW_ACTIONS_PATH}/`;
+
+/** Actions that always run from the workflow's own commit. */
+export const WORKFLOW_REVISION_ACTIONS = [
+  "ci-install",
+  "ci-store-save",
+  "mobile-bundle-start",
+] as const;
+
+const workflowAction = (name: (typeof WORKFLOW_REVISION_ACTIONS)[number]) =>
+  `${WORKFLOW_ACTIONS_PREFIX}.github/actions/${name}`;
+
+export const CI_INSTALL_ACTION = workflowAction("ci-install");
+export const CI_STORE_SAVE_ACTION = workflowAction("ci-store-save");
+
+/** The repository path of an action from that checkout; other paths stay. */
+export const repositoryActionPath = (uses: string) =>
+  uses.startsWith(WORKFLOW_ACTIONS_PREFIX)
+    ? `./${uses.slice(WORKFLOW_ACTIONS_PREFIX.length)}`
+    : uses;

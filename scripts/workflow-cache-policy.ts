@@ -4,6 +4,7 @@
 // the job is listed below with the reason.
 import { definitelyFalse } from "./github-expression";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
+import { CI_INSTALL_ACTION, CI_STORE_SAVE_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -40,7 +41,7 @@ const REVIEWED_LOCAL_ACTIONS: Record<string, string> = {
     "installs the pinned toolchain with the runner's rustup; no cache",
   "./.github/actions/setup-vulkan-sdk":
     "uses the Vulkan SDK cache only when its cache input is `use`; release builds pass `none` and install the checksum-pinned SDK afresh",
-  "./.github/actions/ci-install":
+  [CI_INSTALL_ACTION]:
     "exact scoped store restore; save only after a successful frozen install on main",
   // release-desktop restores the same action from the workflow revision
   // because the pinned release checkout replaces the workspace.
@@ -117,9 +118,8 @@ const cacheSave = (step: Record<string, unknown>): string | null => {
   if (uses === "") {
     return null;
   }
-  const localUses = uses.startsWith("$/") ? `./${uses.slice(2)}` : uses;
-  if (localUses.startsWith("./")) {
-    return localUses in REVIEWED_LOCAL_ACTIONS
+  if (uses.startsWith("./")) {
+    return uses in REVIEWED_LOCAL_ACTIONS
       ? null
       : `local action ${uses} is not reviewed for cache use`;
   }
@@ -219,7 +219,7 @@ const hasGhaBuildkitCacheExport = (step: Record<string, unknown>): boolean => {
 /** Why a step of an ordinary job can write the Actions cache on any ref. */
 const ordinaryCacheSave = (step: Record<string, unknown>): string | null => {
   const uses = typeof step["uses"] === "string" ? step["uses"] : "";
-  if (/^[$.]\/\.github\/actions\/ci-store-save$/u.test(uses)) {
+  if (uses === CI_STORE_SAVE_ACTION) {
     return `${uses} saves a cache`;
   }
   // Other local actions are reviewed as composite actions of their own.
@@ -470,11 +470,7 @@ const reviewBunSetup = (
         typeof step["uses"] === "string" &&
         step["uses"].startsWith("oven-sh/setup-bun@"),
     ) &&
-    !steps.some(
-      (step) =>
-        step["uses"] === "$/.github/actions/ci-install" ||
-        step["uses"] === "./.github/actions/ci-install",
-    )
+    !steps.some((step) => step["uses"] === CI_INSTALL_ACTION)
   ) {
     const expected =
       key === undefined ? undefined : MOBILE_INSTALL_COUNTS.get(key);
@@ -603,13 +599,7 @@ export const workflowCacheProblems = (
           ? [`job '${name}': ${GHA_BUILDKIT_CACHE_EXPORT_PROBLEM}`]
           : [];
       }
-      if (
-        [
-          "$/.github/actions/ci-install",
-          "./.github/actions/ci-install",
-        ].includes(uses) &&
-        policy !== "install-cache"
-      ) {
+      if (uses === CI_INSTALL_ACTION && policy !== "install-cache") {
         return [
           `job '${name}': scoped install cache is forbidden by ${policy} policy`,
         ];
