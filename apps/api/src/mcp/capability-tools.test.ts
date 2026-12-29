@@ -87,7 +87,7 @@ import type { McpCallToolName, McpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
-import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { contextForMode } from "@/api/tests/helpers/authorized-mcp-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -262,7 +262,7 @@ const createContext = ({
   toolConfirmation?: AuthorizedMcpRequestContext["toolConfirmation"];
 } = {}): AuthorizedMcpRequestContext => {
   const accessibleWorkspaceIdSet = new Set(workspaceIds);
-  return authorizedMcpContextForTest({
+  return contextForMode("advanced")({
     ...(credential === undefined ? {} : { credential }),
     testDependencies: {
       loadOrgSettingsForAuth: loadOrgSettingsMock,

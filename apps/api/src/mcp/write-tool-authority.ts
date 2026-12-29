@@ -342,26 +342,26 @@ export type AuthorizedMcpRequestContext = McpRequestContext &
   };
 
 /** Constructs an authorized context for tests without weakening the production brand. */
-export const authorizedMcpContextForTest = <
-  TContext extends McpRequestContext & McpRequestDataAccess,
->(
-  context: TContext,
-): AuthorizedMcpRequestContext & TContext => ({
-  ...context,
-  templateSkills: {
-    type: "session",
-    reader: templateSkillReader(context, "default"),
-  },
-  [authorizedMcpRequestContextBrand]: true,
-  testDependencies: {
-    admitPublicRead: async ({ run }) =>
-      Result.ok({
-        status: "leased",
-        value: await run(new AbortController().signal),
-      }),
-    ...context.testDependencies,
-  },
-});
+export const authorizedMcpContextForTest =
+  (mode: McpMode) =>
+  <TContext extends McpRequestContext & McpRequestDataAccess>(
+    context: TContext,
+  ): AuthorizedMcpRequestContext & TContext => ({
+    ...context,
+    templateSkills: {
+      type: "session",
+      reader: templateSkillReader(context, mode),
+    },
+    [authorizedMcpRequestContextBrand]: true,
+    testDependencies: {
+      admitPublicRead: async ({ run }) =>
+        Result.ok({
+          status: "leased",
+          value: await run(new AbortController().signal),
+        }),
+      ...context.testDependencies,
+    },
+  });
 
 /**
  * The refusal for `subject` (a tool, or the operation its input selects). A
