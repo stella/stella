@@ -453,6 +453,8 @@ export const FAILURE_TAGS = [
   "MultiplePrimaryJurisdictionsError",
   "NalusRateLimitedError",
   "NalusResponseError",
+  "NativeAppRequestRefusedError",
+  "NativeAppRouteClosedError",
   "NativeUpdateError",
   "NoRefreshTokenError",
   "NominalDeadlineError",

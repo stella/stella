@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import {
   isTaskStatus,
   TASK_CLOSED_STATUSES,
@@ -33,6 +34,7 @@ const taskSchema = v.object({
   matterId: v.pipe(v.string(), v.minLength(1)),
   matterName: v.string(),
   matterReference: v.nullish(v.string()),
+  updatedAt: v.pipe(v.string(), v.isoTimestamp()),
 });
 
 const tasksPageSchema = v.object({
@@ -233,12 +235,25 @@ const linkedEntitySchema = v.object({
   kind: v.string(),
 });
 
+/** A task's version is when it last changed, or was created if it never did. */
+const taskVersionEntries = {
+  createdAt: v.pipe(v.string(), v.isoTimestamp()),
+  updatedAt: v.nullable(v.pipe(v.string(), v.isoTimestamp())),
+};
+
+export const taskVersion = ({
+  createdAt,
+  updatedAt,
+}: Pick<TaskDetail, "createdAt" | "updatedAt">): string =>
+  updatedAt ?? createdAt;
+
 const taskDetailSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1)),
   name: v.nullish(v.string()),
   status: v.nullish(v.string()),
   priority: v.nullish(v.string()),
   dueDate: v.nullish(v.string()),
+  ...taskVersionEntries,
   /** Synced from an outside calendar: the server refuses to change it. */
   readOnly: v.nullish(v.boolean()),
   /** Its subtasks, which the web ticks off from the task. */
@@ -248,6 +263,7 @@ const taskDetailSchema = v.object({
         id: v.pipe(v.string(), v.minLength(1)),
         name: v.nullish(v.string()),
         status: v.nullish(v.string()),
+        ...taskVersionEntries,
       }),
     ),
     [],
@@ -390,35 +406,6 @@ export const setTaskAssignee = async ({
     return Result.ok(undefined);
   });
 
-/** Moves a task to `status`, such as done, or open again. */
-export const setTaskStatus = async ({
-  fetch,
-  matterId,
-  source,
-  status,
-  taskId,
-}: {
-  readonly fetch: Fetch;
-  readonly matterId: string;
-  readonly source: AccessTokenSource;
-  readonly status: TaskStatus;
-  readonly taskId: string;
-}): Promise<Result<void, ApiError>> =>
-  await Result.gen(async function* () {
-    yield* Result.await(
-      requestApi({
-        body: { status, taskId },
-        fetch,
-        method: "PATCH",
-        path: `${MY_TASKS_PATH}/${encodeURIComponent(matterId)}`,
-        // Only whether it succeeded matters; the sheet already knows the status.
-        schema: v.unknown(),
-        source,
-      }),
-    );
-    return Result.ok(undefined);
-  });
-
 /**
  * One change to a task, as the web's task panel makes them: a field at a
  * time. A due date of null takes the date off.
@@ -446,33 +433,91 @@ export const taskChangeBody = (change: TaskChange) => {
   }
 };
 
-/** Saves one change to a task. */
-export const updateTask = async ({
-  change,
-  fetch,
-  matterId,
-  source,
-  taskId,
-}: {
+const updatedTaskSchema = v.object({
+  updatedAt: v.pipe(v.string(), v.isoTimestamp()),
+});
+
+type UpdateTaskOptions = {
   readonly change: TaskChange;
+  /** The version the person saw; the server refuses a change to another. */
+  readonly expectedUpdatedAt: string;
   readonly fetch: Fetch;
   readonly matterId: string;
   readonly source: AccessTokenSource;
   readonly taskId: string;
-}): Promise<Result<void, ApiError>> =>
-  await Result.gen(async function* () {
-    yield* Result.await(
-      requestApi({
-        body: { taskId, ...taskChangeBody(change) },
-        fetch,
-        method: "PATCH",
-        path: `${MY_TASKS_PATH}/${encodeURIComponent(matterId)}`,
-        schema: v.unknown(),
-        source,
-      }),
-    );
-    return Result.ok(undefined);
-  });
+};
+
+/** Saves one change to a task; answers with the task's new version. */
+export const updateTask = async ({
+  change,
+  expectedUpdatedAt,
+  fetch,
+  matterId,
+  source,
+  taskId,
+}: UpdateTaskOptions): Promise<Result<string, ApiError>> =>
+  (
+    await requestApi({
+      body: { taskId, expectedUpdatedAt, ...taskChangeBody(change) },
+      fetch,
+      method: "PATCH",
+      path: `${MY_TASKS_PATH}/${encodeURIComponent(matterId)}`,
+      schema: updatedTaskSchema,
+      source,
+    })
+  ).map(({ updatedAt }) => updatedAt);
+
+const laterVersion = (one: string, other: string): string =>
+  Temporal.Instant.compare(one, other) < 0 ? other : one;
+
+/**
+ * Saves changes to one task as it was read. They go one after another, each
+ * on the version the one before it left, so a second change made while the
+ * first is on its way is not refused as someone else's. A change made from a
+ * later read passes that read's version; an older read, such as a list loaded
+ * while a save was on its way, never takes the version back.
+ */
+export const createTaskWriter = ({
+  version: read,
+  ...task
+}: Omit<UpdateTaskOptions, "change" | "expectedUpdatedAt"> & {
+  readonly version: string;
+}) => {
+  let version = read;
+  let last: Promise<unknown> = Promise.resolve();
+  return {
+    save: async (
+      change: TaskChange,
+      seen: string = read,
+    ): Promise<Result<void, ApiError>> => {
+      const before = last;
+      const saving = (async () => {
+        await before;
+        version = laterVersion(version, seen);
+        const saved = await updateTask({
+          ...task,
+          change,
+          expectedUpdatedAt: version,
+        });
+        if (Result.isError(saved)) {
+          return Result.err(saved.error);
+        }
+        version = saved.value;
+        return Result.ok(undefined);
+      })();
+      // One save failing in any way leaves the next free to go.
+      last = Promise.allSettled([saving]);
+      return await saving;
+    },
+  };
+};
+
+export type TaskWriter = ReturnType<typeof createTaskWriter>;
+
+/** Whether the task changed elsewhere since it was read. */
+export const isTaskOutdated = (error: ApiError): boolean =>
+  error._tag === "ApiRequestError" &&
+  error.code === API_VERSION_CONFLICT_ERROR_CODE;
 
 /** Deletes a task for good, with its links and assignees. */
 export const deleteTask = async ({

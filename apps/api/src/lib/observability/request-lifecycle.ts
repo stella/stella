@@ -4,6 +4,8 @@
  * `requestCompletion` writes each request's one log record and duration
  * metric from its final answer.
  */
+import { TaggedError } from "better-result";
+
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
 import { PAGE_USER_HEADER } from "@stll/api-contract/page-member";
 import {
@@ -45,7 +47,10 @@ import {
 } from "@/api/lib/observability/failure-shadow";
 import { observeLimiterAdmissionFailure } from "@/api/lib/observability/limiter-admission-failure";
 import { logger } from "@/api/lib/observability/logger";
-import { captureUnobservedAnswerFailure } from "@/api/lib/observability/observe-failure";
+import {
+  captureUnobservedAnswerFailure,
+  observeFailure,
+} from "@/api/lib/observability/observe-failure";
 import { NO_ERROR_IDENTITY } from "@/api/lib/observability/release-failures";
 import {
   claimRequestRecord,
@@ -57,6 +62,18 @@ import {
 import { emitRequestDurationMetric } from "@/api/lib/observability/request-metrics";
 import { requestClassAtCompletion } from "@/api/lib/observability/route-latency-class";
 import { isLocalDevOpen } from "@/api/runtime-mode";
+
+/** The app and the server disagree about a request: our defect, not a caller's. */
+class NativeAppRequestRefusedError extends TaggedError(
+  "NativeAppRequestRefusedError",
+)<{
+  message: string;
+}> {}
+
+const NATIVE_APP_REQUEST_REFUSED = failureSink({
+  event: "request.native_app_refused",
+  expected: [],
+});
 
 const HEALTH_PATHS = new Set(["/health", "/live", "/ready", "/started"]);
 // Emit the per-request query count in local development only, so the e2e
@@ -129,7 +146,9 @@ const elapsedMs = (): number => {
  * Pipeline failures the caller caused (a rejected body, an unknown route, an
  * unparseable request) are logged as WARN and never reach the exception
  * tracker, which would otherwise fill with one issue per scanner probe; an
- * internal error and an answer that broke its own schema are captured.
+ * internal error and an answer that broke its own schema are captured. A
+ * request of stella's own apps that the route's schema refuses is captured as
+ * a defect of its own.
  */
 const answerRequestError = (error: unknown, ctx: RequestContext): Response => {
   const answer = httpFailureAnswer(error);
@@ -229,6 +248,23 @@ const answerRequestError = (error: unknown, ctx: RequestContext): Response => {
       },
       observation: grading,
     });
+  }
+
+  if (
+    answer.framework === "request_validation" &&
+    getRequestContext()?.nativeApp === true
+  ) {
+    observeFailure(
+      new NativeAppRequestRefusedError({
+        message: "A stella app sent a request its route does not take",
+      }),
+      {
+        sink: NATIVE_APP_REQUEST_REFUSED,
+        ctx: { method: ctx.request.method, route: routeName },
+        request: ctx.request,
+        scope,
+      },
+    );
   }
 
   if (answer.allow !== undefined) {

@@ -1307,6 +1307,7 @@
   "tasks.priority.urgent": "Urgent",
   "tasks.priorityTitle": "Priority",
   "tasks.readOnly": "This task comes from a connected calendar and cannot be changed here.",
+  "tasks.renamedMeanwhile": "Someone renamed this task in the meantime: {name}. Try again to use your name instead.",
   "tasks.reopen": "Reopen",
   "tasks.reopened": "Task reopened",
   "tasks.retry": "Try again",

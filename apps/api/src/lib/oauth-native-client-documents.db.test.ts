@@ -16,6 +16,7 @@ import { sha256Base64Url } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
+import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -614,6 +615,49 @@ describe("stella mobile client document", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     });
     expect(mcp.status).toBe(401);
+  });
+
+  test("a closed route or a refused request of the app is reported, a stranger's is not", async () => {
+    const browser = await signInWithOrganization("mobile-report@example.test");
+    const { access } = await mobileSignIn(browser);
+    const analytics = installRecordingAnalytics();
+    try {
+      const contacts = async (token: string) =>
+        await serveInProcess(new URL("/v1/contacts", SERVER_URL), {
+          headers: bearer(token),
+        });
+      const badChat = async (token: string) =>
+        await serveInProcess(new URL("/v1/chat", SERVER_URL), {
+          method: "POST",
+          headers: { ...bearer(token), "content-type": "application/json" },
+          body: "{}",
+        });
+      expect((await contacts("not-a-token")).status).toBe(401);
+      expect((await badChat("not-a-token")).status).toBe(401);
+      const fromBrowser = await serveInProcess(
+        new URL("/v1/chat", SERVER_URL),
+        {
+          method: "POST",
+          headers: {
+            cookie: browser.cookieHeader(),
+            "content-type": "application/json",
+          },
+          body: "{}",
+        },
+      );
+      expect(fromBrowser.status).toBe(422);
+      expect(analytics.exceptions()).toEqual([]);
+
+      expect((await contacts(access.token)).status).toBe(403);
+      expect((await badChat(access.token)).status).toBe(422);
+      expect(
+        analytics
+          .exceptions()
+          .map(({ properties }) => properties.$exception_type),
+      ).toEqual(["NativeAppRouteClosedError", "NativeAppRequestRefusedError"]);
+    } finally {
+      analytics.restore();
+    }
   });
 
   test("the app's token sets the person's own notification preferences, which an agent's token cannot", async () => {

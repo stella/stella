@@ -1528,6 +1528,7 @@
     },
     "priorityTitle": "Prioridade",
     "readOnly": "Esta tarefa vem de um calendário conectado e não pode ser alterada aqui.",
+    "renamedMeanwhile": "A tarefa foi renomeada nesse meio-tempo: {name}. Tente novamente para usar o seu nome.",
     "reopen": "Reabrir",
     "reopened": "Tarefa reaberta",
     "retry": "Tentar novamente",

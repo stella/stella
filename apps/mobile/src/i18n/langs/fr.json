@@ -1528,6 +1528,7 @@
     },
     "priorityTitle": "Priorité",
     "readOnly": "Cette tâche provient d’un calendrier connecté et ne peut pas être modifiée ici.",
+    "renamedMeanwhile": "La tâche a été renommée entre-temps : {name}. Réessayez pour utiliser votre nom.",
     "reopen": "Rouvrir",
     "reopened": "Tâche rouverte",
     "retry": "Réessayer",

@@ -1528,6 +1528,7 @@
     },
     "priorityTitle": "Priorita",
     "readOnly": "Tento úkol pochází z propojeného kalendáře a zde jej nelze měnit.",
+    "renamedMeanwhile": "Někdo mezitím úkol přejmenoval: {name}. Chcete-li použít svůj název, zkuste to znovu.",
     "reopen": "Znovu otevřít",
     "reopened": "Úkol znovu otevřen",
     "retry": "Zkusit znovu",

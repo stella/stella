@@ -1528,6 +1528,7 @@
     },
     "priorityTitle": "Priority",
     "readOnly": "This task comes from a connected calendar and cannot be changed here.",
+    "renamedMeanwhile": "Someone renamed this task in the meantime: {name}. Try again to use your name instead.",
     "reopen": "Reopen",
     "reopened": "Task reopened",
     "retry": "Try again",

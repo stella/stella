@@ -1528,6 +1528,7 @@
     },
     "priorityTitle": "Prioriteet",
     "readOnly": "See ülesanne pärineb ühendatud kalendrist ja seda ei saa siin muuta.",
+    "renamedMeanwhile": "Ülesanne nimetati vahepeal ümber: {name}. Oma nime kasutamiseks proovige uuesti.",
     "reopen": "Ava uuesti",
     "reopened": "Ülesanne uuesti avatud",
     "retry": "Proovi uuesti",

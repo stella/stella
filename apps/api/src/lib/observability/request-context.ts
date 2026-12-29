@@ -21,6 +21,8 @@ type RequestContext = {
   posthogDistinctId?: string;
   organizationId?: string;
   sessionId?: string;
+  /** The request came on a verified token of one of stella's own apps. */
+  nativeApp?: boolean;
   failureObservation?: RequestFailureObservation;
   /** Whether the request's one log record and duration metric were written. */
   recorded?: boolean;

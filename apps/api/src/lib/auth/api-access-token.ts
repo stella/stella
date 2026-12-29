@@ -306,6 +306,42 @@ export const API_OAUTH_ROUTES = {
     scope: "stella:matters_write",
     handler: "apps/api/src/handlers/tasks/assignees/remove.ts",
   },
+  // What people say on a task, whom a comment can name, and silencing it.
+  "GET /v1/tasks/:workspaceId/people": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/tasks/people/list.ts",
+    client: "mobile",
+  },
+  "GET /v1/tasks/:workspaceId/:taskId/comments": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/tasks/comments/list.ts",
+    client: "mobile",
+  },
+  "POST /v1/tasks/:workspaceId/:taskId/comments": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/tasks/comments/create.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/tasks/:workspaceId/:taskId/comments/:commentId": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/tasks/comments/update.ts",
+    client: "mobile",
+  },
+  "DELETE /v1/tasks/:workspaceId/:taskId/comments/:commentId": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/tasks/comments/delete.ts",
+    client: "mobile",
+  },
+  "GET /v1/tasks/:workspaceId/:taskId/mute-state": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/tasks/mute-state/get.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/tasks/:workspaceId/:taskId/mute-state": {
+    scope: "stella:matters_write",
+    handler: "apps/api/src/handlers/tasks/mute-state/update.ts",
+    client: "mobile",
+  },
   "GET /v1/entities/:workspaceId/entity/:entityId/citations": {
     scope: "stella:read",
     handler: "apps/api/src/handlers/entities/citations/list.ts",
@@ -535,6 +571,38 @@ export const API_OAUTH_ROUTES = {
     uncataloged: "chat_thread_ui",
     client: "mobile",
   },
+  // What people say about a chat's answers, and whom a comment can name.
+  // Each handler reads the chat as its caller may.
+  "GET /v1/chat/threads/:threadId/people": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/people.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "GET /v1/chat/threads/:threadId/comments": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/list.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/messages/:messageId/comments": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/create.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "PATCH /v1/chat/threads/:threadId/comments/:commentId": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/update.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "DELETE /v1/chat/threads/:threadId/comments/:commentId": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/comments/delete.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
   // Which chats are working or waiting on the person, for the chats list.
   "GET /v1/chat/runs/active": {
     scope: "stella:chat",
@@ -693,6 +761,17 @@ export class ApiAccessTokenError extends TaggedError("ApiAccessTokenError")<{
     declareFingerprintFields(this, ["reason"]);
   }
 }
+
+/**
+ * One of stella's own apps called a route its token does not open, so a
+ * feature it shows cannot work: the route is missing from `API_OAUTH_ROUTES`,
+ * or the app should not offer it.
+ */
+export class NativeAppRouteClosedError extends TaggedError(
+  "NativeAppRouteClosedError",
+)<{
+  message: string;
+}> {}
 
 export type ApiAccessTokenSession = {
   readonly credential: AdmittedOAuthCredential;

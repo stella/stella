@@ -1528,6 +1528,7 @@
     },
     "priorityTitle": "Priorità",
     "readOnly": "Questa attività proviene da un calendario connesso e non può essere modificata qui.",
+    "renamedMeanwhile": "Nel frattempo l’attività è stata rinominata: {name}. Riprova per usare il tuo nome.",
     "reopen": "Riapri",
     "reopened": "Attività riaperta",
     "retry": "Riprova",

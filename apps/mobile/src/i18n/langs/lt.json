@@ -1528,6 +1528,7 @@
     },
     "priorityTitle": "Prioritetas",
     "readOnly": "Ši užduotis gauta iš prijungto kalendoriaus, todėl čia jos keisti negalima.",
+    "renamedMeanwhile": "Užduotis tuo tarpu buvo pervadinta: {name}. Kad būtų naudojamas jūsų pavadinimas, bandykite dar kartą.",
     "reopen": "Atidaryti iš naujo",
     "reopened": "Užduotis vėl atidaryta",
     "retry": "Bandyti dar kartą",

@@ -25,6 +25,7 @@ const task = (id: string, dueDate?: string): TaskSummary => ({
   name: `Task ${id}`,
   matterId: "m1",
   matterName: "Matter",
+  updatedAt: "2026-10-20T08:00:00.000Z",
   ...(dueDate === undefined ? {} : { dueDate }),
 });
 

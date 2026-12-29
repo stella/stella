@@ -1528,6 +1528,7 @@
     },
     "priorityTitle": "Priorita",
     "readOnly": "Táto úloha pochádza z prepojeného kalendára a tu ju nemožno meniť.",
+    "renamedMeanwhile": "Úlohu medzitým niekto premenoval: {name}. Ak chcete použiť svoj názov, skúste to znova.",
     "reopen": "Znova otvoriť",
     "reopened": "Úloha znovu otvorená",
     "retry": "Skúsiť znova",
