@@ -83,6 +83,8 @@
     "sentAt": "Gesendet am",
     "sentTo": "An <name>{recipients}</name>",
     "sentToWithCopies": "An <name>{recipients}</name>, Cc <name>{copies}</name>",
+    "sentWithBy": "Mitgeschickt von <name>{senders}</name>",
+    "sentWithShown": "{shown, number} von {total, number} angezeigt",
     "sharedMailboxFiler": "Geteiltes Postfach {address}, genehmigt von {approver}",
     "states": {
       "handled": "Erledigt"

@@ -83,6 +83,8 @@
     "sentAt": "أُرسل في",
     "sentTo": "إلى <name>{recipients}</name>",
     "sentToWithCopies": "إلى <name>{recipients}</name>، نسخة إلى <name>{copies}</name>",
+    "sentWithBy": "أُرسلت معها رسالة من <name>{senders}</name>",
+    "sentWithShown": "عرض {shown, number} من {total, number}",
     "sharedMailboxFiler": "صندوق بريد مشترك {address}، وافق عليه {approver}",
     "states": {
       "handled": "مُعالج"

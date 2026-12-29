@@ -83,6 +83,8 @@
     "sentAt": "Wysłano",
     "sentTo": "Do: <name>{recipients}</name>",
     "sentToWithCopies": "Do: <name>{recipients}</name>, kopia: <name>{copies}</name>",
+    "sentWithBy": "Wiadomość dołączona przez <name>{senders}</name>",
+    "sentWithShown": "Wyświetlono {shown, number} z {total, number}",
     "sharedMailboxFiler": "Wspólna skrzynka {address}, zatwierdzona przez {approver}",
     "states": {
       "handled": "Obsłużone"

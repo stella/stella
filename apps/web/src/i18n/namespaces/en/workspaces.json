@@ -83,6 +83,8 @@
     "sentAt": "Sent on",
     "sentTo": "To <name>{recipients}</name>",
     "sentToWithCopies": "To <name>{recipients}</name>, cc <name>{copies}</name>",
+    "sentWithBy": "Sent with it by <name>{senders}</name>",
+    "sentWithShown": "Showing {shown, number} of {total, number}",
     "sharedMailboxFiler": "Shared mailbox {address}, approved by {approver}",
     "states": {
       "handled": "Handled"

@@ -140,6 +140,38 @@ test("the page leads with how many messages are new", async () => {
   expect(screen.getAllByRole("link")).toHaveLength(2);
 });
 
+test("a message names once each person who sent something with it", async () => {
+  const sentBy = (id: string, address: string, name: string) => ({
+    id: toSafeId<"correspondence">(id),
+    from: { address, name },
+    receivedAt: "2026-11-02T10:00:00.000Z",
+    excerpt: "",
+    attachmentCount: 1,
+  });
+  await showList(
+    [
+      {
+        ...message("a", "handled"),
+        coverings: {
+          total: 3,
+          items: [
+            sentBy("b", "jana@firm.example", "Jana Weber"),
+            sentBy("c", "paul@firm.example", "Paul Lindner"),
+            sentBy("d", "Jana@firm.example", "Jana Weber"),
+          ],
+        },
+      },
+      message("e", "handled"),
+    ],
+    null,
+  );
+  const [covered, alone] = screen
+    .getAllByRole("link")
+    .map((row) => row.textContent);
+  expect(covered).toContain("Sent with it by Jana Weber and Paul Lindner");
+  expect(alone).not.toContain("Sent with it by");
+});
+
 test("a count of the first page says that there may be more", async () => {
   await showList([message("a", "new"), message("b", "new")], "next");
   expect(

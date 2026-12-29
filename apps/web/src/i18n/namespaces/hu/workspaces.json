@@ -83,6 +83,8 @@
     "sentAt": "Elküldve",
     "sentTo": "Címzett: <name>{recipients}</name>",
     "sentToWithCopies": "Címzett: <name>{recipients}</name>, másolat: <name>{copies}</name>",
+    "sentWithBy": "Kísérő üzenet: <name>{senders}</name>",
+    "sentWithShown": "{shown, number} látható, összesen {total, number}",
     "sharedMailboxFiler": "Megosztott postaláda: {address}, jóváhagyta: {approver}",
     "states": {
       "handled": "Elintézett"

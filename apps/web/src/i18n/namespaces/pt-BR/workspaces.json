@@ -83,6 +83,8 @@
     "sentAt": "Enviado em",
     "sentTo": "Para <name>{recipients}</name>",
     "sentToWithCopies": "Para <name>{recipients}</name>, com cópia para <name>{copies}</name>",
+    "sentWithBy": "Enviado junto por <name>{senders}</name>",
+    "sentWithShown": "Exibindo {shown, number} de {total, number}",
     "sharedMailboxFiler": "Caixa compartilhada {address}, aprovada por {approver}",
     "states": {
       "handled": "Resolvido"

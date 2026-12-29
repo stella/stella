@@ -83,6 +83,8 @@
     "sentAt": "Envoyé le",
     "sentTo": "À <name>{recipients}</name>",
     "sentToWithCopies": "À <name>{recipients}</name>, copie à <name>{copies}</name>",
+    "sentWithBy": "Message d’accompagnement : <name>{senders}</name>",
+    "sentWithShown": "Affichage de {shown, number} sur {total, number}",
     "sharedMailboxFiler": "Boîte partagée {address}, approuvée par {approver}",
     "states": {
       "handled": "Traité"

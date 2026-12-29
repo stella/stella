@@ -387,6 +387,7 @@ const CorrespondenceList = ({
               {item.subject || t("emailViewer.noSubject")}
             </ListItemDescription>
             <SenderCaution record={item} />
+            <SentWith coverings={item.coverings.items} />
           </ListItemContent>
           <ListItemActions>
             <span className="flex flex-col items-end gap-1 sm:flex-row-reverse sm:items-center sm:gap-4">
@@ -444,7 +445,33 @@ const SenderCaution = ({ record }: { record: ListedCorrespondence }) => {
   );
 };
 
-const RECIPIENT_LIST = { type: "conjunction" } as const;
+/** Who sent something of their own with the message; its page shows it. */
+const SentWith = ({
+  coverings,
+}: {
+  coverings: ListedCorrespondence["coverings"]["items"];
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  if (coverings.length === 0) {
+    return null;
+  }
+  return (
+    <ListItemDescription>
+      {t.rich("correspondence.sentWithBy", {
+        name: (chunks) => <bdi>{chunks}</bdi>,
+        senders: format.list(
+          uniqueCorrespondenceAddresses(coverings.map(({ from }) => from)).map(
+            ({ address, name }) => name || address,
+          ),
+          NAME_LIST,
+        ),
+      })}
+    </ListItemDescription>
+  );
+};
+
+const NAME_LIST = { type: "conjunction" } as const;
 
 /** Who wrote, or for a message the firm sent itself, whom it went to. */
 const OtherParty = ({ record }: { record: ListedCorrespondence }) => {
@@ -465,7 +492,7 @@ const OtherParty = ({ record }: { record: ListedCorrespondence }) => {
           uniqueCorrespondenceAddresses(record.to).map(
             ({ address, name }) => name || address,
           ),
-          RECIPIENT_LIST,
+          NAME_LIST,
         ),
       })}
     </>

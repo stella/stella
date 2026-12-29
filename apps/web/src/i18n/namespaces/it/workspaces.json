@@ -83,6 +83,8 @@
     "sentAt": "Inviato il",
     "sentTo": "A <name>{recipients}</name>",
     "sentToWithCopies": "A <name>{recipients}</name>, in copia <name>{copies}</name>",
+    "sentWithBy": "Messaggio di accompagnamento di <name>{senders}</name>",
+    "sentWithShown": "Visualizzati {shown, number} di {total, number}",
     "sharedMailboxFiler": "Casella condivisa {address}, approvata da {approver}",
     "states": {
       "handled": "Gestito"

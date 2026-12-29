@@ -83,6 +83,8 @@
     "sentAt": "Nosūtīts",
     "sentTo": "Kam: <name>{recipients}</name>",
     "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
+    "sentWithBy": "Pavadvēstule: <name>{senders}</name>",
+    "sentWithShown": "Rāda {shown, number} no {total, number}",
     "sharedMailboxFiler": "Koplietota pastkaste {address}, apstiprināja {approver}",
     "states": {
       "handled": "Izskatīts"

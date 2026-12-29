@@ -83,6 +83,8 @@
     "sentAt": "Odesláno dne",
     "sentTo": "Komu: <name>{recipients}</name>",
     "sentToWithCopies": "Komu: <name>{recipients}</name>, kopie: <name>{copies}</name>",
+    "sentWithBy": "Průvodní zpráva: <name>{senders}</name>",
+    "sentWithShown": "Zobrazeno {shown, number} z {total, number}",
     "sharedMailboxFiler": "Sdílená schránka {address}, schválil(a) {approver}",
     "states": {
       "handled": "Vyřízené"

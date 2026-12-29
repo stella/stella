@@ -83,6 +83,8 @@
     "sentAt": "Enviado el",
     "sentTo": "Para <name>{recipients}</name>",
     "sentToWithCopies": "Para <name>{recipients}</name>, con copia a <name>{copies}</name>",
+    "sentWithBy": "Mensaje de acompañamiento de <name>{senders}</name>",
+    "sentWithShown": "Se muestran {shown, number} de {total, number}",
     "sharedMailboxFiler": "Buzón compartido {address}, aprobado por {approver}",
     "states": {
       "handled": "Tramitado"

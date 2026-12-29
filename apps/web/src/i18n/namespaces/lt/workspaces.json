@@ -83,6 +83,8 @@
     "sentAt": "Išsiųsta",
     "sentTo": "Kam: <name>{recipients}</name>",
     "sentToWithCopies": "Kam: <name>{recipients}</name>, kopija: <name>{copies}</name>",
+    "sentWithBy": "Lydimasis laiškas: <name>{senders}</name>",
+    "sentWithShown": "Rodoma {shown, number} iš {total, number}",
     "sharedMailboxFiler": "Bendra pašto dėžutė {address}, patvirtino {approver}",
     "states": {
       "handled": "Sutvarkyta"

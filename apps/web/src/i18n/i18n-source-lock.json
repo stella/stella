@@ -3807,6 +3807,8 @@
   "correspondence.sentAt": "Sent on",
   "correspondence.sentTo": "To <name>{recipients}</name>",
   "correspondence.sentToWithCopies": "To <name>{recipients}</name>, cc <name>{copies}</name>",
+  "correspondence.sentWithBy": "Sent with it by <name>{senders}</name>",
+  "correspondence.sentWithShown": "Showing {shown, number} of {total, number}",
   "correspondence.sharedMailboxFiler": "Shared mailbox {address}, approved by {approver}",
   "correspondence.states.handled": "Handled",
   "correspondence.title": "Correspondence",

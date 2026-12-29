@@ -83,6 +83,8 @@
     "sentAt": "Saadetud",
     "sentTo": "Saaja: <name>{recipients}</name>",
     "sentToWithCopies": "Saaja: <name>{recipients}</name>, koopia: <name>{copies}</name>",
+    "sentWithBy": "Kaaskiri: <name>{senders}</name>",
+    "sentWithShown": "Kuvatud {shown, number}, kokku {total, number}",
     "sharedMailboxFiler": "Jagatud postkast {address}, kinnitas {approver}",
     "states": {
       "handled": "Käsitletud"
