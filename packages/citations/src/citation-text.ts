@@ -41,6 +41,10 @@ const CLOSING_MARKS = new Set([".", "?", "!", "…"]);
 /** Marks and the space that one place in a citation carries once. */
 const REPEATABLE_MARKS = new Set([",", ";", ":", " "]);
 
+/** A separator belongs between two details, never before the first or after the last. */
+const LEADING_SEPARATORS_RE = /^[\s,;:]+/u;
+const TRAILING_SEPARATORS_RE = /[\s,;:]+$/u;
+
 /**
  * The marks `text` opens on that the citation before it already carries: an
  * initial's or an abbreviation's own period is also the period of the rule
@@ -48,8 +52,7 @@ const REPEATABLE_MARKS = new Set([",", ";", ":", " "]);
  */
 const withoutRepeatedMark = (previous: string, text: string): string => {
   if (previous === "") {
-    // A separator belongs between two details, never before the first.
-    return text.trimStart();
+    return text.replace(LEADING_SEPARATORS_RE, "");
   }
   const last = previous.at(-1) ?? "";
   const first = text.at(0) ?? "";
@@ -57,6 +60,19 @@ const withoutRepeatedMark = (previous: string, text: string): string => {
     return CLOSING_MARKS.has(last) ? text.slice(1) : text;
   }
   return first === last && REPEATABLE_MARKS.has(first) ? text.slice(1) : text;
+};
+
+const withoutTrailingSeparators = (
+  runs: readonly CitationRun[],
+): CitationRun[] => {
+  const kept = [...runs];
+  for (let last = kept.pop(); last !== undefined; last = kept.pop()) {
+    const text = last.text.replace(TRAILING_SEPARATORS_RE, "");
+    if (text !== "") {
+      return [...kept, { style: last.style, text }];
+    }
+  }
+  return [];
 };
 
 /** The parts in order, with neighbours of one style in one run. */
@@ -84,7 +100,7 @@ export const citationRuns = (parts: readonly CitationPart[]): CitationRun[] => {
       runs.push({ style: run.style, text });
     }
   }
-  return runs;
+  return withoutTrailingSeparators(runs);
 };
 
 export const citationText = (parts: readonly CitationPart[]): CitationText => {
