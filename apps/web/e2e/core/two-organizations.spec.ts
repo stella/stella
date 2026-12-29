@@ -203,7 +203,7 @@ test(
     await typeWhileAnotherTabSwitches({ page, organizations });
     await test.step("a chat keeps the question for its own organization", async () => {
       const { first, second, email, outside } = organizations;
-      await page.goto("about:blank");
+      await page.goto("about:blank", { waitUntil: "domcontentloaded" });
       await activateOrganization(page.request, second.id);
       const original = "What does this agreement cover?";
       await page.goto("/chat", { waitUntil: "commit" });

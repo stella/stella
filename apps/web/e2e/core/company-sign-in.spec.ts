@@ -190,7 +190,7 @@ const visitBothOrganizations = async ({
       (await readOrganizations(member)).map((org) => org.id).toSorted(),
     ).toEqual([first.id, second.id].toSorted());
 
-    await page.goto("about:blank");
+    await page.goto("about:blank", { waitUntil: "domcontentloaded" });
     await context.clearCookies();
     await signIn();
     expect(await acceptance()).toEqual(agreed);
