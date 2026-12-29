@@ -2,10 +2,16 @@ import type { ConsoleMessage, Page, Response } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+} from "@stll/api-contract/page-member";
+import {
   SESSION_REFUSED,
+  SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 
+import { E2E_API_ORIGIN } from "./api";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
 
 const REFUSED_STATUS = 401;
@@ -86,4 +92,74 @@ export const whileSessionIsReplaced = async <T>(
     page.off("response", onResponse);
     page.off("console", onConsole);
   }
+};
+
+const MAX_OVERLAPPING_READS = 3;
+const PAGE_ERROR =
+  /^Failed to load resource: the server responded with a status of 412 \(Precondition Failed\)$/u;
+
+// Start reading the body as soon as the response arrives, before the tab
+// navigates. A refusal outside the interval never consumes a console error.
+export const watchPageRefusals = (page: Page, duringSwitch: () => boolean) => {
+  const consoleErrors: ConsoleMessage[] = [];
+  const refused: { response: Response; body: Promise<unknown> }[] = [];
+  const unexpected: string[] = [];
+  page.on("console", (message) => {
+    if (
+      duringSwitch() &&
+      message.type() === "error" &&
+      message.args().length === 0 &&
+      PAGE_ERROR.test(message.text())
+    ) {
+      consoleErrors.push(message);
+    }
+  });
+  page.on("response", (response) => {
+    if (response.status() !== 412) {
+      return;
+    }
+    if (!duringSwitch()) {
+      unexpected.push(requestOf(response));
+      return;
+    }
+    refused.push({ response, body: response.json().catch(() => null) });
+  });
+  return {
+    unexpected,
+    checkRefusals: async (
+      organizationId: string,
+      postReads: ReadonlySet<string>,
+    ) => {
+      const counts = new Map<string, number>();
+      for (const { response, body } of refused) {
+        const request = response.request();
+        const { origin, pathname } = new URL(response.url());
+        expect(origin).toBe(E2E_API_ORIGIN);
+        expect(
+          request.method() === "GET" || postReads.has(requestOf(response)),
+          pathname,
+        ).toBe(true);
+        expect(request.headers()[PAGE_ORGANIZATION_HEADER], pathname).toBe(
+          organizationId,
+        );
+        expect(response.headers()[SESSION_REFUSED_HEADER], pathname).toBe(
+          SESSION_REFUSED_FOR_PAGE,
+        );
+        expect(await body, pathname).toMatchObject({
+          code: PAGE_MEMBER_CHANGED_CODE,
+        });
+        const count = (counts.get(pathname) ?? 0) + 1;
+        expect(count, pathname).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
+        counts.set(pathname, count);
+        const logged = consoleErrors.find(
+          (message) =>
+            message.location().url === response.url() &&
+            !repeatedConsoleErrors.has(message),
+        );
+        if (logged) {
+          repeatedConsoleErrors.add(logged);
+        }
+      }
+    },
+  };
 };

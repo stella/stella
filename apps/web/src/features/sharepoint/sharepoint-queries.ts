@@ -11,6 +11,10 @@ import {
   SHAREPOINT_ROOT_ITEM_ID,
 } from "@stll/api-contract/sharepoint";
 
+import {
+  readOnCurrentPage,
+  retryOnCurrentPage,
+} from "@/lib/account/read-on-current-page";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -64,34 +68,36 @@ export const sharepointAccessOptions = ({
     queryOptions({
       queryKey: sharepointKeys.connection({ organizationId, userId }),
       ...(staleTime === undefined ? {} : { staleTime }),
-      queryFn: async ({ signal }): Promise<SharepointAccess> => {
-        const response = await api.sharepoint.connection.get({
-          fetch: { signal },
-        });
-        if (response.error) {
-          const failure = toAPIError(response.error);
-          const gate = sharepointAccessFromRefusal({
-            status: failure.status,
-            transport: failure.transportKind !== undefined,
+      retry: retryOnCurrentPage,
+      queryFn: async ({ signal }): Promise<SharepointAccess> =>
+        await readOnCurrentPage(async (): Promise<SharepointAccess> => {
+          const response = await api.sharepoint.connection.get({
+            fetch: { signal },
           });
-          return gate ?? readQueryResult(Result.err(failure));
-        }
-        // The API still refuses with 403 here. Tabs stay open across releases,
-        // so the web reads the named state before the API answers with it.
-        if (
-          "type" in response.data &&
-          response.data.type === SHAREPOINT_ORGANIZATION_ACCESS.disabled
-        ) {
-          return { type: SHAREPOINT_ACCESS.disabled };
-        }
-        return {
-          type: SHAREPOINT_ACCESS.enabled,
-          connection: response.data.connection,
-          enabledCapabilities: response.data.enabledCapabilities,
-          sync: response.data.sync,
-          accessPolicy: response.data.accessPolicy,
-        };
-      },
+          if (response.error) {
+            const failure = toAPIError(response.error);
+            const gate = sharepointAccessFromRefusal({
+              status: failure.status,
+              transport: failure.transportKind !== undefined,
+            });
+            return gate ?? readQueryResult(Result.err(failure));
+          }
+          // The API still refuses with 403 here. Tabs stay open across releases,
+          // so the web reads the named state before the API answers with it.
+          if (
+            "type" in response.data &&
+            response.data.type === SHAREPOINT_ORGANIZATION_ACCESS.disabled
+          ) {
+            return { type: SHAREPOINT_ACCESS.disabled };
+          }
+          return {
+            type: SHAREPOINT_ACCESS.enabled,
+            connection: response.data.connection,
+            enabledCapabilities: response.data.enabledCapabilities,
+            sync: response.data.sync,
+            accessPolicy: response.data.accessPolicy,
+          };
+        }),
     }),
     // The gate follows the organization's SharePoint settings; the member's
     // own connection changes only through their own connect and disconnect.

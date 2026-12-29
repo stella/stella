@@ -1,18 +1,10 @@
-import type {
-  APIRequestContext,
-  Page,
-  Request,
-  Response,
-} from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import {
-  PAGE_MEMBER_CHANGED_CODE,
-  PAGE_ORGANIZATION_HEADER,
-} from "@stll/api-contract/page-member";
+import { PAGE_ORGANIZATION_HEADER } from "@stll/api-contract/page-member";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import {
@@ -27,15 +19,12 @@ import {
 } from "../helpers/docx";
 import { e2eEnv } from "../helpers/env";
 import { test as memberTest } from "../helpers/own-organization-test";
+import { watchPageRefusals } from "../helpers/repeated-session-refusal";
 import { apiError, respond } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { signInWithEmailOtp } from "../helpers/sign-in";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
-import {
-  type BrowserErrorCollector,
-  createBrowserErrorCollector,
-  expect,
-} from "../helpers/test";
+import { createBrowserErrorCollector, expect } from "../helpers/test";
 import {
   activateOrganization,
   otherOrganizationNotice,
@@ -82,58 +71,42 @@ const openDocument = async (page: Page, request: APIRequestContext) => {
 const watchSwitch = (
   page: Page,
   other: Page,
-  { workspaceId, entityId, fieldId }: Awaited<ReturnType<typeof openDocument>>,
+  workspaceId: string,
+  organizationId: string,
 ) => {
-  const entities = `entities/${workspaceId}`;
-  const workspace = `workspaces/${workspaceId}`;
-  const document = `${entities}/entity/${entityId}`;
-  const reads = new Set([
-    `GET ${workspace}/activity?limit=3`,
-    `GET docx-suggestions/${workspaceId}/entity/${entityId}?status=pending&limit=200`,
-    "GET inbox/count",
-    `GET files/${workspaceId}/url/${fieldId}?purpose=native-display`,
-    `GET ${entities}/summaries/count`,
-    `GET ${document}`,
-    `GET ${document}/versions`,
-    // readJustifications selects stored rows and readEntitiesWindow queries a page. Both use POST.
-    `POST ${workspace}/justifications/query`,
-    `POST ${entities}/query-window`,
+  // readJustifications selects stored rows and readEntitiesWindow queries a page. Both use POST.
+  const postReads = new Set([
+    `POST ${E2E_API_ORIGIN}/v1/workspaces/${workspaceId}/justifications/query`,
+    `POST ${E2E_API_ORIGIN}/v1/entities/${workspaceId}/query-window`,
   ]);
-  const unexpected: string[] = [];
   let switches = 0;
-  other.on("response", (response) => {
-    if (response.status() === 412) {
-      unexpected.push(
-        `other tab: ${response.request().method()} ${new URL(response.url()).pathname}`,
-      );
+  let leaving = false;
+  const held = watchPageRefusals(page, () => switches === 1);
+  const switching = watchPageRefusals(other, () => switches === 1 && leaving);
+  other.on("framenavigated", (frame) => {
+    if (frame === other.mainFrame()) {
+      leaving = false;
     }
+  });
+  other.on("response", (response) => {
     if (
       response.request().method() === "POST" &&
       response.url() === `${E2E_API_ORIGIN}/api/auth/organization/set-active` &&
       response.ok()
     ) {
       switches += 1;
+      leaving = true;
     }
   });
-  const pending = new Set<Request>();
-  const refused: Response[] = [];
   const posted: string[] = [];
   const writes: [string, number][] = [];
   page.on("request", (request) => {
-    const prefix = `${E2E_API_ORIGIN}/v1/`;
     const url = request.url();
     if (
       request.method() === "POST" &&
       new URL(url).pathname.endsWith("/checkpoint")
     ) {
       posted.push(url);
-    }
-    if (
-      switches === 1 &&
-      url.startsWith(prefix) &&
-      reads.has(`${request.method()} ${url.slice(prefix.length)}`)
-    ) {
-      pending.add(request);
     }
   });
   page.on("response", (response) => {
@@ -147,39 +120,17 @@ const watchSwitch = (
     ) {
       writes.push([pathname, response.status()]);
     }
-    if (response.status() === 412) {
-      if (switches === 1 && pending.has(request)) {
-        refused.push(response);
-      } else {
-        unexpected.push(`${request.method()} ${pathname}`);
-      }
-    }
   });
   return {
     posted,
-    checkReads: async (errors: BrowserErrorCollector) => {
+    checkReads: async () => {
       expect(switches).toBe(2);
-      for (const response of refused) {
-        expect(await response.json()).toMatchObject({
-          code: PAGE_MEMBER_CHANGED_CODE,
-        });
-        const { origin, pathname } = new URL(response.url());
-        const url = (origin + pathname).replaceAll(
-          /[.*+?^${}()|[\]\\]/gu,
-          "\\$&",
-        );
-        const pattern = new RegExp(
-          String.raw`^console\.error: Failed to load resource: the server responded with a status of 412 \(Precondition Failed\) \(${url}\)$`,
-          "u",
-        );
-        if (errors.entries().some((entry) => pattern.test(entry))) {
-          errors.expectCaptured(pattern);
-        }
-      }
-      errors.assertEmpty("unexpected errors during the organization switch");
+      await held.checkRefusals(organizationId, postReads);
+      await switching.checkRefusals(organizationId, postReads);
     },
     checkWrites: (checkpoint: string) => {
-      expect(unexpected).toEqual([]);
+      expect(held.unexpected).toEqual([]);
+      expect(switching.unexpected).toEqual([]);
       expect(writes).toEqual([
         [checkpoint, 200],
         [checkpoint, 200],
@@ -205,7 +156,7 @@ test("a document resumes saving when the other tab switches back", async ({
   const detach = otherErrors.trackPage(other);
   await other.goto("/chat", { waitUntil: "commit" });
   browserErrors.assertEmpty("before switching organizations");
-  const watch = watchSwitch(page, other, opened);
+  const watch = watchSwitch(page, other, workspaceId, first.id);
   await switchOrganization(other, { email, name: second.name });
   const notice = otherOrganizationNotice(page, {
     shown: first.name,
@@ -227,7 +178,8 @@ test("a document resumes saving when the other tab switches back", async ({
     ),
     switchOrganization(other, { email, name: first.name }),
   ]);
-  await watch.checkReads(browserErrors);
+  await watch.checkReads();
+  browserErrors.assertEmpty("unexpected errors during the organization switch");
   expect(saved.status()).toBe(200);
   expect(saved.request().headers()[PAGE_ORGANIZATION_HEADER]).toBe(first.id);
   await expect(notice.title).toBeHidden(ready);

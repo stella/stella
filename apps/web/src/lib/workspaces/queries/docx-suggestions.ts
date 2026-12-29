@@ -8,6 +8,10 @@ import {
 } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
 
+import {
+  readOnCurrentPage,
+  retryOnCurrentPage,
+} from "@/lib/account/read-on-current-page";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
@@ -63,6 +67,7 @@ export const docxSuggestionsOptions = ({
   resourceQueryOptions(
     queryOptions({
       queryKey: docxSuggestionsKeys.all({ workspaceId, entityId }),
+      retry: retryOnCurrentPage,
       queryFn: async ({ signal }) => {
         const endpoint = api["docx-suggestions"]({ workspaceId }).entity({
           entityId,
@@ -81,15 +86,17 @@ export const docxSuggestionsOptions = ({
           } = { items: [], nextCursor: null };
           await visitCursorPages({
             getPage: async (cursor) =>
-              unwrapApiResponse(
-                await endpoint.get({
-                  query: {
-                    status,
-                    limit: DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
-                    ...(cursor === undefined ? {} : { cursor }),
-                  },
-                  fetch: { signal },
-                }),
+              await readOnCurrentPage(async () =>
+                unwrapApiResponse(
+                  await endpoint.get({
+                    query: {
+                      status,
+                      limit: DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
+                      ...(cursor === undefined ? {} : { cursor }),
+                    },
+                    fetch: { signal },
+                  }),
+                ),
               ),
             visit: (page) => {
               pushEach(result.items, page.items);
