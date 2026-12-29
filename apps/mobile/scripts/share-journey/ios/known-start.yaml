@@ -1,0 +1,21 @@
+appId: app.stll.mobile.dev
+name: Leave nothing of iOS or the development client over the app
+---
+- runFlow:
+    when:
+      visible: "Open in .stella Dev.[?]"
+    commands:
+      - tapOn: "Open"
+# The journey's link keeps this menu closed. The label says in the run's output
+# that it opened all the same.
+- runFlow:
+    when:
+      visible: "Source code explorer"
+    commands:
+      - swipe:
+          label: "UNEXPECTED: close the developer menu, which the link should keep closed"
+          from:
+            text: "Source code explorer"
+          direction: DOWN
+- assertNotVisible: "Open in .stella Dev.[?]"
+- assertNotVisible: "Source code explorer"

@@ -6,7 +6,7 @@ import * as v from "valibot";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
 import { readNativeClientRecord } from "../native-client";
-import { developmentClientUrl } from "../sim";
+import { journeyClientUrl } from "../sim";
 import { startFixture } from "./fixture";
 
 const app = path.resolve(import.meta.dir, "../..");
@@ -127,7 +127,7 @@ const main = async () => {
           udid,
           "test",
           "-e",
-          `MAESTRO_DRAFT_CLIENT=${developmentClientUrl(metro)}`,
+          `MAESTRO_DRAFT_CLIENT=${journeyClientUrl(metro)}`,
           "-e",
           `MAESTRO_DRAFT_THREAD=${thread}`,
           "-e",

@@ -115,6 +115,13 @@ export const chooseSimulator = (
 export const developmentClientUrl = (metroPort: number) =>
   `exp+stella://?__expo_url=${encodeURIComponent(`http://127.0.0.1:${String(metroPort)}`)}`;
 
+/**
+ * The same link for a run without a person. The client opens its developer menu
+ * at every start, and these switches hold for one process only.
+ */
+export const journeyClientUrl = (metroPort: number) =>
+  `${developmentClientUrl(metroPort)}&__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1`;
+
 /** The server the sign-in screen is prefilled with, or why there is none. */
 export const serverUrl = (
   override: string | undefined,
@@ -260,7 +267,7 @@ const runShareJourney = async (
       udid,
       "test",
       "-e",
-      `MAESTRO_DRAFT_CLIENT=${developmentClientUrl(launchPort)}&__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1`,
+      `MAESTRO_DRAFT_CLIENT=${journeyClientUrl(launchPort)}`,
       "scripts/share-journey/ios/sign-in.yaml",
     ]);
     if (signedIn !== 0) {

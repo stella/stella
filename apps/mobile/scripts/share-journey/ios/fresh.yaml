@@ -4,8 +4,13 @@ name: Cold launch the signed-in client and open a new global conversation
 - stopApp
 - openLink: "${MAESTRO_DRAFT_CLIENT}"
 - extendedWaitUntil:
+    visible: "Open in .stella Dev.[?]|Source code explorer|Chat"
+    timeout: 60000
+- runFlow: known-start.yaml
+- extendedWaitUntil:
     visible: "Chat"
     timeout: 60000
 - openLink: "app.stll.dev:///thread/${MAESTRO_DRAFT_THREAD}?fresh=1"
+- runFlow: known-start.yaml
 - assertVisible:
     id: "chat-draft-input"
