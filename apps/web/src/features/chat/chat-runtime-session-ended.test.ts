@@ -260,7 +260,14 @@ describe("a chat page whose session ends while an answer streams", () => {
     globalThis.fetch = previousFetch;
   });
 
-  test.each(["send", "resume", "join"])(
+  test.each([
+    "send",
+    "resume",
+    "join",
+    "interrupted",
+    "other turn",
+    "other visitor",
+  ])(
     "a page change at %s keeps the partial answer and a fresh read resumes the same turn",
     async (step) => {
       const client = new QueryClient();
@@ -272,6 +279,9 @@ describe("a chat page whose session ends while an answer streams", () => {
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const action = requestAction(input);
           log.push(`${init?.method ?? "GET"} ${action}`);
+          if (back && step === "interrupted") {
+            return Response.json({ message: "Forbidden" }, { status: 403 });
+          }
           if (step === "send" && !dropped && action === "chat") {
             dropped = true;
             return droppedAnswerStream({
@@ -281,7 +291,7 @@ describe("a chat page whose session ends while an answer streams", () => {
           if (
             dropped &&
             !back &&
-            (step === "send" || step === action || refused)
+            (step !== "join" || action === "join" || refused)
           ) {
             if (refused) {
               return Response.json({ message: "Forbidden" }, { status: 403 });
@@ -350,10 +360,10 @@ describe("a chat page whose session ends while an answer streams", () => {
             },
           ],
         });
-      const open = (data: ReturnType<typeof read>) =>
+      const open = (data: ReturnType<typeof read>, visitor = client) =>
         acquireChatRuntime({
           activeOrganizationId,
-          queryClient: client,
+          queryClient: visitor,
           data,
           context: CLOUD_CHAT_SURFACE,
           key: { scope: "global", threadId: THREAD_ID },
@@ -402,10 +412,30 @@ describe("a chat page whose session ends while an answer streams", () => {
         leave();
       }
       back = true;
-      const returned = open(read());
+      const visitor = step === "other visitor" ? new QueryClient() : client;
+      const data = read();
+      const returned = open(
+        step === "other turn" ? { ...data, activeTurnId: NEXT_TURN_ID } : data,
+        visitor,
+      );
       expect(returned).not.toBe(runtime);
-      const close = returned.subscribe(() => undefined);
+      if (step === "other turn" || step === "other visitor") {
+        expect(textOf(returned.getSnapshot().messages, "assistant")).toBe("");
+        visitor.clear();
+        return;
+      }
+      const shown = () => textOf(returned.getSnapshot().messages, "assistant");
+      const during = [shown()];
+      const close = returned.subscribe(() => {
+        during.push(shown());
+      });
       try {
+        if (step === "interrupted") {
+          await settle(returned, requestStopped);
+          expect(chatRefusal(returned.getSnapshot().error)?.status).toBe(403);
+          expect(shown()).toBe(PARTIAL_ANSWER);
+          return;
+        }
         await settle(
           returned,
           (s) =>
@@ -417,6 +447,10 @@ describe("a chat page whose session ends while an answer streams", () => {
           `${PARTIAL_ANSWER} for a year.`,
         );
         expect(textOf(returned.getSnapshot().messages, "user")).toBe(USER_TEXT);
+        for (const text of during) {
+          expect(text.startsWith(PARTIAL_ANSWER)).toBe(true);
+          expect(`${PARTIAL_ANSWER} for a year.`.startsWith(text)).toBe(true);
+        }
         expect(log.slice(-3)).toEqual(["GET resume", "GET resume", "GET join"]);
         expect(log.filter((request) => request.startsWith("POST"))).toEqual(
           step === "send" ? ["POST chat"] : [],

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
@@ -77,9 +77,23 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     switch (pathname) {
-      case "/v1/chat/threads/thread-member-wait/messages":
+      case `/v1/chat/threads/${threadRef.threadId}/messages`: {
         threadReads.push(request.headers.get(PAGE_ORGANIZATION_HEADER));
-        return Response.json(buildThreadData());
+        const content =
+          threadReads.length === 1 ? "First part" : "First part and conclusion";
+        return Response.json({
+          ...buildThreadData(),
+          threadRevision: String(threadReads.length),
+          messages: [
+            {
+              id: "answer",
+              role: "assistant",
+              createdAt: "2026-03-16T00:00:00.000Z",
+              parts: [{ type: "text", content }],
+            },
+          ],
+        });
+      }
       case "/api/auth/get-session":
         return Response.json(sessionIn(server.open));
       case "/api/auth/organization/set-active":
@@ -105,8 +119,14 @@ globalThis.fetch = Object.assign(
 
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClientProvider, QueryObserver } =
+const { QueryClientProvider, useSuspenseQuery } =
   await import("@tanstack/react-query");
+const { CLOUD_CHAT_SURFACE } =
+  await import("@/__fixtures__/chat-surface-context");
+const { useChatThreadRuntime } =
+  await import("@/features/chat/hooks/use-chat-thread-runtime");
+const { __resetChatRequestStateForTests } =
+  await import("@/features/chat/chat-runtime-registry");
 const { buildThreadData, threadRef } =
   await import("@/features/chat/member-wait-test-fixtures");
 const { chatThreadOptions } = await import("@/features/chat/queries");
@@ -276,21 +296,35 @@ test("a refused save shows one notice that names the way back", async () => {
   expect(server.saved).toEqual([]);
 });
 
+const OpenThread = () => {
+  const surface = {
+    activeOrganizationId: SHOWN.id,
+    context: {
+      ...CLOUD_CHAT_SURFACE,
+      allowMissingThread: true,
+      getContextMatterIds: () => [],
+    },
+    key: threadRef,
+  };
+  const { data } = useSuspenseQuery(chatThreadOptions(surface));
+  const runtime = useChatThreadRuntime({ ...surface, data });
+  const part = runtime.getSnapshot().messages.at(-1)?.parts.at(0);
+  return <p>{part?.type === "text" ? part.content : null}</p>;
+};
+
 test.each(["button", "other tab"])(
   "a return through the %s reads the open chat again",
   async (via) => {
     const { queryClient, readSession } = openForm();
-    const thread = new QueryObserver(
-      queryClient,
-      chatThreadOptions({
-        activeOrganizationId: SHOWN.id,
-        context: { allowMissingThread: true },
-        key: threadRef,
-      }),
+    uninstall.push(__resetChatRequestStateForTests);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Suspense>
+          <OpenThread />
+        </Suspense>
+      </QueryClientProvider>,
     );
-    uninstall.push(thread.subscribe(() => undefined));
-    await waitFor(() => expect(thread.getCurrentResult().isSuccess).toBe(true));
-    const initial = thread.getCurrentResult().data?.readAt;
+    await screen.findByText("First part");
     server.open = OTHER.id;
     await readSession();
     expect(screen.getByText(STILL_SHOWN)).toBeDefined();
@@ -302,9 +336,7 @@ test.each(["button", "other tab"])(
       await readSession();
     }
     await expectNoNotice();
-    await waitFor(() =>
-      expect(thread.getCurrentResult().data?.readAt).not.toBe(initial),
-    );
+    await screen.findByText("First part and conclusion");
     expect(threadReads).toEqual([SHOWN.id, SHOWN.id]);
   },
 );
