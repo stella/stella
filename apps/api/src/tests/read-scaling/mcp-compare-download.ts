@@ -86,7 +86,8 @@ export const measureCompareDocumentsDownload = async ({
     userId,
   });
   const compare = createDocumentCompareGenerator({
-    applyDisposition: async (file) => await Promise.resolve(file),
+    applyDisposition: async (file) =>
+      await Promise.resolve({ file, unresolvedCount: 0 }),
     compareDocx: async () =>
       await Promise.resolve(
         Result.ok({

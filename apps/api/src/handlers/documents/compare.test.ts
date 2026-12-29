@@ -171,8 +171,10 @@ const createHarness = ({
     },
   });
   const applyDispositionMock = mock(
-    async (file: ScannedFile, _disposition: "keep" | "accept" | "reject") =>
+    async (file: ScannedFile, _disposition: "keep" | "accept" | "reject") => ({
       file,
+      unresolvedCount: 0,
+    }),
   );
   let comparisonIndex = 0;
   const compareDocxMock = mock(
@@ -541,6 +543,7 @@ describe("documents.compare", () => {
           verification: { status: "verified" },
           unsupported: [],
           compatibility: { status: "standard-ooxml" },
+          unresolvedTrackedChanges: { base: 0, target: 0 },
         },
       ],
     });
@@ -681,6 +684,7 @@ describe("documents.compare", () => {
           verification: { status: "verified" },
           unsupported: [],
           compatibility: { status: "standard-ooxml" },
+          unresolvedTrackedChanges: { base: 0, target: 0 },
         },
       ],
     });
@@ -715,6 +719,7 @@ describe("documents.compare", () => {
           verification: { status: "verified" },
           unsupported: [],
           compatibility: { status: "standard-ooxml" },
+          unresolvedTrackedChanges: { base: 0, target: 0 },
         },
       ],
     });
