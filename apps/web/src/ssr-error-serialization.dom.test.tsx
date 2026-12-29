@@ -22,7 +22,7 @@ const {
 } = await import("@tanstack/react-router");
 const { attachRouterServerSsrUtils, bindSsrResponseToRequest } =
   await import("@tanstack/react-router/ssr/server");
-const { hydrate } = await import("@tanstack/router-core/ssr/client");
+const { hydrate } = await import("@tanstack/react-router/ssr/client");
 const { isNetworkError } = await import("@/components/route-components.logic");
 const { APIError } = await import("@/lib/errors/api");
 const { AuthClientError } = await import("@/lib/errors/auth");
