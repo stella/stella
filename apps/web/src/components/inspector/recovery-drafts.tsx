@@ -240,6 +240,19 @@ const DraftRow = ({
         <ListItemTitle id={nameId}>
           <BidiText>{draft.fileName}</BidiText>
         </ListItemTitle>
+        <ListItemDescription variant="paragraph">
+          <Tooltip
+            content={format.dateTime(expires, FULL_DATE_MEDIUM_TIME_FORMAT)}
+            render={<span />}
+          >
+            {t("fileDetail.recoveryDraftExpiry", {
+              expiresAt: format.dateTime(
+                expires,
+                MEDIUM_DATE_SHORT_TIME_FORMAT,
+              ),
+            })}
+          </Tooltip>
+        </ListItemDescription>
         <ListItemDescription id={detailsId}>
           <Tooltip
             content={format.dateTime(saved, FULL_DATE_MEDIUM_TIME_FORMAT)}
@@ -257,19 +270,6 @@ const DraftRow = ({
             })}
           </ListItemDescription>
         )}
-        <ListItemDescription variant="paragraph">
-          <Tooltip
-            content={format.dateTime(expires, FULL_DATE_MEDIUM_TIME_FORMAT)}
-            render={<span />}
-          >
-            {t("fileDetail.recoveryDraftExpiry", {
-              expiresAt: format.dateTime(
-                expires,
-                MEDIUM_DATE_SHORT_TIME_FORMAT,
-              ),
-            })}
-          </Tooltip>
-        </ListItemDescription>
       </ListItemContent>
       <ListItemActions>
         <Button

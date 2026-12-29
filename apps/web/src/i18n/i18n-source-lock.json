@@ -6202,7 +6202,7 @@
   "notifications.preferences.kinds.comment.description": "When someone comments on your task or on one you commented on.",
   "notifications.preferences.kinds.comment.title": "Task comments",
   "notifications.preferences.kinds.draftKept.description": "When someone deletes the document or version you were editing and your saved draft is kept.",
-  "notifications.preferences.kinds.draftKept.title": "Kept drafts",
+  "notifications.preferences.kinds.draftKept.title": "Saved drafts",
   "notifications.preferences.kinds.inboundEmailRefused.description": "When an email sent to a matter was not filed.",
   "notifications.preferences.kinds.inboundEmailRefused.title": "Emails not filed",
   "notifications.preferences.kinds.inboxItemPassedOn.description": "When someone passes an item on to you.",

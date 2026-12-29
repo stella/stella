@@ -1184,7 +1184,7 @@
         },
         "draftKept": {
           "description": "Gdy ktoś usunie edytowany przez Ciebie dokument lub wersję, a Twoja zapisana wersja robocza zostanie zachowana.",
-          "title": "Zachowane wersje robocze"
+          "title": "Zapisane wersje robocze"
         },
         "inboundEmailRefused": {
           "description": "Gdy e-mail wysłany do sprawy nie zostanie zapisany.",

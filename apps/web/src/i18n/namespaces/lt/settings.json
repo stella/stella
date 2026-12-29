@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Kai kas nors ištrina dokumentą arba versiją, kurią redagavote, o jūsų įrašytas juodraštis išsaugomas.",
-          "title": "Išsaugoti juodraščiai"
+          "title": "Įrašyti juodraščiai"
         },
         "inboundEmailRefused": {
           "description": "Kai į bylą išsiųstas el. laiškas neišsaugomas.",
