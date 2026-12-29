@@ -1,0 +1,34 @@
+name: Setup pinned Rust
+description: Install an exact Rust version using the runner's rustup.
+inputs:
+  toolchain:
+    description: Exact Rust version
+    required: true
+  targets:
+    description: Comma-separated target triples
+    required: false
+  components:
+    description: Comma-separated components
+    required: false
+outputs:
+  name:
+    description: Selected toolchain
+    value: ${{ inputs.toolchain }}
+  cachekey:
+    description: Short rustc commit date and hash
+    value: ${{ steps.setup.outputs.cachekey }}
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        TARGETS: ${{ inputs.targets }}
+        COMPONENTS: ${{ inputs.components }}
+        RUSTUP_PERMIT_COPY_RENAME: "1"
+        # Three attempts including cleanup and rounding take at most
+        # 3 × (140 + 7) + 5 + 10 = 456 seconds of the eight-minute step.
+        RETRY_DELAYS_SECONDS: "5 10"
+      # From the action's own revision: a caller may check out an older commit.
+      run: bash "$GITHUB_ACTION_PATH/../../../.github/actions/setup-rust/setup.sh"

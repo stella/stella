@@ -661,6 +661,11 @@ export const STACK_REDACTION_BROWSER_INPUTS = [
   ".github/workflows/ci.yml",
 ] as const;
 
+const RUST_SETUP_INPUTS = [
+  ".github/actions/setup-rust/*",
+  "scripts/retry.sh",
+] as const;
+
 export const DESKTOP_WINDOWS_DRY_RUN_INPUTS = [
   "VERSION",
   "apps/desktop/*",
@@ -682,7 +687,7 @@ export const DESKTOP_WINDOWS_DRY_RUN_INPUTS = [
   "scripts/check-api-deployment.ts",
   "scripts/check-release-publication-source.sh",
   "scripts/gh-retry.sh",
-  "scripts/retry.sh",
+  ...RUST_SETUP_INPUTS,
   "scripts/build-desktop-dmg.sh",
   ".github/actions/desktop-windows-build/*",
   ".github/workflows/release-desktop.yml",
@@ -936,7 +941,7 @@ const DESKTOP_RUST_INPUTS = [
   "scripts/ci/test-windows-primitives.sh",
   "scripts/ci/vulkan-sdk.sh",
   "scripts/env-dependency-readers.ts",
-  "scripts/retry.sh",
+  ...RUST_SETUP_INPUTS,
   "scripts/rust-source-mask.ts",
   "scripts/source-line-number.ts",
 ];
@@ -1785,6 +1790,7 @@ export const OUTPUT_RULES = {
           "packages/pst-reader/*",
           "packages/recording-wasm/*",
           "packages/pdf-engine/*",
+          ...RUST_SETUP_INPUTS,
           "scripts/ci/prepare-wasm-rust.sh",
           "scripts/ci/wasm-locks.ts",
           "scripts/ci/wasm-rust.sh",

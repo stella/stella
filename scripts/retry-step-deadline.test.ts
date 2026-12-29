@@ -410,6 +410,26 @@ test("every bounded step that wraps retry.sh fits all of its attempts", () => {
   expect(retrySteps().map(retryEnvelopeViolation).filter(Boolean)).toEqual([]);
 });
 
+test("the Rust setup retry budget is visible at each workflow call", () => {
+  const calls = retrySteps().filter(({ step }) =>
+    step.uses?.endsWith("/.github/actions/setup-rust"),
+  );
+  expect(calls.map(({ where }) => where.split(" ").at(0))).toEqual(
+    expect.arrayContaining([
+      "workflows/ci.yml",
+      "workflows/release-desktop.yml",
+    ]),
+  );
+  for (const call of calls) {
+    const attempts = stepInvocations(call);
+    expect(
+      attempts.map(({ env }) => attemptDeadline(env)),
+      call.where,
+    ).toEqual([140]);
+    expect(call.step["timeout-minutes"], call.where).toBe(8);
+  }
+});
+
 test("every retried prefetch of comparison blobs bounds each attempt", () => {
   const steps = [...retrySteps(), ...hookSteps()];
   expect(unboundedPrefetches(steps)).toEqual([]);

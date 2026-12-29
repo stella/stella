@@ -1268,6 +1268,26 @@ test("the lockfile release-age guard follows every tracked lockfile", () => {
   }
 });
 
+test("Rust setup changes select desktop, Windows and WebAssembly jobs", () => {
+  for (const file of [
+    ".github/actions/setup-rust/action.yml",
+    ".github/actions/setup-rust/setup.sh",
+    "scripts/retry.sh",
+  ]) {
+    expect(
+      runSelector(
+        [file],
+        [
+          "desktop_rust_checks_required",
+          "desktop_windows_dry_run_required",
+          "scan_engine_wasm_required",
+        ],
+      ),
+      file,
+    ).toEqual(["true", "true", "true"]);
+  }
+});
+
 test("desktop Windows dry run follows release inputs and skips unrelated changes", () => {
   const output = "desktop_windows_dry_run_required";
   for (const file of [

@@ -293,6 +293,7 @@ jobs:
             scripts/ci/vulkan-sdk.sh
             .github/actions/desktop-windows-build/
             .github/actions/setup-vulkan-sdk/
+            .github/actions/setup-rust/
           sparse-checkout-cone-mode: false
 
       - name: Preserve release workflow tooling across source checkouts
@@ -305,6 +306,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/ci/vulkan-sdk.sh" "$RUNNER_TEMP/release-tooling/scripts/ci/vulkan-sdk.sh"
           cp -R "$GITHUB_WORKSPACE/.gh-retry/.github/actions/desktop-windows-build" "$RUNNER_TEMP/release-tooling/actions/desktop-windows-build"
           cp -R "$GITHUB_WORKSPACE/.gh-retry/.github/actions/setup-vulkan-sdk" "$RUNNER_TEMP/release-tooling/actions/setup-vulkan-sdk"
+          cp -R "$GITHUB_WORKSPACE/.gh-retry/.github/actions/setup-rust" "$RUNNER_TEMP/release-tooling/actions/setup-rust"
           echo "RELEASE_TOOLING=$RUNNER_TEMP/release-tooling" >> "$GITHUB_ENV"
 
       - name: Checkout
@@ -322,9 +324,11 @@ jobs:
         run: |
           rm -rf .github/actions/desktop-windows-build
           rm -rf .github/actions/setup-vulkan-sdk
+          rm -rf .github/actions/setup-rust
           mkdir -p .github/actions scripts/ci
           cp -R "$RELEASE_TOOLING/actions/desktop-windows-build" .github/actions/desktop-windows-build
           cp -R "$RELEASE_TOOLING/actions/setup-vulkan-sdk" .github/actions/setup-vulkan-sdk
+          cp -R "$RELEASE_TOOLING/actions/setup-rust" .github/actions/setup-rust
           cp "$RELEASE_TOOLING/scripts/ci/vulkan-sdk.sh" scripts/ci/vulkan-sdk.sh
           cp "$RELEASE_TOOLING/scripts/retry.sh" scripts/retry.sh
 
@@ -353,7 +357,8 @@ jobs:
           NPM_TOKEN: ""
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        timeout-minutes: 8
+        uses: ./.github/actions/setup-rust
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.rust_targets }}

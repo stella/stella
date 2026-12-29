@@ -21,6 +21,24 @@ test("instruction policy retains repository-wide input selection after its renam
   ).toContain(check);
 });
 
+test("Rust setup changes select the desktop Rust input guard", () => {
+  for (const file of [
+    ".github/actions/setup-rust/action.yml",
+    ".github/actions/setup-rust/setup.sh",
+    "scripts/retry.sh",
+  ]) {
+    expect(
+      selectRootChecks({
+        changed: [file],
+        graph,
+        inputs,
+        pathChange: "content",
+      }),
+      file,
+    ).toContain("ci-checks-rest/Desktop Rust inputs");
+  }
+});
+
 test("every active mutation source and scenario selects target validation", () => {
   const targets = new Set(
     readMutationMatrix().flatMap(({ status, file, scenario }) =>
