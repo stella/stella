@@ -3831,7 +3831,7 @@
   "docxReview.severityUnspecified": "Unspecified",
   "docxReview.skipped": "Could not apply: {reason}",
   "docxReview.staleResolution": "This suggestion was already resolved elsewhere.",
-  "docxReview.standingClauseKept": "This clause is already in the document, so it was not inserted again.",
+  "docxReview.standingClauseKept": "The text of this suggestion is already in the document, so it was not inserted again.",
   "docxReview.standingClauseStays": "The text of this suggestion is still in the document. Delete it there if you do not want it.",
   "docxReview.suggestionOutOfDate": "The text changed after this suggestion was made.",
   "docxReview.suggestionsKeepOpen": "Keep this window open until the suggestions are saved.",

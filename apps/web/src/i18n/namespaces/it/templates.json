@@ -180,7 +180,7 @@
     "severityUnspecified": "Non specificata",
     "skipped": "Impossibile applicare: {reason}",
     "staleResolution": "Questo suggerimento è già stato risolto altrove.",
-    "standingClauseKept": "Questa clausola è già presente nel documento, quindi non è stata inserita di nuovo.",
+    "standingClauseKept": "Il testo di questo suggerimento è già presente nel documento, quindi non è stato inserito di nuovo.",
     "standingClauseStays": "Il testo di questo suggerimento è ancora nel documento. Se non lo vuoi, eliminalo da lì.",
     "suggestionOutOfDate": "Il testo è cambiato dopo la creazione di questo suggerimento.",
     "suggestionsKeepOpen": "Tieni aperta questa finestra finché i suggerimenti non vengono salvati.",

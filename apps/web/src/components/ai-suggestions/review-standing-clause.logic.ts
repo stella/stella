@@ -13,6 +13,12 @@ import type {
   FolioAIEditSnapshot,
 } from "@stll/folio-react";
 
+import {
+  isReplacement,
+  isReplacementStanding,
+} from "./review-standing-replacement.logic";
+import type { ReplaceOperation } from "./review-standing-replacement.logic";
+
 type ClauseEditor = Pick<
   DocxEditorRef,
   "createAIEditSnapshot" | "getEditorRef"
@@ -182,6 +188,24 @@ const isStandingIn = (
   return false;
 };
 
+const isReplacedIn = (
+  { document, snapshot: { anchors } }: ReadDocument,
+  operation: ReplaceOperation,
+): boolean => {
+  const anchor = anchors[operation.blockId];
+  const paragraph = anchor === undefined ? null : document.nodeAt(anchor.from);
+  return (
+    anchor !== undefined &&
+    paragraph !== null &&
+    isReplacementStanding({
+      document,
+      paragraph,
+      contentHash: anchor.contentHash,
+      operation,
+    })
+  );
+};
+
 type StandingClausesOptions<T> = {
   editor: ClauseEditor;
   asked: readonly { key: T; operation: FolioAIEditOperation }[];
@@ -197,17 +221,25 @@ export const readStandingClauses = <T>({
   asked,
   listed,
 }: StandingClausesOptions<T>): ReadonlySet<T> => {
-  const clauses = asked.flatMap(({ key, operation }) =>
-    isInsertion(operation) ? [{ key, operation }] : [],
+  const changes = asked.flatMap(({ key, operation }) =>
+    isInsertion(operation) || isReplacement(operation)
+      ? [{ key, operation }]
+      : [],
   );
-  const read = clauses.length === 0 ? null : readDocument(editor);
+  const read = changes.length === 0 ? null : readDocument(editor);
   if (read === null) {
     return new Set();
   }
   const insertions = listed.filter(isInsertion);
   return new Set(
-    clauses.flatMap(({ key, operation }) =>
-      isStandingIn(read, operation, insertions) ? [key] : [],
+    changes.flatMap(({ key, operation }) =>
+      (
+        isReplacement(operation)
+          ? isReplacedIn(read, operation)
+          : isStandingIn(read, operation, insertions)
+      )
+        ? [key]
+        : [],
     ),
   );
 };
