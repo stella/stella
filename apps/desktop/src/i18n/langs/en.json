@@ -1558,6 +1558,7 @@
     "email": "Email",
     "errorCopyDiagnostics": "The diagnostics could not be copied. Try again.",
     "errorDisconnectAccount": "Your account could not be disconnected. Check your internet connection and try again.",
+    "errorDisconnectSpace": "There isn't enough space on this computer to finish. Free some space, then try again.",
     "errorEmailSupport": "Your mail app could not be opened. Check that this computer has a default mail app, then try again.",
     "errorOpenStellaWeb": "stella web could not be opened. Check that this computer has a default browser, then try again.",
     "errorPermissions": "This permission could not be read or changed. Change it in your system settings.",

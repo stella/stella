@@ -494,14 +494,20 @@ pub async fn clear_account_expired() -> Result<(), String> {
     .map_err(with_cause_logged("Account Keychain task failed"))?
 }
 
+pub(crate) fn account_device_key_present() -> Result<bool, String> {
+  read_device_key().map(|value| value.map(zeroize::Zeroizing::new).is_some())
+}
+
+fn read_device_key() -> Result<Option<String>, String> {
+  match named_entry(ACCOUNT_DEVICE_KEY)?.get_password() {
+    Ok(value) => Ok(Some(value)),
+    Err(Error::NoEntry) => Ok(None),
+    Err(_) => Err("Desktop device Keychain read failed".into()),
+  }
+}
+
 pub(crate) async fn get_account_device_key() -> Result<Option<String>, String> {
-  let read = tokio::task::spawn_blocking(|| {
-    match named_entry(ACCOUNT_DEVICE_KEY)?.get_password() {
-      Ok(value) => Ok(Some(value)),
-      Err(Error::NoEntry) => Ok(None),
-      Err(_) => Err("Desktop device Keychain read failed".into()),
-    }
-  });
+  let read = tokio::task::spawn_blocking(read_device_key);
   tokio::time::timeout(std::time::Duration::from_secs(5), read)
     .await
     .map_err(with_cause_logged("Desktop device Keychain read timed out"))?
@@ -593,8 +599,11 @@ mod tests {
         Ok(())
       });
       assert!(result.is_err());
-      assert!(stored.contains(&ACCOUNT_CONNECTION_KEY));
-      assert!(stored.contains(&failing));
+      let expected: Vec<_> = ACCOUNT_KEYS_TO_DELETE
+        .into_iter()
+        .filter(|key| *key == failing || *key == ACCOUNT_CONNECTION_KEY)
+        .collect();
+      assert_eq!(stored, expected);
       delete_account_keys(|key| {
         stored.retain(|saved| *saved != key);
         Ok(())

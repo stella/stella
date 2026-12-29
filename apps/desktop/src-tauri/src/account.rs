@@ -487,6 +487,7 @@ impl AccountStore {
           crate::logging::json_cause_logged("Could not save desktop account"),
         )?;
         crate::keychain::store_account_connection(value).await?;
+        *PENDING_KEYS.lock().await = false;
         crate::keychain::clear_account_expired().await
       }
       #[cfg(test)]
@@ -1614,6 +1615,34 @@ impl LocalAccountFiles {
   }
 }
 
+// A partial key deletion and a file error can occur together. Retry the
+// remaining keys only for that retired link, under the same request lease.
+// Every successful connection write clears this flag. A refresh reporting
+// missing device proof changes the filing revision but is still this link.
+static PENDING_KEYS: Mutex<bool> = Mutex::const_new(false);
+
+async fn retry_keys(
+  pending: &mut bool,
+  proof: impl FnOnce() -> Result<bool, String>,
+  delete: impl std::future::Future<Output = Result<(), String>>,
+) -> Result<(), String> {
+  if *pending && !proof()? {
+    delete.await?;
+  }
+  *pending = false;
+  Ok(())
+}
+
+fn disconnect_result(
+  disconnect: Result<Option<String>, String>,
+  files: LocalAccountFiles,
+) -> Result<LocalAccountFiles, String> {
+  if files == LocalAccountFiles::Erased {
+    disconnect?;
+  }
+  Ok(files)
+}
+
 /// Tries again to delete what a disconnected account left on this computer.
 /// An account connected since keeps its own files.
 #[tauri::command]
@@ -1623,9 +1652,16 @@ pub async fn account_erase_left_files(
 ) -> Result<LocalAccountFiles, String> {
   require_account_window(&window)?;
   let _lease = lock_requests().await;
+  let keys = retry_keys(
+    &mut *PENDING_KEYS.lock().await,
+    crate::keychain::account_device_key_present,
+    crate::keychain::delete_account_connection(),
+  )
+  .await;
   let connected = stored_account_namespace_for_cleanup()?;
   let transcripts = crate::transcribe_history::erase_left(&app).await;
   let learned = crate::dictation_learned::erase_except(connected.as_deref());
+  keys?;
   Ok(LocalAccountFiles::after(&transcripts, &learned))
 }
 
@@ -1641,7 +1677,7 @@ pub async fn account_disconnect(
   let cleanup_namespace = stored_account_namespace_for_cleanup()?;
   use tauri::Manager;
   let history = app.state::<crate::transcribe_history::TranscribeHistoryState>();
-  let _preparation = cleanup_namespace
+  let preparation = cleanup_namespace
     .as_deref()
     .map(|namespace| crate::transcribe_history::prepare_disconnect(&history, namespace))
     .transpose()?;
@@ -1666,7 +1702,9 @@ pub async fn account_disconnect(
     && !proof_removed
     && owner.is_none()
   {
-    crate::transcribe_history::resume_disconnect()?;
+    if let Some(guard) = preparation {
+      guard.cancel()?;
+    }
     return Err(error.clone());
   }
   let transcripts = finish_transcript_cleanup(
@@ -1689,8 +1727,10 @@ pub async fn account_disconnect(
   crate::local_mcp_settings::notify_changed(&app);
   // A link already gone still requires cleanup and notification above,
   // but a failed key removal cannot be reported as a successful disconnect.
-  disconnect?;
-  Ok(LocalAccountFiles::after(&transcripts, &learned))
+  if proof_removed && disconnect.is_err() {
+    *PENDING_KEYS.lock().await = true;
+  }
+  disconnect_result(disconnect, LocalAccountFiles::after(&transcripts, &learned))
 }
 
 // A retry after an interrupted unlink may have no connection record.
@@ -3515,6 +3555,30 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn key_retry_stays_with_the_disconnected_link() {
+    let mut pending = true;
+    assert!(
+      retry_keys(&mut pending, || Ok(false), async { Err("busy".to_owned()) })
+        .await
+        .is_err()
+    );
+    assert!(pending);
+    retry_keys(&mut pending, || Ok(false), async { Ok(()) })
+      .await
+      .unwrap();
+    assert!(!pending);
+    for (saved, has_proof) in [(true, false), (false, true)] {
+      pending = !saved;
+      retry_keys(&mut pending, || Ok(has_proof), async {
+        panic!("replacement")
+      })
+      .await
+      .unwrap();
+      assert!(!pending);
+    }
+  }
+
+  #[tokio::test]
   async fn a_retry_without_an_owner_reports_pending_files_until_erasure_succeeds() {
     for pending in [Err("disk unavailable"), Ok(())] {
       let sibling_failure = Err("another key could not be removed".to_owned());
@@ -3527,15 +3591,15 @@ mod tests {
         async { pending },
       )
       .await;
-      let expected = if pending.is_ok() {
-        LocalAccountFiles::Erased
-      } else {
-        LocalAccountFiles::Left
-      };
-      assert_eq!(
+      let result = disconnect_result(
+        sibling_failure,
         LocalAccountFiles::after(&erased, &Ok::<_, ()>(())),
-        expected
       );
+      if pending.is_ok() {
+        assert!(result.is_err());
+      } else {
+        assert_eq!(result.unwrap(), LocalAccountFiles::Left);
+      }
     }
   }
 

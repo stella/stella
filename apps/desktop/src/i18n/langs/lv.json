@@ -1558,6 +1558,7 @@
     "email": "E-pasts",
     "errorCopyDiagnostics": "Diagnostiku neizdevās nokopēt. Mēģiniet vēlreiz.",
     "errorDisconnectAccount": "Jūsu kontu neizdevās atvienot. Pārbaudiet interneta savienojumu un mēģiniet vēlreiz.",
+    "errorDisconnectSpace": "Šajā datorā nepietiek vietas, lai pabeigtu darbību. Atbrīvojiet vietu un mēģiniet vēlreiz.",
     "errorEmailSupport": "Jūsu e-pasta lietotni neizdevās atvērt. Pārbaudiet, vai šajā datorā ir noklusējuma e-pasta lietotne, un pēc tam mēģiniet vēlreiz.",
     "errorOpenStellaWeb": "stella web neizdevās atvērt. Pārbaudiet, vai šajā datorā ir noklusējuma pārlūkprogramma, un pēc tam mēģiniet vēlreiz.",
     "errorPermissions": "Šo atļauju neizdevās nolasīt vai mainīt. Mainiet to sistēmas iestatījumos.",

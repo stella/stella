@@ -1558,6 +1558,7 @@
     "email": "Correo electrónico",
     "errorCopyDiagnostics": "No se pudieron copiar los diagnósticos. Inténtalo de nuevo.",
     "errorDisconnectAccount": "No se pudo desconectar su cuenta. Compruebe su conexión a internet e inténtelo de nuevo.",
+    "errorDisconnectSpace": "No hay suficiente espacio en este equipo para terminar. Libera espacio y vuelve a intentarlo.",
     "errorEmailSupport": "No se pudo abrir su aplicación de correo. Compruebe que este ordenador tenga una aplicación de correo predeterminada e inténtelo de nuevo.",
     "errorOpenStellaWeb": "No se pudo abrir stella web. Compruebe que este ordenador tenga un navegador predeterminado e inténtelo de nuevo.",
     "errorPermissions": "No se pudo leer ni cambiar este permiso. Cámbielo en los ajustes del sistema.",

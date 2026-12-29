@@ -1558,6 +1558,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Diagnostiku sa nepodarilo skopírovať. Skúste to znova.",
     "errorDisconnectAccount": "Váš účet sa nepodarilo odpojiť. Skontrolujte pripojenie na internet a skúste to znova.",
+    "errorDisconnectSpace": "Na tomto počítači nie je dosť miesta na dokončenie. Uvoľnite miesto a skúste to znova.",
     "errorEmailSupport": "Vašu poštovú aplikáciu sa nepodarilo otvoriť. Skontrolujte, či je v tomto počítači nastavená predvolená poštová aplikácia, a skúste to znova.",
     "errorOpenStellaWeb": "Aplikáciu stella web sa nepodarilo otvoriť. Skontrolujte, či je v tomto počítači nastavený predvolený prehliadač, a skúste to znova.",
     "errorPermissions": "Toto povolenie sa nepodarilo načítať alebo zmeniť. Zmeňte ho v nastaveniach systému.",
