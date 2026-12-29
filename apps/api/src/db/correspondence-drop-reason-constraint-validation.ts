@@ -10,7 +10,7 @@ import type { OnlineRepair } from "./online-migration-connection";
 export const CORRESPONDENCE_DROP_REASON_CONSTRAINT = {
   tableName: "correspondence_drop_logs",
   constraintName: "correspondence_drop_logs_reason_check",
-  introducedBy: "20261228120000_inbound_email_refused",
+  introducedBy: "20261229065128_inbound_email_refused",
 } as const satisfies OnlineConstraintValidation & { introducedBy: string };
 
 export const CORRESPONDENCE_DROP_REASON_CONSTRAINT_VALIDATION = {

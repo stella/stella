@@ -12,7 +12,7 @@ import type { OnlineRepair } from "./online-migration-connection";
  * 20261226070144_comment_notification and 20261226203546_thread_comments widen
  * only the kind check. 20261227101259_signal_event_notification widens both,
  * 20261227193658_signal_reopened only the kind check, and
- * 20261228120000_inbound_email_refused both.
+ * 20261229065128_inbound_email_refused both.
  * One repair per check validates it after the newest
  * widening, so `introducedBy` names that migration.
  */
@@ -20,12 +20,12 @@ export const NOTIFICATION_TASK_ASSIGNED_CONSTRAINTS = [
   {
     tableName: "notifications",
     constraintName: "notifications_kind_check",
-    introducedBy: "20261228120000_inbound_email_refused",
+    introducedBy: "20261229065128_inbound_email_refused",
   },
   {
     tableName: "notifications",
     constraintName: "notifications_entity_type_check",
-    introducedBy: "20261228120000_inbound_email_refused",
+    introducedBy: "20261229065128_inbound_email_refused",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;
