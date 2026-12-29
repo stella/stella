@@ -62,22 +62,26 @@ const taskOwner = (task: string) => {
   };
 };
 
-/** Finds the tasks that declare a repository file as their output. */
+/**
+ * Finds the tasks that declare a repository file as their output. A task every
+ * package shares counts for each one with that script and no entry of its own.
+ */
 const outputOwners = ({
   tasks,
   workspaces,
 }: Pick<GeneratedTestDependencyOptions, "tasks" | "workspaces">) => {
   const files = new Map<string, string[]>();
   const globs: { glob: Bun.Glob; task: string }[] = [];
-  for (const [task, { outputs }] of Object.entries(tasks)) {
-    const dir = workspaces.find(
-      ({ name }) => name === taskOwner(task).packageName,
-    )?.dir;
-    if (dir === undefined) {
-      continue;
-    }
+  const excluded = new Map<string, Bun.Glob[]>();
+  const addOutputs = (
+    task: string,
+    dir: string,
+    outputs: readonly string[],
+  ) => {
     for (const output of outputs) {
       if (output.startsWith("!")) {
+        const glob = new Bun.Glob(path.posix.join(dir, output.slice(1)));
+        excluded.set(task, [...(excluded.get(task) ?? []), glob]);
         continue;
       }
       const file = path.posix.join(dir, output);
@@ -87,11 +91,28 @@ const outputOwners = ({
         files.set(file, [...(files.get(file) ?? []), task]);
       }
     }
+  };
+  for (const [task, { outputs }] of Object.entries(tasks)) {
+    if (task.includes("#")) {
+      const { packageName } = taskOwner(task);
+      const owner = workspaces.find(({ name }) => name === packageName);
+      if (owner !== undefined) {
+        addOutputs(task, owner.dir, outputs);
+      }
+      continue;
+    }
+    for (const { dir, name, scripts } of workspaces) {
+      const own = `${name}#${task}`;
+      if (scripts.includes(task) && tasks[own] === undefined) {
+        addOutputs(own, dir, outputs);
+      }
+    }
   }
-  return (file: string): readonly string[] => [
-    ...(files.get(file) ?? []),
-    ...globs.filter(({ glob }) => glob.match(file)).map(({ task }) => task),
-  ];
+  return (file: string): readonly string[] =>
+    [
+      ...(files.get(file) ?? []),
+      ...globs.filter(({ glob }) => glob.match(file)).map(({ task }) => task),
+    ].filter((task) => !excluded.get(task)?.some((glob) => glob.match(file)));
 };
 
 /** Every task Turbo finishes before `task`, by package and script. */
@@ -143,7 +164,7 @@ const moduleLoads = (root: string, starts: readonly string[]) => {
       .map(([, specifier = ""]) =>
         path.resolve(root, path.dirname(file), specifier),
       )
-      .filter((target) => isPathInside(root, target) && existsSync(target))
+      .filter((target) => isPathInside(root, target))
       .map((target) => repoRelativePath(root, target));
   /** Repository paths an import without a file may stand for. */
   const absent = (file: string, specifier: string) => {
@@ -181,7 +202,11 @@ const moduleLoads = (root: string, starts: readonly string[]) => {
           SOURCE_EXTENSIONS.map((extension) => `${base}${extension}`),
         ),
       ]);
-      pushEach(pending, byPath);
+      // A file that is not there yet still counts as loaded.
+      pushEach(
+        pending,
+        byPath.filter((target) => existsSync(path.join(root, target))),
+      );
     }
     pending = pending.filter((file) => !loads.has(file));
   }

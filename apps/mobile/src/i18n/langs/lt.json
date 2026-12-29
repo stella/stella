@@ -303,6 +303,7 @@
     "markUnreadFailed": "Nepavyko pažymėti pokalbio kaip neskaityto.",
     "maxAttachmentsReached": "Daugiausiai {count} failų vienoje žinutėje",
     "newChat": "Naujas pokalbis",
+    "noLongerAvailable": "Šis pokalbis nebepasiekiamas.",
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
     "openChatWeb": "Atverti pokalbį naršyklėje",
@@ -408,6 +409,7 @@
       "yesterday": "Vakar"
     },
     "send": "Siųsti",
+    "sendEarlierFileNotAnonymizable": "Ankstesnėje šio pokalbio žinutėje yra priedas, kurio stella negali anonimizuoti, todėl niekas nebuvo išsiųsta. Pradėkite naują pokalbį.",
     "sendFailed": "Žinutės išsiųsti nepavyko. Bandykite dar kartą.",
     "sendFileNotAnonymizable": "Šis pokalbis anonimizuotas, o stella nepavyko anonimizuoti vieno iš failų, todėl niekas nebuvo išsiųsta. Pašalinkite failą ir bandykite dar kartą.",
     "sendFileRefused": "Nepavyko išsiųsti failo, todėl žinutė nebuvo išsiųsta. Pašalinkite failą ir bandykite dar kartą.",
@@ -1534,6 +1536,7 @@
     },
     "priorityTitle": "Prioritetas",
     "readOnly": "Ši užduotis gauta iš prijungto kalendoriaus, todėl čia jos keisti negalima.",
+    "renamedMeanwhile": "Užduotis tuo tarpu buvo pervadinta: {name}. Kad būtų naudojamas jūsų pavadinimas, bandykite dar kartą.",
     "reopen": "Atidaryti iš naujo",
     "reopened": "Užduotis vėl atidaryta",
     "retry": "Bandyti dar kartą",

@@ -103,6 +103,9 @@ export const startSimulatorServer = (port: number) => {
       if (pathname === "/v1/me/role") {
         return Response.json({ role: "owner" });
       }
+      if (pathname === "/v1/chat/runs/active") {
+        return Response.json({ items: [], nextCursor: null });
+      }
       if (pathname === "/v1/chat/threads") {
         return Response.json({ global: [], nextCursor: null, workspaces: [] });
       }

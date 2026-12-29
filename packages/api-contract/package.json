@@ -7,6 +7,7 @@
   "sideEffects": false,
   "exports": {
     "./agent-skills": "./src/agent-skills.ts",
+    "./announced-request-fields": "./src/announced-request-fields.ts",
     "./api-version": "./src/api-version.ts",
     "./billing-money": "./src/billing-money.ts",
     "./business-registries": "./src/business-registries.ts",

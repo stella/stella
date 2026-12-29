@@ -290,6 +290,8 @@
       "@stll/errors"
     ],
     "Desktop Rust inputs": [
+      ".github/actions/setup-rust/**",
+      "scripts/retry.sh",
       ".gitmodules",
       "apps/desktop/src-tauri/**/*.rs",
       "apps/desktop/rust-toolchain.toml",

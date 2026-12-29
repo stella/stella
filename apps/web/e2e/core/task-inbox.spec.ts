@@ -154,26 +154,17 @@ test(
       const inspectorTitle = colleaguePage.locator(
         '[data-slot="inspector-title"]:visible',
       );
-      for (const { width, height, overflow } of [
-        { width: 390, height: 844, overflow: false },
-        { width: 240, height: 844, overflow: true },
-        { width: 1440, height: 900, overflow: false },
+      for (const { width, height } of [
+        { width: 390, height: 844 },
+        { width: 240, height: 844 },
+        { width: 1440, height: 900 },
       ]) {
         await colleaguePage.setViewportSize({ width, height });
-        const openTask = { name: "Open task", exact: true };
-        if (overflow) {
-          await colleaguePane
-            .getByRole("button", { name: "Actions", exact: true })
-            .press("ArrowDown", ready);
-          await expect(
-            colleaguePage.getByRole("menuitem", openTask),
-          ).toBeFocused(ready);
-          await colleaguePage.keyboard.press("Enter");
-        } else {
-          await colleaguePane
-            .getByRole("button", openTask)
-            .press("Enter", ready);
-        }
+        // The footer's button moves to the header where the footer is too
+        // narrow for it; one of the two is there at every width.
+        await colleaguePane
+          .getByRole("button", { name: "Open task", exact: true })
+          .press("Enter", ready);
         await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
         await expect(colleaguePane).toBeHidden(ready);
         await colleaguePage

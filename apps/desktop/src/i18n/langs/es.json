@@ -916,6 +916,7 @@
         "notOffered": "Claude Code no está disponible para tu cuenta.",
         "notPermitted": "Tu rol en la organización no incluye la IA, por lo que los dictados se escriben tal como se reconocen.",
         "notReady": "Claude Code no estuvo listo a tiempo.",
+        "serverUpdate": "Para usar la corrección, tu despacho debe actualizar su servidor de stella. Hasta entonces, los dictados se escriben tal como se reconocen.",
         "slower": "La nube respondió antes.",
         "usageLimit": "Tu plan de Claude ha alcanzado su límite de uso."
       },
@@ -953,7 +954,7 @@
     "customWords": {
       "add": "Añadir",
       "count": "{count, number} de {limit, number}",
-      "description": "Por ejemplo, nombres de clientes o términos en inglés que usa al hablar otro idioma. Se guardan en este ordenador para esta cuenta y solo se envían con su dictado, a la transcripción con stella IA y a la corrección con IA. Cuando transcribe el modelo de voz de este ordenador y la corrección con IA está desactivada, stella corrige su ortografía en este ordenador.",
+      "description": "Por ejemplo, nombres de clientes o términos en inglés que usa al hablar otro idioma. Las palabras se guardan en este ordenador para esta cuenta. En dictados y grabaciones, stella las envía a los modelos de transcripción de stella IA que admiten listas de palabras y, si usas la corrección con IA, también a ese servicio. Cuando transcribe el modelo de voz de este ordenador y la corrección con IA está desactivada, stella corrige su ortografía en este ordenador.",
       "duplicate": "Esta palabra ya está en la lista.",
       "failed": "No se ha podido guardar la lista. Inténtelo de nuevo.",
       "full": "La lista admite como máximo {limit, number} palabras. Quite una para añadir otra.",
@@ -969,6 +970,7 @@
         "title": "Transcripciones erróneas de {word}"
       },
       "remove": "Quitar {word}",
+      "summary": "La IA puede recibirlas con dictados y grabaciones.",
       "title": "Palabras y nombres que stella debe escribir correctamente",
       "transfer": {
         "added": "Palabras nuevas: {count, number}",
@@ -986,6 +988,7 @@
         "misheardLeftOut": "Transcripciones erróneas omitidas: {count, number}",
         "mode": "Cómo importar",
         "notText": "El archivo no es un archivo de texto ni CSV.",
+        "options": "Opciones de palabras",
         "overLimit": "Por encima del límite de {limit, number} palabras, omitidas: {count, number}",
         "removed": "Salen de la lista: {count, number}",
         "repeated": "Repetidas en el archivo: {count, number}",
@@ -1026,6 +1029,7 @@
     "downloading": "Descargando el modelo de voz: {percent} %",
     "failure": {
       "accessibility": "Permite el acceso a Accesibilidad para que stella pueda escribir en otras aplicaciones.",
+      "aiNotPermitted": "Tu rol no permite dictar en la nube.",
       "cloudTranscription": "stella IA no pudo transcribir este dictado y el modelo de voz no está en este ordenador. Vuelve a intentarlo o, en «Transcribir con», elige «Este ordenador» y descarga el modelo.",
       "focusChanged": "Cambió a otra aplicación antes de que el texto estuviera listo, así que no se escribió nada. Inténtelo de nuevo.",
       "focusUnconfirmed": "stella no pudo confirmar qué aplicación tiene el foco, así que no se escribió nada. Inténtalo de nuevo.",
@@ -1034,6 +1038,7 @@
       "modelMissing": "Descarga primero el modelo de voz.",
       "nothingHeard": "stella no oyó ninguna voz. Comprueba el dispositivo de entrada en los ajustes de Sonido.",
       "passwordField": "Hay un campo de contraseña seleccionado, así que el dictado no se guardó ni se escribió.",
+      "serverUpdate": "Para dictar en la nube, hay que actualizar el servidor de stella de tu despacho.",
       "shortcutHeld": "Suelta las teclas del atajo para escribir. No se escribió nada; inténtalo de nuevo.",
       "transcription": "La transcripción ha fallado. Inténtalo de nuevo."
     },
@@ -1106,6 +1111,7 @@
     "learnFromEdits": {
       "description": "Desactivado salvo que lo actives. Durante un máximo de {seconds, number} segundos después de un dictado, mientras su campo mantenga el foco, stella vuelve a leer ese campo para ver cómo corriges las palabras dictadas. Nunca en un campo de contraseña ni en una ventana de stella. Lo que lee se queda en este ordenador y después se olvida; solo se guardan las palabras corregidas, junto con tus demás correcciones.",
       "managed": "Tu organización ha desactivado el aprendizaje a partir de tus cambios.",
+      "summary": "Vuelve a leer el campo hasta {seconds, number} segundos después de dictar.",
       "title": "Aprender de tus cambios"
     },
     "learned": {
@@ -1768,6 +1774,7 @@
       "cloud": "stella IA no pudo transcribir parte de la grabación. Se conserva el texto obtenido hasta ahora; inténtalo más tarde.",
       "load": "No se pudo cargar esta ventana. Inténtelo de nuevo.",
       "modelMissing": "El modelo de voz no está en este ordenador. Descárgalo en Configuración, en Dictado.",
+      "recording": "No se pudo transcribir la grabación. Guárdala antes de cerrar esta ventana.",
       "start": "No se pudo iniciar la transcripción. Inténtalo de nuevo.",
       "thisComputer": "El modelo de voz de este ordenador no pudo transcribir parte de la grabación. Se conserva el texto obtenido hasta ahora.",
       "tooLong": "La grabación dura más de 4 horas. Se conserva el texto obtenido hasta ahora.",
@@ -1860,8 +1867,13 @@
       "matter": "asunto {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "No se encontró voz en esta grabación.",
+      "recordingDelete": "¿Eliminar esta grabación?",
+      "recordingSaveFailed": "No se pudo guardar la grabación. Inténtalo de nuevo.",
+      "recordingSaved": "Grabación guardada.",
+      "recordingUnsaved": "No la has guardado.",
       "saveAs": "Guardar como",
       "saveFailed": "No se pudo copiar ni guardar la transcripción. Inténtalo de nuevo.",
+      "saveRecording": "Guardar grabación",
       "saveRecordingToMatter": "Guardar grabación y texto en el asunto",
       "saveToMatter": "Guardar el texto en el asunto",
       "saveToMatterFailed": "No se pudo guardar la transcripción en el asunto. Inténtalo de nuevo.",

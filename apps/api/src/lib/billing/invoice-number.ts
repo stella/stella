@@ -3,7 +3,6 @@ import * as v from "valibot";
 
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
-import { ONLINE_UNIQUE_INDEX_NAMES } from "@/api/db/online-unique-indexes";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -86,9 +85,10 @@ export const nextInvoiceNumbersTaken = () =>
     hint: "Set an invoiceNumber for this invoice with invoices.update, then finalize again.",
   });
 
+/** Each refuses a number where it stands; a server also starts without them. */
 const INVOICE_NUMBER_INDEXES = [
   "invoices_ws_number_uidx",
-  ONLINE_UNIQUE_INDEX_NAMES.INVOICES_CLIENT_NUMBER_UIDX,
+  "invoices_client_number_uidx",
 ];
 
 /** An issue whose number another invoice of the same matter or client holds. */

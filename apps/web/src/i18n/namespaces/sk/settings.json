@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Dvojfaktorové overovanie zapnuté"
           },
           "outcome": {
-            "accepted": "Odovzdané na doručenie",
-            "acceptedUntracked": "Odoslané (nesledované)",
+            "accepted": "Odoslané",
             "failed": "Odoslanie zlyhalo",
             "skipped": "Neodoslané"
           },
@@ -656,6 +655,7 @@
         "downloadCodes": "Stiahnuť ako textový súbor",
         "enable": "Zapnúť dvojfaktorové overenie",
         "enableOtpDescription": "Na váš e-mail sme odoslali overovací kód. Pre potvrdenie zapnutia dvojfaktorového overenia ho zadajte nižšie.",
+        "enableOtpIntro": "Na adresu <email>{emailAddress}</email> pošleme kód. Dvojfaktorové overenie zapnete až potvrdením kódu z overovacej aplikácie.",
         "enabledSuccess": "Dvojfaktorové overenie zapnuté",
         "enterCodeToConfirm": "Na potvrdenie nastavenia zadajte overovací kód z overovacej aplikácie.",
         "manualSetupKey": "Kľúč nastavenia",
@@ -1227,6 +1227,7 @@
         "summary": "Opakované otázky k jednému dokumentu stoja menej a sú rýchlejšie. Poskytovateľ AI uchováva kontext najviac 5 minút.",
         "title": "Znovu používať nedávny kontext"
       },
+      "removeLogoTitle": "Odstrániť logo organizácie?",
       "renameDescription": "Členovia uvidia nový názov okamžite.",
       "renameTitle": "Premenovať organizáciu",
       "renameTypeToConfirm": "Pre potvrdenie napíšte nový názov: {name}",

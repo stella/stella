@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import {
+  startTransition,
   Suspense,
   use,
   useOptimistic,
@@ -8,7 +9,7 @@ import {
   useTransition,
 } from "react";
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { ActionSheetIOS, Alert, Platform, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
@@ -55,18 +56,21 @@ import {
   applyTaskChange,
   settleTaskEdit,
   taskDraft,
+  taskDraftOver,
   taskDueControl,
   taskNameChange,
 } from "@/state/task-edit";
 import {
+  createTaskWriter,
   dayAt,
   deleteTask,
   isTaskClosed,
+  isTaskOutdated,
   readTask,
   taskLinks,
-  updateTask,
+  taskVersion,
 } from "@/state/tasks";
-import type { TaskChange, TaskDetail } from "@/state/tasks";
+import type { TaskChange, TaskDetail, TaskWriter } from "@/state/tasks";
 import { useUiColors } from "@/theme";
 
 type TaskProps = {
@@ -93,23 +97,87 @@ export const TaskEditor = (props: TaskProps) => {
   const { matterId, source, taskId } = props;
   // The draft belongs to this sheet, above the task's loading boundary.
   const [draft, setDraft] = useState<TaskDraft | null>(null);
-  const [load] = useState(async () => {
+  const read = async (): Promise<Result<ReadTask, ApiError>> => {
     const result = await readTask({ fetch, matterId, source, taskId });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
       end(source);
     }
-    return result;
-  });
+    return result.map((task) => {
+      const writerOf = (of: TaskDetail | TaskDetail["children"][number]) =>
+        createTaskWriter({
+          fetch,
+          matterId,
+          source,
+          taskId: of.id,
+          version: taskVersion(of),
+        });
+      return {
+        children: new Map(
+          task.children.map((child) => [child.id, writerOf(child)]),
+        ),
+        task,
+        writer: writerOf(task),
+      };
+    });
+  };
+  const [load, setLoad] = useState(read);
+  // The task changed elsewhere: it is read again. A name being typed stays,
+  // to be saved over the one read or corrected.
+  const readingAgain = useRef(false);
+  const readAgain = () => {
+    // Two changes refused together ask for one read.
+    if (readingAgain.current) {
+      return;
+    }
+    readingAgain.current = true;
+    const again = read();
+    startTransition(async () => {
+      const result = await again;
+      readingAgain.current = false;
+      // Unread, the task stays as shown; the refusal is on the screen already.
+      if (Result.isError(result)) {
+        return;
+      }
+      startTransition(() => {
+        setLoad(again);
+        setDraft((current) =>
+          taskDraftOver(current, taskValuesOf(result.value.task)),
+        );
+      });
+    });
+  };
 
   return (
     <Suspense fallback={<Loader />}>
-      <LoadedTask load={load} draft={draft} setDraft={setDraft} {...props} />
+      <LoadedTask
+        load={load}
+        draft={draft}
+        onOutdated={readAgain}
+        setDraft={setDraft}
+        {...props}
+      />
     </Suspense>
   );
 };
 
+/** A task as read, with what saves changes to it and to its subtasks. */
+type ReadTask = {
+  readonly children: ReadonlyMap<string, TaskWriter>;
+  readonly task: TaskDetail;
+  readonly writer: TaskWriter;
+};
+
+const taskValuesOf = (task: TaskDetail): TaskDraft["saved"] => ({
+  name: task.name ?? "",
+  status: task.status ?? TASK_STATUS.OPEN,
+  priority: task.priority ?? "none",
+  dueDate: task.dueDate ?? null,
+});
+
 type DraftProps = {
   draft: TaskDraft | null;
+  /** A change was refused because the task changed elsewhere. */
+  onOutdated: () => void;
   setDraft: Dispatch<SetStateAction<TaskDraft | null>>;
 };
 
@@ -117,7 +185,7 @@ const LoadedTask = ({
   load,
   ...props
 }: TaskProps &
-  DraftProps & { readonly load: Promise<Result<TaskDetail, ApiError>> }) => {
+  DraftProps & { readonly load: Promise<Result<ReadTask, ApiError>> }) => {
   const t = useTranslations("tasks");
   const loaded = use(load);
   if (Result.isError(loaded)) {
@@ -125,7 +193,7 @@ const LoadedTask = ({
       <Text variant="caption">{t("loadOneFailed")}</Text>
     );
   }
-  return <TaskFields task={loaded.value} {...props} />;
+  return <TaskFields read={loaded.value} {...props} />;
 };
 
 const TaskFields = ({
@@ -135,24 +203,18 @@ const TaskFields = ({
   setDraft,
   matterId,
   onDeleted,
+  onOutdated,
+  read: { children, task, writer },
   source,
-  task,
   taskId,
-}: TaskProps & DraftProps & { readonly task: TaskDetail }) => {
+}: TaskProps & DraftProps & { readonly read: ReadTask }) => {
   const t = useTranslations("tasks");
   const matter = useTranslations("matter");
   const { end } = useSession();
   const changed = useChanged();
   const editable = useCan({ entity: ["update"] }) && task.readOnly !== true;
   const deletable = useCan({ entity: ["delete"] }) && task.readOnly !== true;
-  const draft =
-    stored ??
-    taskDraft({
-      name: task.name ?? "",
-      status: task.status ?? TASK_STATUS.OPEN,
-      priority: task.priority ?? "none",
-      dueDate: task.dueDate ?? null,
-    });
+  const draft = stored ?? taskDraft(taskValuesOf(task));
   const [values, show] = useOptimistic(draft.saved, applyTaskChange);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [saving, startSaving] = useTransition();
@@ -164,6 +226,7 @@ const TaskFields = ({
     switch (issue) {
       case null:
         return null;
+      case "renamed":
       case "unsaved":
         return { kind: "failed", detail: undefined } as const;
       default:
@@ -177,13 +240,7 @@ const TaskFields = ({
     startSaving(async () => {
       setFailure(null);
       show(change);
-      const saved = await updateTask({
-        change,
-        fetch,
-        matterId,
-        source,
-        taskId,
-      });
+      const saved = await writer.save(change);
       if (change.type === "name") {
         savingName.current = false;
       }
@@ -195,8 +252,13 @@ const TaskFields = ({
           changed("tasks");
         } else if (saved.error._tag === "SignedOutError") {
           end(source);
-        } else if (change.type !== "name") {
-          setFailure(writeFailure(saved.error));
+        } else {
+          if (change.type !== "name") {
+            setFailure(writeFailure(saved.error));
+          }
+          if (isTaskOutdated(saved.error)) {
+            onOutdated();
+          }
         }
       });
     });
@@ -294,7 +356,16 @@ const TaskFields = ({
       />
       {issue !== null ? (
         <View className="gap-2">
-          <WriteFailureNotice failure={notice} message={t("saveFailed")} />
+          <WriteFailureNotice
+            failure={notice}
+            message={
+              issue === "renamed"
+                ? t("renamedMeanwhile", {
+                    name: draft.saved.name || placeholder.label,
+                  })
+                : t("saveFailed")
+            }
+          />
           {editable && notice?.kind === "failed" ? (
             <Button
               disabled={saving}
@@ -374,8 +445,12 @@ const TaskFields = ({
       <Subtasks
         editable={editable}
         initial={task.children}
-        matterId={matterId}
+        // Read again, the subtasks start from what was read. A change to one
+        // leaves the task's own version as it was.
+        key={task.children.map(taskVersion).join(",")}
+        onOutdated={onOutdated}
         source={source}
+        writers={children}
       />
       <LinkedItems task={task} />
       <TaskComments
@@ -557,13 +632,15 @@ const TaskDue = ({
 const Subtasks = ({
   editable,
   initial,
-  matterId,
+  onOutdated,
   source,
+  writers,
 }: {
   editable: boolean;
   initial: TaskDetail["children"];
-  matterId: string;
+  onOutdated: () => void;
   source: AccessTokenSource;
+  writers: ReadTask["children"];
 }) => {
   const t = useTranslations("tasks");
   const ui = useUiColors();
@@ -590,13 +667,8 @@ const Subtasks = ({
     set(next);
     startSaving(async () => {
       setFailure(null);
-      const saved = await updateTask({
-        change: { type: "status", value: next },
-        fetch,
-        matterId,
-        source,
-        taskId: id,
-      });
+      const writer = writers.get(id) ?? panic(`Subtask ${id} was not read`);
+      const saved = await writer.save({ type: "status", value: next });
       if (Result.isOk(saved)) {
         changed("tasks");
         return;
@@ -607,6 +679,9 @@ const Subtasks = ({
         return;
       }
       setFailure(writeFailure(saved.error));
+      if (isTaskOutdated(saved.error)) {
+        onOutdated();
+      }
     });
   };
 

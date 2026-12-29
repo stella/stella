@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Autenticação em dois fatores ativada"
           },
           "outcome": {
-            "accepted": "Encaminhado",
-            "acceptedUntracked": "Enviado (sem rastreamento)",
+            "accepted": "Enviado",
             "failed": "Falha ao enviar",
             "skipped": "Não enviado"
           },
@@ -656,6 +655,7 @@
         "downloadCodes": "Baixar como arquivo de texto",
         "enable": "Ativar a autenticação de dois fatores",
         "enableOtpDescription": "Enviamos um código de verificação para o seu e-mail. Insira-o abaixo para confirmar a ativação da autenticação de dois fatores.",
+        "enableOtpIntro": "Enviaremos um código para <email>{emailAddress}</email>. A autenticação de dois fatores será ativada quando você confirmar o código do aplicativo autenticador.",
         "enabledSuccess": "Autenticação de dois fatores ativada",
         "enterCodeToConfirm": "Insira o código de verificação do seu aplicativo autenticador para confirmar a configuração.",
         "manualSetupKey": "Chave de configuração",
@@ -1227,6 +1227,7 @@
         "summary": "Perguntas repetidas sobre um mesmo documento custam menos e terminam antes. Seu provedor de IA mantém o contexto por até 5 minutos.",
         "title": "Reutilizar o contexto recente"
       },
+      "removeLogoTitle": "Remover o logotipo da organização?",
       "renameDescription": "Os membros verão o novo nome imediatamente.",
       "renameTitle": "Renomear organização",
       "renameTypeToConfirm": "Digite o novo nome para confirmar: {name}",

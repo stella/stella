@@ -916,6 +916,7 @@
         "notOffered": "Claude Code non è disponibile per il tuo account.",
         "notPermitted": "Il tuo ruolo nell’organizzazione non include l’AI, quindi le dettature vengono inserite così come sono riconosciute.",
         "notReady": "Claude Code non era pronto in tempo.",
+        "serverUpdate": "Per la pulizia del testo, il tuo studio deve aggiornare il server di stella. Fino ad allora, le dettature vengono inserite così come sono riconosciute.",
         "slower": "Il cloud ha risposto per primo.",
         "usageLimit": "Il tuo piano Claude ha raggiunto il limite di utilizzo."
       },
@@ -953,7 +954,7 @@
     "customWords": {
       "add": "Aggiungi",
       "count": "{count, number} di {limit, number}",
-      "description": "Per esempio nomi di clienti o termini inglesi che usi mentre parli un’altra lingua. Sono conservati su questo computer per questo account e inviate solo insieme alla dettatura, alla trascrizione di stella AI e alla pulizia con l’AI. Quando trascrive il modello vocale di questo computer e la pulizia con l’AI è disattivata, stella ne corregge l’ortografia su questo computer.",
+      "description": "Per esempio nomi di clienti o termini inglesi che usi mentre parli un’altra lingua. Le parole vengono salvate su questo computer per questo account. Per i dettati e le registrazioni, stella le invia ai modelli di trascrizione di stella AI che accettano elenchi di parole e, se usi la pulizia con l’AI, anche a quel servizio. Quando trascrive il modello vocale di questo computer e la pulizia con l’AI è disattivata, stella ne corregge l’ortografia su questo computer.",
       "duplicate": "Questa parola è già nell’elenco.",
       "failed": "Non è stato possibile salvare l’elenco. Riprova.",
       "full": "L’elenco contiene fino a {limit, number} parole. Rimuovine una per aggiungerne un’altra.",
@@ -969,6 +970,7 @@
         "title": "Forme fraintese di {word}"
       },
       "remove": "Rimuovi {word}",
+      "summary": "L’AI può riceverle con dettati e registrazioni.",
       "title": "Parole e nomi che stella deve scrivere correttamente",
       "transfer": {
         "added": "Parole nuove: {count, number}",
@@ -986,6 +988,7 @@
         "misheardLeftOut": "Forme fraintese escluse: {count, number}",
         "mode": "Come importare",
         "notText": "Il file non è un file di testo o CSV.",
+        "options": "Opzioni delle parole",
         "overLimit": "Oltre il limite di {limit, number} parole, escluse: {count, number}",
         "removed": "Da rimuovere dall’elenco: {count, number}",
         "repeated": "Ripetute nel file: {count, number}",
@@ -1026,6 +1029,7 @@
     "downloading": "Download del modello vocale: {percent}%",
     "failure": {
       "accessibility": "Consenti l’accesso Accessibilità perché stella possa digitare in altre app.",
+      "aiNotPermitted": "Il tuo ruolo non consente di dettare nel cloud.",
       "cloudTranscription": "stella AI non è riuscita a trascrivere questa dettatura e il modello vocale non è su questo computer. Riprova, oppure imposta «Trascrivi con» su «Questo computer» e scarica il modello.",
       "focusChanged": "Hai passato a un’altra app prima che il testo fosse pronto, quindi non è stato digitato nulla. Riprova.",
       "focusUnconfirmed": "stella non è riuscita a confermare quale app è attiva, quindi non è stato digitato nulla. Riprova.",
@@ -1034,6 +1038,7 @@
       "modelMissing": "Scarica prima il modello vocale.",
       "nothingHeard": "stella non ha sentito alcun parlato. Controlla il dispositivo di input nelle impostazioni Suono.",
       "passwordField": "È attivo un campo password, quindi la dettatura non è stata conservata né digitata.",
+      "serverUpdate": "Per dettare nel cloud, il tuo studio deve aggiornare il server di stella.",
       "shortcutHeld": "Rilascia i tasti della scorciatoia per digitare. Non è stato digitato nulla; riprova.",
       "transcription": "Trascrizione non riuscita. Riprova."
     },
@@ -1106,6 +1111,7 @@
     "learnFromEdits": {
       "description": "Disattivato finché non lo attivi. Per un massimo di {seconds, number} secondi dopo una dettatura, finché il suo campo resta attivo, stella rilegge quel campo per vedere come correggi le parole dettate. Mai un campo password o una finestra di stella. Ciò che legge resta su questo computer e poi viene dimenticato; vengono conservate solo le parole corrette, insieme alle altre tue correzioni.",
       "managed": "La tua organizzazione ha disattivato l’apprendimento dalle tue modifiche.",
+      "summary": "Rilegge il campo per un massimo di {seconds, number} secondi dopo la dettatura.",
       "title": "Impara dalle tue modifiche"
     },
     "learned": {
@@ -1768,6 +1774,7 @@
       "cloud": "Non è stato possibile trascrivere con stella AI una parte della registrazione. Il testo ottenuto finora è stato conservato; riprova più tardi.",
       "load": "Non è stato possibile caricare questa finestra. Riprova.",
       "modelMissing": "Il modello vocale non è presente su questo computer. Scaricalo in Impostazioni, sotto Dettatura.",
+      "recording": "Impossibile trascrivere la registrazione. Salvala prima di chiudere questa finestra.",
       "start": "Non è stato possibile avviare la trascrizione. Riprova.",
       "thisComputer": "Il modello vocale su questo computer non è riuscito a trascrivere una parte della registrazione. Il testo ottenuto finora è stato conservato.",
       "tooLong": "La registrazione supera le 4 ore. Il testo ottenuto finora è stato conservato.",
@@ -1860,8 +1867,13 @@
       "matter": "pratica {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "In questa registrazione non è stato trovato alcun parlato.",
+      "recordingDelete": "Eliminare questa registrazione?",
+      "recordingSaveFailed": "Impossibile salvare la registrazione. Riprova.",
+      "recordingSaved": "Registrazione salvata.",
+      "recordingUnsaved": "Non hai salvato la registrazione.",
       "saveAs": "Salva come",
       "saveFailed": "Non è stato possibile copiare o salvare la trascrizione. Riprova.",
+      "saveRecording": "Salva registrazione",
       "saveRecordingToMatter": "Salva registrazione e testo nella pratica",
       "saveToMatter": "Salva il testo nella pratica",
       "saveToMatterFailed": "Non è stato possibile salvare la trascrizione nella pratica. Riprova.",

@@ -909,7 +909,7 @@
       "accessEditFirst": "Előbb a készség szerkesztése",
       "accessEditHelp": "Szerkeszt, javaslatokat fogad el és közzétesz.",
       "accessInherited": "Az összes készségtől örökölve",
-      "accessNotChanged": "A hozzáférést nem sikerült módosítani",
+      "accessNotChanged": "A hozzáférést nem sikerült módosítani.",
       "accessOwners": "A szervezet tulajdonosai és adminisztrátorai",
       "accessPendingDraft": "Az adminisztrátorok és a szerkesztők a korábbi verziókat és a közzé nem tett piszkozatot is látják.",
       "accessThrough": "Ezen keresztül: {source}. Közvetlen hozzáférés: {level}.",
@@ -1410,7 +1410,7 @@
         "properties": "dokumentumtulajdonságok",
         "reviewAgain": "Valami megváltozott. Ellenőrizze újra a fájlokat.",
         "reviewCount": "Előbb ellenőrizzen {count, plural, one {# fájlt} other {# fájlt}}",
-        "reviewUpdated": "Az ellenőrzés frissült. Nincs ellenőrizendő fájl.",
+        "reviewUpdated": "A készség az ablak megnyitása óta megváltozott. Erősítse meg, hogy a jelenlegi változatot szeretné megosztani.",
         "title": "„{name}” megosztása",
         "unchecked": "A fájlt nem sikerült ellenőrizni.",
         "useCurrent": "„{level}” megtartása"

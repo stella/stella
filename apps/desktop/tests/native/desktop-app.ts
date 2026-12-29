@@ -152,7 +152,11 @@ class Computer {
  * What the app itself calls a window: `CLIPBOARD_WINDOW_LABEL` and
  * `ONBOARDING_WINDOW_LABEL`. The texts and titles in them change.
  */
-const WINDOW_LABEL = { clips: "clipboard", setup: "onboarding" } as const;
+const WINDOW_LABEL = {
+  clips: "clipboard",
+  settings: "main",
+  setup: "onboarding",
+} as const;
 
 type WindowLabel = (typeof WINDOW_LABEL)[keyof typeof WINDOW_LABEL];
 
@@ -247,6 +251,10 @@ class DesktopApp {
 
   async clips() {
     return await this.#window(WINDOW_LABEL.clips);
+  }
+
+  async settings() {
+    return await this.#window(WINDOW_LABEL.settings);
   }
 
   async setup() {

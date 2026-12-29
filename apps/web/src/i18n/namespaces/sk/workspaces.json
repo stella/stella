@@ -1745,6 +1745,10 @@
         "startDate": "Dátum začiatku",
         "week": "Týždeň"
       },
+      "unknownFilter": "Neznámy filter alebo skupina",
+      "unknownFilterDetail": "Neznáme filtre aj celé ich skupiny sa vynechajú. Odstránite ich všetky naraz.",
+      "unknownFilterNotApplied": "Vynechali sme jeden filter alebo celú skupinu.",
+      "unknownFiltersNotApplied": "Niektoré filtre alebo celé skupiny sa nepoužili.",
       "useTemplate": "Použiť predvoľbu…",
       "view": "Zobrazenie",
       "viewSettings": "Nastavenia zobrazenia",

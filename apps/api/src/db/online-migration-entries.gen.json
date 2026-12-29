@@ -1750,12 +1750,6 @@
         "tableName": "invoices",
         "isUnique": true,
         "definitionBody": "ON public.invoices USING btree (id, organization_id)"
-      },
-      {
-        "name": "invoices_client_number_uidx",
-        "tableName": "invoices",
-        "isUnique": true,
-        "definitionBody": "ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE (workspace_id IS NULL)"
       }
     ]
   },
@@ -2303,6 +2297,19 @@
         "tableName": "invoices",
         "isUnique": false,
         "definitionBody": "ON public.invoices USING btree (organization_id, seller_profile_id, document_type, stella_invoice_number_key((invoice_number)::text) COLLATE \"C\") WHERE ((invoice_number IS NOT NULL) AND (seller_profile_id IS NOT NULL) AND ((status <> 'draft'::text) OR (finalized_at IS NOT NULL)))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-seller-number-uidx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_seller_number_uidx",
+        "tableName": "invoices",
+        "isUnique": true,
+        "definitionBody": "ON public.invoices USING btree (organization_id, seller_profile_id, document_type, stella_invoice_number_key((invoice_number)::text) COLLATE \"C\") WHERE ((invoice_number IS NOT NULL) AND (seller_profile_id IS NOT NULL) AND (NOT number_duplicate) AND ((status <> 'draft'::text) OR (finalized_at IS NOT NULL)))"
       }
     ]
   },

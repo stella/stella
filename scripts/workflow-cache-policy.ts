@@ -27,6 +27,8 @@ const triggers = (on: unknown): string[] => {
 // call must be one reviewed for that.
 const DEFAULT_SCOPE_EVENTS = ["workflow_run"];
 const REVIEWED_REUSABLE_WORKFLOWS: Record<string, string> = {
+  "./.github/workflows/desktop-starts.yml":
+    "Pinned checkout and signed installer checks only. workflow-run-trust.test.ts applies the caller's cache restrictions to these jobs.",
   "stella/.github/.github/workflows/npm-independent-release.yml@a43312a4b9e72a1461684d256f0e98eb5c322a22":
     "checkout, artifact download, setup-node without a cache input, hardened publish action from the pinned release-tooling checkout; no cache",
 };
@@ -36,6 +38,8 @@ const REVIEWED_LOCAL_ACTIONS: Record<string, string> = {
   "./.github/actions/provenance":
     "subject validation and pinned attestation actions only; no cache",
   "./.github/actions/desktop-windows-build": DESKTOP_WINDOWS_BUILD_CACHE_USE,
+  "./.github/actions/setup-rust":
+    "installs the pinned toolchain with the runner's rustup; no cache",
   "./.github/actions/setup-vulkan-sdk":
     "uses the Vulkan SDK cache only when its cache input is `use`; release builds pass `none` and install the checksum-pinned SDK afresh",
   "./.github/actions/ci-install":

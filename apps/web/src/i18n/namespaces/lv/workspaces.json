@@ -1745,6 +1745,10 @@
         "startDate": "Sākuma datums",
         "week": "Nedēļa"
       },
+      "unknownFilter": "Nezināms filtrs vai grupa",
+      "unknownFilterDetail": "Nezināmie filtri un to grupas tiek pilnībā izlaistas. Noņemot tiks dzēsti tie visi.",
+      "unknownFilterNotApplied": "Netika lietots viens filtrs vai vesela grupa.",
+      "unknownFiltersNotApplied": "Netika lietoti daži filtri vai veselas grupas.",
       "useTemplate": "Lietot iepriekšiestatījumu…",
       "view": "Skats",
       "viewSettings": "Skata iestatījumi",

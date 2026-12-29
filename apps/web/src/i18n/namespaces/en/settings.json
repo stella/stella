@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Two-factor authentication enabled"
           },
           "outcome": {
-            "accepted": "Dispatched",
-            "acceptedUntracked": "Sent (untracked)",
+            "accepted": "Sent",
             "failed": "Failed to send",
             "skipped": "Not sent"
           },
@@ -656,6 +655,7 @@
         "downloadCodes": "Download as text file",
         "enable": "Enable two-factor authentication",
         "enableOtpDescription": "We sent a verification code to your email. Enter it below to confirm enabling two-factor authentication.",
+        "enableOtpIntro": "We’ll send a code to <email>{emailAddress}</email>. Two-factor sign-in starts after you confirm the code from your authenticator app.",
         "enabledSuccess": "Two-factor authentication enabled",
         "enterCodeToConfirm": "Enter the verification code from your authenticator app to confirm setup.",
         "manualSetupKey": "Setup key",
@@ -1227,6 +1227,7 @@
         "summary": "Repeat questions about one document cost less and finish sooner. Your AI provider keeps the context for up to 5 minutes.",
         "title": "Reuse recent context"
       },
+      "removeLogoTitle": "Remove the organization logo?",
       "renameDescription": "Members will see the new name immediately.",
       "renameTitle": "Rename organization",
       "renameTypeToConfirm": "Type the new name to confirm: {name}",

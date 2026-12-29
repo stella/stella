@@ -81,6 +81,7 @@ pub enum LocalMiss {
   NotOffered,
   /// The role of the account may not use AI, which stella AI refuses it too.
   NotPermitted,
+  ServerUpdate,
   /// Claude Code is not installed here, or not signed in.
   NotConnected,
   UsageLimit,
@@ -176,6 +177,7 @@ fn owner(gates: &FeatureGates) -> Result<String, LocalMiss> {
   let ai_use = gates.ai_use();
   let agents = gates.account_binding(DesktopFeature::LocalAgents);
   match (ai_use, dictation) {
+    (AiUse::ServerUpdate, _) => Err(LocalMiss::ServerUpdate),
     (AiUse::Withheld, _) => Err(LocalMiss::NotPermitted),
     // Equal bindings: no account change came between the three reads.
     (AiUse::Permitted, Some(binding)) if agents.as_ref() == Some(&binding) => {
@@ -833,6 +835,7 @@ mod tests {
     let only = |feature| HashSet::from([feature]);
     for (enabled, ai_use, expected) in [
       (both(), AiUse::Permitted, Ok("a".to_owned())),
+      (both(), AiUse::ServerUpdate, Err(LocalMiss::ServerUpdate)),
       (both(), AiUse::Withheld, Err(LocalMiss::NotPermitted)),
       (both(), AiUse::Unknown, Err(LocalMiss::NotOffered)),
       (

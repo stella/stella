@@ -1,5 +1,11 @@
 # @stll/docx-utils
 
+## 0.5.0
+
+### Minor Changes
+
+- [#11490](https://github.com/stella/stella/pull/11490) [`2939f79`](https://github.com/stella/stella/commit/2939f79cf71f42dcdd24913a384960f0f86207f4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose a document sharing inspection with collaboration details for supported Word files.
+
 ## 0.4.9
 
 ### Patch Changes

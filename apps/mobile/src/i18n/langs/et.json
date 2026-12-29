@@ -303,6 +303,7 @@
     "markUnreadFailed": "Vestlust ei õnnestunud lugemata märkida.",
     "maxAttachmentsReached": "Maksimaalselt {count} faili sõnumi kohta",
     "newChat": "Uus vestlus",
+    "noLongerAvailable": "See vestlus pole enam saadaval.",
     "noMatchesDescription": "Ükski vestluse pealkiri ega toimik ei sisalda teksti „{search}”.",
     "noMatchesTitle": "Sobivaid vestlusi pole",
     "openChatWeb": "Ava vestlus veebis",
@@ -408,6 +409,7 @@
       "yesterday": "Eile"
     },
     "send": "Saada",
+    "sendEarlierFileNotAnonymizable": "Selle vestluse varasemas sõnumis on manus, mida stella ei saa anonüümida, seega midagi ei saadetud. Alusta uut vestlust.",
     "sendFailed": "Sõnumit ei õnnestunud saata. Proovige uuesti.",
     "sendFileNotAnonymizable": "See vestlus on anonüümitud ja stella ei saanud üht faili anonüümida, seega midagi ei saadetud. Eemalda fail ja proovi uuesti.",
     "sendFileRefused": "Üht faili ei saanud saata, seega sõnumit ei saadetud. Eemalda fail ja proovi uuesti.",
@@ -1534,6 +1536,7 @@
     },
     "priorityTitle": "Prioriteet",
     "readOnly": "See ülesanne pärineb ühendatud kalendrist ja seda ei saa siin muuta.",
+    "renamedMeanwhile": "Ülesanne nimetati vahepeal ümber: {name}. Oma nime kasutamiseks proovige uuesti.",
     "reopen": "Ava uuesti",
     "reopened": "Ülesanne uuesti avatud",
     "retry": "Proovi uuesti",

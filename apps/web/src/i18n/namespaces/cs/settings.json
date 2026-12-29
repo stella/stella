@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Dvoufaktorové ověřování zapnuto"
           },
           "outcome": {
-            "accepted": "Předáno k doručení",
-            "acceptedUntracked": "Odesláno (nesledováno)",
+            "accepted": "Odesláno",
             "failed": "Odeslání selhalo",
             "skipped": "Neodesláno"
           },
@@ -656,6 +655,7 @@
         "downloadCodes": "Stáhnout jako textový soubor",
         "enable": "Zapnout dvoufaktorové ověření",
         "enableOtpDescription": "Na váš e-mail jsme odeslali ověřovací kód. Pro potvrzení zapnutí dvoufaktorového ověření jej zadejte níže.",
+        "enableOtpIntro": "Na adresu <email>{emailAddress}</email> pošleme kód. Dvoufaktorové ověření zapnete až potvrzením kódu z ověřovací aplikace.",
         "enabledSuccess": "Dvoufaktorové ověření zapnuto",
         "enterCodeToConfirm": "Pro potvrzení nastavení zadejte ověřovací kód z ověřovací aplikace.",
         "manualSetupKey": "Klíč nastavení",
@@ -1227,6 +1227,7 @@
         "summary": "Opakované dotazy k jednomu dokumentu stojí méně a jsou rychlejší. Poskytovatel AI kontext uchovává nejvýše 5 minut.",
         "title": "Znovu používat nedávný kontext"
       },
+      "removeLogoTitle": "Odebrat logo organizace?",
       "renameDescription": "Členové nový název uvidí okamžitě.",
       "renameTitle": "Přejmenovat organizaci",
       "renameTypeToConfirm": "Pro potvrzení napište nový název: {name}",

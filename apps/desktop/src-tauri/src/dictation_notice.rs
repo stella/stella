@@ -97,6 +97,8 @@ impl NoticeKind {
       | Failure::FocusChanged
       | Failure::FocusUnconfirmed
       | Failure::ShortcutHeld
+      | Failure::ServerUpdate
+      | Failure::AiNotPermitted
       | Failure::CloudTranscription
       | Failure::PasswordField => None,
     }
@@ -631,6 +633,8 @@ mod tests {
       Failure::FocusChanged,
       Failure::FocusUnconfirmed,
       Failure::ShortcutHeld,
+      Failure::ServerUpdate,
+      Failure::AiNotPermitted,
       Failure::CloudTranscription,
       Failure::PasswordField,
     ] {

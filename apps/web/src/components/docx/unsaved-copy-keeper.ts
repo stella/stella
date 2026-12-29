@@ -1,5 +1,6 @@
-import { panic } from "better-result";
+import { panic, TaggedError } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { SafeId } from "@stll/api-contract/safe-id";
 
 import { api } from "@/lib/api";
@@ -20,7 +21,7 @@ export type HeldUnsavedCopy = {
 
 export type KeepOutcome =
   /** The server has the text beside the document. */
-  | { type: "kept" }
+  | { type: "kept"; revision: number }
   /** The server answered no, so waiting changes nothing. */
   | { type: "refused"; error: APIError; copy: UnsavedCopyFile }
   | { type: "unreachable"; error: unknown }
@@ -31,7 +32,11 @@ export type KeepOutcome =
 const isRefusedForm = (error: APIError): boolean =>
   error.status === 400 || error.status === 413 || error.status === 422;
 
+class CopySessionChanged extends TaggedError("CopySessionChanged")<{
+  message: string;
+}> {}
 type UnsavedCopyKeeperOptions = {
+  mayWrite: () => boolean;
   workspaceId: string;
   entityId: string;
   sessionId: string;
@@ -45,6 +50,7 @@ type UnsavedCopyKeeperOptions = {
  * does not contain this text, and must never end or replace its copy.
  */
 export const createUnsavedCopyKeeper = ({
+  mayWrite,
   workspaceId,
   entityId,
   sessionId,
@@ -57,7 +63,17 @@ export const createUnsavedCopyKeeper = ({
   let revision = 0;
 
   const send = async (copy: UnsavedCopyFile): Promise<KeepOutcome> => {
+    // Rebuilding and each earlier upload can outlast the session.
+    if (!mayWrite()) {
+      return {
+        type: "unreachable",
+        error: new CopySessionChanged({
+          message: "The original session is unavailable",
+        }),
+      };
+    }
     revision += 1;
+    const sentRevision = revision;
     const failure = await invokeAppOnlyWrite(
       "documents.unsaved-copies.keep",
       async () => {
@@ -69,13 +85,13 @@ export const createUnsavedCopyKeeper = ({
           sessionId: toSafeId<"desktopEditSession">(sessionId),
           propertyId: toSafeId<"property">(propertyId),
           format: copy.format,
-          revision,
+          revision: sentRevision,
         });
         return response.error;
       },
     );
     if (!failure) {
-      return { type: "kept" };
+      return { type: "kept", revision: sentRevision };
     }
     const error = toAPIError(failure);
     return error.status === 0 || error.status === 429 || error.status >= 500
@@ -88,11 +104,24 @@ export const createUnsavedCopyKeeper = ({
     /** What a draft written from now on contains; null when nothing is kept. */
     held: (): HeldUnsavedCopy | null =>
       revision === 0 ? null : { id, revision },
-    keep: async (editor: CopiedEditor): Promise<KeepOutcome> => {
+    keep: async (
+      editor: CopiedEditor,
+      buffer?: ArrayBuffer,
+    ): Promise<KeepOutcome> => {
+      if (buffer && buffer.byteLength > 0) {
+        const file = new File([buffer], fileName, { type: DOCX_MIME_TYPE });
+        const sent = await send({ file, download: file, format: "docx" }).catch(
+          (error: unknown) => ({ type: "unreachable", error }) as const,
+        );
+        if (sent.type !== "refused" || !isRefusedForm(sent.error)) {
+          return sent;
+        }
+        // Rebuild from the editor. The refused bytes are not a safe download.
+      }
       let outcome: KeepOutcome | null = null;
       for await (const copy of unsavedCopies(editor, fileName)) {
         if (copy.isErr()) {
-          return outcome ?? { type: "unreadable", error: copy.error };
+          return { type: "unreadable", error: copy.error };
         }
         const sent: KeepOutcome = await send(copy.value).catch(
           (error: unknown) => ({ type: "unreachable", error }) as const,
@@ -100,8 +129,8 @@ export const createUnsavedCopyKeeper = ({
         if (sent.type !== "refused" || !isRefusedForm(sent.error)) {
           return sent;
         }
-        // The first form is the better download.
-        outcome ??= sent;
+        // A refused reconstruction cannot be trusted as the only way out.
+        outcome = sent;
       }
       return outcome ?? panic("An editor offered no form of its text");
     },

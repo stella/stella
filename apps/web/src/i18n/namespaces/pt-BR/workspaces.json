@@ -1745,6 +1745,10 @@
         "startDate": "Data de início",
         "week": "Semana"
       },
+      "unknownFilter": "Filtro ou grupo desconhecido",
+      "unknownFilterDetail": "Os filtros desconhecidos e seus grupos inteiros são ignorados. A remoção exclui todos eles.",
+      "unknownFilterNotApplied": "Um filtro ou um grupo inteiro não foi aplicado.",
+      "unknownFiltersNotApplied": "Alguns filtros ou grupos inteiros não foram aplicados.",
       "useTemplate": "Usar predefinição…",
       "view": "Exibição",
       "viewSettings": "Configurações da visualização",

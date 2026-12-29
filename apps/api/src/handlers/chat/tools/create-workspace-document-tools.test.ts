@@ -333,10 +333,12 @@ test.each([
     );
 
     expect(rejection).toBeInstanceOf(ChatToolError);
-    expect(rejection).toMatchObject({
-      kind,
-      message: failure.message,
-      cause: failure,
-    });
+    expect(rejection).toEqual(
+      expect.objectContaining({
+        kind,
+        message: failure.message,
+        cause: failure,
+      }),
+    );
   },
 );

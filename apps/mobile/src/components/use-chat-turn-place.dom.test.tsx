@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import { chatRunPlaceOf } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_STEERING } from "@stll/api-contract/chat-send-intent";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -186,6 +187,7 @@ const open = async (
     const { place, readAnew } = useChatPlace({ first, readStart });
     useAppReturn(readAnew);
     const turn = useChatTurn({
+      expectedThread: () => CHAT_THREAD_EXPECTATION.new,
       activeTurnId: null,
       activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
       anonymized: false,

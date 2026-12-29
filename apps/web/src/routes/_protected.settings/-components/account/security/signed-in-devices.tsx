@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -39,6 +39,10 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import type { SignedInDevice } from "@/routes/_protected.settings/-account.security.logic";
 import { useDeviceWording } from "@/routes/_protected.settings/-components/account/security/device-wording";
 import { useSignInMap } from "@/routes/_protected.settings/-components/account/security/sign-in-map";
+import {
+  revealSignInReview,
+  SIGN_IN_REVIEW_ID,
+} from "@/routes/_protected.settings/-components/account/security/sign-in-review-target";
 
 const DEVICE_KIND_ICON = {
   [DEVICE_KIND.phone]: SmartphoneIcon,
@@ -131,6 +135,10 @@ const DeviceRow = ({
   const relativeTime = useRelativeTime();
   const { deviceLabel, placeLabel } = useDeviceWording();
   const navigate = useNavigate();
+  const reviewing = useSearch({
+    strict: false,
+    select: (search) => search.review === device.id,
+  });
   const signOut = useSignOutDevice();
   const [mapOpen, setMapOpen] = useState(false);
   const src = useSignInMap(device.id, mapOpen);
@@ -172,14 +180,23 @@ const DeviceRow = ({
   const review = {
     kind: "button",
     label: t("settings.account.security.reviewAction"),
-    onPress: () =>
+    onPress: () => {
+      // A card already open for this device does not mount again.
+      if (reviewing) {
+        revealSignInReview(
+          document.querySelector<HTMLElement>(`#${SIGN_IN_REVIEW_ID}`),
+        );
+        return;
+      }
       detached(
         navigate({
           to: "/settings/account/security",
           search: { review: device.id },
+          resetScroll: false,
         }),
         "security.review-device",
-      ),
+      );
+    },
   } as const satisfies RowAction;
   const menu = {
     kind: "menu",
@@ -187,7 +204,11 @@ const DeviceRow = ({
     label: t("common.actions"),
     items: [
       ...(pending ? [{ label: review.label, onSelect: review.onPress }] : []),
-      { label: t("common.signOut"), onSelect: () => signOut.mutate(device.id) },
+      {
+        ariaLabel: `${t("common.signOut")}: ${name}`,
+        label: t("common.signOut"),
+        onSelect: () => signOut.mutate(device.id),
+      },
     ],
   } as const satisfies RowAction;
   const currentStatus = current

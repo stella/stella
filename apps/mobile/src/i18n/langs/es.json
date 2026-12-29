@@ -303,6 +303,7 @@
     "markUnreadFailed": "No se pudo marcar el chat como no leído.",
     "maxAttachmentsReached": "Máximo {count} archivos por mensaje",
     "newChat": "Nuevo chat",
+    "noLongerAvailable": "Este chat ya no está disponible.",
     "noMatchesDescription": "Ningún título de chat ni asunto contiene «{search}».",
     "noMatchesTitle": "No hay chats coincidentes",
     "openChatWeb": "Abrir el chat en la web",
@@ -408,6 +409,7 @@
       "yesterday": "Ayer"
     },
     "send": "Enviar",
+    "sendEarlierFileNotAnonymizable": "Un mensaje anterior de este chat contiene un archivo adjunto que stella no puede anonimizar, así que no se envió nada. Inicia un chat nuevo.",
     "sendFailed": "No se pudo enviar el mensaje. Inténtalo de nuevo.",
     "sendFileNotAnonymizable": "Este chat está anonimizado y stella no pudo anonimizar uno de los archivos, así que no se envió nada. Quita el archivo e inténtalo de nuevo.",
     "sendFileRefused": "No se pudo enviar un archivo, así que el mensaje no se envió. Quita el archivo e inténtalo de nuevo.",
@@ -1534,6 +1536,7 @@
     },
     "priorityTitle": "Prioridad",
     "readOnly": "Esta tarea procede de un calendario conectado y no se puede cambiar aquí.",
+    "renamedMeanwhile": "Alguien ha cambiado entretanto el nombre de la tarea: {name}. Inténtelo de nuevo para usar el suyo.",
     "reopen": "Reabrir",
     "reopened": "Tarea reabierta",
     "retry": "Reintentar",

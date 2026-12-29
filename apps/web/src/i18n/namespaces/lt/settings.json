@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Dviejų veiksnių autentifikavimas įjungtas"
           },
           "outcome": {
-            "accepted": "Perduota",
-            "acceptedUntracked": "Išsiųsta (nesekama)",
+            "accepted": "Išsiųsta",
             "failed": "Nepavyko išsiųsti",
             "skipped": "Neišsiųsta"
           },
@@ -656,6 +655,7 @@
         "downloadCodes": "Atsisiųsti kaip tekstinį failą",
         "enable": "Įjungti dviejų veiksnių autentifikavimą",
         "enableOtpDescription": "Išsiuntėme patvirtinimo kodą į jūsų el. paštą. Įveskite jį žemiau, kad patvirtintumėte dviejų veiksnių autentifikavimo įjungimą.",
+        "enableOtpIntro": "Kodą išsiųsime adresu <email>{emailAddress}</email>. Dviejų veiksnių autentifikavimas įsijungs, kai patvirtinsite autentifikavimo programėlės kodą.",
         "enabledSuccess": "Dviejų veiksnių autentifikavimas įjungtas",
         "enterCodeToConfirm": "Norėdami patvirtinti nustatymą, įveskite patvirtinimo kodą iš savo autentifikavimo programėlės.",
         "manualSetupKey": "Nustatymo raktas",
@@ -1227,6 +1227,7 @@
         "summary": "Pakartotiniai klausimai apie tą patį dokumentą kainuoja mažiau ir atsakomi greičiau. DI teikėjas kontekstą saugo iki 5 minučių.",
         "title": "Pakartotinai naudoti naujausią kontekstą"
       },
+      "removeLogoTitle": "Pašalinti organizacijos logotipą?",
       "renameDescription": "Nariai naują pavadinimą matys iš karto.",
       "renameTitle": "Pervadinti organizaciją",
       "renameTypeToConfirm": "Norėdami patvirtinti, įveskite naują pavadinimą: {name}",

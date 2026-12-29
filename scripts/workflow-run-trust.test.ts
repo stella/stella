@@ -33,6 +33,8 @@ const WORKFLOW_RUN_WORKFLOWS = [
   "bot-refresh-auto-merge.yml",
   "ci-runner-loss-retry.yml",
   "cla.yml",
+  "failed-queue-entry.yml",
+  "mobile-preview-promotion.yml",
   "publish-npm.yml",
   "release-desktop.yml",
   "release-npm-catch-up.yml",
@@ -356,6 +358,8 @@ const UNALERTED_UNATTENDED_WORKFLOWS: Record<string, string> = {
     "Runs after a failed pull request run; if the retry fails, that pull request's own red CI still shows on it.",
   "cla.yml":
     "Its workflow_run leg posts the signature status on the contributor's pull request, where a failure shows.",
+  "failed-queue-entry.yml":
+    "A trial watched through its run summaries; without it GitHub empties the queue itself.",
   "scheduled-run-alerts.yml":
     "The alerting workflow itself cannot report its own failed delivery.",
 };
@@ -1003,6 +1007,7 @@ const APP_TOKEN = /^\$\{\{\s*steps\.[\w-]+\.outputs\.token\s*\}\}$/u;
 // keyed by `<workflow file>#<step name>`, with the workflows each starts.
 const ALERTING_WORKFLOW = "scheduled-run-alerts.yml";
 const ALERT_ONLY_TOKEN_DISPATCHES: Record<string, string[]> = {
+  "mobile-preview-promotion.yml#Replan on main": ["mobile-release-plan.yml"],
   "network-baseline-request.yml#Request main recording": [
     "network-baseline-record.yml",
   ],
@@ -1576,6 +1581,103 @@ describe("desktop recovery", () => {
     expect(typeof run, `${jobName}/${stepName}`).toBe("string");
     return typeof run === "string" ? run : "";
   };
+  test("desktop publication needs both starts on the pinned installers", () => {
+    expect(needsOf(job("desktop-pair"))).toContain("build");
+    expect(needsOf(job("desktop-inputs"))).toContain("desktop-pair");
+    for (const [platform, runner] of [
+      ["desktop-mac", "macos-15"],
+      ["desktop-windows", "windows-latest"],
+    ] as const) {
+      expect(job(platform)).toMatchObject({
+        uses: "./.github/workflows/desktop-starts.yml",
+        with: {
+          platform: runner,
+          pair: `\${{ needs.desktop-pair.outputs.pair }}`,
+        },
+      });
+      expect(needsOf(job(platform))).toContain("desktop-inputs");
+      expect(needsOf(job("verify-production"))).toContain(platform);
+    }
+    for (const publish of ["manifest", "promote-latest"]) {
+      expect(needsOf(job(publish))).toContain("desktop-pair");
+      expect(stepRun(publish, "Recheck the signed desktop assets")).toContain(
+        "assets.py",
+      );
+    }
+    expect(needsOf(job("manifest"))).toContain("verify-production");
+    expect(needsOf(job("promote-latest"))).toContain("manifest");
+  });
+
+  test("only a missing runner gets a second attempt, and missing evidence never passes", () => {
+    const starts: unknown = Bun.YAML.parse(
+      readFileSync(new URL("desktop-starts.yml", WORKFLOWS_URL), "utf-8"),
+    );
+    const platforms =
+      isRecord(starts) && isRecord(starts["jobs"]) ? starts["jobs"] : {};
+    expect(
+      workflowCacheProblems({ on: ["workflow_run"], jobs: platforms }),
+    ).toEqual([]);
+    const replacement = platforms["replacement"];
+    const verdict = platforms["verdict"];
+    if (!isRecord(replacement) || !isRecord(verdict)) {
+      throw new Error("Missing desktop startup jobs");
+    }
+    expect(Object.keys(platforms).toSorted()).toEqual([
+      "first",
+      "replacement",
+      "verdict",
+    ]);
+    for (const [started, result, cancelled, retry] of [
+      ["", "failure", false, true],
+      ["", "success", false, true],
+      ["yes", "failure", false, false],
+      ["yes", "success", false, false],
+      ["", "skipped", false, false],
+      ["", "failure", true, false],
+    ] as const) {
+      expect(
+        evaluate(conditionOf(replacement), {
+          values: {
+            "needs.first.result": result,
+            "needs.first.outputs.started": started,
+          },
+          status: { cancelled, always: true, success: result === "success" },
+        }),
+      ).toBe(retry);
+    }
+    const steps = verdict["steps"];
+    const step: unknown = Array.isArray(steps) ? steps.at(0) : undefined;
+    if (!isRecord(step) || typeof step["run"] !== "string") {
+      throw new Error("No desktop verdict");
+    }
+    for (const [started, passed, second, completed, ok] of [
+      ["yes", "yes", "", "", true],
+      ["", "", "yes", "yes", true],
+      ["yes", "", "yes", "yes", false],
+      ["", "", "", "", false],
+      ["", "", "yes", "", false],
+      ["yes", "", "", "", false],
+    ] as const) {
+      const run = Bun.spawnSync(["bash", "-e", "-c", step["run"]], {
+        env: {
+          ...process.env,
+          STARTED: started,
+          PASSED: passed,
+          RETRY_STARTED: second,
+          RETRY_PASSED: completed,
+          PLATFORM: "macos-15",
+          VERSION: "1.2.3",
+          GITHUB_RUN_ID: "42",
+        },
+      });
+      expect(run.exitCode).toBe(ok ? 0 : 1);
+      if (!ok) {
+        expect(run.stdout.toString()).toContain("v1.2.3 macos-15");
+        expect(run.stdout.toString()).toContain("recover.sh continue 42");
+      }
+    }
+  });
+
   test("completion gate checks every required job and permits intentional skips", () => {
     const gate = job("release-complete");
     const dependencies = needsOf(gate);
@@ -1591,8 +1693,7 @@ describe("desktop recovery", () => {
             name !== "resolve" &&
             (shouldBuild === "true"
               ? name !== "carry-forward" &&
-                (channel === "prod" ||
-                  !["verify-production", "promote-latest"].includes(name))
+                (channel === "prod" || ["build", "manifest"].includes(name))
               : name === "carry-forward" && channel === "prod"),
         );
         for (const changed of dependencies) {
@@ -1701,6 +1802,25 @@ describe("desktop recovery", () => {
     }
     const bin = path.join(root, "bin");
     mkdirSync(bin);
+    mkdirSync(path.join(root, "desktop-starts"));
+    writeFileSync(
+      path.join(root, "desktop-starts/assets.py"),
+      readFileSync(new URL("desktop-starts/assets.py", import.meta.url)),
+    );
+    const base = `https://github.com/stella/stella/releases/download/${previous}`;
+    writeFileSync(
+      path.join(root, "feed"),
+      JSON.stringify({
+        version: previous.slice(1),
+        platforms: {
+          "darwin-aarch64": {
+            url: `${base}/Stella-macos-universal.app.tar.gz`,
+          },
+          "windows-x86_64": { url: `${base}/Stella-windows-x64-setup.exe` },
+        },
+      }),
+    );
+    writeFileSync(path.join(root, "retry.sh"), "cat feed\necho\nprintf 200\n");
     writeFileSync(path.join(root, "latest"), previous);
     writeFileSync(
       path.join(root, "latest.json"),
@@ -1751,6 +1871,12 @@ if [[ "$1 $2" == 's3 cp' ]]; then cp latest.json "$TEST_ROOT/updater"; fi
         cwd: root,
         env: {
           ...process.env,
+          RUNNER_TEMP: root,
+          GITHUB_REPOSITORY: "stella/stella",
+          DESKTOP_PAIR: JSON.stringify({
+            previous: { version: previous.slice(1) },
+            candidate: { version: current.slice(1) },
+          }),
           CURRENT_TAG: current,
           PREVIOUS_TAG: previous,
           RELEASE_REF: current,

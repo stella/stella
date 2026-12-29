@@ -51,6 +51,8 @@ impl DesktopFeature {
 /// the API checks the same permission for what goes through it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AiUse {
+  /// A successful feature response predating the AI role field.
+  ServerUpdate,
   /// Nothing says so yet: not read, or not answered.
   #[default]
   Unknown,
@@ -420,12 +422,18 @@ impl FeatureGates {
   }
 
   /// One read so a different account's role can never authorize a dictation.
-  pub(crate) fn dictation_ai(&self, binding: &(u64, String)) -> Option<AiUse> {
+  pub(crate) fn dictation_ai(
+    &self,
+    binding: &(u64, String),
+    audio: bool,
+  ) -> Option<AiUse> {
     let state = self.0.read().ok()?;
     let now = Utc::now();
     (state.generation == binding.0
       && state.namespace() == Some(&binding.1)
-      && state.access(DesktopFeature::Dictation, now) == FeatureAccess::Enabled)
+      && state.access(DesktopFeature::Dictation, now) == FeatureAccess::Enabled
+      && (!audio
+        || state.access(DesktopFeature::DictationCloud, now) == FeatureAccess::Enabled))
       .then(|| state.ai_use(now))
   }
 

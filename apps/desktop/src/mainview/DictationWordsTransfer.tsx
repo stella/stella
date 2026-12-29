@@ -20,8 +20,20 @@ import {
   MAX_TRANSCRIPTION_VOCABULARY_TERMS,
 } from "@stll/api-contract/transcription";
 import { Button } from "@stll/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { EllipsisIcon } from "@stll/ui/icons";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "@stll/ui/menu";
+import { SettingsRow } from "@stll/ui/settings";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
+
+import { DictationDetail } from "./DictationDetail";
 
 /** Why the native side could not read or write a file
  *  (`dictation_words_file.rs`). */
@@ -77,6 +89,7 @@ export const DictationWordsTransfer = ({
   words: readonly DictationCustomWord[];
 }) => {
   const t = useTranslations("dictation.customWords.transfer");
+  const wordsText = useTranslations("dictation.customWords");
   const tDialog = useTranslations("dialog");
   const [review, setReview] = useState<Review | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -180,126 +193,166 @@ export const DictationWordsTransfer = ({
   };
 
   return (
-    <li className="flex flex-col gap-2 px-4 py-3">
-      <div className="flex flex-wrap gap-1.5">
-        <Button
-          loading={busy}
-          onClick={() => {
-            void open();
-          }}
-          variant="outline"
-        >
-          {t("import")}
-        </Button>
+    <>
+      <SettingsRow
+        id="dictation-custom-words"
+        description={wordsText("summary")}
+        title={
+          <DictationDetail
+            title={wordsText("group")}
+            descriptionId="dictation-custom-words-detail"
+            detail={
+              words.length === 0
+                ? wordsText("description")
+                : `${wordsText("description")} ${wordsText("count", {
+                    count: words.length,
+                    limit: MAX_TRANSCRIPTION_VOCABULARY_TERMS,
+                  })}`
+            }
+          />
+        }
+      >
         <Menu>
           <MenuTrigger
-            disabled={words.length === 0}
-            render={<Button variant="outline" />}
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                loading={busy}
+                aria-label={t("options")}
+              />
+            }
           >
-            {t("export")}
+            <EllipsisIcon aria-hidden="true" />
           </MenuTrigger>
-          <MenuPopup align="start">
+          <MenuPopup align="end">
             <MenuItem
               closeOnClick
               onClick={() => {
-                void save("text");
+                void open();
               }}
             >
-              {t("exportText")}
+              {t("import")}
             </MenuItem>
-            <MenuItem
-              closeOnClick
-              onClick={() => {
-                void save("csv");
-              }}
-            >
-              {t("exportCsv")}
-            </MenuItem>
+            <MenuSub>
+              <MenuSubTrigger disabled={words.length === 0}>
+                {t("export")}
+              </MenuSubTrigger>
+              <MenuSubPopup>
+                <MenuItem
+                  closeOnClick
+                  onClick={() => {
+                    void save("text");
+                  }}
+                >
+                  {t("exportText")}
+                </MenuItem>
+                <MenuItem
+                  closeOnClick
+                  onClick={() => {
+                    void save("csv");
+                  }}
+                >
+                  {t("exportCsv")}
+                </MenuItem>
+              </MenuSubPopup>
+            </MenuSub>
           </MenuPopup>
         </Menu>
-      </div>
-      {problem === null ? null : (
-        <p className="text-destructive-foreground text-xs" role="alert">
-          {problemText(problem)}
-        </p>
-      )}
-      {review === null || plan === null ? null : (
-        <section
-          aria-label={t("reviewTitle", { name: review.name })}
-          className="bg-muted/40 flex flex-col gap-2 rounded-lg border p-3"
-        >
-          <p className="text-sm font-medium">
-            {t("reviewTitle", { name: review.name })}
-          </p>
-          <ToggleGroup<DictationTermImportMode>
-            aria-label={t("mode")}
-            onValueChange={(value) => {
-              const mode = value.at(0);
-              if (mode !== undefined) {
-                setReview({ ...review, mode });
-              }
-            }}
-            size="sm"
-            value={[review.mode]}
-          >
-            {DICTATION_TERM_IMPORT_MODES.map((mode) => (
-              <ToggleGroupItem<DictationTermImportMode> key={mode} value={mode}>
-                {mode === "merge" ? t("merge") : t("replace")}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs tabular-nums">
-            <li>{t("added", { count: plan.added })}</li>
-            {plan.listed > 0 && <li>{t("listed", { count: plan.listed })}</li>}
-            {plan.repeated > 0 && (
-              <li>{t("repeated", { count: plan.repeated })}</li>
-            )}
-            {plan.removed > 0 && (
-              <li>{t("removed", { count: plan.removed })}</li>
-            )}
-            {plan.tooLong > 0 && (
-              <li>
-                {t("tooLong", {
-                  count: plan.tooLong,
-                  limit: MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
-                })}
-              </li>
-            )}
-            {plan.invalid > 0 && (
-              <li>{t("invalid", { count: plan.invalid })}</li>
-            )}
-            {plan.misheardLeftOut > 0 && (
-              <li>{t("misheardLeftOut", { count: plan.misheardLeftOut })}</li>
-            )}
-            {plan.overLimit > 0 && (
-              <li>
-                {t("overLimit", {
-                  count: plan.overLimit,
-                  limit: MAX_TRANSCRIPTION_VOCABULARY_TERMS,
-                })}
-              </li>
-            )}
-          </ul>
-          <div className="flex gap-1.5">
-            <Button
-              loading={busy}
-              onClick={() => {
-                void apply();
-              }}
+      </SettingsRow>
+      {(problem !== null || review !== null) && (
+        <li className="flex flex-col gap-2 px-4 py-3">
+          {problem === null ? null : (
+            <p className="text-destructive-foreground text-xs" role="alert">
+              {problemText(problem)}
+            </p>
+          )}
+          {review === null || plan === null ? null : (
+            <section
+              aria-label={t("reviewTitle", { name: review.name })}
+              className="bg-muted/40 flex flex-col gap-2 rounded-lg border p-3"
             >
-              {t("confirm")}
-            </Button>
-            <Button
-              onClick={() => {
-                setReview(null);
-              }}
-              variant="ghost"
-            >
-              {tDialog("cancel")}
-            </Button>
-          </div>
-        </section>
+              <p className="text-sm font-medium">
+                {t("reviewTitle", { name: review.name })}
+              </p>
+              <ToggleGroup<DictationTermImportMode>
+                aria-label={t("mode")}
+                onValueChange={(value) => {
+                  const mode = value.at(0);
+                  if (mode !== undefined) {
+                    setReview({ ...review, mode });
+                  }
+                }}
+                size="sm"
+                value={[review.mode]}
+              >
+                {DICTATION_TERM_IMPORT_MODES.map((mode) => (
+                  <ToggleGroupItem<DictationTermImportMode>
+                    key={mode}
+                    value={mode}
+                  >
+                    {mode === "merge" ? t("merge") : t("replace")}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs tabular-nums">
+                <li>{t("added", { count: plan.added })}</li>
+                {plan.listed > 0 && (
+                  <li>{t("listed", { count: plan.listed })}</li>
+                )}
+                {plan.repeated > 0 && (
+                  <li>{t("repeated", { count: plan.repeated })}</li>
+                )}
+                {plan.removed > 0 && (
+                  <li>{t("removed", { count: plan.removed })}</li>
+                )}
+                {plan.tooLong > 0 && (
+                  <li>
+                    {t("tooLong", {
+                      count: plan.tooLong,
+                      limit: MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
+                    })}
+                  </li>
+                )}
+                {plan.invalid > 0 && (
+                  <li>{t("invalid", { count: plan.invalid })}</li>
+                )}
+                {plan.misheardLeftOut > 0 && (
+                  <li>
+                    {t("misheardLeftOut", { count: plan.misheardLeftOut })}
+                  </li>
+                )}
+                {plan.overLimit > 0 && (
+                  <li>
+                    {t("overLimit", {
+                      count: plan.overLimit,
+                      limit: MAX_TRANSCRIPTION_VOCABULARY_TERMS,
+                    })}
+                  </li>
+                )}
+              </ul>
+              <div className="flex gap-1.5">
+                <Button
+                  loading={busy}
+                  onClick={() => {
+                    void apply();
+                  }}
+                >
+                  {t("confirm")}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setReview(null);
+                  }}
+                  variant="ghost"
+                >
+                  {tDialog("cancel")}
+                </Button>
+              </div>
+            </section>
+          )}
+        </li>
       )}
-    </li>
+    </>
   );
 };

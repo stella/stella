@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import { cents } from "@stll/money";
+import {
+  cents,
+  currencyMinorUnitDigits,
+  tryToExactMinorUnits,
+} from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 
 import { allocateAdvanceDeduction } from "../advance-deduction";
@@ -29,6 +33,7 @@ import {
   buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   type InvoiceTableCell,
+  invoiceWorkbookAmount,
 } from "./tables";
 import { buildUblFiles } from "./ubl";
 
@@ -317,6 +322,53 @@ describe("ISDOC", () => {
 });
 
 describe("UBL 2.1 (EN 16931)", () => {
+  test.each([
+    ["PL61 1090 1014 0000 0712 1981 2874", "PLN", "2026-001"],
+    ["PL61 1090 1014 0000 0712 1981 2874", "EUR", "2026-001"],
+    ["DE89 3704 0044 0532 0130 00", "EUR", "2026-001"],
+    ["DE89 3704 0044 0532 0130 00", "USD", "00042"],
+    ["DE00 3704 0044 0532 0130 00", "EUR", "00042"],
+    ["CZ6508000000192000145399", "EUR", "00042"],
+    ["SK3112000000198742637541", "EUR", "00042"],
+  ] as const)(
+    "keeps buyer and transfer references distinct for %s in %s",
+    (iban, currency, paymentId) => {
+      const [invoice] = buildUblFiles([
+        {
+          ...DOMESTIC_INVOICE,
+          seller: { ...DOMESTIC_INVOICE.seller, iban, vatId: "PL3607739190" },
+          currency,
+          reference: "00042",
+          number: "2026-001",
+        },
+      ]).unwrap();
+      expect(between(invoice?.content ?? "", "cbc:BuyerReference")).toEqual([
+        "00042",
+      ]);
+      expect(between(invoice?.content ?? "", "cbc:PaymentID")).toEqual([
+        paymentId,
+      ]);
+    },
+  );
+
+  test("keeps a matter reference separate even without a numeric payment symbol", () => {
+    const [invoice] = buildUblFiles([
+      {
+        ...DOMESTIC_INVOICE,
+        seller: { ...DOMESTIC_INVOICE.seller, iban: "DE89370400440532013000" },
+        currency: "EUR",
+        number: "Legal & Advisory",
+        reference: null,
+      },
+    ]).unwrap();
+    expect(between(invoice?.content ?? "", "cbc:BuyerReference")).toEqual([
+      "2026-0042",
+    ]);
+    expect(between(invoice?.content ?? "", "cbc:PaymentID")).toEqual([
+      "Legal &amp; Advisory",
+    ]);
+  });
+
   test("writes credit notes as positive CreditNote documents", () => {
     const [invoice, creditNote] = buildUblFiles([DOMESTIC_INVOICE, CREDIT_NOTE])
       .unwrap()
@@ -324,6 +376,7 @@ describe("UBL 2.1 (EN 16931)", () => {
     expect(invoice).toContain("<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>");
     expect(between(invoice ?? "", "cbc:PayableAmount")).toEqual(["18335.00"]);
     expect(between(invoice ?? "", "cbc:PaymentID")).toEqual(["20260016"]);
+    expect(between(creditNote ?? "", "cbc:PaymentID")).toEqual([]);
     expect(creditNote).toStartWith(
       '<?xml version="1.0" encoding="UTF-8"?>\n<CreditNote ',
     );
@@ -1115,3 +1168,43 @@ describe("final invoices after paid advances", () => {
     );
   });
 });
+
+test("workbook amounts keep every signed minor unit within 15 digits", async () => {
+  await assertProperty(
+    "workbook amounts keep every signed minor unit within 15 digits",
+    fc.property(
+      fc.integer({ min: -999_999_999_999_999, max: 999_999_999_999_999 }),
+      fc.constantFrom("JPY", "EUR", "KWD", "CLF"),
+      (amountMinor, currency) => {
+        const cell = invoiceWorkbookAmount({
+          type: "amount",
+          amountMinor,
+          currency,
+        });
+        return (
+          cell !== null &&
+          cell.fractionDigits === currencyMinorUnitDigits(currency) &&
+          cell.currency === currency &&
+          tryToExactMinorUnits({ amount: cell.value, currency }) ===
+            amountMinor &&
+          tryToExactMinorUnits({ amount: cell.displayValue, currency }) ===
+            amountMinor
+        );
+      },
+    ),
+  );
+});
+
+test.each([
+  Number.MAX_SAFE_INTEGER,
+  -Number.MAX_SAFE_INTEGER,
+  1.5,
+  Number.MAX_SAFE_INTEGER + 1,
+])(
+  "a workbook cannot represent %s EUR minor units faithfully",
+  (amountMinor) => {
+    expect(
+      invoiceWorkbookAmount({ type: "amount", amountMinor, currency: "EUR" }),
+    ).toBeNull();
+  },
+);

@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Kétlépcsős hitelesítés bekapcsolva"
           },
           "outcome": {
-            "accepted": "Továbbítva",
-            "acceptedUntracked": "Elküldve (nem követett)",
+            "accepted": "Elküldve",
             "failed": "Küldés sikertelen",
             "skipped": "Nem küldve"
           },
@@ -656,6 +655,7 @@
         "downloadCodes": "Letöltés szöveges fájlként",
         "enable": "Kétfaktoros hitelesítés bekapcsolása",
         "enableOtpDescription": "Küldtünk egy ellenőrző kódot az e-mail címére. A kétfaktoros hitelesítés bekapcsolásának megerősítéséhez adja meg alább.",
+        "enableOtpIntro": "Kódot küldünk erre a címre: <email>{emailAddress}</email>. A kétfaktoros hitelesítés akkor lép életbe, amikor megerősíti a hitelesítő alkalmazás kódját.",
         "enabledSuccess": "Kétfaktoros hitelesítés bekapcsolva",
         "enterCodeToConfirm": "A beállítás megerősítéséhez adja meg a hitelesítő alkalmazásából származó ellenőrző kódot.",
         "manualSetupKey": "Beállítási kulcs",
@@ -1227,6 +1227,7 @@
         "summary": "Az egy dokumentumról ismételten feltett kérdések kevesebbe kerülnek és gyorsabbak. Az AI-szolgáltató legfeljebb 5 percig őrzi meg a kontextust.",
         "title": "A közelmúltbeli kontextus újrafelhasználása"
       },
+      "removeLogoTitle": "Eltávolítja a szervezet logóját?",
       "renameDescription": "A tagok azonnal látni fogják az új nevet.",
       "renameTitle": "Szervezet átnevezése",
       "renameTypeToConfirm": "A megerősítéshez írja be az új nevet: {name}",

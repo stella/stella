@@ -21,7 +21,6 @@ import {
 } from "@stll/api-contract/chat-send-intent";
 import {
   type ChatThreadSeat,
-  sharedChatEnded,
   threadAuthorshipOf,
 } from "@stll/api-contract/chat-thread-seat";
 import { Button, buttonVariants } from "@stll/ui/button";
@@ -78,13 +77,13 @@ import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
-import {
-  endSharedChatThreadOnDevice,
-  useChatThreadAnonymization,
-} from "@/features/chat/chat-runtime-registry";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
+import { expectedChatThread } from "@/features/chat/chat-thread-presence";
 import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatActiveSkillLabel } from "@/features/chat/components/chat-active-skill-label";
+import { ChatThreadGate } from "@/features/chat/components/chat-thread-gone";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -109,7 +108,6 @@ import {
   ChatSharedContextNotice,
   ChatThreadReaderFooter,
   ChatThreadReaderHeader,
-  ChatThreadShareEnded,
 } from "@/features/chat/thread-shares/chat-thread-reader";
 import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
 import { scopeLockedWayOut } from "@/features/chat/thread-shares/thread-cowork.logic";
@@ -132,7 +130,6 @@ import {
 import { useChatDraftStore, useDraftMatters } from "@/lib/chat-draft-store";
 import {
   type ChatThreadRef,
-  createChatThreadId,
   getChatThreadKey,
   resolveChatContextMatterIds,
   toChatThreadId,
@@ -219,13 +216,6 @@ export const WorkspaceChatThreadPage = () => {
   );
 };
 
-const ShareEndedCleanupLifecycle = ({ cleanup }: { cleanup: () => void }) => {
-  useMountEffect(() => {
-    cleanup();
-  });
-  return null;
-};
-
 const WebSearchSeedLifecycle = ({ seed }: { seed: () => void }) => {
   useMountEffect(() => {
     seed();
@@ -237,7 +227,13 @@ const WebSearchSeedLifecycle = ({ seed }: { seed: () => void }) => {
 const latestMessageId = (messages: readonly { id: string }[]): string | null =>
   messages.at(-1)?.id ?? null;
 
-export const ChatThreadPage = ({
+export const ChatThreadPage = (props: ChatThreadPageProps) => (
+  <ChatThreadGate threadRef={props.threadRef}>
+    <OpenChatThreadPage {...props} />
+  </ChatThreadGate>
+);
+
+const OpenChatThreadPage = ({
   soughtCommentId,
   threadRef,
   workspaceId,
@@ -725,10 +721,10 @@ export const ChatThreadPage = ({
           threadRef.scope === "workspace"
             ? {
                 scope: "workspace",
-                threadId: createChatThreadId(),
+                threadId: startChatThread(),
                 workspaceId: threadRef.workspaceId,
               }
-            : { scope: "global", threadId: createChatThreadId() };
+            : { scope: "global", threadId: startChatThread() };
         const handoff = await startNewThreadCommandHandoff({
           activeOrganizationId,
           context: {
@@ -792,25 +788,6 @@ export const ChatThreadPage = ({
     async (draft: ChatInputDraft) =>
       await handleSubmit(CHAT_MEMBER_SEND_ACTION.queue, draft),
   );
-
-  if (sharedChatEnded(data)) {
-    return (
-      <>
-        <ShareEndedCleanupLifecycle
-          key={`${activeOrganizationId}:${threadKey}`}
-          cleanup={() => {
-            endSharedChatThreadOnDevice({
-              activeOrganizationId,
-              keepMainQuery: true,
-              queryClient,
-              threadRef,
-            });
-          }}
-        />
-        <ChatThreadShareEnded threadRef={threadRef} />
-      </>
-    );
-  }
 
   return (
     <RenderStormRegion name="chat-thread-page">
@@ -1290,7 +1267,10 @@ const useChatWebSearchSeed = ({
     target: resourceRef({ type: RESOURCE_TYPE.CHAT_THREAD, id: threadId }),
     mutationFn: async (_variables, request) => {
       const response = await api.chat.threads({ threadId }).patch(
-        { webSearchEnabled: true },
+        {
+          webSearchEnabled: true,
+          expectedThread: expectedChatThread(threadId),
+        },
         {
           ...request,
           query:

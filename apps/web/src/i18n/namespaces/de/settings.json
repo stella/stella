@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Zwei-Faktor-Authentifizierung aktiviert"
           },
           "outcome": {
-            "accepted": "Übergeben",
-            "acceptedUntracked": "Gesendet (nicht verfolgt)",
+            "accepted": "Gesendet",
             "failed": "Senden fehlgeschlagen",
             "skipped": "Nicht gesendet"
           },
@@ -656,6 +655,7 @@
         "downloadCodes": "Als Textdatei herunterladen",
         "enable": "Zwei-Faktor-Authentifizierung aktivieren",
         "enableOtpDescription": "Wir haben einen Bestätigungscode an Ihre E-Mail-Adresse gesendet. Geben Sie ihn unten ein, um die Aktivierung der Zwei-Faktor-Authentifizierung zu bestätigen.",
+        "enableOtpIntro": "Wir senden einen Code an <email>{emailAddress}</email>. Die Zwei-Faktor-Authentifizierung wird erst aktiv, wenn Sie den Code aus Ihrer Authenticator-App bestätigen.",
         "enabledSuccess": "Zwei-Faktor-Authentifizierung aktiviert",
         "enterCodeToConfirm": "Geben Sie den Bestätigungscode aus Ihrer Authenticator-App ein, um die Einrichtung zu bestätigen.",
         "manualSetupKey": "Einrichtungsschlüssel",
@@ -1227,6 +1227,7 @@
         "summary": "Wiederholte Fragen zu einem Dokument kosten weniger und sind schneller beantwortet. Ihr KI-Anbieter behält den Kontext bis zu 5 Minuten.",
         "title": "Kürzlichen Kontext wiederverwenden"
       },
+      "removeLogoTitle": "Logo der Organisation entfernen?",
       "renameDescription": "Mitglieder sehen den neuen Namen sofort.",
       "renameTitle": "Organisation umbenennen",
       "renameTypeToConfirm": "Geben Sie zur Bestätigung den neuen Namen ein: {name}",

@@ -592,8 +592,7 @@
             "twoFactorEnabled": "Włączono uwierzytelnianie dwuskładnikowe"
           },
           "outcome": {
-            "accepted": "Przekazano",
-            "acceptedUntracked": "Wysłano (bez śledzenia)",
+            "accepted": "Wysłano",
             "failed": "Nie udało się wysłać",
             "skipped": "Nie wysłano"
           },
@@ -656,6 +655,7 @@
         "downloadCodes": "Pobierz jako plik tekstowy",
         "enable": "Włącz uwierzytelnianie dwuskładnikowe",
         "enableOtpDescription": "Wysłaliśmy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić włączenie uwierzytelniania dwuskładnikowego.",
+        "enableOtpIntro": "Wyślemy kod na adres <email>{emailAddress}</email>. Uwierzytelnianie dwuskładnikowe włączy się po potwierdzeniu kodu z aplikacji uwierzytelniającej.",
         "enabledSuccess": "Uwierzytelnianie dwuskładnikowe włączone",
         "enterCodeToConfirm": "Aby potwierdzić konfigurację, wprowadź kod weryfikacyjny z aplikacji uwierzytelniającej.",
         "manualSetupKey": "Klucz konfiguracji",
@@ -1227,6 +1227,7 @@
         "summary": "Powtarzane pytania o jeden dokument kosztują mniej i kończą się szybciej. Dostawca AI przechowuje kontekst do 5 minut.",
         "title": "Ponownie używaj ostatniego kontekstu"
       },
+      "removeLogoTitle": "Usunąć logo organizacji?",
       "renameDescription": "Członkowie od razu zobaczą nową nazwę.",
       "renameTitle": "Zmień nazwę organizacji",
       "renameTypeToConfirm": "Aby potwierdzić, wpisz nową nazwę: {name}",

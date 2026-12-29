@@ -359,16 +359,16 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
       .as_ref()
       .map_or(WORKER_IDLE, |current| listen_every(current.capture.opening));
     match commands.recv_timeout(wait) {
-      Ok(Command::Key(id, action)) => {
+      Ok(Command::Key(id, action, account)) => {
         active = match active.take() {
           Some(current) if current.id == id => act(app, current, action, &mut worker),
-          None if action == Action::Start => press(app, id, &mut worker),
+          None if action == Action::Start => press(app, id, account, &mut worker),
           Some(current) if action == Action::Start => {
             // The key's gesture is the one source of what the key did: a
             // dictation it no longer knows goes.
             tracing::warn!("dictation started while another was recording");
             cancel(app, current, &mut worker);
-            press(app, id, &mut worker)
+            press(app, id, account, &mut worker)
           }
           // An action for a dictation that already ended.
           other => other,
@@ -409,7 +409,12 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
 
 /// Starts dictation `id`; `None` when it cannot record, and then the key's
 /// gesture is told it ended.
-fn press(app: &AppHandle, id: DictationId, worker: &mut LocalSpeech) -> Option<Active> {
+fn press(
+  app: &AppHandle,
+  id: DictationId,
+  account: Option<crate::dictation_ai::Binding>,
+  worker: &mut LocalSpeech,
+) -> Option<Active> {
   let trace = Trace::pressed();
   // Read first, closest to the press.
   let continues = dictation_continuation::at_press();
@@ -432,7 +437,7 @@ fn press(app: &AppHandle, id: DictationId, worker: &mut LocalSpeech) -> Option<A
   }
   let model = dictation::start_recording(app);
   dictation_preview::start(app);
-  match begin(app, model, focus.as_ref(), worker) {
+  match begin(app, model, focus.as_ref(), account, worker) {
     Ok(capture) => {
       // Read once recording runs, so it never delays capture; the context
       // is where the speaker pressed the shortcut.
@@ -741,6 +746,7 @@ fn begin(
   app: &AppHandle,
   model: Option<PathBuf>,
   focus: Option<&FocusTarget>,
+  account: Option<crate::dictation_ai::Binding>,
   worker: &mut LocalSpeech,
 ) -> Result<Capture, Failure> {
   // stella AI transcribes without the speech model on this computer.
@@ -751,6 +757,16 @@ fn begin(
   if !dictation_input::request_access() {
     return Err(Failure::Accessibility);
   }
+  // Keep this binding through every replacement and retry. A missing
+  // grant can still use the same local fallback as a refused upload.
+  let gates = app.state::<crate::feature_gate::FeatureGates>();
+  let account = account.filter(|pressed| gates.dictation_ai(pressed, false).is_some());
+  let initial = match destination {
+    Destination::Local => Destination::Local,
+    Destination::Cloud => tauri::async_runtime::block_on(
+      dictation_cloud::before_capture(&gates, account.as_ref(), model.is_some()),
+    )?,
+  };
   let recorder =
     Recorder::start_with_meter(dictation::microphone_choice(), app.clone())
       .ok_or(Failure::Microphone)?;
@@ -765,22 +781,20 @@ fn begin(
   } = dictation::for_app(app, focus);
   let local_installed = model.is_some();
   let stop_phrases = dictation::stop_phrases(app, &language.speaker);
-  // The account the dictation starts for: every pass after it uses that
-  // account's words, forms and fixes, even if another account is linked
-  // while it runs.
-  let account = app
-    .try_state::<crate::feature_gate::FeatureGates>()
-    .and_then(|gates| {
-      gates.account_binding(crate::feature_gate::DesktopFeature::Dictation)
-    });
   let custom_words = account
     .as_ref()
     .map(|(_, namespace)| crate::dictation_words::custom_words_for(namespace))
     .unwrap_or_default();
   let words = words_of(&custom_words);
   let vocabulary = crate::dictation_words::local_vocabulary(&words);
-  let mut cloud = CloudSession::new(app.clone(), cloud_model, language.hint, words);
-  if destination == Destination::Cloud {
+  let mut cloud = CloudSession::new(
+    app.clone(),
+    account.clone(),
+    cloud_model,
+    language.hint,
+    words,
+  );
+  if initial == Destination::Cloud {
     // Beside recording, so no request waits for the list after the release.
     cloud.look_up_models();
   }
@@ -799,8 +813,11 @@ fn begin(
       focus: focus.cloned(),
     },
   };
-  let transcription = Transcription::new(engines, destination, local_installed)
+  let mut transcription = Transcription::new(engines, destination, local_installed)
     .listening_for(stop_phrases.clone());
+  if initial != destination {
+    transcription.use_local_fallback();
+  }
   let live = Live::start(transcription, recorder.rate, cancelled).map_err(|error| {
     tracing::warn!(%error, "dictation transcription failed to start");
     dictation_cloud::failure(destination, local_installed)

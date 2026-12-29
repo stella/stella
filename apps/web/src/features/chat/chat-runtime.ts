@@ -138,6 +138,7 @@ import { keepShownRejoinMessages } from "@/features/chat/chat-rejoin-messages";
 import { createRunFailures } from "@/features/chat/chat-run-failure";
 import { createChatSendTiming } from "@/features/chat/chat-send-timing";
 import { keepPostedMessagesInSnapshots } from "@/features/chat/chat-snapshot-history";
+import { chatAcceptedByServer } from "@/features/chat/chat-started-here";
 import { getDesktopLaunch } from "@/features/chat/desktop-launch";
 import {
   type ChatComputerWait,
@@ -145,6 +146,7 @@ import {
   OPENING_DESKTOP_WAIT,
 } from "@/features/chat/desktop-launch.logic";
 import { sessionFetch } from "@/lib/account/session-fetch";
+import { storageOwner } from "@/lib/account/user-scoped-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatTimingSurface } from "@/lib/analytics/types";
 import { api } from "@/lib/api";
@@ -211,6 +213,10 @@ import {
   findChatRequestError,
   normalizeChatStreamError,
 } from "./chat-request-error";
+import {
+  expectedChatThread,
+  resetChatThreadPresenceForTests,
+} from "./chat-thread-presence";
 import { announceRunDocumentCall } from "./local-run-document-calls";
 
 type ChatToolScope = typeof SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE;
@@ -603,7 +609,12 @@ export const sendThreadChatMessageUntilAccepted = async (
  */
 export type QueuedChatSendBody = Omit<
   ChatSendRequestDraft,
-  "message" | "runId" | "threadId" | "truncateAfterMessageId" | "turnIntent"
+  | "expectedThread"
+  | "message"
+  | "runId"
+  | "threadId"
+  | "truncateAfterMessageId"
+  | "turnIntent"
 > & {
   message: Omit<ChatSendRequestDraft["message"], "role"> & { role: "user" };
 };
@@ -1541,6 +1552,57 @@ export const createChatRuntime = ({
     );
   };
 
+  type AcceptedTurn = {
+    answer: Exclude<ChatPostAnswer, { type: "failed" }>;
+    command: typeof postedCommand;
+    posted: typeof postedRun | undefined;
+  };
+
+  /**
+   * The server took the request: this page follows the turn it names, and
+   * reads the turn's response.
+   */
+  const followAcceptedTurn = ({
+    answer,
+    command,
+    posted,
+  }: AcceptedTurn): Response => {
+    let response: Response;
+    if (answer.type === "replayed") {
+      // An earlier attempt of this command was accepted and its response
+      // lost: its turn is this request's. The page follows it in the thread
+      // as stored, which rejoins the turn while it runs, as after a stream
+      // whose run log is gone.
+      response = finishedChatRunResponse(
+        command?.runId ?? panic("Only a command is replayed"),
+      );
+      setSnapshot({ turnAbandoned: true });
+      reloadThread();
+    } else {
+      ({ response } = answer);
+      if (posted !== undefined) {
+        keepToServedLevel(posted, response);
+      }
+    }
+    const servedTurnId =
+      answer.type === "replayed"
+        ? answer.turnId
+        : response.headers.get(CHAT_RESPONSE_HEADER.turnId);
+    if (servedTurnId !== null) {
+      turnId = toSafeId<"chatTurn">(servedTurnId);
+      if (stopBeforeHeaders === "requested") {
+        stopBeforeHeaders = "none";
+        stoppedTurnId = turnId;
+        setSnapshot({
+          stop: { status: "pending", turnId },
+          turnAbandoned: true,
+        });
+        detached(settleStop(turnId), "chat-runtime.stop-before-headers");
+      }
+    }
+    return response;
+  };
+
   const turnObservingFetchClient = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       // A send waiting to hear whether its turn was accepted hears it from
@@ -1554,11 +1616,15 @@ export const createChatRuntime = ({
       postedCommand = undefined;
       const posted = init?.method === "GET" ? undefined : postedRun;
       const heldByRequest = takeHeldAnswers(init?.method);
+      const sender = storageOwner();
       const answer =
         command === undefined
           ? await postChatRequest(input, init)
           : await commands.post(command, input, init);
       requestAnswered.resolve(undefined);
+      if (init?.method !== "GET" && answer.type !== "failed") {
+        chatAcceptedByServer(key.threadId, sender);
+      }
       heldByRequest.settle(answer.type === "failed" ? answer : null);
       if (answer.type === "failed") {
         if (
@@ -1586,40 +1652,7 @@ export const createChatRuntime = ({
         return finishedChatRunResponse(command?.runId ?? createUuid());
       }
       acceptance?.resolve({ status: "accepted" });
-      let response: Response;
-      if (answer.type === "replayed") {
-        // An earlier attempt of this command was accepted and its response
-        // lost: its turn is this request's. The page follows it in the thread
-        // as stored, which rejoins the turn while it runs, as after a stream
-        // whose run log is gone.
-        response = finishedChatRunResponse(
-          command?.runId ?? panic("Only a command is replayed"),
-        );
-        setSnapshot({ turnAbandoned: true });
-        reloadThread();
-      } else {
-        ({ response } = answer);
-        if (posted !== undefined) {
-          keepToServedLevel(posted, response);
-        }
-      }
-      const servedTurnId =
-        answer.type === "replayed"
-          ? answer.turnId
-          : response.headers.get(CHAT_RESPONSE_HEADER.turnId);
-      if (servedTurnId !== null) {
-        turnId = toSafeId<"chatTurn">(servedTurnId);
-        if (stopBeforeHeaders === "requested") {
-          stopBeforeHeaders = "none";
-          stoppedTurnId = turnId;
-          setSnapshot({
-            stop: { status: "pending", turnId },
-            turnAbandoned: true,
-          });
-          detached(settleStop(turnId), "chat-runtime.stop-before-headers");
-        }
-      }
-      return response;
+      return followAcceptedTurn({ answer, command, posted });
     },
     { preconnect: () => undefined },
   ) satisfies typeof globalThis.fetch;
@@ -3493,6 +3526,7 @@ export const createChatRuntime = ({
     const {
       runId: _runId,
       threadId: _threadId,
+      expectedThread: _expectedThread,
       answerAgain: _answerAgain,
       truncateAfterMessageId: _truncateAfterMessageId,
       turnIntent: _turnIntent,
@@ -3554,6 +3588,8 @@ type ChatSendRequestDraft = Omit<
   "message" | "parentRunId" | "resume"
 > & {
   message: ChatSendRequest["message"];
+  /** This page always says it. */
+  expectedThread: NonNullable<ChatSendRequest["expectedThread"]>;
 };
 
 /**
@@ -3629,6 +3665,7 @@ export const buildSendRequestBody = ({
     }),
     runId: run.runId,
     threadId: key.threadId,
+    expectedThread: expectedChatThread(key.threadId),
   };
 
   body.browserExtension = getBrowserExtensionState();
@@ -4164,6 +4201,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 export const resetChatRequestStateForTests = (): void => {
+  resetChatThreadPresenceForTests();
   activeTurnDocxEditPreferences.clear();
   activeTurnSendModes.clear();
   forgetBrowserTurnLevels();

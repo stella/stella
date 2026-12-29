@@ -35,7 +35,10 @@ testPostgresWriteWorkflow(
           refused: change("intern", true),
           refusal: {
             code: 404,
-            response: { message: "Chat thread not found" },
+            response: {
+              code: "chat_thread_not_found",
+              message: "Chat thread not found",
+            },
           },
           retry: change("owner", true, disable),
           success: { webSearchEnabled: true },

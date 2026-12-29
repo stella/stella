@@ -303,6 +303,7 @@
     "markUnreadFailed": "Chat se nepodařilo označit jako nepřečtený.",
     "maxAttachmentsReached": "Maximálně {count} souborů na zprávu",
     "newChat": "Nový chat",
+    "noLongerAvailable": "Tento chat už není k dispozici.",
     "noMatchesDescription": "Žádný název chatu ani spisu neobsahuje „{search}“.",
     "noMatchesTitle": "Žádné odpovídající chaty",
     "openChatWeb": "Otevřít chat na webu",
@@ -408,6 +409,7 @@
       "yesterday": "Včera"
     },
     "send": "Odeslat",
+    "sendEarlierFileNotAnonymizable": "Dřívější zpráva v tomto chatu obsahuje přílohu, kterou stella neumí anonymizovat, takže se nic neodeslalo. Začněte nový chat.",
     "sendFailed": "Zprávu se nepodařilo odeslat. Zkuste to znovu.",
     "sendFileNotAnonymizable": "Tento chat je anonymizovaný a stella nedokázala anonymizovat jeden ze souborů, takže se nic neodeslalo. Odeberte soubor a zkuste to znovu.",
     "sendFileRefused": "Soubor se nepodařilo odeslat, takže se zpráva neodeslala. Odeberte soubor a zkuste to znovu.",
@@ -1534,6 +1536,7 @@
     },
     "priorityTitle": "Priorita",
     "readOnly": "Tento úkol pochází z propojeného kalendáře a zde jej nelze měnit.",
+    "renamedMeanwhile": "Někdo mezitím úkol přejmenoval: {name}. Chcete-li použít svůj název, zkuste to znovu.",
     "reopen": "Znovu otevřít",
     "reopened": "Úkol znovu otevřen",
     "retry": "Zkusit znovu",

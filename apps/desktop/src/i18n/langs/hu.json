@@ -916,6 +916,7 @@
         "notOffered": "A Claude Code az Ön fiókjában nem érhető el.",
         "notPermitted": "Az Ön szervezeti szerepköre nem terjed ki az AI használatára, ezért a diktált szöveg a felismert formában kerül beírásra.",
         "notReady": "A Claude Code nem készült el időben.",
+        "serverUpdate": "A javításhoz frissíteni kell az iroda stella-szerverét. Addig a diktált szöveg a felismert formában kerül beírásra.",
         "slower": "A felhő válaszolt előbb.",
         "usageLimit": "A Claude-előfizetése elérte a használati korlátját."
       },
@@ -953,7 +954,7 @@
     "customWords": {
       "add": "Hozzáadás",
       "count": "{count, number} / {limit, number}",
-      "description": "Például ügyfelek nevei vagy angol kifejezések, amelyeket más nyelven beszélve használ. Ezen a számítógépen tárolódnak ehhez a fiókhoz, és csak a diktálással együtt kerülnek elküldésre: a stella AI átíráshoz és az AI-jal végzett javításhoz. Ha a számítógép beszédmodellje ír át, és az AI-jal végzett javítás ki van kapcsolva, a stella ezen a számítógépen javítja a helyesírásukat.",
+      "description": "Például ügyfelek nevei vagy angol kifejezések, amelyeket más nyelven beszélve használ. A szavakat a stella ezen a számítógépen tárolja ehhez a fiókhoz. Diktálás és felvételek átírásakor elküldi őket a szólistákat támogató stella AI átírómodelleknek, AI-jal végzett javításkor pedig a javítást végző szolgáltatásnak is. Ha a számítógép beszédmodellje ír át, és az AI-jal végzett javítás ki van kapcsolva, a stella ezen a számítógépen javítja a helyesírásukat.",
       "duplicate": "Ez a szó már szerepel a listán.",
       "failed": "A listát nem sikerült menteni. Próbálja újra.",
       "full": "A lista legfeljebb {limit, number} szót tartalmazhat. Újabb hozzáadásához távolítson el egyet.",
@@ -969,6 +970,7 @@
         "title": "Téves átiratok: {word}"
       },
       "remove": "{word} eltávolítása",
+      "summary": "Az AI diktáláskor és felvételeknél is megkaphatja a szavakat.",
       "title": "Szavak és nevek, amelyeket a stella helyesen írjon",
       "transfer": {
         "added": "Új szavak: {count, number}",
@@ -986,6 +988,7 @@
         "misheardLeftOut": "Kihagyott téves átiratok: {count, number}",
         "mode": "Az importálás módja",
         "notText": "A fájl nem szöveg- és nem CSV-fájl.",
+        "options": "Szóbeállítások",
         "overLimit": "A(z) {limit, number} szavas korlát felett, kihagyva: {count, number}",
         "removed": "Lekerül a listáról: {count, number}",
         "repeated": "A fájlban ismétlődő: {count, number}",
@@ -1026,6 +1029,7 @@
     "downloading": "A beszédmodell letöltése: {percent}%",
     "failure": {
       "accessibility": "Engedélyezze a Kisegítő lehetőségek hozzáférést, hogy a stella más alkalmazásokba írhasson.",
+      "aiNotPermitted": "A szerepköre nem engedélyezi a felhőalapú diktálást.",
       "cloudTranscription": "A stella AI nem tudta átírni ezt a diktálást, és a beszédmodell nincs ezen a számítógépen. Próbálja újra, vagy az „Átírás ezzel” beállításnál válassza az „Ez a számítógép” lehetőséget, és töltse le a modellt.",
       "focusChanged": "Másik alkalmazásra váltott, mielőtt a szöveg elkészült, ezért semmi sem lett beírva. Próbálja újra.",
       "focusUnconfirmed": "A stella nem tudta megállapítani, melyik alkalmazás aktív, ezért semmi sem lett beírva. Próbálja újra.",
@@ -1034,6 +1038,7 @@
       "modelMissing": "Először töltse le a beszédmodellt.",
       "nothingHeard": "A stella nem hallott beszédet. Ellenőrizze a bemeneti eszközt a Hang beállításaiban.",
       "passwordField": "Jelszómező van kijelölve, ezért a diktálás nem lett megőrizve vagy beírva.",
+      "serverUpdate": "A felhőalapú diktáláshoz frissíteni kell az iroda stella-szerverét.",
       "shortcutHeld": "Engedje fel a billentyűparancs gombjait a gépeléshez. Semmi sem lett beírva; próbálja újra.",
       "transcription": "Az átírás nem sikerült. Próbálja újra."
     },
@@ -1106,6 +1111,7 @@
     "learnFromEdits": {
       "description": "Ki van kapcsolva, amíg be nem kapcsolja. Egy diktálás után legfeljebb {seconds, number} másodpercig, amíg a mezője aktív marad, a stella újra beolvassa azt a mezőt, hogy lássa, hogyan javítja a diktált szavakat. Jelszómezőben és a stella ablakaiban soha. Amit beolvas, ezen a számítógépen marad, majd el is felejti; csak a javított szavakat őrzi meg, a többi javításával együtt.",
       "managed": "A szervezete kikapcsolta a módosításaiból való tanulást.",
+      "summary": "A diktálás után legfeljebb {seconds, number} másodpercig újraolvassa a mezőt.",
       "title": "Tanulás a módosításaiból"
     },
     "learned": {
@@ -1768,6 +1774,7 @@
       "cloud": "A stella AI nem tudta átírni a felvétel egy részét. Az eddigi szöveg megmarad; próbálja újra később.",
       "load": "Az ablakot nem sikerült betölteni. Próbálja újra.",
       "modelMissing": "A beszédmodell nincs ezen a számítógépen. Töltse le a Beállítások Diktálás részében.",
+      "recording": "Nem sikerült átírni a felvételt. Mentse az ablak bezárása előtt.",
       "start": "Az átírást nem sikerült elindítani. Próbálja újra.",
       "thisComputer": "A számítógépen lévő beszédmodell nem tudta átírni a felvétel egy részét. Az eddigi szöveg megmarad.",
       "tooLong": "A felvétel hosszabb 4 óránál. Az eddigi szöveg megmarad.",
@@ -1860,8 +1867,13 @@
       "matter": "ügy: {name}",
       "minutes": "{minutes, number} perc",
       "noSpeech": "Ebben a felvételben nem található beszéd.",
+      "recordingDelete": "Törli ezt a felvételt?",
+      "recordingSaveFailed": "Nem sikerült menteni a felvételt. Próbálja újra.",
+      "recordingSaved": "Felvétel mentve.",
+      "recordingUnsaved": "Még nem mentette a felvételt.",
       "saveAs": "Mentés másként",
       "saveFailed": "Az átiratot nem sikerült másolni vagy menteni. Próbálja újra.",
+      "saveRecording": "Felvétel mentése",
       "saveRecordingToMatter": "Felvétel és szöveg mentése az ügybe",
       "saveToMatter": "Szöveg mentése az ügybe",
       "saveToMatterFailed": "Az átiratot nem sikerült az ügybe menteni. Próbálja újra.",

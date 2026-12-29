@@ -303,6 +303,7 @@
     "markUnreadFailed": "The chat could not be marked as unread.",
     "maxAttachmentsReached": "Maximum {count} files per message",
     "newChat": "New chat",
+    "noLongerAvailable": "This chat is no longer available.",
     "noMatchesDescription": "No chat title or matter contains “{search}”.",
     "noMatchesTitle": "No matching chats",
     "openChatWeb": "Open chat on the web",
@@ -408,6 +409,7 @@
       "yesterday": "Yesterday"
     },
     "send": "Send",
+    "sendEarlierFileNotAnonymizable": "An earlier message in this chat has an attachment that stella cannot anonymize, so nothing was sent. Start a new chat.",
     "sendFailed": "Your message could not be sent. Try again.",
     "sendFileNotAnonymizable": "This chat is anonymized, and stella could not anonymize one of the files, so nothing was sent. Remove the file and try again.",
     "sendFileRefused": "A file could not be sent, so the message was not sent. Remove the file and try again.",
@@ -1534,6 +1536,7 @@
     },
     "priorityTitle": "Priority",
     "readOnly": "This task comes from a connected calendar and cannot be changed here.",
+    "renamedMeanwhile": "Someone renamed this task in the meantime: {name}. Try again to use your name instead.",
     "reopen": "Reopen",
     "reopened": "Task reopened",
     "retry": "Try again",

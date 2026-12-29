@@ -303,6 +303,7 @@
     "markUnreadFailed": "A csevegést nem sikerült olvasatlanként megjelölni.",
     "maxAttachmentsReached": "Üzenetenként legfeljebb {count} fájl",
     "newChat": "Új csevegés",
+    "noLongerAvailable": "Ez a csevegés már nem érhető el.",
     "noMatchesDescription": "Egyik csevegés címe vagy ügy sem tartalmazza ezt: „{search}”.",
     "noMatchesTitle": "Nincs egyező csevegés",
     "openChatWeb": "Csevegés megnyitása böngészőben",
@@ -408,6 +409,7 @@
       "yesterday": "Tegnap"
     },
     "send": "Küldés",
+    "sendEarlierFileNotAnonymizable": "A csevegés egy korábbi üzenete olyan mellékletet tartalmaz, amelyet a stella nem tud anonimizálni, ezért semmi sem lett elküldve. Kezdjen új csevegést.",
     "sendFailed": "Az üzenetet nem sikerült elküldeni. Próbálja újra.",
     "sendFileNotAnonymizable": "Ez a csevegés anonimizált, és a stella nem tudta anonimizálni az egyik fájlt, ezért semmi sem lett elküldve. Távolítsa el a fájlt, és próbálja újra.",
     "sendFileRefused": "Egy fájlt nem sikerült elküldeni, ezért az üzenet nem lett elküldve. Távolítsa el a fájlt, és próbálja újra.",
@@ -1534,6 +1536,7 @@
     },
     "priorityTitle": "Prioritás",
     "readOnly": "Ez a feladat egy csatlakoztatott naptárból származik, itt nem módosítható.",
+    "renamedMeanwhile": "A feladatot időközben átnevezték: {name}. Ha a saját nevét szeretné használni, próbálja újra.",
     "reopen": "Újranyitás",
     "reopened": "Feladat újranyitva",
     "retry": "Újra",

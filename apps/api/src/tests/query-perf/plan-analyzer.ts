@@ -163,6 +163,34 @@ export const relationRowsVisited = (
 };
 
 /**
+ * Rows every scan of a plan returned and every node rejected, over all their
+ * loops (PostgreSQL rounds both per loop, so a few rows can go unseen). Bitmap index scans count too: they name no relation, and a growing
+ * one can hide under a heap scan that returns the same rows.
+ */
+export const rowsRead = (node: Record<string, unknown>): number => {
+  const nodeType = node["Node Type"];
+  const returned =
+    typeof nodeType === "string" && nodeType.endsWith("Scan")
+      ? rowCounter(node, "Actual Rows")
+      : 0;
+  return children(node).reduce(
+    (sum, child) => sum + rowsRead(child),
+    (returned +
+      rowCounter(node, "Rows Removed by Filter") +
+      rowCounter(node, "Rows Removed by Index Recheck") +
+      rowCounter(node, "Rows Removed by Join Filter")) *
+      rowCounter(node, "Actual Loops"),
+  );
+};
+
+/** Heap rows a plan's index-only scans had to visit, summed over their loops. */
+export const heapFetches = (node: Record<string, unknown>): number =>
+  children(node).reduce(
+    (sum, child) => sum + heapFetches(child),
+    rowCounter(node, "Heap Fetches"),
+  );
+
+/**
  * The planner reads a table this small whole whatever its indexes, as it does
  * the usage policies: a page or two costs less than an index descent. Past
  * this size a table's discarded rows count.
