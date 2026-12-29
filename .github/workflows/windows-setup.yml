@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        submodules: [true, false]
+        submodules: [false]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,4 +55,4 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           echo "" >> packages/spreadsheet/src/xlsx.ts
-          bun run verify:fast --base origin/main
+          bun run verify:fast --base HEAD

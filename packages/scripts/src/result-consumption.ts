@@ -5,7 +5,11 @@ import path from "node:path";
 import * as ts from "tsrs/ast";
 import { type Checker, IndexKind, type Program, type Type } from "tsrs/async";
 
-import { isPathInside, repoRelativePath } from "@stll/portable-path";
+import {
+  isPathInside,
+  portablePath,
+  repoRelativePath,
+} from "@stll/portable-path";
 
 import {
   CODE_CHECK_LEGS,
@@ -1250,7 +1254,7 @@ const run = async (): Promise<number> => {
           : await scanResultConsumption({
               ...program,
               repositoryRoot,
-              sourceFiles: new Set(rootNames),
+              sourceFiles: new Set(rootNames.map((file) => portablePath(file))),
             });
       for (const diagnostic of diagnostics) {
         const key = `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}:${diagnostic.rule}`;
