@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -64,8 +64,8 @@ describe("caseNumberMatchKey", () => {
 
   test(
     "a key printed with its full year matches the two-digit printing",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a key printed with its full year matches the two-digit printing",
         fc.property(prefix, fullYear, sheet, (head, year, page) => {
           const tail = page === undefined ? "" : `-${String(page)}`;
@@ -83,8 +83,8 @@ describe("caseNumberMatchKey", () => {
 
   test(
     "the match key is idempotent and keeps everything before the year",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the match key is idempotent and keeps everything before the year",
         fc.property(fc.string({ maxLength: 40 }), (key) => {
           const folded = caseNumberMatchKey(key);
@@ -103,8 +103,8 @@ describe("caseNumberMatchKey", () => {
 
   test(
     "a key ending in anything but digits keeps its spelling",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a key ending in anything but digits keeps its spelling",
         fc.property(
           fc.string({ maxLength: 30 }),

@@ -2,10 +2,9 @@ import { Result } from "better-result";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent } from "@/api/lib/content-encryption";
-import { maskWebSearchKey } from "@/api/lib/web-search/keys";
 import { webSearchDeployConfigFromEnv } from "@/api/lib/web-search/select-provider";
+
+import { SAVED_SERVICE_KEY_MASK } from "./service-key-mask";
 
 type WebSearchKeyState =
   | { configured: false; platformFallback: boolean }
@@ -19,37 +18,32 @@ type WebSearchKeysConfig = {
 const config = {
   effect: "unverified",
   contract: "patch",
-  // Anything that leaks bytes of a stored key (even masked) is gated
-  // behind organizationSettings:update, mirroring read-deepl-config.
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
   mcp: { type: "internal", reason: "provider_secret" },
 } satisfies HandlerConfig;
 
-const buildKeyState = async ({
-  organizationId,
+const buildKeyState = ({
   ciphertext,
   iv,
   platformFallback,
 }: {
-  organizationId: SafeId<"organization">;
   ciphertext: Buffer | null | undefined;
   iv: Buffer | null | undefined;
   platformFallback: boolean;
-}): Promise<WebSearchKeyState> => {
+}): WebSearchKeyState => {
   if (!ciphertext || !iv) {
     return { configured: false, platformFallback };
   }
-  const apiKey = await decryptContent(organizationId, ciphertext, iv);
   return {
     configured: true,
-    apiKeyMasked: maskWebSearchKey(apiKey),
+    apiKeyMasked: SAVED_SERVICE_KEY_MASK,
     platformFallback,
   };
 };
 
 /**
- * Admin-only view of the org's web-search BYOK keys: a masked preview
+ * Admin-only view of the org's web-search BYOK keys: a saved-key indicator
  * per kind plus whether the deployment already provides a working
  * fallback (so the card can explain when adding a key is optional).
  */
@@ -82,20 +76,16 @@ const readWebSearchConfig = createSafeRootHandler(
     const fetchPlatformFallback =
       deploy.featureEnabled && deploy.fetchProvider === "jina";
 
-    const [search, fetch] = await Promise.all([
-      buildKeyState({
-        organizationId,
-        ciphertext: row?.webSearchApiKeyEncrypted,
-        iv: row?.webSearchApiKeyIv,
-        platformFallback: searchPlatformFallback,
-      }),
-      buildKeyState({
-        organizationId,
-        ciphertext: row?.urlFetchApiKeyEncrypted,
-        iv: row?.urlFetchApiKeyIv,
-        platformFallback: fetchPlatformFallback,
-      }),
-    ]);
+    const search = buildKeyState({
+      ciphertext: row?.webSearchApiKeyEncrypted,
+      iv: row?.webSearchApiKeyIv,
+      platformFallback: searchPlatformFallback,
+    });
+    const fetch = buildKeyState({
+      ciphertext: row?.urlFetchApiKeyEncrypted,
+      iv: row?.urlFetchApiKeyIv,
+      platformFallback: fetchPlatformFallback,
+    });
 
     return Result.ok<WebSearchKeysConfig>({ search, fetch });
   },

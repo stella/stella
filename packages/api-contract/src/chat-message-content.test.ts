@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -8,8 +8,8 @@ import { hasChatModelContent } from "./chat-message-content";
 const WHITESPACE = fc.constantFrom(" ", "\n", "\t", "\r", " ", " ", "﻿");
 
 describe("chat message model content", () => {
-  test("a message of blank text parts has nothing for a model to read", () => {
-    assertProperty(
+  test("a message of blank text parts has nothing for a model to read", async () => {
+    await assertProperty(
       "a message of blank text parts has nothing for a model to read",
       fc.property(
         fc.array(fc.array(WHITESPACE).map((chars) => chars.join(""))),
@@ -24,8 +24,8 @@ describe("chat message model content", () => {
     );
   });
 
-  test("one visible character in any text part is content", () => {
-    assertProperty(
+  test("one visible character in any text part is content", async () => {
+    await assertProperty(
       "one visible character in any text part is content",
       fc.property(
         fc.array(fc.array(WHITESPACE).map((chars) => chars.join(""))),

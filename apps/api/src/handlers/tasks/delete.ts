@@ -35,7 +35,14 @@ const deleteTask = createSafeHandler(
         "Deletes one task through the matter's entity delete, which serializes on the matter's own advisory lock and locks the matter row before it writes; it owns no registered aggregate.",
     },
   },
-  async function* ({ params, recordAuditEvent, safeDb, session, workspaceId }) {
+  async function* ({
+    params,
+    recordAuditEvent,
+    safeDb,
+    session,
+    user,
+    workspaceId,
+  }) {
     const task = yield* Result.await(
       safeDb((tx) =>
         tx.query.entities.findFirst({
@@ -61,6 +68,7 @@ const deleteTask = createSafeHandler(
       safeDb,
       organizationId: session.activeOrganizationId,
       workspaceId,
+      deletedByUserId: user.id,
       recordAuditEvent,
       body: { entityIds: [params.taskId] },
     });

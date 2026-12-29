@@ -61,7 +61,15 @@ test("loaded skills replace the placeholders with their rows", () => {
           scope: "team",
           name: "Review the lease",
           command: "review-lease",
-          body: "Check the break clause and the rent review.",
+          slug: "lease-review",
+          icon: "cap",
+          usage: {
+            uses: 0,
+            people: 0,
+            weekly: Array.from({ length: 13 }, () => 0),
+            allTime: { uses: 0, lastUsedAt: null },
+          },
+          description: "Check the break clause and the rent review.",
           lastChange: { type: "unknown" },
         },
       ],
@@ -70,6 +78,48 @@ test("loaded skills replace the placeholders with their rows", () => {
   expect(placeholderRows(container)).toBe(0);
   expect(screen.queryByText(NO_SKILLS)).toBeNull();
   expect(screen.getByText("Review the lease")).toBeDefined();
+});
+
+test("row author mark exposes the author to screen readers without a tooltip", () => {
+  const { container } = render(
+    renderRows({
+      type: "loaded",
+      feedback: { type: "empty" },
+      skills: [
+        {
+          id: "skill-2",
+          scope: "team",
+          name: "Review the lease",
+          command: "review-lease",
+          slug: "lease-review",
+          icon: "cap",
+          usage: {
+            uses: 0,
+            people: 0,
+            weekly: Array.from({ length: 13 }, () => 0),
+            allTime: { uses: 0, lastUsedAt: null },
+          },
+          description: "Check the break clause and the rent review.",
+          lastChange: {
+            type: "member",
+            user: {
+              id: "user-petra",
+              name: "Petra Novotná",
+              image: null,
+            },
+            at: "2026-12-28T10:00:00.000Z",
+          },
+        },
+      ],
+    }),
+  );
+  const avatar = container.querySelector('[data-slot="skill-author-avatar"]');
+  expect(avatar).not.toBeNull();
+  expect(avatar?.closest('[data-slot="tooltip-trigger"]')).toBeNull();
+  expect(avatar?.querySelector('[data-slot="tooltip-trigger"]')).toBeNull();
+  expect(avatar?.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  const srOnly = avatar?.querySelector(".sr-only");
+  expect(srOnly?.textContent).toContain("Petra Novotná");
 });
 
 test("chat home keeps all three section icons and labels while the rows load", async () => {

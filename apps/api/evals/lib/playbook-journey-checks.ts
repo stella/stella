@@ -3,6 +3,7 @@
  * functions over the API's responses so they can be tested without a model.
  * Each returns the problems it found; an empty list is a pass.
  */
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import { reviewReplacementSchema } from "@stll/api-contract/review-replacements";
@@ -26,6 +27,7 @@ const findingSchema = v.object({
       standardSource: v.string(),
       rationale: v.nullable(v.string()),
       explanation: v.optional(v.object({ type: v.string() })),
+      citations: v.array(v.object({ blockId: v.string() })),
       fix: v.nullable(v.unknown()),
     }),
   }),
@@ -87,6 +89,11 @@ const fixSchema = v.variant("kind", [
   }),
 ]);
 
+/** The paragraphs a finding cites, each once. */
+export const citedBlockIds = (finding: RunFinding): string[] => [
+  ...new Set(finding.payload.finding.citations.map(({ blockId }) => blockId)),
+];
+
 const isVerdictTier = (value: string | null): value is VerdictTier =>
   value !== null && (VERDICT_TIERS as readonly string[]).includes(value);
 
@@ -139,12 +146,42 @@ export const checkRunProgress = ({
   return problems;
 };
 
+/**
+ * When a deviation must come with a proposed fix. The ideal wording is one
+ * paragraph, so a finding that cites several does not say which one it
+ * replaces, and the review leaves that edit to the reader: `one-cited` allows
+ * for that where the contract spreads the clause over several paragraphs.
+ */
+export type FixExpectation = "always" | "one-cited";
+
 /** Tiers a finding may take: the fixture's for an authored position, the
  *  reference set for a position proposed from a precedent. */
 export type ExpectedTiers = {
   byPositionId: Readonly<Record<string, readonly VerdictTier[]>>;
   reference: readonly VerdictTier[];
-  fixPositionIds: ReadonlySet<string>;
+  fixByPositionId: Readonly<Record<string, FixExpectation>>;
+};
+
+/** Whether a finding without a usable fix is a problem. A fix that is there
+ *  but malformed always is, however many paragraphs the finding cites. */
+const fixIsDue = (
+  finding: RunFinding,
+  expectation: FixExpectation | undefined,
+): boolean => {
+  switch (expectation) {
+    case undefined:
+      return false;
+    case "always":
+      return true;
+    case "one-cited":
+      return (
+        finding.payload.finding.fix !== null ||
+        citedBlockIds(finding).length <= 1
+      );
+    default:
+      expectation satisfies never;
+      return panic(`Unhandled fix expectation: ${String(expectation)}`);
+  }
 };
 
 /**
@@ -152,7 +189,7 @@ export type ExpectedTiers = {
  * (the fixtures state every term they are graded on, so `missing` can only
  * mean an answer was lost), none records a comparison that never ran or a
  * document read only in part, and, from the panel, a deviation the position
- * carries ideal language for comes with a proposed fix.
+ * carries ideal language for comes with the proposed fix its contract expects.
  */
 export const checkFindings = ({
   findings,
@@ -209,9 +246,9 @@ export const checkFindings = ({
     if (
       expectFixes &&
       verdict === "deviation" &&
-      expected.fixPositionIds.has(finding.positionId) &&
       !v.is(fixSchema, fix) &&
-      finding.suggestionId === null
+      finding.suggestionId === null &&
+      fixIsDue(finding, expected.fixByPositionId[finding.positionId])
     ) {
       problems.push(`${label}: deviation without a proposed fix`);
     }

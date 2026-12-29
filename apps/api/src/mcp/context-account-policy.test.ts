@@ -18,10 +18,12 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
+/** Admits every token: no app was disconnected, and the run is going. */
 const admissionQuery = {
   from: () => admissionQuery,
   leftJoin: () => admissionQuery,
-  limit: async () => [],
+  where: () => admissionQuery,
+  limit: async () => [{ stopping: false }],
 };
 const admissionOptions = {
   db: asTestRaw<Pick<typeof rootDb, "select">>({

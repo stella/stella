@@ -568,7 +568,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             statements: outgoing.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
-              indexDescents: statement.indexDescents,
+              indexSearches: statement.indexSearches,
               scans: statement.scans,
             })),
           });
@@ -579,7 +579,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             statements: incoming.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
-              indexDescents: statement.indexDescents,
+              indexSearches: statement.indexSearches,
               scans: statement.scans,
             })),
           });
@@ -589,7 +589,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             statements: caseFile.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
-              indexDescents: statement.indexDescents,
+              indexSearches: statement.indexSearches,
             })),
           });
           log({
@@ -598,7 +598,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             statements: reviews.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
-              indexDescents: statement.indexDescents,
+              indexSearches: statement.indexSearches,
             })),
           });
 
@@ -609,7 +609,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             statements: singleVersionIncoming.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
-              indexDescents: statement.indexDescents,
+              indexSearches: statement.indexSearches,
             })),
           });
           log({
@@ -619,7 +619,7 @@ describe.skipIf(!enabled)("decision citation window on PostgreSQL", () => {
             statements: summary.statements.map((statement) => ({
               sharedBlocks: statement.sharedBlocks,
               executionTimeMs: statement.executionTimeMs,
-              indexDescents: statement.indexDescents,
+              indexSearches: statement.indexSearches,
             })),
           });
 

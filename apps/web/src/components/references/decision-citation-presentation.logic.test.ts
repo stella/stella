@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -64,8 +64,8 @@ const answerCitations = canonicalDecisions.chain((decisions) =>
     ),
 );
 
-test("decision citations expand exactly when their code names distinct canonical decisions", () => {
-  assertProperty(
+test("decision citations expand exactly when their code names distinct canonical decisions", async () => {
+  await assertProperty(
     "decision citations expand exactly when their code names distinct canonical decisions",
     fc.property(answerCitations, (citations) => {
       const before = structuredClone(citations);
@@ -88,8 +88,8 @@ test("decision citations expand exactly when their code names distinct canonical
   );
 });
 
-test("decision citation presentation is independent of citation order", () => {
-  assertProperty(
+test("decision citation presentation is independent of citation order", async () => {
+  await assertProperty(
     "decision citation presentation is independent of citation order",
     fc.property(
       answerCitations.chain((citations) =>
@@ -119,8 +119,8 @@ test("decision citation presentation is independent of citation order", () => {
   );
 });
 
-test("repeating a decision with different citation text cannot change its presentation", () => {
-  assertProperty(
+test("repeating a decision with different citation text cannot change its presentation", async () => {
+  await assertProperty(
     "repeating a decision with different citation text cannot change its presentation",
     fc.property(
       answerCitations,

@@ -33,6 +33,28 @@ export const plainRecord = <TValue extends v.GenericSchema>(value: TValue) => {
   };
 };
 
+/**
+ * An object schema that refuses a list. `v.strictObject` reads `[]` as an
+ * object with no keys, which the advertised schema refuses.
+ */
+export const plainObjectInput = <
+  TInput extends Record<string, unknown>,
+  TOutput,
+>(
+  schema: v.GenericSchema<TInput, TOutput>,
+): v.GenericSchema<TInput, TOutput> => {
+  const guarded = v.pipe(
+    v.custom<TInput>(isRecord, "Expected an object"),
+    schema,
+  );
+  return {
+    ...schema,
+    "~run": guarded["~run"],
+    "~standard": guarded["~standard"],
+    "~types": guarded["~types"],
+  };
+};
+
 export const MAX_SEARCH_LIMIT = LIMITS.mcpSearchPageSizeMax;
 
 /**

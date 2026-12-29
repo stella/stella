@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -39,8 +39,8 @@ const groupThousands = (integer: string, separator: string): string =>
 
 test(
   "register numbers read back whatever thousands grouping the page uses",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "register numbers read back whatever thousands grouping the page uses",
       fc.property(
         fc.integer({ min: 0, max: 9_999_999_999 }),
@@ -67,7 +67,7 @@ test(
     const template = await fixture("list-by-ico.html");
     const start = template.indexOf('<tr  class="indexOddRow">');
     const end = template.indexOf('<tr><td colspan="100">');
-    assertProperty(
+    await assertProperty(
       "list rows keep the holder name, status and licence number the page prints",
       fc.property(
         fc.uniqueArray(
@@ -131,7 +131,7 @@ test(
           [await fixture(name ?? ""), number ?? ""] as const,
       ),
     );
-    assertProperty(
+    await assertProperty(
       "a mutated detail page is read or refused, never thrown on",
       fc.property(
         fc.constantFrom(...pages),
@@ -154,8 +154,8 @@ test(
   propertyTestTimeout(20_000),
 );
 
-test("query classification is decided by digit count alone", () => {
-  assertProperty(
+test("query classification is decided by digit count alone", async () => {
+  await assertProperty(
     "query classification is decided by digit count alone",
     fc.property(licenceNumber, (number) => {
       expect(classifyEruQuery(number).unwrap()).toEqual({

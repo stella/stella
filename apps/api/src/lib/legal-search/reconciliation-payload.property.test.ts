@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -19,8 +19,8 @@ const reverseObjectKeys = (value: unknown): unknown => {
   return value;
 };
 
-test("listing fingerprints survive JSON persistence and object key order", () => {
-  assertProperty(
+test("listing fingerprints survive JSON persistence and object key order", async () => {
+  await assertProperty(
     "listing fingerprints survive JSON persistence and object key order",
     fc.property(fc.jsonValue(), (payload) => {
       const serialized = JSON.stringify(payload);
@@ -43,8 +43,8 @@ test("listing fingerprints survive JSON persistence and object key order", () =>
   );
 });
 
-test("listing fingerprints distinguish publisher revisions and JSON shapes", () => {
-  assertProperty(
+test("listing fingerprints distinguish publisher revisions and JSON shapes", async () => {
+  await assertProperty(
     "listing fingerprints distinguish publisher revisions and JSON shapes",
     fc.property(fc.jsonValue(), (payload) => {
       expect(
@@ -71,8 +71,8 @@ test("listing fingerprints distinguish publisher revisions and JSON shapes", () 
   );
 });
 
-test("listing fingerprints retain every persisted JSON object key", () => {
-  assertProperty(
+test("listing fingerprints retain every persisted JSON object key", async () => {
+  await assertProperty(
     "listing fingerprints retain every persisted JSON object key",
     fc.property(
       fc.constantFrom("__proto__", "constructor", "toString"),

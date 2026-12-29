@@ -151,6 +151,7 @@ import {
   resetMemberTwoFactor,
   updateOrganizationTwoFactorRequirement,
 } from "@/api/lib/db/two-factor-policy";
+import { readRunStanding } from "@/api/lib/desktop-runner/run-standing";
 import {
   createSecurityEmailLogStore,
   type RecordSecurityEmailDispatchOptions,
@@ -457,6 +458,16 @@ export const runReaderWriteOnLockedThread = async <T>(
     rootDb,
     async (tx) => await runReaderWriteOnLockedThreadOnTx({ ...options, tx }),
   );
+
+/**
+ * Ends a blind test whose author can no longer open its skill: they no longer
+ * pass the test's row policy, and neither does the run that acts for them. The
+ * work is the caller's routine (`stopUnreachableBlindTest`), handed the one
+ * test it runs.
+ */
+export const endSkillBlindTestAsSystem = async <T>(
+  run: (tx: Transaction) => Promise<T>,
+) => await withAggregateTransaction(rootDb, run);
 
 /**
  * The handed-over chat turns another task may adopt, across organizations,
@@ -789,6 +800,14 @@ export const readOAuthGrantAdmission = async ({
       )
       .limit(1)
   ).at(0);
+
+/** Where the run a token names stands, for the token's admission. */
+export const readAgentRunStanding = async ({
+  db = rootDb,
+  ...run
+}: Parameters<typeof readRunStanding>[1] & {
+  db?: Pick<RootDatabase, "select"> | undefined;
+}) => await readRunStanding(db, run);
 
 // Migrated databases use PostgreSQL's inline UNIQUE name; schema-sync databases
 // use Drizzle's name. Both also have the explicitly named unique index.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -37,8 +37,8 @@ describe("a share's name", () => {
     expect(isShareId(undefined)).toBe(false);
   });
 
-  test("no accepted name reaches outside its folder", () => {
-    assertProperty(
+  test("no accepted name reaches outside its folder", async () => {
+    await assertProperty(
       "no accepted name reaches outside its folder",
       fc.property(fc.string(), (value) => {
         if (isShareId(value)) {
@@ -63,8 +63,8 @@ describe("the inbox sweep", () => {
     ).toEqual([stale, "stray.tmp"]);
   });
 
-  test("a share is deleted exactly once it is an hour old", () => {
-    assertProperty(
+  test("a share is deleted exactly once it is an hour old", async () => {
+    await assertProperty(
       "a share is deleted exactly once it is an hour old",
       fc.property(
         fc.integer({ min: 0, max: 10 * SHARE_STALE_AFTER_MS }),
@@ -136,8 +136,8 @@ describe("a share's manifest", () => {
     );
   });
 
-  test("every file it accepts stays inside the share's folder", () => {
-    assertProperty(
+  test("every file it accepts stays inside the share's folder", async () => {
+    await assertProperty(
       "every file it accepts stays inside the share's folder",
       fc.property(fc.string(), (file) => {
         const result = parseShareManifest(

@@ -130,7 +130,10 @@ export type UseDocxSessionFinishOptions = {
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<EditSession, "finalize" | "isDirty" | "state">;
+  editSession: Pick<
+    EditSession,
+    "finalize" | "isDirty" | "state" | "explainBlockedSave"
+  >;
   editorRef: RefObject<SnapshotEditor | null>;
   entityId: string;
   fieldId: string;
@@ -192,8 +195,15 @@ export const useDocxSessionFinish = ({
     switch (text.type) {
       case "kept": {
         setAutosaveStatus("kept");
+        // The last checkpoint would publish an earlier draft, not this text.
+        if (text.end && typeof text.end === "object") {
+          text.end.ask();
+          return false;
+        }
         if (text.end === null) {
           if (!(await commit())) {
+            // Locking during finalization resets the status. The copy still holds the changes.
+            setAutosaveStatus("kept");
             return false;
           }
         } else {
@@ -212,6 +222,9 @@ export const useDocxSessionFinish = ({
         return await text.recover();
       case "onScreen":
         setAutosaveStatus("failed");
+        if (editSession.explainBlockedSave()) {
+          return false;
+        }
         notifyUserError(text.error, t("folio.unsavedCopyNotKeptTitle"), {
           description: t("folio.unsavedCopyNotKeptDescription"),
         });
@@ -226,20 +239,9 @@ export const useDocxSessionFinish = ({
   const isDirtyNow = useLatestCallback(() => isDirty);
 
   const finalize: FinishAfterDrain = async (prepare) => {
-    // Soft, non-blocking reminder: if AI suggestions are still pending
-    // for this entity, note it once before finalizing. Purely
-    // informational — finalize proceeds either way (the suggestions
-    // persist and can be reviewed after).
-    const pendingSuggestionCount =
-      useReviewStore
-        .getState()
-        .sessions[entityId]?.filter((s) => s.status === "pending").length ?? 0;
-    if (pendingSuggestionCount > 0) {
-      stellaToast.info(
-        t("docxReview.finalizePendingNote", {
-          count: pendingSuggestionCount,
-        }),
-      );
+    const count = pendingSuggestionCount(entityId);
+    if (count > 0) {
+      stellaToast.info(t("docxReview.finalizePendingNote", { count }));
     }
 
     if (isCollaborativeEditing) {
@@ -301,6 +303,9 @@ export const useDocxSessionFinish = ({
         return false;
       case "report":
         setAutosaveStatus("failed");
+        if (editSession.explainBlockedSave()) {
+          return false;
+        }
         notifyUserError(leave.error, t("folio.saveCheckpointFailedTitle"), {
           description: t("folio.saveCheckpointFailedDescription"),
         });
@@ -331,20 +336,25 @@ export const useDocxSessionFinish = ({
   };
 
   return {
+    leaveWithCopy: async (leave: () => boolean) =>
+      await leaveConfirmedCopy(
+        {
+          state,
+          isCollaborativeEditing,
+          entityId,
+          finishAfterCheckpoints,
+          hasSessionChangesRef,
+        },
+        leave,
+      ),
     handleFinalize: async () => {
       if (state.status === "released" && state.reason === "ended") {
         // The server has the person's text, and there is no session to finish.
         onClose();
         return true;
       }
-      // A decision that comes back refused still changes the document, so one
-      // on its way gets a moment. The last save names an acceptance nobody has
-      // answered yet, and the version accepts it with its text.
       const decisions = hasReviewSessionWrites(entityId)
-        ? Promise.race([
-            settleReviewSessionWrites(entityId),
-            sleep(PENDING_DECISIONS_WAIT_MS),
-          ])
+        ? waitForDecisions(entityId)
         : undefined;
       const draft = activeDraft(state);
       return await finishAfterCheckpoints(
@@ -359,3 +369,51 @@ export const useDocxSessionFinish = ({
     },
   };
 };
+
+const leaveConfirmedCopy = async (
+  {
+    state,
+    isCollaborativeEditing,
+    entityId,
+    finishAfterCheckpoints,
+    hasSessionChangesRef,
+  }: Pick<
+    UseDocxSessionFinishOptions,
+    "entityId" | "finishAfterCheckpoints" | "hasSessionChangesRef"
+  > &
+    Pick<EditSession, "state"> &
+    Pick<DocxBrowserCollaboration, "isCollaborativeEditing">,
+  leave: () => boolean,
+) => {
+  if (
+    isCollaborativeEditing ||
+    state.status !== "editing" ||
+    hasReviewSessionWrites(entityId)
+  ) {
+    return false;
+  }
+  return await finishAfterCheckpoints(
+    async () =>
+      await finishDocxDraft(state.draft, async () => {
+        const left = leave();
+        if (left) {
+          hasSessionChangesRef.current = false;
+        }
+        return await Promise.resolve(left);
+      }),
+  );
+};
+
+// A refused decision can still change the document, so give pending writes
+// a moment to settle before the final snapshot.
+const waitForDecisions = async (entityId: string) =>
+  await Promise.race([
+    settleReviewSessionWrites(entityId),
+    sleep(PENDING_DECISIONS_WAIT_MS),
+  ]);
+
+// Pending suggestions remain available after the document is closed.
+const pendingSuggestionCount = (entityId: string) =>
+  useReviewStore
+    .getState()
+    .sessions[entityId]?.filter((s) => s.status === "pending").length ?? 0;

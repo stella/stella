@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { suggestedSkillsFromPages } from "@/components/chat-editor-slash-items";
+import type { ChatSkillMenuAvailability } from "@/lib/prompts/chat-skill-availability.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 
 import type { SuggestedSkill, SuggestedSkills } from "./use-suggested-skills";
@@ -47,3 +49,19 @@ export const suggestedSkillsFrom = ({
       return panic("Unhandled suggested skills state");
   }
 };
+
+/** Cards have no disabled state, so only show skills ready for the next send. */
+export const suggestionsForChat = (
+  pages: Parameters<typeof suggestedSkillsFromPages>[0],
+  availability: ChatSkillMenuAvailability,
+) =>
+  availability === undefined
+    ? []
+    : suggestedSkillsFromPages(
+        pages?.map(({ installed }) => ({
+          installed: installed.filter((row) =>
+            availability.catalogIds.has(row.id),
+          ),
+        })),
+        new Set([...availability.hidden, ...availability.blockedHere.keys()]),
+      );

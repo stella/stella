@@ -1,5 +1,12 @@
 # @stll/calculations
 
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [[`a275f59`](https://github.com/stella/stella/commit/a275f593fd1ec42e5dd5bad8581cb4cc6d1a4c38)]:
+  - @stll/money@0.7.0
+
 ## 0.1.9
 
 ### Patch Changes

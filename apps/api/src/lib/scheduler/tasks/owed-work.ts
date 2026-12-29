@@ -9,6 +9,7 @@ import {
 import { taskCommentWork } from "@/api/lib/entities/comments/audience";
 import { documentCommentMentionWork } from "@/api/lib/entities/comments/document-mention-work";
 import { taskCommentMentionWork } from "@/api/lib/entities/comments/mention-work";
+import { draftKeptWork } from "@/api/lib/entities/draft-kept-news";
 import { versionDiffWork } from "@/api/lib/entity-versions/version-diff-work";
 import {
   defineOwedWork,
@@ -45,6 +46,7 @@ export const OWED_WORKS = {
   document_comment_mention: documentCommentMentionWork,
   signal_event: signalEventWork,
   held_upload: heldUploadWork,
+  draft_kept: draftKeptWork,
 } satisfies Record<OwedWorkKind, OwedWork>;
 
 export const createOwedWorkTask =

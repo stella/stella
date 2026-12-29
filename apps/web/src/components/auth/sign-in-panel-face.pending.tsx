@@ -154,7 +154,7 @@ export const SignInHeading = ({
   >
     <Heading
       level={1}
-      variant="display"
+      variant={lineState === "account-reserved" ? "title" : "display"}
       data-auth-heading=""
       className={cn(lineState === "account-reserved" && "max-sm:min-h-18")}
     >
@@ -169,7 +169,8 @@ export const SignInHeading = ({
           (lineState === "visible-reserved" ||
             lineState === "hidden-reserved") &&
             "min-h-10 max-sm:min-h-15",
-          lineState === "account-reserved" && "min-h-15 max-sm:min-h-20",
+          lineState === "account-reserved" &&
+            "min-h-15 max-sm:min-h-20 lg:[@media(height<48rem)]:min-h-10",
           lineState === "hidden-reserved" && "invisible",
         )}
       >

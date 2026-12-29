@@ -55,8 +55,10 @@ export const MetadataRow = ({
   label: string;
   children: React.ReactNode;
 }) => (
-  <div className="flex items-center gap-3">
-    <span className="text-muted-foreground w-24 shrink-0 text-xs">{label}</span>
+  <div className="flex min-h-8 items-center gap-2">
+    <span className="text-muted-foreground w-16 shrink-0 text-sm wrap-break-word">
+      {label}
+    </span>
     <div className="min-w-0 flex-1">{children}</div>
   </div>
 );
@@ -76,18 +78,23 @@ const PriorityIcon = ({ priority }: { priority: TaskPriority }) => {
 // -- Status select --
 
 type StatusSelectProps = {
+  disabled?: boolean;
   value: TaskStatus;
   onChange: (value: TaskStatus | null) => void;
 };
 
-export const StatusSelect = ({ value, onChange }: StatusSelectProps) => {
+export const StatusSelect = ({
+  value,
+  onChange,
+  disabled = false,
+}: StatusSelectProps) => {
   const t = useTranslations("tasks");
   return (
-    <Select onValueChange={onChange} value={value}>
+    <Select disabled={disabled} onValueChange={onChange} value={value}>
       <SelectTrigger
         aria-label={t("status")}
         align="start"
-        className="min-h-11 min-w-0 gap-1 border-none bg-transparent px-1.5 shadow-none"
+        className="w-fit min-w-0 gap-1.5"
         size="sm"
       >
         <StatusIcon status={value} />
@@ -110,18 +117,23 @@ export const StatusSelect = ({ value, onChange }: StatusSelectProps) => {
 // -- Priority select --
 
 type PrioritySelectProps = {
+  disabled?: boolean;
   value: TaskPriority;
   onChange: (value: TaskPriority | null) => void;
 };
 
-export const PrioritySelect = ({ value, onChange }: PrioritySelectProps) => {
+export const PrioritySelect = ({
+  value,
+  onChange,
+  disabled = false,
+}: PrioritySelectProps) => {
   const t = useTranslations("tasks");
   return (
-    <Select onValueChange={onChange} value={value}>
+    <Select disabled={disabled} onValueChange={onChange} value={value}>
       <SelectTrigger
         aria-label={t("priority")}
         align="start"
-        className="h-7 min-h-7 min-w-0 gap-1 border-none bg-transparent px-1.5 shadow-none"
+        className="w-fit min-w-0 gap-1.5"
         size="sm"
       >
         <PriorityIcon priority={value} />
@@ -292,6 +304,7 @@ export const OwnerPicker = ({
 // -- Assignee picker --
 
 type AssigneePickerProps = {
+  readOnly?: boolean;
   workspaceId: string;
   taskId: string;
   assignees: {
@@ -305,6 +318,7 @@ type AssigneePickerProps = {
 };
 
 export const AssigneePicker = ({
+  readOnly = false,
   workspaceId,
   taskId,
   assignees,
@@ -312,7 +326,7 @@ export const AssigneePicker = ({
   const t = useTranslations("tasks");
   const tCommon = useTranslations("common");
   const [addOpen, setAddOpen] = useState(false);
-  const canAssign = usePermissions({ entity: ["update"] });
+  const canAssign = usePermissions({ entity: ["update"] }) && !readOnly;
   const peopleView = useTaskPeople({ enabled: canAssign, workspaceId });
 
   const assignedIds = new Set(assignees.map((a) => a.user.id));
@@ -337,7 +351,7 @@ export const AssigneePicker = ({
   };
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       {canAssign && (
         <QueryViewFeedback message={t("peopleLoadFailed")} view={peopleView} />
       )}
@@ -345,7 +359,7 @@ export const AssigneePicker = ({
         const note = formerNote(a.user);
         return (
           <div
-            className="group/assignee flex items-center gap-1.5 rounded-md px-1.5 py-0.5"
+            className="group/assignee flex max-w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 pe-1.5"
             key={a.user.id}
           >
             <UserIdentity
@@ -357,7 +371,7 @@ export const AssigneePicker = ({
               nameClassName="text-sm font-normal"
             />
             {note === null ? null : (
-              <span className="bg-muted text-muted-foreground text-3xs rounded-sm px-1.5 py-0.5">
+              <span className="bg-muted text-muted-foreground text-3xs rounded-sm py-0.5 pe-1.5">
                 {note}
               </span>
             )}
@@ -382,9 +396,11 @@ export const AssigneePicker = ({
       {canAssign && assignable.length > 0 && (
         <Popover onOpenChange={setAddOpen} open={addOpen}>
           <PopoverTrigger render={<Button variant="plain" />}>
-            <span className="text-muted-foreground hover:bg-muted hover:text-foreground flex h-7 items-center gap-1.5 rounded-md px-1.5 text-sm">
+            <span className="text-muted-foreground hover:bg-muted hover:text-foreground flex h-7 items-center gap-1.5 rounded-md pe-1.5 text-sm">
               <PlusIcon className="size-3.5" />
-              <span>{t("addAssignee")}</span>
+              <span className={cn(assignees.length > 0 && "sr-only")}>
+                {t("addAssignee")}
+              </span>
             </span>
           </PopoverTrigger>
           <PopoverPopup padding="sm" side="bottom">
@@ -409,7 +425,7 @@ export const AssigneePicker = ({
         </Popover>
       )}
       {assignees.length === 0 && (!canAssign || assignable.length === 0) && (
-        <span className="text-muted-foreground px-1.5 text-sm">
+        <span className="text-muted-foreground pe-1.5 text-sm">
           {t("noAssignees")}
         </span>
       )}

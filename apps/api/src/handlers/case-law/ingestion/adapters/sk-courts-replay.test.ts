@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   ADAPTER_KEYS,
@@ -183,7 +183,7 @@ describe("SK courts stored document replay", () => {
     });
     await assertProperty(
       "SK courts never advances the document parser without captured layout",
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.constantFrom(
           "captured",

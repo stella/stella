@@ -158,8 +158,9 @@ const inspectPropertyTest = ({ relativePath, source }: PropertyTestFile) => {
         assertionBindings.add(binding.local.name);
       }
       if (
-        statement.source.value === "fast-check" &&
-        (imported === "assert" || imported === "check")
+        (statement.source.value === "fast-check" && imported === "assert") ||
+        (statement.source.value === "@stll/property-testing" &&
+          imported === "runDetails")
       ) {
         runnerBindings.add(binding.local.name);
       }
@@ -237,7 +238,7 @@ const inspectPropertyTest = ({ relativePath, source }: PropertyTestFile) => {
         callee.type === "MemberExpression" &&
         callee.object.type === "Identifier" &&
         fastCheckBindings.has(callee.object.name) &&
-        (member === "assert" || member === "check");
+        member === "assert";
       if (callee.type === "Identifier" && assertionBindings.has(callee.name)) {
         propertyCalls += 1;
       }
@@ -527,7 +528,7 @@ describe("property-test convention", () => {
 
   test("allows spawns outside predicates and pure helper calls inside them", () => {
     const source = `
-      import fc from "fast-check";
+      import * as fc from "fast-check";
       const plans = Bun.spawnSync(["bash", "-c", "true"]);
       const pure = (file) => file.length;
       const recursive = (file) => (file === "" ? 0 : recursive(file.slice(1)));
@@ -541,11 +542,11 @@ describe("property-test convention", () => {
 
   test("checks each call rather than the presence of an import", () => {
     const source = `
-      import fc from "fast-check";
-      import { propertyConfig } from "@stll/property-testing";
+      import * as fc from "fast-check";
+      import { propertyConfig, runDetails } from "@stll/property-testing";
       fc.assert(property, propertyConfig());
       fc.assert(property);
-      fc.check(property, { numRuns: 10 });
+      runDetails(property, { numRuns: 10 });
       fc.assert(property, { unrelated: propertyConfig() });
     `;
     const { violations } = inspectPropertyTest({
@@ -562,12 +563,12 @@ describe("property-test convention", () => {
 
   test("recognizes configured helpers, aliases, and parameter values", () => {
     const source = `
-      import fc, { check as run } from "fast-check";
-      import { propertyConfig as configure, assertProperty } from "@stll/property-testing";
+      import * as fc from "fast-check";
+      import { propertyConfig as configure, assertProperty, runDetails, runDetails as run } from "@stll/property-testing";
       const config = (numRuns) => configure({ numRuns });
       const parameters = configure();
       fc.assert(property, config(10));
-      fc.check(property, parameters);
+      runDetails(property, parameters);
       run(property, configure());
       assertProperty("fixture", property);
       const text = "fc.assert(property)";

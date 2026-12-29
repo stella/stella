@@ -260,6 +260,7 @@ const cases: readonly WriteCase[] = [
       await Result.gen(() =>
         deleteEntitiesHandler({
           body: { entityIds: [entityId] },
+          deletedByUserId: ids.userA1,
           enqueueCleanup: async () => undefined,
           flushSearchRepairs: flush,
           organizationId: ids.orgA,

@@ -54,7 +54,8 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     onClose,
     previewFile,
   } = options;
-  const { handleFinalize: finish } = useDocxSessionFinish(options);
+  const { handleFinalize: finish, leaveWithCopy } =
+    useDocxSessionFinish(options);
   const t = useTranslations();
   const download = useSingleFlight();
   const opening = useSingleFlight();
@@ -158,6 +159,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     /** Resolves true once the person may go. */
     handleFinalize,
     leaveQuestion: blocker,
+    leaveWithCopy,
     keptDocument:
       kept === null
         ? null

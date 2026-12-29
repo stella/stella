@@ -59,6 +59,7 @@ import listMemories from "@/api/handlers/memories/list";
 import widenMemory from "@/api/handlers/memories/use-everywhere";
 import { resolveAgentAuditExecution } from "@/api/lib/agent-audit-principal";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import { plannedRunCredential } from "@/api/lib/auth/oauth-grant-admission";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
@@ -833,7 +834,7 @@ describe("memory from a coding agent and from outside clients", () => {
     const auditExecution = resolveAgentAuditExecution({
       credential:
         session.credential?.type === "agent_run"
-          ? session.credential
+          ? plannedRunCredential(session.credential.runId)
           : undefined,
       userId: context.userId,
     });

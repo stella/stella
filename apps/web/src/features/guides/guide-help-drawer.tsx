@@ -221,15 +221,21 @@ type GuideSupportFooterProps = {
   onLeave: () => void;
 };
 
-export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
+export const GuideSupportFooter = (props: GuideSupportFooterProps) => (
+  <SheetFooter>
+    <GuideSupportLinks {...props} />
+  </SheetFooter>
+);
+
+const GuideSupportLinks = ({ onLeave }: GuideSupportFooterProps) => {
   const t = useTranslations();
   const openShortcuts = useKeyboardShortcutsDialogStore((state) => state.open);
 
   return (
-    <SheetFooter className="flex-col items-stretch gap-2 sm:flex-col sm:justify-start">
+    <nav className="flex grow flex-col gap-2">
       <div className="grid grid-cols-3 gap-2">
         <Button
-          className="w-full min-w-0"
+          className="min-w-0 justify-self-start"
           render={
             <a
               // The label duplicates the visible text: the anchor's children
@@ -247,7 +253,7 @@ export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
           <bdi>{SUPPORT_CHANNEL_NAMES.discord}</bdi>
         </Button>
         <Button
-          className="w-full min-w-0"
+          className="min-w-0 justify-self-start"
           render={
             <a
               aria-label={SUPPORT_CHANNEL_NAMES.github}
@@ -263,7 +269,7 @@ export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
           <bdi>{SUPPORT_CHANNEL_NAMES.github}</bdi>
         </Button>
         <Button
-          className="w-full min-w-0"
+          className="min-w-0 justify-self-start"
           render={
             <a
               aria-label={t("common.documentation")}
@@ -305,6 +311,6 @@ export const GuideSupportFooter = ({ onLeave }: GuideSupportFooterProps) => {
           {t("guides.community.personalSupport")}
         </Button>
       </div>
-    </SheetFooter>
+    </nav>
   );
 };

@@ -369,6 +369,7 @@ export const exerciseDocumentReviewTools = async (
       proposedText:
         "4.1 Give notice within thirty days.\n4.2 Deliver by email.",
       supportingEvidenceVerified: true,
+      deviatingBlockId: null,
       targetAnchors: citations.map((citation) => ({
         ...citation,
         blockContentHash: "a".repeat(32),

@@ -2,9 +2,7 @@ import type { SlashItem } from "@/components/chat/prompt-slash-extension";
 import type { TranslationKey } from "@/i18n/types";
 import { keysOf } from "@/lib/arrays";
 
-// Prompts and SKILL.md skills are one user-facing concept ("skills"), so
-// they share section headers grouped by scope rather than split by feed;
-// chat commands (/new, /rename-chat) follow under their own header.
+// Skills group by scope. Reserved chat commands follow under their own header.
 export const SECTION_LABEL_KEYS = {
   private: "chat.skills.scope.private",
   team: "chat.skills.scope.team",
@@ -24,7 +22,7 @@ const getSectionKey = (item: SlashItem): SlashSectionKey => {
   if (item.kind === "command") {
     return "commands";
   }
-  return item.kind === "prompt" ? item.prompt.scope : item.skill.scope;
+  return item.skill.scope;
 };
 
 export const groupSlashItemsBySection = (

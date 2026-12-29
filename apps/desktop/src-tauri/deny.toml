@@ -6,13 +6,17 @@ ignore = [
   # handling, so replacing the app's use alone would not remove it.
   # Review by 2026-11-24.
   "RUSTSEC-2026-0543",
-  # zbus_names, zvariant and zvariant_derive were folded into zbus 6. The graph
-  # still reaches zbus 5 through tauri-plugin-opener, single-instance,
-  # notify-rust and the keyring store, none of which accept zbus 6 yet.
-  # Review by 2026-11-16; remove once those owners move to zbus 6.
+  # The graph still reaches zbus 5 through tauri-plugin-notification,
+  # tauri-plugin-opener and tauri-plugin-single-instance, none of which accept
+  # zbus 6 yet. zbus is a Linux-only dependency; the app ships on macOS and
+  # Windows. The first three cover zbus_names, zvariant and zvariant_derive,
+  # which were folded into zbus 6; the last is fixed only from zbus 6.9.0, which
+  # the zbus 6 side of the graph uses.
+  # Review by 2027-01-28; remove once those plugins move to zbus 6.
   "RUSTSEC-2026-0370",
   "RUSTSEC-2026-0371",
   "RUSTSEC-2026-0372",
+  "RUSTSEC-2026-0724",
 ]
 
 [licenses]

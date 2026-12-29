@@ -20,7 +20,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -610,7 +610,7 @@ test(
   async () => {
     await assertProperty(
       "a generation's desired content follows its own content, and no projection write moves the decision's freshness",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 1, maxLength: 8 }),
         async (steps) => {
           await reset();

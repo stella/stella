@@ -12,6 +12,7 @@ import { Switch } from "@stll/ui/switch";
 
 import type { DesktopPlatform } from "../shared/shortcut-keys";
 import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
+import { DictationDetail } from "./DictationDetail";
 
 const WHILE_DICTATING = ["nothing", "lower", "pause"] as const;
 
@@ -54,9 +55,8 @@ export const DictationWhileDictatingRows = ({
   return (
     <>
       <SettingsRow
-        description={t("description")}
         id="dictation-while-dictating"
-        title={t("title")}
+        title={<DictationDetail detail={t("description")} title={t("title")} />}
       >
         <Select
           onValueChange={(value) => {
@@ -85,9 +85,14 @@ export const DictationWhileDictatingRows = ({
       {choice !== "nothing" && (
         <SettingsRow
           depth="nested"
-          description={t("speakersOnly.description")}
           id="dictation-speakers-only"
-          title={t("speakersOnly.title")}
+          title={
+            <DictationDetail
+              descriptionId={speakersIds.description}
+              detail={t("speakersOnly.description")}
+              title={t("speakersOnly.title")}
+            />
+          }
         >
           <Switch
             aria-describedby={speakersIds.description}

@@ -34,6 +34,7 @@ import type { ReviewTargetLanguage } from "@/api/lib/document-review/target-lang
 import { buildGroundedReviewFix } from "@/api/lib/grounded-review-fix";
 import type { GroundedReviewFix } from "@/api/lib/grounded-review-fix";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import type { NamedPassage } from "@/api/lib/workflow/cited-passages";
 import type { PreparedDocxFile } from "@/api/lib/workflow/generate-batch";
 import type {
   Position,
@@ -118,6 +119,8 @@ type GradingOutcome =
       verdict: VerdictTier | null;
       rationale: string | null;
       matchedRef?: VerdictMatchedRef;
+      /** The one passage the ideal wording replaces, when one is named. */
+      deviatingPassage?: NamedPassage;
     }
   | {
       status: "ungraded";
@@ -125,25 +128,41 @@ type GradingOutcome =
       rationale: string;
     };
 
+/** The block a grader's passage came from. The grader reads wording, not
+ *  blocks, so wording two cited blocks share names neither. */
+const blockIdOfPassage = (
+  citations: readonly ReviewFixAnchor[],
+  passage: string,
+): string | null => {
+  const blockIds = new Set(
+    citations.flatMap(({ blockId, text }) => (text === passage ? blockId : [])),
+  );
+  const [blockId] = blockIds;
+  return blockIds.size === 1 && blockId !== undefined ? blockId : null;
+};
+
 /**
  * A tier deviation proposes the position's ideal wording only where the
- * cited paragraphs identify every edit. A missing clause has no semantically
+ * cited paragraphs identify every edit, or the grader names the one it
+ * replaces. A missing clause has no semantically
  * verified insertion anchor, so it stays a finding until a reviewer chooses
  * where it belongs. Ideal language is authored, not generated, so one written
  * in another language than the document's yields a finding without a fix.
  */
 const buildTierFix = ({
   verdict,
+  deviatingPassage,
   citations,
   ideal,
   targetLanguage,
 }: {
   verdict: VerdictTier | null;
+  deviatingPassage: NamedPassage | undefined;
   citations: readonly ReviewFixAnchor[];
   ideal: string | undefined;
   targetLanguage: ReviewTargetLanguage;
 }): GroundedReviewFix | null => {
-  if (verdict !== "deviation") {
+  if (verdict !== "deviation" || deviatingPassage?.status === "not-cited") {
     return null;
   }
   return buildGroundedReviewFix({
@@ -151,6 +170,10 @@ const buildTierFix = ({
     proposedText: ideal,
     supportingEvidenceVerified: true,
     targetAnchors: citations,
+    deviatingBlockId:
+      deviatingPassage === undefined
+        ? null
+        : blockIdOfPassage(citations, deviatingPassage.text),
     targetLanguage,
   });
 };
@@ -276,11 +299,15 @@ const toGradedVerdict = (graded: {
   tier: VerdictTier;
   rationale: string;
   matchedRef?: VerdictMatchedRef;
+  deviatingPassage?: NamedPassage;
 }): GradingOutcome => ({
   status: "graded",
   verdict: graded.tier,
   rationale: graded.rationale,
   ...(graded.matchedRef === undefined ? {} : { matchedRef: graded.matchedRef }),
+  ...(graded.deviatingPassage === undefined
+    ? {}
+    : { deviatingPassage: graded.deviatingPassage }),
 });
 
 /**
@@ -536,6 +563,7 @@ const projectGrading = ({
           : { matchedRef: grading.matchedRef }),
         fix: buildTierFix({
           verdict: grading.verdict,
+          deviatingPassage: grading.deviatingPassage,
           citations,
           ideal,
           targetLanguage,

@@ -732,6 +732,93 @@ describe("online entry lifecycles", () => {
     ).toEqual([]);
   });
 
+  /**
+   * A repair of an earlier migration can need no index of a later one, so a
+   * declared order never closes a circle; and a run that builds only
+   * finalized entries has to find the repair among them.
+   */
+  const requiredRepairProblem = (
+    index: OnlineMigrationEntry,
+    repair: OnlineMigrationEntry,
+  ): string | undefined => {
+    const [first] = orderOnlineMigrationEntries([index, repair]);
+    // Entries older than the folder names have none, only a revision.
+    const inOneMigration =
+      repair.introducedBy !== undefined &&
+      repair.introducedBy === index.introducedBy;
+    if (first !== repair || inOneMigration) {
+      return `${index.id} needs ${repair.id}, which is not from an earlier migration`;
+    }
+    return index.lifecycle === ONLINE_LIFECYCLE.finalized &&
+      repair.lifecycle === ONLINE_LIFECYCLE.pending
+      ? `${index.id} is finalized before ${repair.id}`
+      : undefined;
+  };
+
+  test("an index waits only for an earlier repair, finalized no later than itself", () => {
+    const problems = ONLINE_MIGRATION_ENTRIES.flatMap((entry) => {
+      if (entry.type !== "indexes" || entry.requiredRepair === undefined) {
+        return [];
+      }
+      const id = entry.requiredRepair;
+      const repair = ONLINE_MIGRATION_ENTRIES.find(
+        (other) => other.id.replaceAll("-", "_") === id,
+      );
+      if (repair === undefined) {
+        return [`${entry.id} needs ${id}, which is not registered`];
+      }
+      // Rows refuse only a unique index, and repairs walk the others.
+      if (!entry.values.every(({ isUnique }) => isUnique)) {
+        return [`${entry.id} needs ${id}, but is not unique`];
+      }
+      const problem = requiredRepairProblem(entry, repair);
+      return problem === undefined ? [] : [problem];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  test("a later, equal or unfinished repair is refused", () => {
+    const repair = (order: FixtureOrder, lifecycle: OnlineLifecycle) =>
+      ({
+        id: "repairs-fixture",
+        ...order,
+        lifecycle,
+        type: "repairs",
+        values: [],
+      }) satisfies OnlineMigrationEntry;
+    const index = fixtureEntry("indexes-fixture", stamped("20261207000000"));
+    const finalizedIndex = {
+      ...index,
+      lifecycle: ONLINE_LIFECYCLE.finalized,
+    } satisfies OnlineMigrationEntry;
+    const { pending, finalized } = ONLINE_LIFECYCLE;
+    const earlier = stamped("20261206000000");
+    expect(requiredRepairProblem(index, repair(earlier, pending))).toBe(
+      undefined,
+    );
+    expect(requiredRepairProblem(index, repair({ revision: 1 }, pending))).toBe(
+      undefined,
+    );
+    expect(
+      requiredRepairProblem(finalizedIndex, repair(earlier, finalized)),
+    ).toBe(undefined);
+    for (const stamp of ["20261207000000", "20261208000000"]) {
+      expect(
+        requiredRepairProblem(index, repair(stamped(stamp), finalized)),
+      ).toContain("not from an earlier migration");
+    }
+    const legacyIndex = fixtureEntry("indexes-fixture", { revision: 2 });
+    expect(
+      requiredRepairProblem(legacyIndex, repair({ revision: 1 }, pending)),
+    ).toBe(undefined);
+    expect(
+      requiredRepairProblem(legacyIndex, repair({ revision: 3 }, pending)),
+    ).toContain("not from an earlier migration");
+    expect(
+      requiredRepairProblem(finalizedIndex, repair(earlier, pending)),
+    ).toContain("finalized before");
+  });
+
   // A finalized retirement runs in every migrate; it drops the legacy index
   // only once its replacements exist, so those must be built there too.
   test("a finalized replacement retires an index only for finalized replacements", () => {

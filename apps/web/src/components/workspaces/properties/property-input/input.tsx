@@ -168,6 +168,7 @@ export const PropertyPromptInput = ({
             placeholder ?? t("workspaces.properties.setPromptPlaceholder")
           }
           skillChips={SKILL_CHIP_CATALOG.team}
+          workspaceId={workspaceId}
           value={field.state.value}
           variant={variant}
         />

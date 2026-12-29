@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_LOCAL_RUN_STEP_MAX_BYTES } from "@stll/api-contract/chat-local-run-step-output";
 import { assertProperty } from "@stll/property-testing";
@@ -186,7 +186,7 @@ describe("credentials in ordinary output", () => {
     }
   });
 
-  test("redacting redacted text changes nothing", () => {
+  test("redacting redacted text changes nothing", async () => {
     const pieces = fc.constantFrom(
       ...Object.values(CREDENTIALS),
       ...ORDINARY_TEXT,
@@ -200,7 +200,7 @@ describe("credentials in ordinary output", () => {
       " ",
       "\n",
     );
-    assertProperty(
+    await assertProperty(
       "redacting redacted text changes nothing",
       fc.property(fc.array(pieces, { maxLength: 8 }), (parts) => {
         const once = sanitizeOutputCredentials(parts.join(""));
@@ -209,7 +209,7 @@ describe("credentials in ordinary output", () => {
     );
   });
 
-  test("a text's settled start reads the same whatever follows it", () => {
+  test("a text's settled start reads the same whatever follows it", async () => {
     const pieces = fc.constantFrom(
       ...Object.values(CREDENTIALS),
       ...ORDINARY_TEXT,
@@ -218,7 +218,7 @@ describe("credentials in ordinary output", () => {
       " ",
       "\n",
     );
-    assertProperty(
+    await assertProperty(
       "a text's settled start reads the same whatever follows it",
       fc.property(
         fc.array(pieces, { minLength: 1, maxLength: 5 }),

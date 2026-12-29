@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -174,7 +174,7 @@ describe("a search over a name and a code", () => {
   });
 });
 
-test("a ranked search keeps exactly the items a text of which matches", () => {
+test("a ranked search keeps exactly the items a text of which matches", async () => {
   const TEST_TEXT_LENGTH = 30;
   const TEST_COUNTRY_COUNT = 10;
   const text = fc
@@ -202,7 +202,7 @@ test("a ranked search keeps exactly the items a text of which matches", () => {
     foldSearchMatchText(field.toWellFormed()).includes(
       foldSearchMatchText(needle.trim().toWellFormed()),
     );
-  assertProperty(
+  await assertProperty(
     "a ranked search keeps exactly the items a text of which matches",
     fc.property(
       fc.array(fc.record({ name: text, code: text }), {

@@ -6,6 +6,8 @@ import * as v from "valibot";
 import { ENTITY_KINDS } from "@stll/api-contract";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { NO_ANNOUNCED_FIELDS } from "@/test-support/request-fields";
+
 import { readMatterOverview } from "./matter-overview";
 
 const document = (entityId: string) => ({
@@ -28,6 +30,7 @@ const task = (id: string) => ({
   matterId: "m1",
   matterName: "Matter",
   name: id,
+  updatedAt: "2026-10-20T08:00:00.000Z",
 });
 
 /** The overview over a server with `tasks` and `documents` to answer. */
@@ -51,6 +54,7 @@ const overviewFrom = async (answers: {
     source: {
       accessToken: async () => await Promise.resolve(Result.ok("token")),
       invalidate: () => undefined,
+      requestFields: NO_ANNOUNCED_FIELDS,
       session: () => ({
         clientId: "phone",
         issuer: "https://example.test/api/auth",

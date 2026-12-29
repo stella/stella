@@ -15,6 +15,7 @@ const FIXTURE =
 const PLAN_HELPER_TESTS = [
   "/apps/api/src/tests/query-plans/plan-walker.test.ts",
   "/apps/api/src/tests/query-perf/measurement.test.ts",
+  "/apps/api/src/tests/query-perf/plan-rows.test.ts",
 ];
 
 export default {

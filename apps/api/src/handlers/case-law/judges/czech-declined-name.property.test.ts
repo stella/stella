@@ -10,7 +10,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -127,11 +127,11 @@ describe("matchCzechDeclinedName", () => {
     }
   });
 
-  test("titles, spacing and word order do not move a match", () => {
+  test("titles, spacing and word order do not move a match", async () => {
     const entries = Object.entries(DECLENSIONS).flatMap(([fullName, forms]) =>
       forms.map((form) => ({ fullName, form })),
     );
-    assertProperty(
+    await assertProperty(
       "titles, spacing and word order do not move a match",
       fc.property(
         fc.constantFrom(...entries),
@@ -198,14 +198,14 @@ const exhaustivePairing = (
   );
 };
 
-test("name-part matching equals a distinct-part permutation", () => {
+test("name-part matching equals a distinct-part permutation", async () => {
   const part = fc
     .array(fc.constantFrom("jan", "jana", "svaton"), {
       maxLength: 3,
     })
     .map((stems) => new Set(stems));
   const name = fc.array(part, { maxLength: 5 });
-  assertProperty(
+  await assertProperty(
     "name-part matching equals a distinct-part permutation",
     fc.property(name, name, (left, right) => {
       expect(partsPair(left, right)).toBe(exhaustivePairing(left, right));

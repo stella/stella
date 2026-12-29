@@ -1,3 +1,4 @@
+// parser-output-unchanged: include the existing document identity in field diagnostics.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 // parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
@@ -36,6 +37,7 @@ export const courtListenerImport = {
         result,
       });
       recordPublisherFieldCoverage({
+        sourceDocumentId: result.sourceDocumentId,
         adapterKey: manifest.key,
         inventory: COURTLISTENER_SOURCE_FIELD_INVENTORY,
         observedFields:

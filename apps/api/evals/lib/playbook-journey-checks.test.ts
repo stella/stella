@@ -10,6 +10,7 @@ import {
 } from "./playbook-journey-checks";
 import type {
   ExpectedTiers,
+  FixExpectation,
   RunDetail,
   RunFinding,
 } from "./playbook-journey-checks";
@@ -20,6 +21,7 @@ const finding = ({
   rationale = "Meets the acceptable rules.",
   standardSource = "tiers",
   explanation,
+  citations = [{ blockId: "b-8" }],
   fix = null,
   suggestionId = null,
 }: {
@@ -28,6 +30,7 @@ const finding = ({
   rationale?: string | null;
   standardSource?: string;
   explanation?: { type: string };
+  citations?: { blockId: string }[];
   fix?: unknown;
   suggestionId?: string | null;
 } = {}): RunFinding => ({
@@ -42,6 +45,7 @@ const finding = ({
       standardSource,
       rationale,
       ...(explanation === undefined ? {} : { explanation }),
+      citations,
       fix,
     },
   },
@@ -69,7 +73,7 @@ const expected: ExpectedTiers = {
     "p-liability": ["deviation"],
   },
   reference: ["compliant", "not-applicable"],
-  fixPositionIds: new Set(["p-liability"]),
+  fixByPositionId: { "p-liability": "always" },
 };
 
 describe("checkRunProgress", () => {
@@ -213,6 +217,37 @@ describe("checkFindings", () => {
         expectFixes: false,
       }),
     ).toEqual([]);
+  });
+
+  test("excuses an absent fix only where the contract allows it and the finding cites several paragraphs", () => {
+    const problems = (
+      expectation: FixExpectation,
+      blockIds: string[],
+      fix: unknown = null,
+    ) =>
+      checkFindings({
+        findings: [
+          finding({
+            positionId: "p-liability",
+            verdict: "deviation",
+            citations: blockIds.map((blockId) => ({ blockId })),
+            fix,
+          }),
+        ],
+        expected: {
+          ...expected,
+          fixByPositionId: { "p-liability": expectation },
+        },
+        expectFixes: true,
+      });
+    const missingFix = ["p-liability: deviation without a proposed fix"];
+    expect(problems("one-cited", ["b-8", "b-9"])).toEqual([]);
+    expect(problems("one-cited", ["b-8", "b-8"])).toEqual(missingFix);
+    expect(problems("one-cited", [])).toEqual(missingFix);
+    expect(problems("one-cited", ["b-8", "b-9"], { ops: [] })).toEqual(
+      missingFix,
+    );
+    expect(problems("always", ["b-8", "b-9"])).toEqual(missingFix);
   });
 
   test("accepts not-applicable from a reference only when it was compared", () => {

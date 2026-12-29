@@ -144,7 +144,9 @@ test(
     await expect(
       search.locator(".layout-run-text", { hasText: PASSAGE }),
     ).toBeVisible(ready);
-    await expect(search.getByText("1 / 1", { exact: true })).toBeVisible(ready);
+    await expect(search.getByText("Match 1 of 1", { exact: true })).toBeVisible(
+      ready,
+    );
     await found.click(ready);
     await expect(page).toHaveURL(
       (url) =>

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   RESOURCE_TYPE,
@@ -18,7 +18,7 @@ import {
 import { CHAT_REF_INPUT_STATE } from "@/api/lib/chat/ref-token";
 
 describe("chat ref registry", () => {
-  test("never infers ref semantics from structured field names", () => {
+  test("never infers ref semantics from structured field names", async () => {
     const registry = createChatRefRegistry();
     const workspaceId = toSafeId<"workspace">("workspace-opaque");
     const entityId = toSafeId<"entity">("entity-opaque");
@@ -30,7 +30,7 @@ describe("chat ref registry", () => {
     const contactRef = registry.toContactRef(contactId);
     const refs = [matterRef, entityRef, propertyRef, contactRef];
 
-    assertProperty(
+    await assertProperty(
       "never infers ref semantics from structured field names",
       fc.property(
         fc.constantFrom(...refs),
@@ -283,10 +283,10 @@ describe("chat ref registry", () => {
     );
   });
 
-  test("mints distinct refs for arbitrary opaque entity identity tuples", () => {
+  test("mints distinct refs for arbitrary opaque entity identity tuples", async () => {
     const segment = fc.stringMatching(/^[a-z0-9]{1,12}$/u);
 
-    assertProperty(
+    await assertProperty(
       "mints distinct refs for arbitrary opaque entity identity tuples",
       fc.property(segment, segment, segment, (a, b, c) => {
         const registry = createChatRefRegistry();

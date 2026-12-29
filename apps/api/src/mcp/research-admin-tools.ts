@@ -1170,8 +1170,10 @@ const handleUpdateOrganizationSettingsTool: TypedMcpToolHandler<
       "mcp.handleUpdateOrganizationSettingsTool.updated_error",
     );
   }
+  // Activity protection can only be changed in Settings.
+  const { protectAiActivity: _activity, ...settings } = updated.value;
   return toolDataResult(
-    projectionPayload(UPDATE_ORGANIZATION_SETTINGS_PROJECTION, updated.value),
+    projectionPayload(UPDATE_ORGANIZATION_SETTINGS_PROJECTION, settings),
   );
 };
 

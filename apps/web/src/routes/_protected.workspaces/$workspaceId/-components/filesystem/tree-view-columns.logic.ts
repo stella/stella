@@ -10,7 +10,10 @@ import type { WorkspaceProperty } from "@/lib/types";
  */
 
 /** One tree row; the virtualizer's estimate and the face's row height. */
-export const FILESYSTEM_ROW_HEIGHT_PX = 36;
+export const FILESYSTEM_ROW_HEIGHT_PX = 48;
+export const FILESYSTEM_COMPACT_ROW_HEIGHT_PX = 72;
+export const FILESYSTEM_NAME_MIN_PX = 256;
+export const filesCompact = (width: number) => width > 0 && width < 624;
 
 export const FILESYSTEM_CREATED_BY_ID =
   "_created-by" satisfies InternalPropertyId;
@@ -88,12 +91,20 @@ export const resolveExtraColumns = (
   return cols;
 };
 
+/** The file itself is Name. Keep all three built-in metadata columns. */
+export const standardFilesHiddenProperties = (
+  properties: readonly Pick<WorkspaceProperty, "id" | "content">[],
+) =>
+  properties
+    .filter((property) => property.content.type !== "file")
+    .map((property) => property.id);
+
 export const NAME_COL_ID = "__name__";
 export const DEFAULT_EXTRA_WIDTH_PX = 128;
 /** The narrowest a column gets, by a drag or by yielding to a narrow view. */
 export const MIN_COLUMN_WIDTH_PX = 80;
 /** The narrowest the Name column gets before the tree scrolls sideways. */
-const NAME_MIN_WIDTH = "10rem";
+const NAME_MIN_WIDTH = `${FILESYSTEM_NAME_MIN_PX}px`;
 /** The width the Name column keeps until every other column is at its minimum. */
 const NAME_PREFERRED_WIDTH = "20rem";
 /** The gap between two columns: `gap-x-4` in the tree's grid classes. */
@@ -123,7 +134,11 @@ const ACTIONS_COL_RE = / 2rem$/u;
 export const buildGridTemplate = (
   extraColumns: readonly Pick<ExtraColumn, "id">[],
   widths: Readonly<Record<string, number>>,
+  listWidth = 0,
 ): string => {
+  if (filesCompact(listWidth)) {
+    return "minmax(0px, 1fr) 2rem";
+  }
   const extraTracks = extraColumns.map(({ id }) => {
     const stored = widths[id];
     return stored === undefined
@@ -145,7 +160,7 @@ export const buildGridTemplate = (
   const nameTrack =
     nameWidth === undefined
       ? `minmax(clamp(${NAME_MIN_WIDTH}, calc(100cqi - ${extraMinimumPx}px - ${spacingRem}rem), ${NAME_PREFERRED_WIDTH}), 1fr)`
-      : `${nameWidth}px`;
+      : `${Math.max(FILESYSTEM_NAME_MIN_PX, Math.min(nameWidth, listWidth && extraColumns.length > 0 ? listWidth - 224 : nameWidth))}px`;
   return [
     nameTrack,
     ...extraTracks.map(({ track }) => track),

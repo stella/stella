@@ -7,10 +7,8 @@ import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import { mayWriteSkill } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -79,12 +77,7 @@ export const loadWritableProposal = async (
   }
   if (
     proposal.authorId !== userId &&
-    !canManageSkill({
-      skill: loaded.value,
-      memberRole,
-      userId,
-      spends: "update",
-    })
+    !mayWriteSkill({ memberRole, skill: loaded.value, write: "edit" })
   ) {
     return Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
   }
@@ -124,14 +117,7 @@ export const authorizeProposalWrite = async ({
     if (visible.isErr()) {
       return Result.err(proposalNotFound());
     }
-    if (
-      !canManageSkill({
-        skill: visible.value,
-        memberRole,
-        userId,
-        spends: "update",
-      })
-    ) {
+    if (!mayWriteSkill({ memberRole, skill: visible.value, write: "edit" })) {
       const [proposal] = await tx
         .select({ authorId: agentSkillProposals.authorId })
         .from(agentSkillProposals)

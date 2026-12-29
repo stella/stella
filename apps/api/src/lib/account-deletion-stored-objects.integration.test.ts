@@ -149,6 +149,18 @@ describe("account deletion queues the objects of every row it deletes", () => {
       desktopSession({ fileType: "xlsx", ...updatedAt }),
       // Its row names no checkpoint, but the object is still retained.
       desktopSession({ fileType: "pptx", closedAt: sql`now()` }),
+      // A kept draft goes at once too, its document deleted or not.
+      {
+        ...desktopSession({
+          fileType: "docx",
+          closedAt: sql`now()`,
+          ...updatedAt,
+        }),
+        entityId: null,
+        baseVersionId: null,
+        status: "revoked" as const,
+        closeReason: "document_deleted" as const,
+      },
     ];
     const without = desktopSession({ fileType: "docx" });
     const late = desktopSession({ fileType: "docx", ...updatedAt });

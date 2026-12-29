@@ -62,6 +62,9 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/settings", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),
+  staticRoute("/settings/account/activity", {
+    expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
+  }),
   staticRoute("/settings/account/beta", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),
@@ -79,6 +82,9 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
       kind: "redirectsTo",
       to: "/settings/organization/general",
     },
+  }),
+  staticRoute("/settings/organization/activity", {
+    expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),
   staticRoute("/settings/organization/general"),
   staticRoute("/settings/organization/ai"),
@@ -285,6 +291,10 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
     },
   }),
   staticRoute("/knowledge/library"),
+  {
+    template: "/workspaces/$workspaceId/saved-drafts",
+    path: (world) => `/workspaces/${world.workspace.id}/saved-drafts`,
+  },
 ];
 
 // The routes the phone layout walk visits. Redirect aliases are skipped: each

@@ -8,7 +8,6 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
@@ -25,6 +24,7 @@ import { usageEntitlementOptions } from "@/lib/usage-queries";
 import type { UsageEntitlement } from "@/lib/usage-queries";
 import { UsagePlansCard } from "@/routes/_protected.settings/organization/-components/organization/usage-plans-card";
 
+import { ActivityLink } from "./-components/monthly-activity-link";
 import {
   ActiveEntitlementCardFace,
   EntitlementPending,
@@ -73,11 +73,7 @@ export function UsageSettingsPage() {
       content = (
         <>
           <QueryViewFeedback view={entitlementView} />
-          {data?.entitlement ? (
-            <ActiveEntitlementCard data={data} />
-          ) : (
-            <EmptyStateCard />
-          )}
+          {data?.entitlement ? <ActiveEntitlementCard data={data} /> : null}
         </>
       );
       break;
@@ -95,6 +91,7 @@ export function UsageSettingsPage() {
         />
       }
     >
+      <ActivityLink audience="organization" />
       {content}
     </UsageShell>
   );
@@ -197,19 +194,6 @@ function ManageUsageButton() {
     >
       {t("settings.organization.usageManage")}
     </Button>
-  );
-}
-
-function EmptyStateCard() {
-  const t = useTranslations();
-  return (
-    <SettingsSection title={t("settings.organization.usageEmptyTitle")}>
-      <SettingsPanel>
-        <p className="text-muted-foreground text-sm">
-          {t("settings.organization.usageEmptyDescription")}
-        </p>
-      </SettingsPanel>
-    </SettingsSection>
   );
 }
 

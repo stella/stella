@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -31,8 +31,8 @@ test("organization data can occupy its own admitted first part", () => {
   }
 });
 
-test("export part packing preserves admission for individually admitted units", () => {
-  assertProperty(
+test("export part packing preserves admission for individually admitted units", async () => {
+  await assertProperty(
     "export part packing preserves admission for individually admitted units",
     fc.property(
       fc.record({

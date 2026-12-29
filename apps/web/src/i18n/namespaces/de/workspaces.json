@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Anhang abgewiesen",
         "authenticationFailed": "Authentifizierung der Zustellung fehlgeschlagen",
+        "checkUnavailable": "Konnte noch nicht geprüft werden",
         "malformedMessage": "Nachricht konnte nicht gelesen werden",
         "messageTooLarge": "Nachricht zu groß",
         "revokedAddress": "E-Mail-Adresse widerrufen",
         "unauthorizedSender": "Absender nicht berechtigt",
         "unknownRecipient": "Unbekannter Empfänger"
-      },
-      "title": "Abgewiesene Zustellungen"
+      }
     },
     "emptyDescription": "An diese Akte gesendete E-Mails liegen hier samt Anhängen, sodass niemand ein Postfach durchsuchen muss.",
     "filers": "Einreicher",
@@ -204,6 +204,8 @@
     "compareRedlineUnavailable": "Der Vergleich wurde gespeichert, seine Datei konnte jedoch nicht geöffnet werden. Aktualisieren Sie den Versionsverlauf, um es erneut zu versuchen.",
     "compareRequestFailed": "Die Versionen konnten nicht verglichen werden.",
     "compareTo": "Vergleichen mit",
+    "compareUnresolvedBase": "{count, plural, one {# nachverfolgte Änderung in der Basisversion konnte weder angenommen noch abgelehnt werden und ist dort noch enthalten.} other {# nachverfolgte Änderungen in der Basisversion konnten weder angenommen noch abgelehnt werden und sind dort noch enthalten.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# nachverfolgte Änderung in der Zielversion konnte weder angenommen noch abgelehnt werden und ist dort noch enthalten.} other {# nachverfolgte Änderungen in der Zielversion konnten weder angenommen noch abgelehnt werden und sind dort noch enthalten.}}",
     "compareUnsupported": "{count, plural, one {# Teil nicht verglichen} other {# Teile nicht verglichen}}",
     "compareUnsupportedDescription": "Diese Dokumentteile wurden nicht verglichen:",
     "compareUnsupportedReasons": {
@@ -245,7 +247,11 @@
     "noLabel": "Keine Bezeichnung",
     "peopleInDocument": "{count, plural, one {# Person im Dokument} other {# Personen im Dokument}}",
     "recoveryDraftExpiry": "Kopie bis {expiresAt} herunterladen.",
+    "recoveryDraftKeptUntil": "Verfügbar bis {keptUntil}",
+    "recoveryDraftSavedAt": "Gespeichert am {savedAt}",
+    "recoveryDraftStartedFrom": "Ausgehend von Version {version, number}",
     "recoveryDrafts": "Gespeicherte Entwürfe",
+    "recoveryDraftsEmpty": "In dieser Akte gibt es keine gespeicherten Entwürfe für Sie.",
     "recoveryDraftsFailed": "Gespeicherte Entwürfe konnten nicht geladen werden.",
     "redlinePreview": "Nachverfolgte Änderungen",
     "removeLabel": "Bezeichnung entfernen",
@@ -268,9 +274,6 @@
     "wordsRemoved": "Wörter entfernt"
   },
   "inbox": {
-    "ask": "Dazu fragen",
-    "askPrompt": "Erkläre mir diesen Posteingangseintrag und was ich als Nächstes tun sollte.\n\n{title}\n{summary}",
-    "assignTo": "Zuweisen an",
     "confidence": "{percent} Konfidenz",
     "dismissReason": "Grund (optional)",
     "evidence": {
@@ -281,7 +284,6 @@
       "dueAt": "Fällig",
       "findings": "Feststellungen",
       "hearingType": "Art des Termins",
-      "noAttachments": "Keine Anhänge",
       "previous": "Zuvor",
       "quote": "Zitierte Stelle",
       "title": "Belege",
@@ -302,6 +304,7 @@
       "source": "Externe Quelle"
     },
     "personal": {
+      "answeredElsewhere": "Dieser Eintrag wartet nicht mehr auf Sie. Möglicherweise hat ihn inzwischen jemand anderes erledigt.",
       "asks": "{name} bittet Sie darum",
       "bringBack": "Zurückholen",
       "empty": "Im Moment steht für Sie nichts an.",
@@ -312,7 +315,6 @@
       "newHearing": "Neue Terminsmitteilung",
       "nextDays": "Nächste 7 Tage",
       "noDate": "Ohne Datum",
-      "openTask": "Aufgabe öffnen",
       "optionalDate": "Fällig am (optional)",
       "passOn": "Weitergeben",
       "passedBy": "Von {name} weitergegeben",
@@ -337,9 +339,6 @@
       "notice": "Hinweis",
       "warning": "Warnung"
     },
-    "snooze": "Zurückstellen",
-    "snoozeNextWeek": "Bis nächste Woche",
-    "snoozeTomorrow": "Bis morgen",
     "snoozedUntil": "Zurückgestellt bis {date}",
     "suggestion": {
       "assign": "Zuweisen"
@@ -402,6 +401,7 @@
       "choose": "Auswählen",
       "compareDescription": "Einen Vergleich der SharePoint-Version mit der hier gespeicherten Version als Version zur Prüfung speichern. Die aktuelle Version ändert sich nicht.",
       "compared": "Vergleich als Version {versionNumber, number} gespeichert.",
+      "comparedUnresolved": "{count, plural, one {# nachverfolgte Änderung konnte weder angenommen noch abgelehnt werden und ist in den verglichenen Versionen noch enthalten.} other {# nachverfolgte Änderungen konnten weder angenommen noch abgelehnt werden und sind in den verglichenen Versionen noch enthalten.}}",
       "copyNotSaved": "Die Kopie wurde nicht in SharePoint gespeichert",
       "dismiss": "Aktuelle Version behalten",
       "dismissDescription": "Das Dokument bleibt, wie es jetzt ist. Ihre Version bleibt im Versionsverlauf.",
@@ -591,7 +591,9 @@
     "hardDeadline": "Verbindliche Frist",
     "hardDeadlineOverdue": "Verbindliche Frist überschritten",
     "linkEntity": "Element verknüpfen",
+    "linkFailed": "Der Eintrag konnte nicht verknüpft werden",
     "linkedEntities": "Verknüpfte Elemente",
+    "links": "Verknüpfungen",
     "markDone": "Als erledigt markieren",
     "myTasksTitle": "Meine Aufgaben",
     "myWorkTitle": "Meine Arbeit",
@@ -992,7 +994,9 @@
       "fileCount": "{count, plural, one {# Datei} other {# Dateien}}",
       "matchingFileCount": "{count, plural, one {# passende Datei} other {# passende Dateien}}",
       "moveToRoot": "Hier ablegen, um auf die oberste Ebene zu verschieben",
-      "newSubfolder": "Neuer Unterordner"
+      "newSubfolder": "Neuer Unterordner",
+      "sharedColumns": "Alle, die diese Ansicht nutzen, sehen die Änderungen.",
+      "standardColumns": "Standardspalten verwenden"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# Aktivität} other {# Aktivitäten}}",
         "sources": {
-          "chat": "Chat-Unterhaltung",
           "mcp": "Verbundenes Werkzeug"
         },
         "targetDeleted": "gelöscht",
@@ -1742,6 +1745,10 @@
         "startDate": "Startdatum",
         "week": "Woche"
       },
+      "unknownFilter": "Unbekannter Filter oder Gruppe",
+      "unknownFilterDetail": "Unbekannte Filter und ihre gesamten Gruppen werden ausgelassen. „Entfernen“ löscht sie alle.",
+      "unknownFilterNotApplied": "Ein Filter oder eine ganze Gruppe wurde nicht angewendet.",
+      "unknownFiltersNotApplied": "Einige Filter oder ganze Gruppen wurden nicht angewendet.",
       "useTemplate": "Voreinstellung verwenden…",
       "view": "Ansicht",
       "viewSettings": "Ansichtseinstellungen",

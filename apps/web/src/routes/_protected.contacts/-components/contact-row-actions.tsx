@@ -6,8 +6,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
-import { EllipsisVerticalIcon } from "@stll/ui/icons";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { Trash2Icon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
 import { usePermissions } from "@/hooks/use-permissions";
@@ -21,8 +20,8 @@ type ContactRowActionsProps = {
 };
 
 /**
- * The row's actions menu. The icon-size trigger is named by `aria-label`,
- * which the Button also shows as its tooltip.
+ * The row's one action. The icon-size button is named by `aria-label`, which
+ * the Button also shows as its tooltip.
  */
 export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
   const t = useTranslations();
@@ -64,26 +63,19 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
 
   return (
     <div className="flex justify-end">
-      <Menu>
-        <MenuTrigger
-          aria-label={t("common.actions")}
-          className="opacity-0! transition-opacity group-hover:opacity-100! focus-visible:opacity-100! data-popup-open:opacity-100! pointer-coarse:opacity-100!"
-          render={<Button size="icon-xs" variant="ghost" />}
+      {canDeleteContact && (
+        <Button
+          aria-label={t("contacts.deleteContact")}
+          className="opacity-0! transition-opacity group-hover:opacity-100! focus-visible:opacity-100! pointer-coarse:opacity-100!"
+          disabled={deleteContact.isPending}
+          disabledReason={t("common.deleting")}
+          onClick={handleDeleteOpen}
+          size="icon-xs"
+          variant="ghost"
         >
-          <EllipsisVerticalIcon />
-        </MenuTrigger>
-        <MenuPopup>
-          {canDeleteContact && (
-            <MenuItem
-              disabled={deleteContact.isPending}
-              onClick={handleDeleteOpen}
-              variant="destructive"
-            >
-              {t("contacts.deleteContact")}
-            </MenuItem>
-          )}
-        </MenuPopup>
-      </Menu>
+          <Trash2Icon />
+        </Button>
+      )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmLabel={t("common.delete")}

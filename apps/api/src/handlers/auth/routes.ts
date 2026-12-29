@@ -1,3 +1,4 @@
+import { ANNOUNCED_REQUEST_FIELDS } from "@stll/api-contract/announced-request-fields";
 import { discoverSsoBodySchema } from "@stll/api-contract/sso";
 import type { AuthSocialProviderId } from "@stll/auth-model";
 
@@ -86,6 +87,7 @@ const authCapabilities = defineEndpoint.public(
       // suppresses): account settings read this to decide whether an emailed
       // confirmation step is part of a flow.
       transactionalEmail: isTransactionalEmailConfigured(),
+      requestFields: ANNOUNCED_REQUEST_FIELDS,
     };
   },
 );

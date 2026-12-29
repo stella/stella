@@ -20,11 +20,13 @@ testPostgresWriteWorkflow(
         authorId,
         peerId,
         raceDeletion,
+        grantEditing,
       }) => {
         const resolve = (input: ReturnType<typeof context>) =>
           createTestHandlerContext<
             Parameters<typeof updateSkillComment.handler>[0]
           >({ ...input, body: { resolved: true } });
+        await grantEditing();
         await verify({
           read,
           before,

@@ -26,7 +26,7 @@ use cpal::{
   FromSample, SizedSample,
   traits::{DeviceTrait, HostTrait, StreamTrait},
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::{
   clipboard,
@@ -359,16 +359,20 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
       .as_ref()
       .map_or(WORKER_IDLE, |current| listen_every(current.capture.opening));
     match commands.recv_timeout(wait) {
-      Ok(Command::Key(id, action)) => {
+      Ok(Command::Key(id, action, account)) => {
         active = match active.take() {
           Some(current) if current.id == id => act(app, current, action, &mut worker),
-          None if action == Action::Start => press(app, id, &mut worker),
+          None if action == Action::UnrecordedTap => {
+            dictation_preview::show_hint(app, id);
+            None
+          }
+          None if action == Action::Start => press(app, id, account, &mut worker),
           Some(current) if action == Action::Start => {
             // The key's gesture is the one source of what the key did: a
             // dictation it no longer knows goes.
             tracing::warn!("dictation started while another was recording");
             cancel(app, current, &mut worker);
-            press(app, id, &mut worker)
+            press(app, id, account, &mut worker)
           }
           // An action for a dictation that already ended.
           other => other,
@@ -409,7 +413,12 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
 
 /// Starts dictation `id`; `None` when it cannot record, and then the key's
 /// gesture is told it ended.
-fn press(app: &AppHandle, id: DictationId, worker: &mut LocalSpeech) -> Option<Active> {
+fn press(
+  app: &AppHandle,
+  id: DictationId,
+  account: Option<crate::dictation_ai::Binding>,
+  worker: &mut LocalSpeech,
+) -> Option<Active> {
   let trace = Trace::pressed();
   // Read first, closest to the press.
   let continues = dictation_continuation::at_press();
@@ -432,7 +441,7 @@ fn press(app: &AppHandle, id: DictationId, worker: &mut LocalSpeech) -> Option<A
   }
   let model = dictation::start_recording(app);
   dictation_preview::start(app);
-  match begin(app, model, focus.as_ref(), worker) {
+  match begin(app, model, focus.as_ref(), account, worker) {
     Ok(capture) => {
       // Read once recording runs, so it never delays capture; the context
       // is where the speaker pressed the shortcut.
@@ -470,7 +479,7 @@ fn act(
 ) -> Option<Active> {
   match action {
     // A repeated start of this dictation.
-    Action::Start => Some(active),
+    Action::Start | Action::UnrecordedTap => Some(active),
     Action::Confirm => {
       active.open(app, OpeningEvent::HoldReached);
       active.warm_up(app);
@@ -496,8 +505,12 @@ fn act(
       None
     }
     // Escape, a tap or a shortcut on the key: nothing is transcribed.
-    Action::Cancel | Action::Discard => {
+    Action::Cancel | Action::Discard | Action::SingleTap => {
+      let id = active.id;
       cancel(app, active, worker);
+      if action == Action::SingleTap {
+        dictation_preview::show_hint(app, id);
+      }
       None
     }
   }
@@ -627,7 +640,10 @@ fn log_hold(
 /// Discards a dictation in progress and logs it as cancelled.
 fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   let Active {
-    capture, mut trace, ..
+    id,
+    capture,
+    mut trace,
+    ..
   } = active;
   let held = trace.release();
   let frames = capture.recorded + capture.recorder.waiting_frames();
@@ -640,7 +656,8 @@ fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   );
   capture.cancel(worker);
   dictation::set_phase(app, Phase::Idle);
-  end(app, &trace, Outcome::Cancelled, None);
+  dictation_preview::discard(app, id);
+  log_end(&trace, Outcome::Cancelled, None);
 }
 
 /// Logs how the dictation ended; whatever the end, the preview goes.
@@ -651,6 +668,10 @@ fn end(
   moved: Option<dictation_focus::Moved>,
 ) {
   dictation_preview::end(app);
+  log_end(trace, outcome, moved);
+}
+
+fn log_end(trace: &Trace, outcome: Outcome, moved: Option<dictation_focus::Moved>) {
   Line::End {
     duration: trace.since_press(),
     outcome,
@@ -683,7 +704,7 @@ struct Capture {
   /// The phrases that finish the dictation once it is hands-free.
   stop_phrases: Vec<String>,
   /// The account the dictation started for, and its custom words.
-  account: Option<String>,
+  account: Option<crate::dictation_ai::Binding>,
   custom_words: Vec<crate::dictation_words::CustomWord>,
 }
 
@@ -741,6 +762,7 @@ fn begin(
   app: &AppHandle,
   model: Option<PathBuf>,
   focus: Option<&FocusTarget>,
+  account: Option<crate::dictation_ai::Binding>,
   worker: &mut LocalSpeech,
 ) -> Result<Capture, Failure> {
   // stella AI transcribes without the speech model on this computer.
@@ -751,6 +773,16 @@ fn begin(
   if !dictation_input::request_access() {
     return Err(Failure::Accessibility);
   }
+  // Keep this binding through every replacement and retry. A missing
+  // grant can still use the same local fallback as a refused upload.
+  let gates = app.state::<crate::feature_gate::FeatureGates>();
+  let account = account.filter(|pressed| gates.dictation_ai(pressed, false).is_some());
+  let initial = match destination {
+    Destination::Local => Destination::Local,
+    Destination::Cloud => tauri::async_runtime::block_on(
+      dictation_cloud::before_capture(&gates, account.as_ref(), model.is_some()),
+    )?,
+  };
   let recorder =
     Recorder::start_with_meter(dictation::microphone_choice(), app.clone())
       .ok_or(Failure::Microphone)?;
@@ -765,18 +797,20 @@ fn begin(
   } = dictation::for_app(app, focus);
   let local_installed = model.is_some();
   let stop_phrases = dictation::stop_phrases(app, &language.speaker);
-  // The account the dictation starts for: every pass after it uses that
-  // account's words, forms and fixes, even if another account is linked
-  // while it runs.
-  let account = crate::dictation_words::dictation_namespace(app);
   let custom_words = account
-    .as_deref()
-    .map(crate::dictation_words::custom_words_for)
+    .as_ref()
+    .map(|(_, namespace)| crate::dictation_words::custom_words_for(namespace))
     .unwrap_or_default();
   let words = words_of(&custom_words);
   let vocabulary = crate::dictation_words::local_vocabulary(&words);
-  let mut cloud = CloudSession::new(app.clone(), cloud_model, language.hint, words);
-  if destination == Destination::Cloud {
+  let mut cloud = CloudSession::new(
+    app.clone(),
+    account.clone(),
+    cloud_model,
+    language.hint,
+    words,
+  );
+  if initial == Destination::Cloud {
     // Beside recording, so no request waits for the list after the release.
     cloud.look_up_models();
   }
@@ -795,8 +829,11 @@ fn begin(
       focus: focus.cloned(),
     },
   };
-  let transcription = Transcription::new(engines, destination, local_installed)
+  let mut transcription = Transcription::new(engines, destination, local_installed)
     .listening_for(stop_phrases.clone());
+  if initial != destination {
+    transcription.use_local_fallback();
+  }
   let live = Live::start(transcription, recorder.rate, cancelled).map_err(|error| {
     tracing::warn!(%error, "dictation transcription failed to start");
     dictation_cloud::failure(destination, local_installed)
@@ -949,9 +986,9 @@ fn finish(
   };
   // The speaker's learned fixes go first, whether cleanup is on or off, so
   // cleanup and the custom words see the words as the speaker writes them.
-  let learned = account.as_deref().map_or_else(
+  let learned = account.as_ref().map_or_else(
     || text.to_string(),
-    |account| crate::dictation_learned::apply_for(account, text),
+    |(_, namespace)| crate::dictation_learned::apply_for(namespace, text),
   );
   // The forms the speaker says a custom word is misheard as are their own
   // rewrite too, written as the word whether cleanup is on or off.
@@ -994,7 +1031,7 @@ fn finish(
         &language.speaker,
         &words,
         context,
-        dictation::cleanup_form(app),
+        account.as_ref(),
         &asked,
       )
     } else {

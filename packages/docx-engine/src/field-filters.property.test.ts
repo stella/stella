@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import {
@@ -178,8 +178,8 @@ const asDocumentSaysIt = (original: FieldMeta): FieldMeta => {
 };
 
 describe("a field and its filter chain are one round trip", () => {
-  test("the chain a field writes reads back as that field", () => {
-    assertProperty(
+  test("the chain a field writes reads back as that field", async () => {
+    await assertProperty(
       "the chain a field writes reads back as that field",
       fc.property(field, (original) => {
         const filters = filtersFromFieldConfig(original);
@@ -195,8 +195,8 @@ describe("a field and its filter chain are one round trip", () => {
     );
   });
 
-  test("the chain survives the marker text it is written into", () => {
-    assertProperty(
+  test("the chain survives the marker text it is written into", async () => {
+    await assertProperty(
       "the chain survives the marker text it is written into",
       fc.property(field, (original) => {
         const filters = filtersFromFieldConfig(original);
@@ -212,8 +212,8 @@ describe("a field and its filter chain are one round trip", () => {
     );
   });
 
-  test("a field the document already declares is a fixed point of the writer", () => {
-    assertProperty(
+  test("a field the document already declares is a fixed point of the writer", async () => {
+    await assertProperty(
       "a field the document already declares is a fixed point of the writer",
       fc.property(field, (original) => {
         const once = filtersFromFieldConfig(original);

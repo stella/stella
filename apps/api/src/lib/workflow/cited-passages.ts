@@ -52,6 +52,8 @@ export const verifiedPassageTexts = (
   return texts;
 };
 
+const passageLabel = (index: number): string => `P${String(index + 1)}`;
+
 type SharedPassages<Item> = {
   /** One entry per distinct passage; its number is its index plus one. */
   unique: string[];
@@ -76,8 +78,8 @@ export const sharePassages = <Item extends { passages: readonly string[] }>(
       }
       let label = labelByText.get(text);
       if (label === undefined) {
+        label = passageLabel(unique.length);
         unique.push(text);
-        label = `P${String(unique.length)}`;
         labelByText.set(text, label);
       }
       labels.add(label);
@@ -87,11 +89,39 @@ export const sharePassages = <Item extends { passages: readonly string[] }>(
   return { unique, labeled };
 };
 
+type PassageNamedByArgs = {
+  shared: SharedPassages<unknown>;
+  /** Index of the item in the list the passages were shared from. */
+  itemIndex: number;
+  label: string;
+};
+
+/** `not-cited`: the label is not one the item lists, so the grader's answer
+ *  contradicts what it was shown. */
+export type NamedPassage =
+  { status: "cited"; text: string } | { status: "not-cited" };
+
+/** The passage a grader's label names, only when that item lists the label:
+ *  another item's passage says nothing about this one. */
+export const passageNamedBy = ({
+  shared: { unique, labeled },
+  itemIndex,
+  label,
+}: PassageNamedByArgs): NamedPassage => {
+  const text =
+    labeled.at(itemIndex)?.labels.includes(label) === true
+      ? unique.find((_, index) => passageLabel(index) === label)
+      : undefined;
+  return text === undefined
+    ? { status: "not-cited" }
+    : { status: "cited", text };
+};
+
 export const buildPassageListMessage = (unique: readonly string[]): string =>
   [
     "Contract passages, each one exact text from the contract:",
     ...unique.map(
       (text, index) =>
-        `P${String(index + 1)}:\n${sanitizeForPrompt(untrustedText(text))}`,
+        `${passageLabel(index)}:\n${sanitizeForPrompt(untrustedText(text))}`,
     ),
   ].join("\n");

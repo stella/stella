@@ -92,10 +92,10 @@ import {
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
   type McpAccessRefusalError,
-  McpAuthenticationError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
   type McpOrganizationRefusal,
+  McpRunEndedError,
 } from "@/api/mcp/errors";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
@@ -482,6 +482,14 @@ const MCP_ACCESS_DENIALS = {
     message: "Forbidden",
     status: 403,
   },
+  // A run's token once the run ended. The token verifies, so a 401 would send
+  // the client after a new one; the refusal's own message, which says that the
+  // run is over, is sent.
+  run_ended: {
+    challengeError: "none",
+    message: "Forbidden",
+    status: 403,
+  },
 } as const satisfies Record<McpOrganizationRefusal, unknown> &
   Record<string, unknown>;
 
@@ -494,6 +502,7 @@ type McpAccessDenial = keyof typeof MCP_ACCESS_DENIALS;
  */
 const MCP_DENIAL_BY_REFUSAL = {
   McpAuthenticationError: "invalid_token",
+  McpRunEndedError: "run_ended",
   McpOrganizationAccessError: "organization_forbidden",
 } as const satisfies Record<McpAccessRefusalError["_tag"], McpAccessDenial>;
 
@@ -508,6 +517,12 @@ const accessRefusalDenial = (
 ): { denial: McpAccessDenial; message?: string } | undefined => {
   if (!isTaggedError(error) || !isMcpAccessRefusalTag(error._tag)) {
     return undefined;
+  }
+  if (McpRunEndedError.is(error)) {
+    return {
+      denial: MCP_DENIAL_BY_REFUSAL[error._tag],
+      message: error.message,
+    };
   }
   if (McpOrganizationAccessError.is(error) && error.refusal !== undefined) {
     return { denial: error.refusal, message: error.message };
@@ -711,6 +726,8 @@ type McpFactoryState = {
   signal: AbortSignal;
   context: McpRequestResources;
   registryVersion?: string;
+  /** Errors the SDK handler reports before its response is known. */
+  pendingReports?: Error[] | undefined;
   session: AdmittedMcpSession;
 };
 
@@ -1011,9 +1028,9 @@ const authenticatedMcpStream = ({
           // organization's two-factor requirement).
           return await admitStreamMember(again.value, request);
         }
-        return again.error instanceof McpAuthenticationError
-          ? false
-          : await Promise.reject(again.error);
+        return accessRefusalDenial(again.error) === undefined
+          ? await Promise.reject(again.error)
+          : false;
       },
     },
   };
@@ -1602,6 +1619,15 @@ export const createMcpHttpRequestHandler = ({
   // shape is a compatibility promise, not an implementation detail; legacy
   // traffic is served below instead.
   const handlers = new Map<McpMode, McpHttpHandler>();
+  const captureHandlerError = (error: Error, mode: McpMode): void => {
+    captureError(
+      error,
+      handlerErrorContext(
+        "createMcpHttpRequestHandler.handlerForMode.handler.error",
+        { phase: "transport", mode, source: "mcp" },
+      ),
+    );
+  };
   const handlerForMode = (mode: McpMode): McpHttpHandler => {
     const existing = handlers.get(mode);
     if (existing) {
@@ -1624,19 +1650,54 @@ export const createMcpHttpRequestHandler = ({
         // internally, so they never reach the outer transport catch. Preserve
         // the endpoint's observability contract through the handler's reporting
         // hook; the response is normalized to the retryable contract below.
+        // Reports are held until the response tells a refusal from a fault.
         onerror: (error) => {
-          captureError(
-            error,
-            handlerErrorContext(
-              "createMcpHttpRequestHandler.handlerForMode.handler.error",
-              { phase: "transport", mode, source: "mcp" },
-            ),
-          );
+          const pending = factoryState.getStore()?.pendingReports;
+          if (pending === undefined) {
+            captureHandlerError(error, mode);
+            return;
+          }
+          pending.push(error);
         },
       },
     );
     handlers.set(mode, handler);
     return handler;
+  };
+
+  const serveModernRequest = async ({
+    authInfo,
+    mode,
+    parsedBody,
+    request,
+    state,
+  }: {
+    authInfo: AuthInfo;
+    mode: McpMode;
+    parsedBody: unknown;
+    request: Request;
+    state: McpFactoryState;
+  }): Promise<Response> => {
+    const reports: Error[] = [];
+    state.pendingReports = reports;
+    try {
+      const response = await handlerForMode(mode).fetch(request, {
+        authInfo,
+        parsedBody,
+      });
+      // The SDK reports a refusal before anything else in its exchange, and
+      // the 4xx already carries it to the caller.
+      if (response.status >= 400 && response.status < 500) {
+        reports.shift();
+      }
+      return response;
+    } finally {
+      // Later reports (a stream, a teardown) have no response to wait for.
+      state.pendingReports = undefined;
+      for (const error of reports) {
+        captureHandlerError(error, mode);
+      }
+    }
   };
 
   /**
@@ -1797,6 +1858,38 @@ export const createMcpHttpRequestHandler = ({
       throw error;
     }
   };
+
+  const serveRequest = async ({
+    authInfo,
+    legacyRequest,
+    mode,
+    parsedBody,
+    request,
+    state,
+  }: {
+    authInfo: AuthInfo;
+    legacyRequest: boolean;
+    mode: McpMode;
+    parsedBody: unknown;
+    request: Request;
+    state: McpFactoryState;
+  }): Promise<Response> =>
+    legacyRequest
+      ? await serveLegacyRequest({
+          authInfo,
+          context: state.context,
+          mode,
+          parsedBody,
+          request,
+          session: state.session,
+        })
+      : await serveModernRequest({
+          authInfo,
+          mode,
+          parsedBody,
+          request,
+          state,
+        });
 
   // Only a genuine token rejection gets a 401 + `WWW-Authenticate`. Anything
   // else (a token-verification infrastructure outage surfaced as
@@ -2005,20 +2098,17 @@ export const createMcpHttpRequestHandler = ({
               };
               const dispatch = async () =>
                 factoryState.run(requestFactoryState, async () =>
-                  responseDisposition.run(envelopeDisposition, async () =>
-                    legacyRequest
-                      ? await serveLegacyRequest({
-                          authInfo,
-                          context,
-                          mode,
-                          parsedBody,
-                          request,
-                          session,
-                        })
-                      : await handlerForMode(mode).fetch(request, {
-                          authInfo,
-                          parsedBody,
-                        }),
+                  responseDisposition.run(
+                    envelopeDisposition,
+                    async () =>
+                      await serveRequest({
+                        authInfo,
+                        legacyRequest,
+                        mode,
+                        parsedBody,
+                        request,
+                        state: requestFactoryState,
+                      }),
                   ),
                 );
               const response =

@@ -219,7 +219,7 @@ const BlueprintGallerySheetBody = ({
               }}
               value={scope}
             >
-              <SelectTrigger className="w-52" id="blueprint-scope">
+              <SelectTrigger className="w-fit min-w-52" id="blueprint-scope">
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
@@ -227,7 +227,7 @@ const BlueprintGallerySheetBody = ({
                   {t("knowledge.skills.form.scopePrivate")}
                 </SelectItem>
                 <SelectItem value="team">
-                  {t("knowledge.skills.form.scopeTeam")}
+                  {t("knowledge.agentSkills.settingsPage.whoTeam")}
                 </SelectItem>
               </SelectPopup>
             </Select>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty, propertyConfig } from "@stll/property-testing";
@@ -84,8 +84,8 @@ describe("decision paragraph ranges", () => {
     expect(parseDecisionParagraphFragment("#other=48-53")).toBeNull();
   });
 
-  test("formatting is a fixed point for every valid range", () => {
-    assertProperty(
+  test("formatting is a fixed point for every valid range", async () => {
+    await assertProperty(
       "formatting is a fixed point for every valid range",
       fc.property(
         fc.integer({ min: 1, max: 1_000_000 }),

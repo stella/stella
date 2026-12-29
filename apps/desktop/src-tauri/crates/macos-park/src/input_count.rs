@@ -11,20 +11,23 @@ pub struct InputCount(u64);
 
 /// The count now.
 pub fn input_count() -> InputCount {
-  InputCount(
-    [
-      CGEventType::KeyUp,
-      CGEventType::LeftMouseDown,
-      CGEventType::RightMouseDown,
-      CGEventType::OtherMouseDown,
-    ]
-    .into_iter()
-    .map(|kind| {
-      u64::from(CGEventSource::counter_for_event_type(
-        CGEventSourceStateID::CombinedSessionState,
-        kind,
-      ))
-    })
-    .sum(),
-  )
+  InputCount(count(CGEventType::KeyUp) + clicks())
+}
+
+/// Only button presses and scrolling, never pointer locations.
+pub fn pointer_count() -> u64 {
+  clicks() + count(CGEventType::ScrollWheel)
+}
+
+fn clicks() -> u64 {
+  count(CGEventType::LeftMouseDown)
+    + count(CGEventType::RightMouseDown)
+    + count(CGEventType::OtherMouseDown)
+}
+
+fn count(kind: CGEventType) -> u64 {
+  u64::from(CGEventSource::counter_for_event_type(
+    CGEventSourceStateID::CombinedSessionState,
+    kind,
+  ))
 }

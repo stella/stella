@@ -750,7 +750,7 @@ pub fn clipboard_open_stella(
   _caller: ClipboardCaller,
   window: WebviewWindow,
 ) -> Result<(), String> {
-  opener::open(STELLA_WEB_APP_URL).map_err(|error| {
+  tauri_plugin_opener::open_url(STELLA_WEB_APP_URL, None::<&str>).map_err(|error| {
     tracing::warn!(error = %error, "stella web app could not be opened");
     "stella web app could not be opened".to_string()
   })?;

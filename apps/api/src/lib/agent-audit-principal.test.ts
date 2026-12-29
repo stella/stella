@@ -3,7 +3,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { agentRegistration } from "@/api/db/agent-auth-schema";
 import type { rootDb } from "@/api/db/root";
-import { admitOAuthCredential } from "@/api/lib/auth/oauth-grant-admission";
+import {
+  admitOAuthCredential,
+  plannedRunCredential,
+} from "@/api/lib/auth/oauth-grant-admission";
 import { toSafeId } from "@/api/lib/branded-types";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -121,7 +124,7 @@ test("a token delegated by the member is the member, through MCP", () => {
 test("an assistant's run keeps its run and the member it works for", () => {
   expect(
     resolveAgentAuditExecution({
-      credential: { runId: "run-1", type: "agent_run" },
+      credential: plannedRunCredential("run-1"),
       userId,
     }),
   ).toEqual({

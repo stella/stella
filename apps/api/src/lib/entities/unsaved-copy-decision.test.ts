@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -21,8 +21,8 @@ const event = fc.record({
   revision: fc.integer({ min: 1, max: 8 }),
 });
 
-test("older events never end newer copies", () => {
-  assertProperty(
+test("older events never end newer copies", async () => {
+  await assertProperty(
     "older events never end newer copies",
     fc.property(fc.array(event, { minLength: 10, maxLength: 80 }), (events) => {
       let session = 0;
