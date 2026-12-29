@@ -53,39 +53,51 @@ export const trackClones = async (session: ReservedSQL, parent: string) => {
 };
 
 // Called under the shared provisioning lock. Never infer ownership from a name alone.
-export const collectUnusedClones = async (session: ReservedSQL) => {
+export const collectUnusedClones = async (
+  session: ReservedSQL,
+  pageSize = 100,
+) => {
   await session`DELETE FROM stella_shared_test.clones c WHERE NOT EXISTS (
     SELECT 1 FROM pg_database d WHERE d.oid = c.database_oid AND d.datname = c.database_name
   )`;
-  const expired =
-    await session`SELECT database_name FROM stella_shared_test.clones
-    WHERE created_at < now() - ${DAY_IN_MS} * interval '1 millisecond'
-    ORDER BY created_at LIMIT 100`;
-  for (const row of expired) {
-    const name = row.database_name;
-    if (typeof name !== "string") {
-      continue;
+  // Keep the server timestamp as text. JS Date would lose microseconds
+  // and a busy clone could keep returning at the start of the next page.
+  let afterTime = "-infinity";
+  let afterName = "";
+  while (true) {
+    const expired =
+      await session`SELECT database_name, created_at::text AS stamp FROM stella_shared_test.clones
+      WHERE created_at < now() - ${DAY_IN_MS} * interval '1 millisecond'
+        AND (created_at, database_name) > (${afterTime}::timestamptz, ${afterName})
+      ORDER BY created_at, database_name LIMIT ${pageSize}`;
+    if (expired.length === 0) {
+      return;
     }
-    const parent = clonePattern.exec(name)?.[1];
-    if (!parent) {
-      continue;
-    }
-    await withIdleWorkerParent(session, parent, async () => {
-      const [idle] = await session`SELECT 1 FROM stella_shared_test.clones c
+    for (const row of expired) {
+      const name: string = row.database_name;
+      afterTime = row.stamp;
+      afterName = name;
+      const parent = clonePattern.exec(name)?.[1];
+      if (!parent) {
+        continue;
+      }
+      await withIdleWorkerParent(session, parent, async () => {
+        const [idle] = await session`SELECT 1 FROM stella_shared_test.clones c
         JOIN pg_database d ON d.oid = c.database_oid AND d.datname = c.database_name
         WHERE c.database_name = ${name} AND d.datdba = current_user::regrole
           AND c.created_at < now() - ${DAY_IN_MS} * interval '1 millisecond'
           AND NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datid = d.oid)`;
-      if (!idle) {
-        return;
-      }
-      // A connection can arrive after the check. Let Postgres refuse the drop.
-      const dropped = await Result.tryPromise(async () => {
-        await session.unsafe(`DROP DATABASE "${name}"`);
+        if (!idle) {
+          return;
+        }
+        // A connection can arrive after the check. Let Postgres refuse the drop.
+        const dropped = await Result.tryPromise(async () => {
+          await session.unsafe(`DROP DATABASE "${name}"`);
+        });
+        if (dropped.isOk()) {
+          await session`DELETE FROM stella_shared_test.clones WHERE database_name = ${name}`;
+        }
       });
-      if (dropped.isOk()) {
-        await session`DELETE FROM stella_shared_test.clones WHERE database_name = ${name}`;
-      }
-    });
+    }
   }
 };

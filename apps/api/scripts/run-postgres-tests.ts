@@ -201,22 +201,19 @@ process.exitCode = await runGatedTests({
       if (pgliteSnapshot.exitCode !== 0) {
         return pgliteSnapshot.exitCode;
       }
-      const registration = registry
-        ? await Result.tryPromise(async () =>
-            trackClones(
-              await registry.reserve(),
-              templateUrl.pathname.slice(1),
-            ),
-          )
-        : undefined;
-      if (registration?.isErr()) {
-        console.warn(
-          "Shared clone tracking unavailable. Only normal runner cleanup applies.",
-        );
-      }
-      const onClone = registration?.unwrapOr(undefined);
       const status = await runPostgresWorkers({
-        ...(onClone ? { onClone } : {}),
+        ...(registry
+          ? {
+              tracking: {
+                open: async () =>
+                  trackClones(
+                    await registry.reserve(),
+                    templateUrl.pathname.slice(1),
+                  ),
+                close: async () => forceClosePool(registry),
+              },
+            }
+          : {}),
         files,
         durations,
         ...isolation,
@@ -287,16 +284,6 @@ process.exitCode = await runGatedTests({
       // A batch without a report failed even if its process exited cleanly.
       return status === 0 && missingReport ? 1 : status;
     } finally {
-      if (registry) {
-        const closed = await Result.tryPromise(async () =>
-          forceClosePool(registry),
-        );
-        if (closed.isErr()) {
-          console.warn(
-            "Shared clone tracking connection did not close cleanly.",
-          );
-        }
-      }
       await sql.close();
       await rm(temporaryDirectory, { recursive: true, force: true });
     }
