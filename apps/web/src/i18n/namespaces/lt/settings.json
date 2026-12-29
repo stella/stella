@@ -1225,7 +1225,7 @@
       "pastInvitations": "Ankstesni kvietimai",
       "pendingInvitations": "Laukiantys kvietimai",
       "practiceCountries": "Šalys, kuriose dirbate",
-      "practiceCountriesDetail": "Paieška prasideda pagrindinėje šalyje. Pagal ją siūlome registrą, citavimo stilių ir laiko juostą. Pokalbyje žinomos pasirinktos šalys. Įrašyti duomenys nesikeičia.",
+      "practiceCountriesDetail": "Paieškos rezultatuose pirmiausia rodoma pagrindinės šalies teisė. Pagal šią šalį nustatoma laiko juosta ir citavimo stilius, jei nepasirenkate kitų. Taip pat pasiūlome jos įmonių registrą. Pokalbyje žinomos pasirinktos šalys. Įrašyti duomenys nesikeičia.",
       "practiceJurisdictions": "Jurisdikcijos",
       "practiceJurisdictionsDescription": "Jų teisės aktai rodomi pirmiausia, siūlomi jų registrai.",
       "privacyAndDetails": "Privatumas ir informacija",

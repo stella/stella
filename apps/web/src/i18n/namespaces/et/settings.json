@@ -1225,7 +1225,7 @@
       "pastInvitations": "Varasemad kutsed",
       "pendingInvitations": "Ootel kutsed",
       "practiceCountries": "Riigid, kus tegutsete",
-      "practiceCountriesDetail": "Peamine riik on otsingus esimene. Selle järgi soovitame registrit, viitamisstiili ja ajavööndit. Vestlus arvestab valitud riikidega. Salvestatud andmed ei muutu.",
+      "practiceCountriesDetail": "Otsingus on esikohal peamise riigi õigus. Selle riigi järgi määratakse ajavöönd ja viitamisstiil, kui te ise teisi ei vali. Soovitame ka selle riigi äriregistrit. Vestlus arvestab valitud riikidega. Salvestatud andmed ei muutu.",
       "practiceJurisdictions": "Jurisdiktsioonid",
       "practiceJurisdictionsDescription": "Nende õigusaktid on otsingus ees. Soovitame nende registreid.",
       "privacyAndDetails": "Privaatsus ja andmed",

@@ -1225,7 +1225,7 @@
       "pastInvitations": "Korábbi meghívók",
       "pendingInvitations": "Függőben lévő meghívók",
       "practiceCountries": "Működési országok",
-      "practiceCountriesDetail": "A keresés az elsődleges országgal kezdődik. Ez alapján ajánlunk nyilvántartást, idézési stílust és időzónát. A csevegés ismeri a kiválasztott országokat. A mentett adatok nem változnak.",
+      "practiceCountriesDetail": "A keresési eredményekben az elsődleges ország joga szerepel elöl. Ha nem választ mást, az időzóna és az idézési stílus is ehhez az országhoz igazodik. Az ország cégnyilvántartását is felajánljuk. A csevegés ismeri a kiválasztott országokat. A mentett adatok nem változnak.",
       "practiceJurisdictions": "Joghatóságok",
       "practiceJurisdictionsDescription": "A keresés előre sorolja jogukat, és ajánljuk nyilvántartásaikat.",
       "privacyAndDetails": "Adatvédelem és részletek",

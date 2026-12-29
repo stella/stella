@@ -7480,7 +7480,7 @@
   "settings.organization.pastInvitations": "Past invitations",
   "settings.organization.pendingInvitations": "Pending invitations",
   "settings.organization.practiceCountries": "Countries you practise in",
-  "settings.organization.practiceCountriesDetail": "The main country comes first in search and suggests a company register, a citation style and a time zone. Chat also knows which countries you chose. Nothing already saved changes.",
+  "settings.organization.practiceCountriesDetail": "The main country comes first in search. It sets the time zone and citation style unless you choose your own, and suggests a company register. Chat also knows which countries you chose. Nothing already saved changes.",
   "settings.organization.practiceJurisdictions": "Jurisdictions",
   "settings.organization.practiceJurisdictionsDescription": "Their law comes first in search, and their registers are suggested.",
   "settings.organization.privacyAndDetails": "Privacy and details",

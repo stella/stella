@@ -1225,7 +1225,7 @@
       "pastInvitations": "Inviti passati",
       "pendingInvitations": "Inviti in sospeso",
       "practiceCountries": "Paesi in cui eserciti",
-      "practiceCountriesDetail": "La ricerca parte dal paese principale, che determina il registro, lo stile di citazione e il fuso orario suggeriti. La chat conosce i paesi scelti. I dati salvati non cambiano.",
+      "practiceCountriesDetail": "Il diritto del paese principale compare per primo nei risultati. Il fuso orario e lo stile di citazione dipendono da questo paese, salvo diversa scelta. Ti suggeriamo anche il suo registro delle imprese. La chat conosce i paesi scelti. I dati salvati non cambiano.",
       "practiceJurisdictions": "Giurisdizioni di esercizio",
       "practiceJurisdictionsDescription": "Le loro leggi appaiono per prime e suggeriamo i loro registri.",
       "privacyAndDetails": "Privacy e dettagli",

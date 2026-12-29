@@ -1225,7 +1225,7 @@
       "pastInvitations": "Invitations passées",
       "pendingInvitations": "Invitations en attente",
       "practiceCountries": "Pays où vous exercez",
-      "practiceCountriesDetail": "La recherche commence par le pays principal. Il détermine le registre, le style de citation et le fuseau proposés. La conversation tient compte des pays choisis. Les données enregistrées restent inchangées.",
+      "practiceCountriesDetail": "Le droit du pays principal apparaît en premier dans les résultats. Ce pays détermine le fuseau horaire et le style de citation, sauf si vous en choisissez d’autres. Nous vous proposons aussi son registre des entreprises. La conversation tient compte des pays choisis. Les données enregistrées restent inchangées.",
       "practiceJurisdictions": "Juridictions",
       "practiceJurisdictionsDescription": "Leur droit passe en premier. Leurs registres sont proposés.",
       "privacyAndDetails": "Confidentialité et informations",
