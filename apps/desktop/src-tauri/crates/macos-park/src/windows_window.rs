@@ -83,3 +83,56 @@ pub fn focused_window_title(process_id: u32) -> Option<FocusedWindowTitle> {
     process_id,
   })
 }
+
+/// Called on the window thread with the preview's live HWND. The extended
+/// style covers showing the window, the subclass covers mouse activation.
+pub fn present_dictation_panel(handle: isize) -> bool {
+  use windows_sys::Win32::UI::{
+    Shell::{DefSubclassProc, SetWindowSubclass},
+    WindowsAndMessaging::{
+      GWL_EXSTYLE, GetWindowLongPtrW, MA_NOACTIVATE, SW_SHOWNOACTIVATE,
+      SetWindowLongPtrW, ShowWindow, WM_MOUSEACTIVATE, WS_EX_NOACTIVATE,
+    },
+  };
+
+  unsafe extern "system" fn preview_message(
+    window: HWND,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    _: usize,
+    _: usize,
+  ) -> isize {
+    if message == WM_MOUSEACTIVATE {
+      return MA_NOACTIVATE as isize;
+    }
+    // SAFETY: forward the untouched subclass message to the next handler.
+    unsafe { DefSubclassProc(window, message, wparam, lparam) }
+  }
+
+  let hwnd = handle as HWND;
+  let mask = WS_EX_NOACTIVATE as isize;
+  // SAFETY: the OS validates the window handle. The subclass has static
+  // lifetime and no reference data. Reinstalling the same callback and id
+  // updates the existing registration.
+  unsafe {
+    let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | mask);
+    if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & mask == 0
+      || SetWindowSubclass(hwnd, Some(preview_message), 1, 0) == 0
+    {
+      return false;
+    }
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+  }
+  true
+}
+
+/// Native presentation leaves Tao's cached visibility flag unchanged.
+pub fn hide_dictation_panel(handle: isize) {
+  use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+  // SAFETY: the OS validates the opaque HWND, with no borrowed data.
+  unsafe {
+    ShowWindow(handle as HWND, SW_HIDE);
+  }
+}

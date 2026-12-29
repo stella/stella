@@ -115,6 +115,7 @@ windows-sys = { version = "0.101", features = [
   "Win32_UI_Accessibility",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Shell",
 ] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

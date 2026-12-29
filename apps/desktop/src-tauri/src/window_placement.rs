@@ -215,17 +215,22 @@ pub fn target_work_area(app: &AppHandle) -> Option<WorkArea> {
         .and_then(|window| window.current_monitor().ok().flatten())
     })
     .or_else(|| app.primary_monitor().ok().flatten())?;
+  Some(monitor_area(&monitor))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn monitor_area(monitor: &tauri::Monitor) -> WorkArea {
   let scale_factor = monitor.scale_factor();
   let work_area = monitor.work_area();
   let position = work_area.position.to_logical::<f64>(scale_factor);
   let size = work_area.size.to_logical::<f64>(scale_factor);
-  Some(WorkArea {
+  WorkArea {
     x: position.x,
     y: position.y,
     width: size.width,
     height: size.height,
     scale_factor,
-  })
+  }
 }
 
 /// A window and its owning screen in the same logical coordinate space.
@@ -295,6 +300,65 @@ pub fn physical_rect_placement(
       scale_factor,
     },
   })
+}
+
+/// Prefer the typing window over the pointer, which can be on another
+/// display. Distinguish screens with the same model name by their order.
+#[cfg(target_os = "macos")]
+#[allow(clippy::disallowed_methods, reason = "screen selection owner")]
+pub fn typing_display(app: &AppHandle, pid: i64) -> Option<(String, WorkArea)> {
+  use objc2::MainThreadMarker;
+  use objc2_app_kit::NSScreen;
+
+  let bounds = stella_desktop_macos::frontmost_window_bounds(i32::try_from(pid).ok()?)?;
+  on_main_thread(app, None, move || {
+    let screens = NSScreen::screens(MainThreadMarker::new()?);
+    let primary_height = screens.iter().next()?.frame().size.height;
+    let mut names = std::collections::BTreeMap::new();
+    let mut best = None;
+    let mut max_area = 0.0;
+    for screen in screens.iter() {
+      let name = screen.localizedName().to_string();
+      let ordinal = names.entry(name.clone()).or_insert(0_u32);
+      *ordinal += 1;
+      let frame = logical_work_area(primary_height, screen.frame());
+      let width =
+        (frame.x + frame.width).min(bounds.x + bounds.width) - frame.x.max(bounds.x);
+      let height =
+        (frame.y + frame.height).min(bounds.y + bounds.height) - frame.y.max(bounds.y);
+      let overlap = width.max(0.0) * height.max(0.0);
+      if overlap > max_area {
+        max_area = overlap;
+        best = Some((
+          format!("{name}-{ordinal}"),
+          logical_work_area(primary_height, screen.visibleFrame()),
+        ));
+      }
+    }
+    best
+  })
+}
+
+#[cfg(target_os = "windows")]
+#[allow(clippy::disallowed_methods, reason = "screen selection owner")]
+pub fn typing_display(app: &AppHandle, pid: i64) -> Option<(String, WorkArea)> {
+  let window = winsafe::HWND::GetForegroundWindow()?;
+  if i64::from(window.GetWindowThreadProcessId().1) != pid {
+    return None;
+  }
+  let rect = window.GetWindowRect().ok()?;
+  let monitor = app
+    .monitor_from_point(
+      f64::from(rect.left.midpoint(rect.right)),
+      f64::from(rect.top.midpoint(rect.bottom)),
+    )
+    .ok()??;
+  Some((monitor.name()?.clone(), monitor_area(&monitor)))
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn typing_display(_: &AppHandle, _: i64) -> Option<(String, WorkArea)> {
+  None
 }
 
 #[cfg(test)]

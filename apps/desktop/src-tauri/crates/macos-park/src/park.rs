@@ -59,8 +59,29 @@ define_class!(
   }
 );
 
-/// The class conversion is restricted to the process-lifetime clipboard
-/// window, which parks instead of closing. Disposable windows retain their
+define_class!(
+  // SAFETY: like the clipboard, this process-lifetime window mirrors Tao's
+  // only ivar and checks the allocation size before changing class.
+  #[unsafe(super(NSPanel))]
+  #[thread_kind = MainThreadOnly]
+  #[name = "StellaDictationPanel"]
+  #[ivars = Bool]
+  struct DictationPanel;
+
+  impl DictationPanel {
+    #[unsafe(method(canBecomeKeyWindow))]
+    fn can_become_key_window(&self) -> bool {
+      false
+    }
+
+    #[unsafe(method(canBecomeMainWindow))]
+    fn can_become_main_window(&self) -> bool {
+      false
+    }
+  }
+);
+
+/// Class conversion is restricted to process-lifetime panels. Disposable windows retain their
 /// runtime class so AppKit/WebKit can unregister their observers safely.
 const PANEL_WINDOW_LABEL: &str = "clipboard";
 
@@ -116,7 +137,10 @@ fn class_layouts_match(source: &AnyClass, target: &AnyClass) -> bool {
 }
 
 fn make_nonactivating_panel(ns_window: &NSWindow) -> bool {
-  let panel_class = ClipboardPanel::class();
+  convert_panel(ns_window, ClipboardPanel::class())
+}
+
+fn convert_panel(ns_window: &NSWindow, panel_class: &'static AnyClass) -> bool {
   if ns_window.class() == panel_class {
     return true;
   }
@@ -125,7 +149,7 @@ fn make_nonactivating_panel(ns_window: &NSWindow) -> bool {
   }
   // SAFETY: the layout check proves the existing allocation covers the new
   // class. Its mirrored Bool occupies TaoWindow's `focusable` storage; the
-  // clipboard window lives for the process lifetime, so it is not deallocated
+  // panel lives for the process lifetime, so it is not deallocated
   // through the replacement class.
   unsafe { AnyObject::set_class(ns_window, panel_class) };
   ns_window.setStyleMask(ns_window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
@@ -168,20 +192,27 @@ fn configure_transient_overlay(ns_window: &NSWindow) {
   ns_window.setHidesOnDeactivate(false);
 }
 
-/// Orders a window in front of every app and on every Space without making
-/// it key or activating the app, so the app the user works in keeps its
-/// caret and stays frontmost; clicks pass through to whatever is underneath.
-/// Returns false when there is no window handle or the call is not on the
-/// main thread.
-pub fn present_passive_overlay<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+/// A preview never takes key status, even on a click. If AppKit cannot
+/// guarantee non-activation, keep it display-only.
+pub fn present_dictation_panel<R: Runtime>(
+  window: &WebviewWindow<R>,
+  interactive: bool,
+) -> bool {
   let Some((_, ns_window)) = ns_window(window) else {
     return false;
   };
-  configure_transient_overlay(ns_window);
-  ns_window.setIgnoresMouseEvents(true);
+  if window.label() != "dictation-preview" {
+    return false;
+  }
+  let accepts = ns_window.respondsToSelector(sel!(_setPreventsActivation:))
+    && convert_panel(ns_window, DictationPanel::class());
+  if !accepts {
+    configure_transient_overlay(ns_window);
+  }
+  ns_window.setIgnoresMouseEvents(!interactive || !accepts);
   ns_window.setLevel(NSStatusWindowLevel);
   ns_window.orderFrontRegardless();
-  true
+  !interactive || accepts
 }
 
 /// Prepares a disposable overlay without the persistent clipboard panel's

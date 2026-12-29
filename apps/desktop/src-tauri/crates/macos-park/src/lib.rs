@@ -192,7 +192,9 @@ pub use windows_languages::{keyboard_languages, preferred_languages};
 #[cfg(target_os = "macos")]
 mod window_bounds;
 #[cfg(target_os = "macos")]
-pub use window_bounds::{WindowBounds, frontmost_window_number, largest_window_bounds};
+pub use window_bounds::{
+  WindowBounds, frontmost_window_bounds, frontmost_window_number, largest_window_bounds,
+};
 
 #[cfg_attr(
   not(target_os = "windows"),
@@ -273,7 +275,9 @@ pub use windows_selection::{WatchedField, selected_text, watch_focused_field};
 #[cfg(target_os = "windows")]
 mod windows_window;
 #[cfg(target_os = "windows")]
-pub use windows_window::focused_window_title;
+pub use windows_window::{
+  focused_window_title, hide_dictation_panel, present_dictation_panel,
+};
 #[cfg(target_os = "windows")]
 mod windows_browser_page;
 
@@ -313,6 +317,6 @@ mod park;
 pub use park::{
   disable_occlusion_detection, editing_window_activation, is_panel_presented,
   observe_panel_deactivation, park_unshown_window, park_window,
-  prepare_transient_overlay, present_activating_window, present_key_panel,
-  present_passive_overlay,
+  prepare_transient_overlay, present_activating_window, present_dictation_panel,
+  present_key_panel,
 };
