@@ -154,8 +154,10 @@ class BufferIntentWorkspaceUnavailableError extends TaggedError(
   "BufferIntentWorkspaceUnavailableError",
 )<{ message: string }> {}
 
-export const isBufferIntentWorkspaceUnavailableError = (error: unknown) =>
-  BufferIntentWorkspaceUnavailableError.is(error);
+/** The scoped database handles carry what a transaction throws as a cause. */
+export const isBufferIntentWorkspaceUnavailableError = ({
+  cause,
+}: SafeDbError) => BufferIntentWorkspaceUnavailableError.is(cause);
 
 class BufferIntentOwnershipError extends TaggedError(
   "BufferIntentOwnershipError",
@@ -685,7 +687,7 @@ export const reserveBufferIntent = async ({
   mimeType,
   sizeBytes,
   sha256Hex,
-}: ReserveBufferIntentOptions): Promise<BufferIntent> => {
+}: ReserveBufferIntentOptions): Promise<Result<BufferIntent, SafeDbError>> => {
   const id = createSafeId<"pendingUpload">();
   const claimRequestId = Bun.randomUUIDv7().slice(0, 64);
   const now = new Date();
@@ -719,10 +721,7 @@ export const reserveBufferIntent = async ({
       .returning({ id: pendingUploads.id });
     return rows.at(0)?.id ?? panic("Buffer intent insert returned no row");
   });
-  if (Result.isError(reserved)) {
-    throw reserved.error;
-  }
-  return { id: reserved.value, claimRequestId };
+  return reserved.map((intentId) => ({ id: intentId, claimRequestId }));
 };
 
 /** Close a recoverable intent only after its exact object key was deleted. */

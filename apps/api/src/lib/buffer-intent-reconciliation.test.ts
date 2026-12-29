@@ -568,7 +568,7 @@ test("an upload whose file cannot be removed waits its turn again", async () => 
 });
 
 test("an upload its writer closes during the removal keeps the writer's reason", async () => {
-  const intent = await reserveBufferIntent({
+  const reserved = await reserveBufferIntent({
     fileName: "Contract.docx",
     mimeType: DOCX_MIME_TYPE,
     organizationId: ids.orgA,
@@ -584,6 +584,7 @@ test("an upload its writer closes during the removal keeps the writer's reason",
     userId: ids.userA1,
     workspaceId: ids.wsA1,
   });
+  const intent = reserved.unwrap();
   await database
     .update(pendingUploads)
     .set({ claimedAt: LONG_DUE })
