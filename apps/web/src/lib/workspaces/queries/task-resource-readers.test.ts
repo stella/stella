@@ -1,4 +1,5 @@
 import {
+  CancelledError,
   QueryClient,
   QueryObserver,
   queryOptions,
@@ -281,7 +282,7 @@ for (const { name, read } of [
       expect(signal.aborted).toBe(false);
       await queryClient.cancelQueries();
       expect(signal.aborted).toBe(true);
-      expect(await rejected).toBeInstanceOf(Error);
+      expect(await rejected).toBeInstanceOf(CancelledError);
       expect(transport).toHaveBeenCalledTimes(1);
     } finally {
       queryClient.clear();

@@ -160,6 +160,7 @@ describe("correspondence drop-log read boundary", () => {
     );
     for (const item of collected) {
       expect(Object.keys(item).toSorted()).toEqual([
+        "attachmentName",
         "id",
         "reason",
         "receivedAt",

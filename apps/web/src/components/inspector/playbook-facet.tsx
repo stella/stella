@@ -4609,7 +4609,7 @@ const ChatSuggestionsSection = ({
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
           <Heading level={3} tone="muted" variant="note">
-            {t("inspector.review.fromChat")}
+            {t("common.fromChat")}
           </Heading>
           <span className="text-foreground-ghost text-xs tabular-nums">
             {format.number(visible.length)}

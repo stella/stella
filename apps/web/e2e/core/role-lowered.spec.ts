@@ -136,8 +136,12 @@ test(
         await page.goto("/settings/organization/members", {
           waitUntil: "commit",
         });
+        await page
+          .getByRole("button")
+          .filter({ hasText: deputy.email })
+          .click(ready);
         const role = page
-          .getByRole("row")
+          .getByRole("listitem")
           .filter({ hasText: deputy.email })
           .getByRole("combobox", { name: "Role", exact: true });
         await expect(role).toHaveText(from, ready);
@@ -259,9 +263,13 @@ test(
       );
 
       await page.reload({ waitUntil: "commit" });
+      await page
+        .getByRole("button")
+        .filter({ hasText: deputy.email })
+        .click(ready);
       await expect(
         page
-          .getByRole("row")
+          .getByRole("listitem")
           .filter({ hasText: deputy.email })
           .getByRole("combobox", { name: "Role", exact: true }),
       ).toHaveText("Admin", ready);

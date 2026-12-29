@@ -103,7 +103,7 @@ describe("docx suggestion resolve/revert state transitions", () => {
         body: { status: "rejected" },
       },
     );
-    expect(result).toEqual({ updated: true });
+    expect(result).toEqual({ updated: true, ownDraftText: "none" });
 
     const row = await readSuggestion(suggestionId);
     expect(row?.status).toBe("rejected");

@@ -15,6 +15,7 @@ import {
 import { allE2eMatrix, E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 import { evaluate } from "./github-expression";
 import { lexShell } from "./install-free-ci";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 
 const jobSchema = v.object({
   "timeout-minutes": v.number(),
@@ -154,8 +155,7 @@ const budgetViolations = (candidate: typeof job) => {
   const restoreHeadroomMs = 30_000;
   const violations: string[] = [];
   const isInstall = (step: (typeof candidate.steps)[number]) =>
-    step.uses === "$/.github/actions/ci-install" ||
-    step.uses === "./.github/actions/ci-install";
+    step.uses === CI_INSTALL_ACTION;
   if (candidate.steps.filter(isInstall).length !== 1) {
     violations.push("production shards need exactly one scoped install owner");
   }
@@ -214,10 +214,7 @@ test("the shard budget guard rejects install deadlines, missing install allowanc
     if (step.name === CANONICAL_CANCEL_STEP.name) {
       continue;
     }
-    if (
-      step.uses === "$/.github/actions/ci-install" ||
-      step.uses === "./.github/actions/ci-install"
-    ) {
+    if (step.uses === CI_INSTALL_ACTION) {
       expect(
         budgetViolations({
           ...job,
@@ -297,7 +294,7 @@ test("a follow-up to any outcome of the baseline preparation counts towards its 
 test("the shard budget adds the minutes of the longest outcome path", () => {
   const install = {
     name: "Install dependencies",
-    uses: "./.github/actions/ci-install",
+    uses: CI_INSTALL_ACTION,
     // One minute and the restore headroom round up to two minutes.
     with: { "installer-budget-ms": "60000" },
   };

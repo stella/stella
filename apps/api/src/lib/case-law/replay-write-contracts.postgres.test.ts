@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
@@ -166,7 +166,7 @@ if (!databaseUrl || !enabled) {
         );
       await assertProperty(
         "case-law child diffs match replacement and retain equal physical rows",
-        fc.asyncProperty(
+        fc.property(
           bench,
           bench,
           fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 4 }),
@@ -568,7 +568,7 @@ if (!databaseUrl || !enabled) {
         ).at(0) ?? panic("Generated replay row missing");
       await assertProperty(
         "equal replay values keep xmin and differing written values match unconditional SET",
-        fc.asyncProperty(values, values, async (oldValues, newValues) => {
+        fc.property(values, values, async (oldValues, newValues) => {
           await db
             .update(caseLawDecisionSupplements)
             .set(oldValues)
@@ -638,29 +638,26 @@ if (!databaseUrl || !enabled) {
         .where(eq(caseLawSources.id, sourceId));
       await assertProperty(
         "source observation allocation always advances a stored counter",
-        fc.asyncProperty(
-          fc.bigInt({ min: 0n, max: 10_000n }),
-          async (before) => {
-            await db
-              .update(caseLawSources)
-              .set({ observationOrder: before })
-              .where(eq(caseLawSources.id, sourceId));
-            const next = await allocateSourceObservationOrder({
-              sourceId,
-              leaseToken,
-              scopedDb: async (run) => await db.transaction(run),
-            });
-            const stored =
-              (
-                await db
-                  .select({ order: caseLawSources.observationOrder })
-                  .from(caseLawSources)
-                  .where(eq(caseLawSources.id, sourceId))
-              ).at(0) ?? panic("Observation source missing");
-            expect(next).toBe(before + 1n);
-            expect(stored.order).toBe(next);
-          },
-        ),
+        fc.property(fc.bigInt({ min: 0n, max: 10_000n }), async (before) => {
+          await db
+            .update(caseLawSources)
+            .set({ observationOrder: before })
+            .where(eq(caseLawSources.id, sourceId));
+          const next = await allocateSourceObservationOrder({
+            sourceId,
+            leaseToken,
+            scopedDb: async (run) => await db.transaction(run),
+          });
+          const stored =
+            (
+              await db
+                .select({ order: caseLawSources.observationOrder })
+                .from(caseLawSources)
+                .where(eq(caseLawSources.id, sourceId))
+            ).at(0) ?? panic("Observation source missing");
+          expect(next).toBe(before + 1n);
+          expect(stored.order).toBe(next);
+        }),
         { numRuns: 20 },
       );
     });
@@ -675,7 +672,7 @@ if (!databaseUrl || !enabled) {
       ] as const;
       await assertProperty(
         "a sampled scoped transition writes only rows that change state",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.constantFrom(...statuses), { maxLength: 12 }),
           async (states) => {
             await db
@@ -765,7 +762,7 @@ if (!databaseUrl || !enabled) {
       ] as const;
       await assertProperty(
         "a withdrawal unlinks every row drawn to the decision and writes no other",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.tuple(fc.constantFrom(...statuses), fc.boolean()), {
             maxLength: 12,
           }),
@@ -1122,7 +1119,7 @@ if (!databaseUrl || !enabled) {
       expect(await read()).toEqual(initial);
       await assertProperty(
         "complete raw replay statements skip equal rows and retain caller predicates",
-        fc.asyncProperty(
+        fc.property(
           fc.record({ label: fc.string(), count: fc.integer() }),
           async (metadata) => {
             const before = await read();

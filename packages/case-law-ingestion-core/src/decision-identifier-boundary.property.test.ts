@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import {
@@ -128,8 +128,8 @@ describe("every identifier that crosses the plain-text boundary is one the store
     })
     .map(({ type, value }) => ({ type, value }));
 
-  test("a decision is refused typed or holds only identifiers the write keeps, and none that could be kept is lost", () => {
-    assertProperty(
+  test("a decision is refused typed or holds only identifiers the write keeps, and none that could be kept is lost", async () => {
+    await assertProperty(
       "a decision is refused typed or holds only identifiers the write keeps, and none that could be kept is lost",
       fc.property(
         identifier,

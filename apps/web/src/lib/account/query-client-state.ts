@@ -2,14 +2,14 @@ import { hashKey } from "@tanstack/react-query";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 /** What the state kept on a client hangs on; without it, none can be reached. */
-const holders = new WeakMap<QueryClient, object>();
+const holders = new WeakMap<QueryClient, AbortController>();
 
 const holderOf = (client: QueryClient) => {
   const current = holders.get(client);
   if (current !== undefined) {
     return current;
   }
-  const holder = {};
+  const holder = new AbortController();
   holders.set(client, holder);
   return holder;
 };
@@ -19,7 +19,7 @@ const holderOf = (client: QueryClient) => {
  * wrote it. It stays until the visitor changes; see
  * `releaseClientKeyedState`.
  */
-export const clientKeyedState = <T>(create: () => T) => {
+export const clientKeyedState = <T>(create: (visitor: AbortSignal) => T) => {
   const kept = new WeakMap<object, Map<string, T>>();
   return (client: QueryClient, key: QueryKey): T => {
     const holder = holderOf(client);
@@ -33,7 +33,7 @@ export const clientKeyedState = <T>(create: () => T) => {
     if (existing !== undefined) {
       return existing;
     }
-    const created = create();
+    const created = create(holder.signal);
     states.set(hash, created);
     return created;
   };
@@ -45,5 +45,7 @@ export const clientKeyedState = <T>(create: () => T) => {
  * behind. A write still running then settles into state nothing reads.
  */
 export const releaseClientKeyedState = (client: QueryClient) => {
+  const visitor = holders.get(client);
   holders.delete(client);
+  visitor?.abort();
 };

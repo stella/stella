@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -20,8 +20,8 @@ import {
 
 const levels = fc.array(fc.boolean(), { maxLength: 100 });
 
-test("silence keeps ordered bounded intervals and every padded speech sample", () => {
-  assertProperty(
+test("silence keeps ordered bounded intervals and every padded speech sample", async () => {
+  await assertProperty(
     "silence keeps ordered bounded intervals and every padded speech sample",
     fc.property(
       levels,
@@ -62,8 +62,8 @@ test("silence keeps ordered bounded intervals and every padded speech sample", (
   );
 });
 
-test("kept timeline positions round trip away from ambiguous cut endpoints", () => {
-  assertProperty(
+test("kept timeline positions round trip away from ambiguous cut endpoints", async () => {
+  await assertProperty(
     "kept timeline positions round trip away from ambiguous cut endpoints",
     fc.property(levels, (speech) => {
       const kept = detectKeptIntervals({
@@ -95,8 +95,8 @@ test("kept timeline positions round trip away from ambiguous cut endpoints", () 
   );
 });
 
-test("chunks cover the recording exactly within both caller limits", () => {
-  assertProperty(
+test("chunks cover the recording exactly within both caller limits", async () => {
+  await assertProperty(
     "chunks cover the recording exactly within both caller limits",
     fc.property(
       fc.integer({ min: 0, max: 100_000 }),
@@ -137,8 +137,8 @@ test("chunks cover the recording exactly within both caller limits", () => {
   );
 });
 
-test("mapping preserves exact milliseconds near the safe integer boundary", () => {
-  assertProperty(
+test("mapping preserves exact milliseconds near the safe integer boundary", async () => {
+  await assertProperty(
     "mapping preserves exact milliseconds near the safe integer boundary",
     fc.property(
       fc.integer({ min: 0, max: 1000 }),
@@ -163,8 +163,8 @@ test("mapping preserves exact milliseconds near the safe integer boundary", () =
   );
 });
 
-test("remapping preserves point cues at every kept endpoint and cut seam", () => {
-  assertProperty(
+test("remapping preserves point cues at every kept endpoint and cut seam", async () => {
+  await assertProperty(
     "remapping preserves point cues at every kept endpoint and cut seam",
     fc.property(levels, (speech) => {
       const kept = detectKeptIntervals({
@@ -228,8 +228,8 @@ test("remapping preserves point cues at every kept endpoint and cut seam", () =>
   );
 });
 
-test("large chunk plans preserve coverage and exact byte bounds", () => {
-  assertProperty(
+test("large chunk plans preserve coverage and exact byte bounds", async () => {
+  await assertProperty(
     "large chunk plans preserve coverage and exact byte bounds",
     fc.property(
       fc.integer({ min: 0, max: 1000 }),
@@ -263,8 +263,8 @@ test("large chunk plans preserve coverage and exact byte bounds", () => {
   );
 });
 
-test("merge sorts arbitrary offsets stably and preserves partial word coverage", () => {
-  assertProperty(
+test("merge sorts arbitrary offsets stably and preserves partial word coverage", async () => {
+  await assertProperty(
     "merge sorts arbitrary offsets stably and preserves partial word coverage",
     fc.property(
       fc.array(
@@ -466,8 +466,8 @@ test("invalid timeline inputs produce typed errors", () => {
   ).toBe(true);
 });
 
-test("canonical JSON round trips arbitrary valid text and rejects invalid boundaries", () => {
-  assertProperty(
+test("canonical JSON round trips arbitrary valid text and rejects invalid boundaries", async () => {
+  await assertProperty(
     "canonical JSON round trips arbitrary valid text and rejects invalid boundaries",
     fc.property(fc.string(), (text) => {
       const transcript = {

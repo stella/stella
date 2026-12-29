@@ -176,7 +176,7 @@ describe("bounded SDK object read ownership", () => {
         expect(await observation.headers).toEqual({ status: 200, length: 4 });
         expect(observation.isClosed()).toBe(false);
         caller.abort(reason);
-        expect(await failure).toBeInstanceOf(Error);
+        expect(await failure).toMatchObject({ code: "ECONNRESET" });
         expect(caller.signal.reason).toBe(reason);
         await settledWithin(observation.closed, {
           description: "the caller-canceled SDK response closing",

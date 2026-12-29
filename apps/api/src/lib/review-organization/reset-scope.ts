@@ -133,6 +133,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
     "Integration authorization history: never touched by the reset.",
   sharepoint_connections: "OAuth data: never touched by the reset.",
   sharepoint_oauth_state: "OAuth data: never touched by the reset.",
+  organization_tool_credentials:
+    "The application cannot write rows here. The reset has read access only.",
   business_registry_credentials:
     "Integration credentials: never touched by the reset.",
   feedback_reports: "Product feedback the operators read.",

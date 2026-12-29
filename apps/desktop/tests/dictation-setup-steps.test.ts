@@ -23,6 +23,12 @@ describe("the screens of the Dictation step", () => {
     ).toEqual(["microphone", "transcription"]);
   });
 
+  test("an older server does not offer a cleanup route", () => {
+    expect(
+      applicableDictationScreens({ cleanupComputerMiss: "serverUpdate" }),
+    ).toEqual(["microphone", "transcription"]);
+  });
+
   test("keep cleanup when only this computer cannot do it", () => {
     for (const cleanupComputerMiss of [
       null,

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -1085,7 +1085,7 @@ describe("the free floor's service budget", () => {
   test("the free budget is one count across every kind, per period", async () => {
     await assertProperty(
       "the free budget is one count across every kind, per period",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             actionKind: fc.constantFrom(...SERVICE_PERIOD_KINDS),

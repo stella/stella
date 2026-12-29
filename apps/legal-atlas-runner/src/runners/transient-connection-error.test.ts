@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -190,7 +190,7 @@ describe("connection closure message literals", () => {
     }
   });
 
-  it("connection closure text preserves literal containment semantics", () => {
+  it("connection closure text preserves literal containment semantics", async () => {
     const message = fc
       .tuple(
         fc.string(),
@@ -205,7 +205,7 @@ describe("connection closure message literals", () => {
         fc.string(),
       )
       .map((parts) => parts.join(""));
-    assertProperty(
+    await assertProperty(
       "connection closure text preserves literal containment semantics",
       fc.property(message, (text) => {
         const expected = [

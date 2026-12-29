@@ -87,7 +87,12 @@ export const fileOverlaySkillDocument = ({
 };
 
 /** The availability request for one composer's chat. */
-export type ChatSkillAvailabilityQuery = {
+export type SkillAvailabilityQuery =
+  | ChatSkillAvailabilityQuery
+  | { promptCatalog: "caller" }
+  | { promptCatalog: "team"; workspaceId: SafeId<"workspace"> };
+
+type ChatSkillAvailabilityQuery = {
   anonymized: boolean;
   browserExtension: boolean;
   contextMatterIds?: SafeId<"workspace">[];
@@ -97,6 +102,7 @@ export type ChatSkillAvailabilityQuery = {
   fileFieldId?: SafeId<"field">;
   webSearch: boolean;
   workspaceId?: SafeId<"workspace">;
+  threadId?: SafeId<"chatThread">;
 };
 
 /**
@@ -141,12 +147,16 @@ export const chatSkillAvailabilityQuery = ({
         }
       : {}),
     ...(threadRef.scope === "workspace"
-      ? { workspaceId: toSafeId<"workspace">(threadRef.workspaceId) }
+      ? {
+          workspaceId: toSafeId<"workspace">(threadRef.workspaceId),
+          threadId: threadRef.threadId,
+        }
       : {}),
   };
 };
 
 type AvailabilityResponse = {
+  catalogIds: readonly string[];
   unavailable: readonly { skillId: string }[];
   unavailableHere: readonly {
     needs: readonly ChatSkillContextNeed[];
@@ -163,20 +173,24 @@ export type ChatSkillMenuAvailability =
   | {
       blockedHere: ReadonlyMap<string, readonly ChatSkillContextNeed[]>;
       hidden: ReadonlySet<string>;
+      catalogIds: ReadonlySet<string>;
     }
   | undefined;
 
 export const chatSkillMenuAvailability = (
   data: AvailabilityResponse | undefined,
-): ChatSkillMenuAvailability =>
-  data === undefined
-    ? undefined
-    : {
-        blockedHere: new Map(
-          data.unavailableHere.map(({ needs, skillId }) => [skillId, needs]),
-        ),
-        hidden: new Set(data.unavailable.map(({ skillId }) => skillId)),
-      };
+): ChatSkillMenuAvailability => {
+  if (data === undefined) {
+    return undefined;
+  }
+  return {
+    blockedHere: new Map(
+      data.unavailableHere.map(({ needs, skillId }) => [skillId, needs]),
+    ),
+    catalogIds: new Set(data.catalogIds),
+    hidden: new Set(data.unavailable.map(({ skillId }) => skillId)),
+  };
+};
 
 /** The line a disabled skill row shows for the first thing it needs. */
 export const CHAT_SKILL_NEED_MESSAGE_KEY = {
@@ -260,8 +274,6 @@ export const slashItemSkillId = (item: SlashItem): string | null => {
   switch (item.kind) {
     case "command":
       return null;
-    case "prompt":
-      return item.prompt.id;
     case "skill":
       return item.skill.id;
     default:
@@ -272,22 +284,30 @@ export const slashItemSkillId = (item: SlashItem): string | null => {
 
 /** Stable query-key part for one chat's availability. */
 export const chatSkillAvailabilityKey = (
-  query: ChatSkillAvailabilityQuery | undefined,
-): readonly unknown[] =>
-  query === undefined
-    ? ["widest"]
-    : [
-        "chat",
-        query.anonymized,
-        query.browserExtension,
-        query.webSearch,
-        query.contextMatterIds ?? null,
-        query.document ?? null,
-        query.documentId ?? null,
-        query.editApplyMode ?? null,
-        query.fileFieldId ?? null,
-        query.workspaceId ?? null,
-      ];
+  query: SkillAvailabilityQuery | undefined,
+): readonly unknown[] => {
+  if (query === undefined) {
+    return ["widest"];
+  }
+  if ("promptCatalog" in query) {
+    return query.promptCatalog === "team"
+      ? ["property", query.workspaceId]
+      : ["template"];
+  }
+  return [
+    "chat",
+    query.anonymized,
+    query.browserExtension,
+    query.webSearch,
+    query.contextMatterIds ?? null,
+    query.document ?? null,
+    query.documentId ?? null,
+    query.editApplyMode ?? null,
+    query.fileFieldId ?? null,
+    query.workspaceId ?? null,
+    query.threadId ?? null,
+  ];
+};
 
 /**
  * Whether the chat's next send can use the browser: the extension is

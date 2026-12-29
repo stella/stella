@@ -182,6 +182,8 @@ const remapLayout = (
   storedLayout: unknown,
   propertyIdMap: ReadonlyMap<string, SafeId<"property">>,
 ): ViewLayout => {
+  // Leave opaque filters in the original. Their property references cannot
+  // be reliably mapped to the new matter.
   const layout = portableLayout(parseStoredViewLayout(storedLayout));
   remapLayoutPropertyIds(layout, propertyIdMap);
   return layout;

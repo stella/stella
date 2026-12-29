@@ -325,7 +325,7 @@ export const fileBrowserDownload = async ({
             type: "document" as const,
             workspaceId: matter.id,
             entityId: created.error.entityId,
-            name: created.error.name,
+            name: created.error.documentName,
             duplicate: true,
           })
         : Result.err(storeFailure(created.error));

@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -85,8 +85,8 @@ describe("how long a storage link is reused", () => {
     ).toBe(0);
   });
 
-  test("never past its expiry less the margin, never past the local cap, never negative", () => {
-    assertProperty(
+  test("never past its expiry less the margin, never past the local cap, never negative", async () => {
+    await assertProperty(
       "never past its expiry less the margin, never past the local cap, never negative",
       fc.property(
         fc.integer({ min: -60 * MINUTE_MS, max: 60 * MINUTE_MS }),

@@ -20,6 +20,7 @@ import {
   BUFFER_INTENT_DELETE_TIMEOUT_MS,
   BUFFER_INTENT_TELEMETRY,
   BUFFER_INTENT_WRITE_TIMEOUT_MS,
+  isBufferIntentWorkspaceUnavailableError,
   reserveBufferIntent,
   startBufferIntentHeartbeat,
 } from "@/api/lib/buffer-intent-reconciliation";
@@ -284,7 +285,7 @@ export const createEntityVersionFromBuffer = async ({
   // the S3 write can therefore be distinguished from a committed version and
   // cleaned by the bounded scheduler without adding a repair query to every
   // request.
-  const intent = await reserveBufferIntent({
+  const reserved = await reserveBufferIntent({
     safeDb,
     organizationId,
     workspaceId,
@@ -300,6 +301,18 @@ export const createEntityVersionFromBuffer = async ({
     sizeBytes: bytes.byteLength,
     sha256Hex,
   });
+  if (Result.isError(reserved)) {
+    if (isBufferIntentWorkspaceUnavailableError(reserved.error)) {
+      return Result.err(
+        new EntityVersionTargetError({
+          code: "workspace-not-active",
+          message: messageForStatus("workspace-not-active"),
+        }),
+      );
+    }
+    throw reserved.error;
+  }
+  const intent = reserved.value;
 
   const stopIntentHeartbeat = startBufferIntentHeartbeat({
     safeDb,

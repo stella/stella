@@ -65,4 +65,6 @@ if (JSON.stringify(actual) !== JSON.stringify(expected)) {
   process.exit(1);
 }
 
-console.log(`trusted dependency check: ${actual.join(", ")} (exact match).`);
+console.log(
+  `trusted dependency check: ${actual.join(", ") || "<none>"} (exact match).`,
+);

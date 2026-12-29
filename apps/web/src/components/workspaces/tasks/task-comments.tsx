@@ -18,6 +18,11 @@ import { CommentRow } from "@/components/comments/comment-row";
 import type { CommentPeople } from "@/components/comments/people-list";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import {
+  tabCommentDraft,
+  tabCommentEditDraft,
+} from "@/components/inspector/tab-comment-drafts";
+import { useTabDrafts } from "@/components/inspector/tab-drafts";
+import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
@@ -63,10 +68,13 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
   );
   useQueryViewError(peopleView, "TaskComments:people-query");
   const create = useCreateTaskComment({ workspaceId, taskId });
-  const send = async (content: CommentContent) =>
-    (
-      await Result.tryPromise(async () => await create.mutateAsync(content))
-    ).map(() => undefined);
+  const draft = useTabDrafts((drafts) => drafts[taskId]?.comment);
+  const send = async (content: CommentContent) => {
+    const sent = await Result.tryPromise(
+      async () => await create.mutateAsync(content),
+    );
+    return sent.map(() => undefined);
+  };
   const shown =
     view.type === "items" ? view.items.pages.flatMap(({ items }) => items) : [];
 
@@ -130,6 +138,7 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
       )}
       {canComment && (
         <CommentBox
+          draft={{ value: draft, ...tabCommentDraft(taskId) }}
           label={t("folio.comments.addPlaceholder")}
           onSubmit={send}
           people={peopleView}
@@ -274,9 +283,13 @@ const TaskCommentRow = ({
 }) => {
   const update = useUpdateTaskComment({ workspaceId, taskId });
   const remove = useDeleteTaskComment({ workspaceId, taskId });
+  const edit = useTabDrafts(
+    (drafts) => drafts[taskId]?.commentEdits?.[comment.id],
+  );
   return (
     <CommentRow
       comment={comment}
+      draft={{ value: edit, ...tabCommentEditDraft(taskId, comment.id) }}
       onDelete={remove}
       onSave={update}
       people={people}

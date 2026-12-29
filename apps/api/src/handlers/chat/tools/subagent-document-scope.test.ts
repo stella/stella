@@ -1,7 +1,7 @@
 import { toolDefinition } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -42,8 +42,8 @@ const readsExactlyOneDocument = (toolName: RegistryReadToolName) =>
   SUBAGENT_SINGLE_DOCUMENT_READS.some((name) => name === toolName);
 
 describe("a document-scoped subagent reads only its documents", () => {
-  test("every read tool passes or is refused by what it reads", () => {
-    assertProperty(
+  test("every read tool passes or is refused by what it reads", async () => {
+    await assertProperty(
       "every read tool passes or is refused by what it reads",
       fc.property(
         fc.constantFrom(...READ_TOOL_NAMES),

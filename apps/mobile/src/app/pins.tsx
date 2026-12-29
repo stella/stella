@@ -126,7 +126,11 @@ const PinSelection = ({ source }: { source: AccessTokenSource }) => {
           </Button>
         </View>
       ) : null}
-      {error === undefined ? null : <Text variant="error">{t(error)}</Text>}
+      {error === undefined ? null : (
+        <Text variant={error === "unavailable" ? "caption" : "error"}>
+          {t(error)}
+        </Text>
+      )}
       {busy ? <Loader /> : null}
       {groups === undefined ? null : (
         <>

@@ -1,12 +1,21 @@
-import type { ConsoleMessage, Page, Response } from "@playwright/test";
+import type { ConsoleMessage, Page, Request, Response } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 import {
+  PAGE_MEMBER_CHANGED_CODE,
+  PAGE_ORGANIZATION_HEADER,
+} from "@stll/api-contract/page-member";
+import {
   SESSION_REFUSED,
+  SESSION_REFUSED_FOR_PAGE,
   SESSION_REFUSED_HEADER,
 } from "@stll/api-contract/session-refusal";
 
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
+import { E2E_API_ORIGIN } from "./api";
+import {
+  PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS,
+  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+} from "./wait-budgets";
 
 const REFUSED_STATUS = 401;
 const REFUSED_CONSOLE_ERROR =
@@ -86,4 +95,112 @@ export const whileSessionIsReplaced = async <T>(
     page.off("response", onResponse);
     page.off("console", onConsole);
   }
+};
+
+const MAX_OVERLAPPING_READS = 3;
+const PAGE_ERROR =
+  /^Failed to load resource: the server responded with a status of 412 \(Precondition Failed\)$/u;
+
+// A read overlaps a switch if sent before it ended and still unanswered
+// when it began. Pin each request to the page that sent it, even if its
+// response arrives after another navigation.
+export const watchPageRefusals = (
+  page: Page,
+  organizations: readonly string[],
+  started: () => number,
+  ended: () => number,
+) => {
+  const consoleErrors: ConsoleMessage[] = [];
+  const refused: {
+    response: Response;
+    body: Promise<unknown>;
+    organizationId: string;
+  }[] = [];
+  const unexpected: string[] = [];
+  const pageAtSend = new WeakMap<Request, number>();
+  page.on("request", (request) => {
+    pageAtSend.set(request, ended());
+  });
+  page.on("console", (message) => {
+    if (
+      message.type() === "error" &&
+      message.args().length === 0 &&
+      PAGE_ERROR.test(message.text())
+    ) {
+      consoleErrors.push(message);
+    }
+  });
+  page.on("response", (response) => {
+    if (response.status() !== 412) {
+      return;
+    }
+    // Requests already in flight when observation began belong to the first page.
+    const index = pageAtSend.get(response.request()) ?? 0;
+    const organizationId = organizations[index];
+    if (organizationId === undefined || started() <= index) {
+      unexpected.push(requestOf(response));
+      return;
+    }
+    refused.push({
+      response,
+      organizationId,
+      body: response.json().catch(() => null),
+    });
+  });
+  return {
+    unexpected,
+    checkRefusals: async (postReads: ReadonlySet<string>) => {
+      const counts = new Map<string, number>();
+      for (const { response, body, organizationId } of refused) {
+        const request = response.request();
+        const { origin, pathname } = new URL(response.url());
+        expect(origin).toBe(E2E_API_ORIGIN);
+        expect(
+          request.method() === "GET" || postReads.has(requestOf(response)),
+          pathname,
+        ).toBe(true);
+        expect(request.headers()[PAGE_ORGANIZATION_HEADER], pathname).toBe(
+          organizationId,
+        );
+        expect(response.headers()[SESSION_REFUSED_HEADER], pathname).toBe(
+          SESSION_REFUSED_FOR_PAGE,
+        );
+        expect(await body, pathname).toMatchObject({
+          code: PAGE_MEMBER_CHANGED_CODE,
+        });
+        const key = `${organizationId}:${pathname}`;
+        const count = (counts.get(key) ?? 0) + 1;
+        expect(count, pathname).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
+        counts.set(key, count);
+        await markPageRefusal(consoleErrors, response.url());
+      }
+    },
+  };
+};
+
+// The browser reports the response and its console line separately.
+export const markPageRefusal = async (
+  consoleErrors: readonly ConsoleMessage[],
+  url: string,
+) => {
+  await expect
+    .poll(
+      () => {
+        const logged = consoleErrors.find(
+          (message) =>
+            message.location().url === url &&
+            !repeatedConsoleErrors.has(message),
+        );
+        if (logged) {
+          repeatedConsoleErrors.add(logged);
+        }
+        return logged !== undefined;
+      },
+      {
+        message: "each page refusal has its own console line",
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS,
+        intervals: [25],
+      },
+    )
+    .toBe(true);
 };

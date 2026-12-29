@@ -239,6 +239,16 @@ to sign the Contributor License Agreement (CLA) by CI.
 Licensed under the Apache License 2.0. See [LICENSE](LICENSE) for the full
 license text and [NOTICE](NOTICE) for attribution of bundled third-party code.
 
+## Name and logo
+
+The license covers the code, not the stella name, logo and app icons.
+
+- **Running stella for yourself or your firm?** Keep the name, even if you have made changes.
+- **Publishing a changed version, or offering one to others?** Give it your own name, logo and icons.
+- **Mentioning stella?** Please do. "Based on stella" is fine, as long as it is clear that we did not make or endorse your product.
+
+Not sure? Feel free to ask at [hello@stll.app](mailto:hello@stll.app).
+
 ## Development
 
 - Workspace layout:

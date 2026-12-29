@@ -11,8 +11,6 @@ import {
 } from "@stll/text-normalize";
 import { OUTLINE_EMPHASIS, type OutlineItem } from "@stll/ui/outline-rail";
 
-import { AhoCorasick } from "#aho-corasick";
-
 /**
  * What the rail's jump field makes of what the reader typed.
  *
@@ -114,7 +112,8 @@ type RankOfOptions = {
   item: OutlineItem;
   numbering: ProvisionNumbering;
   query: Exclude<OutlineQuery, { type: "empty" }>;
-  matcher: AhoCorasick;
+  /** The query text, folded for matching. */
+  needle: string;
 };
 
 /** How closely the entry's own designation answers the query, if at all. */
@@ -122,7 +121,7 @@ const designationRank = ({
   item,
   numbering,
   query,
-}: Omit<RankOfOptions, "matcher">): OutlineMatchRank | null => {
+}: Omit<RankOfOptions, "needle">): OutlineMatchRank | null => {
   if (query.type !== "provision") {
     return null;
   }
@@ -152,7 +151,7 @@ const rankOf = ({
   item,
   numbering,
   query,
-  matcher,
+  needle,
 }: RankOfOptions): OutlineMatchRank | null => {
   const byDesignation = designationRank({ item, numbering, query });
 
@@ -165,16 +164,7 @@ const rankOf = ({
     numbering,
   );
 
-  return matcher.isMatch(haystack) ? OUTLINE_MATCH_RANKS.text : null;
-};
-
-let cachedMatcher: { needle: string; matcher: AhoCorasick } | undefined;
-
-const outlineTextMatcher = (needle: string): AhoCorasick => {
-  if (cachedMatcher?.needle !== needle) {
-    cachedMatcher = { needle, matcher: new AhoCorasick([needle]) };
-  }
-  return cachedMatcher.matcher;
+  return haystack.includes(needle) ? OUTLINE_MATCH_RANKS.text : null;
 };
 
 /**
@@ -191,11 +181,11 @@ export const rankOutlineMatches = (
   if (query.type === "empty") {
     return { exactId: null, matches: [] };
   }
-  const matcher = outlineTextMatcher(foldForMatch(query.text, numbering));
+  const needle = foldForMatch(query.text, numbering);
   const matches: OutlineMatch[] = [];
 
   for (const item of items) {
-    const rank = rankOf({ item, numbering, query, matcher });
+    const rank = rankOf({ item, numbering, query, needle });
 
     if (rank !== null) {
       matches.push({ item, rank });

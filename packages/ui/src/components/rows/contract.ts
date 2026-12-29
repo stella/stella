@@ -67,7 +67,13 @@ type RowLink = {
   onClick?: React.MouseEventHandler<HTMLAnchorElement> | undefined;
 };
 
-type RowMenuItem = { label: string; onSelect: () => void };
+type RowMenuItem = {
+  label: string;
+  onSelect: () => void;
+  /** Names the button a lone item becomes when its label repeats on every
+   *  row ("Sign out"); it starts with the label. */
+  ariaLabel?: string | undefined;
+};
 
 /** Every action in the language. Emphasis is chosen by where it sits, not by
  *  the caller, except the one `primary` a screen may have. */
@@ -102,6 +108,8 @@ type RowAction = {
       pending?: boolean | undefined;
     }
   | {
+      /** Several choices behind one button. A lone item is shown as that
+       *  button itself: opening a list to find one choice is a wasted press. */
       kind: "menu";
       ariaLabel?: string | undefined;
       label: string;

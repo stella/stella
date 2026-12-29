@@ -1,5 +1,40 @@
 # @stll/workspace-ui
 
+## 0.30.3
+
+### Patch Changes
+
+- Updated dependencies [[`8061cce`](https://github.com/stella/stella/commit/8061cce589ca13df1935a1247584ea548270ee52), [`2185113`](https://github.com/stella/stella/commit/2185113b07079e1f3cb4e8b9f9bac2bf5829bb8f), [`354cb8e`](https://github.com/stella/stella/commit/354cb8e7c0838ae959c5090297995f959c22492b), [`8deee6a`](https://github.com/stella/stella/commit/8deee6a9fbb4fec438fd6c5db2ec2603124323ec), [`0239f23`](https://github.com/stella/stella/commit/0239f2338b3ecc1425a531d77d1d15ec8bbef955), [`4a7e9f7`](https://github.com/stella/stella/commit/4a7e9f751fa18c4fd44eb33d2ee7bd24390c8e5f), [`5960cfe`](https://github.com/stella/stella/commit/5960cfe77e9ac56b3acb16ed305fd6e7e26094bf), [`8779434`](https://github.com/stella/stella/commit/8779434589f8f16c104c9f3242423fb8c173a1ad), [`a275f59`](https://github.com/stella/stella/commit/a275f593fd1ec42e5dd5bad8581cb4cc6d1a4c38), [`b98312e`](https://github.com/stella/stella/commit/b98312e9744fa46af0f000bf5005498a7941167a)]:
+  - @stll/ui@0.140.0
+  - @stll/money@0.7.0
+  - @stll/calculations@0.1.10
+
+## 0.30.2
+
+### Patch Changes
+
+- Updated dependencies [[`804ce36`](https://github.com/stella/stella/commit/804ce360aece6992f59ade88cd53ffd62b87a84b)]:
+  - @stll/ui@0.139.0
+
+## 0.30.1
+
+### Patch Changes
+
+- Updated dependencies [[`21efe66`](https://github.com/stella/stella/commit/21efe66b87d9ed0daaf58c908f3fdb31bfe354bf)]:
+  - @stll/ui@0.138.0
+
+## 0.30.0
+
+### Minor Changes
+
+- [#13014](https://github.com/stella/stella/pull/13014) [`628e5c9`](https://github.com/stella/stella/commit/628e5c963c86f15baa6d690497b1f5250a039350) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ViewToolbarChips` holds a view's active filters, sorts and grouping: beside the controls in a wide row, on a line of its own in a narrow one. `SortChips` and `SortChipsFace` take `addSort="elsewhere"` for a host that offers new sorts in its own menu.
+
+### Patch Changes
+
+- [#13014](https://github.com/stella/stella/pull/13014) [`628e5c9`](https://github.com/stella/stella/commit/628e5c963c86f15baa6d690497b1f5250a039350) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Figures in a table column line up at the end of the cell, so they compare digit under digit.
+- Updated dependencies [[`24f1b57`](https://github.com/stella/stella/commit/24f1b57aff5e477cc0fd2ef8a2fc990c6ea423b6), [`94ecd44`](https://github.com/stella/stella/commit/94ecd44e3693bcc876258ca0f6d6fbf79272c989), [`687a155`](https://github.com/stella/stella/commit/687a1559428f568a631ec6443a6ee8189a7e3895), [`c104c14`](https://github.com/stella/stella/commit/c104c148f97ed7bc3ad6826e72949b0b36398159), [`9295169`](https://github.com/stella/stella/commit/929516912440e081bd9d9b3802a2cf2cb6513327), [`e604991`](https://github.com/stella/stella/commit/e6049910b21cefc123301e4bfcc99fcf153aa8aa), [`96e1735`](https://github.com/stella/stella/commit/96e1735c6a4f1b72812d14159ad00492cf1fec15), [`628e5c9`](https://github.com/stella/stella/commit/628e5c963c86f15baa6d690497b1f5250a039350), [`e604991`](https://github.com/stella/stella/commit/e6049910b21cefc123301e4bfcc99fcf153aa8aa), [`5d83e70`](https://github.com/stella/stella/commit/5d83e7039561f584928a83936065813064c36197)]:
+  - @stll/ui@0.137.0
+
 ## 0.29.2
 
 ### Patch Changes

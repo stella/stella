@@ -21,6 +21,8 @@ import { member } from "@/api/db/auth-schema";
 import { SETTING_USER_ID } from "@/api/db/rls";
 import {
   chatThreads,
+  correspondenceDropLogs,
+  desktopEditSessions,
   entities,
   notifications,
   reportExports,
@@ -28,10 +30,13 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { retainedRecoveryDraft } from "@/api/lib/entities/retained-drafts";
 import { isLiveNotification } from "@/api/lib/notifications/live-notifications";
 import { rolesGranting } from "@/api/lib/permission-authorization";
 import {
   brandPersistedChatThreadId,
+  brandPersistedCorrespondenceDropId,
+  brandPersistedDesktopEditSessionId,
   brandPersistedEntityId,
   brandPersistedReportExportId,
   brandPersistedSignalId,
@@ -180,6 +185,25 @@ const findItems = async (
         .from(entities)
         .where(inArray(entities.id, ids.map(brandPersistedEntityId)))
         .limit(ids.length);
+    // Gone once its text is: after its last day, or with its matter.
+    case NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT:
+      return await tx
+        .select({
+          id: desktopEditSessions.id,
+          name: desktopEditSessions.fileName,
+          workspaceId: desktopEditSessions.workspaceId,
+        })
+        .from(desktopEditSessions)
+        .where(
+          and(
+            inArray(
+              desktopEditSessions.id,
+              ids.map(brandPersistedDesktopEditSessionId),
+            ),
+            retainedRecoveryDraft(),
+          ),
+        )
+        .limit(ids.length);
     // An export is named by what its notification says.
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
       return await tx
@@ -190,6 +214,22 @@ const findItems = async (
         })
         .from(reportExports)
         .where(inArray(reportExports.id, ids.map(brandPersistedReportExportId)))
+        .limit(ids.length);
+    // Unnamed: the matter's list says what was refused.
+    case NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP:
+      return await tx
+        .select({
+          id: correspondenceDropLogs.id,
+          name: sql<null>`null`,
+          workspaceId: correspondenceDropLogs.workspaceId,
+        })
+        .from(correspondenceDropLogs)
+        .where(
+          inArray(
+            correspondenceDropLogs.id,
+            ids.map(brandPersistedCorrespondenceDropId),
+          ),
+        )
         .limit(ids.length);
     // Unnamed: what it says stays in the Inbox. Outside a matter it opens for
     // those who may triage, and whoever asked for it may read its answer.

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import pathUtils from "node:path";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
@@ -8,6 +8,7 @@ import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
+  runDetails,
 } from "@stll/property-testing";
 
 import {
@@ -245,7 +246,7 @@ describe("the files a move parses", () => {
     async () => {
       await assertProperty(
         "a move that skips files writes what parsing every file would",
-        fc.asyncProperty(skillArbitrary, async (skill) => {
+        fc.property(skillArbitrary, async (skill) => {
           const written = await movedText(skill);
           for (const text of markdownTexts(skill)) {
             if (!text.from.endsWith(".png") && !text.to.endsWith(".png")) {
@@ -263,8 +264,8 @@ describe("the files a move parses", () => {
 
   test(
     "the filter lets through every text a parse would change",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the filter lets through every text a parse would change",
         keepsEveryChange(createMovedLinkFilter),
         { numRuns: 2000 },
@@ -305,11 +306,13 @@ describe("the files a move parses", () => {
           );
         },
     ],
-  ])("a filter on %s misses a change", (_, filterFor) => {
+  ])("a filter on %s misses a change", async (_, filterFor) => {
     expect(
-      fc.check(
-        keepsEveryChange(filterFor),
-        propertyConfig({ numRuns: 2000, seed: 1 }),
+      (
+        await runDetails(
+          keepsEveryChange(filterFor),
+          propertyConfig({ numRuns: 2000, seed: 1 }),
+        )
       ).failed,
     ).toBe(true);
   });

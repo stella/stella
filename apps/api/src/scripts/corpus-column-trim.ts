@@ -122,7 +122,7 @@ type TrimRow = DecisionTextAvailabilityColumns & {
   updatedAtToken: TimestampCasToken;
 };
 
-const TRIM_ROW_COLUMNS = {
+export const TRIM_ROW_COLUMNS = {
   id: caseLawDecisions.id,
   textS3Key: caseLawDecisions.textS3Key,
   normalizedS3Key: caseLawDecisions.normalizedS3Key,
@@ -258,7 +258,7 @@ type TrimColumnRowOptions = {
   counts: ColumnTrimCounters;
 };
 
-const trimColumnRow = async ({
+export const trimColumnRow = async ({
   row,
   dryRun,
   ingestionDb,
@@ -415,18 +415,18 @@ const trimColumnRow = async ({
   }
 };
 
-const parsed = parseColumnTrimArgs(Bun.argv.slice(2));
-if (parsed.type === "invalid") {
-  console.error(parsed.message);
-  process.exit(2);
-}
-const { limit, rangesFile, dryRun, force } = parsed.args;
-
 // Everything the run needs is settled before it opens a connection: a
 // ranges file that turns out to be malformed halfway through a sweep would
 // leave the operator with a partial pass and no statement of what it
 // covered.
 const runCorpusColumnTrim = async (): Promise<void> => {
+  const parsed = parseColumnTrimArgs(Bun.argv.slice(2));
+  if (parsed.type === "invalid") {
+    console.error(parsed.message);
+    process.exit(2);
+  }
+  const { limit, rangesFile, dryRun, force } = parsed.args;
+
   const fileRanges = await (async () => {
     if (rangesFile === null) {
       return null;
@@ -607,4 +607,6 @@ const runCorpusColumnTrim = async (): Promise<void> => {
   process.exit(counts.failed === 0 ? 0 : 1);
 };
 
-await runScriptWithErrorOutput(runCorpusColumnTrim);
+if (import.meta.main) {
+  await runScriptWithErrorOutput(runCorpusColumnTrim);
+}

@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -248,8 +248,8 @@ const dated = (date: PartialDate): ClaimTextDate => ({
 });
 
 describe("claim date reader", () => {
-  test("reads a written day at day precision in surrounding prose", () => {
-    assertProperty(
+  test("reads a written day at day precision in surrounding prose", async () => {
+    await assertProperty(
       "reads a written day at day precision in surrounding prose",
       fc.property(
         calendarDay.chain((day) =>
@@ -270,8 +270,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("reads a written month at month precision", () => {
-    assertProperty(
+  test("reads a written month at month precision", async () => {
+    await assertProperty(
       "reads a written month at month precision",
       fc.property(
         calendarDay.chain(({ year, month }) =>
@@ -293,8 +293,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("reads a written year at year precision", () => {
-    assertProperty(
+  test("reads a written year at year precision", async () => {
+    await assertProperty(
       "reads a written year at year precision",
       fc.property(
         fc.integer({ min: 1900, max: 2099 }).chain((year) =>
@@ -316,8 +316,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("a range inside one month reads as that month", () => {
-    assertProperty(
+  test("a range inside one month reads as that month", async () => {
+    await assertProperty(
       "a range inside one month reads as that month",
       fc.property(
         calendarDay,
@@ -340,8 +340,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("several dates read as the smallest unit covering them all", () => {
-    assertProperty(
+  test("several dates read as the smallest unit covering them all", async () => {
+    await assertProperty(
       "several dates read as the smallest unit covering them all",
       fc.property(
         fc.array(calendarDay, { minLength: 2, maxLength: 4 }),
@@ -384,8 +384,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("relative dates and prose without digits never read as a date", () => {
-    assertProperty(
+  test("relative dates and prose without digits never read as a date", async () => {
+    await assertProperty(
       "relative dates and prose without digits never read as a date",
       fc.property(
         fc.array(fc.oneof(noise, fc.constantFrom(...RELATIVE)), {
@@ -401,8 +401,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("a day and month without a year take the year written beside them", () => {
-    assertProperty(
+  test("a day and month without a year take the year written beside them", async () => {
+    await assertProperty(
       "a day and month without a year take the year written beside them",
       fc.property(calendarDay, noise, (day, filler) => {
         const text = `On ${String(day.day)} ${monthName(day.month)} ${filler}, in ${String(day.year)}`;
@@ -418,8 +418,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("an identifier or an amount is never read as a year", () => {
-    assertProperty(
+  test("an identifier or an amount is never read as a year", async () => {
+    await assertProperty(
       "an identifier or an amount is never read as a year",
       fc.property(
         fc.integer({ min: 1900, max: 2099 }),
@@ -450,8 +450,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("an amount beside a date leaves the date as written", () => {
-    assertProperty(
+  test("an amount beside a date leaves the date as written", async () => {
+    await assertProperty(
       "an amount beside a date leaves the date as written",
       fc.property(
         calendarDay,
@@ -470,8 +470,8 @@ describe("claim date reader", () => {
     );
   });
 
-  test("a numeric date whose order depends on where it was written is left to the grader", () => {
-    assertProperty(
+  test("a numeric date whose order depends on where it was written is left to the grader", async () => {
+    await assertProperty(
       "a numeric date whose order depends on where it was written is left to the grader",
       fc.property(calendarDay, fc.constantFrom("/", "-"), (day, separator) => {
         const text = `I signed it on ${pad(day.day)}${separator}${pad(day.month)}${separator}${String(day.year)}.`;

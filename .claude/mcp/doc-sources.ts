@@ -56,16 +56,12 @@ export const DOC_SOURCES = {
       "@tanstack/ai-persistence",
       "@tanstack/ai-sandbox",
       "@tanstack/charts",
-      "@tanstack/devtools-vite",
       "@tanstack/eslint-plugin-router",
       "@tanstack/hotkeys",
-      "@tanstack/react-devtools",
       "@tanstack/react-form",
       "@tanstack/react-hotkeys",
       "@tanstack/react-router",
-      "@tanstack/react-router-devtools",
       "@tanstack/react-table",
-      "@tanstack/react-table-devtools",
       "@tanstack/react-virtual",
       "@tanstack/router-generator",
       "@tanstack/table-core",
@@ -80,7 +76,6 @@ export const DOC_SOURCES = {
     dependencies: [
       "@tanstack/eslint-plugin-query",
       "@tanstack/react-query",
-      "@tanstack/react-query-devtools",
       "@tanstack/react-router-ssr-query",
     ],
     markdownPages: {
@@ -465,14 +460,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "@playwright/test",
     explanation:
       "https://playwright.dev/llms.txt and https://playwright.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@resvg/resvg-js",
-    explanation:
-      "https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
@@ -1102,22 +1089,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "d3-scale",
-    explanation:
-      "https://d3js.org/llms.txt returns 404. Use the official scale API reference at https://d3js.org/d3-scale directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@types/d3-scale",
-    explanation:
-      "Type declarations for d3-scale have no separate documentation site. https://d3js.org/llms.txt returns 404; use https://d3js.org/d3-scale and the declarations in @types/d3-scale directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@tailwindcss/postcss",
     explanation:
       "https://tailwindcss.com/llms.txt returns 404. Use the PostCSS installation guide at https://tailwindcss.com/docs/installation/using-postcss directly.",
@@ -1137,14 +1108,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "@types/office-js",
     explanation:
       "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt and https://raw.githubusercontent.com/OfficeDev/office-js/HEAD/llms.txt return 404. Use the Outlook add-in API reference at https://learn.microsoft.com/javascript/api/outlook directly, with the declarations in @types/office-js.",
-    expiresAt: "2027-01-06T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-07T00:00:00.000Z",
-    dependency: "libxml2-wasm",
-    explanation:
-      "https://jameslan.github.io/libxml2-wasm/llms.txt and the repository's llms.txt return 404. Use the API documentation at https://jameslan.github.io/libxml2-wasm/ directly; the Outlook add-in uses it only to validate its manifest against the Office XML schemas.",
     expiresAt: "2027-01-06T00:00:00.000Z",
     reason: "no-llms-txt",
   },

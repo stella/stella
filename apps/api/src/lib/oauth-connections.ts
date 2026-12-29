@@ -159,7 +159,9 @@ export const recordOAuthGrantingSession = async ({
     .returning({ id: oauthConsent.id, scopes: oauthConsent.scopes })
     .then((rows) => rows.at(0));
 
-export type OAuthConnectionSummary = {
+type OAuthConnectionRow = {
+  redirectUris: string[];
+  clientDiscoveryId: string | null;
   id: string;
   clientId: string;
   clientName: string | null;
@@ -179,7 +181,7 @@ export type OAuthConnectionSummary = {
  */
 export const listOAuthConnectionsForUser = async (
   userId: SafeId<"user">,
-): Promise<Result<OAuthConnectionSummary[], HandlerError>> =>
+): Promise<Result<OAuthConnectionRow[], HandlerError>> =>
   await Result.tryPromise({
     try: async () =>
       await rootDb
@@ -187,6 +189,8 @@ export const listOAuthConnectionsForUser = async (
           id: oauthConsent.id,
           clientId: oauthConsent.clientId,
           clientName: oauthClient.name,
+          redirectUris: oauthClient.redirectUris,
+          clientDiscoveryId: oauthClient.clientDiscoveryId,
           clientIcon: oauthClient.icon,
           clientUri: oauthClient.uri,
           scopes: oauthConsent.scopes,

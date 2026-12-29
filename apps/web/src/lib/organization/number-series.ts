@@ -21,7 +21,24 @@ const numberSeriesKeys = {
     id: string;
     date: string;
   }) => [...numberSeriesKeys.all(organizationId), "preview", id, date] as const,
+  draft: ({ organizationId, draft, today }: NumberSeriesDraftPreviewOptions) =>
+    [
+      ...numberSeriesKeys.all(organizationId),
+      "draft",
+      draft.numberSeriesId,
+      draft.documentType,
+      draft.pattern,
+      draft.padding,
+      draft.sellerProfileId,
+      draft.nextSequence,
+      today,
+    ] as const,
 };
+
+/** A series as the form holds it, before it is saved. */
+export type NumberSeriesDraft = NonNullable<
+  Parameters<(typeof api)["number-series"]["preview"]["get"]>[0]
+>["query"];
 
 const listNumberSeries = async (
   cursor: string | undefined,
@@ -58,18 +75,12 @@ type NumberSeriesPreviewOptions = {
 const getNumberSeriesPreview = async (
   options: NumberSeriesPreviewOptions,
   signal: AbortSignal,
-) => {
-  const result = unwrapApiResponse(
+) =>
+  unwrapApiResponse(
     await api["number-series"]({
       numberSeriesId: toSafeId<"numberSeries">(options.id),
     }).preview.get({ query: { issueDate: options.date }, fetch: { signal } }),
   );
-  const { availability } = result;
-  if (availability !== "available" && availability !== "already_allocated") {
-    panic("Unexpected number series preview availability");
-  }
-  return { ...result, availability };
-};
 
 export const numberSeriesPreviewOptions = (
   options: NumberSeriesPreviewOptions,
@@ -78,14 +89,51 @@ export const numberSeriesPreviewOptions = (
     queryOptions({
       queryKey: numberSeriesKeys.preview(options),
       queryFn: async ({ signal }) => getNumberSeriesPreview(options, signal),
+      staleTime: 0,
     }),
     {
-      resources: [RESOURCE_TYPE.NUMBER_SERIES],
+      resources: [RESOURCE_TYPE.NUMBER_SERIES, RESOURCE_TYPE.INVOICE],
       scope: { type: "organization", organizationId: options.organizationId },
     },
   );
 export type NumberSeriesPreviewData = Awaited<
   ReturnType<typeof getNumberSeriesPreview>
+>;
+
+const getNumberSeriesDraftPreview = async (
+  draft: NumberSeriesDraft,
+  signal: AbortSignal,
+) =>
+  unwrapApiResponse(
+    await api["number-series"].preview.get({ query: draft, fetch: { signal } }),
+  );
+
+type NumberSeriesDraftPreviewOptions = {
+  organizationId: string;
+  draft: NumberSeriesDraft;
+  /** The day the number is for; the API reads it itself. Null until known. */
+  today: string | null;
+};
+
+export const numberSeriesDraftPreviewOptions = (
+  options: NumberSeriesDraftPreviewOptions,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: numberSeriesKeys.draft(options),
+      queryFn: async ({ signal }) =>
+        getNumberSeriesDraftPreview(options.draft, signal),
+      // Every issue moves the count, so each look asks again.
+      staleTime: 0,
+    }),
+    {
+      // An issued or deleted invoice changes the next number.
+      resources: [RESOURCE_TYPE.NUMBER_SERIES, RESOURCE_TYPE.INVOICE],
+      scope: { type: "organization", organizationId: options.organizationId },
+    },
+  );
+export type NumberSeriesDraftPreviewData = Awaited<
+  ReturnType<typeof getNumberSeriesDraftPreview>
 >;
 
 export type NumberSeries = Awaited<

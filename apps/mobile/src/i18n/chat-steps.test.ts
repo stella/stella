@@ -244,6 +244,21 @@ const WEB_FAILURE_KEYS = {
   sendErrorTurnTooLarge: ["chat", "sendErrorTurnTooLarge"],
 } as const satisfies WebKeysOf<MobileMessages["chat"]["failure"]>;
 
+/** Where the web keeps what it tells someone who may change the AI settings;
+ *  where to change them only the phone says. */
+const WEB_ACCOUNT_FAILURE_KEYS = {
+  billing: ["ai", "accountFailure", "billing"],
+  key: ["ai", "accountFailure", "key"],
+  openAICompatible: [
+    "organization",
+    "aiConfig",
+    "openAICompatible",
+    "provider",
+  ],
+} as const satisfies WebKeysOf<
+  Omit<MobileMessages["chat"]["accountFailure"], "whereToChange">
+>;
+
 /** A catalogue node with a web key path in place of each message. */
 type WebKeysOf<TNode> = {
   readonly [K in keyof TNode]: TNode[K] extends string
@@ -311,6 +326,9 @@ describe("a failed answer", () => {
     const web = webCatalog(locale);
     const { chat } = CATALOGS[locale];
     expect(webMessages(web, WEB_FAILURE_KEYS)).toEqual(chat.failure);
+    const { whereToChange, ...accountFailure } = chat.accountFailure;
+    expect(webMessages(web, WEB_ACCOUNT_FAILURE_KEYS)).toEqual(accountFailure);
+    expect(whereToChange).not.toBe("");
     expect(at(web, ["chat", "resend"])).toBe(chat.resend);
   });
 

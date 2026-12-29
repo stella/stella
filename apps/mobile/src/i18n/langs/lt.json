@@ -38,6 +38,12 @@
     "statedInFile": "Kaip nurodyta faile"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} praneša apie atsiskaitymo problemą. Patikrinkite kreditų likutį ir mokėjimo duomenis teikėjo paskyroje ir bandykite dar kartą.",
+      "key": "{provider} nepriima API rakto. Pakeiskite jį DI nustatymuose.",
+      "openAICompatible": "Su OpenAI suderinamas serveris",
+      "whereToChange": "DI nustatymus galite pakeisti naršyklėje atvertoje stella."
+    },
     "alreadyAnswered": "Į tai jau atsakyta.",
     "answerAwaitingInput": "Šiam atsakymui reikia jūsų įvesties.",
     "answerFailed": "Atsakymo užbaigti nepavyko.",
@@ -297,10 +303,11 @@
     "markUnreadFailed": "Nepavyko pažymėti pokalbio kaip neskaityto.",
     "maxAttachmentsReached": "Daugiausiai {count} failų vienoje žinutėje",
     "newChat": "Naujas pokalbis",
+    "noLongerAvailable": "Šis pokalbis nebepasiekiamas.",
     "noMatchesDescription": "Nė vieno pokalbio pavadinime ar byloje nėra „{search}“.",
     "noMatchesTitle": "Atitinkančių pokalbių nėra",
     "openChatWeb": "Atverti pokalbį naršyklėje",
-    "pickDescription": "Pasirinkite giją iš sąrašo arba pradėkite naują mygtuku +.",
+    "pickDescription": "Pasirinkite pokalbį iš sąrašo arba pradėkite naują mygtuku +.",
     "pickFailed": "Nepavyko atidaryti failų parinkiklio. Bandykite dar kartą.",
     "pickTitle": "Pasirinkite pokalbį",
     "pin": "Prisegti",
@@ -319,15 +326,20 @@
       "searchedWeb": "Ieškota internete",
       "sourcesChecked": "{count, plural, one {# patikrintas šaltinis} few {# patikrinti šaltiniai} many {# patikrinto šaltinio} other {# patikrintų šaltinių}}"
     },
+    "questionChooseOrWrite": "Pasirinkite atsakymą arba parašykite savo.",
     "questionChooseSeveral": "Pasirinkite visus tinkamus",
+    "questionContinue": "Tęsti",
     "questionDismiss": "Atmesti ir sustabdyti",
+    "questionMyAnswer": "Mano atsakymas",
     "questionOwnWords": "Rašyti savo",
+    "questionPickFirst": "Pasirinkite atsakymą.",
     "questionPlaceholder": "Jūsų atsakymas",
     "questionReplyPlaceholder": "Atsakykite arba pasirinkite variantą viršuje",
     "questionSecretPlaceholder": "Jūsų atsakymas liks paslėptas",
     "questionSelectAll": "Pasirinkti visus",
     "questionShowOptions": "Rodyti parinktis",
     "questionTitle": "Prašoma patikslinimo",
+    "questionWriteFirst": "Pirmiausia parašykite atsakymą.",
     "queue": {
       "actions": "Eilėje esančios žinutės veiksmai",
       "attachments": "{count, plural, one {# priedas} few {# priedai} many {# priedo} other {# priedų}}",
@@ -397,15 +409,22 @@
       "yesterday": "Vakar"
     },
     "send": "Siųsti",
+    "sendEarlierFileNotAnonymizable": "Ankstesnėje šio pokalbio žinutėje yra priedas, kurio stella negali anonimizuoti, todėl niekas nebuvo išsiųsta. Pradėkite naują pokalbį.",
     "sendFailed": "Žinutės išsiųsti nepavyko. Bandykite dar kartą.",
     "sendFileNotAnonymizable": "Šis pokalbis anonimizuotas, o stella nepavyko anonimizuoti vieno iš failų, todėl niekas nebuvo išsiųsta. Pašalinkite failą ir bandykite dar kartą.",
     "sendFileRefused": "Nepavyko išsiųsti failo, todėl žinutė nebuvo išsiųsta. Pašalinkite failą ir bandykite dar kartą.",
     "sendLocalRunNotAnonymizable": "Šis pokalbis anonimizuotas, o programavimo agentas jūsų kompiuteryje skaito jūsų dokumentus tokius, kokie jie yra, todėl jam niekas nebuvo išsiųsta.",
     "sendWithoutAnonymization": "Siųsti be anonimizavimo",
     "share": {
+      "addPeople": "Pridėti žmonių",
       "addPerson": "Pridėti kolegą",
       "answering": "atsakymas, klausė {name}",
+      "confirmAllMatters": "Visi, kurie dabar ar vėliau turės prieigą prie visų šiame pokalbyje naudotų bylų, galės skaityti visas žinutes, įskaitant ankstesnes.",
+      "confirmAllMattersCowork": "Visi, kurie dabar ar vėliau turės prieigą prie visų šiame pokalbyje naudotų bylų, galės skaityti visas žinutes, įskaitant ankstesnes, ir rašyti pokalbyje.",
       "confirmMatter": "Visi šioje byloje, dabar ir vėliau, galės skaityti kiekvieną šio pokalbio žinutę, įskaitant ankstesnes.",
+      "confirmMatterCowork": "Visi šioje byloje, dabar ir vėliau, galės skaityti kiekvieną šio pokalbio žinutę, įskaitant ankstesnes, ir rašyti pokalbyje.",
+      "confirmMatters": "Visi, kurie dabar ar vėliau turės prieigą prie visų šių bylų, galės skaityti visas žinutes, įskaitant ankstesnes.",
+      "confirmMattersCowork": "Visi, kurie dabar ar vėliau turės prieigą prie visų šių bylų, galės skaityti visas žinutes, įskaitant ankstesnes, ir rašyti pokalbyje.",
       "confirmMember": "{name} galės skaityti kiekvieną šio pokalbio žinutę, įskaitant ankstesnes.",
       "confirmTitle": "Bendrinti visą pokalbį?",
       "continueFailed": "Nepavyko sukurti savo šio pokalbio kopijos. Bandykite dar kartą.",
@@ -413,11 +432,14 @@
       "coworkPlaceholder": "Rašykite žinutę čia",
       "description": "Pasirinkite, ką kiekvienas asmuo gali daryti: skaityti pokalbį arba bendradarbiauti jame ir siųsti žinutes savo vardu. Keisti jo nustatymus ir bendrinti toliau galite tik jūs.",
       "everyoneInMatter": "Visi šioje byloje",
+      "everyoneInMatters": "Visi šiose bylose",
       "leave": "Išeiti",
       "leaveDescription": "Šio pokalbio nebematysite, nebent jis vėl bus bendrinamas su jumis.",
       "leaveFailed": "Nepavyko išeiti iš pokalbio. Bandykite dar kartą.",
       "leaveTitle": "Išeiti iš šio pokalbio?",
       "loadFailed": "Nepavyko įkelti, kas turi prieigą prie šio pokalbio.",
+      "mattersChanged": "Bylos pasikeitė. Patikrinkite, kas turi prieigą.",
+      "mattersFailed": "Nepavyko įkelti bylų.",
       "newShareRole": "Prieiga kitam bendrinimui",
       "onlyYou": "Šį pokalbį matote tik jūs.",
       "personalContextDetails": "Ko bendrinamas pokalbis nenaudoja",
@@ -426,6 +448,7 @@
       "readerFooter": "Galite skaityti šį pokalbį. Siųsti žinučių jame gali tik {name}.",
       "readerFooterFormerOwner": "Galite skaityti šį pokalbį. Siųsti žinučių jame gali tik jo savininkas.",
       "refusalLacksMatterAccess": "{name} negali atidaryti visų bylų, kuriomis remiasi šis pokalbis ({matters}). Pirmiausia suteikite prieigą, tada bendrinkite pokalbį.",
+      "removeAccess": "Panaikinti prieigą",
       "removeAccessFor": "Pašalinti prieigą: {name}",
       "roleCowork": "Bendradarbiavimas",
       "roleCoworkDescription": "Taip pat siunčia jame žinutes savo vardu.",
@@ -441,6 +464,7 @@
       "sharedByFormerMember": "Bendrina buvęs narys",
       "stopSharingWithMatter": "Nebebendrinti su visais šioje byloje",
       "title": "Bendrinti šį pokalbį",
+      "unavailableMatters": "{count, plural, one {Dar # byla, kurios negalite atidaryti} few {Dar # bylos, kurių negalite atidaryti} many {Dar # bylos, kurios negalite atidaryti} other {Dar # bylų, kurių negalite atidaryti}}",
       "whoHasAccess": "Kas turi prieigą"
     },
     "shareRefusal": {
@@ -482,7 +506,6 @@
     "submitAnswers": "Pateikti atsakymus",
     "takePhoto": "Nufotografuoti",
     "threadLoadFailed": "Nepavyko įkelti šio pokalbio.",
-    "threadTitle": "Pokalbis",
     "tool": {
       "add_comment": "Pridedamas komentaras",
       "add_matter_member": "Pridėti bylos narį",
@@ -655,6 +678,7 @@
       "read": "Tik skaityti",
       "releaseRequest": "Kitas asmuo nori redaguoti šį dokumentą. Ar norite baigti redaguoti, kad jis galėtų pradėti?",
       "resumed": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
+      "resumedBehind": "Šio dokumento redagavimas nebaigtas, todėl tęsiamas nuo ten. Jis pagrįstas versija {baseVersion}; dabartinė jau yra versija {currentVersion}. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "saved": "Išsaugota",
       "saving": "Saugoma…",
       "start": "Redaguoti tiesiogiai",
@@ -705,6 +729,7 @@
     "customer": "Pirkėjas",
     "documentTitle": "{documentType, select, invoice {Sąskaita faktūra} creditNote {Kreditinė sąskaita faktūra} debitNote {Debetinė sąskaita faktūra} advance {Išankstinė sąskaita faktūra} other {Kitas dokumentas}}",
     "documentTitleNumbered": "{documentType, select, invoice {Sąskaita faktūra {number}} creditNote {Kreditinė sąskaita faktūra {number}} debitNote {Debetinė sąskaita faktūra {number}} advance {Išankstinė sąskaita faktūra {number}} other {Dokumentas {number}}}",
+    "dueOn": "Apmokėti iki {date}",
     "exemptionReason": "Atleidimo priežastis",
     "formatVersion": "{format}, versija {version}",
     "grossTotal": "Iš viso su PVM",
@@ -850,7 +875,9 @@
     "androidSetupEnable": "Bakstelėkite Atidaryti klaviatūros nustatymus ir įjunkite stella.",
     "androidSetupMic": "Leiskite prieigą prie mikrofono, kad klaviatūra galėtų įrašyti tiesiogiai.",
     "androidSetupSwitch": "Bakstelėkite Perjungti klaviatūrą arba klaviatūros piktogramą bet kurioje programoje ir pasirinkite stella.",
-    "fullAccessBody": "Visiška prieiga leidžia klaviatūrai siųsti laikmačių komandas programėlei stella, naudoti jūsų leistus prisegtus elementus ir susisiekti su programėle diktuojant. Jei mikrofonas palaikomas parengtas arba diktuojate programėlėje, garsas siunčiamas į serverį transkribuoti. Kai mikrofonas išjungtas, pasirinkite „Diktuoti programėlėje stella“ ir pradėkite diktuoti programėlėje. Klaviatūra neišsaugo to, ką įvedate.",
+    "fullAccessAudio": "Jei mikrofonas palaikomas parengtas arba diktuojate programėlėje, garsas siunčiamas į serverį transkribuoti. Klaviatūra neišsaugo to, ką įvedate.",
+    "fullAccessBody": "Visiška prieiga leidžia klaviatūrai siųsti laikmačių komandas programėlei stella, naudoti jūsų leistus prisegtus elementus ir susisiekti su programėle diktuojant.",
+    "fullAccessMicOff": "Kai mikrofonas išjungtas, pasirinkite „Diktuoti programėlėje stella“ ir pradėkite diktuoti programėlėje.",
     "fullAccessNotSeen": "Klaviatūra dar neveikė su visiška prieiga.",
     "fullAccessOn": "Klaviatūra veikia su visiška prieiga.",
     "fullAccessTitle": "Kodėl reikia visiškos prieigos",
@@ -875,7 +902,7 @@
     "setupAdd": "Bakstelėkite „Atidaryti nustatymus“, tada „Klaviatūros“ ir įjunkite stella.",
     "setupFullAccess": "Tame pačiame ekrane įjunkite „Leisti visišką prieigą“.",
     "setupSwitch": "Bet kurioje programoje palaikykite gaublio klavišą ir pasirinkite stella.",
-    "setupTitle": "Įjungimas",
+    "setupTitle": "Sąranka",
     "switchKeyboard": "Perjungti klaviatūrą",
     "title": "stella klaviatūra",
     "warmActive": "Mikrofonas liks parengtas iki {time}.",
@@ -1111,6 +1138,8 @@
       "chatComment": "<bdi>{actorName}</bdi> pakomentavo pokalbyje",
       "chatShared": "<bdi>{actorName}</bdi> pasidalijo su jumis pokalbiu",
       "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
+      "draftKept": "<bdi>{actorName}</bdi> ištrynė dokumentą arba versiją, kurią redagavote. Jūsų įrašytas juodraštis saugomas iki {keptUntil}.",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: el. laiškas nebuvo išsaugotas byloje",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> perdavė jums elementą",
       "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
       "mention": "<bdi>{actorName}</bdi> paminėjo jus komentare",
@@ -1152,6 +1181,14 @@
         "comment": {
           "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",
           "title": "Užduočių komentarai"
+        },
+        "draftKept": {
+          "description": "Kai kas nors ištrina dokumentą arba versiją, kurią redagavote, o jūsų įrašytas juodraštis išsaugomas.",
+          "title": "Įrašyti juodraščiai"
+        },
+        "inboundEmailRefused": {
+          "description": "Kai į bylą išsiųstas el. laiškas neišsaugomas.",
+          "title": "Neišsaugoti el. laiškai"
         },
         "inboxItemPassedOn": {
           "description": "Kai kas nors jums perduoda elementą.",
@@ -1200,8 +1237,11 @@
     "unreadLabel": "{count, plural, one {# neskaitytas pranešimas} few {# neskaityti pranešimai} many {# neskaityto pranešimo} other {# neskaitytų pranešimų}}"
   },
   "palette": {
+    "chatSearchAlias": "Naujas pokalbis",
+    "goTo": "Eiti į",
     "noResults": "Niekas neatitinka „{query}“",
-    "placeholder": "Ieškokite bylų ir pokalbių arba paleiskite komandą"
+    "placeholder": "Ieškokite bylų ir pokalbių arba paleiskite komandą",
+    "recentChats": "Neseniai naudoti pokalbiai"
   },
   "pane": {
     "hideList": "Slėpti sąrašą",
@@ -1316,6 +1356,7 @@
     "dictationEnabledHint": "Rodo mikrofono mygtuką pranešimo lauke šiame įrenginyje.",
     "dictationLearnedDelete": "Ištrinti, ką išmoko stella",
     "dictationLearnedDeleteMessage": "Ištrinami visi iš jūsų pataisymų išmokti pataisymai, įskaitant dar mokomus. Šio veiksmo atšaukti negalima.",
+    "dictationLearnedEmpty": "Kol kas nieko neišmokta.",
     "dictationLearnedFix": "{from} → {to}",
     "dictationLearnedHint": "Kai padiktuoto žodžio ar vardo rašybą du kartus pataisote vienodai, stella kituose diktavimuose jį rašys taip. Sinchronizuojama su kitais jūsų įrenginiais; matote tik jūs.",
     "dictationLearnedTitle": "Išmokti pataisymai",
@@ -1503,6 +1544,7 @@
     },
     "priorityTitle": "Prioritetas",
     "readOnly": "Ši užduotis gauta iš prijungto kalendoriaus, todėl čia jos keisti negalima.",
+    "renamedMeanwhile": "Užduotis tuo tarpu buvo pervadinta: {name}. Kad būtų naudojamas jūsų pavadinimas, bandykite dar kartą.",
     "reopen": "Atidaryti iš naujo",
     "reopened": "Užduotis vėl atidaryta",
     "retry": "Bandyti dar kartą",

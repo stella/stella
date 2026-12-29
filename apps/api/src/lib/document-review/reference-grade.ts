@@ -157,6 +157,8 @@ const rawFindingSchema = v.strictObject({
   direction: v.picklist(PARAMETER_DIRECTIONS),
   delta: rawDeltaSchema,
   proposedText: v.nullable(v.string()),
+  /** The one target block proposedText replaces; null when it is not one. */
+  replacedBlockId: v.nullable(v.string()),
   /** Model-owned array; cardinality is normalized below because providers do
    *  not reliably honour JSON Schema array limits. */
   targetCitations: v.array(v.strictObject({ blockId: v.string() })),
@@ -425,6 +427,7 @@ const referenceFix = ({
       ...citation,
       blockContentHash: targetParagraphHashes.get(citation.blockId) ?? null,
     })),
+    deviatingBlockId: raw.replacedBlockId,
     targetLanguage,
   });
 };
@@ -655,7 +658,7 @@ Each position names one term, says what KIND of term it is, and gives the passag
 
 Answer every supplied position exactly once, preserving its positionId. Classify the target as aligned, different, missing-from-target, additional-in-target, deal-specific, or not-comparable. Prefer deal-specific or not-comparable over a strained comparison: when the target's clause serves a different function from the standard's, say so in rationale rather than treating it as a deviation. Set consensus to mixed when the standard's own passages materially disagree.
 
-Cite only exact block IDs supplied in the input; target citations must be blocks of the target document, and any standard block ID must be one of that position's passages. Block IDs belong in targetCitations and delta fields only; never write one inside rationale or recommendation, which a person reads. Write rationale and recommendation in each position's reviewer language. Refer to the target and the standard in that language, never by source keys or position IDs. rationale states what each side does with the term and how they differ. recommendation is one imperative sentence, or empty when nothing should change.
+Cite only exact block IDs supplied in the input; target citations must be blocks of the target document, and any standard block ID must be one of that position's passages. Block IDs belong in targetCitations, replacedBlockId and delta fields only; never write one inside rationale or recommendation, which a person reads. Write rationale and recommendation in each position's reviewer language. Refer to the target and the standard in that language, never by source keys or position IDs. rationale states what each side does with the term and how they differ. recommendation is one imperative sentence, or empty when nothing should change.
 
 Fill only the delta fields the position's termKind needs; leave the rest null, empty or false:
 - parameter: targetValue and standardValue. text is the term exactly as that side's block writes it, character for character, including any words in brackets ("12 (twelve) months", "EUR 1,000,000"); value is its number, unit its unit ("months", "EUR", "%"); blockId is the block stating it. Null on a side that states no such term. Do not paraphrase text — it is matched against the block.
@@ -667,7 +670,9 @@ direction applies to a parameter only: whether a HIGHER or a LOWER value of that
 
 impact applies to the other kinds: unfavourable when the target leaves the drafter's side worse off than the standard does, favourable when better off, neutral when it makes no difference, unknown when no side was named.
 
-proposedText is wording taken from or grounded in the standard's passages, and only when they directly support a concrete edit; otherwise null. It is written in the language of the target document: a standard in another language is carried over in meaning, never quoted. It is ignored for a parameter, where the term itself is replaced, and it must be null when the clauses are not comparable.`;
+proposedText is wording taken from or grounded in the standard's passages, and only when they directly support a concrete edit; otherwise null. It is written in the language of the target document: a standard in another language is carried over in meaning, never quoted. It is ignored for a parameter, where the term itself is replaced, and it must be null when the clauses are not comparable.
+
+replacedBlockId applies only to a language position whose targetCitations list more than one block; otherwise null. It is the blockId, also listed in targetCitations, of the one target block that proposedText should replace in full. Null unless exactly one block states the departing term, and replacing it would neither delete an unrelated term nor repeat or contradict what the other cited blocks say. Never choose a heading.`;
 
 const NEUTRAL_PERSPECTIVE_LINE = "No side is named; report impact as unknown.";
 

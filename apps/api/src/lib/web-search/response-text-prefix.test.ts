@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -24,7 +24,7 @@ describe("bounded provider text prefixes", () => {
   test("provider-text-prefix: chunking preserves Response.text UTF-16 slice semantics", async () => {
     await assertProperty(
       "provider-text-prefix: chunking preserves Response.text UTF-16 slice semantics",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.uint8Array({ maxLength: 64 }), { maxLength: 8 }),
         fc.nat(80),
         async (chunks, maxChars) => {

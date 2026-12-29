@@ -871,6 +871,12 @@ const cachedAnalysis = (file: string, source: string): ModuleAnalysis => {
   return analysis;
 };
 
+type UnresolvedImport = {
+  readonly specifier: string;
+  /** Where a workspace package's exports place it, as a repository path. */
+  readonly target: string | undefined;
+};
+
 export const buildImportGraph = (
   repositoryRoot: string,
   starts: readonly string[],
@@ -883,6 +889,7 @@ export const buildImportGraph = (
   const scanners = new Set<string>();
   const reaches = new Map<string, ModuleReach>();
   const failed = new Set<string>();
+  const unresolved = new Map<string, UnresolvedImport[]>();
   const computedImports = new Set<string>();
   const resolveWorkspace = (specifier: string): string | undefined => {
     const name = specifier.startsWith("@")
@@ -985,6 +992,15 @@ export const buildImportGraph = (
       });
       if (resolution.isErr()) {
         failed.add(file);
+        const target = resolveWorkspace(specifier);
+        unresolved.set(file, [
+          ...(unresolved.get(file) ?? []),
+          {
+            specifier,
+            target:
+              target === undefined ? undefined : repoRelativePath(root, target),
+          },
+        ]);
         continue;
       }
       if (resolution.value === undefined) {
@@ -1019,6 +1035,7 @@ export const buildImportGraph = (
     reaches,
     scanners,
     computedImports,
+    unresolved,
   };
 };
 

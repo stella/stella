@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -99,8 +99,8 @@ describe("printedLabelOpensParagraph", () => {
     expect(printedLabelOpensParagraph({ above, line, aboveFilled })).toBe(true);
   });
 
-  test("only a label opens a paragraph", () => {
-    assertProperty(
+  test("only a label opens a paragraph", async () => {
+    await assertProperty(
       "only a label opens a paragraph",
       fc.property(
         fc.string(),
@@ -113,8 +113,8 @@ describe("printedLabelOpensParagraph", () => {
     );
   });
 
-  test("a label after a finished sentence opens a paragraph, however full the line", () => {
-    assertProperty(
+  test("a label after a finished sentence opens a paragraph, however full the line", async () => {
+    await assertProperty(
       "a label after a finished sentence opens a paragraph, however full the line",
       fc.property(
         fc.constantFrom("12.", "[3]", "5.5.", "(2)", "a)", "IV."),

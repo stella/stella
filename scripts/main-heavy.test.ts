@@ -17,6 +17,7 @@ import { ciExpressionContext } from "./ci-expression-context";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { contextFromNested, evaluate, UNKNOWN } from "./github-expression";
 import { mainHeavyJobs, thinJobs } from "./main-heavy-plan";
+import { WORKFLOW_REVISION_PATHS } from "./workflow-actions";
 
 const stepSchema = v.looseObject({
   name: v.optional(v.string()),
@@ -311,7 +312,7 @@ const heavyCheckoutCensus = (workflow: CheckoutWorkflow) => {
         `Missing validated checkout ref: ${job}/${step.name ?? "checkout"}`,
       );
     }
-    const tooling = step.with?.["path"] === ".workflow-tooling";
+    const tooling = WORKFLOW_REVISION_PATHS.includes(step.with?.["path"]);
     if (tooling) {
       expect(step.with?.["persist-credentials"], job).toBe(false);
       expect(step.with?.["sparse-checkout"], job).toEqual(
@@ -344,7 +345,7 @@ test("every executed heavy checkout targets the validated source or workflow too
     expect(() => heavyCheckoutCensus(mutant)).toThrow(
       `Missing validated checkout ref: ${job}/`,
     );
-    if (step.with?.["path"] === ".workflow-tooling") {
+    if (WORKFLOW_REVISION_PATHS.includes(step.with?.["path"])) {
       checkout.with["ref"] = `\${{ inputs.sha }}`;
       expect(() => heavyCheckoutCensus(mutant)).toThrow(
         /Expected: "c{40}"\nReceived: "a{40}"/u,
@@ -457,7 +458,7 @@ test("source checkouts use the selected event SHA while tooling uses the workflo
       if (reference === undefined) {
         continue;
       }
-      const tooling = checkout.with?.["path"] === ".workflow-tooling";
+      const tooling = WORKFLOW_REVISION_PATHS.includes(checkout.with?.["path"]);
       expect(expressionValue(reference, mainContext), job).toBe(
         tooling ? workflowSha : validatedSha,
       );

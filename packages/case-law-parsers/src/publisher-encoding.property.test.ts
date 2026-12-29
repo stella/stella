@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseBrTjdftDocument } from "@stll/case-law-parsers/br-tjdft";
 import { parseRegionalDecision } from "@stll/case-law-parsers/cz-regional";
@@ -49,8 +49,8 @@ const htmlEncoded = (text: string): string =>
 
 const spaced = (text: string): string => text.replace(/\s+/gu, " ").trim();
 
-test("a once-encoded publisher text reads back as the court printed it", () => {
-  assertProperty(
+test("a once-encoded publisher text reads back as the court printed it", async () => {
+  await assertProperty(
     "a once-encoded publisher text reads back as the court printed it",
     fc.property(printed, (text) => {
       expect(decodeHtmlReferencesOnce(htmlEncoded(text))).toBe(text);
@@ -72,8 +72,8 @@ const tjdft = (
     sourceUrl: "https://example.invalid/property-fixture",
   });
 
-test("the Federal District court's plain fields, encoded once, read back as printed", () => {
-  assertProperty(
+test("the Federal District court's plain fields, encoded once, read back as printed", async () => {
+  await assertProperty(
     "the Federal District court's plain fields, encoded once, read back as printed",
     fc.property(printed, printed, (ementa, decisao) => {
       const text = tjdft({ type: "text", text: htmlEncoded(ementa) });
@@ -88,8 +88,8 @@ test("the Federal District court's plain fields, encoded once, read back as prin
   );
 });
 
-test("a regional court's section text read as its HTML keeps what was printed", () => {
-  assertProperty(
+test("a regional court's section text read as its HTML keeps what was printed", async () => {
+  await assertProperty(
     "a regional court's section text read as its HTML keeps what was printed",
     fc.property(printed, (verdict) => {
       const parsed = parseRegionalDecision({
@@ -146,8 +146,8 @@ const plDecision = (content: string) =>
     documentId: "property-fixture",
   });
 
-test("a Polish document served as HTML without markup reads back as printed", () => {
-  assertProperty(
+test("a Polish document served as HTML without markup reads back as printed", async () => {
+  await assertProperty(
     "a Polish document served as HTML without markup reads back as printed",
     fc.property(polishPrinted, (text) => {
       for (const content of [htmlEncoded(text), htmlNamedEncoded(text)]) {
@@ -177,8 +177,8 @@ const ncourtBlock = fc.oneof(
   })),
 );
 
-test("a common court portal document is decoded once after its XML layer", () => {
-  assertProperty(
+test("a common court portal document is decoded once after its XML layer", async () => {
+  await assertProperty(
     "a common court portal document is decoded once after its XML layer",
     fc.property(
       fc.array(ncourtBlock, { minLength: 1, maxLength: 4 }),

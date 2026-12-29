@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -14,8 +14,8 @@ const TODAY = Temporal.PlainDate.from("2024-03-01");
 const daysBack = (days: number) => TODAY.subtract({ days }).toString();
 
 describe("the first open day", () => {
-  test("splits past days exactly where the refusal does", () => {
-    assertProperty(
+  test("splits past days exactly where the refusal does", async () => {
+    await assertProperty(
       "splits past days exactly where the refusal does",
       fc.property(
         // The stored setting is a Postgres integer without an upper bound.

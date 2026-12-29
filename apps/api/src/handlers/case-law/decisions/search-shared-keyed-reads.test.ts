@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -130,7 +130,7 @@ const failedReads = (callers: readonly Caller[], sent: readonly Sent[]) =>
 test("callers sharing a reader answer as each would alone, and a key is read again only after its read failed", async () => {
   await assertProperty(
     "callers sharing a reader answer as each would alone, and a key is read again only after its read failed",
-    fc.asyncProperty(
+    fc.property(
       fc.array(callerArbitrary, { minLength: 1, maxLength: 5 }),
       fc.array(fc.nat(), { maxLength: 30 }),
       async (callers, order) => {

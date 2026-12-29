@@ -112,6 +112,21 @@ pub fn activity_assign_ranges(
   })
 }
 
+/// Removes local details only. This command never contacts the server.
+#[tauri::command]
+pub fn activity_dismiss_closed_batch(
+  caller: ActivityCaller,
+  app: AppHandle,
+  state: State<'_, ActivityAppState>,
+  date: String,
+  idempotency_key: String,
+) -> Result<(), String> {
+  let date = activity::parse_date(&date)?;
+  update(&app, &state, &caller, |manager| {
+    manager.dismiss_batch(date, &idempotency_key)
+  })
+}
+
 /// Skips a review row of the day, or puts it back, as the day file keeps it.
 #[tauri::command]
 pub fn activity_set_skipped(

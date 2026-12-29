@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -61,8 +61,8 @@ const pageInputArb = fc
   );
 
 describe("buildOcrPage → parseOcrPage fixed point", () => {
-  test("every built page validates after a JSON round trip", () => {
-    assertProperty(
+  test("every built page validates after a JSON round trip", async () => {
+    await assertProperty(
       "every built page validates after a JSON round trip",
       fc.property(pageInputArb, ({ lines, pointHeight, pointWidth }) => {
         const page = buildOcrPage({ lines, pointHeight, pointWidth });

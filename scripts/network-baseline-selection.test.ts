@@ -43,7 +43,13 @@ type ReplayOptions = {
   landed?: RecordingRun[];
   failure?: { endpoint: string; reason: string };
   malformed?: string;
+  /** Leading listing reads that return no runs. */
+  emptyListingReads?: number;
   selectorSource?: string;
+  /** The caller found the selection older than this and looks further. */
+  tooOldBefore?: number;
+  /** The lists later reads of page 1 return; the last one repeats. */
+  rereads?: RecordingRun[][];
 };
 
 const replay = async ({
@@ -52,7 +58,10 @@ const replay = async ({
   landed = [],
   failure,
   malformed,
+  emptyListingReads = 0,
   selectorSource = readFileSync(selector, "utf-8"),
+  tooOldBefore,
+  rereads = [],
 }: ReplayOptions = {}) => {
   const runnerPath = process.env["PATH"];
   if (typeof runnerPath !== "string") {
@@ -75,6 +84,7 @@ const replay = async ({
     JSON.stringify({ ...fixture.responses, ...overrides }),
   );
   writeFileSync(path.join(directory, "landed.json"), JSON.stringify(landed));
+  writeFileSync(path.join(directory, "rereads.json"), JSON.stringify(rereads));
   writeFileSync(path.join(directory, "requests"), "");
   writeFileSync(path.join(directory, "summary"), "");
   const executable = (name: string, source: string) =>
@@ -87,6 +97,10 @@ cat "$REPLAY_DIR/walk"
 `,
   );
   executable("bun", "#!/bin/bash\nexit 0\n");
+  executable(
+    "sleep",
+    '#!/bin/bash\nprintf "pause-%s\\n" "$1" >> "$REPLAY_DIR/requests"\n',
+  );
   executable(
     "unzip",
     '#!/bin/bash\nmkdir -p "$4"\nprintf "{}" > "$4/network-baseline.json"\n',
@@ -124,12 +138,19 @@ if [[ "$endpoint" == "\${REPLAY_MALFORMED:-}" ]]; then
   exit 0
 fi
 if [[ "$key" == record-runs ]]; then
+  if (($(grep -c '^record-runs-' "$REPLAY_DIR/requests") <= REPLAY_EMPTY_LISTING_READS)); then
+    jq -nc '{total_count: 0, workflow_runs: []}' | jq -c "$projection"
+    exit
+  fi
+  reads=$(grep -c '^record-runs-1$' "$REPLAY_DIR/requests" || true)
   slice='
-    .["record-runs"]
+    (if $reads > 1 and ($rereads[0] | length) > 0
+      then {workflow_runs: $rereads[0][[$reads - 2, ($rereads[0] | length) - 1] | min]}
+      else .["record-runs"] end)
     | if (.workflow_runs | type) == "array" then
         .workflow_runs |= ((if $page > 1 then $landed[0] else [] end) + .)[($page - 1) * $size:$page * $size]
       else . end'
-  jq -c --argjson page "$page" --argjson size ${RUNS_PER_PAGE} --slurpfile landed "$REPLAY_DIR/landed.json" "$slice | ($projection)" "$REPLAY_DIR/responses.json"
+  jq -c --argjson page "$page" --argjson reads "$reads" --argjson size ${RUNS_PER_PAGE} --slurpfile rereads "$REPLAY_DIR/rereads.json" --slurpfile landed "$REPLAY_DIR/landed.json" "$slice | ($projection)" "$REPLAY_DIR/responses.json"
   exit
 fi
 jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)' "$REPLAY_DIR/responses.json"
@@ -140,7 +161,7 @@ jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)
       [
         "bash",
         "-c",
-        'set -euo pipefail; source "$SELECTOR"; printf "selected=%s recorded=%s\\n" "$recorded_source" "$recorded"',
+        'set -euo pipefail; source "$SELECTOR"; [[ -z "$TOO_OLD_BEFORE" ]] || find_unlisted_recording "$TOO_OLD_BEFORE"; printf "selected=%s recorded=%s\\n" "$recorded_source" "$recorded"',
       ],
       {
         cwd: directory,
@@ -154,8 +175,11 @@ jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)
           REPLAY_FAILURE_ENDPOINT: failure?.endpoint ?? "",
           REPLAY_FAILURE_REASON: failure?.reason ?? "",
           REPLAY_MALFORMED: malformed ?? "",
+          REPLAY_EMPTY_LISTING_READS: String(emptyListingReads),
+          TOO_OLD_BEFORE: tooOldBefore === undefined ? "" : `${tooOldBefore}`,
           REPOSITORY: "stella/stella",
           RUNNER_TEMP: directory,
+          EMPTY_LISTING_DELAY_SECONDS: "0",
           GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
           gh_retry_script: path.join(bin, "gh"),
           base,
@@ -171,6 +195,7 @@ jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)
       .split("\n")
       .filter(Boolean);
     return {
+      requests,
       pages: requests.filter((request) => request.startsWith("record-runs-")),
       code,
       stdout,
@@ -287,6 +312,20 @@ test("an empty recording list retains the committed bootstrap with an explicit m
   expect(result.summary).toContain(
     `committed bootstrap at merge base ${fixture.base} (recording unavailable)`,
   );
+  expect(result.pages).toEqual(
+    Array.from({ length: 4 }, () => "record-runs-1"),
+  );
+});
+
+test("an empty first page is read again before the listing counts as empty", async () => {
+  for (const emptyListingReads of [1, 3]) {
+    const result = await replay({ emptyListingReads });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      `selected=${fixture.expected} recorded=true`,
+    );
+    expect(result.pages).toHaveLength(emptyListingReads + 1);
+  }
 });
 
 for (const [endpoint, response] of [
@@ -638,6 +677,158 @@ test("a failed or malformed later page ends selection with the reason", async ()
     expect(result.summary).not.toContain("committed bootstrap");
     expect(result.pages).toEqual(["record-runs-1", "record-runs-2"]);
   }
+});
+
+// The list of runs is old: it names one old recording and no recent commit.
+const outdatedList = (recentCount = 4) => {
+  const recent = fixture.walk.slice(0, recentCount);
+  const old = fixture.walk.at(-1) ?? expect.unreachable("an old commit");
+  return {
+    recent,
+    old,
+    options: {
+      walk: [...recent, old],
+      tooOldBefore: Math.min(...recent.map(commitTime)),
+      overrides: {
+        ...Object.fromEntries(
+          recent.map((sha) => [`artifacts-${sha}`, noArtifacts]),
+        ),
+        ...delivered(old),
+        ...listing([recordingRun({ head_sha: old })]),
+      },
+    },
+  };
+};
+const PAUSES = ["pause-5", "pause-15", "pause-30"];
+/** What was requested after the old recording had been selected. */
+const furtherRequests = (requests: string[]) =>
+  requests.slice(requests.indexOf("pause-5"));
+
+test("a recording missing from every read of the list is found by its name", async () => {
+  const { recent, options } = outdatedList();
+  const [, newer = "", recorded = "", older = ""] = recent;
+  const result = await replay({
+    ...options,
+    overrides: {
+      ...options.overrides,
+      ...delivered(recorded),
+      ...delivered(older),
+    },
+  });
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.stdout).toContain(`selected=${recorded} recorded=true`);
+  expect(furtherRequests(result.requests)).toEqual([
+    ...PAUSES.flatMap((pause) => [pause, "record-runs-1"]),
+    `artifacts-${newer}`,
+    `artifacts-${recorded}`,
+    "run-1112",
+  ]);
+});
+
+test("a list that is fresh on a later read ends the search there", async () => {
+  const { recent, old, options } = outdatedList();
+  const recorded = recent.at(2) ?? expect.unreachable("a recent commit");
+  const stillOld = [recordingRun({ head_sha: old })];
+  const result = await replay({
+    ...options,
+    overrides: { ...options.overrides, ...delivered(recorded) },
+    rereads: [stillOld, [recordingRun({ head_sha: recorded }), ...stillOld]],
+  });
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.stdout).toContain(`selected=${recorded} recorded=true`);
+  expect(furtherRequests(result.requests)).toEqual([
+    "pause-5",
+    "record-runs-1",
+    "pause-15",
+    "record-runs-1",
+    `artifacts-${recorded}`,
+    "run-1112",
+  ]);
+});
+
+test("without a recent recording the search says what it asked for", async () => {
+  const { recent, options } = outdatedList();
+  const result = await replay(options);
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.stdout).toContain("recorded=false");
+  expect(result.summary).toContain(
+    "read again 3 times (it may itself be old), then 3 of 3 recent main commits asked for by artifact name",
+  );
+  // The old commit lies before the limit, so its recording stays unused.
+  expect(furtherRequests(result.requests).slice(2 * PAUSES.length)).toEqual(
+    recent.slice(1).map((sha) => `artifacts-${sha}`),
+  );
+});
+
+test("the search asks for at most 70 commits by name", async () => {
+  const { recent, options } = outdatedList(75);
+  const result = await replay(options);
+  expect(result.stdout, result.stderr).toContain("recorded=false");
+  expect(result.summary).toContain("70 of 74 recent main commits");
+  expect(furtherRequests(result.requests).slice(2 * PAUSES.length)).toEqual(
+    recent.slice(1, 71).map((sha) => `artifacts-${sha}`),
+  );
+});
+
+test("a commit is asked for once, however often the list names it", async () => {
+  const { recent, old, options } = outdatedList();
+  const [, listed = ""] = recent;
+  const result = await replay({
+    ...options,
+    rereads: [
+      [recordingRun({ head_sha: listed }), recordingRun({ head_sha: old })],
+    ],
+  });
+  expect(result.stdout, result.stderr).toContain("recorded=false");
+  expect(
+    result.requests.filter((request) => request === `artifacts-${listed}`),
+  ).toHaveLength(1);
+});
+
+test("an artifact found by name passes the same checks", async () => {
+  const { recent, options } = outdatedList();
+  const [, recorded = ""] = recent;
+  const search = async (run: Record<string, unknown>) =>
+    await replay({
+      ...options,
+      overrides: {
+        ...options.overrides,
+        ...delivered(recorded),
+        "run-1112": {
+          ...deliveredRun,
+          path: ".github/workflows/network-baseline-record.yml",
+          event: "schedule",
+          head_sha: recorded,
+          ...run,
+        },
+      },
+    });
+  expect((await search({})).stdout).toContain(`selected=${recorded}`);
+  for (const run of [
+    { head_sha: recent.at(-1) },
+    { conclusion: "failure" },
+    { head_branch: "feature" },
+    { path: ".github/workflows/ci.yml" },
+  ]) {
+    const result = await search(run);
+    expect(result.stdout, JSON.stringify(run)).toContain("recorded=false");
+    expect(result.stderr).toContain("verdict=skipped");
+  }
+});
+
+test("an API error during the search stays an error", async () => {
+  const { recent, options } = outdatedList();
+  const [, asked = ""] = recent;
+  const result = await replay({
+    ...options,
+    failure: {
+      endpoint: `artifacts-${asked}`,
+      reason: "GitHub API unavailable (503)",
+    },
+  });
+  expect(result.code).not.toBe(0);
+  expect(result.summary).toContain("GitHub API unavailable (503)");
+  expect(result.stdout).not.toContain("selected=");
 });
 
 test("a page that is not newest first ends selection instead of bounding it", async () => {

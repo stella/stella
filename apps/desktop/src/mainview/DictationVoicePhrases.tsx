@@ -11,6 +11,7 @@ import type {
   VoicePhrases,
   VoicePhrasesChoice,
 } from "../shared/voice-phrases";
+import { DictationDetail } from "./DictationDetail";
 
 const ROW_IDS = {
   instruction: "dictation-instruction-phrases",
@@ -38,11 +39,13 @@ export const DictationVoicePhrasesRow = ({
   command,
   copy,
   onChange,
+  onDiscard,
   phrases,
 }: {
   command: VoiceCommand;
   /** The row's title and description, and the field's label. */
   copy: { description: string; label: string; title: string };
+  onDiscard: () => void;
   onChange: (choice: VoicePhrasesChoice) => Promise<boolean>;
   phrases: VoicePhrases;
 }) => {
@@ -69,6 +72,7 @@ export const DictationVoicePhrasesRow = ({
     const lines = linesOf(draft);
     if (lines.join("\n") === stored) {
       setDraft(null);
+      onDiscard();
       return;
     }
     await save(
@@ -82,7 +86,6 @@ export const DictationVoicePhrasesRow = ({
   return (
     <SettingsRow
       depth="nested"
-      description={copy.description}
       footer={
         <>
           {on && (
@@ -104,9 +107,6 @@ export const DictationVoicePhrasesRow = ({
               value={draft ?? stored}
             />
           )}
-          {on && (
-            <p className="text-muted-foreground mt-1 text-xs">{t("hint")}</p>
-          )}
           {/* Also when turning the phrases on failed. */}
           {failed && (
             <p
@@ -119,7 +119,13 @@ export const DictationVoicePhrasesRow = ({
         </>
       }
       id={id}
-      title={copy.title}
+      title={
+        <DictationDetail
+          descriptionId={ids.description}
+          detail={on ? `${copy.description} ${t("hint")}` : copy.description}
+          title={copy.title}
+        />
+      }
     >
       <Switch
         aria-describedby={ids.description}

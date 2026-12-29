@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import {
   NOTIFICATION_ENTITY_TYPE,
@@ -19,6 +19,7 @@ import type {
 
 import {
   chatThreads,
+  desktopEditSessions,
   entities,
   organizationSettings,
   reportExports,
@@ -27,8 +28,10 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { retainedRecoveryDraft } from "@/api/lib/entities/retained-drafts";
 import {
   brandPersistedChatThreadId,
+  brandPersistedDesktopEditSessionId,
   brandPersistedEntityId,
   brandPersistedReportExportId,
 } from "@/api/lib/safe-id-boundaries";
@@ -103,6 +106,23 @@ const chatTitle = async (tx: Transaction, threadId: string) =>
       .select({ value: chatThreads.title })
       .from(chatThreads)
       .where(eq(chatThreads.id, brandPersistedChatThreadId(threadId)))
+      .limit(1),
+  );
+
+const draftName = async (tx: Transaction, sessionId: string) =>
+  await firstValue(
+    tx
+      .select({ value: desktopEditSessions.fileName })
+      .from(desktopEditSessions)
+      .where(
+        and(
+          eq(
+            desktopEditSessions.id,
+            brandPersistedDesktopEditSessionId(sessionId),
+          ),
+          retainedRecoveryDraft(),
+        ),
+      )
       .limit(1),
   );
 
@@ -233,7 +253,9 @@ const detailPlan = async (
           metadataText(metadata, "actorName"),
         ],
       ];
-    // What an item of the Inbox says stays there.
+    // What an item of the Inbox says stays there, and what an email held stays
+    // in its matter's list.
+    case NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED:
     case NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON:
     case NOTIFICATION_KIND.REQUEST_ACCEPTED:
     case NOTIFICATION_KIND.REQUEST_DECLINED:
@@ -255,6 +277,18 @@ const detailPlan = async (
     case NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET:
       return [
         [NOTIFICATION_DETAIL_FIELD.CHAT, await pointedChatTitle(tx, source)],
+      ];
+    case NOTIFICATION_KIND.DRAFT_KEPT:
+      return [
+        [
+          NOTIFICATION_DETAIL_FIELD.ITEM,
+          await pointedName(
+            tx,
+            source,
+            NOTIFICATION_ENTITY_TYPE.RECOVERY_DRAFT,
+            draftName,
+          ),
+        ],
       ];
     case NOTIFICATION_KIND.ANNOUNCEMENT:
       return [

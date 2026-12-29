@@ -104,6 +104,10 @@ import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-c
 import { THREAD_MESSAGE } from "@/features/chat/chat-question-reply";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import {
+  ChatThreadGate,
+  dockedChatThreadNotice,
+} from "@/features/chat/components/chat-thread-gone";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -329,7 +333,17 @@ type TemplateStudioChatInnerProps = TemplateStudioChatProps & {
   onPendingPresetSendHandled: () => void;
 };
 
-const TemplateStudioChatInner = ({
+const TemplateStudioChatInner = (props: TemplateStudioChatInnerProps) => (
+  <ChatThreadGate
+    frame={dockedChatThreadNotice}
+    onNewChat={props.onNewThread}
+    threadRef={{ scope: "global", threadId: props.chatThreadId }}
+  >
+    <OpenTemplateStudioChat {...props} />
+  </ChatThreadGate>
+);
+
+const OpenTemplateStudioChat = ({
   templateId,
   fileName,
   editorRef,
@@ -775,6 +789,7 @@ const TemplateStudioChatInner = ({
 
   const {
     activitySession,
+    draftNotice,
     error,
     hasSentOrQueuedMessages,
     messages,
@@ -857,9 +872,14 @@ const TemplateStudioChatInner = ({
       return;
     }
     activeScopedPresetTurnMessageIdRef.current = message.value.id;
-    await sendMessage(message.value, THREAD_MESSAGE, {
-      body: { toolScope: SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE },
-    });
+    await sendMessage(
+      message.value,
+      THREAD_MESSAGE,
+      {
+        body: { toolScope: SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE },
+      },
+      "action",
+    );
   });
   useMountEffect(() => {
     dispatchPendingPresetSend().catch((promptError: unknown) =>
@@ -1524,6 +1544,7 @@ const TemplateStudioChatInner = ({
           workspaceId={threadRef.threadId}
         />
         <PromptBar
+          draftNotice={draftNotice}
           anonymized={anonymized}
           attachmentsEnabled
           canSubmitNow={canSubmitWithCurrentSnapshot}

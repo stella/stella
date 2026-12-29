@@ -30,6 +30,13 @@ const { AuthenticatedUserProvider } =
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
 const { useDayReading } = await import("@/lib/organization/day-reading");
+const {
+  discardTabDraft,
+  dropDraftsOfMissingTabs,
+  tabDraft,
+  updateTabDraft,
+  useTabDrafts,
+} = await import("@/components/inspector/tab-drafts");
 const { DatePickerPopover, getPickerToday } =
   await import("./date-picker-popover");
 
@@ -253,3 +260,101 @@ test("the year is visible while typing and the resolved day must fit both bounds
   fireEvent.blur(input);
   expect(picked).toEqual(["2025-12-29"]);
 });
+
+test.each([
+  ["cs", "15.1.", "2027-01-15"],
+  ["en-GB", "15/1", "2027-01-15"],
+  ["en-US", "1/15", "2027-01-15"],
+  ["en-GB", "15/10", "2027-10-15"],
+  ["en-US", "2025-01-15", "2025-01-15"],
+  ["en-GB", "15/01/2025", "2025-01-15"],
+  ["en-GB", "nonsense", null],
+] as const)(
+  "calendar input reads %s %s with the caller's year rule",
+  async (locale, typed, expected) => {
+    setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    const picked: (string | null)[] = [];
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale={locale} timeZone="UTC">
+          <DatePickerPopover
+            day="personal"
+            defaultOpen
+            dateInputLabel={messages.tasks.dueDate}
+            yearlessDate="next"
+            value={null}
+            onChange={(next) => {
+              picked.push(next);
+            }}
+          />
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+    const field = await screen.findByLabelText(messages.tasks.dueDate, {
+      selector: "input",
+    });
+    fireEvent.change(field, { target: { value: typed } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    if (expected === null) {
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(
+        await screen.findByText(messages.common.datePicker.invalid),
+      ).toBeDefined();
+      expect(picked).toEqual([]);
+    } else {
+      expect(picked).toEqual([expected]);
+    }
+  },
+);
+
+const PROPOSED = "2026-01-07";
+const TAB = "request-tab";
+/** A host that keeps the day and the unaccepted text in its tab's draft. */
+const DraftHost = () => {
+  const draft = useTabDrafts((drafts) => drafts[TAB]);
+  return (
+    <DatePickerPopover
+      day="personal"
+      yearlessDate="nearest"
+      variant="field"
+      value={draft?.dueDate ?? PROPOSED}
+      draftText={draft?.typedDate}
+      onDraftTextChange={(text) =>
+        text === null
+          ? discardTabDraft(TAB, "typedDate")
+          : updateTabDraft(TAB, { typedDate: text })
+      }
+      onChange={(day) => updateTabDraft(TAB, { dueDate: day ?? PROPOSED })}
+    />
+  );
+};
+
+test.each([
+  { picked: "another day", date: "2026-01-08", shown: "January 8, 2026" },
+  { picked: "the day it had", date: "2026-01-07", shown: "January 7, 2026" },
+])(
+  "picking $picked replaces the text the host kept",
+  async ({ date, shown }) => {
+    updateTabDraft(TAB, { typedDate: "the week after" });
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-US" timeZone="UTC">
+          <DraftHost />
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+    const field = () => screen.getByRole("textbox");
+    expect(field()).toHaveProperty("value", "the week after");
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+    fireEvent.click(screen.getByRole("button"));
+    await screen.findByRole("grid");
+    fireEvent.click(
+      document.querySelector(`button[data-date="${date}"]`) ??
+        panic("The calendar does not show the day"),
+    );
+    expect(field()).toHaveProperty("value", shown);
+    expect(field().getAttribute("aria-invalid")).toBeNull();
+    expect(tabDraft(TAB)).toEqual({ dueDate: date });
+    dropDraftsOfMissingTabs(new Set());
+  },
+);

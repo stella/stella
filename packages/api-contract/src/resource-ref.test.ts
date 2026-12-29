@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -64,8 +64,8 @@ describe("canonical resource identity", () => {
     }
   });
 
-  test("URL-normalized names round-trip arbitrary opaque IDs", () => {
-    assertProperty(
+  test("URL-normalized names round-trip arbitrary opaque IDs", async () => {
+    await assertProperty(
       "URL-normalized names round-trip arbitrary opaque IDs",
       fc.property(
         fc.string({ minLength: 1, maxLength: 64, unit: "binary" }),

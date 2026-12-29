@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { blockSchema } from "@stll/legal-ast/document-ast";
 
+import { generationOutputPath } from "../../../packages/scripts/src/generation-output";
 import { reportGenerationReads } from "../../../packages/scripts/src/generation-reads";
 import { formattedArtifactsLikeRepository } from "../../../scripts/generated-artifacts";
 import { jsonSchemaToType } from "../src/lib/json-schema/json-schema-to-type";
@@ -120,6 +121,7 @@ const artifacts = await formattedArtifactsLikeRepository([
 ]);
 await Promise.all(
   artifacts.map(
-    async ({ path: file, contents }) => await Bun.write(file, contents),
+    async ({ path: file, contents }) =>
+      await Bun.write(generationOutputPath(process.cwd(), file), contents),
   ),
 );

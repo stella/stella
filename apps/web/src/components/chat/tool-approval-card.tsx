@@ -359,6 +359,7 @@ type SuggestChangesApplyResultProps = {
 const SuggestChangesApplyResult = ({
   output,
 }: SuggestChangesApplyResultProps) => {
+  const chat = useTranslations("chat");
   const t = useTranslations("chat.tool");
   const { handleRetryAfterAuthorNameSet } = useChatApproval();
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
@@ -395,9 +396,7 @@ const SuggestChangesApplyResult = ({
 
   return (
     <div className="border-border/50 flex flex-col items-start gap-2 border-t px-3 py-2 text-xs">
-      <p className="text-muted-foreground">
-        {t("suggestChangesAuthorNameDialogDescription")}
-      </p>
+      <p className="text-muted-foreground">{chat("enterAuthorName")}</p>
       <Button
         onClick={() => setNameDialogOpen(true)}
         size="xs"
@@ -2110,7 +2109,7 @@ const MemoryPlace = ({
     <RegistryWriteSummaryRow
       label={label}
       matter={mattersById.get(threadRef.workspaceId)}
-      value={t("memory.tabs.matter")}
+      value={t("common.matter")}
     />
   );
 };

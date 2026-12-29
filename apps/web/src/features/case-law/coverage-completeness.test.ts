@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -80,8 +80,8 @@ describe("a completeness percentage never overstates the corpus", () => {
     ).toBe(70);
   });
 
-  test("any known missing decision keeps the figure off 100", () => {
-    assertProperty(
+  test("any known missing decision keeps the figure off 100", async () => {
+    await assertProperty(
       "any known missing decision keeps the figure off 100",
       fc.property(
         fc.integer({ min: 1, max: 10_000_000 }),

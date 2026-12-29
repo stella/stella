@@ -831,9 +831,16 @@ const comparableRequests = (
     names.set(match, next);
     return next;
   };
+  // Whether the page has seen the chat stored is the tab's own knowledge, not
+  // part of the conversation: `chat-thread-presence` tests own it.
   return bodies.map((body): unknown =>
     JSON.parse(
-      withAliases(JSON.stringify(sortKeys(body)), idAliases)
+      withAliases(
+        JSON.stringify(sortKeys(body), (field, value: unknown) =>
+          field === "expectedThread" ? undefined : value,
+        ),
+        idAliases,
+      )
         .replaceAll(CLIENT_ID_PATTERN, rename)
         .replaceAll(INSTANT_PATTERN, "<instant>"),
     ),
@@ -877,15 +884,48 @@ const storedToolGrant = ({
   };
 };
 
+type SettledScreenOptions = {
+  check?: string;
+  container: HTMLElement;
+  expected: Partial<ScreenState>;
+};
+
+/**
+ * The screen once the page has settled. The page handles the end of an answer
+ * after the server has sent it, so a quiet server does not mean a settled
+ * page. This waits for what the page must show, lets the page finish, and
+ * reads again: a page that never gets there fails here, one that moves on
+ * fails the caller's own comparison.
+ */
+const readSettledScreen = async ({
+  check,
+  container,
+  expected,
+}: SettledScreenOptions): Promise<ScreenState> => {
+  await waitFor(() => {
+    expect(readScreen(container), check).toMatchObject(expected);
+  });
+  await flush();
+  return readScreen(container);
+};
+
+type ReadReloadOptions = {
+  check: string;
+  expected: ScreenState;
+  recording: RecordedConversation;
+};
+
 /** Opens a second tab on the thread as it is stored now and reads it. */
-const readReload = async (
-  recording: RecordedConversation,
-): Promise<ScreenState> => {
+const readReload = async ({
+  check,
+  expected,
+  recording,
+}: ReadReloadOptions): Promise<ScreenState> => {
   const reload = await openPage(recording, {
     organizationId: RELOAD_ORGANIZATION_ID,
   });
-  await flush();
-  const state = readScreen(reload.view.container);
+  const { container } = reload.view;
+  const state = await readSettledScreen({ check, container, expected });
   reload.view.unmount();
   return state;
 };
@@ -1225,26 +1265,38 @@ const replay = async (
     if (midStream) {
       continue;
     }
-    const shown = readScreen(container);
     const stored = expectedScreen(server.page());
     const cards = finding(RENDER_ORACLE.cardsMatchStored, where);
     if (exchanges.length === 0 && action.type === "approve") {
       // An answer inside a batch stays on the page until the batch is sent:
       // that card no longer asks, the others still do, and nothing runs yet.
       answeredLocally.push(action.toolCallId);
-      expect({ actionable: shown.actionable, busy: shown.busy }, cards).toEqual(
-        {
-          actionable: stored.actionable.filter(
-            (id) => !answeredLocally.includes(id),
-          ),
-          busy: false,
-        },
-      );
+      const expected = {
+        actionable: stored.actionable.filter(
+          (id) => !answeredLocally.includes(id),
+        ),
+        busy: false,
+      };
+      const { actionable, busy } = await readSettledScreen({
+        check: cards,
+        container,
+        expected,
+      });
+      expect({ actionable, busy }, cards).toEqual(expected);
       continue;
     }
     answeredLocally.length = 0;
+    const shown = await readSettledScreen({
+      check: cards,
+      container,
+      expected: stored,
+    });
     expect(shown, cards).toEqual(stored);
-    const reloaded = await readReload(recording);
+    const reloaded = await readReload({
+      check: cards,
+      expected: stored,
+      recording,
+    });
     expect(reloaded, cards).toEqual(stored);
     expect(reloaded, finding(RENDER_ORACLE.reloadMatchesLive, where)).toEqual(
       shown,
@@ -1534,7 +1586,11 @@ describe("a recorded conversation, rendered", () => {
       server.posted,
       finding(RENDER_ORACLE.requestsMatchRecorded, "reopen"),
     ).toEqual([]);
-    expect(readScreen(live.view.container).actionable).toEqual(["call-1"]);
+    const liveScreen = await readSettledScreen({
+      container: live.view.container,
+      expected: { actionable: ["call-1"] },
+    });
+    expect(liveScreen.actionable).toEqual(["call-1"]);
 
     // The user's own click is what resumes the turn.
     fireEvent.click(
@@ -1566,7 +1622,11 @@ describe("a recorded conversation, rendered", () => {
       pendingActions,
     });
     await flush();
-    expect(readScreen(first.view.container).actionable).toEqual(["call-1"]);
+    const firstScreen = await readSettledScreen({
+      container: first.view.container,
+      expected: { actionable: ["call-1"] },
+    });
+    expect(firstScreen.actionable).toEqual(["call-1"]);
     // The user leaves without answering; the registry keeps the runtime that
     // still waits on the card. Then a grant comes to cover its tool.
     first.view.unmount();
@@ -1579,7 +1639,11 @@ describe("a recorded conversation, rendered", () => {
       server.posted.length,
       finding(RENDER_ORACLE.requestsMatchRecorded, "reattach"),
     ).toBe(posted);
-    expect(readScreen(reopened.view.container).actionable).toEqual(["call-1"]);
+    const reopenedScreen = await readSettledScreen({
+      container: reopened.view.container,
+      expected: { actionable: ["call-1"] },
+    });
+    expect(reopenedScreen.actionable).toEqual(["call-1"]);
   });
 
   test("a recording performs every action the page offers, or says why not", () => {

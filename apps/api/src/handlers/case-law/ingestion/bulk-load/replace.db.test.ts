@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import {
@@ -763,7 +763,10 @@ test("a run stopped after a committed chunk resumes from its ledger and replaces
   };
   expect(
     await rejectionOf(load(part, "replace", { write: dying })),
-  ).toBeInstanceOf(Error);
+  ).toMatchObject({
+    message: "A bulk load chunk failed",
+    cause: { message: "The task was stopped" },
+  });
   const ledger = async () =>
     await db
       .select({
@@ -1041,18 +1044,7 @@ test("a chunk issues as many statements under the graph lock for three decisions
       },
     }),
   );
-  const door: BulkLoadWriteDoor = async (work) => ({
-    type: "ran",
-    value: await work(logged, new AbortController().signal, {
-      foldPopulation: async () =>
-        await Promise.resolve({
-          outcome: "done",
-          deltas: 0,
-          calendarDeltas: 0,
-          steps: 1,
-        }),
-    }),
-  });
+  const door = openDoor(logged);
   const statementsOf = async (numbers: readonly number[]) => {
     await clear();
     await insertAll(corpusOf(numbers));
@@ -1384,7 +1376,7 @@ test(
     const corpus = corpusArbitrary(SIZE);
     await assertProperty(
       "replacing any stored corpus stores what inserting the newer one would, and replacing again writes nothing",
-      fc.asyncProperty(corpus, corpus, async (before, after) => {
+      fc.property(corpus, corpus, async (before, after) => {
         await clear();
         await insertAll(after, "run-oracle");
         const inserted = await contentByDocument();
