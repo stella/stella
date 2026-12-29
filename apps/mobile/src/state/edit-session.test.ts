@@ -496,7 +496,7 @@ describe("saving after a lost reply", () => {
     const full = refused(413, STORAGE_FULL_CODE);
     const { result, sent } = await save(OLDER, NEWER, [full]);
     expect(sent).toEqual([[EDITING.sessionToken, OLDER]]);
-    expect(result).toMatchObject({ outcome: "failed", unanswered: OLDER });
+    expect(result).toMatchObject({ outcome: "storageFull", unanswered: OLDER });
 
     // Bytes that are too large themselves were never stored.
     const tooLarge = await save(OLDER, null, [refused(413)]);

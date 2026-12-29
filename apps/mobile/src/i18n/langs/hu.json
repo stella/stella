@@ -673,6 +673,7 @@
       "mode": "Szerkesztési mód",
       "newerVersion": "Időközben a dokumentum egy újabb verzióját mentették, ezért a szerkesztés abból folytatódik. Amit az imént beírt, nem maradt meg.",
       "notSaved": "Még nincs mentve",
+      "notSavedStorageFull": "Nincs mentve: megtelt a tárhely",
       "notStored": "A legutóbbi módosításokat nem sikerült menteni. Maradjon, és próbálja újra, vagy lépjen ki nélkülük.",
       "openFailed": "Ez a dokumentum most nem szerkeszthető",
       "read": "Csak olvasás",
@@ -683,6 +684,8 @@
       "saving": "Mentés…",
       "start": "Közvetlen szerkesztés",
       "stay": "Maradok",
+      "storageFull": "A szervezetének nincs több tárhelye, ezért a legutóbbi módosításai csak ezen a képernyőn vannak meg. Hagyja nyitva, és kérje meg a rendszergazdát, hogy szabadítson fel helyet. Ezután a következő módosítása mindent elment. Ha most kilép, ezek a módosítások elvesznek.",
+      "storageFullVersion": "A módosításai piszkozatként el vannak mentve a stella alkalmazásban, de a szervezetének nincs több tárhelye egy új verzióhoz. Kérje meg a rendszergazdát, hogy szabadítson fel helyet, majd fejezze be újra a szerkesztést.",
       "takenOver": "Valaki más szerkeszti most ezt a dokumentumot. Ha kilép, a nem mentett módosítások elvesznek.",
       "track": "Változások követése"
     },

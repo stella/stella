@@ -673,6 +673,7 @@
       "mode": "Modalità di modifica",
       "newerVersion": "Nel frattempo è stata salvata una versione più recente di questo documento, quindi la modifica prosegue da quella. Quanto hai appena digitato non è stato conservato.",
       "notSaved": "Non ancora salvato",
+      "notSavedStorageFull": "Non salvato: spazio esaurito",
       "notStored": "Non è stato possibile salvare le ultime modifiche. Resta per riprovare, oppure esci senza salvarle.",
       "openFailed": "Al momento questo documento non può essere modificato",
       "read": "Sola lettura",
@@ -683,6 +684,8 @@
       "saving": "Salvataggio…",
       "start": "Modifica diretta",
       "stay": "Resta",
+      "storageFull": "La tua organizzazione non ha più spazio di archiviazione in stella, quindi le ultime modifiche sono solo in questa schermata. Tienila aperta e chiedi a un amministratore di liberare spazio. Poi la prossima modifica salverà tutto. Se esci ora, perderai queste modifiche.",
+      "storageFullVersion": "Le tue modifiche sono salvate in stella come bozza, ma la tua organizzazione non ha più spazio di archiviazione per una nuova versione. Chiedi a un amministratore di liberare spazio, poi termina di nuovo la modifica.",
       "takenOver": "Un’altra persona sta ora modificando questo documento. Se esci, perderai le modifiche non salvate.",
       "track": "Revisioni"
     },

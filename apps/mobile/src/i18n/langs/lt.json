@@ -673,6 +673,7 @@
       "mode": "Redagavimo režimas",
       "newerVersion": "Tuo metu buvo išsaugota naujesnė šio dokumento versija, todėl redagavimas tęsiamas nuo jos. Tai, ką ką tik įvedėte, nebuvo išsaugota.",
       "notSaved": "Dar neišsaugota",
+      "notSavedStorageFull": "Neišsaugota: saugykla pilna",
       "notStored": "Paskutinių pakeitimų išsaugoti nepavyko. Likite ir bandykite dar kartą arba išeikite be jų.",
       "openFailed": "Šio dokumento dabar negalima redaguoti",
       "read": "Tik skaityti",
@@ -683,6 +684,8 @@
       "saving": "Saugoma…",
       "start": "Redaguoti tiesiogiai",
       "stay": "Likti",
+      "storageFull": "Jūsų organizacija nebeturi laisvos saugyklos vietos, todėl naujausi pakeitimai yra tik šiame ekrane. Palikite jį atidarytą ir paprašykite administratoriaus atlaisvinti vietos. Tada kitas pakeitimas išsaugos viską. Jei dabar išeisite, šiuos pakeitimus prarasite.",
+      "storageFullVersion": "Jūsų pakeitimai išsaugoti programoje stella kaip juodraštis, tačiau jūsų organizacija nebeturi saugyklos vietos naujai versijai. Paprašykite administratoriaus atlaisvinti vietos, tada užbaikite redagavimą dar kartą.",
       "takenOver": "Šį dokumentą dabar redaguoja kažkas kitas. Jei išeisite, prarasite neįrašytus pakeitimus.",
       "track": "Sekti keitimus"
     },

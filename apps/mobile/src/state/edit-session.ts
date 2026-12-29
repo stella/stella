@@ -2,7 +2,10 @@ import { panic, type Result, type UnhandledException } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { checkpointNeverStored } from "@stll/api-contract/request-delivery";
+import {
+  checkpointNeverStored,
+  STORAGE_FULL_CODE,
+} from "@stll/api-contract/request-delivery";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -153,7 +156,7 @@ type SettledCheckpoint =
   | { readonly outcome: "stored"; readonly session: EditSession }
   | { readonly outcome: "takenOver" }
   | {
-      readonly outcome: "failed";
+      readonly outcome: "failed" | "storageFull";
       readonly session: ReturnType<typeof beginEditCheckpoint>;
       readonly unanswered: Uint8Array | null;
     };
@@ -192,7 +195,7 @@ export const saveEditCheckpoint = async ({
         checkpointNeverStored({ status: error.status, code: error.code });
       if (!neverStored || bytes === null) {
         return {
-          outcome: "failed",
+          outcome: storageFull(error) ? "storageFull" : "failed",
           session: beginEditCheckpoint(current),
           unanswered: neverStored ? null : unanswered,
         };
@@ -212,7 +215,7 @@ export const saveEditCheckpoint = async ({
     return { outcome: "takenOver" };
   }
   return {
-    outcome: "failed",
+    outcome: storageFull(error) ? "storageFull" : "failed",
     session: pending,
     unanswered:
       error._tag === "ApiRequestError" && mayHaveArrived(error) ? bytes : null,
@@ -248,7 +251,10 @@ export const closeEditSession = async ({
   // The server answers a repeated finish with the version it stored.
   const finalized =
     first.isErr() && mayHaveArrived(first.error) ? await finish() : first;
-  return finalized.isOk() ? finalized.value.outcome : "failed";
+  if (finalized.isOk()) {
+    return finalized.value.outcome;
+  }
+  return storageFull(finalized.error) ? "storageFull" : "failed";
 };
 
 /** A close can have consumed the token even if every reply was lost.
@@ -258,7 +264,13 @@ export const finishEditSession = async (
   caller: Caller & { readonly session: EditSession },
 ) => {
   const result = await closeEditSession({ ...caller, reason: "finish" });
-  if (result === "finalized" || result === "no_changes") {
+  // A full storage is a definite answer: no version was made, and the edit
+  // stays open under the same token.
+  if (
+    result === "finalized" ||
+    result === "no_changes" ||
+    result === "storageFull"
+  ) {
     return result;
   }
   switch (caller.session.draft) {
@@ -273,6 +285,9 @@ export const finishEditSession = async (
       return panic("Unknown document draft state");
   }
 };
+
+const storageFull = (error: ApiError | UnhandledException): boolean =>
+  error._tag === "ApiRequestError" && error.code === STORAGE_FULL_CODE;
 
 /** Other conflicts, e.g. an inactive matter, do not imply a takeover. */
 export const sessionTakenOver = (error: ApiError): boolean =>

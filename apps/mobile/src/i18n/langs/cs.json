@@ -673,6 +673,7 @@
       "mode": "Režim úprav",
       "newerVersion": "Mezitím byla uložena novější verze tohoto dokumentu, úprava proto pokračuje z ní. To, co jste právě napsali, se nezachovalo.",
       "notSaved": "Zatím neuloženo",
+      "notSavedStorageFull": "Neuloženo: úložiště je plné",
       "notStored": "Poslední změny se nepodařilo uložit. Zůstaňte a zkuste to znovu, nebo odejděte bez nich.",
       "openFailed": "Tento dokument teď nelze upravit",
       "read": "Pouze čtení",
@@ -683,6 +684,8 @@
       "saving": "Ukládání…",
       "start": "Přímé úpravy",
       "stay": "Zůstat",
+      "storageFull": "Vaše organizace už nemá v aplikaci stella volné úložiště, takže poslední změny jsou jen na této obrazovce. Nechte ji otevřenou a požádejte správce o uvolnění místa. Potom se vše uloží s vaší další změnou. Pokud teď odejdete, o tyto změny přijdete.",
+      "storageFullVersion": "Vaše změny jsou v aplikaci stella uložené jako koncept, ale vaše organizace už nemá volné úložiště pro novou verzi. Požádejte správce o uvolnění místa a potom úpravy dokončete znovu.",
       "takenOver": "Tento dokument teď upravuje někdo jiný. Pokud odejdete, přijdete o neuložené změny.",
       "track": "Sledovat změny"
     },

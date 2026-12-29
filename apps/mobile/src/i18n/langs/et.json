@@ -673,6 +673,7 @@
       "mode": "Redigeerimisrežiim",
       "newerVersion": "Vahepeal salvestati selle dokumendi uuem versioon, nii et muutmine jätkub sellest. Äsja kirjutatut ei säilitatud.",
       "notSaved": "Veel salvestamata",
+      "notSavedStorageFull": "Salvestamata: salvestusruum on täis",
       "notStored": "Viimaseid muudatusi ei õnnestunud salvestada. Jää ja proovi uuesti või lahku ilma nendeta.",
       "openFailed": "Seda dokumenti ei saa praegu muuta",
       "read": "Kirjutuskaitstud",
@@ -683,6 +684,8 @@
       "saving": "Salvestamine…",
       "start": "Muuda otse",
       "stay": "Jää",
+      "storageFull": "Teie organisatsioonil pole enam salvestusruumi, seega on viimased muudatused ainult sellel ekraanil. Hoidke see avatuna ja paluge administraatoril ruumi vabastada. Seejärel salvestab järgmine muudatus kõik. Kui lahkute kohe, lähevad need muudatused kaotsi.",
+      "storageFullVersion": "Teie muudatused on rakenduses stella mustandina salvestatud, kuid teie organisatsioonil pole uue versiooni jaoks enam salvestusruumi. Paluge administraatoril ruumi vabastada ja lõpetage muutmine seejärel uuesti.",
       "takenOver": "Seda dokumenti muudab nüüd keegi teine. Kui lahkute, lähevad salvestamata muudatused kaotsi.",
       "track": "Jälita muudatusi"
     },

@@ -673,6 +673,7 @@
       "mode": "Bearbeitungsmodus",
       "newerVersion": "Inzwischen wurde eine neuere Version dieses Dokuments gespeichert; die Bearbeitung wird mit ihr fortgesetzt. Was Sie gerade getippt haben, wurde nicht übernommen.",
       "notSaved": "Noch nicht gespeichert",
+      "notSavedStorageFull": "Nicht gespeichert: Speicher voll",
       "notStored": "Ihre letzten Änderungen konnten nicht gespeichert werden. Bleiben Sie, um es erneut zu versuchen, oder verlassen Sie das Dokument ohne sie.",
       "openFailed": "Dieses Dokument kann gerade nicht bearbeitet werden",
       "read": "Nur lesen",
@@ -683,6 +684,8 @@
       "saving": "Wird gespeichert…",
       "start": "Direkt bearbeiten",
       "stay": "Bleiben",
+      "storageFull": "Ihre Organisation hat in stella keinen freien Speicherplatz mehr. Ihre letzten Änderungen sind deshalb nur auf diesem Bildschirm. Lassen Sie ihn geöffnet und bitten Sie einen Administrator, Platz zu schaffen. Danach wird mit Ihrer nächsten Änderung alles gespeichert. Wenn Sie das Dokument jetzt verlassen, gehen diese Änderungen verloren.",
+      "storageFullVersion": "Ihre Änderungen sind in stella als Entwurf gespeichert, aber Ihre Organisation hat keinen freien Speicherplatz für eine neue Version. Bitten Sie einen Administrator, Platz zu schaffen, und beenden Sie die Bearbeitung dann erneut.",
       "takenOver": "Jemand anderes bearbeitet dieses Dokument jetzt. Wenn Sie das Dokument verlassen, gehen Ihre ungespeicherten Änderungen verloren.",
       "track": "Änderungen verfolgen"
     },

@@ -673,6 +673,7 @@
       "mode": "Tryb edycji",
       "newerVersion": "W międzyczasie zapisano nowszą wersję tego dokumentu, więc edycja jest kontynuowana od niej. To, co przed chwilą wpisano, nie zostało zachowane.",
       "notSaved": "Jeszcze nie zapisano",
+      "notSavedStorageFull": "Nie zapisano: brak miejsca",
       "notStored": "Nie udało się zapisać ostatnich zmian. Zostań, aby spróbować ponownie, albo wyjdź bez nich.",
       "openFailed": "Tego dokumentu nie można teraz edytować",
       "read": "Tylko do odczytu",
@@ -683,6 +684,8 @@
       "saving": "Zapisywanie…",
       "start": "Edytuj bezpośrednio",
       "stay": "Zostań",
+      "storageFull": "Twoja organizacja nie ma już wolnego miejsca w stella, więc ostatnie zmiany są tylko na tym ekranie. Pozostaw go otwartym i poproś administratora o zwolnienie miejsca. Potem następna zmiana zapisze wszystko. Jeśli teraz wyjdziesz, utracisz te zmiany.",
+      "storageFullVersion": "Twoje zmiany są zapisane w stella jako wersja robocza, ale Twoja organizacja nie ma już miejsca na nową wersję dokumentu. Poproś administratora o zwolnienie miejsca, a potem zakończ edycję ponownie.",
       "takenOver": "Ktoś inny edytuje teraz ten dokument. Jeśli wyjdziesz, utracisz niezapisane zmiany.",
       "track": "Śledź zmiany"
     },
