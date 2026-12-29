@@ -802,7 +802,8 @@ export const readCompatDecision = async ({
     },
   } as const satisfies CompatCorpusRead;
   const decision = await read({
-    caseLawDb: caseLawPublicReadDb,
+    caseLawDb:
+      context.testDependencies?.caseLawPublicReadDb ?? caseLawPublicReadDb,
     locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
     citationsCursor: undefined,
     // An agent holding a token is a reader we can attribute, so its interest

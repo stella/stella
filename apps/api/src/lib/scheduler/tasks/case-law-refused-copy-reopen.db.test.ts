@@ -21,8 +21,10 @@ import {
 import { databaseRelations } from "@/api/db/database-relations";
 import {
   CASE_LAW_CORPUS_TOMBSTONE_REASON,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCorpusPackRefs,
   caseLawCorpusTombstones,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawIndexJobs,
   caseLawSources,
@@ -105,6 +107,7 @@ beforeEach(async () => {
   await db.delete(corpusIndexProjectionStates).where(sql`true`);
   await db.delete(caseLawIndexJobs).where(sql`true`);
   await db.delete(systemAuditRuns).where(sql`true`);
+  await db.delete(caseLawDecisionAliases).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
   await db.delete(corpusIndexGenerations).where(sql`true`);
   await client.exec("DELETE FROM database_backfill_states");
@@ -388,6 +391,18 @@ test.each([
     expect(await pendingIds()).toEqual([]);
   },
 );
+
+test("a retired decision keeps its stored copy", async () => {
+  const id = await store();
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: id,
+    canonicalDecisionId: await store({ refused: [] }),
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
+  const before = await copyOf(id);
+  expect(await runTask()).toEqual([finished(0)]);
+  expect(await copyOf(id)).toEqual(before);
+});
 
 // A redacted row is no case: a check constraint keeps it from naming a copy.
 const LEFT_ALONE: Record<string, Stored> = {

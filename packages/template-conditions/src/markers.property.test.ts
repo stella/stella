@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -164,8 +164,8 @@ const authoredMarker = fc.oneof(
 );
 
 describe("marker round-trip", () => {
-  test("every authored directive scans back to its own metadata", () => {
-    assertProperty(
+  test("every authored directive scans back to its own metadata", async () => {
+    await assertProperty(
       "every authored directive scans back to its own metadata",
       fc.property(authoredMarker, ({ meta, text }) => {
         const [scanned, ...rest] = scanMarkers(text);
@@ -179,8 +179,8 @@ describe("marker round-trip", () => {
     );
   });
 
-  test("a document of authored markers scans them all, in order", () => {
-    assertProperty(
+  test("a document of authored markers scans them all, in order", async () => {
+    await assertProperty(
       "a document of authored markers scans them all, in order",
       fc.property(
         fc.array(authoredMarker, { minLength: 1, maxLength: 8 }),
@@ -232,8 +232,8 @@ describe("scanner robustness", () => {
     )
     .map((parts) => parts.join(""));
 
-  test("no input throws, and every span lands in exactly one scan", () => {
-    assertProperty(
+  test("no input throws, and every span lands in exactly one scan", async () => {
+    await assertProperty(
       "no input throws, and every span lands in exactly one scan",
       fc.property(braceSoup, (text) => {
         const recognized = scanMarkers(text);

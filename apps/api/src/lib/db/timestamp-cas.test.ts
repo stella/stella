@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -48,8 +48,8 @@ test("a token with a date or time no calendar has is never a revision", () => {
   }
 });
 
-test("every instant's printed form is accepted", () => {
-  assertProperty(
+test("every instant's printed form is accepted", async () => {
+  await assertProperty(
     "every instant's printed form is accepted",
     fc.property(
       fc.date({

@@ -406,7 +406,7 @@ describe("session-owned auth queries", () => {
     ).mockImplementation(() => undefined);
     try {
       const outcome = await rejectionOf(refreshAuthQueries(queryClient));
-      expect(outcome).toBeInstanceOf(Error);
+      expect(outcome).toMatchObject({ status: 503 });
       expect(roleRequests()).toHaveLength(1);
       expect(signal).toHaveBeenCalledTimes(1);
       expect(signal.mock.calls[0]?.[0]).toEqual({

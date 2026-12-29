@@ -1,5 +1,6 @@
 import { installWarningBudgetMs } from "./ci-install";
 import { lexShell } from "./install-free-ci";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -9,19 +10,13 @@ type InstallWorkflowPolicy =
   | { type: "check"; scope: "windows" | "all" }
   | { type: "pinned-release"; reason: string };
 
-const CI_INSTALL_ACTION_SELECTORS = new Set([
-  "$/.github/actions/ci-install",
-  "./.github/actions/ci-install",
-]);
-
 const isCiInstallAction = (step: Record<string, unknown>) =>
-  typeof step["uses"] === "string" &&
-  CI_INSTALL_ACTION_SELECTORS.has(step["uses"]);
+  step["uses"] === CI_INSTALL_ACTION;
 
 const isMisownedCiInstallAction = (step: Record<string, unknown>) =>
   typeof step["uses"] === "string" &&
   /(?:^|\/)\.github\/actions\/ci-install(?:@[^/]+)?$/u.test(step["uses"]) &&
-  !CI_INSTALL_ACTION_SELECTORS.has(step["uses"]);
+  step["uses"] !== CI_INSTALL_ACTION;
 
 const stepRunsOnWindows = (
   step: Record<string, unknown>,

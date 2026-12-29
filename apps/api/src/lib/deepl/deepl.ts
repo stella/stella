@@ -1,6 +1,5 @@
 export {
   fetchTargetLanguages,
-  maskDeepLKey,
   resolveDeepLBaseUrl,
   translateTextBatches,
   translateDocument,

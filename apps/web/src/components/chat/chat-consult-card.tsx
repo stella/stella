@@ -22,9 +22,9 @@ import { CheckIcon, CircleDashedIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { useConsultDisclosure } from "@/components/chat/chat-consult-disclosure";
 import {
   LOCAL_HARNESS_DISPLAY_NAME,

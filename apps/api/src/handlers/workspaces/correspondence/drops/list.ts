@@ -28,11 +28,13 @@ const DROP_COLUMNS = {
   senderAddress: correspondenceDropLogs.senderAddress,
   receivedAt: correspondenceDropLogs.receivedAt,
   reason: correspondenceDropLogs.reason,
+  attachmentName: correspondenceDropLogs.attachmentName,
 };
 
 const UNPROJECTED_DROP_COLUMNS = [
   "organizationId", // The authorized session determines the organization.
   "workspaceId", // The authorized route already identifies the matter.
+  "noticeKey", // Joins the entry to its notification; only the mail intake reads it.
 ] as const satisfies readonly (keyof CorrespondenceDropRow)[];
 
 type MissingDropColumn = UnprojectedColumns<
@@ -127,16 +129,19 @@ export default createSafeHandler(
     });
     return Result.ok({
       ...page,
-      items: page.items.map(({ id, senderAddress, receivedAt, reason }) => ({
-        id,
-        sender: senderAddress,
-        receivedAt,
-        reason,
-        setupHint:
-          reason === "authentication_failed"
-            ? ("configure_sender_spf_dkim_dmarc" as const)
-            : null,
-      })),
+      items: page.items.map(
+        ({ id, senderAddress, receivedAt, reason, attachmentName }) => ({
+          id,
+          sender: senderAddress,
+          receivedAt,
+          reason,
+          attachmentName,
+          setupHint:
+            reason === "authentication_failed"
+              ? ("configure_sender_spf_dkim_dmarc" as const)
+              : null,
+        }),
+      ),
     });
   },
 );

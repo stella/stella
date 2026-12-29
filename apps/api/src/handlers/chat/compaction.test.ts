@@ -2,7 +2,7 @@ import { convertMessagesToModelMessages, EventType } from "@tanstack/ai";
 import type { AnyTextAdapter, ModelMessage, StreamChunk } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
 import { createPipelineContext } from "@stll/anonymize";
@@ -452,7 +452,7 @@ describe("chat history compaction", () => {
     expect(transcript).not.toContain("JVBE");
   });
 
-  test("a step's ledger changes neither what a compaction keeps nor its transcript", () => {
+  test("a step's ledger changes neither what a compaction keeps nor its transcript", async () => {
     // The page alone reads a ledger; no request to a model carries it.
     const history = (extra: Record<string, unknown>): ChatMessage[] => {
       const output = { success: true, result: "Two leases found", ...extra };
@@ -517,7 +517,7 @@ describe("chat history compaction", () => {
     };
     const plain = history({});
 
-    assertProperty(
+    await assertProperty(
       "a step's ledger changes neither what a compaction keeps nor its transcript",
       fc.property(fc.jsonValue(), (ledger) => {
         const extra = { [CHAT_STEP_LEDGER_KEY]: ledger };
@@ -2180,7 +2180,7 @@ describe("historyWithoutSummary", () => {
     expect(trimmed.messages.length).toBeLessThan(messages.length);
   });
 
-  test("chat.history-without-summary.folder-path-fits", () => {
+  test("chat.history-without-summary.folder-path-fits", async () => {
     const fileTypeArb = fc.constantFrom(
       { ext: "pdf", mimeType: "application/pdf" },
       { ext: "png", mimeType: "image/png" },
@@ -2213,7 +2213,7 @@ describe("historyWithoutSummary", () => {
       assistantText: fc.string({ minLength: 1, maxLength: 160 }),
     });
 
-    assertProperty(
+    await assertProperty(
       "chat.history-without-summary.folder-path-fits",
       fc.property(
         fc.array(turnArb, { minLength: 1, maxLength: 16 }),

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, count, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gt, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PARSER_VERSIONS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -10,18 +10,30 @@ import {
   caseLawRereadItems as items,
   caseLawRereadRuns as runs,
   caseLawSources as sources,
+  systemAuditRuns as audits,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { REREAD_CHANGES } from "@/api/lib/case-law/reread-gate";
 import {
   claimNext,
   releaseReread,
+  rereadEnding,
   stopReread,
 } from "@/api/lib/case-law/reread-ledger";
-import { createSealedRereadRunTx } from "@/api/lib/case-law/reread-store";
-import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
+import {
+  checkRereadLimit,
+  createSealedRereadRunTx,
+  rereadRefusal,
+} from "@/api/lib/case-law/reread-store";
 import { jsonbParameter } from "@/api/lib/db/incoming-rows";
 
 import { czNsAdapter } from "./adapters/cz-ns";
+import {
+  AUDIT_ACTOR,
+  type Phase,
+  receipt,
+  replacementProof,
+} from "./reread-proof";
 import { restoreDecision } from "./reread-restore";
 import {
   applyReread,
@@ -62,12 +74,14 @@ type ListOptions = {
   stopAfter: number;
   apply: boolean;
   signal?: AbortSignal;
+  progress?: (item: unknown) => void;
 };
 export async function createList(
   ctx: RereadContext,
-  { decisionIds, stopAfter, apply, signal }: ListOptions,
+  { decisionIds, stopAfter, apply, signal, progress }: ListOptions,
 ) {
   const { sourceId, scopedDb } = ctx;
+  checkRereadLimit(decisionIds.length, stopAfter);
   const counts = new Map<string, number>();
   const entries: Parameters<
     typeof createSealedRereadRunTx
@@ -90,6 +104,15 @@ export async function createList(
         outputDigest: plan.outputDigest,
       });
     }
+    if (!apply) {
+      progress?.({
+        id,
+        status:
+          reason === "eligible" || reason === "unchanged" ? reason : "refused",
+        reason,
+        diffClasses: typeof plan === "string" ? [] : plan.diffClasses,
+      });
+    }
     counts.set(reason, (counts.get(reason) ?? 0) + 1);
   }
   signal?.throwIfAborted();
@@ -98,25 +121,6 @@ export async function createList(
     return preview;
   }
   return await scopedDb(async (tx) => {
-    await lockCaseLawSourceRows({
-      tx,
-      sourceIds: [sourceId],
-      strength: "update",
-    });
-    const [active] = await tx
-      .select({ id: runs.id })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.sourceId, sourceId),
-          inArray(runs.status, ["active", "paused"]),
-        ),
-      )
-      .limit(1);
-    signal?.throwIfAborted();
-    if (active) {
-      return panic("Active run");
-    }
     const sealed = await createSealedRereadRunTx(tx, {
       sourceId,
       entries,
@@ -218,12 +222,17 @@ export async function runList(
   if (errors === 3) {
     await maintenance(async (tx) => await stopReread(tx, runId, "technical"));
   }
-  const summary = await reportList(ctx.scopedDb, runId, false);
+  const summary = await reportList(maintenance, runId, false);
+  if (summary.changedAfterWrite && code === 0) {
+    progress?.({ ...summary, reason: "changed_after_write" });
+    return 1;
+  }
   const completion = summary.status === "paused" ? "cap" : summary.status;
+  const mirrorReason = summary.aliasMirrors ? "alias" : "mirrors";
   const finalReason = summary.stopReason ?? (code === 0 ? completion : reason);
   progress?.({
     ...summary,
-    reason: summary.openMirrors && code === 0 ? "mirrors" : finalReason,
+    reason: summary.openMirrors && code === 0 ? mirrorReason : finalReason,
   });
   if (summary.status === "stopped") {
     return 1;
@@ -233,17 +242,25 @@ export async function runList(
 
 /** Ends a run so that its source can take a new list; without `apply`, reports. */
 export async function stopList(
-  { scopedDb, maintenance }: { scopedDb: ScopedDb; maintenance: ScopedDb },
+  { maintenance }: Pick<Controls, "maintenance">,
   runId: RunId,
   apply: boolean,
 ) {
   if (apply) {
     await maintenance(async (tx) => await stopReread(tx, runId, "operator"));
   }
-  return await reportList(scopedDb, runId, false);
+  return await reportList(maintenance, runId, false);
 }
 
+const restoration = (runId: RunId) =>
+  and(
+    eq(audits.id, receipt(runId, items.decisionId, "restored")),
+    eq(audits.actor, AUDIT_ACTOR),
+  );
 export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
+  const proof = (phase: Phase) =>
+    sql`(select ${audits.subject} from ${audits}
+      where ${audits.id}=${receipt(runId, items.decisionId, phase)} and ${audits.actor}=${AUDIT_ACTOR})`;
   const report = await db(async (tx) => {
     const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
     if (!run) {
@@ -256,9 +273,37 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
         n: count(),
         attempts: sql<number>`sum(${items.attempts})::int`,
         leases: sql<number>`count(*) filter(where ${items.leaseUntil}>statement_timestamp())::int`,
+        drift: sql<number>`count(*) filter(where ${items.state}='done' and not exists(
+          select from ${decisions}
+          where ${decisions.id}=${items.decisionId} and (${decisions.corpusMirrorStatus}<>'settled'
+            or coalesce(${proof("restored")}, ${proof("written")})=${runId}::text || '/' || ${replacementProof.writtenDigest})))::int`,
+        removedLinks: sql<number>`coalesce(sum((${audits.counts}->>'removedLinks')::int),0)::int`,
+        writtenLinks: sql<number>`coalesce(sum((${audits.counts}->>'writtenLinks')::int),0)::int`,
+        removedReviews: sql<number>`coalesce(sum((${audits.counts}->>'removedReviews')::int),0)::int`,
+        writtenReviews: sql<number>`coalesce(sum((${audits.counts}->>'writtenReviews')::int),0)::int`,
+        aliasMirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled' and ${rereadRefusal}='alias'))::int`,
         mirrors: sql<number>`count(*) filter(where ${items.state}='done' and exists(select 1 from ${decisions} where ${decisions.id}=${items.decisionId} and ${decisions.corpusMirrorStatus}<>'settled'))::int`,
         ...(ids
           ? {
+              diffClasses:
+                sql`jsonb_object_agg(${items.decisionId}, case when pg_input_is_valid(${items.outputDigest}, 'jsonb') then ${items.outputDigest}::text::jsonb->'diffClasses' end)`.mapWith(
+                  (value: unknown) =>
+                    v.parse(
+                      v.record(
+                        v.string(),
+                        v.fallback(
+                          v.array(
+                            v.fallback(
+                              v.picklist([...REREAD_CHANGES, "unknown"]),
+                              "unknown" as const,
+                            ),
+                          ),
+                          ["unknown" as const],
+                        ),
+                      ),
+                      value,
+                    ),
+                ),
               ids: sql<
                 string[]
               >`array_agg(${items.decisionId} order by ${items.seq})`,
@@ -266,20 +311,43 @@ export async function reportList(db: ScopedDb, runId: RunId, ids: boolean) {
           : {}),
       })
       .from(items)
+      .leftJoin(audits, restoration(runId))
       .where(eq(items.runId, runId))
       .groupBy(items.state, items.refusalReason);
-    return { run, rows };
+    const preview = async () => {
+      if (run.status !== "active") {
+        return { action: "none", status: run.status };
+      }
+      const ending = await rereadEnding(tx, run, version);
+      if (ending) {
+        return { action: "finish", ...ending };
+      }
+      return {
+        action: "process",
+        atMost:
+          Math.min(run.stopAfter ?? run.listedCount, run.listedCount) -
+          run.settledCount,
+      };
+    };
+    return { run, rows, preview: ids ? await preview() : undefined };
   });
   const { run, rows } = report;
   const counts = new Map(rows.map((row) => [row.state, row.n]));
   return {
+    ...(report.preview ? { preview: report.preview } : {}),
     status: run.status,
     cap: run.stopAfter,
     stopReason: run.stopReason,
     attempts: rows.reduce((n, r) => n + r.attempts, 0),
     openLeases: rows.reduce((n, r) => n + r.leases, 0),
+    removedLinks: rows.reduce((n, r) => n + r.removedLinks, 0),
+    writtenLinks: rows.reduce((n, r) => n + r.writtenLinks, 0),
+    removedReviews: rows.reduce((n, r) => n + r.removedReviews, 0),
+    writtenReviews: rows.reduce((n, r) => n + r.writtenReviews, 0),
+    aliasMirrors: rows.reduce((n, r) => n + r.aliasMirrors, 0),
     openMirrors: rows.reduce((n, r) => n + r.mirrors, 0),
     listed: rows.reduce((total, row) => total + row.n, 0),
+    changedAfterWrite: rows.reduce((n, r) => n + r.drift, 0),
     changed: counts.get("done") ?? 0,
     pending: counts.get("pending") ?? 0,
     moved: counts.get("moved") ?? 0,
@@ -298,8 +366,21 @@ export async function* restoreCheck(
   runId: RunId,
   signal?: AbortSignal,
 ) {
-  for await (const { id, until, readable } of savedItems(ctx, runId, signal)) {
-    yield { id, until, readable };
+  for await (const row of savedItems(ctx, runId, signal)) {
+    const { id, until, readable } = row;
+    // db-await-in-loop: Each decision needs its own restore transaction and independent outcome.
+    const result = await restoreDecision(ctx, {
+      ...row,
+      decisionId: id,
+      runId,
+      apply: false,
+    });
+    yield {
+      id,
+      until,
+      readable,
+      ...(typeof result === "string" ? { reason: result } : result),
+    };
   }
 }
 async function* savedItems(
@@ -323,6 +404,7 @@ async function* savedItems(
       async (tx) =>
         await tx
           .select({
+            refusal: rereadRefusal,
             seq: items.seq,
             id: items.decisionId,
             prior: items.priorSnapshot,
@@ -331,6 +413,7 @@ async function* savedItems(
             live: sql<boolean>`${items.priorExpiresAt}>now()`,
           })
           .from(items)
+          .leftJoin(decisions, eq(decisions.id, items.decisionId))
           .where(
             and(
               eq(items.runId, runId),
@@ -348,12 +431,10 @@ async function* savedItems(
     const { prior, id, until } = row;
     const check = await Result.tryPromise(async () => {
       if (
+        row.refusal ||
         !prior ||
         !row.live ||
-        !v.is(
-          v.object({ row: v.object({ id: v.literal(id) }) }),
-          JSON.parse(prior.decisionState),
-        )
+        !v.is(v.object({ id: v.literal(id) }), JSON.parse(prior.decisionState))
       ) {
         return null;
       }
@@ -362,8 +443,8 @@ async function* savedItems(
     yield {
       id,
       until,
-      prior,
-      reason: row.reason,
+      prior: row.refusal ? null : prior,
+      reason: row.refusal ?? row.reason,
       payload: check.isOk() ? check.value : null,
       readable: check.isOk() ? !!check.value : "unknown",
     };
@@ -424,7 +505,7 @@ export async function restoreList(
     processed = refused;
   }
   for await (const row of savedItems(
-    ctx,
+    { ...ctx, scopedDb: controls.maintenance },
     runId,
     signal,
     selection ? selected.values() : undefined,
@@ -448,12 +529,12 @@ export async function restoreList(
           { ...row, decisionId: row.id, runId, apply },
         ),
     );
-    const reason = attempt.isOk() ? attempt.value : "technical";
-    progress?.({ id: row.id, reason });
+    const result = attempt.isOk() ? attempt.value : "technical";
+    const outcome = typeof result === "string" ? { reason: result } : result;
+    const { reason } = outcome;
+    progress?.({ id: row.id, ...outcome });
     processed++;
-    const rejected = !["eligible", "restored", "already_restored"].includes(
-      reason,
-    );
+    const rejected = !["restored", "already_restored"].includes(reason);
     if (rejected) {
       refused++;
     }
@@ -464,7 +545,11 @@ export async function restoreList(
     if (window.length === 100 && window.filter(Boolean).length > 10) {
       return stop("refusals", 1);
     }
-    errors = attempt.isErr() || row.readable === "unknown" ? errors + 1 : 0;
+    errors =
+      attempt.isErr() ||
+      (row.readable === "unknown" && reason !== "saved_format_changed")
+        ? errors + 1
+        : 0;
     if (errors === 3) {
       return stop("technical", 1);
     }

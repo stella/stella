@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   TEXT_ABSENCE_REASON,
@@ -339,7 +339,7 @@ test.each([
   },
 );
 
-test("every paragraph the court printed stands on the page once, whatever its role", () => {
+test("every paragraph the court printed stands on the page once, whatever its role", async () => {
   const noPlacements = {
     anchorsByPieceId: {},
     drawnAnswerIds: new Set<string>(),
@@ -355,7 +355,7 @@ test("every paragraph the court printed stands on the page once, whatever its ro
     plainText: wordsOf(role),
     inlines: [{ type: "text" as const, text: wordsOf(role) }],
   });
-  assertProperty(
+  await assertProperty(
     "every paragraph the court printed stands on the page once, whatever its role",
     fc.property(
       fc.shuffledSubarray([...PARAGRAPH_ROLES], { minLength: 1 }),

@@ -1,0 +1,273 @@
+import { expect, type Page, test } from "@playwright/test";
+
+const path = "/src/components/fixtures/decision-bar.fixture.html";
+test.use({ viewport: { width: 1280, height: 820 } });
+const resize = async (page: Page, width: number) =>
+  await page.getByTestId("panel").evaluate((panel, w) => {
+    panel.style.width = `${w}px`;
+  }, width);
+
+for (const rtl of [false, true]) {
+  test(`@webkit focus, form and reading order survive a narrow panel, rtl=${rtl}`, async ({
+    page,
+  }) => {
+    await page.goto(rtl ? `${path}?rtl` : path);
+    const form = page.locator("form");
+    const buttons = form.getByRole("button");
+    const main = buttons.last();
+    const [remove, cancel, save] = rtl
+      ? ["حذف", "إلغاء", "حفظ"]
+      : ["Delete", "Cancel", "Save"];
+    await expect(buttons).toHaveText([remove, cancel, save]);
+    const positions = await buttons.evaluateAll((elements) =>
+      elements.map((el) => el.getBoundingClientRect().x),
+    );
+    expect(
+      rtl
+        ? positions.toSorted((a, b) => b - a)
+        : positions.toSorted((a, b) => a - b),
+    ).toEqual(positions);
+    await main.focus();
+    const footer = page.locator(
+      "[data-slot=dialog-footer] [data-slot=decision-bar]",
+    );
+    await resize(page, 130);
+    await expect(footer).toHaveAttribute("data-layout", "stack");
+    await expect(buttons).toHaveText([save, cancel, remove]);
+    await expect(buttons.first()).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(buttons.nth(1)).toBeFocused();
+    await resize(page, 600);
+    await expect(footer).toHaveAttribute("data-layout", "row");
+    await expect(buttons).toHaveText([remove, cancel, save]);
+    await expect(buttons.nth(1)).toBeFocused();
+    await main.click();
+    await expect(form.locator("output")).toHaveText("Saved");
+  });
+}
+
+test("conditional choices, a growing label and text zoom remeasure the live controls", async ({
+  page,
+}) => {
+  await page.goto(path);
+  await resize(page, 340);
+  const bar = page.locator("form [data-slot=decision-bar]");
+  await expect(bar).toHaveAttribute("data-layout", "row");
+  await page.getByLabel("Extra").check();
+  await expect(bar.getByRole("button")).toHaveCount(4);
+  await page.getByLabel("Busy").check();
+  await expect(bar).toHaveAttribute("data-layout", "stack");
+  await expect(bar.getByRole("button").first()).toHaveText(/Saving/u);
+  await page.getByLabel("Busy").uncheck();
+  await page.getByLabel("Extra").uncheck();
+  await expect(bar).toHaveAttribute("data-layout", "row");
+  await page.locator("html").evaluate((el) => {
+    el.style.fontSize = "200%";
+  });
+  await expect(bar).toHaveAttribute("data-layout", "stack");
+});
+
+test("phone footers stack and short inline reviews fit, including Delete as main", async ({
+  page,
+}) => {
+  await page.goto(path);
+  const review = page.locator("[data-slot=review-decision-actions]");
+  await expect(review.getByRole("button")).toHaveText(["Undo", "Accept"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(review.getByRole("button")).toHaveText(["Undo", "Accept"]);
+  for (const [slot, labels] of [
+    ["dialog-footer", ["Save", "Cancel"]],
+    ["alert-dialog-footer", ["Delete", "Cancel"]],
+    ["sheet-footer", ["Continue", "Back"]],
+  ] as const) {
+    await expect(
+      page.locator(`[data-slot=${slot}]`).getByRole("button"),
+    ).toHaveText([...labels]);
+    const bar = page.locator(`[data-slot=${slot}] [data-slot=decision-bar]`);
+    await expect(bar).toHaveAttribute("data-layout", "stack");
+    expect(
+      await bar.evaluate((el) =>
+        [...el.querySelectorAll("button")].every(
+          (button) => button.getBoundingClientRect().width === el.clientWidth,
+        ),
+      ),
+    ).toBe(true);
+  }
+});
+
+test("an earlier conditional footer action cannot take the focus from Cancel", async ({
+  page,
+}) => {
+  await page.goto(path);
+  const footer = page.locator("[data-slot=dialog-footer]");
+  const cancel = footer.getByRole("button", { name: "Cancel" });
+  await cancel.focus();
+  await page.getByLabel("Extra").evaluate((node) => {
+    if (node instanceof HTMLInputElement) {
+      node.click();
+    }
+  });
+  await expect(footer.getByRole("button")).toHaveText([
+    "Reload",
+    "Cancel",
+    "Save",
+  ]);
+  await expect(cancel).toBeFocused();
+  const save = footer.getByRole("button", { name: "Save" });
+  await save.focus();
+  await page.getByLabel("Busy").evaluate((node) => {
+    if (node instanceof HTMLInputElement) {
+      node.click();
+    }
+  });
+  await expect(footer.getByRole("button", { name: "Publish" })).toBeVisible();
+  await expect(save).toBeFocused();
+});
+
+// Use a resizable layout viewport for the wide-to-narrow transition.
+// The phone case below starts with the mobile viewport before navigation.
+test.describe("resizing an open page", () => {
+  test.use({ isMobile: false });
+  test("@webkit a footer keeps the separate action at the start without styling a popup", async ({
+    page,
+  }) => {
+    await page.goto(`${path}?popup`);
+    const footer = page.locator("[data-slot=dialog-footer]").first();
+    const buttons = footer.getByRole("button");
+    await expect(buttons).toHaveText(["Reset", "Preview", "Apply"]);
+    await expect(
+      page
+        .locator("[data-slot=dialog-footer]")
+        .last()
+        .getByRole("button", { name: "Cancel" }),
+    ).toHaveClass(/border-input/u);
+    const gap = await buttons.evaluateAll(([start, other]) =>
+      start && other
+        ? other.getBoundingClientRect().left -
+          start.getBoundingClientRect().right
+        : 0,
+    );
+    expect(gap).toBeGreaterThan(20);
+    await footer.getByRole("button", { name: "Preview" }).click();
+    const inside = page.getByRole("button", { name: "Inside" });
+    await expect(inside).toBeVisible();
+    await expect(inside).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    await page.keyboard.press("Escape");
+    await expect(inside).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(buttons).toHaveText(["Apply", "Preview", "Reset"]);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await expect(buttons).toHaveText(["Reset", "Preview", "Apply"]);
+  });
+});
+
+test("@webkit phone footer keeps its start action below the alternatives", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${path}?popup`);
+  const footer = page.locator("[data-slot=dialog-footer]").first();
+  const buttons = footer.getByRole("button");
+  await expect(buttons).toHaveText(["Apply", "Preview", "Reset"]);
+  await footer.getByRole("button", { name: "Preview" }).click();
+  const inside = page.getByRole("button", { name: "Inside" });
+  await expect(inside).toBeVisible();
+  await expect(inside).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await page.keyboard.press("Escape");
+  await expect(inside).toBeHidden();
+  await expect(buttons).toHaveText(["Apply", "Preview", "Reset"]);
+});
+
+test("@webkit four short footer choices share a row only when both labels fit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(path);
+  const footer = page.locator("[data-slot=dialog-footer]");
+  const bar = footer.locator("[data-slot=decision-bar]");
+  await page.getByLabel("Extra").check();
+  await expect(bar).toHaveAttribute("data-layout", "stack");
+  await page.getByLabel("Busy").check();
+  await expect(bar).toHaveAttribute("data-layout", "pairs");
+  const buttons = bar.getByRole("button");
+  await expect(buttons).toHaveText(["Publish", "Reload", "Cancel", "Save"]);
+  const bounds = await buttons.evaluateAll((items) =>
+    items.map((item) => {
+      const { y, width } = item.getBoundingClientRect();
+      return { y, width };
+    }),
+  );
+  const [main, left, right, last] = bounds;
+  if (!main || !left || !right || !last) {
+    throw new Error("Missing footer decision");
+  }
+  expect(left.y).toBe(right.y);
+  expect(left.width).toBe(right.width);
+  expect(main.width).toBe(last.width);
+  expect(main.width).toBeGreaterThan(left.width);
+  await buttons.nth(1).evaluate((b) => {
+    b.textContent = "Eine längere Auswahl in der Übersetzung";
+  });
+  await expect(bar).toHaveAttribute("data-layout", "stack");
+});
+
+test("a separate Delete keeps its own row after an odd number of secondary actions", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${path}?five`);
+  const bar = page
+    .locator("[data-slot=dialog-footer] [data-slot=decision-bar]")
+    .first();
+  await expect(bar).toHaveAttribute("data-layout", "pairs");
+  const actions = bar.getByRole("button");
+  await expect(actions).toHaveText([
+    "Save",
+    "Reset",
+    "Copy",
+    "Cancel",
+    "Delete",
+  ]);
+  const remove = actions.last();
+  expect(
+    await remove.evaluate((button) => button.getBoundingClientRect().width),
+  ).toBe(await bar.evaluate((element) => element.clientWidth));
+});
+
+test("phone alternatives precede the way back and a sole action fills the footer", async ({
+  page,
+}) => {
+  await page.goto(`${path}?back`);
+  const bars = page.getByTestId("choices").locator("[data-slot=decision-bar]");
+  const undo = bars.nth(1).getByRole("button", { name: "Undo" });
+  await expect(bars.nth(1).getByRole("button")).toHaveText([
+    "Undo",
+    "Apply all",
+    "Cancel",
+    "Apply",
+  ]);
+  await undo.focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(bars.nth(1).getByRole("button")).toHaveText([
+    "Apply",
+    "Apply all",
+    "Undo",
+    "Cancel",
+  ]);
+  await expect(undo).toBeFocused();
+  await expect(bars.nth(2).getByRole("button")).toHaveText([
+    "Save",
+    "Download",
+    "Back",
+  ]);
+  await expect(bars.first()).toHaveAttribute("data-layout", "stack");
+  expect(
+    await bars
+      .first()
+      .evaluate(
+        (bar) =>
+          bar.querySelector("button")?.getBoundingClientRect().width ===
+          bar.clientWidth,
+      ),
+  ).toBe(true);
+});

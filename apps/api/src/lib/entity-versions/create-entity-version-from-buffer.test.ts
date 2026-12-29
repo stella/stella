@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "@stll/api-contract";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
@@ -19,6 +20,7 @@ import {
   pendingUploads,
   properties,
   searchProjectionRepairQueue,
+  workspaces,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -474,6 +476,29 @@ test("a stamped DOCX sent without its type is stored without its reference", asy
     sha256Hex: sha256Hex(stored),
     sizeBytes: stored.byteLength,
   });
+});
+
+test("a matter archived before the file is claimed is refused and stores nothing", async () => {
+  await database
+    .update(workspaces)
+    .set({ status: WORKSPACE_STATUS.archived })
+    .where(eq(workspaces.id, ids.wsA1));
+
+  const { changes, result } = await changedRows(database, {
+    act: async () => await createVersion(),
+    neighbors: [ids.entityA2],
+  });
+
+  expect(result).toMatchObject({
+    status: "error",
+    error: {
+      code: "workspace-not-active",
+      message: "The document's matter is archived or unavailable",
+    },
+  });
+  expect(changes).toEqual({});
+  expect(fake.requests).toEqual([]);
+  expect(started).toEqual([]);
 });
 
 test("a document locked while the file is uploaded gets no version", async () => {

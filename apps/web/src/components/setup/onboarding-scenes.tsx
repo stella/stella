@@ -26,8 +26,8 @@ import { StellaMark } from "@stll/ui/stella-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { CatalogueEntryIcon } from "@/components/catalogue/catalogue-entry-icon";
 import { useProviderLabel } from "@/components/use-provider-label";
 import { UserIdentity } from "@/components/user-avatar";

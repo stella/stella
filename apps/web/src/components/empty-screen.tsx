@@ -48,6 +48,7 @@ export const EmptyScreen = ({
 );
 
 type EmptyScreenShellProps = {
+  compactExampleLabel?: string;
   /** What starts the page: a button, or a short form that takes a name. */
   children: ReactNode;
   /** One sentence for someone who has never seen the page: what it holds and
@@ -64,18 +65,28 @@ type EmptyScreenShellProps = {
  */
 export const EmptyScreenShell = ({
   children,
+  compactExampleLabel,
   description,
   preview,
 }: EmptyScreenShellProps) => {
   const t = useTranslations("common.emptyScreen");
+  const label = compactExampleLabel ?? t("example");
   return (
     <section
-      className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-10"
+      className={cn(
+        compactExampleLabel
+          ? "flex w-full min-w-0 flex-col gap-5 pt-4"
+          : "mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-10",
+      )}
       data-slot="empty-screen"
     >
       {description !== null && (
         <Heading
-          className="mx-auto max-w-lg text-center"
+          className={cn(
+            compactExampleLabel
+              ? "mx-auto max-w-xs text-center"
+              : "mx-auto max-w-lg text-center",
+          )}
           level={2}
           variant="title"
         >
@@ -83,8 +94,12 @@ export const EmptyScreenShell = ({
         </Heading>
       )}
       <div
-        aria-label={t("example")}
-        className="bg-muted relative isolate h-112 overflow-hidden rounded-2xl sm:h-96"
+        aria-label={label}
+        className={cn(
+          compactExampleLabel
+            ? "bg-muted relative isolate overflow-hidden rounded-2xl px-3 pt-14 pb-8"
+            : "bg-muted relative isolate h-112 overflow-hidden rounded-2xl sm:h-96",
+        )}
         role="group"
       >
         {preview}
@@ -93,17 +108,19 @@ export const EmptyScreenShell = ({
           className="absolute start-3 top-3"
           tone="media"
         >
-          {t("example")}
+          {label}
         </Badge>
       </div>
-      <div
-        className={cn(
-          "flex min-w-0 flex-wrap items-center justify-center",
-          description === null ? "gap-2" : "gap-1",
-        )}
-      >
-        {children}
-      </div>
+      {children !== null && children !== undefined && children !== false && (
+        <div
+          className={cn(
+            "flex min-w-0 flex-wrap items-center justify-center",
+            description === null ? "gap-2" : "gap-1",
+          )}
+        >
+          {children}
+        </div>
+      )}
     </section>
   );
 };

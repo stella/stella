@@ -69,8 +69,8 @@ describe("SettingsRow", () => {
     expect(idsIn(markup)).toContain(ids.description);
   });
 
-  test("only a filling control takes its own full line in a narrow window", () => {
-    const row = (control?: "end" | "fill") =>
+  test("fields stack on phones while short values can stay beside the name", () => {
+    const row = (control?: "field" | "fill" | "value" | "end") =>
       renderToStaticMarkup(
         <SettingsRow control={control} title="Name">
           Field
@@ -78,8 +78,11 @@ describe("SettingsRow", () => {
       );
 
     expect(row("fill")).toContain("max-sm:w-full");
-    expect(row("end")).not.toContain("max-sm:w-full");
-    expect(row()).toBe(row("end"));
+    expect(row("field")).toContain("data-slot=select-trigger");
+    expect(row("value")).not.toContain("data-slot=select-trigger");
+    expect(row("value")).not.toContain("max-sm:w-full");
+    expect(row()).toBe(row("field"));
+    expect(row("end")).toBe(row("field"));
   });
 
   test("a plain row is not a label and draws no empty control slot", () => {

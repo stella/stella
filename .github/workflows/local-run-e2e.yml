@@ -9,10 +9,10 @@ defaults:
 # journal and harness host, the agent engine sidecar from source) and scripted
 # stand-ins for Codex and Claude Code. Not part of ci-result. Pull requests run
 # it when they change what the suite exercises: the agent engine, the desktop
-# runner and its sidecar host, the local run contract, the API's and the chat's
-# local run code, the composer's send controls the suite drives, the
-# stand-in's scripts or the suite itself. This list is the one place that
-# names that surface.
+# runner and its sidecar host, the local run contract, the chat in the API and
+# the web app, the stand-in's scripts or the suite itself. This list is the one
+# place that names that surface; scripts/local-run-e2e-workflow.test.ts fails
+# for a file about chats or local runs that it lacks.
 #
 # core-journeys.yml calls it every night for the full set, which runs in parts:
 # a part only reports, and the verdict there judges their merged reports.
@@ -27,9 +27,20 @@ on:
   pull_request:
     paths:
       - .github/workflows/local-run-e2e.yml
+      - .github/actions/docker-login/**
       - .github/actions/setup-e2e-stack/**
       - .github/actions/setup-playwright/**
+      - .github/actions/setup-rust/**
       - .github/actions/flaky-test-quarantine/**
+      - scripts/retry.sh
+      - scripts/download-run-artifact.sh
+      - scripts/ci-generated-sources.ts
+      - scripts/ci-service-images.ts
+      - scripts/docker-login-action.ts
+      - scripts/flaky-test-quarantine-action.ts
+      - scripts/ci/guard-committed-side-effects.sh
+      - apps/api/scripts/seed-e2e-feature-access.ts
+      - apps/api/scripts/grant-seeded-organization-features.ts
       - apps/web/e2e/local-run/**
       - apps/web/e2e/playwright.local-run.config.ts
       - apps/web/e2e/helpers/**
@@ -42,31 +53,36 @@ on:
       - apps/desktop/src-tauri/src/desktop_runner/**
       - apps/desktop/src-tauri/src/harness_sidecar/**
       - apps/desktop/src-tauri/src/runner_protocol.rs
-      - packages/api-contract/src/chat-run-target*.ts
-      - packages/api-contract/src/chat-local-run*.ts
-      - packages/api-contract/src/desktop-runner*.ts
-      - apps/api/src/handlers/chat/local-run*.ts
-      - apps/api/src/handlers/chat/turns/**
-      - apps/api/src/lib/chat/local-run*.ts
-      - apps/api/src/lib/chat/run-target.ts
-      - apps/api/src/lib/desktop-runner/**
-      - apps/web/src/components/chat/chat-run-target-menu*
-      - apps/web/src/components/chat/chat-model-selector.tsx
-      - apps/web/src/components/chat-input-surface.tsx
-      - apps/web/src/components/chat/chat-composer-action-button.tsx
-      - apps/web/src/components/chat/chat-send-gate.tsx
-      - apps/web/src/components/chat/chat-prompt-improve-button.tsx
-      - apps/web/src/components/chat/chat-local-run-*
-      - apps/web/src/components/chat/local-run-*
-      - apps/web/src/components/chat/local-files-undo*
-      - apps/web/src/components/chat/use-effective-run-target.ts
-      - apps/web/src/features/chat/chat-local-run-*
-      - apps/web/src/features/chat/desktop-launch*
-      - apps/web/src/features/chat/use-desktop-launch.ts
-      - apps/web/src/features/chat/local-run-*
-      - apps/web/src/features/chat/run-on-preference-store.ts
+      # The packages, the API and the web app, by name: whatever is about chats
+      # or local runs.
+      - packages/*chat*/src/**
+      - packages/api-contract/src/**/*chat*
+      - packages/api-contract/src/**/*local-run*
+      - packages/api-contract/src/**/*desktop-runner*
+      - apps/api/src/**/*chat*
+      - apps/api/src/**/*chat*/**
+      - apps/api/src/**/*local-run*
+      - apps/api/src/**/*local-run*/**
+      - apps/api/src/**/*desktop-runner*
+      - apps/api/src/**/*desktop-runner*/**
+      - apps/web/src/**/*chat*
+      - apps/web/src/**/*chat*/**
+      - apps/web/src/**/*local-run*
+      # Nothing the suite runs.
+      - "!apps/*/src/**/*.test.ts"
+      - "!apps/*/src/**/*.test.tsx"
+      - "!apps/*/src/**/*.tear.ts"
+      - "!packages/*/src/**/*.test.ts"
+      - "!packages/*/src/**/*.tear.ts"
+      - "!apps/*/src/**/*fixture*"
+      - "!apps/*/src/**/*fixture*/**"
+      - "!packages/*/src/**/*fixture*"
+      - "!packages/*/src/**/*fixture*/**"
+      - "!apps/api/src/mcp/generated/**"
   push:
     branches: [main]
+  # Proves a repair on its branch before it merges.
+  workflow_dispatch:
 
 env:
   GIT_CONFIG_COUNT: "3"
@@ -118,21 +134,10 @@ jobs:
             librsvg2-dev libxdo-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        timeout-minutes: 8
+        uses: ./.github/actions/setup-rust
         with:
           toolchain: 1.100.1
-
-      - name: Restore the stand-in computer build
-        id: stand-in-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            apps/desktop/src-tauri/target
-          key: local-run-stand-in-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}-${{ hashFiles('apps/desktop/src-tauri/src/**', 'apps/desktop/src-tauri/examples/**', 'apps/desktop/src-tauri/build.rs') }}
-          restore-keys: |
-            local-run-stand-in-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}-
 
       - name: Fetch Rust dependencies
         timeout-minutes: 10
@@ -153,16 +158,6 @@ jobs:
           overwrite: true
           retention-days: 1
           if-no-files-found: error
-
-      - name: Save the stand-in computer build
-        if: github.ref == 'refs/heads/main' && steps.stand-in-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            apps/desktop/src-tauri/target
-          key: ${{ steps.stand-in-cache.outputs.cache-primary-key }}
 
   # scripts/core-journeys-parts.ts finds a part by this name.
   local-runs:
@@ -198,7 +193,7 @@ jobs:
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
+          install-cache: none
           bun-version-file: "package.json"
 
       - name: Install dependencies

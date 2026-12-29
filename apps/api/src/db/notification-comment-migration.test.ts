@@ -72,3 +72,58 @@ test("every notification stored before the migration stays visible and writable,
     ),
   ).toHaveLength(all.length);
 });
+
+const REFUSED_EMAIL = "00000000-0000-4000-8000-000000000003";
+const REFUSED_EMAIL_LATER = "00000000-0000-4000-8000-000000000004";
+const KEPT_DRAFT = "00000000-0000-4000-8000-000000000005";
+
+test("a refused email's notification outlives the kept drafts migration, and can still be filed after it", async () => {
+  await using db = await PGlite.create();
+  await db.exec(
+    "CREATE TABLE notifications (id uuid PRIMARY KEY, kind text NOT NULL, entity_type text)",
+  );
+  const checksOf = async (name: string) => {
+    const statements = (await statementsOf(name)).filter((statement) =>
+      statement.includes('ALTER TABLE "notifications"'),
+    );
+    // Each of the two checks is dropped and added again.
+    expect(statements).toHaveLength(4);
+    await db.exec(`BEGIN;\n${statements.join("\n")}\nCOMMIT;`);
+  };
+  const file = async (id: string, kind: string, entityType: string) =>
+    await db.query("INSERT INTO notifications VALUES ($1, $2, $3)", [
+      id,
+      kind,
+      entityType,
+    ]);
+
+  await checksOf("20261229065128_inbound_email_refused");
+  await file(REFUSED_EMAIL, "inbound_email_refused", "correspondence_drop");
+  await checksOf("20261229114243_kept_edit_drafts");
+  await db.exec(`
+    ALTER TABLE notifications VALIDATE CONSTRAINT notifications_kind_check;
+    ALTER TABLE notifications VALIDATE CONSTRAINT notifications_entity_type_check;
+  `);
+  await file(
+    REFUSED_EMAIL_LATER,
+    "inbound_email_refused",
+    "correspondence_drop",
+  );
+  await file(KEPT_DRAFT, "draft_kept", "recovery_draft");
+
+  expect(
+    (await db.query("SELECT * FROM notifications ORDER BY id")).rows,
+  ).toEqual([
+    {
+      id: REFUSED_EMAIL,
+      kind: "inbound_email_refused",
+      entity_type: "correspondence_drop",
+    },
+    {
+      id: REFUSED_EMAIL_LATER,
+      kind: "inbound_email_refused",
+      entity_type: "correspondence_drop",
+    },
+    { id: KEPT_DRAFT, kind: "draft_kept", entity_type: "recovery_draft" },
+  ]);
+});

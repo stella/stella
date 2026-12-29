@@ -144,6 +144,7 @@ import {
   useGuideDrawerStore,
 } from "@/features/guides/guide-drawer-store";
 import type { GuideWorkspaceListState } from "@/features/guides/guide-help-drawer";
+import { TimesheetsNavTimer } from "@/features/time-timers/global-timer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
@@ -802,6 +803,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                       }
                       return null;
                     })()}
+                    {item.id === "timesheets" && <TimesheetsNavTimer />}
                   </NavContextMenu>
                 );
               })}

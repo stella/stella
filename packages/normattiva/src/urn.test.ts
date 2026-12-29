@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -90,8 +90,8 @@ describe("act-type tokens", () => {
     }
   });
 
-  test("normattiva.urn: an act-type token is a fixed point of its own mapping", () => {
-    assertProperty(
+  test("normattiva.urn: an act-type token is a fixed point of its own mapping", async () => {
+    await assertProperty(
       "normattiva.urn: an act-type token is a fixed point of its own mapping",
       fc.property(denominazioneArb, (denominazione) => {
         const token = denominazioneToUrnType(denominazione);
@@ -104,8 +104,8 @@ describe("act-type tokens", () => {
 });
 
 describe("article numbers", () => {
-  test("normattiva.urn: every citation spelling of one article normalizes alike", () => {
-    assertProperty(
+  test("normattiva.urn: every citation spelling of one article normalizes alike", async () => {
+    await assertProperty(
       "normattiva.urn: every citation spelling of one article normalizes alike",
       fc.property(
         articleArb,
@@ -131,8 +131,8 @@ describe("article numbers", () => {
 });
 
 describe("buildActUrn", () => {
-  test("normattiva.urn: a built URN is a sentence of the OpenData grammar and parses back", () => {
-    assertProperty(
+  test("normattiva.urn: a built URN is a sentence of the OpenData grammar and parses back", async () => {
+    await assertProperty(
       "normattiva.urn: a built URN is a sentence of the OpenData grammar and parses back",
       fc.property(
         fc.constantFrom(...Object.keys(VERIFIED_TOKENS)),
@@ -214,8 +214,8 @@ describe("buildActUrn", () => {
 });
 
 describe("parseUrn / formatUrn", () => {
-  test("normattiva.urn: parseUrn and formatUrn round-trip", () => {
-    assertProperty(
+  test("normattiva.urn: parseUrn and formatUrn round-trip", async () => {
+    await assertProperty(
       "normattiva.urn: parseUrn and formatUrn round-trip",
       fc.property(
         fc.constantFrom(
@@ -275,8 +275,8 @@ describe("validateUrn / validateIsoDate", () => {
     expect(validateIsoDate("20011228")).toBe(false);
   });
 
-  test("normattiva.urn: validateIsoDate accepts every day up to the 28th", () => {
-    assertProperty(
+  test("normattiva.urn: validateIsoDate accepts every day up to the 28th", async () => {
+    await assertProperty(
       "normattiva.urn: validateIsoDate accepts every day up to the 28th",
       fc.property(isoDateArb, (date) => {
         expect(validateIsoDate(date)).toBe(true);

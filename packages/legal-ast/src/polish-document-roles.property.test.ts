@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -36,8 +36,8 @@ const spacing = fc.constantFrom(
 );
 
 describe("the Polish role grammar", () => {
-  test("reads a spaced reasons heading as the heading", () => {
-    assertProperty(
+  test("reads a spaced reasons heading as the heading", async () => {
+    await assertProperty(
       "reads a spaced reasons heading as the heading",
       fc.property(
         fc.constantFrom(...REASONS_HEADINGS),
@@ -50,8 +50,8 @@ describe("the Polish role grammar", () => {
     );
   });
 
-  test("reads a spaced signing label as a signature, and a named one as none", () => {
-    assertProperty(
+  test("reads a spaced signing label as a signature, and a named one as none", async () => {
+    await assertProperty(
       "reads a spaced signing label as a signature, and a named one as none",
       fc.property(
         fc.constantFrom(...SIGNING_LABELS),

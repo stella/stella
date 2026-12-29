@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
@@ -90,7 +90,7 @@ describe("Markdown replacement boundaries", () => {
   ])("accepts prose without inventing structure in $source", (options) => {
     expect(isSpanReplacementBalanced(options)).toBe(true);
   });
-  test("plain-text edits preserve generated prose containing Markdown punctuation", () => {
+  test("plain-text edits preserve generated prose containing Markdown punctuation", async () => {
     const punctuation = ["|", "*", "_", "`", "#", ">", "-"] as const;
     const characters = fc
       .array(fc.constantFrom("a", "b", "c", " ", ...punctuation), {
@@ -138,7 +138,7 @@ describe("Markdown replacement boundaries", () => {
           prose(source) &&
           prose(source.slice(0, start) + replacement + source.slice(end)),
       );
-    assertProperty(
+    await assertProperty(
       "plain-text edits preserve generated prose containing Markdown punctuation",
       fc.property(edits, (options) => {
         expect(isSpanReplacementBalanced(options)).toBe(true);

@@ -231,7 +231,9 @@ describe("createS3CredentialGuard", () => {
     });
 
     const rejection = await rejectionOf(guard.refreshStale());
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject({
+      message: "credential endpoint unreachable",
+    });
 
     // A cached rejection would replay one transient endpoint failure to every
     // later operation for the life of the process.

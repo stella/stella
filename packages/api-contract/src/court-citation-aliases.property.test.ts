@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -312,11 +312,11 @@ describe("court citation aliases", () => {
     ]);
   });
 
-  test("court-citation.alias-spelling-variants", () => {
+  test("court-citation.alias-spelling-variants", async () => {
     const withAliases = directoryCourts.flatMap(({ country, key, aliases }) =>
       aliases.map((alias) => ({ country, key, alias })),
     );
-    assertProperty(
+    await assertProperty(
       "court-citation.alias-spelling-variants",
       fc.property(
         fc.constantFrom(...withAliases),

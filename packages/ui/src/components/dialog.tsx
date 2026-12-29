@@ -31,6 +31,7 @@ import {
 } from "./dialog-context";
 import { DialogFormContext } from "./dialog-form-state";
 import type { DialogFormSource } from "./dialog-form-state";
+import { FooterDecisions } from "./footer-decisions";
 import { ScrollArea } from "./scroll-area";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
@@ -320,6 +321,7 @@ const DialogHeader = ({ className, ...props }: React.ComponentProps<"div">) => (
 );
 
 const DialogFooter = ({
+  children,
   className,
   variant = "default",
   ...props
@@ -336,7 +338,9 @@ const DialogFooter = ({
     )}
     data-slot="dialog-footer"
     {...props}
-  />
+  >
+    <FooterDecisions close={DialogClose}>{children}</FooterDecisions>
+  </div>
 );
 
 /** `sm` heads a dialog whose form starts right under its title. */

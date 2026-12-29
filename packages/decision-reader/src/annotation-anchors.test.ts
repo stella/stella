@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { READER_ANNOTATION_QUOTE_MAX_LENGTH } from "@stll/api-contract/legal-reader-annotations";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -82,8 +82,8 @@ const answerMarksArbitrary = marksArbitrary.chain((annotations) =>
 );
 
 describe("annotation anchors", () => {
-  test("overlapping answers retain every activation and the original annotation winner without repeating text", () => {
-    assertProperty(
+  test("overlapping answers retain every activation and the original annotation winner without repeating text", async () => {
+    await assertProperty(
       "overlapping answers retain every activation and the original annotation winner without repeating text",
       fc.property(answerMarksArbitrary, (annotations) => {
         const segments = annotationSegments(annotations);
@@ -126,8 +126,8 @@ describe("annotation anchors", () => {
     );
   });
 
-  test("files every anchor under the piece its own mark names", () => {
-    assertProperty(
+  test("files every anchor under the piece its own mark names", async () => {
+    await assertProperty(
       "files every anchor under the piece its own mark names",
       fc.property(marksArbitrary, (annotations: AnnotationAnchorSource[]) => {
         const pieceOf = new Map(
@@ -164,8 +164,8 @@ describe("annotation anchors", () => {
     );
   });
 
-  test("draws every marked character exactly once", () => {
-    assertProperty(
+  test("draws every marked character exactly once", async () => {
+    await assertProperty(
       "draws every marked character exactly once",
       fc.property(marksArbitrary, (annotations: AnnotationAnchorSource[]) => {
         const marked = annotations.filter(
@@ -301,8 +301,8 @@ describe("annotation anchors", () => {
     ]);
   });
 
-  test("never draws a mark whose words are not at its offsets", () => {
-    assertProperty(
+  test("never draws a mark whose words are not at its offsets", async () => {
+    await assertProperty(
       "never draws a mark whose words are not at its offsets",
       fc.property(
         marksArbitrary,

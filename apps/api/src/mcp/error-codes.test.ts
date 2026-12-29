@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { isAgentInputRefusalReason } from "@stll/agent-input";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
@@ -95,8 +95,8 @@ const handlerIssue = fc.oneof(
   fc.anything(),
 );
 
-test("every handler refusal read as a validation error names an issue with a closed reason", () => {
-  assertProperty(
+test("every handler refusal read as a validation error names an issue with a closed reason", async () => {
+  await assertProperty(
     "every handler refusal read as a validation error names an issue with a closed reason",
     fc.property(
       fc.record(

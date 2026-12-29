@@ -21,6 +21,7 @@ export type DocxDocumentRoom = {
 };
 
 type DocxDocumentReport = {
+  copyExpanded?: boolean;
   room: DocxDocumentRoom | null;
   status: DocxDocumentStatus | null;
   surface: DocxEditorSurface;
@@ -29,6 +30,7 @@ type DocxDocumentReport = {
 type DocxDocumentStatusStore = {
   reports: Readonly<Record<string, DocxDocumentReport>>;
   setReport: (hostKey: string, report: DocxDocumentReport) => void;
+  toggleCopy: (hostKey: string) => void;
   clearReport: (hostKey: string) => void;
 };
 
@@ -38,6 +40,19 @@ export const useDocxDocumentStatusStore = create<DocxDocumentStatusStore>()(
     setReport: (hostKey, report) => {
       set((state) => ({ reports: { ...state.reports, [hostKey]: report } }));
     },
+    toggleCopy: (hostKey) =>
+      set((state) => {
+        const report = state.reports[hostKey];
+        if (report?.status !== "copyKept") {
+          return state;
+        }
+        return {
+          reports: {
+            ...state.reports,
+            [hostKey]: { ...report, copyExpanded: !report.copyExpanded },
+          },
+        };
+      }),
     clearReport: (hostKey) => {
       set((state) => {
         const { [hostKey]: _cleared, ...reports } = state.reports;
@@ -48,6 +63,7 @@ export const useDocxDocumentStatusStore = create<DocxDocumentStatusStore>()(
 );
 
 type UseReportDocxDocumentOptions = {
+  openCopy?: boolean;
   awareness: Awareness | null;
   hostKey: string;
   leave: () => Promise<boolean>;
@@ -57,6 +73,7 @@ type UseReportDocxDocumentOptions = {
 
 export const useReportDocxDocument = ({
   awareness,
+  openCopy,
   hostKey,
   leave,
   status,
@@ -68,11 +85,12 @@ export const useReportDocxDocument = ({
 
   useExternalSyncEffect(() => {
     setReport(hostKey, {
+      copyExpanded: status === "copyKept" && openCopy === true,
       room: awareness === null ? null : { awareness, leave: leaveRoom },
       status,
       surface,
     });
-  }, [awareness, hostKey, leaveRoom, setReport, status, surface]);
+  }, [awareness, openCopy, hostKey, leaveRoom, setReport, status, surface]);
 
   // Apart from the report itself, so a change never shows an empty header.
   useExternalSyncEffect(

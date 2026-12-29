@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -126,7 +126,7 @@ test("lettered coordinates retain the letter, punctuation and instrument", () =>
   }
 });
 
-test("a provision span is an exact full text substring through its instrument regardless of coordinate parsing", () => {
+test("a provision span is an exact full text substring through its instrument regardless of coordinate parsing", async () => {
   const regions = fc.record({
     start: fc.constantFrom("art.", "arts.", "Artículo", "artículos"),
     number: fc.integer({ min: 1, max: 999 }),
@@ -161,7 +161,7 @@ test("a provision span is an exact full text substring through its instrument re
       "Ley Orgánica 2/1979",
     ),
   });
-  assertProperty(
+  await assertProperty(
     "a provision span is an exact full text substring through its instrument regardless of coordinate parsing",
     fc.property(regions, ({ start, number, subdivision, separator, work }) => {
       const source = `${start} ${number}${subdivision}${separator}${work}`;
@@ -195,9 +195,9 @@ test("a provision span is an exact full text substring through its instrument re
   );
 });
 
-test("compact article lists preserve coordinates across independently spaced tokens", () => {
+test("compact article lists preserve coordinates across independently spaced tokens", async () => {
   const gap = fc.constantFrom("", " ", "\u00a0", "<br>");
-  assertProperty(
+  await assertProperty(
     "compact article lists preserve coordinates across independently spaced tokens",
     fc.property(
       fc.constantFrom("art.", "arts."),
@@ -276,7 +276,7 @@ test("an act after a capitalised continuation is independent of the preceding ar
   }
 });
 
-test("a chain of subdivision abbreviations never ends the citation before its instrument", () => {
+test("a chain of subdivision abbreviations never ends the citation before its instrument", async () => {
   const subdivision = fc.tuple(
     fc.constantFrom(
       ...subdivisionLabels,
@@ -287,7 +287,7 @@ test("a chain of subdivision abbreviations never ends the citation before its in
     ),
     fc.integer({ min: 1, max: 99 }),
   );
-  assertProperty(
+  await assertProperty(
     "a chain of subdivision abbreviations never ends the citation before its instrument",
     fc.property(
       fc.integer({ min: 1, max: 999 }),
@@ -379,7 +379,7 @@ test("soft wraps share the work across coordinated articles while separate parag
   ]);
 });
 
-test("unverified clause spans contain every qualifier in any order up to the next boundary", () => {
+test("unverified clause spans contain every qualifier in any order up to the next boundary", async () => {
   const part = fc.oneof(
     fc.constantFrom(
       "letra a) del apartado 2",
@@ -394,7 +394,7 @@ test("unverified clause spans contain every qualifier in any order up to the nex
       )
       .map(([label, number]) => `${label} ${number}`),
   );
-  assertProperty(
+  await assertProperty(
     "unverified clause spans contain every qualifier in any order up to the next boundary",
     fc.property(
       fc.constantFrom("CE", "LOTC", "Ley Orgánica 2/1979"),
@@ -428,8 +428,8 @@ test("unverified clause spans contain every qualifier in any order up to the nex
   );
 });
 
-test("unverified article leads overlap through mixed-case abbreviated works", () => {
-  assertProperty(
+test("unverified article leads overlap through mixed-case abbreviated works", async () => {
+  await assertProperty(
     "unverified article leads overlap through mixed-case abbreviated works",
     fc.property(
       fc.constantFrom("dall'", "all'", "dell'", ""),

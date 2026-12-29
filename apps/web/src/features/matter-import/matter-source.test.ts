@@ -4,11 +4,16 @@ import { expect, test } from "bun:test";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { planLinkedRecords } from "./linked-records";
-import { previewMatters, runMatterImport } from "./matter-import.logic";
+import {
+  type MatterChoice,
+  previewMatters,
+  runMatterImport,
+} from "./matter-import.logic";
 import {
   loadProfile,
   matterReport,
   prepareMatterSource,
+  profileReview,
   readMatterSource,
   restoreMatterReport,
 } from "./matter-source";
@@ -269,4 +274,176 @@ test("a ZIP without linked rows stays in the matter-only flow and invalid packag
   expect(source.sourceIds).toEqual(["only"]);
   const bad = await readMatterSource(new File(["invalid"], "bad.zip"));
   expect(bad.isErr()).toBe(true);
+});
+
+test("a report restores confirmed reuse and exclusions without treating an archived target as reusable", async () => {
+  const mapping = { name: 0, reference: 1, client: -1 };
+  const input = {
+    sourceIds: ["first", "other"],
+    rows: [
+      ["Case", "X"],
+      ["Case", "X"],
+    ],
+    existing: [{ id: "one", name: "Case", reference: "X", clientId: null }],
+    contacts: [],
+    activeIds: new Set(["one"]),
+    mapping,
+  };
+  const target =
+    previewMatters(input).at(0)?.match ??
+    expect.unreachable("Expected a unique active match");
+  const preview = previewMatters({
+    ...input,
+    choices: new Map<string, MatterChoice>([
+      ["first", { kind: "reuse", target }],
+      ["other", { kind: "skip" }],
+    ]),
+  });
+  const results = await runMatterImport({
+    preview,
+    create: async () => expect.unreachable("No new matters"),
+    onProgress: () => {},
+  });
+  const context = { mapping, organizationId: "org", inputFingerprint: "file" };
+  const report = matterReport(results, context);
+  expect(report.at(0)).toMatchObject({
+    status: "created",
+    workspaceId: "one",
+    reused: true,
+  });
+  expect(report.at(1)).toMatchObject({ status: "excluded", workspaceId: null });
+  const options = {
+    ...input,
+    ...context,
+    workspaceIds: new Set(["one"]),
+    headers: ["name", "reference"],
+    input: report,
+  };
+  const restored = restoreMatterReport(options);
+  expect(
+    previewMatters({ ...input, ...restored }).map((row) => row.status),
+  ).toEqual(["created", "excluded"]);
+  const archived = restoreMatterReport({ ...options, activeIds: new Set() });
+  expect(archived?.held.has("first")).toBe(true);
+  expect(archived?.imported.has("first")).toBe(false);
+  expect(
+    previewMatters({ ...input, ...archived }).map((row) => row.status),
+  ).toEqual(["unconfirmed", "excluded"]);
+});
+
+test("restoring a report preserves duplicate reuse intent across failed and uncertain submissions", async () => {
+  const mapping = { name: 0, reference: -1, client: -1 };
+  const sourceIds = ["first", "second"];
+  const options = {
+    sourceIds,
+    rows: [["One"], ["One"]],
+    mapping,
+    contacts: [],
+    existing: [],
+  };
+  const target =
+    previewMatters(options).at(1)?.match ??
+    expect.unreachable("Expected an incoming row");
+  const selected = new Map<string, MatterChoice>([
+    ["second", { kind: "reuse", target }],
+  ]);
+  const context = { mapping, organizationId: "org", inputFingerprint: "file" };
+  const verify = async (failure: "stop" | "unconfirmed") => {
+    const results = await runMatterImport({
+      preview: previewMatters({ ...options, choices: selected }),
+      onProgress: () => {},
+      classifyFailure: () => failure,
+      create: async () => await Promise.reject(new TypeError("Refused write")),
+    });
+    const report = matterReport(results, context);
+    expect(report.at(1)).toMatchObject({
+      status: "pending",
+      reuseSourceId: "first",
+    });
+    const restored = restoreMatterReport({
+      ...context,
+      sourceIds,
+      input: report,
+      headers: ["name"],
+      workspaceIds: new Set(),
+    });
+    const retry = previewMatters({ ...options, ...restored });
+    expect(retry.at(1)?.status).toBe(
+      failure === "stop" ? "reusing" : "unconfirmed",
+    );
+    const writes: string[] = [];
+    const completed = await runMatterImport({
+      preview: retry,
+      create: async (matter) => {
+        writes.push(matter.name);
+        return { id: "one" };
+      },
+      onProgress: () => {},
+    });
+    expect(writes).toEqual(failure === "stop" ? ["One"] : []);
+    if (failure === "stop") {
+      expect(completed.at(1)).toMatchObject({
+        status: "created",
+        workspaceId: "one",
+        reused: true,
+      });
+    }
+  };
+  await verify("stop");
+  await verify("unconfirmed");
+});
+
+test("an inactive reused workspace is held without discarding other creation receipts", () => {
+  const mapping = { name: 0, reference: -1, client: -1 };
+  const context = { organizationId: "org", inputFingerprint: "file", mapping };
+  const record = { ...context, status: "created", row: 1 };
+  const input = [
+    { ...record, sourceId: "active", workspaceId: "live" },
+    {
+      ...record,
+      sourceId: "archived",
+      workspaceId: "old",
+      reused: true,
+      row: 2,
+    },
+  ];
+  const restored = restoreMatterReport({
+    ...context,
+    headers: ["name"],
+    sourceIds: ["active", "archived"],
+    workspaceIds: new Set(["live", "old"]),
+    activeIds: new Set(["live"]),
+    input,
+  });
+  expect(restored?.held).toEqual(new Set(["archived"]));
+  expect(restored?.imported).toEqual(new Map([["active", "live"]]));
+});
+
+test("loading a saved profile clears previous row-specific reuse and skip choices", () => {
+  const mapping = { name: 0, reference: -1, client: -1 };
+  const source = {
+    mapping,
+    sourceIds: ["first", "other", "last"],
+    rows: [["One"], ["One"], ["One"]],
+    contacts: [],
+    existing: [],
+  };
+  const target =
+    previewMatters(source).at(1)?.match ??
+    expect.unreachable("Expected an incoming matter");
+  const choices = new Map<string, MatterChoice>([
+    ["other", { kind: "reuse", target }],
+    ["last", { kind: "skip" }],
+  ]);
+  const edited = { ...source, choices };
+  expect(previewMatters(edited).map((row) => row.status)).toEqual([
+    "ready",
+    "reusing",
+    "excluded",
+  ]);
+  const headers = ["name"];
+  const profile = profileReview({ version: 1, headers, mapping }, headers);
+  expect(
+    previewMatters({ ...edited, ...profile }).map((row) => row.status),
+  ).toEqual(["ready", "duplicate", "duplicate"]);
 });

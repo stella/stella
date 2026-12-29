@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Manus lükati tagasi",
         "authenticationFailed": "Edastuse autentimine ebaõnnestus",
+        "checkUnavailable": "Veel ei õnnestunud kontrollida",
         "malformedMessage": "Sõnumit ei saanud lugeda",
         "messageTooLarge": "Sõnum on liiga suur",
         "revokedAddress": "E-posti aadress tühistatud",
         "unauthorizedSender": "Saatjal puudub luba",
         "unknownRecipient": "Tundmatu saaja"
-      },
-      "title": "Tagasi lükatud sõnumid"
+      }
     },
     "emptyDescription": "Sellesse toimikusse saadetud e-kirjad on siin koos manustega, nii et keegi ei pea postkastist otsima.",
     "filers": "Esitajad",
@@ -245,7 +245,11 @@
     "noLabel": "Silt puudub",
     "peopleInDocument": "{count, plural, one {Dokumendis on # inimene} other {Dokumendis on # inimest}}",
     "recoveryDraftExpiry": "Koopia saab alla laadida kuni {expiresAt}.",
+    "recoveryDraftKeptUntil": "Säilib kuni {keptUntil}",
+    "recoveryDraftSavedAt": "Salvestatud {savedAt}",
+    "recoveryDraftStartedFrom": "Aluseks versioon {version, number}",
     "recoveryDrafts": "Salvestatud mustandid",
+    "recoveryDraftsEmpty": "Selles toimikus pole teie jaoks salvestatud mustandeid.",
     "recoveryDraftsFailed": "Salvestatud mustandeid ei saanud laadida.",
     "redlinePreview": "Jälitatud muudatused",
     "removeLabel": "Eemalda silt",
@@ -268,9 +272,6 @@
     "wordsRemoved": "sõna eemaldatud"
   },
   "inbox": {
-    "ask": "Küsi selle kohta",
-    "askPrompt": "Räägi mulle sellest postkasti kirjest lähemalt ja mida peaksin järgmisena tegema.\n\n{title}\n{summary}",
-    "assignTo": "Määra",
     "confidence": "Kindlus {percent}",
     "dismissReason": "Põhjus (valikuline)",
     "evidence": {
@@ -281,7 +282,6 @@
       "dueAt": "Tähtaeg",
       "findings": "Leiud",
       "hearingType": "Istungi liik",
-      "noAttachments": "Manuseid pole",
       "previous": "Varem",
       "quote": "Tsiteeritud lõik",
       "title": "Tõendid",
@@ -302,6 +302,7 @@
       "source": "Väline allikas"
     },
     "personal": {
+      "answeredElsewhere": "See kirje ei oota enam teid. Võimalik, et keegi teine on sellega juba tegelenud.",
       "asks": "{name} palub Teil seda teha",
       "bringBack": "Tooge tagasi",
       "empty": "Praegu pole Teil midagi teha.",
@@ -312,7 +313,6 @@
       "newHearing": "Uus istungiteade",
       "nextDays": "Järgmised 7 päeva",
       "noDate": "Kuupäevata",
-      "openTask": "Ava ülesanne",
       "optionalDate": "Tähtaeg (valikuline)",
       "passOn": "Andke edasi",
       "passedBy": "Edastas {name}",
@@ -337,9 +337,6 @@
       "notice": "Teade",
       "warning": "Hoiatus"
     },
-    "snooze": "Lükka edasi",
-    "snoozeNextWeek": "Järgmise nädalani",
-    "snoozeTomorrow": "Homseni",
     "snoozedUntil": "Edasi lükatud kuni {date}",
     "suggestion": {
       "assign": "Määra"
@@ -591,7 +588,9 @@
     "hardDeadline": "Siduv tähtaeg",
     "hardDeadlineOverdue": "Siduv tähtaeg on möödunud",
     "linkEntity": "Seo üksus",
+    "linkFailed": "Üksust ei saanud siduda",
     "linkedEntities": "Seotud üksused",
+    "links": "Lingid",
     "markDone": "Märgi valmis",
     "myTasksTitle": "Minu ülesanded",
     "myWorkTitle": "Minu töö",
@@ -993,7 +992,9 @@
       "fileCount": "{count, plural, one {# fail} other {# faili}}",
       "matchingFileCount": "{count, plural, one {# vastav fail} other {# vastavat faili}}",
       "moveToRoot": "Lohistage siia, et liigutada juuretasemele",
-      "newSubfolder": "Uus alamkaust"
+      "newSubfolder": "Uus alamkaust",
+      "sharedColumns": "Muudatusi näevad kõik selle vaate kasutajad.",
+      "standardColumns": "Kasuta standardveerge"
     },
     "filters": {
       "chips": {
@@ -1263,7 +1264,6 @@
         },
         "runCount": "{count, plural, one {# tegevus} other {# tegevust}}",
         "sources": {
-          "chat": "Vestlus",
           "mcp": "Ühendatud tööriist"
         },
         "targetDeleted": "kustutatud",
@@ -1743,6 +1743,10 @@
         "startDate": "Alguskuupäev",
         "week": "Nädal"
       },
+      "unknownFilter": "Tundmatu filter või rühm",
+      "unknownFilterDetail": "Tundmatud filtrid ja nende rühmad jäetakse tervikuna välja. Eemaldamine kustutab need kõik.",
+      "unknownFilterNotApplied": "Üks filter või terve rühm jäi rakendamata.",
+      "unknownFiltersNotApplied": "Mõned filtrid või terved rühmad jäid rakendamata.",
       "useTemplate": "Kasuta eelseadet…",
       "view": "Vaade",
       "viewSettings": "Vaate seaded",

@@ -7,7 +7,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { withdrawExclusiveGateTestStore } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import { fetchPublisher, fetchWithRetry } from "@stll/case-law-adapters/retry";
@@ -142,7 +142,7 @@ describe("an exclusive publisher's connection", () => {
   test("requests never overlap and start two seconds apart", async () => {
     await assertProperty(
       "requests never overlap and start two seconds apart",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 0, max: 15_000 }), {
           minLength: 2,
           maxLength: 6,
@@ -413,7 +413,11 @@ describe("an exclusive publisher's connection", () => {
         await rejectionOf(
           openPublisherConnection("ris-bka", undefined, faulty),
         ),
-      ).toBeInstanceOf(Error);
+      ).toMatchObject({
+        name: "LimiterStoreUnavailableError",
+        operation: "command",
+        cause: { message: "answer lost" },
+      });
       expect(warn).toHaveBeenCalledWith(
         "case_law.ingestion.publisher_connection_unreleased",
         expect.objectContaining({ gateId: "ris-bka" }),

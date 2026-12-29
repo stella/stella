@@ -2,7 +2,7 @@ import { Ajv } from "ajv";
 import addFormats from "ajv-formats";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -1343,7 +1343,7 @@ describe("organisation data export checksums", () => {
   test("every part's SHA256SUMS lists each other entry once with its SHA-256", async () => {
     await assertProperty(
       "every part's SHA256SUMS lists each other entry once with its SHA-256",
-      fc.asyncProperty(
+      fc.property(
         worldSpecArbitrary,
         fc.integer({ min: 1, max: 4096 }),
         async (spec, partTargetBytes) => {

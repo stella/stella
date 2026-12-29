@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_RESOURCE_HREF_PREFIX,
@@ -176,7 +176,7 @@ describe("MessageResponseFallback", () => {
   test("message fallback reads as the rendered message", async () => {
     await assertProperty(
       "message fallback reads as the rendered message",
-      fc.asyncProperty(messageArbitrary, async (source) => {
+      fc.property(messageArbitrary, async (source) => {
         const fallback = await renderedText(
           <MessageResponseFallback className={undefined} source={source} />,
         );

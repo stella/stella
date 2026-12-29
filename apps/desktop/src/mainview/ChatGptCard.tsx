@@ -3,8 +3,6 @@ import { useTranslations } from "use-intl";
 
 import { OpenAILogoIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
-import { ListItemMedia } from "@stll/ui/list";
-import { SettingsRow } from "@stll/ui/settings";
 
 import type {
   ChatGptFailure,
@@ -12,7 +10,9 @@ import type {
   ChatGptStatus,
 } from "./chatgpt-status";
 import { ChatGptPasteCallback } from "./ChatGptPasteCallback";
-import { SignedInLine } from "./SignedInLine";
+import type { InstallLine } from "./HarnessInstallLine";
+import { AccountEmail } from "./SignedInLine";
+import { SubscriptionRow } from "./SubscriptionRow";
 
 /** The ChatGPT connection: its state, and what the user can do next. */
 export const ChatGptCard = ({
@@ -46,17 +46,27 @@ export const ChatGptCard = ({
       </div>
     );
   const hasFooter =
+    offerNewAccount ||
     accounts !== null ||
     status.state === "signing_in" ||
-    install !== null ||
     notice !== null;
   const footer = hasFooter ? (
     <div className="flex flex-col gap-3">
       {accounts}
+      {offerNewAccount ? (
+        <Button
+          className="self-start"
+          onClick={() => {
+            onSignIn({ newAccount: true });
+          }}
+          variant="outline"
+        >
+          {t("useDifferentAccount")}
+        </Button>
+      ) : null}
       {status.state === "signing_in" ? (
         <ChatGptPasteCallback onComplete={onComplete} />
       ) : null}
-      {install}
       {notice ? (
         <p
           className="text-destructive-foreground text-sm"
@@ -68,40 +78,24 @@ export const ChatGptCard = ({
     </div>
   ) : null;
   return (
-    <SettingsRow
-      description={<ChatGptStatusLine status={status} />}
-      footer={footer}
-      media={
-        <ListItemMedia>
-          <OpenAILogoIcon />
-        </ListItemMedia>
+    <SubscriptionRow
+      description={
+        status.state === "signed_out" ? null : (
+          <ChatGptStatusLine status={status} />
+        )
       }
+      signedIn={status.state === "connected"}
+      onManageUsage={status.state === "connected" ? onManageUsage : undefined}
+      onSignOut={status.sessionStored ? onDisconnect : undefined}
+      footer={footer}
+      icon={<OpenAILogoIcon />}
+      install={install}
       target={target}
       title={t("chatGpt")}
     >
       {status.state === "signing_in" ? (
         <Button onClick={onCancel} variant="outline">
           {t("cancel")}
-        </Button>
-      ) : null}
-      {status.state === "connected" ? (
-        <Button onClick={onManageUsage} variant="link">
-          {t("manageUsage")}
-        </Button>
-      ) : null}
-      {status.sessionStored ? (
-        <Button onClick={onDisconnect} variant="outline">
-          {t("signOut")}
-        </Button>
-      ) : null}
-      {offerNewAccount ? (
-        <Button
-          onClick={() => {
-            onSignIn({ newAccount: true });
-          }}
-          variant="outline"
-        >
-          {t("useDifferentAccount")}
         </Button>
       ) : null}
       {status.state === "signing_in" || status.state === "connected" ? null : (
@@ -113,7 +107,7 @@ export const ChatGptCard = ({
           {t("signIn")}
         </Button>
       )}
-    </SettingsRow>
+    </SubscriptionRow>
   );
 };
 
@@ -122,13 +116,21 @@ const ChatGptStatusLine = ({ status }: { status: ChatGptStatus }) => {
   const t = useTranslations("agentSubscriptions");
   switch (status.state) {
     case "connected":
-      return <SignedInLine email={status.email} />;
+      return <AccountEmail email={status.email} />;
     case "signed_out":
-      return t("notSignedIn");
+      return null;
     case "signing_in":
       return t("signingIn");
     case "needs_reconnect":
-      return t("needsReconnect");
+      return (
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="bg-warning size-1.75 shrink-0 rounded-full"
+          />
+          {t("needsReconnect")}
+        </span>
+      );
     case "failed":
       return t(FAILURE_MESSAGES[status.reason]);
     default:
@@ -143,7 +145,7 @@ export type ChatGptNotice =
 type ChatGptCardProps = {
   status: ChatGptStatus;
   /** The managed Codex CLI's install line; `null` while its status is unknown. */
-  install: React.JSX.Element | null;
+  install: InstallLine;
   notice: ChatGptNotice | null;
   /** The name a settings link brings this row into view by. */
   target: string;

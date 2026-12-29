@@ -43,6 +43,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
+  loadOrgWebSearchRow,
   loadWebSearchProvidersForOrg,
   resolveWebSearchProvidersFromOrgSettingsRow,
 } from "@/api/lib/web-search/load-org-keys";
@@ -143,17 +144,7 @@ export const loadOrgSkillAvailabilityData = async (
     "loadWebSearchProviders" | "organizationId"
   >,
 ): Promise<OrgSkillAvailabilityData> => {
-  const settingsRow = await tx.query.organizationSettings.findFirst({
-    where: { organizationId: { eq: organizationId } },
-    columns: {
-      nativeToolOverrides: true,
-      practiceJurisdictions: true,
-      webSearchApiKeyEncrypted: true,
-      webSearchApiKeyIv: true,
-      urlFetchApiKeyEncrypted: true,
-      urlFetchApiKeyIv: true,
-    },
-  });
+  const settingsRow = await loadOrgWebSearchRow(tx, organizationId);
   const webSearchProviders =
     loadWebSearchProviders === loadWebSearchProvidersForOrg
       ? await resolveWebSearchProvidersFromOrgSettingsRow(

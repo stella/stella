@@ -39,6 +39,7 @@ import path from "node:path";
 
 import { checkPoolRegistryPath } from "./ci-check-pool-registry";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
+import { repositoryActionPath } from "./workflow-actions";
 import {
   mergeWorkflowParallelProofs,
   synchronizeWorkflowBackgroundSteps,
@@ -1652,7 +1653,6 @@ type StepDefaults = {
 
 const POSIX_SHELL = /^(?:bash|sh)\b/u;
 const LOCAL_ACTION = "./.github/actions/";
-const SELF_ACTION = "$/.github/actions/";
 const LOCAL_WORKFLOW = "./.github/workflows/";
 
 const readYaml = ({ file, root }: RepoFile): unknown =>
@@ -1876,10 +1876,10 @@ const walkWorkflowStep = ({
     }
   } else if (
     typeof uses === "string" &&
-    (uses.startsWith(LOCAL_ACTION) || uses.startsWith(SELF_ACTION))
+    repositoryActionPath(uses).startsWith(LOCAL_ACTION)
   ) {
     const actionFile = ["action.yml", "action.yaml"]
-      .map((name) => path.posix.join(uses.slice(2), name))
+      .map((name) => path.posix.join(repositoryActionPath(uses), name))
       .find((file) => existsSync(path.join(context.root, file)));
     if (actionFile === undefined) {
       invocations.push({

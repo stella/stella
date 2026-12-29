@@ -219,19 +219,25 @@ test("an unenrolled administrator sees no billing drafts card and sends no billi
   expect(paths).toContain(NAVIGATION_PATH);
   expect(paths.filter((path) => path.startsWith(BILLING_PATH))).toEqual([]);
   expect(
-    view.queryByRole("heading", {
-      name: messages.settings.organization.billingDrafts.title,
-    }),
+    view.queryByText(messages.settings.organization.billingDrafts.title),
   ).toBeNull();
 });
 
+const openDrafts = async (
+  view: Awaited<ReturnType<typeof mount>>["view"],
+  state: "on" | "off",
+) => {
+  const trigger = await view.findByRole("button", {
+    name: `${messages.settings.organization.billingDrafts.title} ${messages.knowledge.mcp[state]}`,
+  });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+};
+
 test("an enrolled administrator loads the billing drafts card through the API client", async () => {
   const { view, paths } = await mount(true);
-  expect(
-    await view.findByRole("heading", {
-      name: messages.settings.organization.billingDrafts.title,
-    }),
-  ).toBeDefined();
+  await openDrafts(view, "off");
   expect(
     paths.filter((path) => path.startsWith(BILLING_PATH)).toSorted(),
   ).toEqual([BILLING_PATH, `${BILLING_PATH}/knowledge-files`].toSorted());
@@ -313,6 +319,7 @@ test("a billing knowledge edit retains its source and original write target thro
   const edit = (index: number) =>
     view.getAllByRole("button", { name: messages.common.edit }).at(index) ??
     panic("Missing knowledge row");
+  await openDrafts(view, "off");
   await view.findByText(file.path);
   fireEvent.click(edit(0));
   const editor = await waitFor(
@@ -401,6 +408,7 @@ test("billing settings wait for the refreshed configuration revision before acce
     }
     return undefined;
   });
+  await openDrafts(view, "off");
   const control = await view.findByRole("switch");
   fireEvent.click(control);
   await waitFor(() =>
@@ -485,6 +493,7 @@ test("a skill is not published while its text beside the offer is unsaved", asyn
         return undefined;
     }
   });
+  await openDrafts(view, "on");
   const publish = await view.findByRole("button", {
     name: messages.knowledge.agentSkills.publishing.publish,
   });

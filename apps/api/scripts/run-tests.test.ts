@@ -327,3 +327,45 @@ export const batchMemoryVerdict = (options) =>
     }
   },
 );
+
+test("only the batch that hit its limit is listed as failed", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "api-runner-stop-"));
+  try {
+    installRunner(directory);
+    const files = ["src/first.test.ts", "src/second.test.ts"];
+    for (const [index, file] of files.entries()) {
+      // One heavy and one regular batch can run side by side.
+      const prefix = index === 0 ? HEAVY_FILE : "";
+      writeFileSync(
+        path.join(directory, file),
+        `${prefix}setInterval(() => {}, 1000); await new Promise(() => {});`,
+      );
+    }
+    const runner = Bun.spawn([process.execPath, "scripts/run-tests.ts"], {
+      cwd: directory,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        ...runnerEnvironment(directory, ...files),
+        [API_TEST_LANES_ENV]: "2",
+        API_TEST_CHILD_TIMEOUT_MS: "500",
+      },
+    });
+    const [exit, stdout, stderr] = await Promise.all([
+      runner.exited,
+      new Response(runner.stdout).text(),
+      new Response(runner.stderr).text(),
+    ]);
+    expect(exit).toBe(124);
+    const cause = /batch ([\w-]+ batch \d+\/\d+) exceeded 500ms/u.exec(
+      stderr,
+    )?.[1];
+    expect(cause).toBeDefined();
+    expect(stdout).toContain("1 failed, 1 stopped");
+    expect(stdout).toContain(`API batch timeout: ${String(cause)}; files: `);
+    expect(stdout).toContain(`stopped because ${String(cause)} hit its limit`);
+    expect(stdout.match(/\(exit 124\)/gu)).toHaveLength(1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

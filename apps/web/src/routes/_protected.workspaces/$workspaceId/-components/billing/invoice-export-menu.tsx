@@ -44,6 +44,7 @@ const FORMAT_GROUPS = [
     formats: [
       ["xlsx", "billing.invoices.export.xlsx"],
       ["xlsx_lines", "billing.invoices.export.xlsxLines"],
+      ["xlsx_payments", "billing.invoices.export.xlsxPayments"],
       ["eso9", "billing.invoices.export.eso9"],
     ],
   },

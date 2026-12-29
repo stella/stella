@@ -7,7 +7,6 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions as d } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
-import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawAst,
@@ -17,6 +16,7 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { evaluateRereadGate } from "@/api/lib/case-law/reread-gate";
 import { stopReread } from "@/api/lib/case-law/reread-ledger";
+import { rereadRefusal } from "@/api/lib/case-law/reread-store";
 import { lockPendingReplacementTx } from "@/api/lib/db/aggregate-lock";
 import { activeCaseLawCorpusUploadExistsSql } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
@@ -128,7 +128,7 @@ async function readInput(
     async (tx) =>
       await tx
         .select({
-          loadable: loadableDecisionSql(),
+          reason: rereadRefusal,
           identity: replacementIdentity,
           reader: readerContextColumns,
           mirror: d.corpusMirrorStatus,
@@ -143,8 +143,8 @@ async function readInput(
     return "not_in_source";
   }
   const { identity: row } = stored;
-  if (row.redactedAt || !stored.loadable || row.withdrawnAt) {
-    return "decision_not_live";
+  if (stored.reason) {
+    return stored.reason;
   }
   if (stored.mirror !== "settled" || stored.uploading) {
     return "mirror_busy";
@@ -270,7 +270,13 @@ export async function prepareReread(
       return failure(`payload_mismatch.${cause}`);
     }
   }
-  const outputDigest = sha256Hex(JSON.stringify(gate.preconditions.newDoc));
+  // Seal the explanation with the hash. Reports must survive later edits,
+  // parser upgrades and expiry of the displaced document.
+  const diffClasses = gate.type === "allow" ? gate.diffClasses : [];
+  const outputDigest = JSON.stringify({
+    digest: sha256Hex(JSON.stringify(gate.preconditions.newDoc)),
+    diffClasses,
+  });
   return {
     sourceId,
     decisionId,
@@ -281,6 +287,7 @@ export async function prepareReread(
     gate,
     inputDigest,
     outputDigest,
+    diffClasses,
     readerContext: JSON.stringify(stored.reader),
   };
 }
@@ -307,7 +314,13 @@ export async function applyReread(
       ) {
         return;
       }
-      if (plan === "output_changed" || typeof plan !== "string") {
+      if (
+        typeof plan !== "string" &&
+        plan.outputDigest === item.outputDigest &&
+        plan.gate.type === "unchanged"
+      ) {
+        await settleReplacementTx(tx, item, { state: "unchanged" });
+      } else if (plan === "output_changed" || typeof plan !== "string") {
         await stopReread(tx, item.runId, "output_changed");
       } else {
         await settleReplacementTx(tx, item, { state: "moved" });

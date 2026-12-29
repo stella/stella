@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { repositoryActionPath } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 // A step deadline shorter than retry.sh's own envelope silently removes the
@@ -225,7 +226,7 @@ const shellInvocations = ({
   });
 };
 
-const LOCAL_ACTION = /^[.$]\/(\.github\/actions\/[\w-]+)$/u;
+const LOCAL_ACTION = /^\.\/(\.github\/actions\/[\w-]+)$/u;
 const actionFile = (action: string) =>
   ["action.yml", "action.yaml"]
     .map((name) => `${action}/${name}`)
@@ -236,7 +237,9 @@ const actionFile = (action: string) =>
  * composite action, under that inner step's settings alone.
  */
 const stepInvocations = ({ step, env }: BoundedStep): Invocation[] => {
-  const action = LOCAL_ACTION.exec(step.uses ?? "")?.at(1);
+  const action = LOCAL_ACTION.exec(repositoryActionPath(step.uses ?? ""))?.at(
+    1,
+  );
   const file = action === undefined ? undefined : actionFile(action);
   if (file === undefined) {
     return shellInvocations({
@@ -408,6 +411,26 @@ const unboundedPrefetches = (steps: readonly BoundedStep[]) =>
 
 test("every bounded step that wraps retry.sh fits all of its attempts", () => {
   expect(retrySteps().map(retryEnvelopeViolation).filter(Boolean)).toEqual([]);
+});
+
+test("the Rust setup retry budget is visible at each workflow call", () => {
+  const calls = retrySteps().filter(({ step }) =>
+    step.uses?.endsWith("/.github/actions/setup-rust"),
+  );
+  expect(calls.map(({ where }) => where.split(" ").at(0))).toEqual(
+    expect.arrayContaining([
+      "workflows/ci.yml",
+      "workflows/release-desktop.yml",
+    ]),
+  );
+  for (const call of calls) {
+    const attempts = stepInvocations(call);
+    expect(
+      attempts.map(({ env }) => attemptDeadline(env)),
+      call.where,
+    ).toEqual([140]);
+    expect(call.step["timeout-minutes"], call.where).toBe(8);
+  }
 });
 
 test("every retried prefetch of comparison blobs bounds each attempt", () => {

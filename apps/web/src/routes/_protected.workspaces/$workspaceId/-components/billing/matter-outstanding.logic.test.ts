@@ -22,6 +22,12 @@ const invoice = (changes: Partial<Invoice> = {}): Invoice => ({
 });
 
 test("issued invoices add up within a currency and never across two", () => {
+  const advance = invoice({
+    id: "invoice-4",
+    dueDate: null,
+    documentType: "advance",
+    outstandingAmount: 500,
+  });
   const overdue = [
     invoice({
       id: "invoice-2",
@@ -37,19 +43,10 @@ test("issued invoices add up within a currency and never across two", () => {
     }),
   ];
   expect(
-    matterOutstanding(
-      [
-        invoice(),
-        ...overdue,
-        invoice({
-          id: "invoice-4",
-          dueDate: null,
-          documentType: "advance",
-          outstandingAmount: 500,
-        }),
-      ],
-      { complete: true, today },
-    ),
+    matterOutstanding([invoice(), ...overdue, advance], {
+      complete: true,
+      today,
+    }),
   ).toEqual({
     type: "known",
     refunds: [],
@@ -57,6 +54,15 @@ test("issued invoices add up within a currency and never across two", () => {
       { currency: "CZK", amountCents: cents(14_500) },
       { currency: "EUR", amountCents: cents(2500) },
     ],
+    dueToday: {
+      items: [invoice()],
+      amounts: [{ currency: "CZK", amountCents: cents(10_000) }],
+    },
+    dueLater: { items: [], amounts: [] },
+    withoutDueDate: {
+      items: [advance],
+      amounts: [{ currency: "CZK", amountCents: cents(500) }],
+    },
     overdueCount: 2,
     bands: [
       {
@@ -94,6 +100,9 @@ test("drafts, void and settled invoices and credit notes are not owed", () => {
     type: "known",
     refunds: [],
     amounts: [],
+    dueToday: { items: [], amounts: [] },
+    dueLater: { items: [], amounts: [] },
+    withoutDueDate: { items: [], amounts: [] },
     overdueCount: 0,
     overdueAmounts: [],
     bands: [],
@@ -120,6 +129,12 @@ test("an open invoice over several matters leaves the amount unknown", () => {
     type: "known",
     refunds: [],
     amounts: [{ currency: "CZK", amountCents: cents(10_000) }],
+    dueToday: {
+      items: [invoice()],
+      amounts: [{ currency: "CZK", amountCents: cents(10_000) }],
+    },
+    dueLater: { items: [], amounts: [] },
+    withoutDueDate: { items: [], amounts: [] },
     overdueCount: 0,
     overdueAmounts: [],
     bands: [],
@@ -134,6 +149,7 @@ test("invoices still to be loaded leave the amount unknown", () => {
 
 test("an invoice is overdue from the day after it was due, while it is owed", () => {
   const due = { ...invoice(), dueDate: "2026-12-10" };
+  expect(isOverdue(due, null)).toBe(false);
   expect(isOverdue(due, "2026-12-10")).toBe(false);
   expect(isOverdue(due, "2026-12-11")).toBe(true);
   for (const settled of [
@@ -186,6 +202,10 @@ test("an original contributes its remaining excess once, separately from any ope
   ).toMatchObject({
     type: "known",
     amounts: [{ currency: "CZK", amountCents: cents(10_000) }],
+    dueToday: {
+      items: [invoice()],
+      amounts: [{ currency: "CZK", amountCents: cents(10_000) }],
+    },
     refunds: [{ currency: "CZK", amountCents: cents(1500) }],
   });
   for (const invalid of [

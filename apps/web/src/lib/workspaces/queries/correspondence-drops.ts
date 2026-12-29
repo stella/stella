@@ -23,6 +23,7 @@ export const CORRESPONDENCE_DROP_REASON_LABELS = {
   message_too_large: "correspondence.drops.reasons.messageTooLarge",
   attachment_rejected: "correspondence.drops.reasons.attachmentRejected",
   malformed_message: "correspondence.drops.reasons.malformedMessage",
+  check_unavailable: "correspondence.drops.reasons.checkUnavailable",
 } as const satisfies Record<CorrespondenceDropReason, TranslationKey>;
 
 export const CORRESPONDENCE_DROP_HINT_LABELS = {

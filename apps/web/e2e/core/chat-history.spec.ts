@@ -8,9 +8,10 @@ import {
   CHAT_THREAD_READ_STATE,
 } from "@stll/api-contract/chat-thread-state";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiGet, apiWrite } from "../helpers/api";
 import { expectSavedTextTurns } from "../helpers/chat-history";
-import { converse, openedThread, retryOf } from "../helpers/chat-page";
+import { ask, converse, openedThread, retryOf } from "../helpers/chat-page";
 import { plainDocumentText, readDocumentXml } from "../helpers/docx";
 import { test } from "../helpers/own-organization-test";
 import { expectUnknown } from "../helpers/people";
@@ -21,6 +22,7 @@ import { CORE_WORKFLOW } from "./workflows";
 
 const NOTICE = "Summarize the notice provisions.";
 const DEADLINES = "Which deadlines apply to the buyer?";
+const UNSENT = "Which notice period is the shortest?";
 const ORIGINAL = "Supply agreement";
 const COPY = "Notice provisions only";
 
@@ -65,14 +67,16 @@ test(
       .locator(`[data-chat-message-id="${answered.id}"]`);
     const chooseForAnswer = async (action: string) => {
       await firstAnswer.hover(ready);
-      await firstAnswer.getByRole("button", { name: "Actions" }).click(ready);
+      await firstAnswer
+        .getByRole("button", { name: messages.common.actions })
+        .click(ready);
       await page
         .getByRole("menuitem", { name: action, exact: true })
         .click(ready);
     };
     const [saved] = await Promise.all([
       page.waitForEvent("download", ready),
-      chooseForAnswer("Save message"),
+      chooseForAnswer(messages.common.export.title),
     ]);
     expect(
       plainDocumentText(
@@ -81,11 +85,15 @@ test(
       "the saved document holds the chosen answer",
     ).toContain(MOCK_CHAT_REPLY);
 
-    await chooseForAnswer("Start a new chat from here");
+    await chooseForAnswer(messages.chat.forkFromHere);
     await expect(page).not.toHaveURL(new RegExp(`${original}$`, "u"), ready);
     const copy = await openedThread(page);
     await expect(
-      page.getByRole("link", { name: `Created from ${ORIGINAL}` }),
+      page.getByRole("link", {
+        name: messages.chat.forkedFrom
+          .replaceAll(/<\/?bdi>/gu, "")
+          .replace("{title}", () => ORIGINAL),
+      }),
     ).toHaveAttribute("href", original, ready);
     const transcript = page.getByRole("log");
     await expect(transcript.getByText(NOTICE, { exact: true })).toBeVisible(
@@ -113,7 +121,9 @@ test(
     const chatsOn = (where: typeof page) =>
       where
         .getByRole("main")
-        .locator('a[href^="/chat/"]:not([href="/chat/history"])');
+        .locator(
+          'a[href^="/chat/"]:not([href="/chat/history"], [href="/chat/new"])',
+        );
     for (const where of [elsewhere, page]) {
       await where.goto("/chat/history", { waitUntil: "commit" });
       await expect(chatsOn(where)).toContainText([COPY, ORIGINAL], ready);
@@ -125,7 +135,7 @@ test(
         .filter({ has: page.getByText(title, { exact: true }) });
       await row.hover(ready);
       await row
-        .getByRole("button", { name: "Actions", exact: true })
+        .getByRole("button", { name: messages.common.actions, exact: true })
         .click(ready);
       await page
         .getByRole("menuitem", { name: action, exact: true })
@@ -138,17 +148,19 @@ test(
         ready,
       );
       await expect(
-        where.getByRole("main").getByText("Pinned", { exact: true }),
+        where
+          .getByRole("main")
+          .getByText(messages.navigation.pinned, { exact: true }),
       ).toBeVisible(ready);
     };
     // Each action moves or marks a row, so the next one waits for its result.
-    await choose(ORIGINAL, "Pin");
+    await choose(ORIGINAL, messages.common.pin);
     await expectPinned(page);
-    await choose(COPY, "Mark as unread");
+    await choose(COPY, messages.common.markAsUnread);
     const expectShown = async (where: typeof page) => {
       await expectPinned(where);
       await expect(
-        chatsOn(where).filter({ hasText: "Unread" }),
+        chatsOn(where).filter({ hasText: messages.common.unread }),
         "one chat waits to be read",
       ).toHaveText(new RegExp(COPY, "u"), ready);
     };
@@ -176,17 +188,43 @@ test(
     await page.goBack({ waitUntil: "commit" });
     await expectPinned(page);
     await expect(
-      chatsOn(page).filter({ hasText: "Unread" }),
+      chatsOn(page).filter({ hasText: messages.common.unread }),
       "the chat that was opened is read",
     ).toHaveCount(0, ready);
-    await choose(ORIGINAL, "Unpin");
+    await choose(ORIGINAL, messages.common.unpin);
     for (const where of [page, elsewhere]) {
       await expect(chatsOn(where)).toContainText([COPY, ORIGINAL], ready);
-      await expect(chatsOn(where).filter({ hasText: "Unread" })).toHaveCount(
-        0,
-        ready,
-      );
+      await expect(
+        chatsOn(where).filter({ hasText: messages.common.unread }),
+      ).toHaveCount(0, ready);
     }
+
+    // The chat is deleted here while the second window has it open: a message
+    // from there reaches no chat, and what was written stays there to copy.
+    await elsewhere.goto(copy, { waitUntil: "commit" });
+    await expect(retryOf(elsewhere, NOTICE)).toBeVisible(ready);
+    await choose(COPY, messages.chat.deleteThread);
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: messages.common.delete, exact: true })
+      .click(ready);
+    await expect(chatsOn(page)).toHaveText([new RegExp(ORIGINAL, "u")], ready);
+    await ask(elsewhere, UNSENT);
+    await expect(
+      elsewhere.getByText(messages.chat.noLongerAvailable, {
+        exact: true,
+      }),
+    ).toBeVisible(ready);
+    await expect(
+      elsewhere.getByRole("main").getByText(UNSENT, { exact: true }),
+    ).toBeVisible(ready);
+    await expect(
+      elsewhere.getByRole("main").locator('[contenteditable="true"]'),
+    ).toHaveCount(0, ready);
+    expect(
+      Object.keys(await readList()),
+      "the message did not store the chat again",
+    ).toEqual([ORIGINAL]);
     await elsewhere.close();
 
     // The owner shared neither chat: to a colleague they do not exist, and

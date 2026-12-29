@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -134,8 +134,8 @@ const normalizedName = (value: string | undefined) =>
 
 test(
   "extract and history preserve selected source identity and temporal provenance",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "extract and history preserve selected source identity and temporal provenance",
       fc.property(extract, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };
@@ -229,8 +229,8 @@ const related = fc
 
 test(
   "documents and related search retain normalized names and reference atoms",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "documents and related search retain normalized names and reference atoms",
       fc.property(
         document,
@@ -293,8 +293,8 @@ test(
 
 test(
   "current nested records retain identity and stakeholder role strings",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "current nested records retain identity and stakeholder role strings",
       fc.property(
         registryString,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseNssDecisionHtml as uncheckedParseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -35,8 +35,8 @@ const wrappers = fc.array(fc.constantFrom("div", "section", "blockquote"), {
 
 test(
   "Czech administrative body markers retain their source order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Czech administrative body markers retain their source order",
       fc.property(markerPlan, wrappers, (plan, ancestors) => {
         const fixture = load(nssUnitDecisionHtml);

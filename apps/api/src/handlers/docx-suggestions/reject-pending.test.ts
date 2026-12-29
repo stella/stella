@@ -96,6 +96,7 @@ describe("bulk rejecting pending docx suggestions", () => {
         { id: alreadyAccepted, reason: "decided" },
         { id: otherEntity, reason: "not_found" },
       ],
+      ownDraftText: "none",
     });
 
     for (const suggestionId of [pendingA, pendingB]) {
@@ -126,7 +127,11 @@ describe("bulk rejecting pending docx suggestions", () => {
       workspaceAContext(),
       request,
     );
-    expect(first).toEqual({ rejectedIds: [suggestionId], refused: [] });
+    expect(first).toEqual({
+      rejectedIds: [suggestionId],
+      refused: [],
+      ownDraftText: "none",
+    });
 
     const second = await runHandler(
       rejectPendingDocxSuggestions,
@@ -136,6 +141,7 @@ describe("bulk rejecting pending docx suggestions", () => {
     expect(second).toEqual({
       rejectedIds: [],
       refused: [{ id: suggestionId, reason: "decided" }],
+      ownDraftText: "none",
     });
   });
 

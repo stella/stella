@@ -8,7 +8,10 @@ import { containedHandler } from "../hooks/use-contained-handler";
 import { ChevronsUpDownIcon, XIcon } from "../icons";
 import { CONTROL_SIZE } from "../lib/control-size";
 import type { ControlSize } from "../lib/control-size";
-import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
+import {
+  FIELD_TRIGGER_CLASS_NAME,
+  ROW_TRIGGER_CLASS_NAME,
+} from "../lib/field-trigger";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
@@ -238,9 +241,15 @@ const ComboboxTrigger = ({
   className,
   variant = "plain",
   ...props
-}: ComboboxPrimitive.Trigger.Props & { variant?: "plain" | "field" }) => (
+}: ComboboxPrimitive.Trigger.Props & {
+  variant?: "plain" | "field" | "row";
+}) => (
   <ComboboxPrimitive.Trigger
-    className={cn(variant === "field" && FIELD_TRIGGER_CLASS_NAME, className)}
+    className={cn(
+      variant === "field" && FIELD_TRIGGER_CLASS_NAME,
+      variant === "row" && ROW_TRIGGER_CLASS_NAME,
+      className,
+    )}
     data-slot="combobox-trigger"
     {...props}
   />

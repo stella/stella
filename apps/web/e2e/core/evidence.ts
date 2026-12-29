@@ -749,9 +749,18 @@ const observeBrowserResponse = (
   }
   for (const kind of routeAsks) {
     const ask: AskKinds[string] = asks[kind];
-    if (ask.pattern.test(key)) {
+    const asked = ask.pattern.exec(key);
+    if (asked) {
       owner.boundary += 1;
-      inOrder(owner, () => record(owner, kind));
+      inOrder(owner, () => {
+        if (!matchesTarget(owner, asked.groups)) {
+          return;
+        }
+        if (ask.releases !== undefined) {
+          owner.targets.delete(ask.releases);
+        }
+        record(owner, kind);
+      });
       return kind;
     }
   }

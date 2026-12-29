@@ -1,4 +1,4 @@
-import { createContext, memo, use, useRef } from "react";
+import { createContext, memo, use, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -149,21 +149,37 @@ export const ThreadCommentsProvider = ({
   );
 };
 
+export const useMessageCommentCount = (messageId: string) =>
+  use(ThreadCommentsContext)?.places.onMessage.get(messageId)?.length ?? 0;
+
 /** `Comment` beside Copy and Retry: opens the box right under the message. */
 export const MessageCommentButton = ({ messageId }: { messageId: string }) => {
   const t = useTranslations();
   const thread = use(ThreadCommentsContext);
+  const count = useMessageCommentCount(messageId);
+  const format = useFormatter();
+  const id = useId();
+  if (thread !== null && !thread.canComment && count > 0) {
+    return (
+      <span className="text-muted-foreground inline-flex items-center gap-1.5 px-2">
+        <MessageSquareIcon className="size-4" />
+        <span className="sr-only">{t("folio.comments.visibility")}</span>
+        {format.number(count)}
+      </span>
+    );
+  }
   if (thread === null || !thread.canComment) {
     return null;
   }
   return (
     <ActionRowButton
+      aria-describedby={count ? id : undefined}
       aria-expanded={thread.openOn === messageId}
       aria-label={t("folio.comment")}
       onClick={() => thread.setOpenOn(messageId)}
     >
       <MessageSquareIcon />
-      {t("folio.comment")}
+      {count ? <span id={id}>{format.number(count)}</span> : t("folio.comment")}
     </ActionRowButton>
   );
 };

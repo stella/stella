@@ -17,6 +17,8 @@ const report = v.array(
     sourceId: id,
     status: text,
     workspaceId: v.nullish(id),
+    reused: v.optional(v.literal(true)),
+    inputFingerprint: v.optional(id),
   }),
 );
 const receipt = v.object({
@@ -115,6 +117,7 @@ export const planLinkedRecords = async (input: Inputs) => {
     return Result.err("invalid" as const);
   }
   const targets = new Map<string, string>();
+  const reused = new Map<string, string>();
   for (const row of links.output) {
     if (row.organizationId !== input.organizationId) {
       return Result.err("destination" as const);
@@ -124,6 +127,12 @@ export const planLinkedRecords = async (input: Inputs) => {
     }
     if (!row.workspaceId || targets.has(row.sourceId)) {
       return Result.err("destination" as const);
+    }
+    if (row.reused) {
+      if (!row.inputFingerprint) {
+        return Result.err("invalid" as const);
+      }
+      reused.set(row.sourceId, row.inputFingerprint);
     }
     targets.set(row.sourceId, row.workspaceId);
   }
@@ -149,9 +158,12 @@ export const planLinkedRecords = async (input: Inputs) => {
     if (record.kind === "document" && !fileDigests.has(record.file.name)) {
       fileDigests.set(record.file.name, await sha256Hex(record.file));
     }
+    // Previous reports only target newly created matters. Keep those keys
+    // stable while scoping merges to their source row and package.
+    const packageId = reused.get(row.matterId);
     const key = await sha256Hex(
       JSON.stringify([
-        "linked-v1",
+        packageId ? ["linked-merge-v2", packageId, row.matterId] : "linked-v1",
         input.organizationId,
         input.userId,
         workspaceId,

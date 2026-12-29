@@ -6,6 +6,7 @@ import type {
   Request,
 } from "@playwright/test";
 import { expect, request as apiRequestFactory } from "@playwright/test";
+import { panic } from "better-result";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -18,6 +19,7 @@ import {
 } from "@stll/api-contract/browser-storage";
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { ORGANIZATION_NAME_MAX_LENGTH } from "@stll/api-contract/organization-create";
+import { Temporal } from "@stll/time";
 
 import { partitionRoundRobin } from "../execution-profile";
 import { apiDelete, apiGet, apiPut, E2E_API_ORIGIN } from "../helpers/api";
@@ -122,6 +124,8 @@ type SmokeRoute = {
   template: string;
   path: string;
   storageState?: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+  /** When the page is opened, by its own clock. Now unless given. */
+  openedAt?: Temporal.Instant;
   settleMs?: number;
   // Where the route settles. Defaults to rendering in place (the pathname stays
   // put). `redirectsTo` pins a deterministic beforeLoad/Navigate target and
@@ -283,6 +287,14 @@ const declareRouteSmokeGroup = ({
         email,
       });
       world = { workspace, contactId, documentRoute, correspondenceId };
+      const { currentVersionCreatedAt } = v.parse(
+        v.object({ currentVersionCreatedAt: v.string() }),
+        await apiGet(
+          apiRequest,
+          `/entities/${workspace.id}/entity/${documentRoute.entityId}`,
+        ),
+      );
+      fixtureDayEnd = await endOfPageDay(browser, currentVersionCreatedAt);
       if (ROUTE_SCALE) {
         worlds = await getSmokeWorlds(testInfo.project.outputDir);
       }
@@ -397,6 +409,32 @@ const declareRouteSmokeGroup = ({
     };
     for (const def of defs) {
       declareRouteTest(def);
+    }
+
+    const timesheets = defs.find(
+      (def) => def.template === "/workspaces/$workspaceId/timesheets",
+    );
+    if (timesheets !== undefined) {
+      test("a page opened after midnight asks for what it asked before", async () => {
+        const opened = async (minutes: number) => {
+          const { network } = await measureRouteTarget({
+            browser: browserForPages,
+            route: {
+              ...resolveRoute(
+                timesheets,
+                world ?? panic("The smoke matter was not made"),
+              ),
+              openedAt: dayEnd().add({ minutes }),
+            },
+            countRenders: false,
+          });
+          return network.requestCounts;
+        };
+        const before = await opened(-30);
+        // Only a day without the fixtures' activity asks for the week before.
+        expect(before["GET /v1/time-entries/me/suggestions"]).toBeUndefined();
+        expect(await opened(30)).toEqual(before);
+      });
     }
 
     if (defs.some((def) => def.template === "/knowledge")) {
@@ -533,10 +571,9 @@ const declareRouteSmokeGroup = ({
               workspace,
             });
             await test.step(template, async () => {
-              const { context, page } = await openCleanPage(
-                isolatedBrowser,
+              const { context, page } = await openCleanPage(isolatedBrowser, {
                 storageState,
-              );
+              });
               const csp = await installContentSecurityPolicyCollector(page);
               const browserErrors = createBrowserErrorCollector({
                 tolerateColdMountWarning: true,
@@ -960,7 +997,7 @@ const measureRouteTarget = async ({
   network: RouteNetworkMetrics;
   renders: RouteRenderMetrics | null;
 }> => {
-  const { context, page } = await openCleanPage(browser, route.storageState);
+  const { context, page } = await openCleanPage(browser, route);
   const csp = await installContentSecurityPolicyCollector(page);
   const browserErrors = createBrowserErrorCollector({
     tolerateColdMountWarning: true,
@@ -1096,7 +1133,7 @@ const assertRedirectRoute = async ({
   route: SmokeRoute;
   expectation: { kind: "redirectsTo"; to: string };
 }) => {
-  const { context, page } = await openCleanPage(browser, route.storageState);
+  const { context, page } = await openCleanPage(browser, route);
   const redirectRoute = { ...route, expectation };
   const csp = await installContentSecurityPolicyCollector(page);
 
@@ -1111,6 +1148,31 @@ const assertRedirectRoute = async ({
   }
 };
 
+let fixtureDayEnd: Temporal.Instant | null = null;
+const dayEnd = () => fixtureDayEnd ?? panic("The fixtures' day is not known");
+
+/** The midnight after `madeAt`, in the time zone the pages count in. */
+const endOfPageDay = async (
+  browser: Browser,
+  madeAt: string,
+): Promise<Temporal.Instant> => {
+  const context = await newWatchedContext(browser);
+  try {
+    const page = await context.newPage();
+    const zone = await page.evaluate(
+      () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    );
+    return Temporal.Instant.from(madeAt)
+      .toZonedDateTimeISO(zone)
+      .toPlainDate()
+      .add({ days: 1 })
+      .toZonedDateTime(zone)
+      .toInstant();
+  } finally {
+    await context.close();
+  }
+};
+
 // Browser storage the app writes on one route (for example the inspector tabs
 // it restores from localStorage) would otherwise replay on the next route and
 // fire the earlier route's requests inside this route's capture, at whatever
@@ -1118,12 +1180,21 @@ const assertRedirectRoute = async ({
 // authenticated storage state; server-side fixtures stay shared.
 const openCleanPage = async (
   browser: Browser,
-  storageState:
-    | string
-    | Awaited<ReturnType<APIRequestContext["storageState"]>> = STORAGE_STATE,
+  {
+    storageState = STORAGE_STATE,
+    openedAt = Temporal.Now.instant(),
+  }: Pick<SmokeRoute, "openedAt"> & {
+    storageState?: string | SmokeRoute["storageState"];
+  },
 ): Promise<{ context: BrowserContext; page: Page }> => {
   const context = await newWatchedContext(browser, { storageState });
   try {
+    // A page reads its fixtures by its own today: past midnight they would be
+    // yesterday's, and it would ask for more. Its time runs on from here.
+    const latest = dayEnd().subtract({ minutes: 10 });
+    await context.clock.setSystemTime(
+      Math.min(openedAt.epochMilliseconds, latest.epochMilliseconds),
+    );
     // Guards the clean start: the page must not inherit browser storage that
     // an earlier route wrote into a shared context.
     expect(

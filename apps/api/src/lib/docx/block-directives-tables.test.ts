@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as slimdom from "slimdom";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -860,7 +860,7 @@ describe("fillTemplate — tables", () => {
 describe("property: {% if %} markers placed anywhere inside one row", () => {
   test(
     "no cell is left without a paragraph and no table without a row",
-    () => {
+    async () => {
       const placement = fc.record({
         cellPicks: fc.array(fc.integer({ min: 0, max: 2 }), {
           minLength: 7,
@@ -870,7 +870,7 @@ describe("property: {% if %} markers placed anywhere inside one row", () => {
         withElse: fc.boolean(),
       });
 
-      assertProperty(
+      await assertProperty(
         "no cell is left without a paragraph and no table without a row",
         fc.property(placement, ({ cellPicks, flag, withElse }) => {
           const tokens = withElse

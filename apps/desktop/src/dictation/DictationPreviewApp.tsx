@@ -19,14 +19,13 @@ import { DictationBubble } from "./DictationBubble";
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
 import { isShownStage, STAGE_LABELS } from "./preview-stages";
-import type { ShownStage } from "./preview-stages";
+import type { PreviewStage } from "./preview-stages";
 
 /** Mirrors `CHANGED_EVENT` in `dictation_preview.rs`; payload-free. */
 const PREVIEW_CHANGED_EVENT = "dictation-preview-changed";
 /** Mirrors `LEVEL_EVENT` in `dictation_preview.rs`; scalar dBFS only. */
 const PREVIEW_LEVEL_EVENT = "dictation-preview-level";
 
-type PreviewStage = "hidden" | ShownStage;
 type PreviewAnchor = "top" | "bottom";
 
 /** Mirrors `CancelPrompt` in `dictation_preview.rs`. */
@@ -49,7 +48,7 @@ type PreviewSnapshot = {
   stage: PreviewStage;
   text: string;
   anchor: PreviewAnchor;
-  /** The key whose next press finishes a locked dictation. */
+  /** The key named in the tap or hands-free instructions. */
   finishKey: string | null;
   /** A long dictation's first cancel asks for a second. */
   cancel: CancelPrompt;
@@ -67,7 +66,7 @@ const HIDDEN: PreviewSnapshot = {
 };
 
 const isPreviewStage = (value: unknown): value is PreviewStage =>
-  value === "hidden" || isShownStage(value);
+  value === "hidden" || value === "tapHint" || isShownStage(value);
 
 const isCancelPrompt = (value: unknown): value is CancelPrompt =>
   Object.keys(CANCEL_PROMPTS).includes(String(value));
@@ -100,6 +99,7 @@ const isPreviewLevel = (value: unknown): value is { loudness: number } =>
 
 const dotScopePhaseFor = (stage: PreviewStage): DotScopePhase => {
   switch (stage) {
+    case "tapHint":
     case "hidden":
       return DOT_SCOPE_PHASES.hidden;
     case "listening":
@@ -123,6 +123,7 @@ const STAGE_SHOWS_WITHOUT_TEXT = {
   hidden: false,
   listening: false,
   locked: true,
+  tapHint: true,
 } as const satisfies Record<PreviewStage, boolean>;
 
 const isPreviewVisible = ({ cancel, stage, text }: PreviewSnapshot): boolean =>
@@ -237,7 +238,17 @@ const DictationPreviewApp = () => {
       {/* Mounted before there is anything to say, so the first stage shown is
           announced too. */}
       <div aria-live="polite" className="w-full">
-        {visible ? (
+        {stage === "tapHint" && finishKey !== null ? (
+          <DictationBubble
+            className="w-full text-sm leading-snug"
+            loudnessRef={loudnessRef}
+            stage={null}
+          >
+            <p>{t("tapHint", { key: finishKey })}</p>
+            <p>{tStage("tray.dictationHint", { key: finishKey })}</p>
+          </DictationBubble>
+        ) : null}
+        {visible && stage !== "tapHint" ? (
           <DictationBubble
             className="w-full"
             label={t("label")}
