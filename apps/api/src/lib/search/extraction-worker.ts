@@ -147,7 +147,7 @@ import {
 import type { MboxParseError } from "@/api/lib/files/mbox";
 import type { P7mParseError } from "@/api/lib/files/p7m";
 import { partMediaType } from "@/api/lib/files/part-media-type";
-import { isEmptyPage, scanVisiblePdf } from "@/api/lib/files/pdf-visible-text";
+import { scanVisiblePdf } from "@/api/lib/files/pdf-visible-text";
 import {
   PST_OPERATION_MAX_MS,
   pstBytesFile,
@@ -282,7 +282,7 @@ const readPdfText = async (
         pages.push(page.value);
         continue;
       }
-      const empty = isEmptyPage(document, index);
+      const empty = document.isEmptyPage(index);
       if (empty.isErr()) {
         return Result.err(empty.error);
       }
