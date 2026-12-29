@@ -1,8 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+
+import {
+  listSkillMetadata,
+  loadSkill,
+  SKILL_REQUIRED_TOOLS_METADATA_KEY,
+} from "@stll/skills";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
+import { readSkillBindingScope, UNBOUND } from "@/api/lib/agent-skills/binding";
+import { promptSkillCatalog } from "@/api/lib/agent-skills/prompt-skill-catalog";
 import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
@@ -15,9 +23,6 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { resolveTeamSkillRefs, teamSkillRefsMessage } from "./team-skill-refs";
-
-// Property extraction fills shared matter data, so a skill a property prompt
-// links is read from the organization's enabled team skills only.
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -68,6 +73,84 @@ const scopedDb: ScopedDb = async (fn) => await transactionScopedDb(testDb)(fn);
 const ref = (slug: string) => `[${slug}](#stella-skill-ref=${slug})`;
 
 describe("skill refs in property prompts", () => {
+  test("extraction reads every skill the matter's property editor offers", async () => {
+    const here = `here-${suffix}`;
+    const elsewhere = `elsewhere-${suffix}`;
+    const client = `same-client-${suffix}`;
+    const tools = `tools-${suffix}`;
+    const shadowed = "playbook-builder";
+    const shipped = "skill-builder";
+    skillIds.push(
+      await insertTestSkill(testDb, {
+        organizationId: ids.orgA,
+        userId: ids.userAdmin,
+        scope: "private",
+        slug: shipped,
+      }),
+    );
+    for (const [slug, binding] of [
+      [here, { boundWorkspaceId: ids.wsA1, boundClientId: null }],
+      [elsewhere, { boundWorkspaceId: ids.wsA2, boundClientId: null }],
+      [client, { boundClientId: ids.contactA, boundWorkspaceId: null }],
+      [shadowed, UNBOUND],
+      [tools, UNBOUND],
+    ] as const) {
+      const id = await insertTestSkill(testDb, {
+        organizationId: ids.orgA,
+        userId: ids.userAdmin,
+        scope: "team",
+        slug,
+        binding,
+        body: `Instructions of ${slug}.`,
+      });
+      skillIds.push(id);
+      if (slug === tools) {
+        await testDb
+          .update(agentSkills)
+          .set({
+            metadata: { [SKILL_REQUIRED_TOOLS_METADATA_KEY]: "save_playbook" },
+            updatedBy: ids.userAdmin,
+          })
+          .where(eq(agentSkills.id, id));
+      }
+    }
+    const offered = await scopedDb(async (tx) =>
+      promptSkillCatalog({
+        catalog: "team",
+        binding: await readSkillBindingScope(tx, ids.wsA1),
+        installed: await tx
+          .select()
+          .from(agentSkills)
+          .where(
+            and(
+              eq(agentSkills.organizationId, ids.orgA),
+              inArray(agentSkills.id, skillIds),
+            ),
+          ),
+        // Both shipped skills currently require tools. Exercise a tool-free
+        // catalog entry against the real shipped instructions.
+        builtIn: listSkillMetadata()
+          .filter(({ name }) => name === shipped || name === shadowed)
+          .map((skill) => ({ ...skill, metadata: {} })),
+      }),
+    );
+    const slugs = offered.map(({ slug }) => slug);
+    expect(slugs.toSorted()).toEqual(
+      [TEAM, here, client, shadowed, shipped].toSorted(),
+    );
+    for (const slug of slugs) {
+      const refs = await resolveTeamSkillRefs(scopedDb, {
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        prompts: [ref(slug)],
+      });
+      expect(refs.unavailable).toEqual([]);
+      expect(refs.loaded.map(({ body }) => body)).toEqual([
+        slug === shipped ? loadSkill(slug).body : `Instructions of ${slug}.`,
+      ]);
+    }
+  });
+
   test("a linked skill applies only in its matter or client", async () => {
     const matter = `matter-${suffix}`;
     const client = `client-${suffix}`;
