@@ -42,6 +42,9 @@ describe("ComposerFrame", () => {
         />,
       );
     const kept = render("Draft kept");
+    expect(kept).toContain('role="status"');
+    expect(render()).not.toContain('role="status"');
+    expect(render()).toContain('aria-live="polite"');
     expect(kept).toContain("--color-amber-600");
     expect(kept).toContain('aria-pressed="true"');
     expect(kept.indexOf("Draft kept")).toBeLessThan(

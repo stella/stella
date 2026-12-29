@@ -256,7 +256,9 @@ export const ComposerFrame = ({
   return (
     <>
       <div
-        role="status"
+        role={draftNotice ? "status" : undefined}
+        aria-live="polite"
+        aria-atomic="true"
         className={cn(
           "text-muted-foreground text-xs italic [font-synthesis:none] rtl:not-italic",
           draftNotice ? "mx-px mb-1.5" : "sr-only",
