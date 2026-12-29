@@ -3445,12 +3445,18 @@ const answeredInputOf = async ({
   toolCallId: string | undefined;
   waitingInputs: WaitingCallInputs;
 }): Promise<Result<unknown, ChatToolError | SafeDbError>> => {
+  const notMade = <TError extends Error>(error: TError) => {
+    if (toolCallId !== undefined) {
+      waitingInputs.notMade.set(toolCallId, error.message);
+    }
+    return Result.err(error);
+  };
   const taken =
     toolCallId === undefined
       ? Result.ok({ type: "refused" } as const)
       : await waitingInputs.take({ sourceKey, toolCallId });
   if (Result.isError(taken)) {
-    return Result.err(taken.error);
+    return notMade(taken.error);
   }
   if (taken.value.type === "kept") {
     return Result.ok(taken.value.input);
@@ -3458,7 +3464,7 @@ const answeredInputOf = async ({
   if (taken.value.type === "none" && asked.type === "raw") {
     return Result.ok(asked.input);
   }
-  return Result.err(
+  return notMade(
     new ChatToolError({
       kind: "transient",
       message:

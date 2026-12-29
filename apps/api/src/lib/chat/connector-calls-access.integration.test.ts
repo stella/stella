@@ -134,6 +134,7 @@ const seedWaitingCall = async () => {
     execution,
     organizationId: ids.orgA,
     safeDb: owner,
+    shown: new Set(),
     threadId,
   });
   (
@@ -276,6 +277,7 @@ describe("what a waiting call to a connected service will send", () => {
       execution: { ...execution, executionId: Bun.randomUUIDv7() },
       organizationId: fixture.ids.orgA,
       safeDb: owner,
+      shown: new Set(),
       threadId,
     });
     const call = { sourceKey: "source", toolCallId: CALL };

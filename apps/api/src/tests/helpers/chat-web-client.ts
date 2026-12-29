@@ -8,6 +8,8 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import { externalMcpConnectorSlugOf } from "@stll/api-contract/chat-tool-grants";
+import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import { sleep } from "@stll/concurrency/sleep";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { runInRequest } from "@stll/start-runtime/test-request";
@@ -68,6 +70,14 @@ const WEB_CHAT_WEB_SEARCH_WRITE_URL = new URL(
 ).href;
 const WEB_CHAT_TOOL_GRANTS_URL = new URL(
   "../../../../web/src/features/chat/chat-tool-grants.ts",
+  import.meta.url,
+).href;
+const WEB_CHAT_WAITING_CALL_INPUT_URL = new URL(
+  "../../../../web/src/features/chat/waiting-call-input.ts",
+  import.meta.url,
+).href;
+const WEB_CHAT_SHOWN_CALL_INPUTS_URL = new URL(
+  "../../../../web/src/features/chat/shown-call-inputs.ts",
   import.meta.url,
 ).href;
 const WEB_CHAT_QUERIES_URL = new URL(
@@ -149,8 +159,12 @@ type WebChatThreadRead = {
   readonly runTarget?: ChatRunTarget | undefined;
 };
 
+/** The card's read of what a waiting call will send. */
+type WebWaitingCallQuery = { queryKey: readonly unknown[] };
+
 type WebQueryClient = {
   clear: () => void;
+  query: (query: WebWaitingCallQuery) => Promise<ChatWaitingCallInput>;
   isFetching: () => number;
 };
 
@@ -207,6 +221,15 @@ type WebChatModules = {
     sendMode: ChatSendMode | undefined;
     toolCallId: string;
   }) => Promise<AnsweredAgain>;
+  /** `waiting-call-input.ts`: what a waiting call's card reads. */
+  waitingCallInputOptions: (args: {
+    activeOrganizationId: string;
+    threadId: string;
+    toolCallId: string;
+    userId: string;
+  }) => WebWaitingCallQuery;
+  /** `shown-call-inputs.ts`: the card showed what is kept for its call. */
+  recordShownCallInput: (threadId: string, toolCallId: string) => void;
   /** `queries.ts`: the thread page's query of the stored thread. */
   chatThreadOptions: (args: {
     activeOrganizationId: string;
@@ -301,6 +324,10 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
   const modelWrite: unknown = await import(WEB_CHAT_THREAD_MODEL_WRITE_URL);
   const webSearchWrite: unknown = await import(WEB_CHAT_WEB_SEARCH_WRITE_URL);
   const toolGrants: unknown = await import(WEB_CHAT_TOOL_GRANTS_URL);
+  const waitingCallInput: unknown = await import(
+    WEB_CHAT_WAITING_CALL_INPUT_URL
+  );
+  const shownCallInputs: unknown = await import(WEB_CHAT_SHOWN_CALL_INPUTS_URL);
   const registry: unknown = await import(WEB_CHAT_RUNTIME_REGISTRY_URL);
   const reactQuery: unknown = await import(WEB_REACT_QUERY_PATH);
   if (
@@ -309,6 +336,8 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
     !hasFunction(modelWrite, "writeChatThreadModel") ||
     !hasFunction(webSearchWrite, "writeChatWebSearch") ||
     !hasFunction(toolGrants, "confirmStoredChatToolGrant") ||
+    !hasFunction(waitingCallInput, "waitingCallInputOptions") ||
+    !hasFunction(shownCallInputs, "recordShownCallInput") ||
     !hasFunction(queries, "invalidateChatThread") ||
     !hasFunction(queries, "chatThreadOptions") ||
     !hasFunction(registry, "acquireChatRuntime") ||
@@ -352,7 +381,9 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
     chatThreadOptions: queries.chatThreadOptions,
     confirmStoredChatToolGrant: toolGrants.confirmStoredChatToolGrant,
     invalidateChatThread: queries.invalidateChatThread,
+    recordShownCallInput: shownCallInputs.recordShownCallInput,
     replaceUserMessage: replay.replaceUserMessage,
+    waitingCallInputOptions: waitingCallInput.waitingCallInputOptions,
     writeChatThreadModel: modelWrite.writeChatThreadModel,
     writeChatWebSearch: webSearchWrite.writeChatWebSearch,
     // As the thread page's DOM tests build it: a failed read is shown, not
@@ -547,9 +578,11 @@ export type WebChatClient = {
 /** What the page's composer adds to every request: the skill it has
  *  active (`chat-query-contract.ts`). */
 export type WebChatContext = {
-  getActiveSkill: () => { skillId?: string; skillName: string } | undefined;
+  getActiveSkill?: () => { skillId?: string; skillName: string } | undefined;
   /** The place and level the composer has picked; its default without one. */
   getRunTarget?: () => ChatRunTarget;
+  /** The mode the composer sends in; its default without one. */
+  getSendMode?: () => ChatSendMode;
 };
 
 /** What every surface that sends gives its runtime (`ChatSurfaceContext`):
@@ -862,6 +895,25 @@ export const createWebChatClient = async ({
     cards().find((card) => card.toolCallId === toolCallId) ??
     panic(`The card for ${toolCallId} is not on screen`);
 
+  /** The card of a connected service's call shows what is kept for it to
+   *  send, as `ToolApprovalCard` does, before its member can answer. */
+  const showWaitingInput = async ({ toolCallId, toolName }: LiveCard) => {
+    if (externalMcpConnectorSlugOf(toolName) === null) {
+      return;
+    }
+    const waiting = await queryClient.query(
+      web.waitingCallInputOptions({
+        activeOrganizationId,
+        threadId,
+        toolCallId,
+        userId: activeOrganizationId,
+      }),
+    );
+    if (waiting.type === "kept") {
+      web.recordShownCallInput(threadId, toolCallId);
+    }
+  };
+
   return {
     approve: async (toolCallId, approved) => {
       const card = requireCard(toolCallId);
@@ -869,10 +921,10 @@ export const createWebChatClient = async ({
         card.kind === "approval"
           ? card.approvalId
           : panic(`${toolCallId} is not an approval card`);
-      await act(
-        async () =>
-          await runtime().resolveToolApproval({ approved, id: approvalId }),
-      );
+      await act(async () => {
+        await showWaitingInput(card);
+        await runtime().resolveToolApproval({ approved, id: approvalId });
+      });
     },
     answer: async (toolCallId, output) => {
       const card = requireCard(toolCallId);

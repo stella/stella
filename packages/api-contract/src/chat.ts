@@ -239,6 +239,9 @@ type ChatSendRequestBase = {
   threadId: SafeId<"chatThread">;
   /** Set exactly when `turnIntent` is `answer-again`. */
   answerAgain?: ChatAnswerAgain<SafeId<"chatMessage">>;
+  /** The calls the request allows whose window showed what was kept for them
+   *  to send, by their id; absent when none did. */
+  shownCallInputs?: string[];
   turnIntent?: ChatTurnIntent;
   toolScope?: (typeof CHAT_TOOL_SCOPE)["suggestTemplateFields"];
   truncateAfterMessageId?: SafeId<"chatMessage">;

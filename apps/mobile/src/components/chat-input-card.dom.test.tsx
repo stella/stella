@@ -87,6 +87,7 @@ const showCard = async (
     { preconnect: () => undefined },
   );
   const decided: boolean[] = [];
+  let shownCount = 0;
   const input = { query: TYPED };
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -119,6 +120,9 @@ const showCard = async (
               decided.push(approved);
             }}
             onGranted={() => undefined}
+            onShown={() => {
+              shownCount += 1;
+            }}
             source={testSource()}
             threadId={THREAD_ID}
           />
@@ -136,13 +140,20 @@ const showCard = async (
       press(button(label));
     });
   };
-  return { asked, button, container, decided, pressButton };
+  return {
+    asked,
+    button,
+    container,
+    decided,
+    pressButton,
+    timesShown: () => shownCount,
+  };
 };
 
 const CONNECTOR_TOOL = "mcp__registry__search";
 
 test("a connected service's call shows what it sends, not what the conversation shows", async () => {
-  const { asked, container, decided, pressButton } = await showCard(
+  const { asked, container, decided, pressButton, timesShown } = await showCard(
     CONNECTOR_TOOL,
     () => ({
       type: "kept",
@@ -158,16 +169,16 @@ test("a connected service's call shows what it sends, not what the conversation 
     messages.chat.approvalPlaceholders.replace("{placeholder}", "[PERSON_1]"),
   );
   expect(container.textContent).not.toContain(TYPED);
+  expect(timesShown()).toBe(1);
   await pressButton(messages.chat.approvalAllowOnce);
   expect(decided).toEqual([true]);
+  expect(timesShown()).toBe(1);
 });
 
 test("a connected service's call is allowed only once what it sends is read, and denied before", async () => {
   let kept: ChatWaitingCallInput | null = null;
-  const { button, container, decided, pressButton } = await showCard(
-    CONNECTOR_TOOL,
-    () => kept,
-  );
+  const { button, container, decided, pressButton, timesShown } =
+    await showCard(CONNECTOR_TOOL, () => kept);
   expect(container.textContent).not.toContain(TYPED);
   for (const allow of [
     messages.chat.approvalAllowOnce,
@@ -182,6 +193,7 @@ test("a connected service's call is allowed only once what it sends is read, and
   kept = { type: "none" };
   await pressButton(messages.chat.retry);
   expect(container.textContent).toContain(TYPED);
+  expect(timesShown()).toBe(0);
   await pressButton(messages.chat.approvalAllowOnce);
   expect(decided).toEqual([false, true]);
 });
@@ -208,7 +220,11 @@ test("a connected service's call names itself and can be denied while what it se
 });
 
 test("a call of stella's own shows the conversation's arguments and reads nothing", async () => {
-  const { asked, container } = await showCard("web_search", () => null);
+  const { asked, container, timesShown } = await showCard(
+    "web_search",
+    () => null,
+  );
   expect(asked).toEqual([]);
+  expect(timesShown()).toBe(0);
   expect(container.textContent).toContain(TYPED);
 });

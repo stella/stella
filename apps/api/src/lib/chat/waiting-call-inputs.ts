@@ -28,7 +28,8 @@ type TakenCallInput =
   /** Nothing yet: the call was asked with what the conversation shows. */
   | { type: "none" }
   /** What was kept is not for this call to send: it was given out before, or
-   *  belongs to another service or account, or the turn has ended. */
+   *  belongs to another service or account, or the turn has ended; or the
+   *  member was shown kept arguments and there are none. */
   | { type: "refused" };
 
 /** The one execution that may keep and take what the calls of a turn send. */
@@ -45,6 +46,9 @@ export type WaitingCallInputs = {
   take: (
     call: Omit<WaitingCallInput, "input">,
   ) => Promise<Result<TakenCallInput, SafeDbError>>;
+  /** The allowed calls of this run that were not made, by their id: why, in
+   *  the words the model reads. */
+  notMade: Map<string, string>;
 };
 
 /** What a waiting call will send, for the owner of its thread; none for
@@ -100,11 +104,15 @@ export const createWaitingCallInputs = ({
   execution,
   organizationId,
   safeDb,
+  shown,
   threadId,
 }: {
   execution: TurnExecution;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
+  /** The calls allowed in a window that showed what was kept for them
+   *  (`shownCallInputs`), by their id. */
+  shown: ReadonlySet<string>;
   threadId: SafeId<"chatThread">;
 }): WaitingCallInputs => {
   const ofTurn = and(
@@ -218,7 +226,7 @@ export const createWaitingCallInputs = ({
             toolCallId,
             turnId: execution.id,
           });
-          return { type: "none" };
+          return { type: shown.has(toolCallId) ? "refused" : "none" };
         }
         const waits = row.state === "waiting";
         // audit: skip — internal turn coordination; the call's execution is audited when it runs
@@ -234,5 +242,6 @@ export const createWaitingCallInputs = ({
         const input: unknown = JSON.parse(inputJson);
         return { type: "kept", input };
       }),
+    notMade: new Map(),
   };
 };

@@ -4478,6 +4478,7 @@ export const createSendMessage = (
                   latestMessageId: parsedMessage.message.id,
                   storedHistory: storedHistory.value,
                   threadToolCallIds: threadNames.toolCallIds,
+                  shownCallInputs: body.shownCallInputs ?? [],
                   ...(owningAssistantMessage === undefined
                     ? {}
                     : { owningAssistantMessageId: owningAssistantMessage.id }),

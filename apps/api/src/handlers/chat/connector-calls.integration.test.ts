@@ -6,6 +6,7 @@ import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
+import { approvedCallEndingOf } from "@stll/api-contract/chat-approved-call";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -180,11 +181,22 @@ const createThread = (
     harness.script(threadId, next);
     await page.approve(toolCallId, true);
   };
-  /** Allows the waiting call as a page would that answers in `sendMode`,
-   *  whatever mode the call was asked in. */
-  const allowIn = async (
+  /** Answers the waiting call in `sendMode`, whatever mode it was asked in,
+   *  as `answer` says it; allowed as it stands by default. */
+  const answerIn = async (
     sendMode: ChatSendMode,
     { toolCallId }: ReturnType<typeof call>,
+    {
+      approved = true,
+      input,
+      shows = false,
+    }: {
+      approved?: boolean;
+      /** Other arguments than the message holds. */
+      input?: Record<string, unknown>;
+      /** Whether its window showed what was kept for the call. */
+      shows?: boolean;
+    } = {},
   ) => {
     const asked = await harness.lastAssistant(threadId);
     const [turn] = await testDb
@@ -197,22 +209,56 @@ const createThread = (
         part.id === toolCallId &&
         "approval" in part,
     );
+    const stored = waiting ?? panic("The call waits");
     harness.script(threadId, [done]);
-    expect(
-      await harness.send(
-        harness.approveContext({
-          call: waiting ?? panic("The call waits"),
-          interruptedRunId: turn?.runId ?? panic("The turn ran"),
-          messageId: asked.id,
-          parts: asked.parts,
-          sendMode,
-          threadId,
-        }),
-        { readAfterSettling: true },
-      ),
-    ).toEqual({ status: "streamed" });
+    return await harness.send(
+      harness.approveContext({
+        approved,
+        call:
+          input === undefined
+            ? stored
+            : { ...stored, arguments: JSON.stringify(input), input },
+        interruptedRunId: turn?.runId ?? panic("The turn ran"),
+        messageId: asked.id,
+        parts: asked.parts,
+        sendMode,
+        ...(shows ? { shownCallInputs: [toolCallId] } : {}),
+        threadId,
+      }),
+      { readAfterSettling: true },
+    );
   };
-  return { allow, allowIn, call, harness, received, threadId };
+  const allowIn = async (
+    ...[sendMode, waiting]: [ChatSendMode, ReturnType<typeof call>]
+  ) => {
+    expect(await answerIn(sendMode, waiting)).toEqual({ status: "streamed" });
+  };
+  /** How the stored thread and a page say the call `toolCallId` ended. */
+  const endingOf = async ({ toolCallId }: ReturnType<typeof call>) => {
+    const reopened = await harness.openWebClient(threadId);
+    const outputs = [
+      ...(await harness.readThreadMessages(threadId)),
+      ...reopened.messages(),
+    ].flatMap(({ parts }) =>
+      parts.flatMap((part) =>
+        part.type === "tool-call" && part.id === toolCallId
+          ? [{ ended: approvedCallEndingOf(part.output), state: part.state }]
+          : [],
+      ),
+    );
+    reopened.dispose();
+    return outputs;
+  };
+  return {
+    allow,
+    allowIn,
+    answerIn,
+    call,
+    endingOf,
+    harness,
+    received,
+    threadId,
+  };
 };
 
 const anonymized = { sendMode: CHAT_SEND_MODE.anonymized };
@@ -535,6 +581,21 @@ describe("a call to a connected service that asks first", () => {
       await harness.close();
     });
 
+    test("sends what the conversation shows only to a window that showed nothing else", async () => {
+      const { answerIn, endingOf, harness, page, received, write } =
+        await askPlainly();
+      page.dispose();
+      expect(
+        await answerIn(CHAT_SEND_MODE.rawOverride, write, { shows: true }),
+      ).toEqual({ status: "streamed" });
+      expect(received).toEqual([]);
+      expect(await endingOf(write)).toEqual([
+        { ended: "not-started", state: "error" },
+        { ended: "not-started", state: "error" },
+      ]);
+      await harness.close();
+    });
+
     test("is not made once the chat is anonymized", async () => {
       const { allowIn, harness, page, received, threadId, write } =
         await askPlainly();
@@ -582,6 +643,94 @@ describe("a call to a connected service that asks first", () => {
     expect(page.takeErrors()).toEqual([]);
     page.dispose();
     await harness.close();
+  });
+
+  describe("with nothing kept for it", () => {
+    const askWithNothingKept = async () => {
+      const thread = await askToWrite(await seedConnection());
+      await fixture.testDb
+        .delete(chatWaitingCallInputs)
+        .where(eq(chatWaitingCallInputs.threadId, thread.threadId));
+      return thread;
+    };
+
+    test("is not made once allowed, says so live and stored, and can be asked again", async () => {
+      const {
+        allow,
+        call,
+        endingOf,
+        harness,
+        page,
+        received,
+        threadId,
+        write,
+      } = await askWithNothingKept();
+      const again = call(WRITE, { note: "[PERSON_2]", query: "[PERSON_3]" });
+      await allow(page, write, again);
+
+      expect(received).toHaveLength(1);
+      const live = page
+        .messages()
+        .flatMap(({ parts }) => parts)
+        .find(
+          (part) => part.type === "tool-call" && part.id === write.toolCallId,
+        );
+      expect(
+        live?.type === "tool-call" && approvedCallEndingOf(live.output),
+      ).toBe("not-started");
+      expect(await endingOf(write)).toEqual([
+        { ended: "not-started", state: "error" },
+        { ended: "not-started", state: "error" },
+      ]);
+
+      harness.script(threadId, [done]);
+      await page.approve(again.toolCallId, true);
+      expect(received.slice(1)).toEqual([shown]);
+      expect(page.takeErrors()).toEqual([]);
+      page.dispose();
+      await harness.close();
+    });
+
+    test("is refused with other arguments and can then be denied", async () => {
+      const { answerIn, harness, page, received, threadId, write } =
+        await askWithNothingKept();
+      page.dispose();
+      expect(
+        await answerIn(CHAT_SEND_MODE.anonymized, write, {
+          input: { query: "Harbourline" },
+        }),
+      ).toMatchObject({ status: "rejected", rejection: { code: 400 } });
+      expect(
+        await answerIn(CHAT_SEND_MODE.anonymized, write, { approved: false }),
+      ).toEqual({ status: "streamed" });
+
+      expect(received).toHaveLength(1);
+      const reopened = await harness.openWebClient(threadId);
+      harness.script(threadId, [done]);
+      await reopened.sendUserMessage(Bun.randomUUIDv7(), "Go on", anonymized);
+      expect(reopened.takeErrors()).toEqual([]);
+      reopened.dispose();
+      await harness.close();
+    });
+
+    test.each(Object.values(CHAT_SEND_MODE))(
+      "is not made in %s when its window showed something kept",
+      async (sendMode) => {
+        const { answerIn, endingOf, harness, page, received, write } =
+          await askWithNothingKept();
+        page.dispose();
+        expect(await answerIn(sendMode, write, { shows: true })).toEqual({
+          status: "streamed",
+        });
+
+        expect(received).toHaveLength(1);
+        expect(await endingOf(write)).toEqual([
+          { ended: "not-started", state: "error" },
+          { ended: "not-started", state: "error" },
+        ]);
+        await harness.close();
+      },
+    );
   });
 
   test("is not made when what it was shown to send belongs to another account", async () => {

@@ -152,6 +152,7 @@ import {
 import { useBrowserSiteGrants } from "@/features/chat/browser-control/browser-site-grants";
 import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
+import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
 import { revealTranscriptElement } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
@@ -1386,6 +1387,11 @@ const ToolApprovalSummary = ({
     (scope !== null && !isChatLocalRunToolName(name));
   return (
     <>
+      {externalInput !== undefined &&
+        waitingInput.type === "shown" &&
+        waitingInput.kept !== null && (
+          <KeptInputShown key={part.id} toolCallId={part.id} />
+        )}
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
       {!isRunToolCall && (
         <ValidatedInputSummary activeFileName={activeFileName} part={part} />
@@ -2259,6 +2265,16 @@ const useWaitingCallInput = ({
       view satisfies never;
       return panic("Unhandled query view status");
   }
+};
+
+/** Mounted beside the arguments kept for a call: its answer then says that
+ *  its member saw them. */
+const KeptInputShown = ({ toolCallId }: { toolCallId: string }) => {
+  const { threadRef } = useChatApproval();
+  useMountEffect(() => {
+    recordShownCallInput(threadRef.threadId, toolCallId);
+  });
+  return null;
 };
 
 const WaitingInputNotice = ({

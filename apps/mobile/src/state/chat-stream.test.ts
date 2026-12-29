@@ -1670,6 +1670,7 @@ describe("what a command that failed is known to have come to", () => {
           parentRunId: null,
           parts: [],
           resume: [{ interruptId: "approval_save" }],
+          shownCallInputs: [],
         },
         onTurn: (turnId) => {
           named.push(turnId);

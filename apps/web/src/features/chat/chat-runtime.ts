@@ -76,6 +76,7 @@ import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import {
   ChatReconnectError,
@@ -144,6 +145,7 @@ import {
   heldForDesktop,
   OPENING_DESKTOP_WAIT,
 } from "@/features/chat/desktop-launch.logic";
+import { shownCallInputsOf } from "@/features/chat/shown-call-inputs";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatTimingSurface } from "@/lib/analytics/types";
@@ -818,6 +820,10 @@ const isRejectedChatContinuation = (error: unknown): boolean =>
  *  completed or superseded): its stored outcome is the answer. */
 const isSettledTurnRefusal = (error: unknown): boolean =>
   hasChatErrorCode(error, CHAT_TURN_NOT_OWNED_ERROR_CODE);
+
+/** Whether the server refused the request itself, by its fields. */
+const isInvalidRequestRefusal = (error: Error): boolean =>
+  chatRefusal(error)?.code === API_VALIDATION_ERROR_CODE;
 
 /**
  * The SDK replays a transport failure as a generic error after its typed
@@ -3277,6 +3283,15 @@ export const createChatRuntime = ({
         // The failed continuation is the turn's error, shown like any other.
         if (error !== undefined) {
           captureRuntimeError(error);
+          if (delivery === "not_sent" && isInvalidRequestRefusal(error)) {
+            setSnapshot({
+              error: new ChatRequestError({
+                kind: "answer_not_sent",
+                message: "The answer to an approval was refused",
+                cause: error,
+              }),
+            });
+          }
         }
         return delivery;
       };
@@ -3605,6 +3620,11 @@ export const buildSendRequestBody = ({
   }
 
   addAnswerAgain(body, requestBody?.answerAgain);
+
+  const shownCallInputs = shownCallInputsOf(key.threadId, message);
+  if (shownCallInputs.length > 0) {
+    body.shownCallInputs = shownCallInputs;
+  }
 
   if (requestBody?.toolScope !== undefined) {
     body.toolScope = requestBody.toolScope;

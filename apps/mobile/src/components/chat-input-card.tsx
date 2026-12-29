@@ -278,6 +278,7 @@ const StepsCard = ({
   const t = useTranslations("chat");
   const { approvals, asks, documents } = pending;
   const [allowed, setAllowed] = useState<Readonly<Record<string, boolean>>>({});
+  const [shown, setShown] = useState<readonly string[]>([]);
   const [drafts, setDrafts] = useState<AskDrafts>(() =>
     Object.fromEntries(
       asks.map(({ interruptId, questions }) => [
@@ -316,6 +317,7 @@ const StepsCard = ({
       {
         type: "steps",
         allowed: decisions,
+        shown,
         asked: Object.fromEntries<AskUserOutput>(asked),
         documents: compiledDocuments(documents, t("documentFailed")),
       },
@@ -372,6 +374,9 @@ const StepsCard = ({
               return;
             }
             setAllowed(granted);
+          }}
+          onShown={() => {
+            setShown((current) => [...current, approval.interruptId]);
           }}
           source={source}
           threadId={threadId}
@@ -545,6 +550,8 @@ type ApprovalRowProps = {
   decision: boolean | undefined;
   onDecide: (approved: boolean) => void;
   onGranted: () => void;
+  /** The row shows what the server keeps for the call to send. */
+  onShown: () => void;
   source: AccessTokenSource;
   threadId: string;
 };
@@ -567,6 +574,7 @@ const ApprovalAnswers = ({
   decision,
   onDecide,
   onGranted,
+  onShown,
   sends,
   source,
   threadId,
@@ -618,6 +626,13 @@ const ApprovalAnswers = ({
       ? getCompleteConnectorInputRows(rowOptions)
       : getReadableInputRows(rowOptions);
   })();
+  const showsKept = sends.type === "kept";
+  const reportShown = useLatestCallback(onShown);
+  useExternalSyncEffect(() => {
+    if (showsKept) {
+      reportShown();
+    }
+  }, [reportShown, showsKept]);
   const held = busy || granting !== undefined;
   // A call is allowed only once the card shows what it sends.
   const allowHeld = held || sends.type === "loading" || sends.type === "unread";

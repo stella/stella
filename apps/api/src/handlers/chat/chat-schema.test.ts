@@ -3710,6 +3710,54 @@ describe("validateMessage", () => {
     expect(Result.isOk(result)).toBe(true);
   });
 
+  test("keeps how an approved call that was not made ended", async () => {
+    const error = "This call was not made";
+    const ended = { ended: "not-started", error } as const;
+    const withContent = async (content: unknown) =>
+      await validateMessage({
+        message: {
+          id: chatMessageId("msg_call_not_made"),
+          role: "assistant",
+          parts: [
+            {
+              metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
+              type: "tool-call",
+              id: "tool-call-1",
+              name: "search-documents",
+              arguments: JSON.stringify({ query: "contract" }),
+              input: { query: "contract" },
+              output: ended,
+              state: "error",
+            },
+            {
+              type: "tool-result",
+              toolCallId: "tool-call-1",
+              content: JSON.stringify(content),
+              error,
+              state: "error",
+            },
+          ],
+        },
+        safeDb: noDbReads,
+        threadId: chatThreadId("thread_call_not_made"),
+        tools: searchTools,
+        userId: userId("user_call_not_made"),
+      });
+
+    const kept = Result.unwrap(await withContent(ended));
+    expect(kept.message.parts.at(0)).toMatchObject({
+      output: ended,
+      state: "error",
+    });
+    for (const other of [
+      { ...ended, error: "Another error" },
+      { ...ended, ended: "completed" },
+      { ...ended, note: "more" },
+    ]) {
+      expect(Result.isError(await withContent(other))).toBe(true);
+    }
+  });
+
   const snapshotDenial = {
     id: chatMessageId("msg_snapshot_denial"),
     role: "assistant",
@@ -4213,6 +4261,7 @@ const SEND_FIELD_WHEN_QUEUED = {
   runMode: "kept",
   runTarget: "kept",
   sendMode: "kept",
+  shownCallInputs: "not_queued",
   shownPlace: "kept",
   threadId: "left_out",
   toolScope: "kept",

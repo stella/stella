@@ -35,6 +35,7 @@ import {
   isHarnessChatToolCall,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
+import { isEndedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import {
   askUserInputSchema,
   askUserOutputRefusal,
@@ -334,6 +335,16 @@ const sendMessageCommonProperties = {
       toolCallId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
     }),
   ),
+  /**
+   * The calls the request allows whose window showed what was kept for them,
+   * by their id: each sends exactly that, and is not made without it.
+   */
+  shownCallInputs: v.exactOptional(
+    v.pipe(
+      v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(512))),
+      v.maxLength(CHAT_RESUME_LIMITS.interruptsMax),
+    ),
+  ),
   turnIntent: v.exactOptional(
     v.union([
       v.literal(CHAT_TURN_INTENT.answerAgain),
@@ -427,17 +438,19 @@ const nativeAssistantContinuationBodySchema = v.strictObject({
 
 /**
  * A send as the member queues it: a new user message with everything the send
- * carries except its thread, its run (minted when it is sent) and the
- * history changes a queued message never makes (edit, regenerate, answering
- * a question again). `shownPlace` says where the member saw that it goes: once
- * its turn comes it runs there (`queuedTurnRunTarget`), and is not refused
- * for a chat that moved since, as a send is.
+ * carries except its thread, its run (minted when it is sent), the calls it
+ * allows and the history changes a queued message never makes (edit,
+ * regenerate, answering a question again). `shownPlace` says where the member
+ * saw that it goes: once its turn comes it runs there
+ * (`queuedTurnRunTarget`), and is not refused for a chat that moved since, as
+ * a send is.
  */
 export const queuedChatSendSchema = v.strictObject({
   ...v.omit(noResumeBodySchema, [
     "threadId",
     "runId",
     "answerAgain",
+    "shownCallInputs",
     "truncateAfterMessageId",
     "turnIntent",
   ]).entries,
@@ -2550,7 +2563,11 @@ const validateErrorToolCallPart = ({
     ...(input.type === "present" ? { input: input.value } : {}),
     ...(output.type === "denied" ? { output: output.output } : {}),
     ...(output.type === "error" && output.error !== undefined
-      ? { output: { error: output.error } }
+      ? {
+          output: isEndedApprovedCallOutput(part.output)
+            ? part.output
+            : { error: output.error },
+        }
       : {}),
   };
   if (!isChatPart(candidate) || candidate.type !== "tool-call") {
@@ -2773,16 +2790,18 @@ const validateToolErrorResult = (
   // TanStack currently emits two error-result encodings that can both return
   // on an assistant continuation: client-executed failures carry `null`
   // content plus `error`, while server-executed failures carry the same error
-  // in both fields. Accept only those exact shapes so a persisted server error
-  // can round-trip without widening the boundary to arbitrary content.
+  // in both fields, an approved call that was not made with how it ended.
+  // Accept only those exact shapes so a persisted server error can round-trip
+  // without widening the boundary to arbitrary content.
   if (contentResult.value === null) {
     return Result.ok();
   }
   if (
     typeof contentResult.value === "object" &&
-    Object.keys(contentResult.value).length === 1 &&
     "error" in contentResult.value &&
-    contentResult.value.error === part.error
+    contentResult.value.error === part.error &&
+    (Object.keys(contentResult.value).length === 1 ||
+      isEndedApprovedCallOutput(contentResult.value))
   ) {
     return Result.ok();
   }

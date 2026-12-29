@@ -37,6 +37,7 @@ import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
+import type { EndedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
@@ -564,6 +565,9 @@ type StreamChatProps = {
    * included, so no call of this run reuses one.
    */
   threadToolCallIds: readonly string[];
+  /** The calls the request allows whose window showed what was kept for them
+   *  (`shownCallInputs`), by their id. */
+  shownCallInputs: readonly string[];
   /** What the turn's model may call. */
   offer: ChatTurnOffer;
   /**
@@ -1056,6 +1060,7 @@ export const streamChat = async ({
   run,
   safeDb,
   scopedMatterIds,
+  shownCallInputs,
   storedHistory,
   systemSafe,
   systemUntrusted,
@@ -1242,6 +1247,7 @@ export const streamChat = async ({
     execution: run.execution,
     organizationId,
     safeDb,
+    shown: new Set(shownCallInputs),
     threadId,
   });
   const preparedConnectors = await prepareConnectorToolSource({
@@ -2216,7 +2222,8 @@ const keepInputsOf = async ({
  * member is asked: the approval window reads it, and the allowed call sends
  * it. Reads the run before its restoration, where the arguments are the
  * model's own. A turn that ended meanwhile keeps nothing, and its run then
- * settles as that end.
+ * settles as that end. An allowed call that was not made says so in its
+ * result (`EndedApprovedCallOutput`).
  */
 const keepWaitingCallInputs = async function* ({
   calls,
@@ -2240,7 +2247,20 @@ const keepWaitingCallInputs = async function* ({
         throw error;
       }
     }
-    yield chunk;
+    if (chunk.type !== EventType.TOOL_CALL_RESULT) {
+      yield chunk;
+      continue;
+    }
+    const reason = waitingInputs.notMade.get(chunk.toolCallId);
+    yield reason === undefined
+      ? chunk
+      : {
+          ...chunk,
+          content: JSON.stringify({
+            ended: "not-started",
+            error: reason,
+          } satisfies EndedApprovedCallOutput),
+        };
   }
 };
 

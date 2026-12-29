@@ -38,6 +38,7 @@ const { default: czech } = await import("@/i18n/langs/cs.json");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
+const { shownCallInputsOf } = await import("@/features/chat/shown-call-inputs");
 const { SIGNED_OUT_QUERY_OWNER } =
   await import("@/lib/account/auth-query-owner");
 const { workspacesNavigationOptions } =
@@ -1352,7 +1353,7 @@ const MEMBER = {
 
 /** A connected service's card whose arguments the conversation shows as the
  *  model wrote them. */
-const renderServiceCard = () => {
+const renderServiceCard = (toolCallId: string) => {
   const approved: string[] = [];
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -1386,7 +1387,12 @@ const renderServiceCard = () => {
               isTurnActive={false}
               part={{
                 ...pendingWebSearch,
+                approval: {
+                  id: engineApprovalId(toolCallId),
+                  needsApproval: true,
+                },
                 arguments: JSON.stringify(input),
+                id: toolCallId,
                 input,
                 name: "mcp__registry__search",
               }}
@@ -1404,13 +1410,47 @@ const renderServiceCard = () => {
       view.getByRole("button", { name: messages.common.showDetails }).click();
     });
   };
-  return { allow, approved, openDetails, queryClient, read, view };
+  /** The calls an answer that allows or denies this one names as shown. */
+  const namedAsShown = (allowed: boolean) =>
+    shownCallInputsOf(testChatApprovalContextValue.threadRef.threadId, {
+      parts: [
+        {
+          approval: {
+            approved: allowed,
+            id: engineApprovalId(toolCallId),
+            needsApproval: true,
+          },
+          arguments: JSON.stringify(input),
+          id: toolCallId,
+          name: "mcp__registry__search",
+          state: "approval-responded",
+          type: "tool-call",
+        },
+      ],
+    });
+  return {
+    allow,
+    approved,
+    namedAsShown,
+    openDetails,
+    queryClient,
+    read,
+    view,
+  };
 };
 
 test("a connected service's call can be allowed once the card shows what it sends", async () => {
-  const { allow, approved, openDetails, queryClient, read, view } =
-    renderServiceCard();
+  const {
+    allow,
+    approved,
+    namedAsShown,
+    openDetails,
+    queryClient,
+    read,
+    view,
+  } = renderServiceCard("call-kept");
   expect(isDisabledControl(allow())).toBe(true);
+  expect(namedAsShown(true)).toEqual([]);
   expect(view.queryByText("Tomáš Vrbický")).toBeNull();
 
   read.resolve({
@@ -1436,11 +1476,14 @@ test("a connected service's call can be allowed once the card shows what it send
     allow().click();
   });
   expect(approved).toEqual(["once"]);
+  expect(namedAsShown(true)).toEqual(["call-kept"]);
+  expect(namedAsShown(false)).toEqual([]);
   queryClient.clear();
 });
 
 test("a connected service's call with nothing kept shows its arguments as before", async () => {
-  const { allow, openDetails, queryClient, read, view } = renderServiceCard();
+  const { allow, namedAsShown, openDetails, queryClient, read, view } =
+    renderServiceCard("call-without-kept");
   read.resolve({ type: "none" });
   await waitFor(() => {
     expect(isDisabledControl(allow())).toBe(false);
@@ -1450,11 +1493,13 @@ test("a connected service's call with nothing kept shows its arguments as before
   ).toBeDefined();
   openDetails();
   expect(view.getByText("Tomáš Vrbický")).toBeDefined();
+  expect(namedAsShown(true)).toEqual([]);
   queryClient.clear();
 });
 
 test("a connected service's call cannot be allowed while its arguments cannot be read", async () => {
-  const { allow, queryClient, read, view } = renderServiceCard();
+  const { allow, namedAsShown, queryClient, read, view } =
+    renderServiceCard("call-unread");
   read.reject(new TypeError("offline"));
   await waitFor(() => {
     expect(
@@ -1467,5 +1512,6 @@ test("a connected service's call cannot be allowed while its arguments cannot be
       view.getByRole("button", { name: messages.chat.approval.deny }),
     ),
   ).toBe(false);
+  expect(namedAsShown(true)).toEqual([]);
   queryClient.clear();
 });

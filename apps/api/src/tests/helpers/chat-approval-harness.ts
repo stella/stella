@@ -57,6 +57,7 @@ import cancelTurn from "@/api/handlers/chat/turns/cancel";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import updateThreadModel from "@/api/handlers/chat/update-thread-model";
+import getWaitingCallInput from "@/api/handlers/chat/waiting-call-input";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { ResponseSet } from "@/api/http/context";
 import { toResponse } from "@/api/http/respond";
@@ -278,6 +279,10 @@ const CHAT_THREAD_PATH = /^\/v1\/chat\/threads\/(?<threadId>[^/]+)$/u;
 /** The thread's model choice: `/v1/chat/threads/:threadId/model`. */
 const CHAT_THREAD_MODEL_PATH =
   /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/model$/u;
+/** What a waiting call will send:
+ *  `/v1/chat/threads/:threadId/waiting-calls/:toolCallId/input`. */
+const CHAT_WAITING_CALL_PATH =
+  /^\/v1\/chat\/threads\/(?<threadId>[^/]+)\/waiting-calls\/(?<toolCallId>[^/]+)\/input$/u;
 const CHAT_TOOL_GRANT_COVERAGE_PATH = "/v1/chat/tool-grants/coverage";
 const LIVE_TURN_STATUSES = ["accepted", "running"] as const;
 /** The checks a hand-built send answers for: the stored thread's, the
@@ -931,6 +936,7 @@ export const createApprovalHarness = ({
     runId,
     runTarget,
     sendMode = CHAT_SEND_MODE.rawOverride,
+    shownCallInputs,
     threadId,
   }: {
     activeFile?: IncomingActiveFile | undefined;
@@ -951,6 +957,8 @@ export const createApprovalHarness = ({
     runId: string;
     /** Where the turn runs; where its thread runs when not named. */
     runTarget?: ChatSendRequest["runTarget"];
+    /** The allowed calls whose window showed what was kept for them. */
+    shownCallInputs?: ChatSendRequest["shownCallInputs"];
     threadId: SafeId<"chatThread">;
   }): SendMessageCtx => {
     const continuation =
@@ -961,6 +969,7 @@ export const createApprovalHarness = ({
       activeFile,
       ...(consult === undefined ? {} : { consult }),
       ...(runTarget === undefined ? {} : { runTarget }),
+      ...(shownCallInputs === undefined ? {} : { shownCallInputs }),
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),
@@ -1069,6 +1078,31 @@ export const createApprovalHarness = ({
       async () =>
         await readServedChatPage({ before, safeDb, threadId, userId }),
     );
+
+  /** The route a waiting call's card reads, as the route answers it. */
+  const readWaitingCall = async (
+    threadId: string,
+    toolCallId: string,
+  ): Promise<Response> => {
+    const set = { headers: {}, status: 200 };
+    const answer: unknown = await dispatchChatRequest(
+      getWaitingCallInput,
+      asTestRaw<Parameters<typeof getWaitingCallInput.handler>[0]>({
+        memberRole: sessionMemberRole("owner"),
+        params: { threadId: toSafeId<"chatThread">(threadId), toolCallId },
+        request: new Request(
+          `http://localhost/v1/chat/threads/${threadId}/waiting-calls/${toolCallId}/input`,
+        ),
+        route:
+          "/v1/chat/threads/:threadId/waiting-calls/:toolCallId/input" satisfies ApiRoutePath,
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        set,
+        user: { id: userId },
+      }),
+    );
+    return toResponse(answer, set);
+  };
 
   type CancelTurnCtx = Parameters<typeof cancelTurn.handler>[0];
 
@@ -1675,7 +1709,7 @@ export const createApprovalHarness = ({
     signal: AbortSignal | undefined,
     headers: RequestInit["headers"],
   ): Promise<{ done: Promise<void>; response: Response }> => {
-    // Decoded exactly as the route decodes it: unknown keys are dropped.
+    // Decoded exactly as the route decodes it.
     const decoded = v.safeParse(agUiSendMessageBodySchema, posted);
     if (!decoded.success) {
       const errors = decoded.issues
@@ -1948,6 +1982,14 @@ export const createApprovalHarness = ({
       // Answered as the route answers it.
       return toResponse(answer, set);
     }
+    const waiting = CHAT_WAITING_CALL_PATH.exec(url.pathname)?.groups;
+    if (
+      waiting?.["threadId"] !== undefined &&
+      waiting["toolCallId"] !== undefined &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return await readWaitingCall(waiting["threadId"], waiting["toolCallId"]);
+    }
     if (
       url.pathname === CHAT_TOOL_GRANT_COVERAGE_PATH &&
       (init?.method ?? "GET") === "GET"
@@ -2219,6 +2261,7 @@ export const createApprovalHarness = ({
     messageId,
     parts,
     sendMode,
+    shownCallInputs,
     threadId,
   }: {
     /** Deny the call instead. */
@@ -2229,6 +2272,8 @@ export const createApprovalHarness = ({
     parts: readonly ChatPart[];
     /** As the interrupted send; raw by default. */
     sendMode?: ChatSendMode | undefined;
+    /** The calls whose window showed what was kept for them; none by default. */
+    shownCallInputs?: ChatSendRequest["shownCallInputs"];
     threadId: SafeId<"chatThread">;
   }): SendMessageCtx =>
     sendContext({
@@ -2257,6 +2302,7 @@ export const createApprovalHarness = ({
       },
       runId: `run-${Bun.randomUUIDv7()}`,
       sendMode,
+      shownCallInputs,
       threadId,
     });
 

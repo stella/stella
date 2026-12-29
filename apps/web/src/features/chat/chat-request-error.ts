@@ -18,6 +18,7 @@ import { CHAT_TRANSPORT_ERROR_KEYS, chatRefusal } from "@/lib/errors/api";
 
 export class ChatRequestError extends TaggedError("ChatRequestError")<{
   kind:
+    | "answer_not_sent"
     | "preparation_failed"
     | "connection_failed"
     | "timed_out"
@@ -30,6 +31,7 @@ export class ChatRequestError extends TaggedError("ChatRequestError")<{
 
 /** What the page tells the user for each way a chat request failed. */
 export const CHAT_REQUEST_ERROR_TRANSLATION_KEYS = {
+  answer_not_sent: "chat.replyKept.notSent",
   preparation_failed: "chat.sendErrorPreparationFailed",
   connection_failed: "chat.sendErrorConnectionFailed",
   timed_out: "chat.sendErrorTimedOut",

@@ -187,6 +187,7 @@ const seedChat = async (db: GatedTestDb, runningIn: GatedTestDb) => {
     execution,
     organizationId,
     safeDb,
+    shown: new Set(),
     threadId,
   });
   if ((await inputs.replace([{ ...CALL, input: SENT }])).unwrap() !== "kept") {

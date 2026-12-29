@@ -16,6 +16,10 @@ import {
   hasRunningToolCallInLatestAssistantMessage,
 } from "@/components/chat/chat-ui-tools";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
+import {
+  CHAT_REQUEST_ERROR_TRANSLATION_KEYS,
+  findChatRequestError,
+} from "@/features/chat/chat-request-error";
 import type { ChatStopState } from "@/features/chat/chat-runtime";
 import type { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import type { TranslationKey } from "@/i18n/types";
@@ -305,12 +309,20 @@ export const ANSWER_AGAIN_UNSENT_KEYS = {
   TranslationKey
 >;
 
+/** The message for a failure that sending the request again does not solve,
+ *  if `error` is one: its refusal is final, or its answer is given again on
+ *  the card that asks for it. */
+export const settledChatErrorKey = (error: Error | undefined) =>
+  finalChatRefusalKey(error) ??
+  answerAgainRefusalKey(error) ??
+  (findChatRequestError(error)?.kind === "answer_not_sent"
+    ? CHAT_REQUEST_ERROR_TRANSLATION_KEYS.answer_not_sent
+    : undefined);
+
 /** A final refusal stays final when replayed, and replaying a refused edit or
- *  new answer would answer the history it left in place. */
+ *  answer would answer the history it left in place. */
 export const canRetryChatRequest = (error: Error | undefined): boolean =>
-  finalChatRefusalKey(error) === undefined &&
-  !isChatMessageEditRefusal(error) &&
-  answerAgainRefusalKey(error) === undefined;
+  !isChatMessageEditRefusal(error) && settledChatErrorKey(error) === undefined;
 
 /**
  * Retry regenerates the latest answer, once no turn runs. A turn waiting on an
