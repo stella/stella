@@ -17,12 +17,16 @@ import {
   OUTLOOK_MAILBOX_FLOOR,
 } from "./lib/office-requirements";
 
-const validateXml = (xml: string): void => {
+/** Why the manifest is refused, or `null` for a valid one. */
+const manifestRefusal = async (xml: string): Promise<unknown> => {
   const dir = mkdtempSync(path.join(tmpdir(), "stella-manifest-"));
   const manifestPath = path.join(dir, "manifest.xml");
   writeFileSync(manifestPath, xml);
   try {
-    validateManifestFile(manifestPath);
+    return await validateManifestFile(manifestPath).then(
+      () => null,
+      (error: unknown) => error,
+    );
   } finally {
     rmSync(dir, { force: true, recursive: true });
   }
@@ -38,25 +42,29 @@ describe("manifest XSD validation", () => {
     expect(checkedInManifest).toBe(renderManifest("dev", {}));
   });
 
-  test("the rendered dev and prod manifests are schema-valid", () => {
-    expect(() => validateXml(renderManifest("dev"))).not.toThrow();
-    expect(() => validateXml(renderManifest("prod"))).not.toThrow();
+  test("the rendered dev and prod manifests are schema-valid", async () => {
+    expect(await manifestRefusal(renderManifest("dev"))).toBeNull();
+    expect(await manifestRefusal(renderManifest("prod"))).toBeNull();
   });
 
-  test("rejects a Taskpane-only GetStarted under the mail DesktopFormFactor", () => {
+  test("rejects a Taskpane-only GetStarted under the mail DesktopFormFactor", async () => {
     const broken = renderManifest("dev").replace(
       '<FunctionFile resid="Commands.Url" />',
       '<FunctionFile resid="Commands.Url" /><GetStarted><Title resid="x" /></GetStarted>',
     );
-    expect(() => validateXml(broken)).toThrow(ManifestValidationError);
+    expect(await manifestRefusal(broken)).toBeInstanceOf(
+      ManifestValidationError,
+    );
   });
 
-  test("rejects a v1.1-only SupportsPinning inside a v1.0 Action", () => {
+  test("rejects a v1.1-only SupportsPinning inside a v1.0 Action", async () => {
     const broken = renderManifest("dev").replace(
       '<SourceLocation resid="Taskpane.Url" />',
       '<SourceLocation resid="Taskpane.Url" /><SupportsPinning>true</SupportsPinning>',
     );
-    expect(() => validateXml(broken)).toThrow(ManifestValidationError);
+    expect(await manifestRefusal(broken)).toBeInstanceOf(
+      ManifestValidationError,
+    );
   });
 
   test("does not advertise an unsupported mobile command surface", () => {

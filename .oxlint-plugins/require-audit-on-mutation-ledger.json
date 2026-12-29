@@ -639,13 +639,6 @@
     "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
   },
   {
-    "id": "apps/api/src/lib/email/inbound/store.ts::createInboundMailStore.try.drop",
-    "writes": {
-      "insert:correspondenceDropLogs": 1
-    },
-    "reason": "Write outside handlers that predates the audit scope; triage whether it needs its own audit event."
-  },
-  {
     "id": "apps/api/src/lib/entities/sibling-name-insert.ts::insertNamedEntity",
     "writes": {
       "insert:entities": 1

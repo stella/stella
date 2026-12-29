@@ -95,6 +95,7 @@
     "chatComment": "W czacie dodano nowy komentarz",
     "chatShared": "Udostępniono Ci czat",
     "comment": "Do zadania dodano nowy komentarz",
+    "inboundEmailRefused": "E-mail wysłany do sprawy nie został zapisany",
     "inboxItemPassedOn": "Przekazano Ci element",
     "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
     "mention": "Wspomniano o Tobie w komentarzu",

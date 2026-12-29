@@ -727,6 +727,7 @@
     "customer": "Client",
     "documentTitle": "{documentType, select, invoice {Facture} creditNote {Avoir} debitNote {Note de débit} advance {Facture d’acompte} other {Autre document}}",
     "documentTitleNumbered": "{documentType, select, invoice {Facture {number}} creditNote {Avoir {number}} debitNote {Note de débit {number}} advance {Facture d’acompte {number}} other {Document {number}}}",
+    "dueOn": "Échéance le {date}",
     "exemptionReason": "Motif d’exonération",
     "formatVersion": "{format} (version {version})",
     "grossTotal": "Total TTC",
@@ -1135,6 +1136,7 @@
       "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
       "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
       "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
+      "inboundEmailRefused": "Un e-mail de <bdi>{actorName}</bdi> n’a pas été classé",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
       "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
       "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
@@ -1176,6 +1178,10 @@
         "comment": {
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
+        },
+        "inboundEmailRefused": {
+          "description": "Quand un e-mail envoyé à un dossier n’a pas été classé.",
+          "title": "E-mails non classés"
         },
         "inboxItemPassedOn": {
           "description": "Quand quelqu’un vous transmet un élément.",

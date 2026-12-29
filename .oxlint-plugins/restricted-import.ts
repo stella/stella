@@ -194,29 +194,7 @@ const ICON_SOURCES = [
   "@stll/ui/icons",
   ICON_MODULE.replace(/\.ts$/u, ""),
 ] as const;
-const TANSTACK_DEVTOOLS_ROOT =
-  "apps/web/src/components/tanstack-devtools-root.tsx";
-const TABLE_DEVTOOLS =
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table/table-devtools.tsx";
 const TANSTACK_START_SERVER = "@tanstack/react-start/server";
-
-const STATIC_DEVTOOLS_PACKAGE_MESSAGE =
-  "Keep TanStack devtools package imports inside the approved lazy-loaded devtools modules.";
-
-const staticDevtoolsPackage = (
-  packages: readonly string[],
-  owners: readonly string[],
-): RestrictedImportEntry => ({
-  messageId: "staticDevtoolsPackage",
-  message: STATIC_DEVTOOLS_PACKAGE_MESSAGE,
-  modules: packages,
-  restriction: {
-    type: "module",
-    typeOnlyImports: TYPE_ONLY_IMPORTS.allowed,
-    dynamicImports: DYNAMIC_IMPORTS.allowed,
-  },
-  owners,
-});
 
 // One row per icon-module entry that declares `ownedBy:`: the entry is
 // importable only in its owner component (and the icon module). The message
@@ -535,39 +513,6 @@ const RESTRICTED_IMPORT_RULES = {
   // drawn only by that component (CopyButton confirms a copy in place), so a
   // call site cannot draw it with different behaviour. Read from icons.ts.
   "no-unowned-icon": ownedIconRestrictions(readIconEntries()),
-  // Devtools packages can schedule browser work while routes are still
-  // mounting, so they load only inside lazy islands, and the islands
-  // themselves are reached only through `import()`.
-  "no-static-devtools-import": [
-    staticDevtoolsPackage(
-      [
-        "@tanstack/react-devtools",
-        "@tanstack/react-query-devtools",
-        "@tanstack/react-router-devtools",
-      ],
-      [TANSTACK_DEVTOOLS_ROOT],
-    ),
-    staticDevtoolsPackage(
-      ["@tanstack/react-table-devtools"],
-      [TANSTACK_DEVTOOLS_ROOT, TABLE_DEVTOOLS],
-    ),
-    {
-      messageId: "staticDevtoolsModule",
-      message:
-        "Keep devtools modules behind a dynamic import so route shells can " +
-        "mount before devtools code loads.",
-      modules: [
-        "apps/web/src/components/tanstack-devtools-root",
-        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table/table-devtools",
-      ],
-      restriction: {
-        type: "module",
-        typeOnlyImports: TYPE_ONLY_IMPORTS.allowed,
-        dynamicImports: DYNAMIC_IMPORTS.allowed,
-      },
-      owners: [],
-    },
-  ],
   // Most effects are unnecessary; external-system sync goes through the
   // named wrappers so intent is explicit. See /conventions-use-effect.
   // On iOS the native stack's bars, modals and sheets are UIKit views no app

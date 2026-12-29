@@ -26,6 +26,7 @@ const PUSH_ALERT_KEYS = {
   [NOTIFICATION_KIND.REQUEST_DECLINED]: "pushAlert.requestDeclined",
   [NOTIFICATION_KIND.REQUEST_REOPENED]: "pushAlert.requestReopened",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: "pushAlert.localRunLimitReset",
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: "pushAlert.inboundEmailRefused",
 } as const satisfies Record<
   NotificationKind,
   `pushAlert.${string}` | `reportExportStatus.${string}Subject`

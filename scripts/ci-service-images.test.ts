@@ -26,6 +26,7 @@ import {
   compareCiMirrorReferences,
   compareMirrorImages,
   compareProductMirrorReferences,
+  describePullProgress,
   dockerfileImages,
   fallbackWarning,
   inspectMirror,
@@ -2003,12 +2004,12 @@ case "$1" in
   buildx) exit 0 ;;
   image) exit 1 ;;
   pull)
-    printf '%s\\n' "$3" >> "$PULL_EVENTS"
-    if [[ "$3" == "${mirror}" ]]; then
+    printf '%s\\n' "$2" >> "$PULL_EVENTS"
+    if [[ "$2" == "${mirror}" ]]; then
       echo 'unexpected status from HEAD request: 503 Service Unavailable' >&2
       exit 1
     fi
-    [[ "$3" == "${valkey.source}" ]]
+    [[ "$2" == "${valkey.source}" ]]
     ;;
   *) exit 2 ;;
 esac
@@ -2167,12 +2168,12 @@ exit ${cached ? "0" : "1"}
 case "$1 $2" in
   'buildx imagetools') exit 0 ;;
   'image inspect') exit 1 ;;
-  'pull --quiet')
-    if [[ "$3" == '${mirror}' ]]; then
+  pull\\ *)
+    if [[ "$2" == '${mirror}' ]]; then
       echo '503 Service Unavailable' >&2
       exit 1
     fi
-    [[ "$3" == '${image.source}' ]]
+    [[ "$2" == '${image.source}' ]]
     ;;
   'buildx build') [[ "$*" == 'buildx build --load .' ]] ;;
   *) exit 2 ;;
@@ -2220,8 +2221,8 @@ esac
       "bin/docker": `#!/bin/bash
 case "$1 $2" in
   'image inspect') exit 1 ;;
-  'pull --quiet')
-    echo "$3" >> "$PULL_EVENTS"
+  pull\\ *)
+    echo "$2" >> "$PULL_EVENTS"
     [[ "$(grep -c . "$PULL_EVENTS")" -ge 3 ]] || { echo '503 Service Unavailable' >&2; exit 1; }
     ;;
   *) exit 2 ;;
@@ -2272,9 +2273,9 @@ esac
 case "$1 $2" in
   'buildx imagetools') exit 0 ;;
   'image inspect') exit 1 ;;
-  'pull --quiet')
-    echo "$3" >> "$PULL_EVENTS"
-    if [[ "$3" == '${mirror}' ]]; then
+  pull\\ *)
+    echo "$2" >> "$PULL_EVENTS"
+    if [[ "$2" == '${mirror}' ]]; then
       echo 'manifest unknown' >&2
       exit 1
     fi
@@ -2474,6 +2475,75 @@ describe("lookups at run time", () => {
 });
 
 describe("pinned image pull policy", () => {
+  test("an ended pull says how many layers were downloaded and unpacked", async () => {
+    expect(
+      describePullProgress(
+        [
+          "18.7: Pulling from library/postgres",
+          "aaaaaaaaaaaa: Pulling fs layer",
+          "bbbbbbbbbbbb: Already exists",
+          "cccccccccccc: Pulling fs layer",
+          "dddddddddddd: Waiting",
+          "aaaaaaaaaaaa: Verifying Checksum",
+          "aaaaaaaaaaaa: Download complete",
+          "cccccccccccc: Download complete",
+          "cccccccccccc: Pull complete",
+        ].join("\n"),
+      ),
+    ).toBe("3 of 4 layers downloaded, 2 unpacked");
+    for (const unreadable of ["", "18.7: Pulling from", "\u0000{"]) {
+      expect(describePullProgress(unreadable)).toBe("no layer list yet");
+    }
+  });
+
+  test.each([
+    [
+      "is ended",
+      "echo 'aaaaaaaaaaaa: Download complete'; exec sleep 30",
+      "timeout",
+      "Pull of example ended after 1 s: 1 of 1 layers downloaded, 0 unpacked\n",
+    ],
+    [
+      "is ended before any line",
+      "exec sleep 30",
+      "timeout",
+      "Pull of example ended after 1 s: no layer list yet\n",
+    ],
+    [
+      "fails by itself",
+      "echo 'manifest unknown' >&2; exit 1",
+      "manifest-unknown",
+      "",
+    ],
+    ["succeeds", "echo 'aaaaaaaaaaaa: Pull complete'", "pulled", ""],
+  ])("a pull that %s keeps its outcome", async (_label, body, kind, line) => {
+    const root = fixture({ "bin/docker": `#!/bin/bash\n${body}\n` });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
+    const module = path.join(import.meta.dir, "ci-service-images.ts");
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `const { pullOnce } = await import(${JSON.stringify(module)}); console.log(JSON.stringify(await pullOnce("example", 1000)));`,
+      ],
+      {
+        cwd: root,
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [output, detail] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect(JSON.parse(output)).toEqual({ kind });
+    expect(detail).toBe(line);
+  });
+
   const ambiguous =
     "Error response from daemon: failed to resolve reference: not found";
   const missing = "Error response from daemon: manifest unknown";
@@ -2602,7 +2672,7 @@ test("the private OCR pin is pulled once and passed to BuildKit as local files",
     "bin/docker": `#!/bin/bash
 case "$1" in
   image) exit 1 ;;
-  pull) printf '%s\\n' "$3" > "$RUNNER_TEMP/pulled-image" ;;
+  pull) printf '%s\\n' "$2" > "$RUNNER_TEMP/pulled-image" ;;
   create)
     test "$2" = "--pull=never" || exit 2
     test "$3" = "$(cat "$RUNNER_TEMP/pulled-image")" || exit 2
@@ -2666,7 +2736,7 @@ test("local smoke prepares tag and digest overrides before starting containers",
     "bin/docker": `#!/bin/bash
 case "$1 $2" in
   'image inspect') [[ "$3" == '--format' ]] && echo 'sha256:api' ;;
-  'pull --quiet') printf '%s\\n' "$3" >> "$PULL_EVENTS" ;;
+  pull\\ *) printf '%s\\n' "$2" >> "$PULL_EVENTS" ;;
   'network create') exit 0 ;;
   'create --pull=never')
     [[ " $* " == *' postgres:16 '* ]] || exit 1
@@ -2734,12 +2804,12 @@ set -euo pipefail
 case "$1" in
   image) exit 1 ;;
   pull)
-    printf 'pull %s\\n' "$3" >> "$SERVICE_FIXTURE/events"
-    if [[ "$3" == '${postgresMirror}' ]]; then
+    printf 'pull %s\\n' "$2" >> "$SERVICE_FIXTURE/events"
+    if [[ "$2" == '${postgresMirror}' ]]; then
       echo '503 Service Unavailable' >&2
       exit 1
     fi
-    if [[ "$SERVICE_STATE" == missing-digest && "$3" == "$REDIS_IMAGE" ]]; then
+    if [[ "$SERVICE_STATE" == missing-digest && "$2" == "$REDIS_IMAGE" ]]; then
       echo 'Error response from daemon: manifest unknown' >&2
       exit 1
     fi

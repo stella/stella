@@ -512,6 +512,26 @@
       ],
       "outputs": []
     },
+    // The playground shows folio with the web app's merged English catalog.
+    "@stll/playground#typecheck": {
+      "cache": true,
+      "dependsOn": [
+        "transit",
+        "^generate:capability-runtime",
+        "@stll/web#generate:messages"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.npmrc",
+        "$TURBO_ROOT$/bunfig.toml",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/packages/typescript-config/**",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/types/**",
+        "$TURBO_ROOT$/bun.lock"
+      ],
+      "outputs": []
+    },
     "//#typecheck:repo": {
       "cache": true,
       "dependsOn": [
@@ -1677,6 +1697,7 @@
         "src/shared/generated/contracts.d.ts",
         "src/shared/generated/style.css",
         "src/generated/runtime.js.txt",
+        ".cache/generated-records/mcp-apps.json",
         "src/generated/runtime.css.txt",
         "src/generated/bundles.ts"
       ]
@@ -2450,7 +2471,11 @@
       ]
     },
     "@stll/api#test:property": {
-      "dependsOn": ["@stll/cli#codegen:runtime", "generate:capability-runtime"],
+      "dependsOn": [
+        "@stll/cli#codegen:runtime",
+        "@stll/web#generate:messages",
+        "generate:capability-runtime"
+      ],
       "passThroughEnv": ["API_TEST_TIMINGS_DIR", "API_TEST_DURATIONS_FILE"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/mcp-kit/src/**"],
       "cache": false
@@ -2503,6 +2528,9 @@
         "transit",
         "test:tear",
         "@stll/cli#codegen:runtime",
+        // The chat tests drive the web app's own chat modules, which load its
+        // message catalogs.
+        "@stll/web#generate:messages",
         "generate:capability-runtime"
       ],
       "env": [
@@ -2587,6 +2615,11 @@
         "$TURBO_ROOT$/scripts/parser-output-record-fixtures.ts",
         "$TURBO_ROOT$/scripts/schema-introspection.ts"
       ]
+    },
+    "@stll/mcp-apps#test:property": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "cache": false
     },
     "@stll/mcp-apps#test": {
       "dependsOn": ["transit", "build"],

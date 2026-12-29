@@ -727,6 +727,7 @@
     "customer": "Cliente",
     "documentTitle": "{documentType, select, invoice {Fattura} creditNote {Nota di credito} debitNote {Nota di debito} advance {Fattura di acconto} other {Altro documento}}",
     "documentTitleNumbered": "{documentType, select, invoice {Fattura {number}} creditNote {Nota di credito {number}} debitNote {Nota di debito {number}} advance {Fattura di acconto {number}} other {Documento {number}}}",
+    "dueOn": "Scadenza {date}",
     "exemptionReason": "Motivo dell’esenzione",
     "formatVersion": "{format}, versione {version}",
     "grossTotal": "Totale con IVA",
@@ -1135,6 +1136,7 @@
       "chatComment": "<bdi>{actorName}</bdi> ha commentato in una chat",
       "chatShared": "<bdi>{actorName}</bdi> ha condiviso una chat con te",
       "comment": "<bdi>{actorName}</bdi> ha commentato un’attività",
+      "inboundEmailRefused": "Un’email di <bdi>{actorName}</bdi> non è stata archiviata",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> ti ha passato un elemento",
       "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
       "mention": "<bdi>{actorName}</bdi> ti ha menzionato in un commento",
@@ -1176,6 +1178,10 @@
         "comment": {
           "description": "Quando qualcuno commenta una tua attività o una che hai commentato.",
           "title": "Commenti alle attività"
+        },
+        "inboundEmailRefused": {
+          "description": "Quando un’email inviata a una pratica non viene archiviata.",
+          "title": "Email non archiviate"
         },
         "inboxItemPassedOn": {
           "description": "Quando qualcuno ti passa un elemento.",

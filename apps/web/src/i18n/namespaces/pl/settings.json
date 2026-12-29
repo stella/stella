@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi>: nowy komentarz w czacie",
       "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nie został zapisany w sprawie",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
@@ -146,6 +147,10 @@
         "comment": {
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
           "title": "Komentarze do zadań"
+        },
+        "inboundEmailRefused": {
+          "description": "Gdy e-mail wysłany do sprawy nie zostanie zapisany.",
+          "title": "Niezapisane e-maile"
         },
         "inboxItemPassedOn": {
           "description": "Gdy ktoś przekaże Ci element.",

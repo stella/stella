@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> pakomentavo pokalbyje",
       "chatShared": "<bdi>{actorName}</bdi> pasidalijo su jumis pokalbiu",
       "comment": "<bdi>{actorName}</bdi> pakomentavo užduotį",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: el. laiškas nebuvo išsaugotas byloje",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> perdavė jums elementą",
       "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
       "mention": "<bdi>{actorName}</bdi> paminėjo jus komentare",
@@ -146,6 +147,10 @@
         "comment": {
           "description": "Kai kas nors pakomentuoja jūsų užduotį arba užduotį, kurią komentavote.",
           "title": "Užduočių komentarai"
+        },
+        "inboundEmailRefused": {
+          "description": "Kai į bylą išsiųstas el. laiškas neišsaugomas.",
+          "title": "Neišsaugoti el. laiškai"
         },
         "inboxItemPassedOn": {
           "description": "Kai kas nors jums perduoda elementą.",

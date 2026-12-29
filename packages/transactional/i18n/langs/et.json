@@ -95,6 +95,7 @@
     "chatComment": "Vestlusesse lisati uus kommentaar",
     "chatShared": "Teiega jagati vestlust",
     "comment": "Ülesandele lisati uus kommentaar",
+    "inboundEmailRefused": "Toimikusse saadetud e-kirja ei salvestatud",
     "inboxItemPassedOn": "Teile anti üksus edasi",
     "localRunLimitReset": "Teie arvutis töötav programmeerimisagent saab vestlust jätkata",
     "mention": "Teid mainiti kommentaaris",

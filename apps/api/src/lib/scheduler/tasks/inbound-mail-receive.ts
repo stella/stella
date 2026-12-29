@@ -54,8 +54,9 @@ export const receiveInboundMail: SchedulerTask = async ({
     topicArn: config.topicArn,
     signal,
     logger,
-    receive: async (event) =>
+    receive: async (event, attempt) =>
       await receiveSesInboundMail({
+        attempt,
         event,
         bucket: config.bucket,
         keyPrefix: config.keyPrefix,

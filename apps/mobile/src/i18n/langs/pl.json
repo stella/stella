@@ -727,6 +727,7 @@
     "customer": "Nabywca",
     "documentTitle": "{documentType, select, invoice {Faktura} creditNote {Faktura korygująca} debitNote {Nota obciążeniowa} advance {Faktura zaliczkowa} other {Inny dokument}}",
     "documentTitleNumbered": "{documentType, select, invoice {Faktura {number}} creditNote {Faktura korygująca {number}} debitNote {Nota obciążeniowa {number}} advance {Faktura zaliczkowa {number}} other {Dokument {number}}}",
+    "dueOn": "Termin płatności {date}",
     "exemptionReason": "Podstawa zwolnienia",
     "formatVersion": "{format}, wersja {version}",
     "grossTotal": "Razem brutto",
@@ -1135,6 +1136,7 @@
       "chatComment": "<bdi>{actorName}</bdi>: nowy komentarz w czacie",
       "chatShared": "<bdi>{actorName}</bdi>: czat udostępniony Tobie",
       "comment": "<bdi>{actorName}</bdi>: nowy komentarz do zadania",
+      "inboundEmailRefused": "<bdi>{actorName}</bdi>: e-mail nie został zapisany w sprawie",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: element przekazany Tobie",
       "localRunLimitReset": "Agent programistyczny na Twoim komputerze może kontynuować Twój czat",
       "mention": "<bdi>{actorName}</bdi>: wzmianka o Tobie w komentarzu",
@@ -1176,6 +1178,10 @@
         "comment": {
           "description": "Gdy ktoś skomentuje Twoje zadanie lub zadanie, pod którym jest już Twój komentarz.",
           "title": "Komentarze do zadań"
+        },
+        "inboundEmailRefused": {
+          "description": "Gdy e-mail wysłany do sprawy nie zostanie zapisany.",
+          "title": "Niezapisane e-maile"
         },
         "inboxItemPassedOn": {
           "description": "Gdy ktoś przekaże Ci element.",

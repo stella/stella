@@ -317,6 +317,16 @@ test("allowances name measured cases and only shrink", () => {
       },
       label: "request-work-allowances",
       remediation: "bound the read instead of allowing it",
+      reviewedEntryAdmission: {
+        type: "reasoned",
+        entries: [
+          {
+            id: "POST /v1/case/decisions/search/facets query value 1",
+            reason:
+              "runs the statement the search is already allowed: three index descents, one page deeper each at 2N",
+          },
+        ],
+      },
       args: ["--base", treeBaseRevision({ repoRoot })],
     }),
   ).toBe(0);

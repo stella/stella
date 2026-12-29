@@ -95,6 +95,7 @@
     "chatComment": "Pokalbyje yra naujas komentaras",
     "chatShared": "Su jumis pasidalyta pokalbiu",
     "comment": "Prie užduoties pridėtas naujas komentaras",
+    "inboundEmailRefused": "Į bylą išsiųstas el. laiškas nebuvo išsaugotas",
     "inboxItemPassedOn": "Jums perduotas elementas",
     "localRunLimitReset": "Programavimo agentas jūsų kompiuteryje gali tęsti jūsų pokalbį",
     "mention": "Jus paminėjo komentare",
