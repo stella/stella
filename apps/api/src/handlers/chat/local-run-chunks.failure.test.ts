@@ -39,8 +39,8 @@ const endingCodeOf = async (code: string | undefined) => {
 
 test("a local run's failure ends the turn with a code of its harness", async () => {
   await assertProperty(
-    "local-run-failure-code",
-    fc.asyncProperty(
+    "a local run's failure ends the turn with a code of its harness",
+    fc.property(
       fc.option(
         fc.oneof(
           fc.constantFrom(...Object.values(AI_FAILURE_CODES)),
