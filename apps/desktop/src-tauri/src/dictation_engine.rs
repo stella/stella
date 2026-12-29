@@ -640,7 +640,10 @@ fn log_hold(
 /// Discards a dictation in progress and logs it as cancelled.
 fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   let Active {
-    capture, mut trace, ..
+    id,
+    capture,
+    mut trace,
+    ..
   } = active;
   let held = trace.release();
   let frames = capture.recorded + capture.recorder.waiting_frames();
@@ -653,7 +656,8 @@ fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   );
   capture.cancel(worker);
   dictation::set_phase(app, Phase::Idle);
-  end(app, &trace, Outcome::Cancelled, None);
+  dictation_preview::discard(app, id);
+  log_end(&trace, Outcome::Cancelled, None);
 }
 
 /// Logs how the dictation ended; whatever the end, the preview goes.
@@ -664,6 +668,10 @@ fn end(
   moved: Option<dictation_focus::Moved>,
 ) {
   dictation_preview::end(app);
+  log_end(trace, outcome, moved);
+}
+
+fn log_end(trace: &Trace, outcome: Outcome, moved: Option<dictation_focus::Moved>) {
   Line::End {
     duration: trace.since_press(),
     outcome,

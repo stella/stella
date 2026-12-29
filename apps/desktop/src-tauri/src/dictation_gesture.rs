@@ -56,7 +56,7 @@ impl DictationId {
 }
 
 enum Event {
-  Key(Input, Instant, Option<Binding>),
+  Key(Input, Instant, Option<Binding>, Option<u64>),
   Menu(MenuCommand, Instant, Option<Binding>),
   /// The engine ended this dictation without the key.
   Ended(DictationId),
@@ -75,18 +75,23 @@ enum Event {
 pub struct GestureInputs {
   sender: Sender<Event>,
   binding: Arc<dyn Fn() -> Option<Binding> + Send + Sync>,
+  idle: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl GestureInputs {
   /// What the key did, now.
   pub fn key(&self, input: Input) {
     let at = Instant::now();
+    // Sample on the listener, before either queue can outlive a busy engine.
+    let pointer = (matches!(input, Input::Down { others_held: false })
+      && (self.idle)())
+    .then(dictation_preview::pointer_at_press);
     let account = if matches!(input, Input::Down { .. }) {
       (self.binding)()
     } else {
       None
     };
-    self.send(Event::Key(input, at, account));
+    self.send(Event::Key(input, at, account, pointer));
   }
 
   /// Bind at the click, before waiting for the tray menu to close.
@@ -423,6 +428,7 @@ pub struct PendingGesture {
 }
 
 pub fn prepare(
+  idle: impl Fn() -> bool + Send + Sync + 'static,
   binding: impl Fn() -> Option<Binding> + Send + Sync + 'static,
 ) -> PendingGesture {
   let (sender, events) = mpsc::channel();
@@ -430,6 +436,7 @@ pub fn prepare(
     inputs: GestureInputs {
       sender,
       binding: Arc::new(binding),
+      idle: Arc::new(idle),
     },
     events,
   }
@@ -474,11 +481,13 @@ fn run(
 ) {
   let started = Instant::now();
   let mut current = None;
+  let mut pointer_at_press = None;
   let mut pressed = None;
   let mut cleanup = CleanupEscape::default();
   let mut claimed = (Claim::Nothing, false);
   loop {
-    let deadline = [gesture.deadline(), cleanup.deadline()]
+    let gesture_deadline = gesture.deadline();
+    let deadline = [gesture_deadline, cleanup.deadline()]
       .into_iter()
       .flatten()
       .min();
@@ -494,10 +503,11 @@ fn run(
       dictation_preview::dismiss_hint(app);
     }
     let actions = match event {
-      Ok(Event::Key(input, at, account)) => {
+      Ok(Event::Key(input, at, account, pointer)) => {
         // A repeated down must not replace the first press while the
         // gesture waits to distinguish a hold from a tap.
         if matches!(input, Input::Down { .. }) && !gesture.waiting_to_record() {
+          pointer_at_press = pointer;
           pressed = account;
         }
         handle_key(
@@ -544,8 +554,10 @@ fn run(
         current = Some(DictationId::next());
       }
       if let Some(id) = current {
-        if matches!(action, Action::SingleTap | Action::UnrecordedTap) {
-          dictation_preview::prepare_hint(app, id);
+        if matches!(action, Action::SingleTap | Action::UnrecordedTap)
+          && let Some((pointer, due)) = pointer_at_press.take().zip(gesture_deadline)
+        {
+          dictation_preview::prepare_hint(app, id, started + due, pointer);
         }
         send(
           id,
@@ -617,17 +629,38 @@ mod tests {
     }
   }
 
+  #[test]
+  fn a_tap_queued_while_busy_cannot_offer_a_hint_once_idle() {
+    let busy = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let state = busy.clone();
+    let pending = prepare(move || !state.load(Ordering::Relaxed), || None);
+    pending.inputs().key(ALONE);
+    busy.store(false, Ordering::Relaxed);
+    assert!(matches!(
+      pending.events.try_recv(),
+      Ok(Event::Key(_, _, _, None))
+    ));
+    pending.inputs().key(ALONE);
+    assert!(matches!(
+      pending.events.try_recv(),
+      Ok(Event::Key(_, _, _, Some(_)))
+    ));
+  }
+
   #[tokio::test]
   async fn a_queued_press_cannot_clean_up_with_a_later_sign_in() {
     let gates = Arc::new(FeatureGates::default());
     allow_audio(&gates, "first");
     let source = Arc::clone(&gates);
-    let pending = prepare(move || source.account_binding(DesktopFeature::Dictation));
+    let pending = prepare(
+      || true,
+      move || source.account_binding(DesktopFeature::Dictation),
+    );
     pending.inputs().key(ALONE);
     gates.invalidate();
     gates.finish_account_change();
     allow_audio(&gates, "second");
-    let Event::Key(_, _, Some(pressed)) = pending.events.try_recv().unwrap() else {
+    let Event::Key(_, _, Some(pressed), _) = pending.events.try_recv().unwrap() else {
       panic!("expected a bound key down")
     };
     assert_eq!(pressed.1, "first");
@@ -643,7 +676,10 @@ mod tests {
     let gates = Arc::new(FeatureGates::default());
     allow_audio(&gates, "first");
     let source = Arc::clone(&gates);
-    let pending = prepare(move || source.account_binding(DesktopFeature::Dictation));
+    let pending = prepare(
+      || true,
+      move || source.account_binding(DesktopFeature::Dictation),
+    );
     let start = pending.inputs().menu_action(MenuCommand::Start);
     gates.invalidate();
     gates.finish_account_change();
@@ -661,7 +697,10 @@ mod tests {
     let gates = Arc::new(FeatureGates::default());
     allow_audio(&gates, "first");
     let source = Arc::clone(&gates);
-    let pending = prepare(move || source.account_binding(DesktopFeature::Dictation));
+    let pending = prepare(
+      || true,
+      move || source.account_binding(DesktopFeature::Dictation),
+    );
     let start = pending.inputs().menu_action(MenuCommand::Start);
     start();
     let Event::Menu(_, _, Some(pressed)) = pending.events.try_recv().unwrap() else {
@@ -850,7 +889,7 @@ mod tests {
 
   #[test]
   fn escape_is_given_up_when_cleanup_panics() {
-    let pending = prepare(|| None);
+    let pending = prepare(|| true, || None);
     let inputs = pending.inputs();
     let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
       let (_claim, _skipped) = inputs.claim_for_cleanup(SkipKeyReport::new(|_key| {}));

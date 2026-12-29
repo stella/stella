@@ -1530,8 +1530,17 @@ fn start_gesture(
 }
 
 fn prepare_gesture(app: &AppHandle) -> dictation_gesture::PendingGesture {
+  let listener = app.clone();
+  // A busy settings lock must never stall the keyboard hook for a hint.
+  let idle = move || {
+    let state = listener.state::<DictationState>();
+    state
+      .0
+      .try_lock()
+      .is_ok_and(|inner| inner.phase == Phase::Idle)
+  };
   let app = app.clone();
-  dictation_gesture::prepare(move || {
+  dictation_gesture::prepare(idle, move || {
     app
       .state::<FeatureGates>()
       .account_binding(DesktopFeature::Dictation)
