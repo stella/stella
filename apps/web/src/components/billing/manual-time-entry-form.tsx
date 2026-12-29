@@ -362,7 +362,8 @@ export const ManualTimeEntryForm = ({
     narrative !== defaultValues.narrative ||
     narrativeLanguage !== defaultValues.narrativeLanguage ||
     billable !== defaultValues.billable;
-  useImperativeHandle(dirtyRef, () => dirty, [dirty]);
+  const rateDirty = timeRate.input.dirty;
+  useImperativeHandle(dirtyRef, () => dirty || rateDirty, [dirty, rateDirty]);
 
   return (
     <Form

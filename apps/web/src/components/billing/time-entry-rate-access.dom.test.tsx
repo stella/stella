@@ -16,6 +16,9 @@ Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
+const { Dialog, DialogPopup, DialogTitle, DialogTrigger } =
+  await import("@stll/ui/dialog");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { focusManager, QueryClient } = await import("@tanstack/react-query");
 const {
   seedTimeEntryForms,
@@ -543,6 +546,52 @@ test("an invalid typed day cannot save a rate on the previous date", async () =>
   );
   expect(rateWrites).toEqual([]);
   expect(saves).toEqual([]);
+});
+const openTimeDialog = async () => {
+  const client = seedTimeEntryForms(
+    new QueryClient(TIME_ENTRY_FORMS_CLIENT_CONFIG),
+    { role: "owner" },
+  );
+  render(
+    <TimeEntryFormsHost client={client} messages={messages}>
+      <TooltipProvider>
+        <Dialog defaultOpen>
+          <DialogTrigger>{messages.billing.addEntry}</DialogTrigger>
+          <DialogPopup>
+            <DialogTitle>{messages.billing.addEntry}</DialogTitle>
+            <ManualForm />
+          </DialogPopup>
+        </Dialog>
+      </TooltipProvider>
+    </TimeEntryFormsHost>,
+  );
+  return await screen.findByLabelText("Hourly rate (EUR)");
+};
+const closeTimeDialog = () =>
+  fireEvent.click(screen.getByRole("button", { name: messages.common.close }));
+test("closing with only a typed rate asks before discarding it, then reopens empty", async () => {
+  const { rateWrites, saves } = serve({ role: "owner", matterHasRate: false });
+  const field = await openTimeDialog();
+  fireEvent.change(field, { target: { value: "250" } });
+  closeTimeDialog();
+  await screen.findByText(messages.common.unsavedChangesClose);
+  expect(screen.getByDisplayValue("250")).toBe(field);
+  closeTimeDialog();
+  await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0));
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.billing.addEntry }),
+  );
+  const fresh = await screen.findByLabelText("Hourly rate (EUR)");
+  expect(screen.getAllByDisplayValue("")).toContain(fresh);
+  expect(rateWrites).toEqual([]);
+  expect(saves).toEqual([]);
+});
+test("an untouched rate field closes immediately", async () => {
+  serve({ role: "owner", matterHasRate: false });
+  await openTimeDialog();
+  closeTimeDialog();
+  await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0));
+  expect(screen.queryByText(messages.common.unsavedChangesClose)).toBeNull();
 });
 const FORMS = [
   {

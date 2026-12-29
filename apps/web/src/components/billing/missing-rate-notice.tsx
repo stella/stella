@@ -20,6 +20,7 @@ import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DecisionBar } from "@stll/ui/decision-bar";
+import { DialogFormState } from "@stll/ui/dialog";
 import {
   useIsMounted,
   useKeyedState,
@@ -387,6 +388,10 @@ const Price = ({
   };
   return (
     <div className="flex flex-col gap-3">
+      <DialogFormState
+        dirty={form.input.dirty}
+        onDiscard={form.input.discard}
+      />
       <div className="flex items-end gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <Label htmlFor={id}>
@@ -406,6 +411,7 @@ const Price = ({
               setDraft({
                 amount: localeInputText(event.currentTarget),
                 currency,
+                currencyChanged: entered.currencyChanged,
               });
             }}
           />
@@ -419,7 +425,11 @@ const Price = ({
               onValueChange={(value) => {
                 if (value) {
                   setFailure(null);
-                  setDraft({ amount, currency: value });
+                  setDraft({
+                    amount,
+                    currency: value,
+                    currencyChanged: value !== initialCurrency,
+                  });
                 }
               }}
             >
@@ -479,11 +489,18 @@ const useRateInput = ({
   date,
   activityCode,
 }: Props["rate"]["target"]) => {
+  const empty = {
+    amount: EMPTY_LOCALE_INPUT_TEXT,
+    currency: "",
+    currencyChanged: false,
+  };
   const [draft, setDraft] = useKeyedState(
     JSON.stringify([workspaceId, userId, date, activityCode]),
-    { amount: EMPTY_LOCALE_INPUT_TEXT, currency: "" },
+    empty,
   );
-  return { draft, setDraft };
+  const dirty =
+    draft.amount !== EMPTY_LOCALE_INPUT_TEXT || draft.currencyChanged;
+  return { draft, setDraft, dirty, discard: () => setDraft(empty) };
 };
 const focusNotice = (node: HTMLParagraphElement | null) => {
   node?.focus();
