@@ -294,6 +294,8 @@ type RepositoryCheck = {
   /** The files the check reads: one of them, not its own test, breaks it. */
   reads: RegExp;
   command: readonly string[];
+  /** What CI's run of this check sees and this one does not. */
+  unseen?: string;
 };
 
 /** Repository checks CI runs on every change; here only when an input changed. */
@@ -330,6 +332,25 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
       "--timeout",
       "35000",
       "src/db/connection-budget.test.ts",
+    ],
+  },
+  {
+    id: "api-test-timeouts",
+    name: "API test timeout guard",
+    reads: /^apps\/api\/.+\.test\.ts$|^scripts\/api-test-timeout-guard\.ts$/u,
+    command: ["bun", "scripts/api-test-timeout-guard.ts"],
+  },
+  {
+    id: "install-free-ci",
+    name: "Steps before the install",
+    reads:
+      /^\.github\/(?:workflows|actions|ci-checks)\/|^(?:scripts|packages\/scripts)\/.+\.(?:ts|sh)$|^package\.json$/u,
+    command: [
+      "bun",
+      "test",
+      "--timeout",
+      "35000",
+      "scripts/install-free-ci.test.ts",
     ],
   },
   {
@@ -401,6 +422,16 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
     command: ["bun", "test", "scripts/flaky-test-quarantine.test.ts"],
   },
   {
+    id: "bridge-version",
+    name: "Bridge version guard",
+    // Wider than the bridge: the script's own list decides, and parts of it
+    // follow the modules bridge.rs calls.
+    reads:
+      /^apps\/desktop\/(?:src-tauri\/src|src\/shared)\/|^packages\/api-contract\/src\/desktop-|^scripts\/(?:check-bridge-version|bridge-surface-files)\./u,
+    command: ["bash", "scripts/check-bridge-version.sh"],
+    unseen: "a bridge change that is not committed yet",
+  },
+  {
     id: "migration-identity",
     name: "Migration identity against main",
     reads:
@@ -429,12 +460,36 @@ const packageLaunchSteps = (
       ];
 };
 
+const ENV_READER_RE =
+  /\.(?:[cm]?[jt]sx?|rs|ya?ml|sh)$|(?:^|\/)Dockerfile[^/]*$/u;
+
+/** The changed files alone: the whole audit also needs every reader. */
+const envUsageSteps = (changed: readonly string[]): FastPreflightStep[] => {
+  const files = changed.filter((file) => ENV_READER_RE.test(file));
+  return files.length === 0
+    ? []
+    : [
+        {
+          id: "env-usages",
+          name: "Cataloged environment reads",
+          command: [
+            "bun",
+            "--no-env-file",
+            "scripts/env-tool.ts",
+            "usages",
+            ...files,
+          ],
+          unseen: "environment keys that nothing reads",
+        },
+      ];
+};
+
 const repositoryCheckSteps = (
   changed: readonly string[],
 ): FastPreflightStep[] =>
   REPOSITORY_CHECKS.filter(({ reads }) =>
     changed.some((file) => reads.test(file)),
-  ).map(({ id, name, command }) => ({ id, name, command }));
+  ).map(({ reads: _reads, ...step }) => step);
 
 const pathGuardSteps = (normalized: readonly string[]): FastPreflightStep[] => {
   const steps: FastPreflightStep[] = [];
@@ -678,6 +733,7 @@ export const planFastPreflightSteps = (
   for (const item of [
     ...pathGuardSteps(normalized),
     ...packageLaunchSteps(normalized),
+    ...envUsageSteps(normalized),
     ...repositoryCheckSteps(normalized),
   ]) {
     steps.push(item);
