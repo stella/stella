@@ -316,7 +316,7 @@ mod park;
 #[cfg(target_os = "macos")]
 pub use park::{
   disable_occlusion_detection, editing_window_activation, is_panel_presented,
-  observe_panel_deactivation, park_unshown_window, park_window, pointer_outside,
+  observe_panel_deactivation, panel_pointer, park_unshown_window, park_window,
   prepare_transient_overlay, present_activating_window, present_dictation_panel,
   present_key_panel,
 };

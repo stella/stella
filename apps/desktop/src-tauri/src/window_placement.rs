@@ -361,30 +361,22 @@ pub fn typing_display(_: &AppHandle, _: i64) -> Option<(String, WorkArea)> {
   None
 }
 
-/// Compare in native coordinates so a secondary display's scale cannot
-/// turn a menu selection into an outside press.
+/// On the UI thread, in logical units relative to the webview's top left.
 #[cfg(target_os = "macos")]
-pub fn pointer_outside(window: &WebviewWindow) -> bool {
-  use tauri::Manager;
-  let panel = window.clone();
-  on_main_thread(window.app_handle(), false, move || {
-    stella_desktop_macos::pointer_outside(&panel)
-  })
+pub fn panel_pointer(window: &WebviewWindow) -> Option<(f64, f64)> {
+  stella_desktop_macos::panel_pointer(window)
 }
 
 #[cfg(not(target_os = "macos"))]
 #[allow(clippy::disallowed_methods, reason = "window geometry owner")]
-pub fn pointer_outside(window: &WebviewWindow) -> bool {
-  let (Ok(point), Ok(origin), Ok(size)) = (
-    window.cursor_position(),
-    window.outer_position(),
-    window.outer_size(),
-  ) else {
-    return false;
-  };
-  let x = point.x - f64::from(origin.x);
-  let y = point.y - f64::from(origin.y);
-  x < 0.0 || y < 0.0 || x >= f64::from(size.width) || y >= f64::from(size.height)
+pub fn panel_pointer(window: &WebviewWindow) -> Option<(f64, f64)> {
+  let point = window.cursor_position().ok()?;
+  let origin = window.inner_position().ok()?;
+  let scale = window.scale_factor().ok()?;
+  Some((
+    (point.x - f64::from(origin.x)) / scale,
+    (point.y - f64::from(origin.y)) / scale,
+  ))
 }
 
 #[cfg(test)]
