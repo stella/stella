@@ -5210,7 +5210,8 @@ fn marked_clipboard_contents(
   match origin {
     ClipboardWriteOrigin::History => contents.push(ClipboardContent::Other(
       INTERNAL_CLIPBOARD_FORMAT.to_string(),
-      Vec::new(),
+      // Windows does not write a format without data.
+      vec![1],
     )),
     ClipboardWriteOrigin::Concealed => contents.extend(concealed_clipboard_marks()),
     ClipboardWriteOrigin::New => {}
@@ -5277,6 +5278,20 @@ mod tests {
       &ClipboardWriteOrigin::New,
     ));
     assert!(!is_internal_clipboard_write(&formats));
+  }
+
+  #[test]
+  fn every_mark_carries_data_so_windows_writes_it() {
+    for origin in [
+      ClipboardWriteOrigin::History,
+      ClipboardWriteOrigin::Concealed,
+    ] {
+      let marks = marked_clipboard_contents(Vec::new(), &origin);
+      assert!(!marks.is_empty());
+      assert!(marks.iter().all(|mark| {
+        matches!(mark, ClipboardContent::Other(_, data) if !data.is_empty())
+      }));
+    }
   }
 
   #[test]
