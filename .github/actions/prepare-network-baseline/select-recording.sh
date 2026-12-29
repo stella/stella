@@ -133,3 +133,56 @@ fi
 if [[ "$recorded" == false ]]; then
   selection_log "committed bootstrap at merge base $base (recording unavailable)"
 fi
+# GitHub can answer with an old list of runs while a newer recording exists.
+readonly REREAD_PAUSES_SECONDS='5 15 30'
+# Over nine days of main (1,491 commits) the nearest recording was at most 35
+# commits back. Twice that bounds the requests of a check that is about to fail.
+readonly MAX_COMMITS_ASKED_BY_NAME=70
+# Called instead of failing when the selected recording is too old. Considers
+# the walked commits made at or after $1 (epoch seconds), newest first, through
+# the same checks: first those on a fresh list, then by the artifact's name.
+# Leaves recorded=false when none is accepted. Asks for each name only once.
+find_unlisted_recording() {
+  local window_start=$1 recent='' asked=$'\n' rereads=0 commits=0 named=0
+  local committed source pause
+  recorded=false
+  while read -r committed source; do
+    if [[ "$source" != "$base" ]] && ((committed >= window_start)); then
+      recent+="$source"$'\n'
+      commits=$((commits + 1))
+    fi
+  done <<<"$walk"
+  if ((commits == 0)); then
+    selection_log "no main commit between the recording limit and $base to ask for"
+    return
+  fi
+  for pause in $REREAD_PAUSES_SECONDS; do
+    sleep "$pause"
+    rereads=$((rereads + 1))
+    selection_source=$base
+    runs_page=0
+    candidates=''
+    all_runs_read=false
+    oldest_run_read=''
+    while [[ "$all_runs_read" == false ]] &&
+      [[ -z "$oldest_run_read" || $((window_start - RUN_CLOCK_SLACK_SECONDS)) -le "$oldest_run_read" ]]; do
+      read_recording_runs
+    done
+    while read -r source; do
+      if [[ -z "$source" || "$candidates" != *$'\n'"$source"$'\n'* || "$asked" == *$'\n'"$source"$'\n'* ]]; then
+        continue
+      fi
+      asked+="$source"$'\n'
+      load_recording "$source"
+      if [[ "$recorded" == true ]]; then return; fi
+    done <<<"$recent"
+  done
+  while read -r source; do
+    if [[ -z "$source" || "$asked" == *$'\n'"$source"$'\n'* ]]; then continue; fi
+    if ((named == MAX_COMMITS_ASKED_BY_NAME)); then break; fi
+    named=$((named + 1))
+    load_recording "$source"
+    if [[ "$recorded" == true ]]; then return; fi
+  done <<<"$recent"
+  selection_log "no recent recording found: list of recording runs read again $rereads times (it may itself be old), then $named of $commits recent main commits asked for by artifact name"
+}

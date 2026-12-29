@@ -48,11 +48,16 @@ if [[ "$purpose" == comparison && "$recorded" == true && "$recorded_source" != "
   # Main records daily and after each route change merges, so an older source
   # means recording has stalled; exempting everything since then would not.
   max_recording_lag_seconds=$((36 * 60 * 60))
-  lag=$(($(git show -s --format=%ct "$base") - $(git show -s --format=%ct "$since")))
+  base_committed=$(git show -s --format=%ct "$base")
+  since_committed=$(git show -s --format=%ct "$since")
+  lag=$((base_committed - since_committed))
   if ((lag > max_recording_lag_seconds)); then
-    echo "Network baseline: recording stale since $since" >>"$GITHUB_STEP_SUMMARY"
-    echo "Network baseline: recording stale since $since (${lag}s behind $base); record main before comparing" >&2
-    exit 1
+    find_unlisted_recording "$((base_committed - max_recording_lag_seconds))"
+    if [[ "$recorded" == false ]]; then
+      selection_log "recording stale since $since (${lag}s behind $base); if main has no newer recording, record it before comparing"
+      exit 1
+    fi
+    since=$recorded_source
   fi
 fi
 bun apps/web/scripts/network-baseline-route-tree.ts "$repository" "$since" "$base_tree"
