@@ -29,6 +29,7 @@ import {
   InboundPersistenceError,
   ingestInboundMail,
 } from "@/api/lib/email/inbound/ingest";
+import { INBOUND_MAIL_LIMITS } from "@/api/lib/email/inbound/limits";
 import { parseInboundMessage } from "@/api/lib/email/inbound/message";
 import { createInboundMailPersistence } from "@/api/lib/email/inbound/persistence";
 import {
@@ -769,6 +770,67 @@ if (!databaseUrl || !runPostgresTests) {
         },
       ]);
       expect(await records()).toHaveLength(2);
+    });
+
+    test("a forward is filed with as many files of its own as a message may have", async () => {
+      const files = Array.from(
+        { length: INBOUND_MAIL_LIMITS.attachmentCount },
+        (_, index) =>
+          `--outer\nContent-Type: text/plain\nContent-Disposition: attachment; filename="file-${index}.txt"\n\nFile ${index}\n`,
+      ).join("");
+      const filed = await deliver(
+        encode(
+          decode(await fixture("attached-forward.eml")).replace(
+            "--outer--",
+            () => `${files}--outer--`,
+          ),
+        ),
+        token,
+        verify,
+        persistWithDocuments(() => undefined),
+      );
+      expect(filed.isOk() && filed.value).toMatchObject([{ status: "filed" }]);
+      expect(await drops()).toHaveLength(0);
+      const links = await coverings();
+      expect(links).toHaveLength(1);
+      const attached = await fixtureScoped()(
+        async (tx) =>
+          await tx
+            .select({ on: correspondenceAttachments.correspondenceId })
+            .from(correspondenceAttachments)
+            .where(
+              eq(correspondenceAttachments.organizationId, organizationId),
+            ),
+      );
+      expect(attached).toHaveLength(INBOUND_MAIL_LIMITS.attachmentCount);
+      expect(new Set(attached.map(({ on }) => on))).toEqual(
+        new Set(links.map(({ coveringId }) => coveringId)),
+      );
+    });
+
+    test("the same words sent with two originals, or by themselves, are filed each time", async () => {
+      const raw = decode(await fixture("attached-forward.eml"))
+        .replace("Message-ID: <forward-wrapper@example.test>\n", "")
+        .replace("Date: Sat, 26 Sep 2026 12:00:00 +0000\n", "");
+      const other = raw
+        .replace("<original@outside.test>", "<another@outside.test>")
+        .replace("Original body.", "Another body.");
+      const alone = [
+        "From: Member <member@example.test>",
+        "To: Matter <matter@example.test>",
+        "Subject: Fwd: Original subject",
+        "Content-Type: text/plain; charset=UTF-8",
+        "",
+        "Please file this message.",
+      ].join("\n");
+      for (const message of [raw, other, alone, raw, other, alone]) {
+        expect((await deliver(encode(message))).isOk()).toBe(true);
+      }
+      const links = await coverings();
+      expect(links).toHaveLength(2);
+      expect(new Set(links.map(({ originalId }) => originalId)).size).toBe(2);
+      // Two originals, what came with each, and the message sent alone.
+      expect(await records()).toHaveLength(5);
     });
 
     test("a stored covering forwarded again becomes an original of its own, never a chain", async () => {
