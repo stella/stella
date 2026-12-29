@@ -69,6 +69,7 @@ import { resolveMcpSessionContext } from "@/api/mcp/context";
 import {
   type McpAccessRefusalError,
   McpAuthenticationError,
+  McpCredentialLimitedError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
   McpRunEndedError,
@@ -1117,6 +1118,15 @@ describe("handleMcpHttpRequest", () => {
         status: 401,
         message: "Invalid or expired token",
       },
+      McpCredentialLimitedError: {
+        error: () =>
+          new McpCredentialLimitedError({
+            message: "Over the limit",
+            retryAfterMs: 1500,
+          }),
+        status: 429,
+        message: "Too many requests with this API key. Try again shortly.",
+      },
       // Its own words reach the caller, which is told not to call again.
       McpRunEndedError: {
         error: () => new McpRunEndedError({ message: "This run has ended" }),
@@ -1133,7 +1143,7 @@ describe("handleMcpHttpRequest", () => {
       McpAccessRefusalError["_tag"],
       {
         error: () => McpAccessRefusalError;
-        status: 401 | 403;
+        status: 401 | 403 | 429;
         message: string;
       }
     >;
@@ -1160,6 +1170,10 @@ describe("handleMcpHttpRequest", () => {
           status: response.status,
           captured: captureErrorMock.mock.calls.length,
           observed: observeTransportFailureMock.mock.calls.length,
+          // Only a limited key is told when to come back, and is not asked
+          // for another credential.
+          retryAfter: response.headers.get("Retry-After"),
+          challenged: response.headers.has("WWW-Authenticate"),
           body: await readTestJson<McpJsonRpcFailure>(response),
         }).toEqual({
           tag,
@@ -1167,6 +1181,8 @@ describe("handleMcpHttpRequest", () => {
           status: refusal.status,
           captured: 0,
           observed: 0,
+          retryAfter: refusal.status === 429 ? "2" : null,
+          challenged: refusal.status !== 429,
           body: {
             error: { code: -32_001, message: refusal.message },
             id: 3,

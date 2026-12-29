@@ -2,19 +2,21 @@ import { API_KEY_TABLE_NAME, defaultKeyHasher } from "@better-auth/api-key";
 import type { ApiKey } from "@better-auth/api-key/types";
 import { safeJSONParse } from "@better-auth/core/utils/json";
 import type { AuthContext } from "better-auth";
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
+import { rootDb } from "@/api/db/root";
 import { runOutsideRouteEffect } from "@/api/http/route-effect-probe";
 import { getAuth, resolveCredentialMemberAdmission } from "@/api/lib/auth";
 import type { VerifyApiKey } from "@/api/lib/auth/api-key-endpoints";
 import {
   API_KEY_REFUSAL_REASON,
   type ApiKeyRefusalReason,
-  apiKeyVerificationRefusalReason,
   logApiKeyRefusal,
 } from "@/api/lib/auth/api-key-refusal-log";
+import { verifyApiKeyOutcome } from "@/api/lib/auth/api-key-verification";
 import type { ResolveCredentialMemberAuthorization } from "@/api/lib/auth/member-authorization";
 import {
   API_KEY_KIND,
@@ -35,7 +37,11 @@ import {
 import { brandActorSessionIdentity } from "@/api/lib/safe-id-boundaries";
 import type { McpSession } from "@/api/mcp/auth";
 import { getMcpResourceModeConfig, type McpMode } from "@/api/mcp/constants";
-import { McpAuthenticationError } from "@/api/mcp/errors";
+import {
+  McpAuthenticationError,
+  McpCredentialLimitedError,
+  McpTokenVerificationError,
+} from "@/api/mcp/errors";
 
 /**
  * Resolve a machine API key into the same authorization identity the JWT
@@ -77,6 +83,7 @@ const KEY_SELF_INSPECTION = "self_inspection";
 
 type MachineApiKeyDependencies = {
   verifyApiKey?: VerifyApiKey;
+  db?: Parameters<typeof verifyApiKeyOutcome>[0]["db"];
   resolveAuthorization?: ResolveCredentialMemberAuthorization;
   resolvePersonalPolicy?: typeof readPersonalApiKeyPolicy;
 };
@@ -124,6 +131,59 @@ const readMachineApiKey = async (
   };
 };
 
+const invalidMachineApiKey = () =>
+  new McpAuthenticationError({ message: "Invalid or expired API key" });
+
+/** The presented key once the plugin counted this use of it. */
+const meterMachineApiKey = async (
+  credential: string,
+  {
+    mode,
+    verifyApiKey,
+    db = rootDb,
+  }: {
+    mode: PresentedMachineApiKeyOptions["mode"];
+    verifyApiKey: MachineApiKeyDependencies["verifyApiKey"];
+    db: MachineApiKeyDependencies["db"];
+  },
+) => {
+  // The key's own use bookkeeping, not the route's effect.
+  const outcome = await runOutsideRouteEffect(
+    async () =>
+      await verifyApiKeyOutcome({
+        // Scoping to this configuration means a key minted under any other
+        // configuration fails here rather than being accepted as a machine key.
+        configId: MACHINE_API_KEY_CONFIG_ID,
+        key: credential,
+        verifyApiKey: () => verifyApiKey ?? getAuth().api.verifyApiKey,
+        db,
+        now: () => Temporal.Now.instant().epochMilliseconds,
+      }),
+  );
+  switch (outcome.status) {
+    case "valid":
+      return outcome.key;
+    case "refused":
+      logApiKeyRefusal({ reason: outcome.reason, mode });
+      throw invalidMachineApiKey();
+    case "limited":
+      throw new McpCredentialLimitedError({
+        message: "Too many requests with this API key. Try again shortly.",
+        ...(outcome.retryAfterMs === undefined
+          ? {}
+          : { retryAfterMs: outcome.retryAfterMs }),
+      });
+    case "undecided":
+      throw new McpTokenVerificationError({
+        message: "API key verification is temporarily unavailable",
+        cause: outcome.cause,
+      });
+    default:
+      outcome satisfies never;
+      return panic("Unhandled API key verification outcome");
+  }
+};
+
 type PresentedMachineApiKeyOptions = MachineApiKeyDependencies &
   ReadMachineApiKeyDependencies & {
     mode: McpMode | typeof KEY_SELF_INSPECTION;
@@ -136,6 +196,7 @@ const resolvePresentedMachineApiKey = async (
     mode,
     metering,
     verifyApiKey,
+    db,
     getAuthContext,
     clock,
     // The key's owner is admitted or refused by the MCP member lookup that
@@ -145,43 +206,23 @@ const resolvePresentedMachineApiKey = async (
     resolvePersonalPolicy = readPersonalApiKeyPolicy,
   }: PresentedMachineApiKeyOptions,
 ): Promise<MachineApiKeyCredential> => {
-  const verification =
+  const key =
     metering === "metered"
-      ? // The key's own use bookkeeping, not the route's effect.
-        await runOutsideRouteEffect(
-          async () =>
-            await (verifyApiKey ?? getAuth().api.verifyApiKey)({
-              body: {
-                // Scoping to this configuration means a key minted under any other
-                // configuration fails here rather than being accepted as a machine key.
-                configId: MACHINE_API_KEY_CONFIG_ID,
-                key: credential,
-              },
-            }),
-        )
-      : {
-          valid: true,
-          error: null,
-          key: await readMachineApiKey(credential, { getAuthContext, clock }),
-        };
+      ? await meterMachineApiKey(credential, { mode, verifyApiKey, db })
+      : await readMachineApiKey(credential, { getAuthContext, clock });
 
-  const metadata = v.safeParse(
-    machineApiKeyMetadataSchema,
-    verification.key?.metadata,
-  );
+  const metadata = v.safeParse(machineApiKeyMetadataSchema, key?.metadata);
   const rejectCredential = (
     reason: ApiKeyRefusalReason,
-    error = new McpAuthenticationError({
-      message: "Invalid or expired API key",
-    }),
+    error = invalidMachineApiKey(),
   ): McpAuthenticationError => {
     logApiKeyRefusal({
       reason,
       mode,
-      ...(verification.key
+      ...(key
         ? {
             key: {
-              start: verification.key.start,
+              start: key.start,
               ...(metadata.success ? { kind: metadata.output.kind } : {}),
             },
           }
@@ -190,13 +231,9 @@ const resolvePresentedMachineApiKey = async (
     return error;
   };
 
-  if (!verification.valid || !verification.key) {
-    throw rejectCredential(
-      apiKeyVerificationRefusalReason(verification.error?.code),
-    );
+  if (key === null) {
+    throw rejectCredential(API_KEY_REFUSAL_REASON.invalid);
   }
-
-  const { key } = verification;
 
   // `enabled` is surfaced separately from validity by the plugin; a revoked key
   // is disabled rather than deleted so its audit trail survives.
