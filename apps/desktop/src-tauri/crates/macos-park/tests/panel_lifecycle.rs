@@ -582,8 +582,8 @@ fn main() {
     editor.orderOut(None);
 
     // A page loaded in a window that was never shown, as the prewarmed editor
-    // is: nothing has made it first responder, and its field took the DOM focus
-    // out of sight. Presenting the window hands the page the keyboard.
+    // is: its field took the DOM focus out of sight. Presenting the window
+    // hands the page the keyboard.
     // SAFETY: initialized on the main thread and retained until after close;
     // disabling release-on-close prevents AppKit consuming that ownership.
     let prewarmed = unsafe {
@@ -630,7 +630,6 @@ fn main() {
       field_reports(&application, &page, "false false"),
       "a page nobody can see must not report the focus"
     );
-    assert!(!page_holds_keyboard());
     activation::remember_editing_window(
       main_thread,
       &prewarmed,
@@ -639,6 +638,10 @@ fn main() {
     // The first open and a reopen after the editor was hidden.
     for _ in 0..2 {
       hand_activation_to(&application, &previous_app);
+      // The window may hold the keyboard itself, whatever the page did while
+      // it was out of sight.
+      assert!(prewarmed.makeFirstResponder(None));
+      assert!(!page_holds_keyboard());
       let active = activated(&application, &prewarmed);
       assert!(page_holds_keyboard());
       if active {
