@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -6,11 +7,9 @@ import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
 import { templates } from "@/api/db/schema";
-import { createMockTextAdapter } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import { CAPABILITY_TOOL_HANDLERS } from "@/api/mcp/capability-tools";
 import type { McpMode } from "@/api/mcp/constants";
 import { SKILL_TOOL_SCOPE } from "@/api/mcp/gateway/mode-policy";
@@ -28,6 +27,7 @@ import {
   executeRowsSafeDb,
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { captureTemplateModel } from "@/api/tests/helpers/template-model";
 import {
   createTestIds,
   setupRlsTestData,
@@ -36,15 +36,18 @@ import {
 const state = createTestState({ file: import.meta.path, config: env });
 const ids = createTestIds();
 let db: Awaited<ReturnType<typeof initAgentAuthTestDb>>;
-let store: FakeS3;
+let store: FakeS3 | undefined;
 const { seedTemplate, inMatter, setPolicy } = createAiTextWork({
-  world: () => ({ db, ids, store }),
+  world: () => ({
+    db,
+    ids,
+    store: store ?? panic("Template store is not initialized"),
+  }),
 });
 const templateId = createSafeId<"template">();
 const slug = "lease-test";
 const body = "Check the special lease provision first.";
 const prompt = `Is this a lease? [Guide](${SKILL_REF_HREF_PREFIX}${slug})`;
-const inputs: string[] = [];
 
 // timeout: booting the complete PGlite schema can exceed the default hook budget.
 state.beforeAll(async () => {
@@ -55,8 +58,8 @@ state.beforeAll(async () => {
     .update(user)
     .set({ emailVerified: true })
     .where(eq(user.id, ids.userA1));
-  await setPolicy("off");
   store = startFakeS3();
+  await setPolicy("off");
   await insertTestSkill(db, {
     organizationId: ids.orgA,
     userId: ids.userA1,
@@ -78,24 +81,14 @@ state.beforeAll(async () => {
       },
     })
     .where(eq(templates.id, templateId));
-  registerTanStackMockTextAdapterFactory((modelId) => ({
-    ...createMockTextAdapter(modelId),
-    structuredOutput: async ({ chatOptions }) => {
-      inputs.push(JSON.stringify(chatOptions.messages));
-      const data = {
-        answers: [
-          { id: "answer", answer: { type: "noul", noul: 1 }, evidence: null },
-        ],
-      };
-      return { data, rawText: JSON.stringify(data) };
-    },
-  }));
 }, 60_000);
 
 afterAll(async () => {
-  registerTanStackMockTextAdapterFactory(createMockTextAdapter);
-  store.stop();
-  await releaseAgentAuthTestDb();
+  try {
+    store?.stop();
+  } finally {
+    await releaseAgentAuthTestDb();
+  }
 });
 
 const scopes = ["stella:read", "stella:templates", "stella:documents_write"];
@@ -164,9 +157,12 @@ for (const path of [
         label: "excluded mode",
       },
     ] as const)("$label", async ({ mode, grantedScopes, allowed }) => {
-      state.setConfig("USE_MOCK_AI", true);
       state.setConfig("REQUIRE_PERSONAL_AI_KEY", false);
-      inputs.length = 0;
+      const { prompts: inputs } = captureTemplateModel(state, {
+        answers: [
+          { id: "answer", answer: { type: "noul", noul: 1 }, evidence: null },
+        ],
+      });
       const caller = context(mode, grantedScopes);
       const create = path === "templates.fills.create";
       // Exercise the executor itself even when discovery hides it on this surface.
