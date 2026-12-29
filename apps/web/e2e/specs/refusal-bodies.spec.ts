@@ -87,7 +87,7 @@ test("a body nobody kept is reported as unread, never as a wrong body", async ({
   const { origin, close } = await startServer();
   try {
     const refused = page.waitForResponse(`${origin}/refused`);
-    await page.goto(`${origin}/stays`);
+    await page.goto(`${origin}/stays`, { waitUntil: "commit" });
     const refusal = await refused;
     const { bodyOf } = await keepRefusalBodies({
       page,
