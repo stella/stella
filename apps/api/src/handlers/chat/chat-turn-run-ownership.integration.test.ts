@@ -203,7 +203,11 @@ const produceUntilCut = ({
   chunks?: AsyncIterable<StreamChunk>;
   end?: "on-abort" | "after-chunks";
   execution: ChatTurnExecution;
-  heartbeat: { intervalMs: number; renewEvery: number };
+  heartbeat: {
+    accessTimeoutMs?: number;
+    intervalMs: number;
+    renewEvery: number;
+  };
   /** The database the run's heartbeat reads its turn through. */
   ownerDb?: SafeDb;
   ownership?: ChatTurnOwnership;
@@ -1050,12 +1054,18 @@ describe("a producing run's sender", () => {
   });
 
   /** A run and the looks it finished: each reads the turn, then the access. */
-  const watchedRun = async () => {
+  const watchedRun = async ({
+    accessTimeoutMs = 2000,
+  }: { accessTimeoutMs?: number } = {}) => {
     const { execution, threadId } = await seedRunningTurn();
     let reads = 0;
-    let accessReads: "answer" | "fail" = "answer";
+    let accessReads: "answer" | "fail" | "hang" = "answer";
     const ownerDb: SafeDb = async (callback, retry) => {
       const readsAccess = reads % 2 === 1;
+      if (readsAccess && accessReads === "hang") {
+        reads += 1;
+        return await Promise.withResolvers<never>().promise;
+      }
       const result =
         readsAccess && accessReads === "fail"
           ? Result.err(new DatabaseError({ message: "The database is away" }))
@@ -1065,14 +1075,15 @@ describe("a producing run's sender", () => {
     };
     const { response, run } = produceUntilCut({
       execution,
-      heartbeat: { intervalMs: 5, renewEvery: 3 },
+      heartbeat: { accessTimeoutMs, intervalMs: 5, renewEvery: 3 },
       ownerDb,
       threadId,
     });
     const { signal } = run.control.abortController;
     return {
+      execution,
       signal,
-      setAccessReads: (next: "answer" | "fail") => {
+      setAccessReads: (next: "answer" | "fail" | "hang") => {
         accessReads = next;
       },
       /** Whether the run goes on after two whole looks from now. */
@@ -1143,6 +1154,27 @@ describe("a producing run's sender", () => {
     try {
       await make();
       expect(await watched.staysAfterTwoLooks()).toBe(true);
+    } finally {
+      await watched.stop();
+    }
+  });
+
+  test("renews the lease while the look at their access gives no answer", async () => {
+    const watched = await watchedRun({ accessTimeoutMs: 20 });
+    try {
+      watched.setAccessReads("hang");
+      expect(await watched.staysAfterTwoLooks()).toBe(true);
+      await expireLease(watched.execution.id);
+      const expired = (await readTurn(watched.execution.id)).leaseExpiresAt;
+      await waitForExternalState({
+        description: "a beat after the hanging look renews the lease",
+        intervalMs: 5,
+        read: async () => {
+          const { leaseExpiresAt } = await readTurn(watched.execution.id);
+          return (leaseExpiresAt?.getTime() ?? 0) > (expired?.getTime() ?? 0);
+        },
+      });
+      expect(watched.signal.aborted).toBe(false);
     } finally {
       await watched.stop();
     }

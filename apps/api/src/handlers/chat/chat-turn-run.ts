@@ -221,6 +221,11 @@ type ChatTurnRunHeartbeat = {
   intervalMs: number;
   /** Every how many beats the run renews its lease instead of only reading. */
   renewEvery: number;
+  /**
+   * How long a beat waits for its sender's access. Beats run one after the
+   * other, so a read without an answer must not hold back the next renewal.
+   */
+  accessTimeoutMs?: number;
 };
 
 /**
@@ -230,6 +235,7 @@ type ChatTurnRunHeartbeat = {
 const CHAT_TURN_RUN_HEARTBEAT = {
   intervalMs: 5000,
   renewEvery: 4,
+  accessTimeoutMs: 2000,
 } as const satisfies ChatTurnRunHeartbeat;
 
 const DURABILITY_FAILED_SINK = failureSink({
@@ -1192,16 +1198,30 @@ export class ChatTurnRun {
 
   /**
    * End the turn as their own stop would once its sender lost what it started
-   * with. Only an answer ends it: after a failed read the next beat asks again.
+   * with. Only an answer ends it: after a failed read, or one that gave no
+   * answer in time, the next beat asks again.
    */
   private async stopWithoutAccess(isStopped: () => boolean): Promise<void> {
-    const { safeDb, sender, userId, workspaceId } = this.options.owner;
-    const access = await readChatSenderAccess({
-      safeDb,
-      sender,
-      userId,
-      workspaceId,
-    });
+    const {
+      heartbeat: {
+        accessTimeoutMs = CHAT_TURN_RUN_HEARTBEAT.accessTimeoutMs,
+      } = CHAT_TURN_RUN_HEARTBEAT,
+      owner: { safeDb, sender, userId, workspaceId },
+    } = this.options;
+    const answered = await Result.tryPromise(
+      async () =>
+        await withTimeout(
+          async () =>
+            await readChatSenderAccess({
+              safeDb,
+              sender,
+              userId,
+              workspaceId,
+            }),
+          { label: "chat turn sender access", timeoutMs: accessTimeoutMs },
+        ),
+    );
+    const access = Result.isError(answered) ? answered : answered.value;
     if (isStopped()) {
       return;
     }
