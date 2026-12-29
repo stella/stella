@@ -883,6 +883,7 @@
       "title": "Jogszabályi hivatkozások formázása"
     },
     "cleanup": {
+      "appType": "Az alkalmazás típusát osztja meg, a nevét nem.",
       "description": "Kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez.",
       "descriptionCloud": "A stella AI emellett kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez.",
       "title": "Javítás AI-jal",
@@ -903,12 +904,13 @@
       "withdrawn": "A választott modell már nem érhető el, ezért a javítás az automatikus beállítást használja."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "A szöveg a Claude Code-hoz és néha a felhőbe kerül.",
       "cloud": "Felhő",
       "cloudDescription": "A szöveg – nem a hang – a saját szavakkal, az utasításaival és az alább megosztottakkal együtt a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához kerül; a stella nem tárolja.",
-      "computer": "Az Ön számítógépe",
-      "computerDescription": "A szöveg – nem a hang – a saját szavakkal, az utasításaival és az alább megosztottakkal együtt az ezen a számítógépen futó Claude Code-on keresztül a saját Claude-fiókjába kerül. Ha a Claude Code nem használható, vagy túl sokáig dolgozik, mindez a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához kerül; a stella nem tárolja.",
+      "computerDescription": "A Claude Code a saját Claude-fiókját használja. Ha 1,5 másodpercen belül nem válaszol vagy hibát jelez, a stella a szervezete AI-szolgáltatójának is elküldi a szöveget. Így mindkét szolgáltatás megkaphatja. A hangfelvétel nélkül küldi el a szöveget, a saját szavakkal, az utasításokkal és az alább megosztott környezettel együtt. A stella nem tárolja a szöveget.",
       "lastInCloud": "A legutóbbi javítás a felhőben futott.",
-      "nowInCloud": "A javítás egyelőre a felhőben fut.",
+      "modelCloud": "Ezzel a modellel a szöveg a felhőbe kerül.",
+      "nowInCloud": "A szöveg a felhőbe kerül.",
       "reason": {
         "answerRefused": "A Claude Code válasza nem volt használható.",
         "failed": "A Claude Code nem válaszolt.",
@@ -944,10 +946,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Legfeljebb {limit, number} karakter abból a dokumentumból, amelyben dolgozik, hogy a diktálás illeszkedjen az íráshoz.",
+        "summary": "Legfeljebb {limit, number} karakter.",
         "title": "A kurzor előtti szöveg megosztása"
       },
       "windowTitle": {
         "description": "Segít megkülönböztetni a szerződést a feljegyzéstől. Az ablakcímek ügyfél- vagy ügyneveket tartalmazhatnak.",
+        "summary": "A címben ügyfél vagy ügy neve is szerepelhet.",
         "title": "Az ablak címének megosztása"
       }
     },

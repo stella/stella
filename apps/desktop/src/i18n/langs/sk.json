@@ -883,6 +883,7 @@
       "title": "Formátovať právne citácie"
     },
     "cleanup": {
+      "appType": "Zdieľa sa typ aplikácie, nie jej názov.",
       "description": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "descriptionCloud": "stella AI navyše opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "title": "Upraviť pomocou AI",
@@ -903,12 +904,13 @@
       "withdrawn": "Zvolený model už nie je k dispozícii, úprava preto beží automaticky."
     },
     "cleanupPlace": {
+      "claudeAndCloud": "Text smeruje do Claude Code a niekedy aj do cloudu.",
       "cloud": "Cloud",
       "cloudDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
-      "computer": "Váš počítač",
-      "computerDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez Claude Code na tomto počítači do vášho vlastného účtu Claude. Keď sa Claude Code nedá použiť alebo mu to trvá príliš dlho, odošle sa to isté cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
+      "computerDescription": "Claude Code používa váš účet Claude. Ak do 1,5 sekundy neodpovie alebo ohlási chybu, stella odošle text aj poskytovateľovi AI vašej organizácie. Text potom môžu dostať obe služby. Odosiela sa text bez zvuku spolu s vlastnými slovami, pokynmi a kontextom, ktorý zdieľate nižšie. stella ho neukladá.",
       "lastInCloud": "Posledná úprava prebehla v cloude.",
-      "nowInCloud": "Úprava zatiaľ beží v cloude.",
+      "modelCloud": "S týmto modelom sa text odosiela do cloudu.",
+      "nowInCloud": "Váš text sa odosiela do cloudu.",
       "reason": {
         "answerRefused": "Odpoveď z Claude Code sa nedala použiť.",
         "failed": "Claude Code neodpovedal.",
@@ -944,10 +946,12 @@
     "context": {
       "textBeforeCursor": {
         "description": "Najviac {limit, number} znakov dokumentu, v ktorom ste, aby diktát nadviazal na to, čo píšete.",
+        "summary": "Najviac {limit, number} znakov.",
         "title": "Zdieľať text pred kurzorom"
       },
       "windowTitle": {
         "description": "Pomôže odlíšiť zmluvu od internej poznámky. Názvy okien môžu obsahovať mená klientov alebo názvy spisov.",
+        "summary": "Názvy okien môžu obsahovať mená klientov alebo názvy spisov.",
         "title": "Zdieľať názov okna"
       }
     },
