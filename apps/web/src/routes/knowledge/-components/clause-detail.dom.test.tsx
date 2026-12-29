@@ -1027,10 +1027,7 @@ test("a variant is not deleted when the answer is that its clause is missing", a
 test("a deleted clause leaves its lists refreshed and never reads itself again", async () => {
   const clause = await mountClause();
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.actions }),
-  );
-  fireEvent.click(
-    await screen.findByRole("menuitem", {
+    screen.getByRole("button", {
       name: messages.clauses.deleteClause,
     }),
   );
@@ -1049,10 +1046,7 @@ test("a clause deleted without an answer is read again and no longer editable", 
   const clause = await mountClause();
   clause.loseAnswer((method) => method === "DELETE");
   fireEvent.click(
-    screen.getByRole("button", { name: messages.common.actions }),
-  );
-  fireEvent.click(
-    await screen.findByRole("menuitem", {
+    screen.getByRole("button", {
       name: messages.clauses.deleteClause,
     }),
   );

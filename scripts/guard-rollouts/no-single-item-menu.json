@@ -1,0 +1,19 @@
+{
+  "id": "no-single-item-menu",
+  "rules": ["no-single-item-menu/no-single-item-menu"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-single-item-menu/no-single-item-menu",
+    "apps/web/src",
+    "packages"
+  ]
+}

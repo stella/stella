@@ -8,7 +8,6 @@ import { CalendarCell } from "@stll/ui/calendar-primitives";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
 import { PlusIcon, SquareCheckIcon } from "@stll/ui/icons";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { cn } from "@stll/ui/utils";
 
 import { withDropAnnouncementData } from "@/components/drag-and-drop-live-region.logic";
@@ -148,26 +147,15 @@ export const CalendarDayCell = ({
           {dayNum}
         </span>
         {isEditable && (
-          <Menu>
-            <MenuTrigger
-              aria-label={t("common.add")}
-              render={
-                <Button
-                  className="opacity-0 transition-opacity group-hover/day:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
-                  size="icon-xs"
-                  variant="muted"
-                />
-              }
-            >
-              <PlusIcon className="size-3.5" />
-            </MenuTrigger>
-            <MenuPopup>
-              <MenuItem onClick={() => onCreate("task")}>
-                <SquareCheckIcon />
-                {t("tasks.newTask")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+          <Button
+            aria-label={t("tasks.newTask")}
+            className="opacity-0 transition-opacity group-hover/day:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            onClick={() => onCreate("task")}
+            size="icon-xs"
+            variant="muted"
+          >
+            <PlusIcon className="size-3.5" />
+          </Button>
         )}
       </div>
 

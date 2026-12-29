@@ -21,7 +21,6 @@ import { Field, FieldLabel } from "@stll/ui/field";
 import { FileInput } from "@stll/ui/file-input";
 import {
   ChevronDownIcon,
-  EllipsisIcon,
   PlusIcon,
   Trash2Icon,
   UploadIcon,
@@ -182,27 +181,16 @@ export const DocumentDesignLibrary = ({
   };
   const removeButton = (item: Removal) =>
     catalog.canManage && (
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              aria-label={t("common.actions")}
-              size="icon-sm"
-              variant="ghost"
-              disabled={writes.saving}
-              disabledReason={t("common.saving")}
-            />
-          }
-        >
-          <EllipsisIcon />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <MenuItem onClick={() => setTarget(item)}>
-            <Trash2Icon />
-            {t("common.remove")}
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
+      <Button
+        aria-label={t("common.removeNamed", { name: item.name })}
+        disabled={writes.saving}
+        disabledReason={t("common.saving")}
+        onClick={() => setTarget(item)}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <Trash2Icon />
+      </Button>
     );
   const addStyle = styleActions && (
     <Menu>

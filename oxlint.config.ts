@@ -816,6 +816,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-checkbox-in-settings-row.fixture.tsx", [
     "no-checkbox-in-settings-row/no-checkbox-in-settings-row",
   ]),
+  fixtureRuleOverride("no-single-item-menu.fixture.tsx", [
+    "no-single-item-menu/no-single-item-menu",
+  ]),
   fixtureRuleOverride("require-entity-actions-row.fixture.tsx", [
     "require-entity-actions-row/require-entity-actions-row",
   ]),
@@ -2374,6 +2377,7 @@ const config = {
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
+    "./.oxlint-plugins/no-single-item-menu.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",
     "./.oxlint-plugins/require-panel-query-activation.ts",
     "./.oxlint-plugins/require-timestamp-tooltip.ts",
@@ -9741,6 +9745,19 @@ const config = {
         "require-panel-query-activation/require-panel-query-activation":
           "error",
         "require-timestamp-tooltip/require-timestamp-tooltip": "error",
+      },
+    },
+    {
+      // Fixture pages draw a popup to measure it, not to offer a choice.
+      files: ["apps/**/*.tsx", "packages/**/*.tsx"],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/__tests__/**",
+        "**/__fixtures__/**",
+        "packages/ui/src/components/fixtures/**",
+      ],
+      rules: {
+        "no-single-item-menu/no-single-item-menu": "error",
       },
     },
     {

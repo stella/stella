@@ -11,13 +11,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  HistoryIcon,
-  MoreHorizontalIcon,
-  Trash2Icon,
-  TriangleAlertIcon,
-} from "@stll/ui/icons";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { HistoryIcon, Trash2Icon, TriangleAlertIcon } from "@stll/ui/icons";
 
 import Tooltip from "@/components/tooltip";
 import type { PaneSaveStatus } from "@/features/knowledge/playbook-editor/playbook-editor-sync.logic";
@@ -197,29 +191,15 @@ export const PlaybookEditorToolbar = ({
       <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
         {isEdit && canDelete && (
           <AlertDialog onOpenChange={onDeleteOpenChange} open={deleteOpen}>
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("common.actions")}
-                    size="icon-sm"
-                    type="button"
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon />
-              </MenuTrigger>
-              <MenuPopup>
-                <MenuItem
-                  variant="destructive"
-                  onClick={() => onDeleteOpenChange(true)}
-                >
-                  <Trash2Icon />
-                  {t("knowledge.playbooks.deletePlaybook")}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+            <Button
+              aria-label={t("knowledge.playbooks.deletePlaybook")}
+              onClick={() => onDeleteOpenChange(true)}
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+            >
+              <Trash2Icon />
+            </Button>
             <AlertDialogPopup>
               <AlertDialogHeader>
                 <AlertDialogTitle>

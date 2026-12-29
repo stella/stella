@@ -20,7 +20,7 @@ import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useExternalSyncEffect, useMountLayoutEffect } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { Heading } from "@stll/ui/heading";
-import { EllipsisIcon, XIcon } from "@stll/ui/icons";
+import { PanelRightIcon, XIcon } from "@stll/ui/icons";
 import {
   ListItem,
   ListItemActions,
@@ -29,7 +29,6 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 import { MatterIcon } from "@stll/ui/matter-icon";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -298,7 +297,7 @@ export const Opened = (props: ItemProps & { onClose: () => void }) =>
     <Panel {...props} />
   );
 
-// Keep the quiet action measurable after it moves to the menu. The remaining
+// Keep the quiet action measurable after it moves to the header. The remaining
 // controls may wrap on their own, especially for a long acknowledgement.
 const taskActionsOverflow = (bar: HTMLDivElement) => {
   const style = getComputedStyle(bar);
@@ -338,7 +337,7 @@ const Panel = ({
   const t = useTranslations();
   const panelRef = useRef<HTMLElement>(null);
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
-  const inMenu = useLayoutMeasurement(
+  const inHeader = useLayoutMeasurement(
     footer,
     taskActionsOverflow,
     [row, props.view, t],
@@ -383,26 +382,16 @@ const Panel = ({
         <span className="text-muted-foreground inline-flex min-w-0 items-center gap-1.5 text-sm">
           <Matter row={row} />
         </span>
-        {row.type === INBOX_ITEM_TYPE.TASK && row.workspaceId && inMenu && (
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  className="ms-auto"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={t("common.actions")}
-                />
-              }
-            >
-              <EllipsisIcon />
-            </MenuTrigger>
-            <MenuPopup>
-              <MenuItem onClick={inspectTask}>
-                {t("inbox.personal.openTask")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+        {row.type === INBOX_ITEM_TYPE.TASK && row.workspaceId && inHeader && (
+          <Button
+            aria-label={t("inbox.personal.openTask")}
+            className="ms-auto"
+            onClick={inspectTask}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <PanelRightIcon />
+          </Button>
         )}
         <Button
           aria-label={t("common.close")}
@@ -464,7 +453,7 @@ const Panel = ({
       {row.type === INBOX_ITEM_TYPE.TASK ? (
         <ItemActions
           {...props}
-          taskPanel={{ setFooter, inspectTask, inMenu }}
+          taskPanel={{ setFooter, inspectTask, inHeader }}
         />
       ) : (
         signal && <ItemActions {...props} signal={signal} chosen={date} />
