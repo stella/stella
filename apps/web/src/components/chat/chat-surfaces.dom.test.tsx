@@ -21,6 +21,11 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
+import {
+  refuseSend,
+  SEND_FAILURES,
+  type SendFailure,
+} from "@/__fixtures__/chat-send-refusal";
 import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import {
   isDisabledControl,
@@ -267,6 +272,7 @@ const answered = () =>
   );
 
 type ServeOptions = {
+  refusal?: SendFailure;
   thread: ServedThread;
   /** Whether the read that says if AI can run succeeds, at each read. */
   availability?: () => "read" | "failed" | Promise<"read" | "failed">;
@@ -280,6 +286,7 @@ type ServeOptions = {
 
 const serve = ({
   thread,
+  refusal,
   availability = () => "read",
   ai = aiAvailableResponse(),
   newThreadRead,
@@ -291,6 +298,9 @@ const serve = ({
       const { pathname } = new URL(request.url);
       if (/\/chat\/threads\/[^/]+\/messages$/u.test(pathname)) {
         threadReads.push(pathname);
+        if (refusal && turns.length > 0) {
+          return await refuseSend(refusal);
+        }
         return Response.json(
           thread.type === "new"
             ? await (newThreadRead ?? newThread())
@@ -331,6 +341,9 @@ const serve = ({
       }
       if (pathname.endsWith("/v1/chat") && request.method === "POST") {
         turns.push(await request.json());
+        if (refusal) {
+          return await refuseSend(refusal);
+        }
         const answer = await answerTurn();
         if (answer !== undefined) {
           return answer;
@@ -734,6 +747,58 @@ test.each(COMPOSER_SURFACES)(
 
     await testing.waitFor(() => expect(turns).toHaveLength(1));
     expect(JSON.stringify(turns.at(0))).toContain("When does the lease end?");
+  },
+);
+
+const recoverySurfaces: readonly Surface[] = [
+  ...STORED_CHAT_SURFACES,
+  {
+    surface: "the matter chat",
+    element: () => (
+      <ChatThreadPage
+        threadRef={{
+          scope: "workspace",
+          threadId: THREAD_ID,
+          workspaceId: "00000000-0000-7000-8000-0000000000a2",
+        }}
+      />
+    ),
+  },
+];
+
+test.each(
+  recoverySurfaces.flatMap((surface) =>
+    SEND_FAILURES.map(({ refusal }) => ({ ...surface, refusal })),
+  ),
+)(
+  "$surface keeps the draft with its file after $refusal",
+  async ({ element, refusal }) => {
+    serve({ thread: { type: "stored", usedAnonymization: false }, refusal });
+    await openSurface(element);
+    await write(QUESTION);
+    const textbox =
+      testing.screen
+        .getAllByRole("textbox")
+        .find((box) => "editor" in box && box.editor instanceof Editor) ??
+      panic("Composer missing");
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(
+      new File(["one"], "lease.txt", { type: "text/plain" }),
+    );
+    testing.fireEvent.drop(textbox, { dataTransfer });
+    await pressWhenEnabled(() =>
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt }),
+    );
+    await testing.waitFor(() => {
+      expect(turns.length).toBeGreaterThan(0);
+      expect(textbox.textContent).toContain(QUESTION);
+      expect(testing.screen.getAllByText("lease.txt").length).toBeGreaterThan(
+        0,
+      );
+    });
+    expect(
+      testing.screen.queryByRole("button", { name: messages.chat.resend }),
+    ).toBeNull();
   },
 );
 

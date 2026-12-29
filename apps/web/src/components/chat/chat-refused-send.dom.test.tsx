@@ -14,6 +14,11 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
+import {
+  refuseSend,
+  SEND_FAILURES,
+  type SendFailure,
+} from "@/__fixtures__/chat-send-refusal";
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import type { ChatSendPlace } from "@/components/chat/chat-send-gate";
@@ -38,7 +43,8 @@ globalThis.fetch = Object.assign(
 
 const { ChatClient } = await import("@tanstack/ai-client");
 const { act } = await import("react");
-const { cleanup, waitFor, within } = await import("@testing-library/react");
+const { cleanup, fireEvent, waitFor, within } =
+  await import("@testing-library/react");
 const { openChatThreadDomPage } =
   await import("@/components/chat/chat-thread-dom-page");
 const {
@@ -133,7 +139,7 @@ type Server = {
   unexpected: string[];
 };
 
-const serve = (history: StoredMessage[]) => {
+const serve = (history: StoredMessage[], refusal?: SendFailure) => {
   const state: Server = {
     allowed: false,
     answers: Promise.resolve(undefined),
@@ -155,6 +161,11 @@ const serve = (history: StoredMessage[]) => {
       request.method === "GET" &&
       url.pathname === `/v1/chat/threads/${THREAD_ID}/messages`
     ) {
+      // The follow-up read may itself be unavailable, as it is when the
+      // browser has moved to another organization or gone offline.
+      if (refusal !== undefined && !state.allowed && state.posted.length > 0) {
+        return await refuseSend(refusal);
+      }
       return Response.json({
         activeSkill: null,
         activeTurnId: null,
@@ -215,6 +226,9 @@ const serve = (history: StoredMessage[]) => {
       state.revision += 1;
       await state.answers;
       if (!state.allowed) {
+        if (refusal !== undefined) {
+          return await refuseSend(refusal);
+        }
         return Response.json(
           {
             code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
@@ -556,6 +570,92 @@ test("a send refused before it is stored leaves the page for the composer, and i
   expect(page.getByText("First answer.")).toBeDefined();
   expect(server.unexpected).toEqual([]);
 });
+
+test.each(SEND_FAILURES)(
+  "a draft kept after $refusal leaves the earlier answer intact",
+  async ({ refusal: kind }) => {
+    const earlier = [
+      stored(FIRST_ID, "user", "First question"),
+      stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+    ];
+    const server = serve(earlier, kind);
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      threadId: THREAD_ID,
+    });
+    const send = async () =>
+      await live
+        .session()
+        .sendMessage(
+          { content: REFUSED_TEXT, id: toSafeId<"chatMessage">(REFUSED_ID) },
+          live.session().sendDestinationOf("send"),
+        );
+    await act(async () => {
+      expect(await send()).toEqual(CHAT_SEND_KEPT);
+    });
+    const page = within(live.view.container);
+    expect(page.getByText("First answer.")).toBeDefined();
+    expect(server.stored).toEqual(earlier);
+    const attempts = server.posted.length;
+    expect(attempts).toBeGreaterThan(0);
+    expect(new Set(server.posted.map(messageIdOf))).toEqual(
+      new Set([REFUSED_ID]),
+    );
+    server.allowed = true;
+    const resend = page.queryByRole("button", { name: "Resend" });
+    if (resend !== null) {
+      await act(async () => {
+        fireEvent.click(resend);
+      });
+      await waitFor(() => expect(server.posted).toHaveLength(attempts + 1));
+    } else {
+      await act(async () => {
+        expect(await send()).toEqual(CHAT_SEND_SENT);
+      });
+    }
+    const recovered = server.posted.slice(attempts);
+    expect(recovered.map(intentOf)).toEqual([undefined]);
+    expect(recovered.map(messageIdOf)).toEqual([REFUSED_ID]);
+    await waitFor(() => expect(page.getByText(ANSWER)).toBeDefined());
+    expect(page.getByText("First answer.")).toBeDefined();
+    expect(server.stored.slice(0, 2)).toEqual(earlier);
+    expect(server.stored.map(({ id }) => id)).toEqual([
+      FIRST_ID,
+      FIRST_ANSWER_ID,
+      REFUSED_ID,
+      ANSWER_ID,
+    ]);
+    expect(server.unexpected).toEqual([]);
+  },
+);
+
+test.each(SEND_FAILURES)(
+  "a new chat keeps its first draft and files after $refusal",
+  async ({ refusal: kind }) => {
+    const server = serve([], kind);
+    const answer = Promise.withResolvers<undefined>();
+    server.answers = answer.promise;
+    const composer = createRecordedState<ChatEditorController>("The composer");
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      renderComposer: () => <Composer onController={composer.record} />,
+      threadId: THREAD_ID,
+      routeHandoff: await messageWithEverything(),
+    });
+    const held = await composer.after(
+      async () => await act(async () => answer.resolve(undefined)),
+      (current) =>
+        current.editor?.getText().includes(REFUSED_TEXT) === true
+          ? current
+          : undefined,
+    );
+    expect(await heldBy(held)).toMatchObject(EVERYTHING);
+    expect(server.stored).toEqual([]);
+    expect(
+      within(live.view.container).queryByRole("button", { name: "Resend" }),
+    ).toBeNull();
+  },
+);
 
 const OPEN: ChatSendPlace = { type: "open", runTarget: CHAT_CLOUD_RUN_TARGET };
 
