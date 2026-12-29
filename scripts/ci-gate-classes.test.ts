@@ -13,7 +13,7 @@ const Step = v.object({
   "continue-on-error": v.optional(v.union([v.boolean(), v.string()])),
 });
 const Workflow = v.object({
-  jobs: v.record(v.string(), v.object({ steps: v.optional(v.unknown()) })),
+  jobs: v.record(v.string(), v.looseObject({ steps: v.optional(v.unknown()) })),
 });
 
 const parsed = v.parse(
@@ -105,21 +105,43 @@ test("correctness guards are never classed or softened in any job", () => {
   }
 });
 
-test("native checkout retries use the same inputs and fail the job on a second failure", () => {
+test("checkout retries read the same source and fail the job on a second failure", () => {
+  const LIMIT = "first-attempt-timeout-seconds";
   for (const [job, gate] of Object.entries(CI_GATES)) {
     if (!gate.steps?.["Checkout"]) {
       continue;
     }
+    const definition = v.parse(
+      v.looseObject({ "runs-on": v.string() }),
+      parsed.jobs[job],
+    );
     const [first, retry, ...rest] = v.parse(
       v.array(v.looseObject({})),
-      parsed.jobs[job]?.steps,
+      definition["steps"],
     );
-    expect(first, job).toMatchObject({
+    // The shared checkout ends slow downloads on Linux only.
+    const limited = definition["runs-on"].startsWith("ubuntu-");
+    const source = Object.fromEntries(
+      Object.entries(v.parse(v.looseObject({}), first?.["with"])).filter(
+        ([name]) => name !== LIMIT,
+      ),
+    );
+    expect(source, job).toMatchObject({
+      "persist-credentials": false,
+      // Everything in one download, as the plain checkout does.
+      ...(limited && { filter: "" }),
+    });
+    expect(first, job).toEqual({
+      name: "Checkout",
       id: "checkout",
-      uses: expect.stringMatching(/^actions\/checkout@/u),
       "timeout-minutes": 3,
       "continue-on-error": true,
-      with: { "persist-credentials": false },
+      uses: expect.stringMatching(
+        limited
+          ? /^stella\/\.github\/actions\/partial-clone-checkout@/u
+          : /^actions\/checkout@/u,
+      ),
+      with: { ...source, ...(limited && { [LIMIT]: "60" }) },
     });
     expect(retry, job).toEqual({
       name: "Retry checkout",
@@ -127,7 +149,7 @@ test("native checkout retries use the same inputs and fail the job on a second f
       if: `\${{ !cancelled() && steps.checkout.outcome != 'success' }}`,
       "timeout-minutes": 3,
       uses: first?.["uses"],
-      with: first?.["with"],
+      with: { ...source, ...(limited && { [LIMIT]: "100" }) },
     });
     for (const step of rest) {
       const condition = step["if"];

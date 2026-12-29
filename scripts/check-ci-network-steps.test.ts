@@ -219,6 +219,20 @@ describe("comparison blob prefetch", () => {
     ]);
   });
 
+  test("a checkout with an empty filter has every blob it needs", () => {
+    const withFilter = (filter: string) =>
+      check(
+        files(`${historyCheckout}          filter: ${filter}
+      - name: Compare with the base
+        run: bun scripts/compare.ts
+`),
+      ).errors.length;
+
+    expect(withFilter('""')).toBe(0);
+    expect(withFilter("blob:none")).toBe(1);
+    expect(withFilter(`\${{ inputs.filter }}`)).toBe(1);
+  });
+
   test("a prefetch right after the checkout passes", () => {
     const report = check(
       files(`${historyCheckout}${prefetchStep}      - name: Compare with the base
@@ -1514,6 +1528,55 @@ describe("checkout retry budget", () => {
     expect(job({ limit, checkoutLimit: CHECKOUT_RETRY_MINUTES - 1 })).toEqual([
       expect.stringContaining("drop the step's timeout-minutes"),
     ]);
+  });
+
+  test("a checkout with a download limit needs time for that and one more", () => {
+    const pair = (seconds: unknown, minutes: number) =>
+      check({
+        [WORKFLOW]: JSON.stringify({
+          on: "pull_request",
+          jobs: {
+            build: {
+              "runs-on": "ubuntu-latest",
+              "timeout-minutes": 60,
+              steps: ["Checkout", "Retry checkout"].map((name, index) => ({
+                name,
+                ...(index === 1 && {
+                  if: "steps.checkout.outcome != 'success'",
+                }),
+                uses: CHECKOUT,
+                "timeout-minutes": minutes,
+                with: {
+                  filter: "",
+                  "first-attempt-timeout-seconds": seconds,
+                },
+              })),
+            },
+          },
+        }),
+      }).errors;
+
+    expect(pair("60", 3)).toEqual([]);
+    expect(pair("100", 3)).toEqual([]);
+    expect(pair("101", 3)).toHaveLength(1);
+    for (const unlimited of ["0", `\${{ inputs.seconds }}`, undefined]) {
+      expect(pair(unlimited, 3)).toHaveLength(1);
+      expect(pair(unlimited, CHECKOUT_RETRY_MINUTES)).toEqual([]);
+    }
+  });
+
+  test("a checkout with a deadline counts beside one without", () => {
+    const steps = [
+      {
+        name: "Checkout sources",
+        uses: CHECKOUT,
+        "timeout-minutes": 3,
+        with: { "first-attempt-timeout-seconds": "60" },
+      },
+    ];
+    const needed = CHECKOUT_RETRY_MINUTES + 3 + 1;
+    expect(job({ limit: needed, steps })).toEqual([]);
+    expect(job({ limit: needed - 1, steps })).toHaveLength(1);
   });
 
   test("the measured shard deadline counts with its longest value", () => {
