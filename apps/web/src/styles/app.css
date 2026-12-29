@@ -75,7 +75,8 @@
   flex: 1;
   flex-direction: column;
   gap: calc(var(--spacing) * 10);
-  padding-block: calc(var(--spacing) * 10);
+  padding-block: calc(var(--spacing) * 10)
+    calc(var(--spacing) * 10 + env(safe-area-inset-bottom));
 
   @variant lg {
     --auth-anchor: clamp(7rem, calc(50dvh - 16rem), 9rem);

@@ -178,6 +178,31 @@ test("OAuth consent keeps its decision in view on a laptop and a phone", async (
         ratio: 1,
       });
     }
+    if (!desktop) {
+      // On a phone the page is the only thing that scrolls, so a swipe that
+      // starts anywhere reaches the answers under the full list.
+      await page.getByRole("button", { name: /^Show all/u }).click();
+      const allow = page.getByRole("button", { name: "Allow" });
+      await expect(allow).not.toBeInViewport({ ratio: 1 });
+      await page.mouse.move(viewport.width / 2, viewport.height / 2);
+      await page.mouse.wheel(0, 2000);
+      for (const name of ["Allow", "Decline"]) {
+        await expect(page.getByRole("button", { name })).toBeInViewport({
+          ratio: 1,
+        });
+      }
+      const scrollers = await page.evaluate(
+        () =>
+          [...document.querySelectorAll("body *")].filter(
+            (element) => element.scrollTop > 0,
+          ).length,
+      );
+      expect(scrollers).toBe(0);
+      await expect(
+        page.locator('[data-slot="scroll-area-scrollbar"]:visible'),
+      ).toHaveCount(0);
+      await page.mouse.wheel(0, -2000);
+    }
     await csp.assertClean();
     // A registered client is unverified: its own name, no product mark.
     const warning = page.getByRole("button", {
