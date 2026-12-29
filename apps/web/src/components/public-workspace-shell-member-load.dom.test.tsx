@@ -30,6 +30,9 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
+    if (new URL(request.url).pathname.endsWith("/search/hits")) {
+      return Response.json({ hits: [], nextCursor: null });
+    }
     if (new URL(request.url).pathname.endsWith("/get-session")) {
       // Still being read until the test answers it through the cache.
       return await new Promise<Response>((_resolve, reject) => {
@@ -744,5 +747,81 @@ for (const width of [390, 1280]) {
         resize(original);
       }
     });
+  }
+}
+
+const { SearchMissElsewhere } =
+  await import("@/components/search-miss-elsewhere");
+const { toSearchQuery } = await import("@/components/collection-empty.logic");
+const { GUIDE_DRAWER_OPEN_SOURCES, useGuideDrawerStore } =
+  await import("@/features/guides/guide-drawer-store");
+
+const OtherOpeners = () => (
+  <>
+    <SearchMissElsewhere
+      query={toSearchQuery("lease")}
+      field={null}
+      own={{ placement: "omitted", kind: "matter" }}
+      lead={{
+        groups: <span>{toSearchQuery("lease")}</span>,
+        status: { type: "ready", rows: 1 },
+        shownMatterIds: new Set<string>(),
+      }}
+    />
+    <button
+      type="button"
+      onClick={() =>
+        useGuideDrawerStore
+          .getState()
+          .open(GUIDE_DRAWER_OPEN_SOURCES.onboarding)
+      }
+    >
+      {messages.onboarding.continue}
+    </button>
+  </>
+);
+
+for (const width of [390, 1280]) {
+  for (const { entry, title } of [
+    { entry: messages.search.miss.showAll, title: messages.common.search },
+    { entry: messages.onboarding.continue, title: messages.guides.help.title },
+  ]) {
+    for (const close of ["Escape", "Close"]) {
+      test(`${entry} outside the sidebar gets focus back after ${close} at ${width}px`, async () => {
+        const { resize, original } = await screenSize();
+        try {
+          resize(width);
+          seedMember();
+          const page = await renderShell(
+            <KnowledgePublicFrame>
+              <OtherOpeners />
+            </KnowledgePublicFrame>,
+          );
+          const opener = await page.findByRole("button", { name: entry });
+          act(() => opener.focus());
+          fireEvent.click(opener);
+          const popup = await page.findByRole("dialog", { name: title });
+          await waitFor(() =>
+            expect(popup.contains(document.activeElement)).toBe(true),
+          );
+          if (close === "Escape") {
+            fireEvent.keyDown(document.activeElement ?? popup, {
+              key: "Escape",
+              code: "Escape",
+            });
+          } else {
+            fireEvent.click(
+              within(popup).getByRole("button", {
+                name: messages.common.close,
+              }),
+            );
+          }
+          await waitFor(() => expect(popup.isConnected).toBe(false));
+          expect(document.activeElement === opener).toBe(true);
+        } finally {
+          resize(original);
+        }
+      });
+    }
   }
 }

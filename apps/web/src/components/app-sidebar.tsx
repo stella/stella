@@ -298,13 +298,13 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     popupRef: searchPopup,
     rememberItem: searchRememberItem,
     rememberShortcut: searchRememberShortcut,
-  } = useSidebarDialogFocus();
+  } = useSidebarDialogFocus(useSearchDialogStore.subscribe);
   const {
     trigger: helpTrigger,
     finalFocus: helpFinalFocus,
     popupRef: helpPopup,
     rememberItem: helpRememberItem,
-  } = useSidebarDialogFocus();
+  } = useSidebarDialogFocus(useGuideDrawerStore.subscribe);
   const searchState = useSearchDialogStore((store) => store.state);
   const searchHandOff = useSearchDialogStore((store) => store.handOff);
   const setSearchOpen = useSearchDialogStore((store) => store.setOpen);

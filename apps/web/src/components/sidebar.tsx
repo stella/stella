@@ -32,6 +32,7 @@ import {
 import { usePersistedSidebarOpen } from "@/hooks/use-persisted-sidebar-open";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
+import { captureDialogReturnFocus } from "@/lib/workspaces/dialog-return-focus";
 
 /**
  * App glue around `@stll/ui/sidebar`'s generic shell: wires the app's
@@ -108,9 +109,15 @@ const Sidebar = ({
   );
 };
 
+type DialogState = { state: "open" | "idle" | "closed" };
+
 /** The drawer item and the phone's menu button can both be replaced during
  * rotation. Resolve them at close, but keep a shortcut's original focus. */
-export const useSidebarDialogFocus = () => {
+export const useSidebarDialogFocus = (
+  subscribe?: (
+    listener: (next: DialogState, prior: DialogState) => void,
+  ) => () => void,
+) => {
   const item = useRef<HTMLButtonElement>(null);
   const previous = useRef<HTMLElement | null>(null);
   const trigger = (button: HTMLButtonElement | null) => {
@@ -129,6 +136,25 @@ export const useSidebarDialogFocus = () => {
       popup.current = node;
     }
   };
+  // Search autofocuses its input before the popup ref attaches. Remember
+  // an outside opener when the store opens, before React mounts the form.
+  useLayoutSyncEffect(
+    () =>
+      subscribe?.((next, prior) => {
+        if (
+          next.state !== "open" ||
+          prior.state === "open" ||
+          previous.current
+        ) {
+          return;
+        }
+        const active = captureDialogReturnFocus().current;
+        if (active && active !== active.ownerDocument.body) {
+          previous.current = active;
+        }
+      }),
+    [subscribe],
+  );
   const finalFocus = (): false => {
     const original = previous.current;
     previous.current = null;
