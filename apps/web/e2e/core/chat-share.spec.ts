@@ -1,5 +1,6 @@
 import { MOCK_CHAT_REPLY } from "@stll/api-contract/chat-mock-prompts";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiGet } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
@@ -26,19 +27,21 @@ test(
 
     await page.goto("/chat", { waitUntil: "commit" });
     const composer = page.getByRole("textbox", {
-      name: /type your question/iu,
+      name: messages.chat.threadPlaceholder,
     });
     await expect(composer).toBeVisible(ready);
     await composer.fill(QUESTION);
-    await page.getByRole("button", { name: "Send message" }).click(ready);
+    await page
+      .getByRole("button", { name: messages.chat.sendPrompt })
+      .click(ready);
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/u, ready);
 
     const threadId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
     expect(threadId).toMatch(/^[0-9a-f-]{36}$/u);
     const transcript = page.getByRole("log");
-    await expect(transcript.getByRole("button", { name: "Retry" })).toBeVisible(
-      ready,
-    );
+    await expect(
+      transcript.getByRole("button", { name: messages.common.retry }),
+    ).toBeVisible(ready);
 
     // Before sharing, the colleague has no access to the thread.
     const expectNoThread = async (call: string) => {
@@ -54,28 +57,36 @@ test(
     };
     await expectNoThread("the chat before it is shared");
 
-    await page.getByRole("button", { name: "Share", exact: true }).click(ready);
-    const dialog = page.getByRole("dialog", { name: "Share this chat" });
+    await page
+      .getByRole("button", { name: messages.chat.share.action, exact: true })
+      .click(ready);
+    const dialog = page.getByRole("dialog", {
+      name: messages.chat.share.title,
+    });
     await expect(dialog).toBeVisible(ready);
-    const picker = dialog.getByRole("combobox", { name: "Add people" });
+    const picker = dialog.getByRole("combobox", {
+      name: messages.chat.share.addPeople,
+    });
     await picker.click(ready);
     await picker.fill(COLLEAGUE);
     await page.getByRole("option", { name: COLLEAGUE }).click(ready);
     await dialog
-      .getByRole("button", { name: "Share", exact: true })
+      .getByRole("button", { name: messages.chat.share.action, exact: true })
       .click(ready);
 
-    const confirm = page.getByRole("dialog", { name: "Share the whole chat?" });
+    const confirm = page.getByRole("dialog", {
+      name: messages.chat.share.confirmTitle,
+    });
     await expect(confirm).toBeVisible(ready);
     await confirm
-      .getByRole("button", { name: "Share", exact: true })
+      .getByRole("button", { name: messages.chat.share.action, exact: true })
       .click(ready);
     await expect(dialog).toBeVisible(ready);
     await expect(dialog.getByText(COLLEAGUE, { exact: true })).toBeVisible(
       ready,
     );
     await dialog
-      .getByRole("button", { name: "Done", exact: true })
+      .getByRole("button", { name: messages.common.done, exact: true })
       .click(ready);
     await expect(dialog).toBeHidden(ready);
 
@@ -103,7 +114,9 @@ test(
         colleagueTranscript.locator("p").filter({ hasText: MOCK_CHAT_REPLY }),
       ).toBeVisible(ready);
       await expect(
-        colleague.getByText(/You can read this chat\./u),
+        colleague.getByText(
+          messages.chat.share.readerFooter.split("{name}")[0],
+        ),
       ).toBeVisible(ready);
 
       await colleague.reload({ waitUntil: "commit" });
@@ -111,33 +124,35 @@ test(
 
       // Stop sharing while the colleague still has the thread open.
       await page
-        .getByRole("button", { name: "Shared", exact: true })
+        .getByRole("button", { name: messages.chat.share.shared, exact: true })
         .click(ready);
       await expect(dialog).toBeVisible(ready);
       await dialog
         .getByRole("combobox", {
-          name: `Access for ${COLLEAGUE}`,
+          name: messages.chat.share.roleFor.replace("{name}", () => COLLEAGUE),
           exact: true,
         })
         .click(ready);
-      await page.getByRole("option", { name: "Remove access" }).click(ready);
+      await page
+        .getByRole("option", { name: messages.common.removeAccess })
+        .click(ready);
       await expect(
-        dialog.getByText("Only you can see this chat.", { exact: true }),
+        dialog.getByText(messages.chat.share.onlyYou, { exact: true }),
       ).toBeVisible(ready);
       await dialog
-        .getByRole("button", { name: "Done", exact: true })
+        .getByRole("button", { name: messages.common.done, exact: true })
         .click(ready);
 
       await expect(
         colleague.getByRole("status").filter({
-          hasText: "This chat is no longer shared with you.",
+          hasText: messages.chat.noLongerAvailable,
         }),
         "colleague open view must announce that sharing ended",
       ).toBeVisible(ready);
       await colleague.reload({ waitUntil: "commit" });
       await expect(
         colleague.getByRole("status").filter({
-          hasText: "This chat is no longer shared with you.",
+          hasText: messages.chat.noLongerAvailable,
         }),
         "colleague open view must announce that sharing ended",
       ).toBeVisible(ready);
@@ -146,7 +161,10 @@ test(
 
       await page.reload({ waitUntil: "commit" });
       await expect(
-        page.getByRole("button", { name: "Share", exact: true }),
+        page.getByRole("button", {
+          name: messages.chat.share.action,
+          exact: true,
+        }),
       ).toBeVisible(ready);
       expect((await readShares()).participants).toEqual([]);
     } finally {
