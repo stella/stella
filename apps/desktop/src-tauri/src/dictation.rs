@@ -110,6 +110,7 @@ const SHARE_TEXT_BEFORE_CURSOR_PREFERENCE_FILE_NAME: &str =
 /// On unless the user turned it off: a short sound when dictation starts
 /// and stops listening.
 const SOUNDS_PREFERENCE_FILE_NAME: &str = "dictation-sounds";
+const BAR_PLACEMENT_FILE_NAME: &str = "dictation-bar-placement";
 /// On unless the user turned it off: a shortcut types the last dictation
 /// again.
 const RETYPE_SHORTCUT_PREFERENCE_FILE_NAME: &str = "dictation-retype-shortcut";
@@ -302,6 +303,7 @@ pub struct DictationSnapshot {
   cleanup_fallback: Option<LocalMiss>,
   /// Whether a short sound marks the start and the end of listening.
   sounds: bool,
+  bar_placement: BarPlacement,
   /// What happens to other sound while recording, what this computer
   /// offers, and whether only while it plays through speakers.
   while_dictating: WhileDictating,
@@ -417,6 +419,7 @@ struct Inner {
   /// Only in memory.
   recent_apps: Vec<RecentApp>,
   sounds: bool,
+  bar_placement: BarPlacement,
   while_dictating: WhileDictating,
   speakers_only: bool,
   share_window_title: bool,
@@ -604,6 +607,9 @@ impl DictationState {
       app_settings,
       recent_apps: Vec::new(),
       sounds,
+      bar_placement: BarPlacement::load(&DevicePreference::in_app_data(
+        BAR_PLACEMENT_FILE_NAME,
+      )),
       while_dictating,
       speakers_only,
       share_window_title,
@@ -667,6 +673,7 @@ impl DictationState {
       cleanup_fallback: inner.cleanup_fallback,
       citation_form: inner.citation_form,
       sounds: inner.sounds,
+      bar_placement: inner.bar_placement,
       while_dictating: inner.while_dictating,
       while_dictating_offered: WhileDictating::OFFERED,
       speakers_only: inner.speakers_only,
@@ -1221,6 +1228,35 @@ fn stored_cleanup_preferences(
       .read()
       .and_then(|stored| dictation_cleanup::cleanup_model(&stored).ok().flatten()),
   }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BarPlacement {
+  Floating,
+  UnderIcon,
+}
+
+impl BarPlacement {
+  fn load(preference: &DevicePreference) -> Self {
+    match preference.read_stored().and_then(|value| {
+      value
+        .map(|raw| serde_json::from_str(&raw).map_err(|error| error.to_string()))
+        .transpose()
+    }) {
+      Ok(placement) => placement.unwrap_or(Self::Floating),
+      Err(error) => {
+        tracing::warn!(%error, "could not read dictation bar placement");
+        Self::Floating
+      }
+    }
+  }
+}
+
+pub(crate) fn floating(app: &AppHandle) -> bool {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.bar_placement == BarPlacement::Floating)
 }
 
 /// Whether a short sound marks the start and the end of listening.
@@ -2116,6 +2152,24 @@ pub fn dictation_set_citation_form(
   Ok(read_snapshot(&app, &state))
 }
 
+#[tauri::command]
+pub fn dictation_set_bar_placement(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  placement: BarPlacement,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  change_preference(
+    &app,
+    BAR_PLACEMENT_FILE_NAME,
+    &serde_json::to_string(&placement).map_err(|error| error.to_string())?,
+    |inner| inner.bar_placement = placement,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
 /// Whether a short sound marks the start and the end of listening.
 #[tauri::command]
 pub fn dictation_set_sounds(
@@ -2960,6 +3014,7 @@ mod tests {
       app_settings: Vec::new(),
       recent_apps: Vec::new(),
       sounds: true,
+      bar_placement: BarPlacement::Floating,
       while_dictating: WhileDictating::Nothing,
       speakers_only: true,
       share_window_title: false,
@@ -3253,6 +3308,20 @@ mod tests {
     let dir =
       std::env::temp_dir().join(format!("stella-dictation-{}", uuid::Uuid::new_v4()));
     (DevicePreference::at(dir.join("dictation-cleanup")), dir)
+  }
+
+  #[test]
+  fn dictation_bar_floats_until_a_different_placement_is_saved() {
+    let (_, dir) = temp_preference();
+    let preference = DevicePreference::at(dir.join(BAR_PLACEMENT_FILE_NAME));
+    assert_eq!(BarPlacement::load(&preference), BarPlacement::Floating);
+    for placement in [BarPlacement::UnderIcon, BarPlacement::Floating] {
+      preference
+        .write(&serde_json::to_string(&placement).unwrap())
+        .unwrap();
+      assert_eq!(BarPlacement::load(&preference), placement);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
   }
 
   #[test]
