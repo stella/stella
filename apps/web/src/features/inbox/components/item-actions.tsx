@@ -11,6 +11,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import {
+  discardTabDraft,
   updateTabDraft,
   useTabDrafts,
 } from "@/components/inspector/tab-drafts";
@@ -229,7 +230,9 @@ export const ItemActions = ({
             disabled={actions.busy}
             reason={dismissReason ?? ""}
             onReasonChange={(reason) =>
-              updateTabDraft(tabId, { dismissReason: reason || undefined })
+              reason
+                ? updateTabDraft(tabId, { dismissReason: reason })
+                : discardTabDraft(tabId, "dismissReason")
             }
             onDismiss={actions.dismiss}
           />

@@ -21,7 +21,11 @@ import { commentContent, commentParts } from "@stll/api-contract/comments";
 import type { CommentContent } from "@stll/api-contract/comments";
 import { peopleMatching } from "@stll/api-contract/list-search";
 import { Button } from "@stll/ui/button";
-import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
+import {
+  useLatestCallback,
+  useLayoutSyncEffect,
+  useMountEffect,
+} from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -35,12 +39,22 @@ import {
   documentOfParts,
   partsOfDocument,
 } from "@/components/comments/comment-document.logic";
+import {
+  holdsNothingNewer,
+  isSameComment,
+  NO_COMMENT,
+} from "@/components/comments/comment-draft.logic";
+import type {
+  CommentAnswer,
+  CommentDraft,
+} from "@/components/comments/comment-draft.logic";
 import { PeopleList } from "@/components/comments/people-list";
 import type {
   CommentPeople,
   CommentPerson,
 } from "@/components/comments/people-list";
 import { ReferenceChip } from "@/components/references/reference-chip";
+import { detached } from "@/lib/detached";
 
 const PersonChipNode = ({ node }: NodeViewProps) => (
   <NodeViewWrapper as="span" className="inline">
@@ -70,10 +84,14 @@ export type CommentConsequence = {
   submitLabel: string;
 };
 
-export type CommentDraft = {
-  content: CommentContent | undefined;
-  /** Without content once nothing differs from what is stored. */
-  keep: (content: CommentContent | undefined) => void;
+/** Where the words live while their box is not on the page. */
+export type CommentDraftHolder = {
+  value: CommentDraft | undefined;
+  keep: (content: CommentContent) => void;
+  /** Nothing differs from what is stored, or the person gave it up. */
+  discard: () => void;
+  /** Marks `content` as on its way; its answer goes to what is returned. */
+  send: (content: CommentContent) => (answer: CommentAnswer) => void;
 };
 
 type CommentBoxProps = {
@@ -86,8 +104,7 @@ type CommentBoxProps = {
   /** Someone pressed a button to write here, so the box takes the focus. */
   asked?: boolean | undefined;
   onCancel?: (() => void) | undefined;
-  /** Where the unsent words live while the box is not on the page. */
-  draft?: CommentDraft | undefined;
+  draft?: CommentDraftHolder | undefined;
   /** A quiet line in the box: who sees what is written. */
   footnote?: string | undefined;
   /**
@@ -98,6 +115,8 @@ type CommentBoxProps = {
     ((content: CommentContent) => CommentConsequence | null) | undefined;
   /** The words stay in the box until this settles without an error. */
   onSubmit: (content: CommentContent) => Promise<Result<void, unknown>>;
+  /** What the box held is stored, also when an earlier box had sent it. */
+  onSaved?: (() => void) | undefined;
 };
 
 /**
@@ -115,20 +134,22 @@ export const CommentBox = ({
   footnote,
   consequence: consequenceOf,
   onSubmit,
+  onSaved,
 }: CommentBoxProps) => {
   const t = useTranslations();
   const boxRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [active, setActive] = useState(0);
-  const [opensWith] = useState(draft?.content ?? initial);
+  const [opensWith] = useState(draft?.value?.content ?? initial);
   const [content, setContent] = useState<CommentContent>(
-    opensWith ?? { body: "", mentions: [] },
+    opensWith ?? NO_COMMENT,
   );
 
   const people = view.type === "items" ? view.items.people : [];
   const shown = peopleMatching(people, picker?.query ?? "");
   const empty = content.body === "";
+  const isSending = draft?.value?.status === "saving";
   const consequence = consequenceOf?.(content) ?? null;
 
   const openPicker = useLatestCallback((next: PickerState) => {
@@ -162,7 +183,7 @@ export const CommentBox = ({
     return false;
   });
   // Words brought back with their tab are not a press to write.
-  const [isBroughtBack] = useState(draft?.content !== undefined);
+  const [isBroughtBack] = useState(draft?.value !== undefined);
   const takesFocus = (initial !== undefined && !isBroughtBack) || asked;
   const [openedByPress] = useState(takesFocus);
   // Built once per box: options that change every render re-apply to the view.
@@ -216,7 +237,11 @@ export const CommentBox = ({
     onUpdate: ({ editor: current }) => {
       const next = commentContent(partsOfDocument(current.getJSON()));
       setContent(next);
-      draft?.keep(next.body === (initial?.body ?? "") ? undefined : next);
+      if (!isSending && isSameComment(next, initial ?? NO_COMMENT)) {
+        draft?.discard();
+      } else {
+        draft?.keep(next);
+      }
     },
   });
 
@@ -226,11 +251,48 @@ export const CommentBox = ({
     }
   }, [editor, takesFocus]);
 
+  const finish = useLatestCallback(() => {
+    if (!editor.isDestroyed) {
+      // Emptied by the save, which is nothing the person typed.
+      editor.commands.clearContent(false);
+      setContent(NO_COMMENT);
+    }
+    onSaved?.();
+  });
+  const hearAnswer = useLatestCallback(
+    (answer: CommentAnswer, sent: CommentContent) => {
+      if (answer === "saved" && holdsNothingNewer(content, sent)) {
+        finish();
+      }
+    },
+  );
+  // An earlier box sent these words and is gone, so this one hears the answer.
+  useMountEffect(() => {
+    const held = draft?.value;
+    if (held?.status !== "saving") {
+      return undefined;
+    }
+    let isMounted = true;
+    const hear = async () => {
+      const answer = await held.answer;
+      if (isMounted) {
+        hearAnswer(answer, held.sent);
+      }
+    };
+    detached(hear(), "comment-box.answer");
+    return () => {
+      isMounted = false;
+    };
+  });
+
   const submission = useBlockingSubmission({
-    validate: () => !empty,
+    validate: () => !empty && !isSending,
     onSubmit: async () => {
-      if (Result.isOk(await onSubmit(content)) && !editor.isDestroyed) {
-        editor.commands.clearContent(true);
+      const settle = draft?.send(content);
+      const saved = Result.isOk(await onSubmit(content));
+      settle?.(saved ? "saved" : "refused");
+      if (saved) {
+        finish();
       }
     },
   });
@@ -320,7 +382,7 @@ export const CommentBox = ({
               disabled={empty}
               disabledReason={t("inspector.review.enterNote")}
               enterSends
-              loading={submission.pending}
+              loading={submission.pending || isSending}
               size="xs"
               type="submit"
             >

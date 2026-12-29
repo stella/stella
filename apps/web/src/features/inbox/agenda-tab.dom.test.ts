@@ -13,6 +13,7 @@ import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { InspectorTab } from "@/components/inspector/inspector-store-types";
+import type { NameDraft } from "@/components/inspector/tab-drafts";
 import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import type { InboxItem } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
@@ -24,15 +25,19 @@ const { closeInspectorTabsForEntities, useInspectorTabsStore } =
 const { isWindowLocalTab, reconcileSharedInspectorTabs } =
   await import("@/components/inspector/inspector-tabs-slice");
 const {
+  discardTabDraft,
   dropDraftsOfMissingTabs,
+  endSavedTabDraft,
   endTabDraftLeave,
   tabDraft,
   updateTabDraft,
   useTabDraftLeave,
 } = await import("@/components/inspector/tab-drafts");
+const { tabCommentDraft, tabCommentEditDraft } =
+  await import("@/components/inspector/tab-comment-drafts");
 const { closeAnsweredAgendaItem, dismissAgendaItem, openAgendaItem } =
   await import("@/features/inbox/agenda-tab");
-const { agendaItemTabId, dueDateDraft } =
+const { agendaItemTabId, keepDueDate } =
   await import("@/features/inbox/agenda-tab.logic");
 const { inboxSignalTabId } =
   await import("@/features/inbox/signal-inspector.logic");
@@ -79,7 +84,10 @@ const reset = () => {
 afterEach(reset);
 afterAll(async () => await unregisterDomEnvironment());
 
-const COMMENT = { body: "Ask the client first", mentions: [] };
+const COMMENT = {
+  status: "typing",
+  content: { body: "Ask the client first", mentions: [] },
+} as const;
 
 test("a tab typed into is neither replaced, put away nor closed by an answer", () => {
   open(first, INBOX_LIST.NEEDS_YOU);
@@ -91,7 +99,7 @@ test("a tab typed into is neither replaced, put away nor closed by an answer", (
   expect(tabIds()).toEqual([first.id, second.id]);
 
   // Sent, it is still the reader's own tab, and its answer closes it.
-  updateTabDraft(first.id, { comment: undefined });
+  endSavedTabDraft(first.id, { comment: COMMENT });
   open(request, INBOX_LIST.NEEDS_YOU);
   expect(tabIds()).toEqual([first.id, inboxSignalTabId(request.id)]);
   closeAnsweredAgendaItem({ item: first, returnToList: false });
@@ -104,7 +112,7 @@ test("closing a tab asks about its text, not about a chosen day", () => {
   updateTabDraft(id, { dueDate: "2027-03-12", dismissReason: "Done by post" });
   store().closeTab(id);
   expect(tabIds()).toEqual([id]);
-  updateTabDraft(id, { dismissReason: undefined });
+  discardTabDraft(id, "dismissReason");
   store().closeTab(id);
   expect(tabIds()).toEqual([]);
 });
@@ -147,20 +155,55 @@ const front = () => {
     : ROWS.find((row) => agendaItemTabId(row) === activeId);
 };
 const TYPED_AT = "2027-03-01T12:00:00.000Z";
-/** What was typed into a task's name or a request's reason. */
-const textIn = (tabId: string) =>
-  tabDraft(tabId)?.name?.text ?? tabDraft(tabId)?.dismissReason;
+const EDITED = "comment-1";
+/** How each field of a tab keeps what is typed into it. */
+const typeInto = {
+  name: (tabId: string, text: string) =>
+    updateTabDraft(tabId, {
+      name: { status: "typing", text, updatedAt: TYPED_AT },
+    }),
+  comment: (tabId: string, text: string) =>
+    tabCommentDraft(tabId).keep({ body: text, mentions: [] }),
+  commentEdits: (tabId: string, text: string) =>
+    tabCommentEditDraft(tabId, EDITED).keep({ body: text, mentions: [] }),
+  workflowReason: (tabId: string, text: string) =>
+    updateTabDraft(tabId, { workflowReason: { text } }),
+  dismissReason: (tabId: string, text: string) =>
+    updateTabDraft(tabId, { dismissReason: text }),
+};
+type Field = keyof typeof typeInto;
+/** The rest is the one field of a request. */
+type TaskField = Exclude<Field, "dismissReason">;
+
+const textIn = (tabId: string, field: Field) => {
+  const draft = tabDraft(tabId);
+  return {
+    name: draft?.name?.text,
+    comment: draft?.comment?.content.body,
+    commentEdits: draft?.commentEdits?.[EDITED]?.content.body,
+    workflowReason: draft?.workflowReason?.text,
+    dismissReason: draft?.dismissReason,
+  }[field];
+};
 
 const step = fc.oneof(
   fc.record({ type: fc.constant("open"), row: fc.nat(ROWS.length - 1) }),
   fc.record({
     type: fc.constant("type"),
+    field: fc.constantFrom<TaskField>(
+      "name",
+      "comment",
+      "commentEdits",
+      "workflowReason",
+    ),
     text: fc.stringMatching(/^[a-z]{3,8}$/u),
   }),
   fc.record({
     type: fc.constantFrom(
       "escape",
-      "answer",
+      "send",
+      "saved",
+      "refused",
       "elsewhere",
       "refusedClose",
       "clearDay",
@@ -169,15 +212,69 @@ const step = fc.oneof(
   }),
 );
 
-/** Text in a task, for what could take its tab to follow. */
-const TYPED_TASK = [
-  { type: "open", row: 0 },
-  { type: "type", text: "reply" },
-] as const;
-const TYPED_REQUEST = [
-  { type: "open", row: 2 },
-  { type: "type", text: "reply" },
-] as const;
+type Answer = "saved" | "refused";
+type Typed = { tabId: string; field: Field; text: string };
+type Save = {
+  row: InboxItem;
+  settle: (answer: Answer) => void;
+  typed: readonly Typed[];
+};
+
+/** Sends what a tab holds and is not on its way, as its fields do. */
+const sendDraft = (tabId: string) => {
+  const { name, comment, commentEdits, workflowReason, dismissReason } =
+    tabDraft(tabId) ?? {};
+  const edit = commentEdits?.[EDITED];
+  const fields = new Set<Field>(["workflowReason", "dismissReason"]);
+  const settles: ((answer: Answer) => void)[] = [
+    (answer) => {
+      if (answer === "saved") {
+        endSavedTabDraft(tabId, { workflowReason, dismissReason });
+      }
+    },
+  ];
+  if (name?.status === "typing") {
+    const sent: NameDraft = { ...name, status: "saving" };
+    updateTabDraft(tabId, { name: sent });
+    fields.add("name");
+    settles.push((answer) => {
+      if (answer === "saved") {
+        endSavedTabDraft(tabId, { name: sent });
+      } else if (tabDraft(tabId)?.name === sent) {
+        updateTabDraft(tabId, { name });
+      }
+    });
+  }
+  if (comment?.status === "typing") {
+    fields.add("comment");
+    settles.push(tabCommentDraft(tabId).send(comment.content));
+  }
+  if (edit?.status === "typing") {
+    fields.add("commentEdits");
+    settles.push(tabCommentEditDraft(tabId, EDITED).send(edit.content));
+  }
+  return {
+    fields,
+    settle: (answer: Answer) => {
+      for (const settle of settles) {
+        settle(answer);
+      }
+    },
+  };
+};
+/** Whether typing the same words again leaves nothing new to send. */
+const isSameWhenRetyped = (field: Field) =>
+  field !== "name" && field !== "workflowReason";
+
+const OPEN_TASK = { type: "open", row: 0 } as const;
+const OPEN_OTHER = { type: "open", row: 1 } as const;
+const OPEN_REQUEST = { type: "open", row: 2 } as const;
+const typing = (field: TaskField, text: string) =>
+  ({ type: "type", field, text }) as const;
+/** Text in a task, for what could take its tab to follow. A request has one
+ *  field, so what is typed there is its reason. */
+const TYPED_TASK = [OPEN_TASK, typing("name", "reply")] as const;
+const TYPED_REQUEST = [OPEN_REQUEST, typing("name", "reply")] as const;
 
 test("text typed into an Agenda item stays reachable until it is sent", async () => {
   await assertProperty(
@@ -185,7 +282,10 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
     fc.property(fc.array(step, { minLength: 1, maxLength: 16 }), (steps) => {
       // Also after a failed run, for the smaller one tried next.
       reset();
-      const typed = new Map<string, string>();
+      const typed = new Map<string, Typed>();
+      const saves: Save[] = [];
+      const typedIn = (tabId: string) =>
+        [...typed.values()].filter((entry) => entry.tabId === tabId);
       for (const next of steps) {
         const shown = front();
         const id = shown && agendaItemTabId(shown);
@@ -196,19 +296,13 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
             break;
           case "type":
             if (id !== undefined) {
-              updateTabDraft(
-                id,
-                isTask
-                  ? {
-                      name: {
-                        status: "typing",
-                        text: next.text,
-                        updatedAt: TYPED_AT,
-                      },
-                    }
-                  : { dismissReason: next.text },
-              );
-              typed.set(id, next.text);
+              const field = isTask ? next.field : "dismissReason";
+              typeInto[field](id, next.text);
+              typed.set(`${id}/${field}`, {
+                tabId: id,
+                field,
+                text: next.text,
+              });
             }
             break;
           case "escape":
@@ -216,18 +310,41 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
               dismissAgendaItem(shown);
             }
             break;
-          case "answer":
-            if (shown && id !== undefined) {
-              // The answer to a request makes a reason against it moot.
-              if (!isTask) {
-                updateTabDraft(id, {
-                  dueDate: undefined,
-                  dismissReason: undefined,
-                });
-                typed.delete(id);
-              }
-              closeAnsweredAgendaItem({ item: shown, returnToList: false });
+          case "send": {
+            if (!shown || id === undefined) {
+              break;
             }
+            const { fields, settle } = sendDraft(id);
+            saves.push({
+              row: shown,
+              settle,
+              typed: typedIn(id).filter(({ field }) => fields.has(field)),
+            });
+            break;
+          }
+          // By now another item may be in front, or the same one again with
+          // more typed into it.
+          case "saved": {
+            const save = saves.shift();
+            if (save === undefined) {
+              break;
+            }
+            save.settle("saved");
+            closeAnsweredAgendaItem({ item: save.row, returnToList: false });
+            for (const entry of save.typed) {
+              const key = `${entry.tabId}/${entry.field}`;
+              const latest = typed.get(key);
+              if (
+                latest === entry ||
+                (isSameWhenRetyped(entry.field) && latest?.text === entry.text)
+              ) {
+                typed.delete(key);
+              }
+            }
+            break;
+          }
+          case "refused":
+            saves.shift()?.settle("refused");
             break;
           case "elsewhere":
             useInspectorTabsStore.setState(
@@ -252,10 +369,10 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
           case "clearDay":
             if (id !== undefined && !isTask) {
               const proposed = null;
-              updateTabDraft(id, dueDateDraft({ day: "2027-04-01", proposed }));
-              updateTabDraft(id, dueDateDraft({ day: null, proposed }));
+              keepDueDate({ tabId: id, day: "2027-04-01", proposed });
+              keepDueDate({ tabId: id, day: null, proposed });
               // With nothing else unsaved, nothing keeps the tab.
-              expect(tabDraft(id) !== undefined).toBe(typed.has(id));
+              expect(tabDraft(id) !== undefined).toBe(typedIn(id).length > 0);
             }
             break;
           case "deleted":
@@ -268,20 +385,89 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
         expect(new Set(ids).size).toBe(ids.length);
         // Nothing the reader did asked to close a tab, so nothing asks back.
         expect(useTabDraftLeave.getState().type).toBe("idle");
-        for (const [tabId, text] of typed) {
+        for (const { tabId, field, text } of typed.values()) {
           expect(ids).toContain(tabId);
-          expect(textIn(tabId)).toBe(text);
+          expect(textIn(tabId, field)).toBe(text);
+        }
+        // What was sent and not typed over is no longer unsaved, and with
+        // every send answered nothing waits for one.
+        for (const tabId of ids) {
+          const { name, comment, commentEdits } = tabDraft(tabId) ?? {};
+          const statuses = [name, comment, commentEdits?.[EDITED]].map(
+            (held) => held?.status,
+          );
+          expect(saves.length === 0 && statuses.includes("saving")).toBe(false);
+          expect(tabDraft(tabId) !== undefined).toBe(typedIn(tabId).length > 0);
         }
       }
     }),
     {
       numRuns: 300,
       examples: [
-        [[...TYPED_TASK, { type: "elsewhere" }, { type: "open", row: 1 }]],
+        [[...TYPED_TASK, { type: "elsewhere" }, OPEN_OTHER]],
         [[...TYPED_REQUEST, { type: "elsewhere" }, { type: "elsewhere" }]],
         [[...TYPED_TASK, { type: "refusedClose" }]],
         [[...TYPED_TASK, { type: "deleted" }]],
-        [[{ type: "open", row: 2 }, { type: "clearDay" }]],
+        [[OPEN_REQUEST, { type: "clearDay" }]],
+        // Typed while a save is pending.
+        [
+          [
+            ...TYPED_REQUEST,
+            { type: "send" },
+            typing("name", "newer"),
+            { type: "saved" },
+            OPEN_OTHER,
+          ],
+        ],
+        // A save that finishes after its panel left the page and came back.
+        [
+          [
+            OPEN_TASK,
+            typing("name", "reply"),
+            { type: "send" },
+            OPEN_OTHER,
+            OPEN_TASK,
+            typing("name", "newer"),
+            { type: "saved" },
+            OPEN_OTHER,
+          ],
+        ],
+        [
+          [
+            OPEN_TASK,
+            typing("comment", "reply"),
+            { type: "send" },
+            OPEN_OTHER,
+            OPEN_TASK,
+            typing("comment", "newer"),
+            { type: "saved" },
+            OPEN_OTHER,
+          ],
+        ],
+        [
+          [
+            OPEN_TASK,
+            typing("commentEdits", "reply"),
+            { type: "send" },
+            OPEN_OTHER,
+            OPEN_TASK,
+            typing("commentEdits", "newer"),
+            { type: "saved" },
+            OPEN_OTHER,
+          ],
+        ],
+        [
+          [
+            OPEN_TASK,
+            typing("workflowReason", "reply"),
+            { type: "send" },
+            OPEN_OTHER,
+            OPEN_TASK,
+            typing("workflowReason", "newer"),
+            { type: "saved" },
+            OPEN_OTHER,
+          ],
+        ],
       ],
     },
   );

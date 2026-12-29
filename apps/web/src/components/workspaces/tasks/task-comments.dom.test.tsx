@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { newNotificationRealtimeEvent } from "@stll/api-contract";
+import { commentParts } from "@stll/api-contract/comments";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -47,6 +48,8 @@ const { useUserEventRefreshes } = await import("@/lib/user-events-sse");
 const { Editor } = await import("@tiptap/core");
 const { dropDraftsOfMissingTabs, tabDraft } =
   await import("@/components/inspector/tab-drafts");
+const { documentOfParts } =
+  await import("@/components/comments/comment-document.logic");
 const { TaskComments } = await import("./task-comments");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
@@ -134,6 +137,7 @@ const show = (answer: Answer) => {
 };
 
 const refused = () => Response.json({ message: "Refused" }, { status: 409 });
+const editLabel = messages.legalReader.annotations.editComment;
 
 test("comments that cannot be read are said to be missing, and come back on retry", async () => {
   let readable = false;
@@ -176,7 +180,6 @@ test("a refused edit keeps the box and its words, and a saved one closes it", as
   });
   const toasts = spyOn(stellaToast, "add");
   try {
-    const editLabel = messages.legalReader.annotations.editComment;
     fireEvent.click(await screen.findByRole("button", { name: editLabel }));
     const save = await screen.findByRole("button", {
       name: messages.common.save,
@@ -396,13 +399,21 @@ test("a mute changed on another device shows on the open task, without reading i
   expect(reads).toEqual({ comments: 1, muteState: 2 });
 });
 
-const write = (box: HTMLElement, text: string) => {
+const editorOf = (box: HTMLElement) => {
   const editor = "editor" in box ? box.editor : undefined;
   if (!(editor instanceof Editor)) {
     throw new TypeError("The comment box has no editor");
   }
+  return editor;
+};
+/** Types at the end of the box. */
+const write = (box: HTMLElement, text: string) => {
+  const editor = editorOf(box);
   act(() => {
-    editor.commands.insertContent(text);
+    editor.commands.command(({ tr }) => {
+      tr.insertText(text, tr.doc.content.size - 1);
+      return true;
+    });
   });
 };
 
@@ -444,7 +455,6 @@ test("an unsaved change to a comment comes back open, and Cancel drops it", asyn
     method === "GET" && new URL(url).pathname === COMMENTS
       ? Response.json({ items: [stored], nextCursor: null })
       : undefined;
-  const editLabel = messages.legalReader.annotations.editComment;
   show(answer);
   fireEvent.click(await screen.findByRole("button", { name: editLabel }));
   write(await screen.findByRole("textbox", { name: editLabel }), " and Petr");
@@ -455,4 +465,147 @@ test("an unsaved change to a comment comes back open, and Cancel drops it", asyn
   expect(edited.textContent).toContain("and Petr");
   fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
   expect(tabDraft(TASK)).toBeUndefined();
+});
+
+const editBox = async () =>
+  await screen.findByRole("textbox", { name: editLabel });
+const pressSave = async () =>
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  });
+
+/** The task's comments over a server that gives every write one answer. */
+const showWithWrites = (answered: Promise<Response>, sent: unknown[] = []) => {
+  const client = show(async (request) => {
+    const { pathname } = new URL(request.url);
+    if (request.method === "GET") {
+      return pathname === COMMENTS
+        ? Response.json({ items: [stored], nextCursor: null })
+        : undefined;
+    }
+    sent.push(await request.json());
+    return (await answered).clone();
+  });
+  return { client, sent };
+};
+const stores = async () =>
+  await Promise.resolve(Response.json({ id: stored.id }));
+const isGone = (name: string) =>
+  screen.queryByRole("textbox", { name }) === null;
+
+test("a saved change to a comment leaves no draft behind", async () => {
+  showWithWrites(stores());
+  fireEvent.click(await screen.findByRole("button", { name: editLabel }));
+  write(await editBox(), " and Petr");
+  await pressSave();
+  await waitFor(() => expect(isGone(editLabel)).toBe(true));
+  expect(tabDraft(TASK)).toBeUndefined();
+});
+
+test.each([
+  { typed: "", stays: false },
+  { typed: " and Olga", stays: true },
+])(
+  "a change sent before the panel came back, then typed over with '$typed'",
+  async ({ typed, stays }) => {
+    const answer = Promise.withResolvers<Response>();
+    const { sent } = showWithWrites(answer.promise);
+    fireEvent.click(await screen.findByRole("button", { name: editLabel }));
+    write(await editBox(), " and Petr");
+    await pressSave();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    cleanup();
+
+    showWithWrites(stores(), sent);
+    const box = await editBox();
+    if (stays) {
+      write(box, typed);
+    }
+    await pressSave();
+    expect(sent).toHaveLength(1);
+    await act(async () => answer.resolve(await stores()));
+    await waitFor(() =>
+      expect(tabDraft(TASK)?.commentEdits?.[stored.id]?.status).toBe(
+        stays ? "typing" : undefined,
+      ),
+    );
+    await waitFor(() => expect(isGone(editLabel)).toBe(!stays));
+    if (stays) {
+      expect((await editBox()).textContent).toContain("and Olga");
+      await pressSave();
+      await waitFor(() => expect(sent).toHaveLength(2));
+    }
+  },
+);
+
+const newLabel = messages.folio.comments.addPlaceholder;
+const newBox = async () =>
+  await screen.findByRole("textbox", { name: newLabel });
+const enter = async () => {
+  const box = await newBox();
+  await act(async () => {
+    fireEvent.keyDown(box, { key: "Enter" });
+  });
+};
+
+test.each([
+  { answer: "saved", typed: "", left: "" },
+  { answer: "saved", typed: " today", left: "Ask first today" },
+  { answer: "refused", typed: "", left: "Ask first" },
+  { answer: "refused", typed: " today", left: "Ask first today" },
+])(
+  "a comment on its way cannot be sent twice: $answer, then holds '$left'",
+  async ({ answer, typed, left }) => {
+    const first = Promise.withResolvers<Response>();
+    const { sent } = showWithWrites(first.promise);
+    write(await newBox(), "Ask first");
+    await enter();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    cleanup();
+
+    showWithWrites(stores(), sent);
+    expect((await newBox()).textContent).toContain("Ask first");
+    if (typed !== "") {
+      write(await newBox(), typed);
+    }
+    await enter();
+    expect(sent).toHaveLength(1);
+
+    await act(async () =>
+      first.resolve(answer === "saved" ? await stores() : refused()),
+    );
+    await waitFor(() =>
+      expect(tabDraft(TASK)?.comment?.status).toBe(
+        left === "" ? undefined : "typing",
+      ),
+    );
+    const box = await newBox();
+    await waitFor(() => expect(box.textContent.trim()).toBe(left));
+    if (left !== "") {
+      await enter();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent.at(1)).toMatchObject({ body: left });
+      await waitFor(() => expect(tabDraft(TASK) === undefined).toBe(true));
+    }
+  },
+);
+
+test("naming a person whose name was only typed is a change", async () => {
+  const plain = { ...stored, mentions: [] };
+  show(({ method, url }) =>
+    method === "GET" && new URL(url).pathname === COMMENTS
+      ? Response.json({ items: [plain], nextCursor: null })
+      : undefined,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: editLabel }));
+  const editor = editorOf(await editBox());
+  act(() => {
+    editor.commands.setContent(documentOfParts(commentParts(stored)), {
+      emitUpdate: true,
+    });
+  });
+  expect(tabDraft(TASK)?.commentEdits?.[stored.id]?.content).toEqual({
+    body: stored.body,
+    mentions: stored.mentions,
+  });
 });

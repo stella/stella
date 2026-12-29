@@ -1,6 +1,7 @@
 import { useShallow } from "zustand/shallow";
 
 import {
+  discardTabDraft,
   tabDraft,
   updateTabDraft,
   useTabDrafts,
@@ -39,4 +40,4 @@ export const carryMarkdownDraft = (tabId: string, text: string) =>
   updateTabDraft(tabId, { markdown: { text, base: "newer" } });
 
 export const dropMarkdownDraft = (tabId: string) =>
-  updateTabDraft(tabId, { markdown: undefined });
+  discardTabDraft(tabId, "markdown");

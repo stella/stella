@@ -1,8 +1,11 @@
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 
 import type { InspectorTab } from "@/components/inspector/inspector-store-types";
-import { hasTabDraft } from "@/components/inspector/tab-drafts";
-import type { TabDraft } from "@/components/inspector/tab-drafts";
+import {
+  discardTabDraft,
+  hasTabDraft,
+  updateTabDraft,
+} from "@/components/inspector/tab-drafts";
 import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import type { AgendaOrigin } from "@/features/inbox/agenda-origin";
 import {
@@ -31,19 +34,18 @@ export const agendaOriginOf = (tab: InspectorTab): AgendaOrigin | undefined => {
     : undefined;
 };
 
-type DueDateDraftArgs = {
+type KeepDueDateArgs = {
+  tabId: string;
   /** The day in the field; null once it was cleared. */
   day: string | null;
   proposed: string | null;
 };
 
-/** What a chosen day leaves unsaved: nothing where it changes nothing. */
-export const dueDateDraft = ({
-  day,
-  proposed,
-}: DueDateDraftArgs): TabDraft => ({
-  dueDate: day === null || day === proposed ? undefined : day,
-});
+/** Keeps a chosen day; one that changes nothing leaves nothing unsaved. */
+export const keepDueDate = ({ tabId, day, proposed }: KeepDueDateArgs) =>
+  day === null || day === proposed
+    ? discardTabDraft(tabId, "dueDate")
+    : updateTabDraft(tabId, { dueDate: day });
 
 type AgendaTabsState = {
   tabs: readonly InspectorTab[];
@@ -108,23 +110,34 @@ type InspectorFrontState = {
   minimized: boolean;
 };
 
+const frontTab = ({ tabs, activeId, minimized }: InspectorFrontState) =>
+  minimized ? undefined : tabs.find((tab) => tab.id === activeId);
+
+const agendaItemOf = (tab: InspectorTab | undefined): AgendaItemRef | null => {
+  if (tab?.type === "task") {
+    return { type: INBOX_ITEM_TYPE.TASK, id: tab.id };
+  }
+  return tab?.type === "view" &&
+    tab.viewType === INBOX_SIGNAL_VIEW &&
+    isInboxSignalViewPayload(tab.payload)
+    ? { type: INBOX_ITEM_TYPE.SIGNAL, id: tab.payload.signalId }
+    : null;
+};
+
 /** The key of the Agenda item on screen in the inspector, however its tab was
  *  opened; null when the pane is folded or shows something else. */
-export const openAgendaItemKey = ({
-  tabs,
-  activeId,
-  minimized,
-}: InspectorFrontState): string | null => {
-  const front = minimized ? undefined : tabs.find((tab) => tab.id === activeId);
-  if (front?.type === "task") {
-    return agendaItemKey({ type: INBOX_ITEM_TYPE.TASK, id: front.id });
-  }
-  return front?.type === "view" &&
-    front.viewType === INBOX_SIGNAL_VIEW &&
-    isInboxSignalViewPayload(front.payload)
-    ? agendaItemKey({
-        type: INBOX_ITEM_TYPE.SIGNAL,
-        id: front.payload.signalId,
-      })
-    : null;
+export const openAgendaItemKey = (
+  state: InspectorFrontState,
+): string | null => {
+  const item = agendaItemOf(frontTab(state));
+  return item && agendaItemKey(item);
+};
+
+/** The item on screen in a tab the Agenda opened, whether or not a list still
+ *  shows it. */
+export const itemOpenedFromAgenda = (
+  state: InspectorFrontState,
+): AgendaItemRef | null => {
+  const front = frontTab(state);
+  return front && agendaOriginOf(front) ? agendaItemOf(front) : null;
 };

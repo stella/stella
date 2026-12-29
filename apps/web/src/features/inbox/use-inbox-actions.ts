@@ -6,7 +6,7 @@ import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
-import { updateTabDraft } from "@/components/inspector/tab-drafts";
+import { endSavedTabDraft, tabDraft } from "@/components/inspector/tab-drafts";
 import { closeAnsweredAgendaItem } from "@/features/inbox/agenda-tab";
 import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
 import { useIdempotentSignalActions } from "@/features/inbox/signal-actions";
@@ -188,17 +188,16 @@ export const useInboxActions = (row: InboxItem) => {
       }
       return answer;
     });
-  /** Accepting or dismissing uses up the day and the reason chosen for it. */
+  /** Accepting or dismissing uses up the day and the reason given until then. */
   const decideSignal = async (
     operation: () => Promise<Result<unknown, unknown>>,
   ) =>
     await decide(async () => {
+      const tabId = agendaItemTabId(row);
+      const given = tabDraft(tabId);
       const answer = await operation();
-      if (Result.isOk(answer)) {
-        updateTabDraft(agendaItemTabId(row), {
-          dueDate: undefined,
-          dismissReason: undefined,
-        });
+      if (Result.isOk(answer) && given) {
+        endSavedTabDraft(tabId, given);
       }
       return answer;
     });

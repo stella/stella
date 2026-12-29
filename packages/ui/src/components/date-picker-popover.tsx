@@ -525,6 +525,11 @@ type DatePickerPopoverProps = {
   dateInputLabel?: string;
   /** Enables typing in a form field. Bordered range filters keep their button. */
   editable?: boolean;
+  /** Text an `editable` field opens with: typed before and never accepted. */
+  draftText?: string | undefined;
+  /** Hears the text of an `editable` field while it is no accepted date, and
+   *  null once it is one, was given up or was replaced from the calendar. */
+  onDraftTextChange?: (text: string | null) => void;
   /** How to read a month and day typed without a year. Defaults to the
    * nearest occurrence. A range end can instead follow its ISO start day. */
   yearlessDate?: YearlessDate;

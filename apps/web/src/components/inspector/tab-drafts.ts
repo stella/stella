@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
-import type { CommentContent } from "@stll/api-contract/comments";
-
+import { unsavedDraft } from "@/components/comments/comment-draft.logic";
+import type { CommentDraft } from "@/components/comments/comment-draft.logic";
 import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
 
 /**
@@ -22,14 +22,21 @@ export type NameDraft = {
 /** What a tab can hold that is not saved anywhere yet. */
 export type TabDraft = {
   markdown?: { text: string; base: MarkdownDraftBase } | undefined;
-  comment?: CommentContent | undefined;
+  comment?: CommentDraft | undefined;
   /** Changes to written comments, by comment. */
-  commentEdits?: Readonly<Record<string, CommentContent>> | undefined;
+  commentEdits?: Readonly<Record<string, CommentDraft>> | undefined;
   name?: NameDraft | undefined;
   workflowReason?: { text: string } | undefined;
   dismissReason?: string | undefined;
   /** The day chosen for the work, where it differs from the proposed one. */
   dueDate?: string | undefined;
+  /** The text of a day that is typed and not accepted by its field. */
+  typedDate?: string | undefined;
+};
+
+/** What a person types or chooses. Ending a field has a name of its own. */
+type TabDraftInput = {
+  [Field in keyof TabDraft]?: NonNullable<TabDraft[Field]>;
 };
 
 type TabDrafts = Readonly<Record<string, TabDraft>>;
@@ -49,10 +56,14 @@ export const hasTabDraft = (tabId: string): boolean =>
   tabDraft(tabId) !== undefined;
 
 /**
- * Whether leaving loses words the person would have to write again. A chosen
- * day is one press to choose again.
+ * Whether leaving loses words the person would have to write again. A day is
+ * one press to choose again.
  */
-const holdsText = ({ dueDate: _, ...text }: TabDraft): boolean =>
+const holdsText = ({
+  dueDate: _day,
+  typedDate: _typedDay,
+  ...text
+}: TabDraft): boolean =>
   Object.values(text).some((value) => value !== undefined);
 
 let releaseUnsavedWork: (() => void) | null = null;
@@ -92,19 +103,64 @@ const retainDrafts = (isKept: (tabId: string) => boolean) => {
   }
 };
 
-/** Changes what a tab holds; `undefined` ends a field. */
-export const updateTabDraft = (tabId: string, change: TabDraft) => {
+const setTabDraft = (tabId: string, draft: TabDraft) => {
   const drafts = useTabDrafts.getState();
-  const draft = { ...drafts[tabId], ...change };
   if (Object.values(draft).some((value) => value !== undefined)) {
     setDrafts({ ...drafts, [tabId]: draft });
     return;
   }
-  const leave = useTabDraftLeave.getState();
-  const isNameSaved = drafts[tabId]?.name?.status === "saving";
   retainDrafts((id) => id !== tabId);
-  // The question was about a name on its way; it arrived, so the tab closes.
-  if (isNameSaved && leave.type === "confirm" && leave.tabId === tabId) {
+};
+
+/** Keeps what a person typed or chose. */
+export const updateTabDraft = (tabId: string, input: TabDraftInput) =>
+  setTabDraft(tabId, { ...tabDraft(tabId), ...input });
+
+/** Ends a field the person emptied, put back or gave up. A save that came
+ *  through ends only what it sent: `endSavedTabDraft`. */
+export const discardTabDraft = (tabId: string, field: keyof TabDraft) =>
+  setTabDraft(tabId, { ...tabDraft(tabId), [field]: undefined });
+
+const unlessSaved = <Value>(held: Value, saved: Value) =>
+  held === saved ? undefined : held;
+
+const unsavedEdits = (
+  held: TabDraft["commentEdits"] = {},
+  saved: TabDraft["commentEdits"] = {},
+): TabDraft["commentEdits"] => {
+  const left = Object.entries(held).flatMap(([id, edit]) => {
+    const unsaved = unsavedDraft(edit, saved[id]);
+    return unsaved === undefined ? [] : [[id, unsaved] as const];
+  });
+  return left.length === 0 ? undefined : Object.fromEntries(left);
+};
+
+/**
+ * Ends what a save sent, as the tab held it at that moment. Anything typed
+ * since is newer, also when the panel was opened again meanwhile, and stays.
+ */
+export const endSavedTabDraft = (tabId: string, saved: TabDraft) => {
+  const held = tabDraft(tabId);
+  if (held === undefined) {
+    return;
+  }
+  const leave = useTabDraftLeave.getState();
+  setTabDraft(tabId, {
+    markdown: unlessSaved(held.markdown, saved.markdown),
+    comment: unsavedDraft(held.comment, saved.comment),
+    commentEdits: unsavedEdits(held.commentEdits, saved.commentEdits),
+    name: unlessSaved(held.name, saved.name),
+    workflowReason: unlessSaved(held.workflowReason, saved.workflowReason),
+    dismissReason: unlessSaved(held.dismissReason, saved.dismissReason),
+    dueDate: unlessSaved(held.dueDate, saved.dueDate),
+    typedDate: unlessSaved(held.typedDate, saved.typedDate),
+  } satisfies Record<keyof TabDraft, unknown>);
+  // The question was about text on its way; it arrived, so the tab closes.
+  if (
+    leave.type === "confirm" &&
+    leave.tabId === tabId &&
+    !hasTabDraft(tabId)
+  ) {
     leave.proceed();
   }
 };

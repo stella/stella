@@ -18,10 +18,10 @@ import { CommentRow } from "@/components/comments/comment-row";
 import type { CommentPeople } from "@/components/comments/people-list";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import {
-  tabDraft,
-  updateTabDraft,
-  useTabDrafts,
-} from "@/components/inspector/tab-drafts";
+  tabCommentDraft,
+  tabCommentEditDraft,
+} from "@/components/inspector/tab-comment-drafts";
+import { useTabDrafts } from "@/components/inspector/tab-drafts";
 import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
@@ -73,10 +73,6 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
     const sent = await Result.tryPromise(
       async () => await create.mutateAsync(content),
     );
-    // The box may have left the page meanwhile; words typed since are new.
-    if (Result.isOk(sent) && tabDraft(taskId)?.comment === content) {
-      updateTabDraft(taskId, { comment: undefined });
-    }
     return sent.map(() => undefined);
   };
   const shown =
@@ -142,10 +138,7 @@ export const TaskComments = ({ workspaceId, taskId }: TaskCommentsProps) => {
       )}
       {canComment && (
         <CommentBox
-          draft={{
-            content: draft,
-            keep: (comment) => updateTabDraft(taskId, { comment }),
-          }}
+          draft={{ value: draft, ...tabCommentDraft(taskId) }}
           label={t("folio.comments.addPlaceholder")}
           onSubmit={send}
           people={peopleView}
@@ -279,27 +272,6 @@ const useCommentLanding = ({
   return { landed, landOn };
 };
 
-type KeepCommentEditArgs = {
-  taskId: string;
-  commentId: string;
-  /** `undefined` ends the edit. */
-  content: CommentContent | undefined;
-};
-
-const keepCommentEdit = ({
-  taskId,
-  commentId,
-  content,
-}: KeepCommentEditArgs) => {
-  const { [commentId]: _, ...others } = tabDraft(taskId)?.commentEdits ?? {};
-  const commentEdits =
-    content === undefined ? others : { ...others, [commentId]: content };
-  updateTabDraft(taskId, {
-    commentEdits:
-      Object.keys(commentEdits).length === 0 ? undefined : commentEdits,
-  });
-};
-
 const TaskCommentRow = ({
   comment,
   people,
@@ -317,11 +289,7 @@ const TaskCommentRow = ({
   return (
     <CommentRow
       comment={comment}
-      draft={{
-        content: edit,
-        keep: (content) =>
-          keepCommentEdit({ taskId, commentId: comment.id, content }),
-      }}
+      draft={{ value: edit, ...tabCommentEditDraft(taskId, comment.id) }}
       onDelete={remove}
       onSave={update}
       people={people}

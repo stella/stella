@@ -33,7 +33,8 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import {
-  tabDraft,
+  discardTabDraft,
+  endSavedTabDraft,
   updateTabDraft,
   useTabDrafts,
 } from "@/components/inspector/tab-drafts";
@@ -56,7 +57,6 @@ import {
   toISODate,
 } from "@/components/workspaces/tasks/task-detail-constants";
 import {
-  acknowledgeReasonDraft,
   captureReasonDraft,
   chosenWorkflowValues,
   getTaskDetailInstanceKey,
@@ -319,15 +319,11 @@ const TaskDetailPanelContent = ({
   const reasonDraft =
     useTabDrafts((drafts) => drafts[taskId]?.workflowReason) ?? NO_REASON;
   const setReasonDraft = (draft: { text: string }) =>
-    updateTabDraft(taskId, {
-      workflowReason: draft.text === "" ? undefined : draft,
-    });
-  const endReasonDraft = (submitted: { text: string } | undefined) =>
-    setReasonDraft(
-      acknowledgeReasonDraft(submitted)(
-        tabDraft(taskId)?.workflowReason ?? NO_REASON,
-      ),
-    );
+    draft.text === ""
+      ? discardTabDraft(taskId, "workflowReason")
+      : updateTabDraft(taskId, { workflowReason: draft });
+  const endReasonDraft = (workflowReason: { text: string } | undefined) =>
+    endSavedTabDraft(taskId, { workflowReason });
   const workflowReason = reasonDraft.text;
   const captureReason = (update: TaskUpdate | WorkflowUpdate) =>
     captureReasonDraft(update, reasonDraft);

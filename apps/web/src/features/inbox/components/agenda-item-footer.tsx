@@ -13,6 +13,7 @@ import { SUGGESTION_KIND } from "@stll/api-contract/signals";
 import { Skeleton } from "@stll/ui/skeleton";
 
 import {
+  discardTabDraft,
   updateTabDraft,
   useTabDrafts,
 } from "@/components/inspector/tab-drafts";
@@ -20,7 +21,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { DatePickerPopover } from "@/components/workspaces/tasks/task-metadata";
 import {
   agendaItemTabId,
-  dueDateDraft,
+  keepDueDate,
 } from "@/features/inbox/agenda-tab.logic";
 import type { AgendaItemRef } from "@/features/inbox/agenda-tab.logic";
 import { ItemActions } from "@/features/inbox/components/item-actions";
@@ -133,6 +134,7 @@ const SignalDecision = ({
   const canResolve = usePermissions({ signal: ["resolve"] });
   const tabId = agendaItemTabId(props.row);
   const chosen = useTabDrafts((drafts) => drafts[tabId]?.dueDate);
+  const typedDate = useTabDrafts((drafts) => drafts[tabId]?.typedDate);
   const work = signal.suggestions.find(
     (suggestion) => suggestion.kind === SUGGESTION_KIND.CREATE_TASK,
   );
@@ -153,9 +155,13 @@ const SignalDecision = ({
             labelledBy={dateId}
             value={date}
             hideClear={Boolean(work.dueAt)}
-            onChange={(day) =>
-              updateTabDraft(tabId, dueDateDraft({ day, proposed }))
+            draftText={typedDate}
+            onDraftTextChange={(text) =>
+              text === null
+                ? discardTabDraft(tabId, "typedDate")
+                : updateTabDraft(tabId, { typedDate: text })
             }
+            onChange={(day) => keepDueDate({ tabId, day, proposed })}
           />
         </div>
       )}

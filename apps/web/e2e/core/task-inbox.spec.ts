@@ -155,12 +155,16 @@ test(
       await colleaguePage.keyboard.press("Escape");
       await expect(inspectorTitle).toBeHidden(ready);
       await expect(row).toBeFocused(ready);
-      for (const { width, height } of [
-        { width: 390, height: 844 },
-        { width: 240, height: 844 },
-        { width: 1440, height: 900 },
+      // The shell renders one of the two only once it has taken the new width.
+      const narrow = colleaguePage.locator('[data-slot="sidebar-trigger"]');
+      const wide = colleaguePage.locator('[data-slot="sidebar-container"]');
+      for (const { width, height, shell } of [
+        { width: 390, height: 844, shell: narrow },
+        { width: 240, height: 844, shell: narrow },
+        { width: 1440, height: 900, shell: wide },
       ]) {
         await colleaguePage.setViewportSize({ width, height });
+        await expect(shell).toBeVisible(ready);
         await row.press("Space", ready);
         await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
         await expect(finish).toBeInViewport(ready);

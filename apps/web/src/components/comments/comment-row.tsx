@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Result } from "better-result";
+import type { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { commentParts } from "@stll/api-contract/comments";
@@ -8,7 +8,7 @@ import type { CommentContent } from "@stll/api-contract/comments";
 import { ReviewCommentCard } from "@stll/ui/review-comment-card";
 
 import { CommentBox } from "@/components/comments/comment-box";
-import type { CommentDraft } from "@/components/comments/comment-box";
+import type { CommentDraftHolder } from "@/components/comments/comment-box";
 import type { CommentPeople } from "@/components/comments/people-list";
 import { DeleteCommentConfirm } from "@/components/delete-comment-confirm";
 import { ReferenceChip } from "@/components/references/reference-chip";
@@ -32,7 +32,7 @@ type CommentRowProps = {
   /** Whom an edit of it can name. */
   people: CommentPeople;
   /** Where an unsaved edit lives while the comment is not on the page. */
-  draft?: CommentDraft | undefined;
+  draft?: CommentDraftHolder | undefined;
   onSave: (edit: {
     commentId: SafeId<"comment">;
     content: CommentContent;
@@ -52,20 +52,15 @@ export const CommentRow = ({
   const t = useTranslations();
   const relativeTime = useRelativeTime();
   const [state, setState] = useState<"shown" | "editing" | "deleting">(
-    draft?.content !== undefined ? "editing" : "shown",
+    draft?.value !== undefined ? "editing" : "shown",
   );
-  const endEdit = () => {
-    draft?.keep(undefined);
+  const cancelEdit = () => {
+    draft?.discard();
     setState("shown");
   };
   const time = relativeTime(comment.createdAt);
-  const save = async (content: CommentContent) => {
-    const saved = await onSave({ commentId: comment.id, content });
-    if (Result.isOk(saved)) {
-      endEdit();
-    }
-    return saved;
-  };
+  const save = async (content: CommentContent) =>
+    await onSave({ commentId: comment.id, content });
   const confirmDelete = async () => {
     await onDelete(comment.id);
     return "done" as const;
@@ -78,7 +73,8 @@ export const CommentRow = ({
           initial={{ body: comment.body, mentions: comment.mentions }}
           label={t("legalReader.annotations.editComment")}
           draft={draft}
-          onCancel={endEdit}
+          onCancel={cancelEdit}
+          onSaved={() => setState("shown")}
           onSubmit={save}
           people={people}
           submitLabel={t("common.save")}

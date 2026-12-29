@@ -204,6 +204,7 @@ const showAgenda = ({
   refusal = "refused",
   gone,
   listed = waiting.length,
+  answered: answeredAt = Promise.resolve(undefined),
 }: {
   role?: "owner" | "external";
   answer?: number;
@@ -212,6 +213,8 @@ const showAgenda = ({
   gone?: string;
   /** How many of the waiting items the first page holds. */
   listed?: number;
+  /** When the server answers a write. */
+  answered?: Promise<undefined>;
 } = {}) => {
   const writes: Write[] = [];
   let left = waiting;
@@ -231,6 +234,7 @@ const showAgenda = ({
           path: pathname,
           body: await request.json(),
         });
+        await answeredAt;
         if (answer !== 200) {
           return Response.json(
             { code: refusal, message: "Refused" },
@@ -384,6 +388,24 @@ test("Escape in the inspector closes the item and returns to its row", () => {
   expect(document.activeElement).toBe(row("Answer the client"));
 });
 
+test("Escape closes an item that has left its list and returns to the lists", async () => {
+  const { answerElsewhere, client } = showAgenda();
+  fireEvent.click(row("Answer the client"));
+  const pane = document.activeElement;
+  answerElsewhere(REQUEST);
+  await client.invalidateQueries({ queryKey: myWorkKeys.all });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Answer the client" }) === null,
+    ).toBe(true),
+  );
+  expect(openTabs()).toBe(1);
+  expect(document.activeElement).toBe(pane);
+  fireEvent.keyDown(pane ?? document.body, { key: "Escape" });
+  expect(openTabs()).toBe(0);
+  expect(document.activeElement?.getAttribute("role")).toBe("tab");
+});
+
 test("Escape in a field leaves the item open", () => {
   showAgenda();
   fireEvent.click(row("Answer the client"));
@@ -457,7 +479,7 @@ test("a member who may not decide sees the request without its actions", () => {
   }
 });
 
-test("an item with nothing to say or do leaves no strip", () => {
+test("an item with nothing to say or do leaves no strip", async () => {
   showAgenda();
   act(() =>
     useInspectorTabsStore.getState().openTask({
@@ -466,11 +488,11 @@ test("an item with nothing to say or do leaves no strip", () => {
       agenda: { list: INBOX_LIST.WITH_OTHERS, tab: "reused" },
     }),
   );
-  const footer = document.querySelector<HTMLElement>(
-    '[data-slot="agenda-item-footer"]',
-  );
+  const footer = () =>
+    document.querySelector('[data-slot="agenda-item-footer"]');
+  await waitFor(() => expect(footer() !== null).toBe(true));
   // An empty bar is not drawn (`empty:hidden`).
-  expect(footer?.childNodes.length ?? 0).toBe(0);
+  expect(footer()?.childNodes.length).toBe(0);
 });
 
 test("the pane takes the focus once its code has loaded", () => {
@@ -666,6 +688,44 @@ test("a cleared day leaves nothing that keeps the tab", () => {
   expect(tabDraft(tabId)?.dueDate).toBe("2027-04-01");
   typeDay("");
   expect(tabDraft(tabId)).toBeUndefined();
+});
+
+test("a day the field does not accept is back after another item", () => {
+  showAgenda();
+  fireEvent.click(row("Check the annex"));
+  typeDay("the week after");
+  fireEvent.click(row("File the reply"));
+  expect(openTabs()).toBe(2);
+  fireEvent.click(row("Check the annex"));
+  expect(dayField().value).toBe("the week after");
+  expect(dayField().getAttribute("aria-invalid")).toBe("true");
+  typeDay("2027-04-01");
+  expect(tabDraft(inboxSignalTabId(NEXT_REQUEST))).toEqual({
+    dueDate: "2027-04-01",
+  });
+});
+
+test("a reason typed while the answer is on its way stays, what was sent goes", async () => {
+  const answered = Promise.withResolvers<undefined>();
+  const { writes } = showAgenda({ answered: answered.promise });
+  fireEvent.click(row("Check the annex"));
+  typeDay("2027-04-01");
+  fireEvent.change(openReason(), { target: { value: "Done by post" } });
+  const send = screen.getAllByRole("button", { name: "Dismiss" }).at(-1);
+  fireEvent.click(send ?? document.body);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes.at(0)?.body).toEqual({ reason: "Done by post" });
+  fireEvent.change(openReason(), { target: { value: "Sent by courier" } });
+  answered.resolve(undefined);
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Check the annex" }) === null,
+    ).toBe(true),
+  );
+  expect(openTabs()).toBe(1);
+  expect(tabDraft(inboxSignalTabId(NEXT_REQUEST))).toEqual({
+    dismissReason: "Sent by courier",
+  });
 });
 
 test("typed text keeps its tab whatever another window says of it", () => {

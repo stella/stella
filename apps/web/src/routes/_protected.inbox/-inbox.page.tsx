@@ -29,6 +29,7 @@ import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { dismissAgendaItem, openAgendaItem } from "@/features/inbox/agenda-tab";
 import {
   agendaItemKey,
+  itemOpenedFromAgenda,
   openAgendaItemKey,
 } from "@/features/inbox/agenda-tab.logic";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -91,6 +92,10 @@ function PersonalInbox({
       : [];
   const openKey = useInspectorTabsStore(openAgendaItemKey);
   const current = rows.find((item) => agendaItemKey(item) === openKey);
+  // Its row may be on another list, or gone: answered by someone else.
+  const isItemOpen =
+    useInspectorTabsStore((state) => itemOpenedFromAgenda(state) !== null) ||
+    current !== undefined;
   const trigger = useRef<HTMLButtonElement | null>(null);
   const listFocus = useRef<HTMLElement | null>(null);
   const listPane = useRef<HTMLDivElement>(null);
@@ -118,8 +123,10 @@ function PersonalInbox({
     popupTakesEscape.current = event.key === "Escape" && isPopupOpen();
   });
   const closeOnEscape = useLatestCallback((event: KeyboardEvent) => {
+    const item =
+      current ?? itemOpenedFromAgenda(useInspectorTabsStore.getState());
     if (
-      current &&
+      item &&
       !event.defaultPrevented &&
       !popupTakesEscape.current &&
       isPageEscape(event) &&
@@ -128,7 +135,7 @@ function PersonalInbox({
       [inspectorPane(), listPane.current].some((pane) =>
         pane?.contains(event.target instanceof Node ? event.target : null),
       ) &&
-      dismissAgendaItem(current) === "stays"
+      dismissAgendaItem(item) === "stays"
     ) {
       listPane.current
         ?.querySelector<HTMLElement>('[aria-expanded="true"]')
@@ -145,7 +152,7 @@ function PersonalInbox({
   }, [closeOnEscape, notePopup]);
   // An answered item can leave the list while its row or its tab has focus.
   useLayoutSyncEffect(() => {
-    const closed = current ? null : trigger.current;
+    const closed = isItemOpen ? null : trigger.current;
     const removed =
       listFocus.current !== null && !listFocus.current.isConnected;
     if (!closed && !removed) {
@@ -153,7 +160,10 @@ function PersonalInbox({
     }
     listFocus.current = null;
     const { activeElement } = document;
-    if (activeElement === document.body || activeElement === inspectorPane()) {
+    if (
+      activeElement === document.body ||
+      (!isItemOpen && activeElement === inspectorPane())
+    ) {
       if (closed?.isConnected) {
         closed.focus();
       } else {
@@ -165,10 +175,10 @@ function PersonalInbox({
         )?.focus();
       }
     }
-    if (!current) {
+    if (!isItemOpen) {
       trigger.current = null;
     }
-  }, [current, list.data, view]);
+  }, [isItemOpen, list.data, view]);
   const count = (n: number) => (
     <span className="text-muted-foreground tabular-nums">
       {format.number(n)}

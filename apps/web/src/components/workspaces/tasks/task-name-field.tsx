@@ -13,6 +13,8 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { InspectorTitle } from "@/components/inspector/inspector-title";
 import {
+  discardTabDraft,
+  endSavedTabDraft,
   tabDraft,
   updateTabDraft,
   useTabDrafts,
@@ -58,16 +60,15 @@ export const TaskNameField = ({
       };
       updateTabDraft(tabId, { name: sent });
       const refusal = await onRename(text, sent.updatedAt);
-      // A name typed since, or a closed tab, owes nothing to this answer.
-      if (tabDraft(tabId)?.name !== sent) {
+      if (refusal === null) {
+        endSavedTabDraft(tabId, { name: sent });
         return;
       }
-      if (refusal !== null) {
+      // A name typed since, or a closed tab, owes nothing to this answer.
+      if (tabDraft(tabId)?.name === sent) {
         setError(refusal);
+        updateTabDraft(tabId, { name: { ...sent, status: "typing" } });
       }
-      updateTabDraft(tabId, {
-        name: refusal === null ? undefined : { ...sent, status: "typing" },
-      });
     },
   });
   const held = useTabDrafts((drafts) => drafts[tabId]?.name);
@@ -114,7 +115,7 @@ export const TaskNameField = ({
   }
 
   const { draft, error } = rename.state;
-  const endDraft = () => updateTabDraft(tabId, { name: undefined });
+  const endDraft = () => discardTabDraft(tabId, "name");
   const commit = () => {
     detached(rename.commit(), "task-name-field.rename");
     // Not sent, so it changes nothing.
@@ -143,12 +144,13 @@ export const TaskNameField = ({
             " ",
           );
           rename.setDraft(text);
-          updateTabDraft(tabId, {
-            name:
-              text === name
-                ? undefined
-                : { status: "typing", text, updatedAt: opened.current },
-          });
+          if (text === name) {
+            endDraft();
+          } else {
+            updateTabDraft(tabId, {
+              name: { status: "typing", text, updatedAt: opened.current },
+            });
+          }
         }}
         onKeyDown={(event) => {
           event.stopPropagation();

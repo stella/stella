@@ -9,8 +9,8 @@ import type { TabDraft } from "@/components/inspector/tab-drafts";
 const textsOf = ({ name, comment, commentEdits, workflowReason }: TabDraft) =>
   [
     name?.text,
-    comment?.body,
-    ...Object.values(commentEdits ?? {}).map(({ body }) => body),
+    comment?.content.body,
+    ...Object.values(commentEdits ?? {}).map(({ content }) => content.body),
     workflowReason?.text,
   ].filter((text) => text !== undefined && text !== "");
 

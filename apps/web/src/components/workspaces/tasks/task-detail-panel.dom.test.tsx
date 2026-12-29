@@ -998,7 +998,10 @@ test("a task deleted elsewhere says so and still shows what was typed into it", 
     .getState()
     .openTask({ taskId: TASK, workspaceId: WORKSPACE });
   updateTabDraft(TASK, {
-    comment: { body: "Ask the client first", mentions: [] },
+    comment: {
+      status: "typing",
+      content: { body: "Ask the client first", mentions: [] },
+    },
   });
   try {
     const client = signedInClient();
