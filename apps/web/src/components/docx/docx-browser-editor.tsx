@@ -237,7 +237,11 @@ const useHeldOpenReport = (
   }, [isHeldOpen, onUnlockedChange]);
 };
 
-const useDocxEditingSource = (props: DocxBrowserEditorContentProps) => {
+const useDocxEditingSource = (
+  props: DocxBrowserEditorContentProps,
+  lastEditingBufferRef: RefObject<ArrayBuffer | null>,
+  preservedLoadedBufferRef: RefObject<PreservedLoadedBuffer | null>,
+) => {
   const {
     workspaceId,
     entityId,
@@ -252,9 +256,7 @@ const useDocxEditingSource = (props: DocxBrowserEditorContentProps) => {
   const pendingEditRequestRef = useRef(false);
   const optimisticPreviewRef = useRef<OptimisticPreviewFile | null>(null);
   const finalizedBufferRef = useRef<ArrayBuffer | null>(null);
-  const lastEditingBufferRef = useRef<ArrayBuffer | null>(null);
   const hasSessionChangesRef = useRef(false);
-  const preservedLoadedBufferRef = useRef<PreservedLoadedBuffer | null>(null);
   const editTargetKey = `${workspaceId}:${entityId}:${propertyId}:${fieldId}`;
   const { isPlaceholderData: isPreviewPlaceholderData, previewFile } =
     useDocxPreviewFile({
@@ -309,46 +311,19 @@ const useDocxEditingSource = (props: DocxBrowserEditorContentProps) => {
     preservedLoadedBufferRef.current = null;
     pendingEditRequestRef.current = false;
     resetCompatibility();
-  }, [editTargetKey, fieldId, resetCompatibility]);
-
-  // Hold the last editing buffer so the editor doesn't swap to the
-  // preview buffer during the save transition (`state` becomes
-  // "saving" with no buffer of its own). Without this we'd reload the
-  // editor against `previewFile.buffer` for the few hundred ms before
-  // the parent unmounts us — and the Stella fallback would flash.
-  /* oxlint-disable react/refs -- editing buffers and the derived editor buffer are intentionally latched in refs across the save transition */
-  const editorBuffer = resolveAndPreserveDocxEditorBuffer({
-    collaborationSeedBuffer: collaborationSession?.seedDocumentBuffer ?? null,
+  }, [
+    editTargetKey,
     fieldId,
+    resetCompatibility,
     lastEditingBufferRef,
     preservedLoadedBufferRef,
-    previewBuffer: previewFile?.buffer,
-    state,
-  });
-  /* oxlint-enable react/refs */
-  const {
-    documentLoad,
-    loadError,
-    reviewUnavailable,
-    retryDocument,
-    editorKey,
-    noteDocumentLoaded,
-    noteEditorError,
-  } = useShownDocument({
-    retryingRead: props.retryingRead,
-    onReadSuccess: props.onReadSuccess,
-    collaborationSession,
-    editorBuffer,
-    previewFile,
-  });
+  ]);
 
   return {
     pendingEditRequestRef,
     optimisticPreviewRef,
     finalizedBufferRef,
-    lastEditingBufferRef,
     hasSessionChangesRef,
-    preservedLoadedBufferRef,
     previewFile,
     compatibility,
     handleCompatibilityChange,
@@ -358,14 +333,6 @@ const useDocxEditingSource = (props: DocxBrowserEditorContentProps) => {
     collaborationState,
     editSession,
     state,
-    editorBuffer,
-    documentLoad,
-    loadError,
-    reviewUnavailable,
-    retryDocument,
-    editorKey,
-    noteDocumentLoaded,
-    noteEditorError,
   };
 };
 
@@ -390,6 +357,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const attachEditor = useDocxOpenTiming({ editorRef, fieldId, surface });
   const containerRef = useRef<HTMLDivElement>(null);
   const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
+  const lastEditingBufferRef = useRef<ArrayBuffer | null>(null);
+  const preservedLoadedBufferRef = useRef<PreservedLoadedBuffer | null>(null);
   const [autosaveStatus, setAutosaveStatus] =
     useState<AutosaveStatus>("synced");
   const { composedContainerRef, find, targetZoom, zoomMode } =
@@ -403,9 +372,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     pendingEditRequestRef,
     optimisticPreviewRef,
     finalizedBufferRef,
-    lastEditingBufferRef,
     hasSessionChangesRef,
-    preservedLoadedBufferRef,
     previewFile,
     compatibility,
     handleCompatibilityChange,
@@ -415,16 +382,42 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     collaborationState,
     editSession,
     state,
+  } = useDocxEditingSource(
+    props,
+    lastEditingBufferRef,
+    preservedLoadedBufferRef,
+  );
+
+  // Hold the last editing buffer so the editor doesn't swap to the
+  // preview buffer during the save transition (`state` becomes
+  // "saving" with no buffer of its own). Without this we'd reload the
+  // editor against `previewFile.buffer` for the few hundred ms before
+  // the parent unmounts us — and the Stella fallback would flash.
+  /* oxlint-disable react/refs -- editing buffers and the derived editor buffer are intentionally latched in refs across the save transition */
+  const editorBuffer = resolveAndPreserveDocxEditorBuffer({
+    collaborationSeedBuffer: collaborationSession?.seedDocumentBuffer ?? null,
+    fieldId,
+    lastEditingBufferRef,
+    preservedLoadedBufferRef,
+    previewBuffer: previewFile?.buffer,
+    state,
+  });
+  /* oxlint-enable react/refs */
+  const shown = useShownDocument({
+    retryingRead: props.retryingRead,
+    onReadSuccess: props.onReadSuccess,
+    collaborationSession,
     editorBuffer,
+    previewFile,
+  });
+
+  const {
     documentLoad,
-    loadError,
     reviewUnavailable,
-    retryDocument,
     editorKey,
     noteDocumentLoaded,
     noteEditorError,
-  } = useDocxEditingSource(props);
-
+  } = shown;
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
@@ -561,24 +554,13 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     return loadingFallback;
   }
 
-  // A stored draft can fail after the original opened. Keep that chat and
-  // any unanswered approval attached to the same document throughout retry.
-  const draftOpen = activeDraft(state) !== null && compatibility !== null;
-  const recovery = loadError ? (
-    <DocumentUnavailable
-      key={editorKey}
-      file={{
-        workspaceId,
-        entityId,
-        fieldId,
-        fileName: previewFile.fileName,
-      }}
-      retry={retryDocument}
-      error={loadError}
-      previewOnly={draftOpen}
-      word
-    />
-  ) : null;
+  const { recovery, draftOpen, waitingForDraft } = documentRecovery({
+    document: props,
+    fileName: previewFile.fileName,
+    state,
+    checked: compatibility !== null,
+    load: shown,
+  });
   return (
     <div
       ref={composedContainerRef}
@@ -608,11 +590,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           <DocxSuggestionsStatus document={props} editorRef={editorRef} />
           {find.isOpen && <DocxFindBar find={find} />}
           <DocxEditorAiOverlay
-            waitingForDraft={
-              reviewUnavailable ||
-              state.status === "opening" ||
-              (draftOpen && documentLoad !== "shown")
-            }
+            waitingForDraft={waitingForDraft}
             key={`ai-${previewFile.fileId}`}
             closing={autosave.isClosing}
             onEditAttempt={opening.handleLockedEditAttempt}
@@ -671,6 +649,53 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       )}
     </div>
   );
+};
+
+const documentRecovery = ({
+  document: { workspaceId, entityId, fieldId },
+  fileName,
+  state,
+  checked,
+  load: {
+    editorKey,
+    retryDocument,
+    loadError,
+    reviewUnavailable,
+    documentLoad,
+  },
+}: {
+  document: DocxBrowserEditorContentProps;
+  fileName: string;
+  state: Parameters<typeof activeDraft>[0];
+  checked: boolean;
+  load: ReturnType<typeof useShownDocument>;
+}) => {
+  // A stored draft can fail after the original opened. Keep that chat and
+  // any unanswered approval attached to the same document throughout retry.
+  const draftOpen = activeDraft(state) !== null && checked;
+  const recovery = loadError ? (
+    <DocumentUnavailable
+      key={editorKey}
+      file={{
+        workspaceId,
+        entityId,
+        fieldId,
+        fileName,
+      }}
+      retry={retryDocument}
+      error={loadError}
+      previewOnly={draftOpen}
+      word
+    />
+  ) : null;
+  return {
+    recovery,
+    draftOpen,
+    waitingForDraft:
+      reviewUnavailable ||
+      state.status === "opening" ||
+      (draftOpen && documentLoad !== "shown"),
+  };
 };
 
 /** What the document is edited in; a shared edit takes a comment first. */

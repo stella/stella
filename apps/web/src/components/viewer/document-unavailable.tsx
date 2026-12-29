@@ -35,19 +35,19 @@ export const OriginalDownload = ({ file }: { file: UnavailableFile }) => {
   const [busy, setBusy] = useState(false);
   const download = async () => {
     setBusy(true);
-    try {
-      await downloadTabFile({
-        workspaceId: file.workspaceId,
-        fieldId: file.fieldId,
-        fileName: file.fileName,
-        variant: "original",
-        onError: (message, error) => {
-          notifyUserError(error, message);
-        },
-      });
-    } finally {
-      setBusy(false);
-    }
+    await downloadTabFile({
+      workspaceId: file.workspaceId,
+      fieldId: file.fieldId,
+      fileName: file.fileName,
+      variant: "original",
+      onError: (message, error) => {
+        notifyUserError(error, message);
+      },
+    })
+      .catch((error: unknown) => {
+        notifyUserError(error, t("workspaces.files.downloadFailed"));
+      })
+      .finally(() => setBusy(false));
   };
   return (
     <Button

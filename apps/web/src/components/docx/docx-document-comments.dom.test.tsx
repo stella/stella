@@ -672,6 +672,51 @@ const PLAIN = await createDocx(
   createEmptyDocument({ initialText: "Seed paragraph." }),
 );
 
+test("a failed original download explains the failure and offers Download again", async () => {
+  const { OriginalDownload } =
+    await import("@/components/viewer/document-unavailable");
+  const downloads =
+    await import("@/components/inspector/file-download-service");
+  const notices = await import("@/lib/errors/user-toast");
+  const pending = Promise.withResolvers<never>();
+  const download = spyOn(downloads, "downloadTabFile").mockImplementationOnce(
+    async () => await pending.promise,
+  );
+  const notice = spyOn(notices, "notifyUserError").mockReturnValue(true);
+  try {
+    render(
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+        <OriginalDownload
+          file={{
+            workspaceId: WORKSPACE_ID,
+            entityId: ENTITY_ID,
+            fieldId: FIELD_ID,
+            fileName: "letter.docx",
+          }}
+        />
+      </IntlProvider>,
+    );
+    const button = screen.getByRole("button", {
+      name: englishMessages.common.download,
+    });
+    fireEvent.click(button);
+    expect(isDisabledControl(button)).toBeTrue();
+    const failure = new Error("Download failed");
+    await act(async () => {
+      pending.reject(failure);
+    });
+    await waitFor(() => expect(isDisabledControl(button)).toBeFalse());
+    expect(notice).toHaveBeenCalledWith(
+      failure,
+      englishMessages.workspaces.files.downloadFailed,
+    );
+    expect(download).toHaveBeenCalledTimes(1);
+  } finally {
+    download.mockRestore();
+    notice.mockRestore();
+  }
+});
+
 const offerDecision = async (
   opened: Awaited<ReturnType<typeof openBrowserEditor>>,
 ) => {
