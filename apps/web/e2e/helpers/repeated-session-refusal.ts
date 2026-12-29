@@ -169,15 +169,22 @@ export const watchPageRefusals = (
         const count = (counts.get(key) ?? 0) + 1;
         expect(count, pathname).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
         counts.set(key, count);
-        const logged = consoleErrors.find(
-          (message) =>
-            message.location().url === response.url() &&
-            !repeatedConsoleErrors.has(message),
-        );
-        if (logged) {
-          repeatedConsoleErrors.add(logged);
-        }
+        markPageRefusal(consoleErrors, response.url());
       }
     },
   };
+};
+
+export const markPageRefusal = (
+  consoleErrors: readonly ConsoleMessage[],
+  url: string,
+) => {
+  const logged = consoleErrors.find(
+    (message) =>
+      message.location().url === url && !repeatedConsoleErrors.has(message),
+  );
+  expect(logged, "each page refusal has its own console line").toBeDefined();
+  if (logged) {
+    repeatedConsoleErrors.add(logged);
+  }
 };
