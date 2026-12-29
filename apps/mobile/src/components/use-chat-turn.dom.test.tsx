@@ -20,6 +20,7 @@ import {
   createSessionStore,
 } from "@/connection/session";
 import type { ReadChatPlace } from "@/state/chat-place";
+import { ALL_ANNOUNCED_FIELDS } from "@/test-support/request-fields";
 
 registerDomEnvironment({ url: "http://localhost:3000/" });
 
@@ -154,7 +155,7 @@ const openTurn = async (
 ) => {
   const seen: { turn: ReturnType<typeof useChatTurn> | null } = { turn: null };
   const calls = { accepted: 0 };
-  const source = testSource();
+  const source = { ...testSource(), requestFields: ALL_ANNOUNCED_FIELDS };
   const commands = createChatCommandLedger({
     digest: async (content) => content,
   });

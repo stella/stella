@@ -83,6 +83,7 @@ const mount = (emailAvailable: boolean) => {
   );
   client.setQueryData(linkedAccountsOptions("user").queryKey, []);
   client.setQueryData(authCapabilitiesOptions.queryKey, {
+    requestFields: [],
     emailOtp: emailAvailable,
     localPassword: false,
     reviewPasswordSignIn: false,

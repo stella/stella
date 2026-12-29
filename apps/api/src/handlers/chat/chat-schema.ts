@@ -29,6 +29,7 @@ import {
   resourceRef,
   SKILL_STATES,
 } from "@stll/api-contract";
+import { CHAT_SEND_ANNOUNCED_FIELDS } from "@stll/api-contract/announced-request-fields";
 import {
   isBrowserResolvedChatToolCall,
   isChatPastedTextPart,
@@ -310,8 +311,8 @@ const agUiResumeSchema = v.pipe(
  * chat: another try of a first message whose answer was lost finds the chat
  * its first try stored, and so does the first message of a second tab.
  *
- * Optional only for installed phone apps that do not say it, which is read as
- * `new`. It becomes required once no supported phone version predates it.
+ * Optional for phone apps, whose silence is read as `new`: an app leaves it out
+ * until it has read that this server takes it (`ANNOUNCED_REQUEST_FIELDS`).
  */
 export const expectedThreadSchema = v.exactOptional(
   v.picklist([CHAT_THREAD_EXPECTATION.new, CHAT_THREAD_EXPECTATION.stored]),
@@ -473,6 +474,9 @@ export const sendMessageBodySchema = v.union([
 ]);
 
 export type ChatSendRequest = v.InferOutput<typeof sendMessageBodySchema>;
+
+// What the server announces to apps is what this schema takes.
+CHAT_SEND_ANNOUNCED_FIELDS satisfies readonly (keyof ChatSendRequest)[];
 
 /**
  * The stored user message a request edits, or null for any other request.

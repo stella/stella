@@ -9,6 +9,7 @@ import { DRAFT_TAKEN } from "@/state/composer-drafts";
 import type { DraftContent } from "@/state/draft-content";
 
 import { startFixture } from "../../scripts/share-journey/fixture";
+import { NO_ANNOUNCED_FIELDS } from "./request-fields";
 import { sendToFixture } from "./share-transport";
 
 test("the pending HTTP response accepts A after B shares, then a fresh store reads B", async () => {
@@ -65,6 +66,7 @@ test("the pending HTTP response accepts A after B shares, then a fresh store rea
         session: () => session,
         accessToken: async () => Result.ok("fixture"),
         invalidate: () => {},
+        requestFields: NO_ANNOUNCED_FIELDS,
       },
       threadId: fixture.thread,
       text: fixture.question,

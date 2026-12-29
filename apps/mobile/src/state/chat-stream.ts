@@ -2,6 +2,10 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
+import {
+  CHAT_SEND_ANNOUNCED_FIELDS,
+  chatSendFieldName,
+} from "@stll/api-contract/announced-request-fields";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import {
   CHAT_COMMAND_CONFIRMATION_MS,
@@ -1330,6 +1334,45 @@ const turnPath = (threadId: string, turnId: string) =>
 const scopeQuery = (matterId: string | undefined) =>
   matterId === undefined ? "" : `?workspaceId=${encodeURIComponent(matterId)}`;
 
+/** The body of a turn's request, as one of the builders above makes it. */
+type ChatTurnBody = {
+  readonly forwardedProps: Readonly<Record<string, unknown>>;
+};
+
+/** The body without the fields the server did not say it takes. */
+const bodyForServer = <TBody extends ChatTurnBody>(
+  body: TBody,
+  { requestFields }: AccessTokenSource,
+) => {
+  const leftOut = new Set<string>(
+    CHAT_SEND_ANNOUNCED_FIELDS.filter(
+      (field) => !requestFields.takes(chatSendFieldName(field)),
+    ),
+  );
+  const forwarded = Object.fromEntries(
+    Object.entries(body.forwardedProps).filter(([name]) => !leftOut.has(name)),
+  );
+  return { ...body, forwardedProps: forwarded, data: forwarded };
+};
+
+/**
+ * Posts a turn's request and streams its answer. Every send, answer, retry
+ * and edit goes out here, so none carries a field its server refuses.
+ */
+const postChatTurn = async ({
+  body,
+  ...request
+}: Omit<
+  Parameters<typeof readChatStream>[0],
+  "body" | "lastEventId" | "method" | "path"
+> & { readonly body: ChatTurnBody }): Promise<Result<StreamEnd, StreamBreak>> =>
+  await readChatStream({
+    ...request,
+    body: JSON.stringify(bodyForServer(body, request.source)),
+    method: "POST",
+    path: "/v1/chat",
+  });
+
 /** A message the member said, which the server starts a turn with or queues. */
 export type SaidMessage = Omit<
   Parameters<typeof chatSendBody>[0],
@@ -1408,23 +1451,19 @@ export const sendChatMessage = async ({
   }
   const { id: messageId } = command.value;
   onMessageId(messageId);
-  const ended = await readChatStream({
-    body: JSON.stringify(
-      chatSendBody({
-        ...said,
-        expectedThread,
-        messageId,
-        runId,
-        runTarget,
-        shownPlace,
-      }),
-    ),
+  const ended = await postChatTurn({
+    body: chatSendBody({
+      ...said,
+      expectedThread,
+      messageId,
+      runId,
+      runTarget,
+      shownPlace,
+    }),
     command: command.value,
     fetch,
-    method: "POST",
     onEvent,
     onTurn,
-    path: "/v1/chat",
     signal,
     source,
     wait,
@@ -1472,14 +1511,12 @@ export const continueChatTurn = async ({
     return Result.err({ ...command.error, lastEventId: undefined });
   }
   command.value.showsAs(answeredChatCalls({ id: messageId, parts }));
-  return await readChatStream({
-    body: JSON.stringify(chatContinueBody({ ...said, runId })),
+  return await postChatTurn({
+    body: chatContinueBody({ ...said, runId }),
     command: command.value,
     fetch,
-    method: "POST",
     onEvent,
     onTurn,
-    path: "/v1/chat",
     resumed: new Set(resume.map(({ interruptId }) => interruptId)),
     signal,
     source,
@@ -1512,22 +1549,18 @@ export const regenerateChatTurn = async ({
   readonly source: AccessTokenSource;
   readonly threadId: string;
 }): Promise<Result<StreamEnd, StreamBreak>> =>
-  await readChatStream({
-    body: JSON.stringify(
-      chatRegenerateBody({
-        anonymized,
-        matterId,
-        retry,
-        runId,
-        shownPlace,
-        threadId,
-      }),
-    ),
+  await postChatTurn({
+    body: chatRegenerateBody({
+      anonymized,
+      matterId,
+      retry,
+      runId,
+      shownPlace,
+      threadId,
+    }),
     fetch,
-    method: "POST",
     onEvent,
     onTurn,
-    path: "/v1/chat",
     signal,
     source,
   });
@@ -1560,23 +1593,19 @@ export const editChatTurn = async ({
   readonly source: AccessTokenSource;
   readonly threadId: string;
 }): Promise<Result<StreamEnd, StreamBreak>> =>
-  await readChatStream({
-    body: JSON.stringify(
-      chatEditBody({
-        anonymized,
-        matterId,
-        messageId,
-        parts,
-        runId,
-        shownPlace,
-        threadId,
-      }),
-    ),
+  await postChatTurn({
+    body: chatEditBody({
+      anonymized,
+      matterId,
+      messageId,
+      parts,
+      runId,
+      shownPlace,
+      threadId,
+    }),
     fetch,
-    method: "POST",
     onEvent,
     onTurn,
-    path: "/v1/chat",
     signal,
     source,
   });
