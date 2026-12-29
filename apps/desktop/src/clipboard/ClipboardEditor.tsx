@@ -664,14 +664,20 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const returnToGroup = useRef(false);
   const formatter = useFormatter();
   const editorRef = useRef<HTMLDivElement>(null);
-  // React applies `autoFocus` to form controls only, so the clip text, a
-  // contenteditable, takes focus when each open mounts it.
-  // The React Compiler leaves this ref callback uncached; a new one each
-  // render would re-attach and pull focus back from the name field.
+  // A session gets one chance to focus the contenteditable. A late mount
+  // or a replay of the ref must leave the user's chosen field alone.
+  const initialFocusHandled = useRef(false);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const attachEditor = useCallback((node: HTMLDivElement | null) => {
     editorRef.current = node;
-    node?.focus({ preventScroll: true });
+    if (node === null || initialFocusHandled.current) {
+      return;
+    }
+    initialFocusHandled.current = true;
+    // A launcher outside this editor can still have keyboard focus.
+    if (node.closest("main")?.contains(document.activeElement) !== true) {
+      node.focus({ preventScroll: true });
+    }
   }, []);
   // Text and HTML are regenerated from the DOM on save and never round-trip
   // byte-for-byte, so an untouched editor submits the stored content instead:
