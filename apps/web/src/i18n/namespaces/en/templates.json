@@ -180,7 +180,7 @@
     "severityUnspecified": "Unspecified",
     "skipped": "Could not apply: {reason}",
     "staleResolution": "This suggestion was already resolved elsewhere.",
-    "standingClauseKept": "This clause is already in the document, so it was not inserted again.",
+    "standingClauseKept": "The text of this suggestion is already in the document, so it was not inserted again.",
     "standingClauseStays": "The text of this suggestion is still in the document. Delete it there if you do not want it.",
     "suggestionOutOfDate": "The text changed after this suggestion was made.",
     "suggestionsKeepOpen": "Keep this window open until the suggestions are saved.",

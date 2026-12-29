@@ -421,8 +421,26 @@ for (const { name, tag, isAnswered, isSaved } of [
       if (isSaved) {
         // Accepting opens the draft, which holds the text already.
         await acceptIn(page).click(ready);
+        await expect(
+          page.getByText(
+            "The text of this suggestion is already in the document, so it was not inserted again.",
+          ),
+        ).toBeVisible(ready);
         await expect(acceptIn(page)).toBeHidden(ready);
-        await expect.poll(readPending, ready).toEqual([]);
+        const readAccepted = async () =>
+          (
+            await apiGet<SuggestionList>(
+              request,
+              `${suggestionsPath}?status=accepted`,
+            )
+          ).items.map(({ id }) => id);
+        await expect
+          .poll(readAccepted, ready)
+          .toEqual(pending.map(({ id }) => id));
+        expect(await readPending()).toEqual([]);
+        await expect(
+          page.getByText("The text changed after this suggestion was made."),
+        ).toBeHidden();
         const runs = page.locator(
           '[data-slot="inspector-dock-pane"] .layout-run-text:visible',
         );
