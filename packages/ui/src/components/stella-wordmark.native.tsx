@@ -1,21 +1,18 @@
 import Svg, { Path } from "react-native-svg";
 import { useCSSVariable } from "uniwind";
 
-import { STELLA_WORDMARK } from "./stella-wordmark.shared";
+import { STELLA_WORDMARK, wordmarkPaths } from "./stella-wordmark.shared";
 
 const BOX = STELLA_WORDMARK.viewBox.split(" ").map(Number);
 const WIDTH = BOX[2] ?? 1;
 const HEIGHT = BOX[3] ?? 1;
 
-/**
- * The web's `StellaWordmarkLatin` (./stella-wordmark.tsx) on a phone: the
- * same paths, in the foreground colour, `height` points tall.
- */
-export const StellaWordmarkLatin = ({
+type WordmarkProps = { height?: number | undefined };
+
+export const StellaWordmark = ({
   height = 20,
-}: {
-  height?: number | undefined;
-}) => {
+  locale,
+}: WordmarkProps & { locale: string }) => {
   const foreground = useCSSVariable("--color-foreground");
   return (
     <Svg
@@ -24,9 +21,10 @@ export const StellaWordmarkLatin = ({
       viewBox={STELLA_WORDMARK.viewBox}
       width={(height * WIDTH) / HEIGHT}
     >
-      {STELLA_WORDMARK.paths.map((d) => (
+      {wordmarkPaths(locale).map(({ d, transform }) => (
         <Path
           d={d}
+          transform={transform}
           fill={typeof foreground === "string" ? foreground : "currentColor"}
           key={d}
         />
@@ -34,3 +32,7 @@ export const StellaWordmarkLatin = ({
     </Svg>
   );
 };
+
+export const StellaWordmarkLatin = (props: WordmarkProps) => (
+  <StellaWordmark {...props} locale="en" />
+);

@@ -5,7 +5,7 @@ import { BRAND_CLAIM } from "@stll/brand/claim";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { GlobeIcon, MonitorIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { useScreenHeight } from "@stll/ui/use-screen-height";
 
 import {
@@ -53,7 +53,7 @@ export const AuthFrameShell = ({
   children,
   note,
   pickers,
-  wordmark: Wordmark = StellaWordmarkLatin,
+  wordmark: Wordmark = StellaWordmark,
 }: {
   children: ReactNode;
   note?: ReactNode;

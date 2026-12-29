@@ -987,7 +987,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
-    "StellaWordmarkLatin from @stll/ui/stella-wordmark",
+    "StellaWordmark from @stll/ui/stella-wordmark",
     [],
   ),
   steps: webOnly("the app has no step flows"),

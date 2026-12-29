@@ -18,7 +18,7 @@ import {
 } from "@stll/ui/inspector";
 import { inspectorPaneWidthCss } from "@stll/ui/pane-width";
 import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 import { useViewportWidth } from "@stll/ui/use-viewport-width";
 import { cn } from "@stll/ui/utils";
@@ -35,7 +35,6 @@ import {
   SIDEBAR_WIDTH_ICON_PX,
   SIDEBAR_WIDTH_PX,
 } from "@/components/sidebar-sizing";
-import { StellaWordmarkArabic } from "@/components/stella-wordmark";
 import {
   getWorkspacePrimaryNavItems,
   primaryNavLayout,
@@ -259,12 +258,7 @@ function ProtectedPendingSkeletonContent({
             TOOLBAR_ROW_HEIGHT,
           )}
         >
-          {sidebarOpen ? (
-            <>
-              <StellaWordmarkLatin className="h-5 w-auto rtl:hidden" />
-              <StellaWordmarkArabic className="hidden h-5 w-auto rtl:block" />
-            </>
-          ) : null}
+          {sidebarOpen ? <StellaWordmark className="h-5 w-auto" /> : null}
           <span
             className="text-muted-foreground absolute inset-y-0 end-1.75 grid w-8 place-items-center"
             data-pending-place="toggle"

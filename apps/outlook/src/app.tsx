@@ -83,6 +83,7 @@ export const App = ({ start }: { start: PaneStart }) => {
         // What the person sees, not the page, which can be taller.
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
           <BrandOpening
+            locale={locale}
             claim={BRAND_CLAIM[locale]}
             leaving={opening === "leaving"}
             onOpened={() => setOpening("leaving")}

@@ -2,9 +2,10 @@ import { useRef, useState } from "react";
 
 import { useExternalSyncEffect } from "../effects/effects";
 import { FlutedGlass } from "./fluted-glass";
-import { StellaWordmarkLatin } from "./stella-wordmark";
+import { StellaWordmark } from "./stella-wordmark";
 
 type BrandOpeningProps = {
+  locale?: string | undefined;
   /** The brand's one sentence, in the reader's language. */
   claim: string;
   /** The first step is on view: the glass slides aside and is gone. */
@@ -24,6 +25,7 @@ const LEAVES = "opening-leaves";
  *  sooner. Fills its positioned parent, a window or a narrow pane. */
 export const BrandOpening = ({
   claim,
+  locale,
   leaving,
   onOpened,
 }: BrandOpeningProps) => {
@@ -87,7 +89,7 @@ export const BrandOpening = ({
         className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center @lg:px-12"
         data-opening-words=""
       >
-        <LogoThroughGlass />
+        <LogoThroughGlass locale={locale} />
         <h1
           className="mt-6 max-w-3xl text-4xl font-light tracking-tight text-balance @lg:text-6xl"
           data-opening-sentence=""
@@ -125,7 +127,7 @@ const RIBS = [-4, 3, -2.5, 3.5, -3, 2.5, -4, 3, -3.5, 2, -3, 4].map(
 
 /** The logo behind fluted glass: sliced by the ribs and out of focus, then
  *  whole. */
-const LogoThroughGlass = () => (
+const LogoThroughGlass = ({ locale }: Pick<BrandOpeningProps, "locale">) => (
   <div
     className="relative h-12 w-46 @lg:h-16 @lg:w-61"
     data-opening-mark=""
@@ -138,11 +140,12 @@ const LogoThroughGlass = () => (
           data-opening-rib=""
           style={{ translate: `${shift}%` }}
         >
-          <StellaWordmarkLatin className="size-full" />
+          <StellaWordmark locale={locale} className="size-full" />
         </div>
       </div>
     ))}
-    <StellaWordmarkLatin
+    <StellaWordmark
+      locale={locale}
       className="absolute inset-0 size-full"
       data-opening-whole=""
     />
