@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { createFailureRecorder } from "./flake-gate-failures";
+import { createFailureRecorder, RECORDED_TESTS } from "./flake-gate-failures";
 
 const recordedIn = (output: string) => {
   const recorder = createFailureRecorder();
@@ -74,6 +74,25 @@ test("a test that fails twice keeps its first error", () => {
   expect(recordedIn(failing(1) + failing(2))).toEqual({
     counts: "error: expect(received).toBe(expected)\nReceived: 1",
   });
+});
+
+test("a list with a failed test too many says that it is incomplete", () => {
+  const recorder = createFailureRecorder();
+  for (let index = 0; index < RECORDED_TESTS; index += 1) {
+    recorder.acceptText(`(fail) old ${index} [1.00ms]\n`);
+  }
+  // A test that failed before adds nothing.
+  recorder.acceptText("(fail) old 0 [1.00ms]\n");
+  expect(recorder.hasMoreFailures()).toBe(false);
+  recorder.acceptText("(fail) new [1.00ms]\n");
+  expect(recorder.failures.size).toBe(RECORDED_TESTS);
+  expect(recorder.hasMoreFailures()).toBe(true);
+});
+
+test("a failure after a printed closing list is still recorded", () => {
+  expect(
+    recordedIn("2 tests failed:\nerror: closed\n(fail) closes [1.00ms]\n"),
+  ).toEqual({ closes: "error: closed" });
 });
 
 test("a long error is cut and still says where it is from", () => {

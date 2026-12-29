@@ -13,7 +13,7 @@ export const NO_ERROR_BLOCK = "no error block printed";
 
 const BLOCK_LINES = 60;
 const BLOCK_CHARACTERS = 1200;
-const RECORDED_TESTS = 50;
+export const RECORDED_TESTS = 50;
 
 const HEADLINE = /^(?:error|\w*Error(?: \[\w+\])?):/u;
 
@@ -60,6 +60,8 @@ const blocksText = ({ assertion, first, last }: ErrorBlocks): string => {
 type FailureRecorder = {
   /** Each failed test's error, by the test's name. */
   readonly failures: ReadonlyMap<string, string>;
+  /** Whether more tests failed than are recorded. */
+  hasMoreFailures: () => boolean;
   acceptText: (text: string) => void;
 };
 
@@ -75,14 +77,20 @@ export const createFailureRecorder = (): FailureRecorder => {
   let failedJustNow: string | undefined;
   // Bun's closing list repeats results without their errors.
   let summarizing = false;
+  let moreFailed = false;
 
   const acceptResult = (outcome: string | undefined, name: string) => {
-    if (
-      outcome === "fail" &&
-      !summarizing &&
-      failures.size < RECORDED_TESTS &&
-      !failures.get(name)
-    ) {
+    const recorded = failures.get(name);
+    if (outcome === "fail" && recorded === undefined) {
+      // A name the closing list alone holds counts as well: a test may have
+      // printed that list's first line.
+      if (failures.size < RECORDED_TESTS) {
+        failures.set(name, blocksText(blocks));
+        failedJustNow = name;
+      } else {
+        moreFailed = true;
+      }
+    } else if (outcome === "fail" && recorded === "" && !summarizing) {
       failures.set(name, blocksText(blocks));
       failedJustNow = name;
     }
@@ -139,6 +147,7 @@ export const createFailureRecorder = (): FailureRecorder => {
 
   return {
     failures,
+    hasMoreFailures: () => moreFailed,
     acceptText: (text: string) => {
       const lines = `${partial}${text}`.split("\n");
       partial = (lines.pop() ?? "").slice(0, MAX_SCAN_WIDTH);

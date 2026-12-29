@@ -677,6 +677,11 @@ export type RunOutcome =
       ranTests: boolean;
       failedTests: readonly string[];
       failureDetails?: readonly { name: string; detail: string }[];
+      /** The failed tests of Bun's own report, none when it left no report.
+       *  Unlike the output it holds nothing that a test printed. */
+      reportedFailures?: readonly string[];
+      /** More tests failed than `failedTests` names. */
+      hasMoreFailures?: boolean;
       /** The report says that every failure was a test out of time. */
       onlyRanOutOfTime?: boolean;
       /** The peak memory the API runner reported, and its budget for one pass. */
@@ -925,19 +930,30 @@ const recordFailure = (
 
 type ExecutedOutcome = Extract<RunOutcome, { type: "executed" }>;
 
+const failedCases = (cases: readonly JunitTestCase[]) =>
+  cases
+    .filter(({ failure }) => failure !== undefined)
+    // As Bun prints it with the result.
+    .map(({ scopes, name, failure }) => ({
+      name: [...scopes, name].join(" > "),
+      failure,
+    }));
+
 /**
  * Whether the run failed only for tests that ran out of time. The runner's own
  * report decides, test by test; a failure that it does not hold is another one.
  */
 const onlyRanOutOfTime = (
-  cases: readonly JunitTestCase[],
-  { failureDetails = [], passed }: ExecutedOutcome,
+  failed: ReturnType<typeof failedCases>,
+  { failureDetails = [], hasMoreFailures = false, passed }: ExecutedOutcome,
 ) => {
-  const failed = cases.filter(({ failure }) => failure !== undefined);
+  const reported = new Set(failed.map(({ name }) => name));
   return (
     !passed &&
+    !hasMoreFailures &&
     failed.length > 0 &&
     failed.length === failureDetails.length &&
+    failureDetails.every(({ name }) => reported.has(name)) &&
     failed.every(({ failure }) => failure === "timeout")
   );
 };
@@ -1020,19 +1036,24 @@ const runTrial = async ({
           reason: "not gated (every test is skipped on this runner)",
         };
       }
-      const execution = executionOutcome({
-        runner: target.runner,
-        cases,
-        kind: trial.kind,
-        outcome,
-        // Bun reports results on stderr.
-        errors: new Map([...stdout.failures, ...stderr.failures]),
-        onFailureOutput,
-        onDeadline,
-      });
+      const reported = failedCases(cases ?? []);
+      const execution: ExecutedOutcome = {
+        ...executionOutcome({
+          runner: target.runner,
+          cases,
+          kind: trial.kind,
+          outcome,
+          // Bun reports results on stderr.
+          errors: new Map([...stdout.failures, ...stderr.failures]),
+          onFailureOutput,
+          onDeadline,
+        }),
+        reportedFailures: reported.map(({ name }) => name),
+        hasMoreFailures: stdout.hasMoreFailures() || stderr.hasMoreFailures(),
+      };
       return {
         ...execution,
-        onlyRanOutOfTime: onlyRanOutOfTime(cases ?? [], execution),
+        onlyRanOutOfTime: onlyRanOutOfTime(reported, execution),
         passedTests: cases === undefined ? undefined : passedTestTimes(cases),
       };
     }
@@ -1325,19 +1346,28 @@ type ExcusesOptions = {
 };
 
 /** Whether a run with the base's helpers shows that the failure is an old one:
- *  every failed test fails there too. A file that does not load shows nothing. */
+ *  every failed test fails there too. A file that does not load shows nothing,
+ *  and neither does an incomplete list. A test may print a line that looks like
+ *  a result: it counts against the failed run, never for it. */
 const failsLikewise = (
   { file }: Target,
   failed: ExecutedOutcome,
   before: ExecutedOutcome,
-) =>
-  !before.passed &&
-  // Bun names a file it cannot load as the failed test.
-  !before.failedTests.some(
-    (name) => file === name || file.endsWith(`/${name}`),
-  ) &&
-  failed.failedTests.length > 0 &&
-  failed.failedTests.every((name) => before.failedTests.includes(name));
+) => {
+  const names = [...failed.failedTests, ...(failed.reportedFailures ?? [])];
+  const failedBefore = new Set(before.reportedFailures ?? before.failedTests);
+  return (
+    !before.passed &&
+    failed.hasMoreFailures !== true &&
+    before.hasMoreFailures !== true &&
+    // Bun names a file it cannot load as the failed test.
+    !before.failedTests.some(
+      (name) => file === name || file.endsWith(`/${name}`),
+    ) &&
+    names.length > 0 &&
+    names.every((name) => failedBefore.has(name))
+  );
+};
 
 /**
  * Judges a failed trial of a file that only a changed helper brought in, by
