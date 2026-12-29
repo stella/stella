@@ -12,7 +12,10 @@ import {
 } from "@stll/api-contract/session-refusal";
 
 import { E2E_API_ORIGIN } from "./api";
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
+import {
+  PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS,
+  PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+} from "./wait-budgets";
 
 const REFUSED_STATUS = 401;
 const REFUSED_CONSOLE_ERROR =
@@ -169,22 +172,35 @@ export const watchPageRefusals = (
         const count = (counts.get(key) ?? 0) + 1;
         expect(count, pathname).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
         counts.set(key, count);
-        markPageRefusal(consoleErrors, response.url());
+        await markPageRefusal(consoleErrors, response.url());
       }
     },
   };
 };
 
-export const markPageRefusal = (
+// The browser reports the response and its console line separately.
+export const markPageRefusal = async (
   consoleErrors: readonly ConsoleMessage[],
   url: string,
 ) => {
-  const logged = consoleErrors.find(
-    (message) =>
-      message.location().url === url && !repeatedConsoleErrors.has(message),
-  );
-  expect(logged, "each page refusal has its own console line").toBeDefined();
-  if (logged) {
-    repeatedConsoleErrors.add(logged);
-  }
+  await expect
+    .poll(
+      () => {
+        const logged = consoleErrors.find(
+          (message) =>
+            message.location().url === url &&
+            !repeatedConsoleErrors.has(message),
+        );
+        if (logged) {
+          repeatedConsoleErrors.add(logged);
+        }
+        return logged !== undefined;
+      },
+      {
+        message: "each page refusal has its own console line",
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS,
+        intervals: [25],
+      },
+    )
+    .toBe(true);
 };
