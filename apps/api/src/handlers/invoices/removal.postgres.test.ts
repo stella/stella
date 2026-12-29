@@ -6,6 +6,7 @@ import * as fc from "fast-check";
 import { BILLING_STATUS, INVOICE_LINE_SOURCE } from "@stll/api-contract";
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -41,7 +42,11 @@ import {
   createInvoiceLinkToken,
   hashInvoiceLinkToken,
 } from "@/api/lib/billing/invoice-links";
-import { allocateNumber } from "@/api/lib/billing/number-series";
+import {
+  allocateNumber,
+  previewNumberRelease,
+  releaseInvoiceNumber,
+} from "@/api/lib/billing/number-series";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockNumberSeriesSettings } from "@/api/lib/db/aggregate-lock";
@@ -640,6 +645,101 @@ if (!databaseUrl || !runPostgres) {
         code: 409,
       });
       expect(await patternOf(scenario)).toBe("INV-{SEQ}");
+    });
+
+    test("of two series that gave one number, only the one that gave it to the invoice releases it", async () => {
+      const scenario = await seedScenario();
+      const id = await issue(scenario, scenario.plainSeller);
+      const otherOwner = await seedDraft(scenario, scenario.vatSeller);
+      const otherSeries = createSafeId<"numberSeries">();
+      const subject = {
+        organizationId: scenario.orgId,
+        invoiceId: id,
+        documentType: "invoice" as const,
+        sellerProfileId: scenario.plainSeller,
+        invoiceNumber: "INV-001",
+      };
+      const undone = new Error("undone");
+      const inUndoneTransaction = async (
+        ownerOfSecond: SafeId<"invoice"> | null,
+        ownerOfFirst: SafeId<"invoice"> | null,
+      ) => {
+        const seen: unknown[] = [];
+        const left: unknown[] = [];
+        const rejection = await rejectionOf(
+          db.transaction(async (outer) => {
+            // The key that still keeps a number to one series.
+            await outer.execute(
+              "ALTER TABLE number_series_allocations DROP CONSTRAINT number_series_allocations_number_pk",
+            );
+            await createScopedDb(
+              markRlsDatabase(outer),
+              [scenario.wsId],
+              scenario.orgId,
+              scenario.userId,
+            )(async (tx) => {
+              await tx.insert(numberSeries).values({
+                id: otherSeries,
+                organizationId: scenario.orgId,
+                sellerProfileId: scenario.vatSeller,
+                documentType: "invoice",
+                name: "Second series",
+                pattern: "INV-{SEQ}",
+                padding: 3,
+                isDefault: true,
+              });
+              await tx.insert(numberSeriesAllocations).values({
+                organizationId: scenario.orgId,
+                seriesId: otherSeries,
+                documentType: "invoice",
+                number: "INV-001",
+                issuedAt: new Date("2026-12-01T00:00:00Z"),
+                invoiceId: ownerOfSecond,
+              });
+              await tx
+                .update(numberSeriesAllocations)
+                .set({ invoiceId: ownerOfFirst })
+                .where(eq(numberSeriesAllocations.seriesId, scenario.seriesId));
+              seen.push(await previewNumberRelease(tx, subject));
+              seen.push(
+                await releaseInvoiceNumber(tx, subject, async () => undefined),
+              );
+              left.push(
+                ...(await tx
+                  .select({
+                    seriesId: numberSeriesAllocations.seriesId,
+                    invoiceId: numberSeriesAllocations.invoiceId,
+                  })
+                  .from(numberSeriesAllocations)),
+              );
+            });
+            throw undone;
+          }),
+        );
+        expect(rejection).toBe(undone);
+        return { seen, left };
+      };
+
+      const own = await inUndoneTransaction(otherOwner, id);
+      expect(own.seen).toMatchObject([
+        "next_reuses",
+        { type: "next_reuses", seriesId: scenario.seriesId },
+      ]);
+      expect(own.left).toEqual([
+        { seriesId: otherSeries, invoiceId: otherOwner },
+      ]);
+
+      for (const [second, first] of [
+        [null, null],
+        [otherOwner, null],
+        [null, otherOwner],
+      ] as const) {
+        // db-await-in-loop: each case drops the key in a transaction of its own.
+        const unknown = await inUndoneTransaction(second, first);
+        expect(unknown.seen).toEqual(["manual", { type: "manual" }]);
+        expect(unknown.left).toHaveLength(2);
+      }
+      expect(await releaseOf(scenario, id)).toBe("next_reuses");
     });
 
     test("a preview reserves nothing: of two that saw one number, the first to issue gets it", async () => {

@@ -391,7 +391,8 @@ type NumberReleaseSubject = {
  * A number typed by hand has none. `owned` says the series gave the number
  * to this invoice; an allocation held by another invoice (this one typed
  * the same number by hand) or by an owner that could not be told apart is
- * never released.
+ * never released. Without one of its own, only the number's sole allocation
+ * counts: which of two series the invoice had it from is not known.
  */
 const readNumberAllocation = async (
   tx: Transaction,
@@ -402,24 +403,31 @@ const readNumberAllocation = async (
     invoiceNumber,
   }: NumberReleaseSubject,
 ) => {
-  const allocation = (
-    await tx
-      .select({
-        seriesId: numberSeriesAllocations.seriesId,
-        issuedAt: numberSeriesAllocations.issuedAt,
-        invoiceId: numberSeriesAllocations.invoiceId,
-      })
-      .from(numberSeriesAllocations)
-      .where(
-        and(
-          eq(numberSeriesAllocations.organizationId, organizationId),
-          eq(numberSeriesAllocations.documentType, documentType),
-          eq(numberSeriesAllocations.number, invoiceNumber),
-        ),
-      )
-      .limit(1)
-  ).at(0);
+  const [allocation, another] = await tx
+    .select({
+      seriesId: numberSeriesAllocations.seriesId,
+      issuedAt: numberSeriesAllocations.issuedAt,
+      invoiceId: numberSeriesAllocations.invoiceId,
+    })
+    .from(numberSeriesAllocations)
+    .where(
+      and(
+        eq(numberSeriesAllocations.organizationId, organizationId),
+        eq(numberSeriesAllocations.documentType, documentType),
+        eq(numberSeriesAllocations.number, invoiceNumber),
+      ),
+    )
+    .orderBy(
+      desc(
+        sql`${numberSeriesAllocations.invoiceId} IS NOT DISTINCT FROM ${invoiceId}`,
+      ),
+    )
+    .limit(2);
   if (allocation === undefined) {
+    return undefined;
+  }
+  const owned = allocation.invoiceId === invoiceId;
+  if (!owned && another !== undefined) {
     return undefined;
   }
   const series =
@@ -460,7 +468,6 @@ const readNumberAllocation = async (
   ).at(0);
   // The counter allocated this number last when it renders the same number
   // now; a pattern edited since then renders differently and keeps the gap.
-  const owned = allocation.invoiceId === invoiceId;
   const isLast =
     owned &&
     counter !== undefined &&
@@ -724,7 +731,7 @@ export const releaseInvoiceNumber = async (
     .where(
       and(
         eq(numberSeriesAllocations.organizationId, subject.organizationId),
-        eq(numberSeriesAllocations.documentType, subject.documentType),
+        eq(numberSeriesAllocations.seriesId, seriesId),
         eq(numberSeriesAllocations.number, subject.invoiceNumber),
         eq(numberSeriesAllocations.invoiceId, subject.invoiceId),
       ),
