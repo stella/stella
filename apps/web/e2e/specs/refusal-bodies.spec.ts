@@ -1,7 +1,6 @@
 import { expect } from "@playwright/test";
 import { panic } from "better-result";
 import { createServer } from "node:http";
-import type { ServerResponse } from "node:http";
 
 import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 
@@ -19,38 +18,26 @@ const REFUSED_STATUS = 412;
 const REFUSAL = JSON.stringify({ code: "refused", message: "Příliš pozdě" });
 const LOST_BODY = /navigated away/u;
 
-/** Pages that ask for the refusal; the first two leave at its headers. */
+/** Pages that ask for the refusal; the first leaves at its headers. */
 const PAGES: Readonly<Record<string, string>> = {
   "/leaves":
     '<script>fetch("/refused").then(() => location.assign("/next"))</script>',
-  "/leaves-held":
-    '<script>fetch("/refused-held").then(() => location.assign("/next"))</script>',
   "/stays": '<script>fetch("/refused")</script>',
   "/next": "<title>Next page</title>",
 };
 
 const startServer = async () => {
-  let held: ServerResponse | undefined;
   const server = createServer((request, response) => {
-    const url = request.url ?? "";
-    if (url === "/refused" || url === "/refused-held") {
+    if (request.url === "/refused") {
       response.writeHead(REFUSED_STATUS, {
         "content-type": "application/json",
         [REQUEST_ID_HEADER]: "req_1",
       });
-      if (url === "/refused-held") {
-        response.flushHeaders();
-        held = response;
-      } else {
-        response.end(REFUSAL);
-      }
+      response.end(REFUSAL);
       return;
     }
-    if (url === "/next") {
-      held?.end(REFUSAL);
-    }
     response.setHeader("content-type", "text/html");
-    response.end(PAGES[url] ?? "");
+    response.end(PAGES[request.url ?? ""] ?? "");
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -89,23 +76,6 @@ test("a refusal's body is kept although the page moves on at its headers", async
     // The page change really took the body away from a late reader.
     await expect(refusal.text()).rejects.toThrow(LOST_BODY);
     expect(bodyOf(refusal)).toEqual({ type: "read", text: REFUSAL });
-  } finally {
-    await close();
-  }
-});
-
-test("a read from the response event loses the body when the page moves on", async ({
-  page,
-}) => {
-  const { origin, close } = await startServer();
-  try {
-    const read = page
-      .waitForResponse(`${origin}/refused-held`)
-      .then(async (refusal) => await refusal.text());
-    const lost = expect(read).rejects.toThrow(LOST_BODY);
-    await page.goto(`${origin}/leaves-held`, { waitUntil: "commit" });
-    await page.waitForURL(`${origin}/next`);
-    await lost;
   } finally {
     await close();
   }

@@ -66,8 +66,15 @@ export const keepRefusalBodies = async ({
       });
     },
   );
+  // Only the app's own calls: live event streams and documents are never held.
   await session.send("Fetch.enable", {
-    patterns: [{ urlPattern: `${origin}/*`, requestStage: "Response" }],
+    patterns: [
+      {
+        urlPattern: `${origin}/*`,
+        resourceType: "Fetch",
+        requestStage: "Response",
+      },
+    ],
   });
   return {
     bodyOf: (response: Response): RefusalBody => {

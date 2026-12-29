@@ -68,18 +68,14 @@ const openDocument = async (page: Page, request: APIRequestContext) => {
   return { line, url, workspaceId: matter.id, entityId, fieldId };
 };
 
+// Start before either tab loads the app: a read already under way when the
+// watch begins has no kept body.
 const watchSwitch = async (
   page: Page,
   other: Page,
-  workspaceId: string,
   firstId: string,
   secondId: string,
 ) => {
-  // readJustifications selects stored rows and readEntitiesWindow queries a page. Both use POST.
-  const postReads = new Set([
-    `POST ${E2E_API_ORIGIN}/v1/workspaces/${workspaceId}/justifications/query`,
-    `POST ${E2E_API_ORIGIN}/v1/entities/${workspaceId}/query-window`,
-  ]);
   const activate = `${E2E_API_ORIGIN}/api/auth/organization/set-active`;
   let started = 0;
   let switches = 0;
@@ -140,7 +136,12 @@ const watchSwitch = async (
   });
   return {
     posted,
-    checkReads: async () => {
+    checkReads: async (workspaceId: string) => {
+      // readJustifications selects stored rows and readEntitiesWindow queries a page. Both use POST.
+      const postReads = new Set([
+        `POST ${E2E_API_ORIGIN}/v1/workspaces/${workspaceId}/justifications/query`,
+        `POST ${E2E_API_ORIGIN}/v1/entities/${workspaceId}/query-window`,
+      ]);
       expect(started).toBe(2);
       expect(switches).toBe(2);
       await held.checkRefusals(postReads);
@@ -164,23 +165,17 @@ test("a document resumes saving when the other tab switches back", async ({
   browserErrors,
   organizations: { first, second, email, outside },
 }) => {
+  const other = await page.context().newPage();
+  const watch = await watchSwitch(page, other, first.id, second.id);
   const opened = await openDocument(page, request);
   const { line, workspaceId, entityId } = opened;
   await page.evaluate(() => {
     document.documentElement.dataset["openEdit"] = "";
   });
-  const other = await page.context().newPage();
   const otherErrors = createBrowserErrorCollector();
   const detach = otherErrors.trackPage(other);
   await other.goto("/chat", { waitUntil: "commit" });
   browserErrors.assertEmpty("before switching organizations");
-  const watch = await watchSwitch(
-    page,
-    other,
-    workspaceId,
-    first.id,
-    second.id,
-  );
   await switchOrganization(other, { email, name: second.name });
   const notice = otherOrganizationNotice(page, {
     shown: first.name,
@@ -232,7 +227,7 @@ test("a document resumes saving when the other tab switches back", async ({
   const file = (await history()).at(0)?.file ?? panic("Missing saved document");
   const bytes = await apiDownloadFileField(api, workspaceId, file.fieldId);
   expect(plainDocumentText(await readDocumentXml(bytes))).toContain(typed);
-  await watch.checkReads();
+  await watch.checkReads(workspaceId);
   browserErrors.assertEmpty("unexpected errors during the organization switch");
   otherErrors.assertEmpty("unexpected errors in the switching tab");
   watch.checkWrites(new URL(saved.url()).pathname);
