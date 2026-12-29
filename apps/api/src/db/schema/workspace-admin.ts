@@ -327,9 +327,7 @@ export const owedWork = p.pgTable(
 export const organizationToolCredentials = p.pgTable(
   "organization_tool_credentials",
   {
-    organizationId: safeOrganizationId("organization_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: safeOrganizationId("organization_id").notNull(),
     supplier: p.text("supplier", { enum: TOOL_KEY_SUPPLIERS }).notNull(),
     ciphertext: bytea("ciphertext").notNull(),
     iv: bytea("iv").notNull(),
@@ -341,6 +339,13 @@ export const organizationToolCredentials = p.pgTable(
   },
   (table) => [
     p.primaryKey({ columns: [table.organizationId, table.supplier] }),
+    p
+      .foreignKey({
+        columns: [table.organizationId],
+        foreignColumns: [organization.id],
+        name: "organization_tool_credentials_organization_id_fkey",
+      })
+      .onDelete("cascade"),
     p.index("organization_tool_credentials_actor_idx").on(table.updatedBy),
     p.check(
       "organization_tool_credentials_region_check",
