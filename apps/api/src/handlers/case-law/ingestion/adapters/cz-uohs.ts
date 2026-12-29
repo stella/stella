@@ -1174,7 +1174,7 @@ const readCzUohsDocument = async ({
  * file it lists is in a format no reader in the repository reads (the file
  * itself is stored, so a later reader selects exactly these rows).
  */
-const CZ_UOHS_DOCUMENT_ABSENCE = {
+export const CZ_UOHS_DOCUMENT_ABSENCE = {
   NO_DOCUMENT_PUBLISHED: "no-document-published",
   UNSUPPORTED_FORMAT: "unsupported-format",
 } as const;
@@ -2053,6 +2053,14 @@ export const czUohsAdapter = defineSourceAdapter({
     // listed again until they are. A record that lists no document, or whose
     // documents are refused, absent or unreadable by format, is stored whole.
     heldRequiresDetail: true,
+    // parser-output-unchanged: [cz-uohs] Declare which stored absence reasons complete a record; parsed output is unchanged.
+    heldWithoutDocument: {
+      metadataKey: CZ_UOHS_DOCUMENT_ABSENCE_KEY,
+      reasons: [
+        CZ_UOHS_DOCUMENT_ABSENCE.NO_DOCUMENT_PUBLISHED,
+        CZ_UOHS_DOCUMENT_ABSENCE.UNSUPPORTED_FORMAT,
+      ],
+    },
     revisionOf: (payload) => payload,
     listSlicePage: async ({ slice, page, signal }) => {
       if (slice !== "all" || page !== 0) {

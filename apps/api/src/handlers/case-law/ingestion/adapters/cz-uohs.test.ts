@@ -31,6 +31,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/__fixtures__/cz-uohs.synthetic";
 import {
   buildCzUohsDecision as uncheckedBuildCzUohsDecision,
+  CZ_UOHS_DOCUMENT_ABSENCE,
   CZ_UOHS_DOCUMENT_TIMEOUT_MS,
   CZ_UOHS_LISTING_TIMEOUT_MS,
   CZ_UOHS_PAGE_SIZE,
@@ -1827,6 +1828,14 @@ describe("ÚOHS JSON-LD", () => {
 
     test("a held row without its documents is listed again until they are read", () => {
       expect(czUohsAdapter.reconciliation.heldRequiresDetail).toBe(true);
+    });
+
+    test("a held row stating a lasting absence reason is complete", () => {
+      const held = czUohsAdapter.reconciliation.heldWithoutDocument;
+      expect(held.metadataKey).toBe("documentAbsence");
+      expect([...held.reasons].toSorted()).toEqual(
+        Object.values(CZ_UOHS_DOCUMENT_ABSENCE).toSorted(),
+      );
     });
   });
 
