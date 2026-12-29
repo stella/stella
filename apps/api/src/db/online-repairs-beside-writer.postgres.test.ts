@@ -724,6 +724,29 @@ const libraryLastEditorReferenceSeed = (table: LibraryTableName) =>
   );
 
 const LIBRARY_LAST_EDITOR_SEEDS = {
+  clauses_body_updated_by_user_id_fk: noRowSeed(
+    "clauses",
+    "clauses_body_updated_by_user_id_fk",
+    LIBRARY_ITEM_INSERTS.clauses,
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+      },
+    },
+  ),
+  clause_versions_body_updated_by_user_id_fk: noRowSeed(
+    "clause_versions",
+    "clause_versions_body_updated_by_user_id_fk",
+    `INSERT INTO clause_versions (id, organization_id, clause_id, version, body) VALUES ('${ID}', 'org', '${ID}', 1, '[]'::jsonb)`,
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await withoutFixtureGuards(client, ["clauses"], async () => {
+          await client.unsafe(LIBRARY_ITEM_INSERTS.clauses);
+        });
+      },
+    },
+  ),
   "library-last-editor-templates": libraryLastEditorSeed("templates"),
   "library-last-editor-clauses": libraryLastEditorSeed("clauses"),
   "library-last-editor-style-sets": libraryLastEditorSeed("style_sets"),
