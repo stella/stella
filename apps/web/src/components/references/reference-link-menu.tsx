@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, use, useRef, useState } from "react";
 
+import type { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -18,6 +19,7 @@ import {
   useMatterContextMenu,
 } from "@/components/workspaces/matter-context-menu";
 import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 
 type LinkAnchor = Pick<ContextMenuSurfaceOpenEvent, "anchor" | "returnFocus">;
@@ -52,13 +54,14 @@ export const MatterReferenceMenu = ({
   children,
 }: {
   target: MatterTarget | null;
-  lookup: () => Promise<MatterTarget | null>;
+  lookup: () => Promise<Result<MatterTarget | null, unknown>>;
   open: () => void;
   checking: boolean;
-  preload: boolean;
+  preload: () => boolean;
   unavailable: ReactNode;
   children: (activate: (element: HTMLElement) => void) => ReactNode;
 }) => {
+  const t = useTranslations();
   const activate = use(CurrentMatterMenu);
   const [request, setRequest] = useState<MatterRequest | null>(null);
   const sequence = useRef(0);
@@ -67,9 +70,20 @@ export const MatterReferenceMenu = ({
     return <span>{unavailable}</span>;
   }
   const prepare = () => {
-    if (preload) {
+    if (preload()) {
       detached(lookup(), "reference-chip.check-archive");
     }
+  };
+  const lookupForAction = async (isCurrent: () => boolean) => {
+    const result = await lookup();
+    if (!isCurrent()) {
+      return null;
+    }
+    if (result.isErr()) {
+      notifyUserError(result.error, t("chat.composerMenu.mattersLoadFailed"));
+      return null;
+    }
+    return result.value;
   };
   const visit = async (element: HTMLElement) => {
     // A later reference can take over while the shared read is in flight.
@@ -77,13 +91,18 @@ export const MatterReferenceMenu = ({
     activate?.(() => {
       visitState.current = false;
     });
-    const found = target ?? (await lookup());
-    if (found && visitState.current && element.isConnected) {
+    const isCurrent = () => visitState.current && element.isConnected;
+    const found = target ?? (await lookupForAction(isCurrent));
+    if (found && isCurrent()) {
       open();
     }
   };
+  const closeMenu = () => {
+    sequence.current += 1;
+    setRequest(null);
+  };
   const showMenu = async ({ anchor, returnFocus }: LinkAnchor) => {
-    activate?.(() => setRequest(null));
+    activate?.(closeMenu);
     sequence.current += 1;
     const id = sequence.current;
     const at = { anchor, returnFocus, sequence: id };
@@ -91,7 +110,9 @@ export const MatterReferenceMenu = ({
     if (target) {
       return;
     }
-    const found = await lookup();
+    const found = await lookupForAction(
+      () => sequence.current === id && returnFocus?.isConnected !== false,
+    );
     setRequest((current) => {
       if (current?.sequence !== id) {
         return current;
@@ -139,7 +160,7 @@ export const MatterReferenceMenu = ({
             key={request.sequence}
             at={request}
             href={null}
-            close={() => setRequest(null)}
+            close={closeMenu}
           />
         ))}
     </span>

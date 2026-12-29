@@ -601,7 +601,48 @@ test.each(["tap", "keyboard"])(
   },
 );
 
+const { stellaToast } = await import("@stll/ui/toast");
+
+test.each(["click", "menu key"])(
+  "a failed archive read on %s reports once and the next attempt works",
+  async (input) => {
+    const add = spyOn(stellaToast, "add").mockReturnValue("archive-read");
+    const { page, fetch } = watchArchive();
+    const { archivePage, router } = await renderMatterLinks("owner", false);
+    const navigate = spyOn(router, "navigate");
+    const name = screen.getByRole("button", { name: "Closed case" });
+    const attempt = () => {
+      if (input === "click") {
+        fireEvent.click(name);
+      } else {
+        name.focus();
+        fireEvent.keyDown(name, { key: "ContextMenu" });
+      }
+    };
+    attempt();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    page.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryAllByRole("menu").length).toBe(0));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+    fetch.mockImplementation(
+      Object.assign(async () => archivePage(), { preconnect: () => undefined }),
+    );
+    attempt();
+    if (input === "click") {
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    } else {
+      await screen.findByText(messages.workspaces.unarchiveMatter);
+      expect(navigate).not.toHaveBeenCalled();
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(add).toHaveBeenCalledTimes(1);
+  },
+);
+
 test("a refused check waits for an explicit retry", async () => {
+  const add = spyOn(stellaToast, "add").mockReturnValue("archive-hover");
   const { page, fetch } = watchArchive();
   const { archivePage, router } = await renderMatterLinks("owner", false);
   const name = screen.getByRole("button", { name: "Closed case" });
@@ -617,6 +658,7 @@ test("a refused check waits for an explicit retry", async () => {
   );
   expect(name.hasAttribute("href")).toBe(false);
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(add).not.toHaveBeenCalled();
   fetch.mockImplementation(
     Object.assign(async () => archivePage(), { preconnect: () => undefined }),
   );
@@ -649,6 +691,44 @@ test("only the last tap opens a matter across one shared archive read", async ()
   expect(navigate).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+test.each(["second tap", "other link", "dismissed menu"])(
+  "only the current action reports a shared archive failure after %s",
+  async (action) => {
+    const add = spyOn(stellaToast, "add").mockReturnValue("archive-read");
+    const { page, fetch } = watchArchive();
+    const { router } = await renderMatterLinks("owner", false);
+    const navigate = spyOn(router, "navigate");
+    const first = screen.getByRole("button", { name: "Closed case" });
+    if (action === "dismissed menu") {
+      fireEvent.contextMenu(first);
+      fireEvent.keyDown(await screen.findByRole("menu"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryAllByRole("menu").length).toBe(0));
+    } else {
+      fireEvent.click(first);
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: action === "second tap" ? "Unavailable" : messages.common.open,
+        }),
+      );
+    }
+    await waitFor(() =>
+      expect(first.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+        "true",
+      ),
+    );
+    page.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
+    await waitFor(() =>
+      expect(first.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+        "false",
+      ),
+    );
+    expect(add).toHaveBeenCalledTimes(action === "second tap" ? 1 : 0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+  },
+);
 
 test("the first right click opens a menu and the checked matter supplies its actions", async () => {
   const { page, fetch } = watchArchive();

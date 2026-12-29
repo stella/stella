@@ -738,16 +738,15 @@ const MatterChip = ({ reference, labelContent, selected }: MatterChipProps) => {
     ? findArchived(archived.data)
     : undefined;
   const matter = active ?? archivedMatter;
-  const lookup = async () => {
-    const read = await Result.tryPromise(
-      async () => await client.query({ ...options, retry: false }),
-    );
-    if (read.isErr()) {
-      return null;
-    }
-    const found = findArchived(read.value);
-    return found ? { ...found, isArchived: true } : null;
-  };
+  const lookup = async () =>
+    await Result.tryPromise({
+      try: async () => {
+        const data = await client.query({ ...options, retry: false });
+        const found = findArchived(data);
+        return found ? { ...found, isArchived: true } : null;
+      },
+      catch: (error) => error,
+    });
   return (
     <MatterReferenceMenu
       key={JSON.stringify([
@@ -764,7 +763,12 @@ const MatterChip = ({ reference, labelContent, selected }: MatterChipProps) => {
       }
       lookup={lookup}
       checking={checkArchive && archived.isFetching}
-      preload={checkArchive && !archived.isError}
+      // Closing a failed menu restores focus before the observer may have
+      // rendered its error. Only a deliberate action should retry the read.
+      preload={() =>
+        checkArchive &&
+        client.getQueryState(options.queryKey)?.status !== "error"
+      }
       open={() =>
         detached(router.navigate(target), "reference-chip.open-matter")
       }
@@ -859,17 +863,8 @@ export const ReferenceChip = ({
   interactive,
   ...props
 }: ReferenceChipProps & { interactive: boolean }) => {
-  if (!interactive) {
+  if (!interactive || props.reference.type === "user") {
     return <StaticReferenceChip {...props} />;
-  }
-  // A colleague mention is a name, not a contact address. It needs no
-  // organization lookup or menu in a sent message.
-  if (props.reference.type === "user") {
-    return (
-      <span>
-        <bdi>{props.labelContent ?? props.reference.label}</bdi>
-      </span>
-    );
   }
   if (props.reference.type === "matter") {
     return <MatterChip {...props} reference={props.reference} />;
