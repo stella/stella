@@ -3,6 +3,8 @@ import { expect } from "@playwright/test";
 import { test } from "../helpers/storm-watch-fixture";
 
 const CONTROL_SIZES_SECTION = "control-sizes";
+const NEW_PICTURE_HINT =
+  "Wanted change or new browser image: take control-sizes-actual.png from this job's ui-playground-failures artifact as the reference and keep the limits (apps/web/e2e/ui-playground/README.md)";
 
 test("keeps the shared control-size matrix stable", async ({
   page,
@@ -26,11 +28,14 @@ test("keeps the shared control-size matrix stable", async ({
   // The browser image draws this page the same to the pixel on every run. One
   // control's outline a step darker is about 550 pixels, which the default
   // colour tolerance does not count at all.
-  await expect(section).toHaveScreenshot("control-sizes.png", {
-    animations: "disabled",
-    caret: "hide",
-    maxDiffPixels: 20,
-    scale: "css",
-    threshold: 0.05,
-  });
+  await expect(section, NEW_PICTURE_HINT).toHaveScreenshot(
+    "control-sizes.png",
+    {
+      animations: "disabled",
+      caret: "hide",
+      maxDiffPixels: 20,
+      scale: "css",
+      threshold: 0.05,
+    },
+  );
 });
