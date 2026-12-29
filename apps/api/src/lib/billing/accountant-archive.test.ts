@@ -31,6 +31,7 @@ const group = {
   refunded: 0,
   outstanding: 24_200,
   documents: [document, { ...document, id: "invoice-2", number: "FV_1" }],
+  legacySettlements: [],
   payments: [],
   vatBreakdown: [
     { rateBps: 2100, treatment: "domestic_vat", net: 20_000, vat: 4200 },
@@ -63,6 +64,15 @@ test("the archive preserves the report groups, even with no documents or collidi
     refunded: 42,
     documents: [],
     vatBreakdown: [],
+    legacySettlements: [
+      {
+        id: "legacy-1",
+        invoiceId: "credit-5",
+        number: "=CN",
+        recordDate: "2026-03-03",
+        amount: -201,
+      },
+    ],
     payments: [
       {
         id: "payment-3",
@@ -109,6 +119,13 @@ test("the archive preserves the report groups, even with no documents or collidi
   );
   expect(await zip.entry("summary.csv")?.text()).toContain(
     '"Dvořáková, s.r.o.",JPY,0,0,0,0,123,42,0',
+  );
+  expect(zip.entry(`${first}/legacy-settlements.csv`)).toBeUndefined();
+  expect(await zip.entry(`${second}/legacy-settlements.csv`)?.text()).toBe(
+    'settlement_id,number,record_date,currency,amount\r\nlegacy-1,"\t=CN",2026-03-03,JPY,"\t-201"\r\n',
+  );
+  expect(await zip.entry(`${second}/payments.csv`)?.text()).not.toContain(
+    "legacy-1",
   );
   expect(zip.paths().filter((path) => path.endsWith(".pdf"))).toHaveLength(2);
   expect(zip.paths().some((path) => path.endsWith(".xml"))).toBe(false);
