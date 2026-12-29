@@ -96,12 +96,12 @@ function PersonalInbox({
   const isItemOpen =
     useInspectorTabsStore((state) => itemOpenedFromAgenda(state) !== null) ||
     current !== undefined;
-  const trigger = useRef<HTMLButtonElement | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
   const listFocus = useRef<HTMLElement | null>(null);
   const listPane = useRef<HTMLDivElement>(null);
   // On a phone the inspector is a sheet, which moves the focus itself.
   const isPhone = useIsMobile();
-  const open = (row: InboxItem, button: HTMLButtonElement | null) => {
+  const open = (row: InboxItem, button: HTMLElement | null) => {
     openAgendaItem({
       row,
       list: view,
