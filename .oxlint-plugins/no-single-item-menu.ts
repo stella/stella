@@ -4,6 +4,8 @@
 // Flagged:
 //   <Menu><MenuTrigger>…</MenuTrigger><MenuPopup><MenuItem /></MenuPopup></Menu>
 //   <MenuPopup>{canDelete && <MenuItem />}</MenuPopup>
+//   <MenuSub><MenuSubTrigger /><MenuSubPopup><MenuItem /></MenuSubPopup></MenuSub>
+//     (its item belongs in the parent menu)
 // Allowed:
 //   <Button onClick={remove}>Remove</Button>
 //   a popup with a second item, even a conditional one
@@ -16,22 +18,18 @@
 
 import type { Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   elementName,
-  everyNode,
+  filenameForContext,
   isAstNode,
-  jsxName,
   unwrapExpression,
 } from "./utils.ts";
 
 const RULE_NAME = "no-single-item-menu";
 
-const POPUPS = new Set([
-  "MenuPopup",
-  "DropdownMenuContent",
-  "MenuSubPopup",
-  "DropdownMenuSubContent",
-]);
+const SUBMENU_POPUPS = new Set(["MenuSubPopup", "DropdownMenuSubContent"]);
+const POPUPS = new Set(["MenuPopup", "DropdownMenuContent", ...SUBMENU_POPUPS]);
 const MENUS = new Set(["Menu", "DropdownMenu", "MenuSub", "DropdownMenuSub"]);
 const TRIGGERS = new Set([
   "MenuTrigger",
@@ -127,6 +125,28 @@ const mostItems = (node: unknown): number | null => {
   }
 };
 
+/** Whether `node` holds a trigger of the menu it is written in. Another menu
+ *  or a popup in there has triggers of its own, which open something else. */
+const holdsTrigger = (node: unknown): boolean => {
+  if (Array.isArray(node)) {
+    return node.some(holdsTrigger);
+  }
+  if (!isAstNode(node)) {
+    return false;
+  }
+  const name = node.type === "JSXElement" ? elementName(node) : null;
+  if (name !== null && TRIGGERS.has(name)) {
+    return true;
+  }
+  if (name !== null && (MENUS.has(name) || POPUPS.has(name))) {
+    return false;
+  }
+  // `parent` walks back out of the subtree under inspection.
+  return Object.entries(node).some(
+    ([key, value]) => key !== "parent" && holdsTrigger(value),
+  );
+};
+
 /** Whether the popup opens from a trigger written beside it. A popup handed to
  *  a component as a prop (`SplitButton`'s `menu`) belongs to that component. */
 const hasOwnTrigger = (popup: unknown): boolean => {
@@ -136,11 +156,7 @@ const hasOwnTrigger = (popup: unknown): boolean => {
       return false;
     }
     if (cursor.type === "JSXElement" && MENUS.has(elementName(cursor) ?? "")) {
-      return everyNode(cursor.children).some(
-        (node) =>
-          node.type === "JSXOpeningElement" &&
-          TRIGGERS.has(jsxName(node.name) ?? ""),
-      );
+      return holdsTrigger(cursor.children);
     }
     cursor = cursor.parent;
   }
@@ -156,20 +172,33 @@ export default {
         messages: {
           showTheAction:
             "This menu can only offer one item, so opening it is a wasted press. Show the action itself as a `Button` (an icon size with an `aria-label` where room is short), and keep any confirmation it asks for.",
+          moveTheItem:
+            "This submenu can only offer one item, so opening it is a wasted press. Move the item into the parent menu, with a label that says what it does there, and keep any confirmation it asks for.",
         },
         schema: [],
       },
       createOnce(context) {
         return {
           JSXElement(node) {
+            const name = elementName(node);
             if (
-              POPUPS.has(elementName(node) ?? "") &&
-              sumOfChildren(node.children) === 1 &&
-              hasOwnTrigger(node)
+              name === null ||
+              !POPUPS.has(name) ||
+              sumOfChildren(node.children) !== 1 ||
+              !hasOwnTrigger(node)
             ) {
+              return;
+            }
+            // First-week rollout: only popups on lines this change touched
+            // (scripts/guard-rollouts/no-single-item-menu.json).
+            const { line } = context.sourceCode.getLocFromIndex(node.range[0]);
+            const file = filenameForContext(context);
+            if (guardEnforcesLine({ guard: RULE_NAME, file, line })) {
               context.report({
                 node: node.openingElement,
-                messageId: "showTheAction",
+                messageId: SUBMENU_POPUPS.has(name)
+                  ? "moveTheItem"
+                  : "showTheAction",
               });
             }
           },

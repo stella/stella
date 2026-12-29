@@ -17,6 +17,7 @@ import { parsePlainDate } from "@stll/time";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect, useMountLayoutEffect } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { Heading } from "@stll/ui/heading";
@@ -390,7 +391,7 @@ const Panel = ({
             size="icon-sm"
             variant="ghost"
           >
-            <PanelRightIcon />
+            <DirectionalIcon icon={PanelRightIcon} />
           </Button>
         )}
         <Button

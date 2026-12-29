@@ -38,6 +38,36 @@ describe(RULE, () => {
     expect(await lint(source)).toEqual([1, 2]);
   });
 
+  // A right-click menu has no trigger, whatever the submenus in it have.
+  const contextMenuWith = (items: string) =>
+    [
+      "<Menu>",
+      "<MenuAnchor />",
+      "<MenuPopup>",
+      "<MenuSub>",
+      "<MenuSubTrigger />",
+      `<MenuSubPopup>${items}</MenuSubPopup>`,
+      "</MenuSub>",
+      "</MenuPopup>",
+      "</Menu>;",
+    ].join("\n");
+
+  test.concurrent(
+    "does not take a submenu's trigger for the enclosing menu's",
+    async () => {
+      expect(await lint(contextMenuWith("<MenuItem /><MenuItem />"))).toEqual(
+        [],
+      );
+    },
+  );
+
+  test.concurrent(
+    "rejects only the submenu when that is the one with a trigger",
+    async () => {
+      expect(await lint(contextMenuWith("<MenuItem />"))).toEqual([6]);
+    },
+  );
+
   test.concurrent("accepts a popup that can offer a second item", async () => {
     expect(
       await lint(
