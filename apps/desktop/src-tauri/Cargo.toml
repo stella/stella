@@ -102,7 +102,6 @@ tauri = { version = "~2.13.0", features = [
   "webview-data-url",
 ] }
 tauri-plugin-autostart = "2"
-tauri-plugin-clipboard-manager = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
@@ -145,7 +144,6 @@ image = { version = "0.25", default-features = false, features = [
 ] }
 keyring-core = "1"
 minisign-verify = "0.3"
-opener = "0.9"
 notify = "9"
 regex = "1"
 ring = "0.17"
