@@ -1446,7 +1446,8 @@ describe("twinDocketOf", () => {
     await assertProperty(
       "two dockets that print a number merge on a proof alone",
       fc.property(docket, docket, (left, right) => {
-        fc.pre(left.text.toLowerCase() !== right.text.toLowerCase());
+        // One string may prove a docket, also where one copy labels it.
+        fc.pre(unlabelled(left.text) !== unlabelled(right.text));
         const isProof =
           left.read !== null &&
           right.read !== null &&

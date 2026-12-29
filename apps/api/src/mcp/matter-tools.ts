@@ -171,6 +171,7 @@ import {
   countryNormalization,
   cursorInput,
   nullAsAbsent,
+  plainObjectInput,
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
@@ -1208,7 +1209,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     ),
     facility: v.optional(
       v.pipe(
-        registryFacilityFilterSchema,
+        plainObjectInput(registryFacilityFilterSchema),
         v.description(FACILITY_FILTER_DESCRIPTION),
       ),
     ),
