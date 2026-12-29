@@ -3,11 +3,20 @@ import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import {
+  caseLawDecisions,
+  caseLawRereadRuns,
+  caseLawSources,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawSourceRows,
+  lockFreeCaseLawDecisionRows,
+} from "@/api/lib/db/aggregate-lock";
 import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { withDeferredDocumentSourceOwnership } from "@/api/lib/legal-search/deferred-document-source-ownership";
 import {
@@ -15,6 +24,8 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { insertProjectedFixtureDecisions } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
+import { replacementFixture } from "@/api/tests/helpers/decision-reread";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
@@ -54,6 +65,86 @@ if (!databaseUrl || !enabled) {
   });
 } else {
   describe("case-law source fence lock order (postgres)", () => {
+    for (const [peer, strength] of [
+      ["restore", "update"],
+      ["held attachment", "share"],
+    ] as const) {
+      test(`reread waits before taking the decision beside a ${peer}`, async () => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient();
+          const observer = openClient();
+          const writer = observedDb(openClient());
+          const sourceId = createSafeId<"caseLawSource">();
+          await db
+            .insert(caseLawSources)
+            .values(caseLawSourceRow({ id: sourceId, enabled: false }));
+          const run = async () => {
+            const fixture = replacementFixture(sourceId, writer.scopedDb);
+            const { id } = fixture.row;
+            await insertProjectedFixtureDecisions(db, [fixture.row]);
+            try {
+              const options = await fixture.protect();
+              let available = false;
+              const result = await processStoredDecision(
+                {
+                  ...options,
+                  graphTurn: async (write) => {
+                    // Pause the peer between its source and decision locks. Skip a
+                    // busy decision so an inverted order fails without a deadlock.
+                    const { pending: writing } = await transactionScopedDb(db)(
+                      async (tx) => {
+                        await lockCaseLawSourceRows({
+                          tx,
+                          sourceIds: [sourceId],
+                          strength,
+                        });
+                        const holdingPid = await backendPid(tx);
+                        const waiting = writer.nextPid();
+                        const pending = write();
+                        await waitForBlockedPid(observer.sql, {
+                          holdingPid,
+                          waitingPid: await waiting,
+                        });
+                        available = (
+                          await lockFreeCaseLawDecisionRows({
+                            tx,
+                            decisionIds: [id],
+                          })
+                        ).has(id);
+                        return { pending };
+                      },
+                    );
+                    return await writing;
+                  },
+                },
+                async () =>
+                  await Promise.resolve(sourceContractForAdapter("cz-ns")),
+              );
+              result.unwrap();
+              expect(available).toBe(true);
+            } finally {
+              await db
+                .delete(caseLawRereadRuns)
+                .where(eq(caseLawRereadRuns.sourceId, sourceId));
+              await db
+                .delete(caseLawDecisions)
+                .where(eq(caseLawDecisions.id, id));
+            }
+          };
+          try {
+            for (let attempt = 0; attempt < 20; attempt++) {
+              // db-await-in-loop: each interleaving needs an idle source and its own graph turn.
+              await run();
+            }
+          } finally {
+            await db
+              .delete(caseLawSources)
+              .where(eq(caseLawSources.id, sourceId));
+          }
+        });
+      }, 120_000); // timeout: twenty server-observed lock waits
+    }
+
     test("a leased graph write and a deferred document store of one source both finish", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         // Lock waits are the point; the observer releases them, never a

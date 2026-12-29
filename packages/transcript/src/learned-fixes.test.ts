@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -294,8 +294,8 @@ describe("isPlausibleSlip", () => {
         doubled ? `${written}${written}` : written,
       );
 
-  test("a word written another way that sounds the same is a slip", () => {
-    assertProperty(
+  test("a word written another way that sounds the same is a slip", async () => {
+    await assertProperty(
       "a word written another way that sounds the same is a slip",
       fc.property(
         fc
@@ -322,8 +322,8 @@ describe("isPlausibleSlip", () => {
     );
   });
 
-  test("a word with two letters apart changed is no slip", () => {
-    assertProperty(
+  test("a word with two letters apart changed is no slip", async () => {
+    await assertProperty(
       "a word with two letters apart changed is no slip",
       fc.property(
         plainWord(4, 13).chain((letters) =>
@@ -361,8 +361,8 @@ describe("isPlausibleSlip", () => {
     );
   });
 
-  test("a short word with one letter changed is no slip", () => {
-    assertProperty(
+  test("a short word with one letter changed is no slip", async () => {
+    await assertProperty(
       "a short word with one letter changed is no slip",
       fc.property(
         plainWord(4, 6),
@@ -380,12 +380,12 @@ describe("isPlausibleSlip", () => {
     );
   });
 
-  test("a slip turned back is a slip", () => {
+  test("a slip turned back is a slip", async () => {
     const text = fc.string({
       unit: fc.constantFrom(...Array.from("aeiouyvwsczhtrkpfnáéřšůü '-1")),
       maxLength: 14,
     });
-    assertProperty(
+    await assertProperty(
       "a slip turned back is a slip",
       fc.property(text, text, (from, to) => {
         expect(isPlausibleSlip(from, to)).toBe(isPlausibleSlip(to, from));

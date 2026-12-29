@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CZ_ECLI_COURT_REGISTRY } from "@stll/api-contract/case-law-courts";
 import {
@@ -168,8 +168,8 @@ describe("court filters read a court through the resolver's court identity", () 
     }
   });
 
-  test("search.court-filter-ambiguous-alias-names-every-court", () => {
-    assertProperty(
+  test("search.court-filter-ambiguous-alias-names-every-court", async () => {
+    await assertProperty(
       "search.court-filter-ambiguous-alias-names-every-court",
       fc.property(
         fc.constantFrom(...ALL_COURTS),

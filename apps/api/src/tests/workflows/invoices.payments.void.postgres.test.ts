@@ -161,6 +161,7 @@ testPostgresWriteWorkflow(
         };
         const depositReceipt = {
           ...deposit,
+          evidence: "recorded" as const,
           createdAt: deposit.createdAt.toISOString(),
         };
         const audit = {
@@ -192,7 +193,11 @@ testPostgresWriteWorkflow(
                 settlement: { kind: "paid" },
                 payments: [
                   depositReceipt,
-                  { ...mistaken, createdAt: paidAt.toISOString() },
+                  {
+                    ...mistaken,
+                    evidence: "recorded",
+                    createdAt: paidAt.toISOString(),
+                  },
                 ],
               },
             },
@@ -231,7 +236,10 @@ testPostgresWriteWorkflow(
                 paidAmount: deposit.amount,
                 outstandingAmount: mistaken.amount,
                 settlement: { kind: "open" },
-                payments: [depositReceipt, receipt],
+                payments: [
+                  depositReceipt,
+                  { ...receipt, evidence: "recorded" },
+                ],
               },
             },
           });

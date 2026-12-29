@@ -8,7 +8,7 @@
  *
  * Runs in the Postgres job; skipped elsewhere.
  */
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -179,6 +179,13 @@ if (!databaseUrl || !runPostgresTests) {
     const scopedDb = transactionScopedDb(db);
     let sourceSeeded = false;
 
+    afterEach(async () => {
+      if (runIds.length) {
+        await db
+          .delete(caseLawRereadRuns)
+          .where(inArray(caseLawRereadRuns.id, runIds.splice(0)));
+      }
+    });
     cleanUp(async () => {
       if (runIds.length > 0) {
         await db
@@ -225,7 +232,7 @@ if (!databaseUrl || !runPostgresTests) {
         sourceSeeded = true;
         await db.insert(caseLawSources).values({
           id: sourceId,
-          adapterKey: `reread-store-${sourceId}`,
+          adapterKey: "cz-ns",
           name: "Nejvyšší soud — re-read fixture",
           enabled: false,
         });
@@ -233,13 +240,13 @@ if (!databaseUrl || !runPostgresTests) {
     };
 
     test("expired claims exhaust the attempt budget and close the run", async () => {
-      await ensureSource();
+      const decision = await seedDecision("Rozsudek soudu.");
       const { runId } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
             parserVersion: 1,
-            entries: rereadFixtureEntries([createSafeId<"caseLawDecision">()]),
+            entries: rereadFixtureEntries([decision.id]),
           }),
       );
       runIds.push(runId);
@@ -282,13 +289,13 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     test("a busy release refunds the attempt, a failed one keeps it, and a stop is final", async () => {
-      await ensureSource();
+      const decision = await seedDecision("Rozsudek soudu.");
       const { runId } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
             sourceId,
             parserVersion: 1,
-            entries: rereadFixtureEntries([createSafeId<"caseLawDecision">()]),
+            entries: rereadFixtureEntries([decision.id]),
           }),
       );
       runIds.push(runId);
@@ -347,7 +354,10 @@ if (!databaseUrl || !runPostgresTests) {
     test.each(["technical", "cap", "completed"])(
       "a stop is final whether the run works or is paused, whatever its reason (%s)",
       async (reason) => {
-        await ensureSource();
+        const pair = [
+          await seedDecision("Rozsudek."),
+          await seedDecision("Usnesení."),
+        ];
         for (const settled of [0, 1]) {
           const { runId } = await scopedDb(
             async (tx) =>
@@ -355,10 +365,7 @@ if (!databaseUrl || !runPostgresTests) {
                 sourceId,
                 parserVersion: 1,
                 stopAfter: 1,
-                entries: rereadFixtureEntries([
-                  createSafeId<"caseLawDecision">(),
-                  createSafeId<"caseLawDecision">(),
-                ]),
+                entries: rereadFixtureEntries(pair.map((d) => d.id)),
               }),
           );
           runIds.push(runId);
@@ -590,6 +597,9 @@ if (!databaseUrl || !runPostgresTests) {
         /requires read committed/u,
       );
 
+      await db
+        .delete(caseLawRereadRuns)
+        .where(eq(caseLawRereadRuns.id, unsealedRun));
       const { runId, listedCount } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
@@ -1565,6 +1575,7 @@ if (!databaseUrl || !runPostgresTests) {
             entries: rereadFixtureEntries([shared.id]),
           }),
       );
+      await scopedDb(async (tx) => await stopReread(tx, run1, "operator"));
       const { runId: run2 } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
@@ -1789,6 +1800,7 @@ if (!databaseUrl || !runPostgresTests) {
             entries: rereadFixtureEntries([decision.id]),
           }),
       );
+      await scopedDb(async (tx) => await stopReread(tx, runA, "operator"));
       const { runId: runB } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {

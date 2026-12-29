@@ -826,7 +826,7 @@ describe("review fixes staged as folio suggestions", () => {
       },
       body: { status: "rejected" },
     });
-    expect(rejected).toEqual({ updated: true });
+    expect(rejected).toEqual({ updated: true, ownDraftText: "none" });
 
     expect(await findingState(findingId)).toEqual({
       decision: "dismissed",

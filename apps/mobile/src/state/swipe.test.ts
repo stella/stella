@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -77,8 +77,8 @@ describe("swipeable rows", () => {
     ).toEqual({ type: "close" });
   });
 
-  test("the row never stands open past either edge, nor towards a side with no action", () => {
-    assertProperty(
+  test("the row never stands open past either edge, nor towards a side with no action", async () => {
+    await assertProperty(
       "the row never stands open past either edge, nor towards a side with no action",
       fc.property(travel, rest, sides, width, (dx, at, offered, rowWidth) => {
         const offset = swipeOffset({
@@ -98,8 +98,8 @@ describe("swipeable rows", () => {
     );
   });
 
-  test("dragging further never does less", () => {
-    assertProperty(
+  test("dragging further never does less", async () => {
+    await assertProperty(
       "dragging further never does less",
       fc.property(
         travel,
@@ -125,8 +125,8 @@ describe("swipeable rows", () => {
     );
   });
 
-  test("letting go settles on the side the row stands towards, the same either way", () => {
-    assertProperty(
+  test("letting go settles on the side the row stands towards, the same either way", async () => {
+    await assertProperty(
       "letting go settles on the side the row stands towards, the same either way",
       fc.property(travel, velocity, width, (offset, speed, rowWidth) => {
         const outcome = swipeSettle({
@@ -151,8 +151,8 @@ describe("swipeable rows", () => {
     );
   });
 
-  test("letting go runs the action exactly past half the row", () => {
-    assertProperty(
+  test("letting go runs the action exactly past half the row", async () => {
+    await assertProperty(
       "letting go runs the action exactly past half the row",
       fc.property(
         fc.double({ max: 1400, min: 1, noNaN: true }),
@@ -174,8 +174,8 @@ describe("swipeable rows", () => {
     );
   });
 
-  test("the list keeps mostly vertical drags, and a closed row a way with no action", () => {
-    assertProperty(
+  test("the list keeps mostly vertical drags, and a closed row a way with no action", async () => {
+    await assertProperty(
       "the list keeps mostly vertical drags, and a closed row a way with no action",
       fc.property(travel, travel, rest, sides, (dx, dy, at, offered) => {
         const claimed = claimsSwipe({ dx, dy, rest: at, sides: offered });

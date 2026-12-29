@@ -3,7 +3,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { eq, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { isPublicLegislationPageCountry } from "@stll/api-contract/legislation-publication";
 import { STATUTE_SITEMAP_BODY_MAX_AGE_MS } from "@stll/api-contract/public-sitemap-budget";
@@ -244,7 +244,7 @@ test(
   async () => {
     await assertProperty(
       "statute sitemap stored shard equals its live read",
-      fc.asyncProperty(corpusArbitrary, async (versions) => {
+      fc.property(corpusArbitrary, async (versions) => {
         await storeBodies(versions);
         const shards = await listedShards();
         const stored = await Promise.all(

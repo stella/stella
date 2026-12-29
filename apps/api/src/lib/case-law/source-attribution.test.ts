@@ -9,6 +9,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 
 import { appReaderTextForSource } from "@/api/lib/case-law/app-reader-text";
 import {
+  decisionIdentityPage,
   decisionSourceAttribution,
   decisionSourceAttributionUrl,
 } from "@/api/lib/case-law/source-attribution";
@@ -50,6 +51,22 @@ describe("decision reader source policy", () => {
       },
     ]);
   });
+});
+
+test.each([
+  [ADAPTER_KEYS.SK_COURTS, "/download", false],
+  [ADAPTER_KEYS.ES_TC_BOE, "/decision.pdf", false],
+  [ADAPTER_KEYS.CZ_NS, "/detail", true],
+  [ADAPTER_KEYS.CZ_US, "/Search/GetText.aspx?id=1", true],
+  [ADAPTER_KEYS.CZ_US, "/Search/Results.aspx", false],
+  [ADAPTER_KEYS.BR_TJDFT, "/acordaos/ruling", true],
+  [ADAPTER_KEYS.BR_TJDFT, "/api/v1/pesquisa", false],
+  ["unregistered", "/download", false],
+] as const)("identity link for %s at %s", (adapterKey, path, keep) => {
+  const sourceUrl = `https://example.test${path}`;
+  expect(decisionIdentityPage({ adapterKey, sourceUrl })).toBe(
+    keep ? sourceUrl : null,
+  );
 });
 
 describe("decisionSourceAttributionUrl", () => {

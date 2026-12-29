@@ -591,7 +591,9 @@
     "hardDeadline": "Galutinis terminas",
     "hardDeadlineOverdue": "Galutinis terminas praleistas",
     "linkEntity": "Susieti elementą",
+    "linkFailed": "Nepavyko susieti elemento",
     "linkedEntities": "Susieti elementai",
+    "links": "Nuorodos",
     "markDone": "Pažymėti kaip atliktą",
     "myTasksTitle": "Mano užduotys",
     "myWorkTitle": "Mano darbai",
@@ -992,7 +994,9 @@
       "fileCount": "{count, plural, one {# failas} few {# failai} other {# failų} many {# failų}}",
       "matchingFileCount": "{count, plural, one {# atitinkantis failas} few {# atitinkantys failai} other {# atitinkančių failų} many {# atitinkančių failų}}",
       "moveToRoot": "Numeskite čia, kad perkeltumėte į šakninį lygį",
-      "newSubfolder": "Naujas poaplankis"
+      "newSubfolder": "Naujas poaplankis",
+      "sharedColumns": "Pakeitimus matys visi šio rodinio naudotojai.",
+      "standardColumns": "Naudoti standartinius stulpelius"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# veikla} few {# veiklos} other {# veiklų} many {# veiklų}}",
         "sources": {
-          "chat": "Pokalbis",
           "mcp": "Prijungtas įrankis"
         },
         "targetDeleted": "ištrinta",

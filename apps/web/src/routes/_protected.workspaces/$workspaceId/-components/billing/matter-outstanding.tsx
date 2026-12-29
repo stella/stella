@@ -9,6 +9,10 @@ import {
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  MEDIUM_DATE,
+  plainDateEpoch,
+} from "@/components/billing/format-plain-date";
 import { useFormatter } from "@/i18n/formatting-context";
 
 import { BillingLead } from "./billing-page.pending";
@@ -27,12 +31,22 @@ export const OutstandingLead = ({
   complete,
 }: OutstandingLeadProps) => {
   const t = useTranslations("billing.invoices");
+  const composer = useTranslations("billing.invoiceComposer");
   const format = useFormatter();
   const outstanding = matterOutstanding(invoices, { complete, today });
   if (outstanding.type === "unknown") {
     return null;
   }
-  const { amounts, bands, overdueAmounts, overdueCount, refunds } = outstanding;
+  const {
+    amounts,
+    bands,
+    dueToday,
+    dueLater,
+    withoutDueDate,
+    overdueAmounts,
+    overdueCount,
+    refunds,
+  } = outstanding;
   const formatAmounts = (entries: typeof amounts) =>
     format.list(
       entries.map(({ amountCents, currency }) =>
@@ -50,6 +64,27 @@ export const OutstandingLead = ({
       <BillingLead detail={refundDue}>
         {t("payments.outstandingAmount", { amount: formatAmounts(amounts) })}
       </BillingLead>
+      {[
+        {
+          key: "today",
+          group: dueToday,
+          label: composer("dueOn", {
+            date: format.dateTime(plainDateEpoch(today), MEDIUM_DATE),
+          }),
+        },
+        { key: "later", group: dueLater, label: t("dueLater") },
+        { key: "undated", group: withoutDueDate, label: t("withoutDueDate") },
+      ].map(
+        ({ key, group, label }) =>
+          group.items.length > 0 && (
+            <p key={key} className="text-sm">
+              {label} ·{" "}
+              <span className="tabular-nums">
+                {formatAmounts(group.amounts)}
+              </span>
+            </p>
+          ),
+      )}
       {overdueCount > 0 && (
         <Accordion>
           <AccordionItem value="overdue">

@@ -9,11 +9,14 @@ import {
   invoiceTouchesMatter,
   invoiceWithinMatterAllowlist,
 } from "@/api/lib/billing/invoice-scope";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 
 const workspaceId = createSafeId<"workspace">();
 const fragments = {
-  invoiceTouchesMatter: invoiceTouchesMatter(invoices, workspaceId),
+  invoiceTouchesMatter: invoiceTouchesMatter(invoices, {
+    organizationId: toSafeId<"organization">("org-1"),
+    workspaceId,
+  }),
   invoiceInMatter: invoiceInMatter(invoices, workspaceId),
   invoiceWithinMatterAllowlist: invoiceWithinMatterAllowlist(invoices, [
     workspaceId,

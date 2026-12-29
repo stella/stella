@@ -5,7 +5,7 @@
  * register section, whose entries each stand alone.
  */
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   joinWrappedLines,
@@ -76,8 +76,8 @@ const textOfItem = (item: RisItem): string =>
     : "";
 
 describe("RIS wrapped lines", () => {
-  test("lines join only at a margin's boundary", () => {
-    assertProperty(
+  test("lines join only at a margin's boundary", async () => {
+    await assertProperty(
       "lines join only at a margin's boundary",
       fc.property(fc.array(printed, { maxLength: 30 }), (lines) => {
         const items = lines.map(toItem);

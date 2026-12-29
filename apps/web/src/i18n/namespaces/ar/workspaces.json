@@ -591,7 +591,9 @@
     "hardDeadline": "الموعد النهائي الملزم",
     "hardDeadlineOverdue": "تجاوز الموعد النهائي الملزم",
     "linkEntity": "ربط عنصر",
+    "linkFailed": "تعذر ربط العنصر",
     "linkedEntities": "العناصر المرتبطة",
+    "links": "الروابط",
     "markDone": "وضع علامة مكتمل",
     "myTasksTitle": "مهامي",
     "myWorkTitle": "عملي",
@@ -992,7 +994,9 @@
       "fileCount": "{count, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}",
       "matchingFileCount": "{count, plural, zero {لا ملفات مطابقة} one {ملف واحد مطابق} two {ملفان مطابقان} few {# ملفات مطابقة} many {# ملفًا مطابقًا} other {# ملف مطابق}}",
       "moveToRoot": "أفلِت هنا للنقل إلى المستوى الجذر",
-      "newSubfolder": "مجلد فرعي جديد"
+      "newSubfolder": "مجلد فرعي جديد",
+      "sharedColumns": "يرى كل من يستخدم طريقة العرض هذه التغييرات.",
+      "standardColumns": "استخدام الأعمدة القياسية"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1266,6 @@
         },
         "runCount": "{count, plural, zero {لا أنشطة} one {نشاط واحد} two {نشاطان} few {# أنشطة} many {# نشاطًا} other {# نشاط}}",
         "sources": {
-          "chat": "دردشة",
           "mcp": "أداة متصلة"
         },
         "targetDeleted": "محذوف",

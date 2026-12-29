@@ -12,6 +12,7 @@ import { useTranslations } from "use-intl";
 
 import { POSITION_SEVERITIES } from "@stll/api-contract/document-review";
 import { Button } from "@stll/ui/button";
+import { ChevronDownIcon } from "@stll/ui/icons";
 import {
   Menu,
   MenuPopup,
@@ -39,7 +40,7 @@ import type {
  *  a caller that knows the run's pinned references can name them. */
 export type ReferenceNameLookup = ReadonlyMap<string, string>;
 
-const SEVERITY_LABEL_KEYS = {
+export const SEVERITY_LABEL_KEYS = {
   blocker: "knowledge.playbooks.severity.blocker",
   high: "common.high",
   medium: "common.medium",
@@ -49,7 +50,7 @@ const SEVERITY_LABEL_KEYS = {
 /** The playbook's severity vocabulary on the product's shared review scale.
  *  `blocker` has no direct counterpart on the shared scale and carries the
  *  same weight as a `critical` finding. */
-const POSITION_SEVERITY_LEVEL = {
+export const POSITION_SEVERITY_LEVEL = {
   blocker: "critical",
   high: "high",
   medium: "medium",
@@ -60,11 +61,13 @@ export const SeverityChip = ({
   severity,
   onChange,
   labelClassName,
+  showChevron = false,
 }: {
   severity: PositionSeverity;
   onChange: (severity: PositionSeverity) => void;
   /** Lets a narrow surface keep the dot and drop the word. */
   labelClassName?: string | undefined;
+  showChevron?: boolean;
 }) => {
   const t = useTranslations();
   const level = POSITION_SEVERITY_LEVEL[severity];
@@ -78,6 +81,7 @@ export const SeverityChip = ({
         <span className={cn("text-muted-foreground", labelClassName)}>
           {t(SEVERITY_LABEL_KEYS[severity])}
         </span>
+        {showChevron && <ChevronDownIcon className="size-3" />}
       </MenuTrigger>
       <MenuPopup>
         <MenuRadioGroup onValueChange={onChange} value={severity}>

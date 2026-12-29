@@ -56,6 +56,9 @@ test("expand the matter's overdue total to see the remaining amounts by age", as
   expect(screen.getByRole("heading", { level: 2 }).textContent).toContain(
     formatCurrencyAmount(3750, "EUR"),
   );
+  expect(screen.getByText(/due 30 Mar 2024/u).textContent).toContain(
+    formatCurrencyAmount(500, "EUR"),
+  );
   const trigger = screen.getByRole("button", { name: /2 invoices overdue/u });
   expect(trigger.textContent).toContain(formatCurrencyAmount(3250, "EUR"));
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
@@ -90,6 +93,7 @@ test("a refund due on a matter stays visible beside open invoices and on its own
   );
   const title = () => screen.getByRole("heading", { level: 2 }).textContent;
   expect(title()).toContain("Refund due");
+  expect(screen.queryByText(/due 30 Mar 2024/u)).toBeNull();
   expect(title()).toContain(formatCurrencyAmount(1500, "EUR"));
   expect(title()).toContain(formatCurrencyAmount(1500, "CZK"));
   view.rerender(lead([original, invoice], true));
@@ -101,4 +105,54 @@ test("a refund due on a matter stays visible beside open invoices and on its own
   expect(view.container.textContent).toBe("");
   view.rerender(lead([{ ...original, settlement: { kind: "paid" } }], true));
   expect(title()).toBe(messages.billing.invoices.nothingOutstanding);
+});
+
+test("remaining amounts with future and missing due dates stay distinct", () => {
+  const later = {
+    ...invoice,
+    dueDate: "2024-03-31",
+    paidAmount: 8000,
+    outstandingAmount: 3001,
+  };
+  const credit = {
+    ...invoice,
+    id: "credit",
+    documentType: "credit_note",
+    dueDate: null,
+    totalAmount: -999,
+    matterShare: -999,
+    outstandingAmount: 999,
+    paidAmount: 0,
+  } as const;
+  const unscheduled = {
+    ...invoice,
+    id: "undated",
+    dueDate: null,
+    currency: "CZK",
+    outstandingAmount: 1,
+    paidAmount: 11_999,
+  };
+  const paid = {
+    ...invoice,
+    id: "paid",
+    status: "paid",
+    dueDate: null,
+    outstandingAmount: 0,
+    paidAmount: 12_000,
+    settlement: { kind: "paid" },
+  } as const;
+  const invoices = [later, credit, unscheduled, paid];
+  const view = render(lead(invoices, true));
+  const labels = messages.billing.invoices;
+  expect(screen.getByText(labels.dueLater, { exact: false }).textContent).toBe(
+    `${labels.dueLater} · ${formatCurrencyAmount(3001, "EUR")}`,
+  );
+  expect(
+    screen.getByText(labels.withoutDueDate, { exact: false }).textContent,
+  ).toBe(`${labels.withoutDueDate} · ${formatCurrencyAmount(1, "CZK")}`);
+  expect(screen.queryByRole("button")).toBeNull();
+  view.rerender(lead(invoices, false));
+  expect(view.container.textContent).toBe("");
+  view.rerender(lead([paid, credit], true));
+  expect(view.container.textContent).toBe(labels.nothingOutstanding);
 });

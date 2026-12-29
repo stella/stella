@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdirSync,
@@ -137,7 +137,11 @@ const write = (root: string, file: string, source: string) => {
   mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
   writeFileSync(path.join(root, file), source);
 };
-const shuffledTrial = (seed: number) => ({ kind: "shuffled", seed }) as const;
+const shuffledTrial = (seed: number) =>
+  ({
+    kind: "shuffled",
+    seed,
+  }) as const;
 const targetFor = (root: string, file = "fixture.test.ts") =>
   ({
     file,
@@ -949,7 +953,7 @@ test("a 100 s file in a 300 s budget is repeated, and the report says why not mo
 test("files that keep their measured time run every repeat planned for them, in any order", async () => {
   await assertProperty(
     "files that keep their measured time run every repeat planned for them, in any order",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.integer({ min: 1, max: 120_000 }), {
         minLength: 1,
         maxLength: MAX_REPEATED_TEST_FILES,
@@ -1630,12 +1634,12 @@ test("the CLI reads a changed-file list larger than one environment variable fro
   });
 }, 30_000);
 
-test("above the limit the gate repeats new files, then the most changed ones, and names the rest", () => {
+test("above the limit the gate repeats new files, then the most changed ones, and names the rest", async () => {
   const change = fc.record({
     added: fc.boolean(),
     lines: fc.integer({ min: 0, max: 400 }),
   });
-  assertProperty(
+  await assertProperty(
     "above the limit the gate repeats new files, then the most changed ones, and names the rest",
     fc.property(
       fc.array(change, { maxLength: 3 * MAX_REPEATED_TEST_FILES }),

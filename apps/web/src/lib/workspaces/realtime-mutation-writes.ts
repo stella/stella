@@ -432,6 +432,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/tasks/:workspaceId",
     },
   ],
+  createTaskLink: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/tasks/:workspaceId/links",
+    },
+  ],
   createTaskComment: [
     {
       type: "handler-route",
@@ -623,6 +630,13 @@ export const RESOURCE_MUTATION_WRITES = {
       method: "PUT",
       route: "/organization-settings/members/:memberId/billing",
     },
+  ],
+  shareSkill: [
+    { type: "handler-route", method: "POST", route: "/skills/:skillId/share" },
+  ],
+  manageSkillAccess: [
+    { type: "handler-route", method: "POST", route: "/skills/access/set" },
+    { type: "handler-route", method: "POST", route: "/skills/access/remove" },
   ],
   manageOrganizationGroups: [
     {

@@ -27,6 +27,7 @@ import {
 import { gitRunner, resolveMigrationOrderRefs } from "./migration-order-refs";
 import {
   findFutureMigrationStamps,
+  hasValidNewMigrationStamp,
   MIGRATION_FILE,
   MIGRATION_RESTAMP_COMMAND,
   MIGRATION_STAMP_FUTURE_TOLERANCE_MS,
@@ -91,7 +92,7 @@ export const findMigrationIdentityViolation = (
     return { type: "non-migration-file", file };
   }
   for (const addedDirectory of addedDirectories) {
-    if (!MIGRATION_TIMESTAMP.test(addedDirectory)) {
+    if (!hasValidNewMigrationStamp(addedDirectory)) {
       return { type: "invalid-name", directory: addedDirectory };
     }
   }
@@ -513,7 +514,7 @@ if (import.meta.main) {
   const violation = findMigrationIdentityViolation(changes);
   if (violation?.type === "invalid-name") {
     panic(
-      `New migration directory must start with a 14-digit timestamp: ${violation.directory}`,
+      `New migration directory must start with a valid 14-digit UTC timestamp: ${violation.directory}`,
     );
   }
   if (violation?.type === "non-migration-file") {

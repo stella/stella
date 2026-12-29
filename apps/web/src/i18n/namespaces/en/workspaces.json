@@ -591,7 +591,9 @@
     "hardDeadline": "Hard deadline",
     "hardDeadlineOverdue": "Hard deadline overdue",
     "linkEntity": "Link item",
+    "linkFailed": "Could not link the item",
     "linkedEntities": "Linked items",
+    "links": "Links",
     "markDone": "Mark as done",
     "myTasksTitle": "My tasks",
     "myWorkTitle": "My work",
@@ -992,7 +994,9 @@
       "fileCount": "{count, plural, one {# file} other {# files}}",
       "matchingFileCount": "{count, plural, one {# matching file} other {# matching files}}",
       "moveToRoot": "Drop here to move to root level",
-      "newSubfolder": "New subfolder"
+      "newSubfolder": "New subfolder",
+      "sharedColumns": "Everyone using this view sees these changes.",
+      "standardColumns": "Use standard columns"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# activity} other {# activities}}",
         "sources": {
-          "chat": "Chat conversation",
           "mcp": "Connected tool"
         },
         "targetDeleted": "deleted",

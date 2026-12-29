@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -73,7 +73,7 @@ test(PROPERTY, async () => {
   let served = 0;
   await assertProperty(
     PROPERTY,
-    fc.asyncProperty(
+    fc.property(
       scenario,
       async ({ source, erasedAt, waits, queries, layers, reads }) => {
         let nowMs = 0;

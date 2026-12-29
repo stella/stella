@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -75,13 +75,15 @@ test("inconsistent dates and overflowing open balances cannot yield a partial br
   ]);
 });
 
-test("aging assigns each overdue amount exactly once within its currency", () => {
-  assertProperty(
+test("aging assigns each overdue amount exactly once within its currency", async () => {
+  await assertProperty(
     "aging assigns each overdue amount exactly once within its currency",
     fc.property(
       fc.array(
         fc.record({
-          days: fc.option(fc.integer({ min: -70, max: 365 })),
+          days: fc.option(
+            fc.oneof(fc.constant(0), fc.integer({ min: -70, max: 365 })),
+          ),
           currency: fc.constantFrom("CZK", "EUR", "USD"),
           outstandingAmount: fc.integer({ min: 1, max: 1_000_000 }),
         }),
@@ -100,15 +102,27 @@ test("aging assigns each overdue amount exactly once within its currency", () =>
         const result =
           invoiceReceivableAging(invoices, today) ??
           panic("Expected complete balances for calendar dates");
-        const { bands, ...totals } = result;
+        const { bands, dueToday, dueLater, withoutDueDate, ...totals } = result;
+        expect(withoutDueDate.items).toEqual(
+          invoices.filter(({ days }) => days === null),
+        );
+        expect(dueLater.items).toEqual(
+          invoices.filter(({ days }) => days !== null && days < 0),
+        );
+        const due = invoices.filter(({ days }) => days === 0);
+        expect(dueToday.items).toEqual(due);
         expect(invoiceReceivableTotals(invoices, today)).toEqual(totals);
         const overdue = invoices.filter(
           ({ days }) => days !== null && days > 0,
         );
         const assigned = bands.flatMap((band) => band.items);
         expect(assigned.toSorted((a, b) => a.id - b.id)).toEqual(overdue);
-        for (const { items, amounts } of bands) {
-          expect(items.length).toBeGreaterThan(0);
+        expect(bands.every(({ items }) => items.length > 0)).toBe(true);
+        const groups = [dueToday, dueLater, withoutDueDate, ...bands];
+        expect(
+          groups.flatMap(({ items }) => items).toSorted((a, b) => a.id - b.id),
+        ).toEqual(invoices);
+        for (const { items, amounts } of groups) {
           expect(invoiceReceivableTotals(items, today)?.amounts).toEqual(
             amounts,
           );

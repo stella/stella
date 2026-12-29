@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { htmlTreeAdapter as adapter, load } from "@stll/html";
 import { assertProperty } from "@stll/property-testing";
@@ -137,7 +137,7 @@ test("duplicate names count before the parser can discard them", () => {
   expect(hasPlKioAttributeBudget(html, PL_KIO_HTML_BUDGET)).toBe(false);
 });
 
-test("pl-kio.attribute-prescan-upper-bound: accepted scans bound parse5 across malformed HTML", () => {
+test("pl-kio.attribute-prescan-upper-bound: accepted scans bound parse5 across malformed HTML", async () => {
   const fragments = fc.array(
     fc.constantFrom(
       "<p",
@@ -170,7 +170,7 @@ test("pl-kio.attribute-prescan-upper-bound: accepted scans bound parse5 across m
     { maxLength: 120 },
   );
   const limits = { ...PL_KIO_HTML_BUDGET, maxAttributesPerTag: 2 };
-  assertProperty(
+  await assertProperty(
     "pl-kio.attribute-prescan-upper-bound: accepted scans bound parse5 across malformed HTML",
     fc.property(fragments, (parts) => {
       const html = parts.join("");

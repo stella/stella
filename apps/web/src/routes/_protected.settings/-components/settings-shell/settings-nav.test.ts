@@ -33,6 +33,7 @@ const ALL_CLOSED = {
   role: "owner",
   memory: false,
   beta: false,
+  previews: [],
   citationCheck: false,
   timeBilling: false,
   usage: false,
@@ -50,6 +51,9 @@ const ALL_CLOSED = {
 /** What closes each gate and leaves the rest as they are. */
 const CLOSES = {
   beta: { beta: false },
+  agentsPreview: { previews: [] },
+  timeBillingPreview: { previews: [] },
+  activityPreview: { previews: [] },
   billing: { timeBilling: false },
   browserExtension: { browserExtension: false },
   browserSites: { browserSites: false },
@@ -64,6 +68,7 @@ const CLOSES = {
   sharepoint: { sharepoint: false },
   ssoProvider: { ssoProvider: false },
   usage: { usage: false },
+  personalUsage: { usage: false },
 } satisfies Record<SettingsGate, Partial<SettingsNavAccess>>;
 
 const MENU_PAGES = SETTINGS_MENU.flatMap(({ entries }) => [...entries]).flatMap(
@@ -72,7 +77,7 @@ const MENU_PAGES = SETTINGS_MENU.flatMap(({ entries }) => [...entries]).flatMap(
   ): (SettingsWords & { finds: readonly SettingsFind[]; to: string })[] =>
     entry.type === "group"
       ? entry.sections.flatMap(({ pages }) => [...pages])
-      : [entry],
+      : [entry, ...("detail" in entry ? [entry.detail] : [])],
 );
 
 const paths = (access: SettingsNavAccess) =>
@@ -186,8 +191,23 @@ describe("the settings menu", () => {
     },
   );
 
+  test("AI use opens the personal report once, only for members who may open it", () => {
+    const personal = (access: SettingsNavAccess) =>
+      search("AI use", { access }).filter(
+        ({ id }) => id === "/settings/account/activity",
+      );
+    expect(personal({ ...ALL_OPEN, role: "member" })).toMatchObject([
+      { opens: { type: "page", to: "/settings/account/activity" } },
+    ]);
+    expect(personal({ ...ALL_OPEN, usage: false })).toEqual([]);
+    expect(personal({ ...ALL_OPEN, role: "external" })).toEqual([]);
+  });
+
   test("an unknown role shows and finds only the account", () => {
     const access = { ...ALL_OPEN, role: undefined };
+    expect(openPages({ ...ALL_OPEN, role: "external" })).not.toContain(
+      "/settings/account/activity",
+    );
     expect(settingsNavGroups(access).map(({ id }) => id)).toEqual(["you"]);
     // Their own second step, never the organization's rule about it.
     expect(search("two-factor", { access }).map(({ id }) => id)).toEqual([
@@ -199,8 +219,10 @@ describe("the settings menu", () => {
   test("closed gates hide only their own pages", () => {
     const shown = openPages(ALL_CLOSED);
     expect(shown).not.toContain("/settings/account/memory");
+    expect(shown).not.toContain("/settings/account/activity");
     expect(shown).not.toContain("/settings/organization/billing");
     expect(shown).not.toContain("/settings/organization/usage");
+    expect(shown).not.toContain("/settings/organization/activity");
     expect(shown).not.toContain("/settings/organization/sharepoint");
     expect(shown).toContain("/settings/organization/matter-numbering");
     expect(shown).toContain("/settings/account/profile");
@@ -225,6 +247,14 @@ describe("the settings menu", () => {
       "/settings/account/profile",
       "common.profile",
     ]);
+    expect(at("/settings/account/activity")).toEqual([
+      "/settings/account/profile",
+      "settings.organization.activity.own",
+    ]);
+    expect(at("/settings/organization/activity")).toEqual([
+      "/settings/organization/usage",
+      "settings.organization.activity.firm",
+    ]);
     expect(at("/settings/elsewhere")).toBeUndefined();
   });
 });
@@ -239,6 +269,15 @@ test("a page no gate offers still has its name for whoever is on it", () => {
 });
 
 describe("the settings search", () => {
+  test("a page with an AI use link appears once in search", () => {
+    for (const [query, address] of [
+      ["Profile", "/settings/account/profile"],
+      ["Plan and usage", "/settings/organization/usage"],
+    ] as const) {
+      expect(search(query).filter(({ id }) => id === address)).toHaveLength(1);
+    }
+  });
+
   test("finds a setting by a word of it, inside its page", () => {
     expect(search("VAT").at(0)).toMatchObject({
       label: en.billing.vatRates.title,
@@ -295,6 +334,7 @@ describe("the settings search", () => {
     ["sazba", "billing.rates.rates"],
     ["faktury", "billing.sellerProfiles.title"],
     ["faktura", "billing.sellerProfiles.title"],
+    ["faktura.", "billing.sellerProfiles.title"],
     ["doména", "settings.organization.sso.domains.title"],
     ["datová schránka", "settings.organization.dataBoxes.title"],
     ["uživatel", "/settings/organization/members"],
@@ -347,6 +387,7 @@ describe("the settings search", () => {
   });
 
   test.each([
+    ["Protect individuals", "settings.organization.activity.protect"],
     ["CLI", "settings.connections.cliTitle"],
     ["check citations", "settings.account.checkCitationsWhileWriting"],
     ...MEMORY_TABS.map(
@@ -373,6 +414,15 @@ describe("the settings search", () => {
     expect(
       settingTitles({ pathname: "/settings/organization/sso", setting }),
     ).toEqual([setting, "settings.organization.sso.overview.domainTitle"]);
+  });
+
+  test("the leave bookmark targets the access row inside the fold even when the fold shares the action name", () => {
+    expect(
+      settingTitles({
+        pathname: "/settings/organization/general",
+        setting: "admin.leaveOrganization",
+      }),
+    ).toEqual(["settings.organization.accessSummary"]);
   });
 
   test("ignores case and accents", () => {
@@ -425,6 +475,46 @@ describe("the settings search", () => {
     }
   });
 
+  test("the old and new Profile names lead to the same settings in every language", async () => {
+    for (const locale of LOCALES) {
+      const messages = await messagesOf(locale);
+      const translate = translator(messages);
+      for (const [oldKey, newKey] of [
+        ["settings.account.preferredName", "settings.account.nameInWord"],
+        [
+          "settings.account.wordEditShortcut",
+          "settings.account.initialsInWord",
+        ],
+        [
+          "settings.account.localePreferences",
+          "settings.account.datesAndNumbers",
+        ],
+      ] as const) {
+        expect(
+          settingAt({ hash: oldKey, pathname: "/settings/account/profile" }),
+        ).toBe(newKey);
+        for (const key of [oldKey, newKey]) {
+          expect(
+            search(translate(key), { messages }).map((result) => result.id),
+          ).toContain(`/settings/account/profile ${newKey}`);
+        }
+      }
+    }
+  });
+  test("only offered previews appear in Profile search, including compound names", () => {
+    const id = "/settings/account/profile common.timeBilling";
+    for (const query of ["time billing", "time-billing", "time&billing"]) {
+      expect(search(query).map((answer) => answer.id)).toContain(id);
+    }
+    for (const access of [
+      { ...ALL_OPEN, beta: false },
+      { ...ALL_OPEN, previews: ["local-agents"] as const },
+    ]) {
+      expect(
+        search(en.common.timeBilling, { access }).map((answer) => answer.id),
+      ).not.toContain(id);
+    }
+  });
   test("an address points only at a setting its own page has", () => {
     const pathname = "/settings/account/profile";
     expect(settingAt({ hash: "settings.account.beta", pathname })).toBe(
@@ -568,7 +658,7 @@ test("every settings route is in the list, and every place in it has a route", a
             entry.to,
             ...entry.sections.flatMap(({ pages }) => pages.map(({ to }) => to)),
           ]
-        : [entry.to],
+        : [entry.to, ...("detail" in entry ? [entry.detail.to] : [])],
   );
   expect(listed.toSorted()).toEqual(routes.toSorted());
   expect(new Set(listed).size).toBe(listed.length);

@@ -40,7 +40,7 @@ const { useMountEffect } = await import("@stll/ui/effects");
 const { stellaToast } = await import("@stll/ui/toast");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
@@ -52,6 +52,7 @@ const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
 const { roleOptions } = await import("@/lib/auth-queries");
 const {
+  knowledgeKeys,
   skillDetailOptions,
   skillMonitorOptions,
   skillProposalsOptions,
@@ -61,7 +62,9 @@ const { skillBlindTestsOptions } =
   await import("@/lib/knowledge/skill-blind-test-queries");
 const { skillCitationCheckOptions } =
   await import("@/lib/knowledge/skill-build-queries");
-const { organizationOptions } = await import("@/lib/organization/queries");
+const { organizationGroupsOptions, organizationOptions } =
+  await import("@/lib/organization/queries");
+const { skillAccessOptions } = await import("@/lib/knowledge/skill-access");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
@@ -316,6 +319,7 @@ type MountOptions = {
   patchConflict?: "command" | "version";
   holdDescription?: Promise<undefined>;
   holdDetailRead?: Promise<undefined>;
+  accessList?: () => Promise<Response>;
   descriptionResponse?: "lost";
   resourceConflict?: boolean;
   /** SKILL.md as a move saves it, with the links rewritten. */
@@ -416,6 +420,7 @@ const mount = ({
   patchConflict = "version",
   holdDescription,
   holdDetailRead,
+  accessList,
   descriptionResponse,
   resourceConflict = false,
   movedBody,
@@ -517,6 +522,20 @@ const mount = ({
       .queryKey,
     { items: [] },
   );
+  if (scope === "team") {
+    const identity = {
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    };
+    client.setQueryData(organizationGroupsOptions(identity).queryKey, {
+      groups: [],
+    });
+    client.setQueryData(
+      skillAccessOptions({ ...identity, type: "skill", skillId: SKILL_ID })
+        .queryKey,
+      { canAdmin: false, grants: [] },
+    );
+  }
   client.setQueryData(organizationOptions(user.activeOrganizationId).queryKey, {
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     id: user.activeOrganizationId,
@@ -606,6 +625,21 @@ const mount = ({
       },
     });
   };
+  const accessOrHistory = async (request: Request, pathname: string) => {
+    if (accessList && pathname === "/v1/skills/access/list") {
+      return await accessList();
+    }
+    if (
+      accessList &&
+      pathname === `/v1/skills/${SKILL_ID}/share` &&
+      request.method === "POST"
+    ) {
+      const body: unknown = await request.json();
+      requests.push({ method: request.method, pathname, body });
+      return Response.json({ ok: true });
+    }
+    return historyAnswer(pathname, proposal);
+  };
   const boundary = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -626,7 +660,7 @@ const mount = ({
         if (request.method === "POST") {
           posts.push(pathname);
         }
-        const listed = historyAnswer(pathname, proposal);
+        const listed = await accessOrHistory(request, pathname);
         if (listed !== null) {
           return listed;
         }
@@ -1104,26 +1138,64 @@ test("the icon beside the name opens the set, finds one by its name and saves it
   });
 });
 
-test("the invocation control is disabled for someone who cannot edit the skill", async () => {
+test("someone who cannot edit the skill reads its settings as text", async () => {
   const { patches } = mount({ ownerUserId: "someone-else" });
   await openSettings();
-  expect(isDisabledControl(invocationControl())).toBe(true);
   expect(patches).toEqual([]);
+  expect(
+    screen.getByText(messages.knowledge.agentSkills.settingsPage.auto),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("combobox", { name: messages.common.whenToUse }),
+  ).toBeNull();
+  for (const name of [
+    messages.common.name,
+    messages.knowledge.agentSkills.settingsPage.command,
+  ]) {
+    expect(screen.queryByRole("textbox", { name })).toBeNull();
+  }
+  // What only an editor asks: what may stay empty, and why it is fixed.
+  screen.getByText(messages.knowledge.skills.commandName);
+  for (const text of [
+    messages.knowledge.skills.commandLabel,
+    messages.knowledge.agentSkills.availabilityFixedHelp,
+  ]) {
+    expect(screen.queryByText(text)).toBeNull();
+  }
 });
 
-test("an unbound private skill reads as available only to its author", async () => {
+test("an unbound private skill is used in all matters by its author alone", async () => {
   mount();
   await openSettings();
   expect(
     screen.getByText(messages.knowledge.agentSkills.availabilityLabel),
   ).toBeTruthy();
-  // Once as the scope chip, once as where the skill is available.
   expect(
-    screen.getAllByText(messages.knowledge.skills.form.scopePrivate),
-  ).toHaveLength(2);
+    screen.getByText(messages.knowledge.skills.form.scopePrivate),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(messages.inspector.matterPicker.allMatters),
+  ).toBeTruthy();
   expect(
     screen.getByText(messages.knowledge.agentSkills.availabilityFixedHelp),
   ).toBeTruthy();
+});
+
+test("members see Share on their own published private skill", async () => {
+  mount();
+  await openSettings();
+  const share = { name: messages.chat.share.action };
+  expect(await screen.findByRole("button", share)).toBeDefined();
+});
+test("an unpublished skill offers no Share action even to its manager", async () => {
+  const { client } = mount({ publication: "unpublished" });
+  client.setQueryData(roleOptions.queryKey, "owner");
+  await openSettings();
+  expect(
+    screen.queryByRole("button", {
+      name: messages.chat.share.action,
+    }),
+  ).toBeNull();
 });
 
 test("a skill bound to a matter names that matter", async () => {
@@ -1134,6 +1206,156 @@ test("a skill bound to a matter names that matter", async () => {
   expect(screen.getByText("Novák v. Horák")).toBeTruthy();
 });
 
+const stageLowerAccess = async () => {
+  let held = Promise.withResolvers<Response>();
+  const { client, requests } = mount({
+    scope: "team",
+    accessList: async () => await held.promise,
+  });
+  const { queryKey } = skillAccessOptions({
+    organizationId: user.activeOrganizationId,
+    userId: user.id,
+    type: "skill",
+    skillId: toSafeId<"agentSkill">(SKILL_ID),
+  });
+  const target = {
+    granteeType: "user" as const,
+    granteeUserId: "colleague",
+    granteeGroupId: null,
+  };
+  const grants = (tier: "admin" | "edit") => ({
+    canAdmin: true,
+    nextCursor: null,
+    grants: [
+      {
+        ...target,
+        skillId: toSafeId<"agentSkill">(SKILL_ID),
+        skillName: null,
+        granteeName: "Alex Reed",
+        tier,
+      },
+      {
+        ...target,
+        skillId: toSafeId<"agentSkill">(SKILL_ID),
+        skillName: null,
+        granteeUserId: user.id,
+        granteeName: user.name,
+        tier: "admin" as const,
+      },
+    ],
+  });
+  client.setQueryData(queryKey, grants("admin"));
+  await openSettings();
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.whoHasAccess }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(await dialog.findByRole("button", { name: "Alex Reed" }));
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /^Can see/u }),
+  );
+  const save = () => dialog.getByRole("button", { name: messages.common.save });
+  await waitFor(() => expect(isDisabledControl(save())).toBe(false));
+  const refresh = async () => {
+    held = Promise.withResolvers<Response>();
+    let read: Promise<void> | undefined;
+    await act(async () => {
+      read = client.refetchQueries({ queryKey, exact: true });
+      // Run behind the notification that the access list is being read.
+      const told = Promise.withResolvers<undefined>();
+      notifyManager.schedule(() => told.resolve(undefined));
+      await told.promise;
+    });
+    expect(client.isFetching({ queryKey })).toBe(1);
+    return async (response: Response) => {
+      await act(async () => {
+        held.resolve(response);
+        await read;
+      });
+    };
+  };
+  const writes = () =>
+    requests
+      .filter(
+        (call) =>
+          call.method === "POST" &&
+          call.pathname === `/v1/skills/${SKILL_ID}/share`,
+      )
+      .map((call) => call.body);
+  return { refresh, save, writes, dialog, grants, target };
+};
+
+test("skill sharing sends one save during an access list refresh", async () => {
+  const { refresh, save, writes, grants, target } = await stageLowerAccess();
+  const finish = await refresh();
+  try {
+    await act(async () => {
+      fireEvent.click(save());
+    });
+    expect(writes()).toEqual([
+      {
+        reviewId: null,
+        acknowledged: [],
+        changes: [{ ...target, previous: "admin", tier: "view" }],
+      },
+    ]);
+  } finally {
+    await finish(Response.json(grants("admin")));
+  }
+  expect(writes()).toHaveLength(1);
+});
+
+test("skill sharing keeps the original choice and conflict visible across refreshes", async () => {
+  const { refresh, dialog, writes, grants, save } = await stageLowerAccess();
+  const finish = await refresh();
+  await finish(Response.json(grants("edit")));
+  const conflict = () => dialog.getByRole("alert").textContent;
+  await waitFor(() =>
+    expect(conflict()).toContain("from Admin to Can edit. You chose Can see."),
+  );
+  const finishRefresh = await refresh();
+  try {
+    expect(conflict()).toContain("from Admin to Can edit. You chose Can see.");
+    expect(
+      dialog.queryByRole("button", { name: messages.common.save }),
+    ).toBeNull();
+  } finally {
+    const current = grants("edit");
+    await finishRefresh(
+      Response.json({
+        ...current,
+        grants: current.grants.filter(
+          (grant) => grant.granteeUserId === user.id,
+        ),
+      }),
+    );
+  }
+  await waitFor(() =>
+    expect(conflict()).toContain(
+      "from Admin to No direct access. You chose Can see.",
+    ),
+  );
+  expect(
+    dialog.queryByRole("button", { name: messages.common.save }),
+  ).toBeNull();
+  const restored = await refresh();
+  await restored(Response.json(grants("admin")));
+  await waitFor(() => expect(isDisabledControl(save())).toBe(false));
+  expect(dialog.queryByRole("alert")).toBeNull();
+  expect(
+    dialog.getByRole("button", { name: "Alex Reed" }).textContent,
+  ).toContain("Can see");
+  expect(writes()).toEqual([]);
+});
+
+test("skill sharing keeps Save disabled after a failed access list refresh", async () => {
+  const { refresh, save, writes } = await stageLowerAccess();
+  const finish = await refresh();
+  await finish(Response.json({ message: "Unavailable" }, { status: 503 }));
+  await waitFor(() => expect(isDisabledControl(save())).toBe(true));
+  expect(writes()).toEqual([]);
+});
+
 test("a shared skill of one matter says who can use it, not the whole firm", async () => {
   mount({
     binding: { boundClientId: null, boundWorkspaceId: BOUND_MATTER_ID },
@@ -1142,7 +1364,10 @@ test("a shared skill of one matter says who can use it, not the whole firm", asy
   const { overview, settingsPage } = messages.knowledge.agentSkills;
   expect(await screen.findByText(overview.audienceMatter)).toBeTruthy();
   await openSettings();
-  expect(screen.getByText(settingsPage.whoMatter)).toBeTruthy();
+  expect(screen.getByText(overview.audienceMatter)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: messages.common.whoHasAccess }),
+  ).toBeDefined();
   expect(screen.queryByText(settingsPage.whoTeam)).toBeNull();
 });
 
@@ -2548,6 +2773,28 @@ const instructionsChanged = {
 const publishing = messages.knowledge.agentSkills.publishing;
 const skillAddress = `/knowledge/tools_/skills/${SKILL_ID}`;
 
+test("private skill settings explain how to share while a draft is pending", async () => {
+  mount({ changes: instructionsChanged });
+  await openSettings();
+  expect(
+    screen.getByText(messages.errors.apiCodes.skillAccessPendingDraft, {
+      selector: "[data-slot=settings-row-description]",
+    }),
+  ).toBeTruthy();
+  expect(
+    isDisabledControl(
+      screen.getByRole("button", { name: messages.chat.share.action }),
+    ),
+  ).toBe(true);
+});
+test("team skill settings keep access management available during editing", async () => {
+  mount({ changes: instructionsChanged, scope: "team" });
+  await openSettings();
+  expect(
+    screen.getByRole("button", { name: messages.common.whoHasAccess }),
+  ).toBeDefined();
+});
+
 test("a published skill without changes offers nothing to publish", async () => {
   mountWithEditor();
   await screen.findByDisplayValue("Instructions");
@@ -2775,6 +3022,27 @@ test("a reload stays in full screen, and Escape first closes an open menu", asyn
 
 const fileAddress = (path: string) =>
   `${skillAddress}?${new URLSearchParams({ file: path }).toString()}`;
+
+test("a skill that is no longer the reader's to open leaves nothing of it on the page or in its panel", async () => {
+  const { answer, client } = mountWithEditor({
+    opensText: false,
+    history: router.createMemoryHistory({ initialEntries: [skillAddress] }),
+    panelBeside: true,
+  });
+  await openTextOnPage();
+  expect(await screen.findAllByRole("textbox")).not.toHaveLength(0);
+  answer.readStatus = 404;
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: knowledgeKeys.skills.root });
+  });
+  await waitFor(() => {
+    expect(screen.queryAllByText(messages.publicTools.notFound).length).toBe(2);
+  });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  // The breadcrumb leaves it to the page, and so does the citation check.
+  expect(document.body.textContent).not.toContain("Clause review");
+});
 
 test("a file opens from its address, and Back returns to the instructions", async () => {
   const history = router.createMemoryHistory({

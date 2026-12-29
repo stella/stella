@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createServer } from "node:http";
 import type { RequestListener, ServerResponse } from "node:http";
 import { PassThrough } from "node:stream";
@@ -1628,7 +1628,7 @@ describe("outbound request authority", () => {
   test("outbound authority accepts only issued identities", async () => {
     await assertProperty(
       "outbound authority accepts only issued identities",
-      fc.asyncProperty(fc.jsonValue(), async (permit) => {
+      fc.property(fc.jsonValue(), async (permit) => {
         for (const request of requests) {
           expect(
             await rejectionOf(Reflect.apply(request, undefined, [{ permit }])),
@@ -1706,7 +1706,7 @@ describe("operator private origins", () => {
   test("an origin the operator did not list is held to public HTTPS", async () => {
     await assertProperty(
       "an origin the operator did not list is held to public HTTPS",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...PRIVATE_ADDRESSES),
         fc.constantFrom(
           "http://model-server:8001",

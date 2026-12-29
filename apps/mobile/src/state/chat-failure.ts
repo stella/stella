@@ -2,10 +2,15 @@ import * as v from "valibot";
 
 import {
   AI_ERROR_KINDS,
-  AI_FAILURE_CODES,
+  aiErrorKindFromMessage,
+  isFixedInAISettings,
   isFixedInDesktopSettings,
 } from "@stll/api-contract/ai-errors";
-import type { AIErrorKind } from "@stll/api-contract/ai-errors";
+import type {
+  AIErrorKind,
+  AISettingsFailureKind,
+} from "@stll/api-contract/ai-errors";
+import { ORGANIZATION_AI_PROVIDER_BRANDS } from "@stll/api-contract/organization-ai-provider-brands";
 
 import type { MobileMessages } from "@/i18n/catalogs";
 
@@ -13,8 +18,17 @@ const failedOutcomeSchema = v.looseObject({
   turnOutcome: v.looseObject({
     type: v.literal("failed"),
     error: v.optional(v.unknown()),
+    providerDiagnostic: v.optional(v.unknown()),
   }),
 });
+
+const diagnosticSchema = v.looseObject({ provider: v.string() });
+
+/** The provider a diagnostic names, whatever else this build cannot read. */
+const diagnosedProvider = (diagnostic: unknown): string | undefined => {
+  const parsed = v.safeParse(diagnosticSchema, diagnostic);
+  return parsed.success ? parsed.output.provider : undefined;
+};
 
 /**
  * Why a stored answer's turn failed, read from the message's metadata, or
@@ -32,9 +46,34 @@ export const storedTurnFailure = (
   return AI_ERROR_KINDS.find((kind) => kind === error) ?? "unknown";
 };
 
-/** Why a streamed run failed, from the failure code its error event carries. */
-export const streamedTurnFailure = (code: unknown): AIErrorKind =>
-  AI_ERROR_KINDS.find((kind) => AI_FAILURE_CODES[kind] === code) ?? "unknown";
+/** The provider a stored answer's failed turn names, if it names one. */
+export const storedFailureProvider = (
+  metadata: unknown,
+): string | undefined => {
+  const parsed = v.safeParse(failedOutcomeSchema, metadata);
+  return parsed.success
+    ? diagnosedProvider(parsed.output.turnOutcome.providerDiagnostic)
+    : undefined;
+};
+
+const runErrorMetadataSchema = v.looseObject({
+  providerDiagnostic: v.unknown(),
+});
+
+/** The provider a run's error event names in its metadata, if it names one. */
+export const streamedFailureProvider = (
+  metadata: unknown,
+): string | undefined => {
+  const parsed = v.safeParse(runErrorMetadataSchema, metadata);
+  return parsed.success
+    ? diagnosedProvider(parsed.output.providerDiagnostic)
+    : undefined;
+};
+
+/** Why a streamed run failed, from the message of its error event. A kind
+ *  this build does not know yet reads as `unknown`. */
+export const streamedTurnFailure = (message: unknown): AIErrorKind =>
+  aiErrorKindFromMessage(message) ?? "unknown";
 
 /**
  * What each failure tells the person, by key under `chat.failure`. Total
@@ -97,3 +136,58 @@ const DESKTOP_SETTINGS_STEPS =
  */
 export const chatFailureStepsKey = (failure: AIErrorKind) =>
   isFixedInDesktopSettings(failure) ? DESKTOP_SETTINGS_STEPS : null;
+
+type AccountFailureTexts = MobileMessages["chat"]["accountFailure"];
+
+/** What someone who may change the AI settings is told, by key under
+ *  `chat.accountFailure`; the texts are the web's, in every locale. */
+const ACCOUNT_FAILURE_KEYS = {
+  provider_billing: "billing",
+  provider_credentials_rejected: "key",
+} as const satisfies Record<AISettingsFailureKind, keyof AccountFailureTexts>;
+
+type ProviderName =
+  | { type: "brand"; brand: string }
+  | { type: "message"; key: "openAICompatible" & keyof AccountFailureTexts };
+
+const PROVIDER_BRANDS = new Map<string, string>(
+  Object.entries(ORGANIZATION_AI_PROVIDER_BRANDS),
+);
+
+/** A provider's name, or null for one this build does not know. */
+const providerName = (provider: string): ProviderName | null => {
+  if (provider === "openai_compatible") {
+    return { type: "message", key: "openAICompatible" };
+  }
+  const brand = PROVIDER_BRANDS.get(provider);
+  return brand === undefined ? null : { type: "brand", brand };
+};
+
+type AccountFailureOptions = {
+  failure: AIErrorKind;
+  /** Whether the person may change the organization's AI settings. */
+  mayChangeSettings: boolean;
+  /** The provider the failure names, if it names one. */
+  provider: string | undefined;
+};
+
+/**
+ * The provider that refused the organization's account and the text that says
+ * what to do, for someone who may change the AI settings; null where the
+ * failure's own text (`CHAT_FAILURE_KEYS`) says more.
+ */
+export const accountFailure = ({
+  failure,
+  mayChangeSettings,
+  provider,
+}: AccountFailureOptions) => {
+  if (
+    !mayChangeSettings ||
+    provider === undefined ||
+    !isFixedInAISettings(failure)
+  ) {
+    return null;
+  }
+  const name = providerName(provider);
+  return name === null ? null : { key: ACCOUNT_FAILURE_KEYS[failure], name };
+};

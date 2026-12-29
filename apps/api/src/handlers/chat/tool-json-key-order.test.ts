@@ -1,6 +1,6 @@
 import type { ModelMessage } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -32,8 +32,8 @@ const withReversedKeys = (value: unknown): unknown => {
 const NESTED_TOO_DEEP = 200_000;
 
 describe("the JSON keys of tool calls and results", () => {
-  test("serialize alike whatever order the value was built in", () => {
-    assertProperty(
+  test("serialize alike whatever order the value was built in", async () => {
+    await assertProperty(
       "serialize alike whatever order the value was built in",
       fc.property(fc.jsonValue(), (value) => {
         const built = JSON.stringify(value);

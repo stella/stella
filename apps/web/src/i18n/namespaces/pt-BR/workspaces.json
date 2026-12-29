@@ -591,7 +591,9 @@
     "hardDeadline": "Prazo final",
     "hardDeadlineOverdue": "Prazo final vencido",
     "linkEntity": "Vincular item",
+    "linkFailed": "Não foi possível vincular o item",
     "linkedEntities": "Itens vinculados",
+    "links": "Vínculos",
     "markDone": "Marcar como concluída",
     "myTasksTitle": "Minhas tarefas",
     "myWorkTitle": "Meu trabalho",
@@ -992,7 +994,9 @@
       "fileCount": "{count, plural, one {# arquivo} other {# arquivos} many {# arquivos}}",
       "matchingFileCount": "{count, plural, one {# arquivo correspondente} other {# arquivos correspondentes} many {# arquivos correspondentes}}",
       "moveToRoot": "Solte aqui para passar para o nível raiz",
-      "newSubfolder": "Nova subpasta"
+      "newSubfolder": "Nova subpasta",
+      "sharedColumns": "Todos que usam esta visualização veem as alterações.",
+      "standardColumns": "Usar colunas padrão"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# atividade} other {# atividades} many {# atividades}}",
         "sources": {
-          "chat": "Conversa no chat",
           "mcp": "Ferramenta conectada"
         },
         "targetDeleted": "excluído",

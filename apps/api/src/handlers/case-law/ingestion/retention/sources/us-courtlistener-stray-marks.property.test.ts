@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { composeFrontMatter } from "@stll/case-law-parsers/courtlistener/front-matter";
@@ -127,7 +127,7 @@ test(
   async () => {
     await assertProperty(
       "the parser and the retention projection read the same words beside a stray mark",
-      fc.asyncProperty(
+      fc.property(
         paragraphs,
         fc.constantFrom("headnotes", "syllabus", "summary", "headmatter"),
         async (printed, field) => {

@@ -314,6 +314,22 @@ const isAuthorFence = (policy: RestrictivePolicy): boolean => {
   }
 };
 
+// Match the complete PostgreSQL expression on reads and writes, including grouping.
+const skillMembership = (setting: string) =>
+  `( SELECT current_setting('app.${setting}'::text, true) AS current_setting)`;
+const skillOrg = skillMembership("organization_id");
+const privateSkillFence =
+  `((scope <> 'private'::text) OR (((organization_id)::text = ${skillOrg}) AND ` +
+  `(EXISTS ( SELECT 1 FROM member m WHERE ((m.organization_id = ${skillOrg}) AND ` +
+  `(m.user_id = ${skillMembership("user_id")}))))))`;
+
+const isPrivateSkillFence = (policy: RestrictivePolicy) =>
+  policy.table_name === "agent_skills" &&
+  policy.policy_name === "agent_skill_private_membership" &&
+  policy.command === "*" &&
+  policy.using_expr === policy.check_expr &&
+  policy.using_expr?.replaceAll(/\s+/gu, " ") === privateSkillFence;
+
 /** Other restrictive policies deny rows unless their canonical fence is exact. */
 const restrictivePolicyViolation = (
   policy: RestrictivePolicy,
@@ -323,6 +339,7 @@ const restrictivePolicyViolation = (
   if (
     isCompleteInvoiceFence(policy) ||
     isInvoicePaymentRecordedInsertFence(policy) ||
+    isPrivateSkillFence(policy) ||
     isAuthorFence(policy)
   ) {
     return undefined;
@@ -420,6 +437,29 @@ describe("policy coverage", () => {
       { command: "*" },
       { command: "w" },
       { using_expr: policy.check_expr },
+    ]) {
+      expect(
+        restrictivePolicyViolation({ ...policy, ...mutation }),
+      ).toBeDefined();
+    }
+  });
+
+  test("private skill membership applies to both sides of every command", () => {
+    const policy = {
+      table_name: "agent_skills",
+      policy_name: "agent_skill_private_membership",
+      command: "*",
+      using_expr: privateSkillFence,
+      check_expr: privateSkillFence,
+    };
+    expect(restrictivePolicyViolation(policy)).toBeUndefined();
+    const changed = privateSkillFence.replace("m.user_id", "m.organization_id");
+    for (const mutation of [
+      { command: "r" },
+      { table_name: "comments" },
+      { using_expr: null },
+      { check_expr: null },
+      { using_expr: changed, check_expr: changed },
     ]) {
       expect(
         restrictivePolicyViolation({ ...policy, ...mutation }),
@@ -830,10 +870,10 @@ describe("policy coverage", () => {
     "owed_work",
     "template_deletion_cleanup_requests",
   ]);
-  // History tables whose writes belong to a privileged operation.
+  // Tables the application role can only read.
   const SELECT_ONLY = new Set([
+    "organization_tool_credentials",
     "agent_skill_revisions",
-    "agent_skill_grants",
     // The worker counts the calls; the settings only read the day.
     "agent_skill_law_call_days",
     "folio_collab_room_records",

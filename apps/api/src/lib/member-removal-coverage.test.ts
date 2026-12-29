@@ -522,6 +522,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "agent_skill_drafts.text_updated_by":
     "Attribution of an unpublished change; this column grants no access.",
   "agent_skill_grants.created_by": "Historical attribution for skill access.",
+  "organization_tool_credentials.updated_by":
+    "Historical attribution for a firm key change grants no access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",
   "organization_group_members.added_by":
@@ -564,6 +566,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "A retry key of the person's own send or answer; it holds no content, current membership gates the send it answers, and it expires within a day.",
   "chat_queue_holds.user_id":
     "Why the person's own queue waits; it holds no content, and the queue's sender proves the member again before it sends anything.",
+  "clause_versions.body_updated_by":
+    "Historical attribution only. The history resolves a name through current organization membership.",
+  "clauses.body_updated_by":
+    "Working text attribution only. No access is granted by authorship.",
   "clauses.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
   "clauses.updated_by":

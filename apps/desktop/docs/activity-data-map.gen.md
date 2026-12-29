@@ -41,6 +41,10 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 | `pendingBatch.idempotencyKey` | The key that keeps a confirmed batch from being created twice. | When the member confirms time entries, as those entries |
 | `pendingBatch.entries` | The time entries the member confirmed and the server has not acknowledged yet: matter, date, duration, description, billable status and any billing codes. | When the member confirms time entries, as those entries |
 | `pendingBatch.ranges` | The stretches each pending entry covers. | Never |
+| `pendingBatch.open.idempotencyKey` | The key that keeps a confirmed batch from being created twice. | When the member confirms time entries, as those entries |
+| `pendingBatch.open.entries` | The time entries the member confirmed and the server has not acknowledged yet: matter, date, duration, description, billable status and any billing codes. | When the member confirms time entries, as those entries |
+| `pendingBatch.open.ranges` | The stretches each pending entry covers. | Never |
+| `pendingBatch.closed` | Batches that could not be checked. Removing a batch from the list clears its entry details, keeping only the random key and time ranges until the day is deleted. | Never |
 | `scrubVersion` | Which credential and account number checks the day's titles and documents passed, so a day kept before a newer check is scrubbed again. | Never |
 
 ## Segment

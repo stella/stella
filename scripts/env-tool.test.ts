@@ -44,6 +44,7 @@ import {
   resolveDoctorMode,
   resolveDoctorProcessEnvironment,
   trackedEnvFilesWithLocalDevOptIn,
+  uncatalogedUsagesIn,
   unreadEnvKeyFailures,
   validateDoctorEnvironment,
 } from "./env-tool";
@@ -153,6 +154,15 @@ describe("generated environment examples", () => {
         ENV_EXPOSURE.secret,
       );
     }
+  });
+
+  test("the Exa switch is internal configuration", () => {
+    expect(
+      ENV_CATALOG.find(({ name }) => name === "WEB_EXA_ENABLED"),
+    ).toMatchObject({
+      credentialKind: ENV_CREDENTIAL_KIND.notCredential,
+      exposure: ENV_EXPOSURE.internal,
+    });
   });
 
   test("classifies every server picklist setting as internal", () => {
@@ -1767,4 +1777,25 @@ describe("catalog keys without a reader", () => {
       ]);
     });
   });
+});
+
+test("the changed files alone are held to the catalog", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "env-usages-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    const read = "export const value = process.env.NOT_IN_THE_CATALOG;\n";
+    writeFileSync(path.join(root, "scripts/a.ts"), read);
+    writeFileSync(path.join(root, "scripts/env-tool.test.ts"), read);
+    writeFileSync(path.join(root, "outside.ts"), read);
+    expect(
+      uncatalogedUsagesIn(root, [
+        "scripts/a.ts",
+        "scripts/env-tool.test.ts",
+        "outside.ts",
+        "scripts/deleted.ts",
+      ]),
+    ).toEqual([{ file: "scripts/a.ts", line: 1, name: "NOT_IN_THE_CATALOG" }]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

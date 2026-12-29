@@ -591,7 +591,9 @@
     "hardDeadline": "Termine perentorio",
     "hardDeadlineOverdue": "Termine perentorio scaduto",
     "linkEntity": "Collega elemento",
+    "linkFailed": "Impossibile collegare l’elemento",
     "linkedEntities": "Elementi collegati",
+    "links": "Collegamenti",
     "markDone": "Segna come completata",
     "myTasksTitle": "Le mie attività",
     "myWorkTitle": "Il mio lavoro",
@@ -992,7 +994,9 @@
       "fileCount": "{count, plural, one {# file} many {# file} other {# file}}",
       "matchingFileCount": "{count, plural, one {# file corrispondente} many {# file corrispondenti} other {# file corrispondenti}}",
       "moveToRoot": "Rilascia qui per spostare al livello principale",
-      "newSubfolder": "Nuova sottocartella"
+      "newSubfolder": "Nuova sottocartella",
+      "sharedColumns": "Le modifiche sono visibili a chiunque usi questa vista.",
+      "standardColumns": "Usa colonne standard"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1266,6 @@
         },
         "runCount": "{count, plural, one {# attività} many {# attività} other {# attività}}",
         "sources": {
-          "chat": "Conversazione in chat",
           "mcp": "Strumento connesso"
         },
         "targetDeleted": "eliminato",

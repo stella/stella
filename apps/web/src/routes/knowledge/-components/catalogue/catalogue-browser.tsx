@@ -53,6 +53,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 import {
   type CatalogueDisplayEntry,
+  getEditableSkillId,
   isEffectivelyInstalled,
 } from "@/lib/knowledge/catalogue-types";
 import { mcpConnectionsOptions } from "@/lib/knowledge/queries";
@@ -263,14 +264,11 @@ const CatalogueBrowser = ({
     );
   };
 
-  const openEditInstalledSkill = (entry: CatalogueDisplayEntry) => {
-    if (entry.kind !== "skill" || entry.installedSkillId === null) {
-      return;
-    }
+  const openEditInstalledSkill = (skillId: string) => {
     detached(
       navigate({
         to: "/knowledge/tools/skills/$skillId",
-        params: { skillId: entry.installedSkillId },
+        params: { skillId },
       }),
       "catalogue-browser.navigate",
     );
@@ -389,7 +387,7 @@ const CatalogueBrowser = ({
           focused={focusedTabId === toolDetailTabId(entry.kind, entry.slug)}
           isUnpublished={entry.ownSkill?.published === false}
           key={`${entry.kind}-${entry.slug}`}
-          onEditSkill={() => openEditInstalledSkill(entry)}
+          onEditSkill={openEditInstalledSkill}
           onFocus={() => onRowFocus(entry)}
           onTokenNeeded={() =>
             setTokenFor({
@@ -592,7 +590,7 @@ type CatalogueEntryRowProps = Pick<
 > & {
   focused: boolean;
   isUnpublished: boolean;
-  onEditSkill: () => void;
+  onEditSkill: (skillId: string) => void;
   onFocus: () => void;
   organizationId: string;
 };
@@ -645,14 +643,11 @@ const CatalogueEntryRow = ({
   };
 
   const menuActions: EntityAction[] = [];
-  if (
-    effectivelyInstalled &&
-    entry.kind === "skill" &&
-    entry.installedSkillId !== null
-  ) {
+  const editableSkillId = getEditableSkillId(entry);
+  if (effectivelyInstalled && editableSkillId !== null) {
     menuActions.push({
       label: t("knowledge.agentSkills.editSkill"),
-      onClick: onEditSkill,
+      onClick: () => onEditSkill(editableSkillId),
     });
   }
   if (!installable && removal !== "none") {

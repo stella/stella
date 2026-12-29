@@ -61,6 +61,14 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  BACKGROUND_REPLAY_LIMITS,
+  isReplayCrawlerKey,
+  REPLAY_ENROLMENT,
+  type ReplayEnrolmentBySource,
+  type ReplaySourceKey,
+  validateReplayEnrolment,
+} from "@/api/lib/case-law/replay-policy";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   buildCaseLawReplayCompactionQuery,
@@ -121,14 +129,6 @@ import {
   replayRowResult,
   selectScopeEnd,
 } from "./replay";
-import {
-  BACKGROUND_REPLAY_LIMITS,
-  isReplayCrawlerKey,
-  REPLAY_ENROLMENT,
-  type ReplayEnrolmentBySource,
-  type ReplaySourceKey,
-  validateReplayEnrolment,
-} from "./replay-enrolment";
 import {
   REPLAY_PREVIEW_FAILURE,
   type ReplayFailure,

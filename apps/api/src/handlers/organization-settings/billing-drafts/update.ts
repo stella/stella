@@ -1,13 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNull, like, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
+import { BILLING_GUIDELINE_RESTRICTED_SKILL_CODE } from "@stll/api-contract/skill-access";
 
 import type { Transaction } from "@/api/db/root";
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import {
+  agentSkillGrants,
   agentSkillResources,
   agentSkills,
   AI_BILLING_DRAFTS_MODE,
@@ -51,6 +53,14 @@ const CONFIGURATION_FAILURES = {
     message:
       "Billing guidelines must be files of published team skills in this organization",
   },
+  // The other direction, taking a guideline's skill away from everyone, is
+  // refused by changeSkillAccess.
+  restricted_files: {
+    status: 409,
+    code: BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,
+    message:
+      "Everyone drafts time entries by a billing guideline, but not everyone has access to this skill. Give the whole organization access to it, or choose a file of another skill.",
+  },
   stale: {
     status: 409,
     message: "Billing draft settings changed; reload and try again",
@@ -72,11 +82,24 @@ const validateBillingResources = async ({
   resourceIds,
 }: ResourceValidationOptions) => {
   if (resourceIds.length === 0) {
-    return true;
+    return "valid" as const;
   }
   const resources = await readBounded(
     tx
-      .select({ id: agentSkillResources.id })
+      .select({
+        id: agentSkillResources.id,
+        everyone: sql<boolean>`EXISTS (
+          SELECT 1 FROM ${agentSkillGrants}
+          WHERE ${and(
+            eq(agentSkillGrants.organizationId, organizationId),
+            eq(agentSkillGrants.granteeType, "organization"),
+            or(
+              eq(agentSkillGrants.skillId, agentSkills.id),
+              isNull(agentSkillGrants.skillId),
+            ),
+          )}
+        )`,
+      })
       .from(agentSkillResources)
       .innerJoin(agentSkills, eq(agentSkills.id, agentSkillResources.skillId))
       .where(
@@ -95,10 +118,17 @@ const validateBillingResources = async ({
       ),
     BILLING_GUIDELINE_MAX_FILES_PER_CLIENT,
   );
-  return (
-    resources.type === "complete" &&
-    resources.rows.length === resourceIds.length
-  );
+  if (
+    resources.type !== "complete" ||
+    resources.rows.length !== resourceIds.length
+  ) {
+    return "invalid_files" as const;
+  }
+  return resources.rows.every(
+    ({ id, everyone }) => everyone || boundIds.includes(id),
+  )
+    ? ("valid" as const)
+    : ("restricted_files" as const);
 };
 
 type BillingFileBindingOptions = {
@@ -261,16 +291,16 @@ const updateBillingDraftConfiguration = createSafeRootHandler(
           organizationId,
           ...(body.clientId === undefined ? {} : { clientId: body.clientId }),
         });
-        if (
-          body.resourceIds !== undefined &&
-          !(await validateBillingResources({
+        if (body.resourceIds !== undefined) {
+          const files = await validateBillingResources({
             tx,
             boundIds: oldFiles.map(({ resourceId }) => resourceId),
             organizationId,
             resourceIds: body.resourceIds,
-          }))
-        ) {
-          return { type: "invalid_files" } as const;
+          });
+          if (files !== "valid") {
+            return { type: files };
+          }
         }
         const settingsRow = (
           await tx

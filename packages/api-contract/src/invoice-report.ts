@@ -24,7 +24,7 @@ export const INVOICE_REPORT_QUERY = v.strictObject({
   basis: v.pipe(
     v.picklist(["issue", "supply"]),
     v.description(
-      "Select documents by issue or taxable supply date. Missing supply dates use issue date. Payments always use their own date.",
+      "Select documents by issue or taxable supply date. Missing supply dates use issue date. Recorded payments use their payment date. Legacy settlements are grouped separately by record date.",
     ),
   ),
 });
@@ -51,6 +51,15 @@ const reportGroup = v.object({
       gross: moneySchema,
       vat: moneySchema,
       outstanding: moneySchema,
+    }),
+  ),
+  legacySettlements: v.array(
+    v.object({
+      id: v.string(),
+      invoiceId: v.string(),
+      number: v.string(),
+      recordDate: v.string(),
+      amount: moneySchema,
     }),
   ),
   payments: v.array(

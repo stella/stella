@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -25,8 +25,8 @@ const text = fc
   })
   .map((parts) => parts.map(([word, space]) => word + space).join(""));
 
-test("czech typesetting replaces spaces only and is idempotent", () => {
-  assertProperty(
+test("czech typesetting replaces spaces only and is idempotent", async () => {
+  await assertProperty(
     "czech typesetting replaces spaces only and is idempotent",
     fc.property(text, (input) => {
       const output = czechNonBreakingSpaces(input);

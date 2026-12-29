@@ -14,6 +14,7 @@ import {
   sameShortcut,
   SHORTCUT_MODIFIERS,
   shortcutKeycaps,
+  spokenShortcut,
 } from "../src/shared/shortcut-keys";
 import type { ShortcutKeys } from "../src/shared/shortcut-keys";
 import { readNativeSource, rustEnumVariants } from "./rust-enum";
@@ -26,6 +27,22 @@ const DEFAULT_KEYS = {
 } satisfies ShortcutKeys;
 
 describe("shortcut labels", () => {
+  test("speak the names of Mac symbols and keep printed Windows labels", () => {
+    const mac = { keys: DEFAULT_KEYS, layout: null, platform: "mac" } as const;
+    expect(spokenShortcut({ ...mac, locale: "de-DE" })).toBe(
+      "Umschalttaste Befehlstaste V",
+    );
+    expect(spokenShortcut({ ...mac, locale: "cs" })).toBe("Shift Command V");
+    expect(
+      spokenShortcut({
+        keys: { code: "KeyV", modifiers: ["shift", "control"] },
+        layout: null,
+        locale: "de",
+        platform: "windows",
+      }),
+    ).toBe("Strg Umschalt V");
+  });
+
   test("follow each platform's modifier order and separator", () => {
     expect(
       formatShortcut({

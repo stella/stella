@@ -2927,6 +2927,7 @@ const searchRegistryByWebCandidates = async ({
   const searched = await Result.tryPromise({
     try: async () =>
       await searchWeb({
+        permit,
         provider: webSearch.provider,
         observer: webSearch.observer,
         abortSignal: webSearch.abortSignal,

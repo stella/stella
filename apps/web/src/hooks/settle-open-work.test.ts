@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -24,7 +24,7 @@ const openWork = fc.oneof(
 test("the session changes once all open work is settled, and otherwise nothing is sent", async () => {
   await assertProperty(
     "the session changes once all open work is settled, and otherwise nothing is sent",
-    fc.asyncProperty(
+    fc.property(
       fc.array(openWork, { maxLength: 6 }),
       choice,
       async (works, choiceForTheRest) => {

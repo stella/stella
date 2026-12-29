@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Writable } from "node:stream";
 import { setImmediate } from "node:timers/promises";
 
@@ -9,8 +9,8 @@ import { pollHttpStartup, startupOutput, startupWatch } from "./dev-readiness";
 
 const waiting = { step: "Web server", state: "binding", lastLine: "building" };
 
-test("startup can take many stall windows while output grows", () => {
-  assertProperty(
+test("startup can take many stall windows while output grows", async () => {
+  await assertProperty(
     "startup can take many stall windows while output grows",
     fc.property(
       fc.array(fc.integer({ min: 60_001, max: 119_999 }), {

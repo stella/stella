@@ -65,6 +65,17 @@ const testState = createTestState({ file: import.meta.path, config: {} });
 const listed = (list: readonly string[], modelId: string) =>
   list.includes(modelId);
 
+/**
+ * Offered models the adapter lists without `mid_conversation_channels`. For
+ * them the catalog follows pi's model table (`@earendil-works/pi-ai` 1.12.0:
+ * `compat.supportsAdditionalTools` and `compat.supportsMidConvoSystemMessages`).
+ * Remove an entry when the adapter gains the flag.
+ */
+const LISTED_WITHOUT_CHANNELS = [
+  "gpt-6.2-astra",
+  "gpt-6.3-astra",
+] as const satisfies readonly (typeof BYOK_MODEL_OPTIONS.openai)[number][];
+
 describe("OpenAI mid-conversation channels", () => {
   /** The adapter's own table entry, the gate forced open as stella's is;
    *  built the way the adapter admits an id it does not list. */
@@ -102,7 +113,23 @@ describe("OpenAI mid-conversation channels", () => {
             upstream(modelId),
           ),
       );
-    expect(disagreements).toEqual([]);
+    expect(disagreements.toSorted()).toEqual([...LISTED_WITHOUT_CHANNELS]);
+  });
+
+  test("the adapter lists no channels for the models recorded without them", () => {
+    expect(
+      LISTED_WITHOUT_CHANNELS.map((modelId) => ({
+        modelId,
+        listed: listed(OPENAI_CHAT_MODELS, modelId),
+        upstream: upstream(modelId),
+      })),
+    ).toEqual(
+      LISTED_WITHOUT_CHANNELS.map((modelId) => ({
+        modelId,
+        listed: true,
+        upstream: null,
+      })),
+    );
   });
 
   test("a model the catalog does not offer keeps the adapter's table", () => {

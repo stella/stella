@@ -9,7 +9,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
@@ -479,7 +479,7 @@ describe("professional-use acceptance", () => {
   test("every account and organization created through interactive registration has exactly one acceptance with the current versions", async () => {
     await assertProperty(
       "every account and organization created through interactive registration has exactly one acceptance with the current versions",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 0, max: 2 }), {
           minLength: 1,
           maxLength: 3,

@@ -10,7 +10,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 /**
  * The per-decision provision-citation state, on the embedded test database:
  * the input digest, the decision enqueue trigger, `ensure_…_state`, and the
@@ -414,7 +414,7 @@ describe("input digest", () => {
   test("is injective on its inputs and independent of session settings", async () => {
     await assertProperty(
       "is injective on its inputs and independent of session settings",
-      fc.asyncProperty(
+      fc.property(
         fc.array(inputVariant, { minLength: 2, maxLength: 8 }),
         fc.constantFrom(...SESSION_SETTINGS),
         async (variants, settings) => {
@@ -626,7 +626,7 @@ describe("enqueue trigger", () => {
     await setScope("SVK", "cs", "active");
     await assertProperty(
       "makes the state due iff the input digest changed",
-      fc.asyncProperty(plans, async (plan) => {
+      fc.property(plans, async (plan) => {
         const id = await insertDecision({ contentHash: null });
         await settle(id);
         const before = await digestOf(id);

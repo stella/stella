@@ -62,7 +62,7 @@ const SAVED_SATELLITES = {
   },
 } as const;
 
-type SavedSatellite = keyof typeof SAVED_SATELLITES;
+export type SavedSatellite = keyof typeof SAVED_SATELLITES;
 
 const selected = (columns: SavedColumns): SQL =>
   sql.join(

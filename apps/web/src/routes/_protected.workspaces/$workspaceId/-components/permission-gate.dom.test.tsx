@@ -10,11 +10,50 @@ GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { Input } = await import("@stll/ui/input");
 const { PermissionGate } = await import("./permission-gate");
+const { usePermissions } = await import("@/hooks/use-permissions");
+const { usePermissionGrant } = await import("@/hooks/use-permission-grant");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+
+const Standing = () => {
+  const allowed = usePermissions(BILLING_MATTER_READ_PERMISSION);
+  const grant = usePermissionGrant(BILLING_MATTER_READ_PERMISSION);
+  const role = useQuery({ ...roleOptions, enabled: false });
+  const member = useQuery({ ...activeMemberOptions, enabled: false });
+  return (
+    <output
+      data-testid="standing"
+      data-role={role.status}
+      data-member={member.status}
+    >
+      {String(allowed)}/{grant.type}
+    </output>
+  );
+};
+
+test("a role that never loaded cannot grant a read or an action", async () => {
+  globalThis.fetch = Object.assign(
+    async () => Response.json({ message: "Unavailable" }, { status: 500 }),
+    { preconnect: () => undefined },
+  );
+  const client = new QueryClient();
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  render(
+    <QueryClientProvider client={client}>
+      <Standing />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("false/denied");
+  expect(client.getQueryData(roleOptions.queryKey)).toBeUndefined();
+  cleanup();
+  client.clear();
+});
 
 const USER = "00000000-0000-7000-8000-000000000001";
 
@@ -56,9 +95,11 @@ const mount = (standing: { role: "owner" | "member"; billing: boolean }) => {
       },
     });
   client.setQueryData(roleOptions.queryKey, standing.role);
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   setBilling(standing.billing);
   render(
     <QueryClientProvider client={client}>
+      <Standing />
       <PermissionGate
         denied={<output data-testid="denied" />}
         pending={<output data-testid="pending" />}
@@ -108,9 +149,11 @@ test.each([
     await act(async () => {
       await client.refetchQueries({ queryKey: options.queryKey });
     });
+    const failed = standing.role === "owner" ? "data-role" : "data-member";
     await waitFor(() =>
-      expect(client.getQueryState(options.queryKey)?.status).toBe("error"),
+      expect(screen.getByTestId("standing").getAttribute(failed)).toBe("error"),
     );
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Typed");
+    expect(screen.getByTestId("standing").textContent).toBe("true/granted");
   },
 );

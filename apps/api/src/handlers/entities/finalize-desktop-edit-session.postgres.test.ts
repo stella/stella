@@ -1287,6 +1287,54 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
     },
   );
 
+  test.each(["client", "browser", "expiry"] as const)(
+    "a %s draft whose file left the current version is called ended only when it is",
+    async (caller) => {
+      const fixture = await prepareDesktopClose("finalized", caller);
+      try {
+        await rootDb
+          .delete(fields)
+          .where(eq(fields.id, fixture.document.fieldId));
+
+        const refused = await fixture.finalize();
+        expect(refused).toBeInstanceOf(HttpStatusResponse);
+        const state = await fixture.read();
+        const code =
+          refused instanceof HttpStatusResponse &&
+          refused.code === 409 &&
+          "code" in refused.response
+            ? refused.response.code
+            : undefined;
+        expect({
+          ended: code === "desktop_edit_session_ended",
+          status: state.session.status,
+        }).toEqual(
+          // Only the person's computer has a copy of its own.
+          caller === "client"
+            ? { ended: true, status: "cancelled" }
+            : { ended: false, status: "open" },
+        );
+        expect(state.audits.map(({ metadata }) => metadata)).toEqual(
+          caller === "client"
+            ? [expect.objectContaining({ reason: "base_file_missing" })]
+            : [],
+        );
+        expect(
+          fixture.store.objects.has(
+            `${envBase.S3_BUCKET}/${fixture.checkpointKey}`,
+          ),
+        ).toBe(true);
+        expect(state.intents.map(({ nextAttemptAt }) => nextAttemptAt)).toEqual(
+          caller === "client"
+            ? [new Date(clock.now() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS)]
+            : [],
+        );
+      } finally {
+        await fixture.dispose();
+      }
+    },
+  );
+
   test("a draft that changed nothing closes beside unsaved shared text", async () => {
     const fixture = await prepareDesktopClose("checkpoint_matches_base");
     try {

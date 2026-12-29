@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { OVER_MEMORY_EXIT_CODE } from "@stll/scripts/src/test-batch-output-markers";
@@ -274,8 +274,8 @@ describe("orderBatchesForLanes", () => {
     expect(orderBatchesForLanes(batches, {})).toEqual(batches);
   });
 
-  test("lane ordering preserves every batch and file, descending weights and stable ties", () => {
-    assertProperty(
+  test("lane ordering preserves every batch and file, descending weights and stable ties", async () => {
+    await assertProperty(
       "lane ordering preserves every batch and file, descending weights and stable ties",
       fc.property(laneWorkload, ({ batches, durations }) => {
         const original = [...batches];
@@ -305,7 +305,7 @@ describe("orderBatchesForLanes", () => {
   test("lanes never start shorter work while longer startable work waits", async () => {
     await assertProperty(
       "lanes never start shorter work while longer startable work waits",
-      fc.asyncProperty(
+      fc.property(
         laneWorkload,
         fc.integer({ min: 1, max: 4 }),
         fc.integer({ min: 1, max: 3 }),

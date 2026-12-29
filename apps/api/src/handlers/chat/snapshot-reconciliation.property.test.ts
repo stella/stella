@@ -9,7 +9,7 @@ import type {
 } from "@tanstack/ai";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MCP_APP_RESOURCE_MIME_TYPE } from "@stll/api-contract";
 import {
@@ -291,7 +291,7 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves generated interleavings across live persistence and reload",
-      fc.asyncProperty(scheduleArbitrary, async (scenario) => {
+      fc.property(scheduleArbitrary, async (scenario) => {
         // Distinct markers make missing, duplicated or substituted content visible.
         const text = `Answer ${scenario.token}`;
         const thinking = `Reason ${scenario.token}`;
@@ -567,8 +567,8 @@ const activityUpdatesArbitrary = fc.array(
 // reconciliation owner; this does not change the standalone event protocol.
 test(
   "activity part provenance preserves SDK deltas against later snapshots",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "activity part provenance preserves SDK deltas against later snapshots",
       fc.property(activityUpdatesArbitrary, (updates) => {
         const owner = new SnapshotPartReconciler([]);
@@ -884,7 +884,7 @@ test(
   async () => {
     await assertProperty(
       "textual snapshots preserve segmentation changes and delta content",
-      fc.asyncProperty(resegmentationArbitrary, async (scenario) => {
+      fc.property(resegmentationArbitrary, async (scenario) => {
         const reference: Record<TextualKind, TextualReference> = {
           text: { origin: "snapshot-derived", segments: scenario.text },
           thinking: { origin: "snapshot-derived", segments: scenario.thinking },
@@ -902,10 +902,18 @@ test(
           },
           snapshot([
             ...scenario.text.map(
-              (content) => ({ type: "text", content }) as const,
+              (content) =>
+                ({
+                  type: "text",
+                  content,
+                }) as const,
             ),
             ...scenario.thinking.map(
-              (content) => ({ type: "thinking", content }) as const,
+              (content) =>
+                ({
+                  type: "thinking",
+                  content,
+                }) as const,
             ),
           ]),
         ];
@@ -1209,7 +1217,7 @@ test(
   async () => {
     await assertProperty(
       "subagent snapshots preserve suspend resume cycles and terminal finality",
-      fc.asyncProperty(subagentLifecycleArbitrary, async (scenario) => {
+      fc.property(subagentLifecycleArbitrary, async (scenario) => {
         const active = [
           subagentLifecyclePart("running", "Initial child transcript"),
         ];
@@ -1299,18 +1307,28 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves exact ordered parts around lifecycle anchors",
-      fc.asyncProperty(orderedSnapshotsArbitrary, async (layouts) => {
+      fc.property(orderedSnapshotsArbitrary, async (layouts) => {
         const anchors = resegmentationAncillary("ordered").expected;
         const snapshots = layouts.map((gaps) => {
           const parts: UIMessage["parts"] = [];
           for (const [index, gap] of gaps.entries()) {
             const text = partitionContent(gap.text, gap.textCuts).map(
-              (content) => ({ type: "text", content }) as const,
+              (content) =>
+                ({
+                  type: "text",
+                  content,
+                }) as const,
             );
             const thinking = partitionContent(
               gap.thinking,
               gap.thinkingCuts,
-            ).map((content) => ({ type: "thinking", content }) as const);
+            ).map(
+              (content) =>
+                ({
+                  type: "thinking",
+                  content,
+                }) as const,
+            );
             parts.push(
               ...(gap.thinkingFirst
                 ? [...thinking, ...text]
@@ -1367,7 +1385,7 @@ test(
   async () => {
     await assertProperty(
       "mixed provenance preserves exact delta placement and snapshot insertions",
-      fc.asyncProperty(orderedMixedArbitrary, async (scenario) => {
+      fc.property(orderedMixedArbitrary, async (scenario) => {
         const call = {
           type: "tool-call",
           metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
@@ -1585,7 +1603,7 @@ test(
   async () => {
     await assertProperty(
       "terminal calls without sibling results preserve settled payloads across later result snapshots",
-      fc.asyncProperty(terminalCallArbitrary, async (scenario) => {
+      fc.property(terminalCallArbitrary, async (scenario) => {
         for (const output of [scenario.output, undefined]) {
           for (const contentMode of ["text", "parts"] as const) {
             const { call, before, after, stale } = terminalCallScenario(
@@ -1878,7 +1896,7 @@ test(
   async () => {
     await assertProperty(
       "streamed textual completions preserve newly introduced lifecycle anchors",
-      fc.asyncProperty(introducedAnchorsArbitrary, async (scenario) => {
+      fc.property(introducedAnchorsArbitrary, async (scenario) => {
         for (const completion of [scenario.completion, ""]) {
           const content = scenario.streamed + completion;
           const layout = anchoredText(
@@ -2332,7 +2350,7 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves duplicate occurrences of every SDK part kind",
-      fc.asyncProperty(duplicateOccurrencesArbitrary, async (scenario) => {
+      fc.property(duplicateOccurrencesArbitrary, async (scenario) => {
         for (const references of ["distinct", "aliased"] as const) {
           const examples = Object.values(occurrenceFixtures(scenario.token));
           const approval = {

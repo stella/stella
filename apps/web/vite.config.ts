@@ -12,16 +12,13 @@ import { visualizer } from "rollup-plugin-visualizer";
 import {
   defineConfig,
   type Logger,
-  parseSync,
   type Plugin,
   type PluginOption,
   type UserConfig,
 } from "vite";
 
-import stllAhoCorasickWasm from "@stll/aho-corasick-wasm/vite";
 import stllAnonymizeWasm from "@stll/anonymize-wasm/vite";
 import { STELLA_LOGO_FILE_NAME } from "@stll/api-contract/stella-logo";
-import stllRegexSetWasm from "@stll/regex-set-wasm/vite";
 import {
   REACT_COMPILER_EXCLUDE as REACT_PLUGIN_EXCLUDE,
   REACT_COMPILER_OPTIONS,
@@ -38,7 +35,6 @@ import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts
 import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { precompiledMessagesPlugin } from "./scripts/precompiled-messages-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
-import { workerEntryFileName } from "./scripts/runtime-asset-contracts.ts";
 import { WEB_BUILD_TARGET } from "./src/lib/browser-support/browser-floor.ts";
 
 export { REACT_COMPILER_EXCLUDE as REACT_PLUGIN_EXCLUDE } from "@stll/scripts/src/react-compiler-options";
@@ -118,101 +114,10 @@ const versionManifestPlugin = (): Plugin => ({
   },
 });
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * package.json `imports` entries whose server (`default`) target is another
- * package, keyed by the `#` specifier.
- */
-export const serverPackageImports = (
-  manifest: unknown,
-): ReadonlyMap<string, string> => {
-  const imports = isRecord(manifest) ? manifest["imports"] : undefined;
-  if (!isRecord(imports)) {
-    return new Map();
-  }
-  return new Map(
-    Object.entries(imports).flatMap(([specifier, target]) => {
-      const server = isRecord(target) ? target["default"] : target;
-      return typeof server === "string" && !server.startsWith(".")
-        ? [[specifier, server]]
-        : [];
-    }),
-  );
-};
-
 const EAGER_TANSTACK_PACKAGE =
   /node_modules\/@tanstack\/(?:history|query-core|react-query|react-router|react-router-ssr-query|react-start|react-start-client|react-store|router-core|router-ssr-query-core|store)\//u;
 const DEFERRED_BASE_UI_PRIMITIVE =
   /node_modules\/@base-ui\/react\/(?:accordion|alert-dialog|autocomplete|avatar|checkbox|checkbox-group|combobox|context-menu|field|fieldset|menubar|number-field|preview-card|select|switch|toggle|toggle-group|toolbar)\//u;
-const QUOTED_SPECIFIER = /^(["'])(.*)\1$/su;
-const SCRIPT_MODULE = /\.[cm]?[jt]sx?$/u;
-
-type RewritePackageImportsOptions = {
-  code: string;
-  /** The module path; its extension selects the parser's language. */
-  file: string;
-  targets: ReadonlyMap<string, string>;
-};
-
-/**
- * Rewrites the module specifiers of imports, re-exports and dynamic imports
- * that name a `#` import to its package. Other strings are left alone.
- */
-export const rewritePackageImports = ({
-  code,
-  file,
-  targets,
-}: RewritePackageImportsOptions): string => {
-  const { module } = parseSync(file, code);
-  const spans = [
-    ...module.staticImports.map(({ moduleRequest }) => moduleRequest),
-    ...module.staticExports.flatMap(({ entries }) =>
-      entries.flatMap(({ moduleRequest }) =>
-        moduleRequest === null ? [] : [moduleRequest],
-      ),
-    ),
-    ...module.dynamicImports.map(({ moduleRequest }) => moduleRequest),
-  ].toSorted((a, b) => b.start - a.start);
-  let rewritten = code;
-  for (const { start, end } of spans) {
-    const [, quote = "", specifier = ""] =
-      QUOTED_SPECIFIER.exec(code.slice(start, end)) ?? [];
-    const target = targets.get(specifier);
-    if (target !== undefined) {
-      rewritten = `${rewritten.slice(0, start)}${quote}${target}${quote}${rewritten.slice(end)}`;
-    }
-  }
-  return rewritten;
-};
-
-// The dev server's module runner externalizes a dependency only when the
-// import specifier itself is a package name, and it ignores `external` from
-// plugins. A `#` import that package.json maps to a package is therefore
-// inlined: the napi-rs packages behind `#aho-corasick` and `#regex-set` then
-// evaluate their CommonJS binding loader as ESM and fail on `require`.
-// Importing the package by name in the server environment lets the runtime
-// load it natively, as the production server bundle does.
-const serverPackageImportsPlugin = (): Plugin => {
-  const targets = serverPackageImports(
-    JSON.parse(readFileSync(path.resolve(APP_ROOT, "package.json"), "utf-8")),
-  );
-  return {
-    name: "stella-server-package-imports",
-    apply: "serve",
-    applyToEnvironment: (environment) =>
-      environment.config.consumer === "server",
-    transform(code, id) {
-      const file = id.split("?", 1)[0] ?? id;
-      return SCRIPT_MODULE.test(file) &&
-        [...targets.keys()].some((specifier) => code.includes(specifier))
-        ? rewritePackageImports({ code, file, targets })
-        : null;
-    },
-  };
-};
-
 // Publish the canonical stella logo from @stll/api-contract at
 // `/stella-logo-512.png`, the URL MCP metadata advertises. The package owns the
 // only copy; the API serves the same bytes as its favicon.
@@ -457,9 +362,6 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
   const shouldAnalyze = mode === ANALYZE_MODE || process.env["ANALYZE"] === "1";
   const devApiProxyTarget = process.env["DEV_API_PROXY_TARGET"];
   const plugins: PluginOption[] = [
-    stllAhoCorasickWasm(),
-    stllRegexSetWasm(),
-    serverPackageImportsPlugin(),
     logCapPlugin(),
     ensurePluginOption(
       devtools({ consolePiping: { enabled: false } }),
@@ -585,9 +487,6 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
       // asset plugins so dependencies that rewrite and emit WASM sidecars keep
       // the same contract when they move off the main thread.
       plugins: runtimeAssetPlugins,
-      rolldownOptions: {
-        output: { entryFileNames: workerEntryFileName },
-      },
     },
     build: {
       // The supported browsers, pinned in
@@ -806,9 +705,7 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
       exclude: [
         "@silurus/ooxml",
         "@stll/text-search-wasm",
-        "@stll/aho-corasick-wasm",
         "@stll/fuzzy-search-wasm",
-        "@stll/regex-set-wasm",
         // Pre-bundling would inline its `temporal-polyfill/full` import
         // without running temporalRuntimePlugin, so the browser would load the
         // polyfill implementation even when native Temporal exists.

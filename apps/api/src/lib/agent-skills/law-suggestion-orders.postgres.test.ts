@@ -585,7 +585,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const { db } = openClient();
           await assertProperty(
             "one proposal per change at most, only from who agrees and may edit, five calls a day, two days of waiting in all",
-            fc.asyncProperty(
+            fc.property(
               fc.constantFrom("computer", "computer", "key", "nobody"),
               fc.array(action, { minLength: 8, maxLength: 24 }),
               async (start, steps) => {

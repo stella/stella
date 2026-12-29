@@ -11,7 +11,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
@@ -737,7 +737,7 @@ if (!databaseUrl || !runPostgresTests) {
     /** Checks that every history of a shape can be lived, at one desk. */
     const checkLives = async (
       history: fc.Arbitrary<Step[]>,
-      check: (lives: fc.IAsyncProperty<[Step[]]>) => Promise<void>,
+      check: (lives: fc.Property<[Step[]]>) => Promise<void>,
     ) =>
       await withGatedTestClients(
         databaseUrl,
@@ -746,7 +746,7 @@ if (!databaseUrl || !runPostgresTests) {
             openClient,
             async (openWorld) =>
               await check(
-                fc.asyncProperty(
+                fc.property(
                   history,
                   async (steps) => await live(await openWorld(), steps),
                 ),

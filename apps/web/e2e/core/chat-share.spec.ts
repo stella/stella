@@ -57,7 +57,7 @@ test(
     await page.getByRole("button", { name: "Share", exact: true }).click(ready);
     const dialog = page.getByRole("dialog", { name: "Share this chat" });
     await expect(dialog).toBeVisible(ready);
-    const picker = dialog.getByRole("combobox", { name: "Add a colleague" });
+    const picker = dialog.getByRole("combobox", { name: "Add people" });
     await picker.click(ready);
     await picker.fill(COLLEAGUE);
     await page.getByRole("option", { name: COLLEAGUE }).click(ready);
@@ -115,11 +115,12 @@ test(
         .click(ready);
       await expect(dialog).toBeVisible(ready);
       await dialog
-        .getByRole("button", {
-          name: `Remove access for ${COLLEAGUE}`,
+        .getByRole("combobox", {
+          name: `Access for ${COLLEAGUE}`,
           exact: true,
         })
         .click(ready);
+      await page.getByRole("option", { name: "Remove access" }).click(ready);
       await expect(
         dialog.getByText("Only you can see this chat.", { exact: true }),
       ).toBeVisible(ready);

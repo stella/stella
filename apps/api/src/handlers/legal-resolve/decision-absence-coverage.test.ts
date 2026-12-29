@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
 import type { DecisionIdentifierIntent } from "@stll/api-contract/decision-query-intent";
@@ -95,8 +95,8 @@ const SNAPSHOT = {
 };
 
 describe("a source's verdict over the years a decision can carry", () => {
-  test("legal-resolve.absence-verdict-matches-ledger", () => {
-    assertProperty(
+  test("legal-resolve.absence-verdict-matches-ledger", async () => {
+    await assertProperty(
       "legal-resolve.absence-verdict-matches-ledger",
       fc.property(
         fc.integer({ min: 1990, max: 2026 }),
