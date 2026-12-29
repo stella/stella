@@ -203,6 +203,30 @@ impl Preview {
     self.hint.is_some_and(|hint| hint.id == id) && self.dismiss_hint()
   }
 
+  fn transition(
+    &mut self,
+    change: impl FnOnce(&mut Self) -> bool,
+  ) -> (bool, bool, bool) {
+    let menu_open = self.snapshot.menu_open;
+    let before = self.ready().then(|| self.interactive());
+    let changed = change(self);
+    let after = self.ready().then(|| self.interactive());
+    (
+      changed,
+      after.is_some() && (before.is_none() || menu_open != self.snapshot.menu_open),
+      before != after,
+    )
+  }
+
+  fn start_session(&mut self, id: DictationId, floating: bool) -> bool {
+    self.start();
+    self.snapshot.floating = floating;
+    self.snapshot.id = Some(id);
+    self.snapshot.icon = None;
+    self.floating_position = None;
+    true
+  }
+
   /// The status-icon preview waits for text. The floating meter starts immediately.
   pub fn start(&mut self) -> bool {
     self.hint = None;
@@ -496,17 +520,8 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) -> bool {
   let Some(state) = app.try_state::<PreviewState>() else {
     return false;
   };
-  let (changed, opening, presentation_changed) = state.update(|preview| {
-    let menu_open = preview.snapshot.menu_open;
-    let before = preview.ready().then(|| preview.interactive());
-    let changed = change(preview);
-    let after = preview.ready().then(|| preview.interactive());
-    (
-      changed,
-      after.is_some() && (before.is_none() || menu_open != preview.snapshot.menu_open),
-      before != after,
-    )
-  });
+  let (changed, opening, presentation_changed) =
+    state.update(|preview| preview.transition(change));
   if !changed {
     return false;
   }
@@ -627,15 +642,8 @@ pub fn start(
   id: DictationId,
 ) {
   let floating = dictation::floating(app);
-  app.state::<PreviewState>().update(|preview| {
-    preview.start();
-    preview.snapshot.floating = floating;
-    preview.snapshot.id = Some(id);
-    preview.snapshot.icon = None;
-    preview.floating_position = None;
-  });
+  apply(app, |preview| preview.start_session(id, floating));
   if !floating {
-    follow(app);
     return;
   }
   // Creating a webview and decoding an icon must never delay audio capture.
@@ -1212,6 +1220,24 @@ mod tests {
       assert!(!preview.snapshot.menu_open);
       assert!(!preview.interactive());
     }
+  }
+
+  #[test]
+  fn floating_start_retires_the_hint_before_capture_can_fail() {
+    let mut preview = Preview::default();
+    preview.snapshot.floating = true;
+    preview.snapshot.stage = Stage::TapHint;
+    preview.floating_position = Some(FloatingPosition {
+      area: area(0., 0., 800., 600.),
+      origin: LogicalPosition::new(0., 0.),
+      file: String::new(),
+    });
+    assert!(preview.ready());
+    let (_, _, follow) =
+      preview.transition(|p| p.start_session(DictationId::for_tests(9), true));
+    assert!(follow && !preview.ready());
+    let (_, _, follow) = preview.transition(Preview::end);
+    assert!(!follow && !preview.ready());
   }
 
   #[test]
