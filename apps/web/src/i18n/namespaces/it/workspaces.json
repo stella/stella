@@ -245,6 +245,8 @@
     "noLabel": "Nessuna etichetta",
     "peopleInDocument": "{count, plural, one {# persona nel documento} many {# di persone nel documento} other {# persone nel documento}}",
     "recoveryDraftExpiry": "Scarica una copia entro il {expiresAt}.",
+    "recoveryDraftKeptUntil": "Disponibile fino al {keptUntil}",
+    "recoveryDraftSavedAt": "Salvata il {savedAt}",
     "recoveryDraftStartedFrom": "Creata a partire dalla versione {version, number}",
     "recoveryDrafts": "Bozze salvate",
     "recoveryDraftsEmpty": "Non ci sono bozze salvate per te in questa pratica.",

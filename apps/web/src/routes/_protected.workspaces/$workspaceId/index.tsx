@@ -1,5 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import {
+  optionalSearchStringSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 import { redirectRouteComponent } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
 import { useDefaultWorkspaceViewRedirect } from "@/routes/_protected.workspaces/$workspaceId/-default-view-redirect";
@@ -7,10 +11,32 @@ import { useDefaultWorkspaceViewRedirect } from "@/routes/_protected.workspaces/
 // While it resolves the matter's first view it shows that view's pending view.
 export const Route = createFileRoute("/_protected/workspaces/$workspaceId/")({
   staticData: { presentation: routePresentation({ type: "inherit" }) },
-  // Remount on workspace change so the mount-only redirect re-resolves and the
-  // previous workspace's in-flight run is cancelled (no default remountDeps
-  // otherwise keeps this component mounted across $workspaceId changes).
-  remountDeps: ({ params }) => params.workspaceId,
+  validateSearch: routeSearchSchema({
+    task: optionalSearchStringSchema(),
+    comment: optionalSearchStringSchema(),
+  }),
+  loaderDeps: ({ search }) => ({ task: search.task, comment: search.comment }),
+  // Check access before every visit, even when the previous match is cached.
+  beforeLoad: async ({ context, params: { workspaceId }, search }) => {
+    if (!search.task) {
+      return { taskTarget: null };
+    }
+    const { loadTaskTarget } = await import("./-task-target");
+    return {
+      taskTarget: await loadTaskTarget({
+        workspaceId,
+        queryClient: context.queryClient,
+        organizationId: context.user.activeOrganizationId,
+        task: search.task,
+        comment: search.comment,
+      }),
+    };
+  },
+  remountDeps: ({ params, loaderDeps }) => [
+    params.workspaceId,
+    loaderDeps.task,
+    loaderDeps.comment,
+  ],
   component: redirectRouteComponent({
     navigator: WorkspaceIndexNavigator,
     to: "/workspaces/$workspaceId/$viewId",
@@ -24,7 +50,10 @@ function WorkspaceIndexNavigator() {
   const workspaceId = Route.useParams({
     select: (params) => params.workspaceId,
   });
-  useDefaultWorkspaceViewRedirect({ queryClient, workspaceId });
+  const task = Route.useRouteContext({
+    select: (context) => context.taskTarget,
+  });
+  useDefaultWorkspaceViewRedirect({ queryClient, workspaceId, task });
 
   return null;
 }

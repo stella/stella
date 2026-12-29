@@ -1,41 +1,15 @@
 name: Mobile share journey
 
+# Started by hand before a build goes to testers: apps/mobile/README.md, "TestFlight".
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/mobile-share-journey.yml"
-      - "apps/mobile/app.config.ts"
-      - "apps/mobile/global.css"
-      - "apps/mobile/metro.config.cjs"
-      - "apps/mobile/package.json"
-      - "apps/mobile/scripts/share-journey/**"
-      - "apps/mobile/scripts/native-client.ts"
-      - "apps/mobile/scripts/sim.ts"
-      - "apps/mobile/share-extension/**"
-      - "apps/mobile/src/app/share/**"
-      - "apps/mobile/src/app/thread/**"
-      - "apps/mobile/src/components/chat-composer.tsx"
-      - "apps/mobile/src/components/chat-thread-view.tsx"
-      - "apps/mobile/src/components/thread-drafts.tsx"
-      - "apps/mobile/src/components/use-chat-turn.ts"
-      - "apps/mobile/src/components/use-shared-draft.ts"
-      - "apps/mobile/src/native/chat-drafts.ts"
-      - "apps/mobile/src/native/share-inbox.ts"
-      - "apps/mobile/src/state/chat-drafts*.ts"
-      - "apps/mobile/src/state/chat-stream.ts"
-      - "apps/mobile/src/state/composer-drafts*.ts"
-      - "apps/mobile/src/state/draft-content*.ts"
-      - "apps/mobile/src/state/shared-items*.ts"
-      - "apps/mobile/src/test-support/share-*.ts"
-      - "apps/mobile/src/test-support/simulator-server*.ts"
-      - "apps/mobile/src/test-support/env.ts"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: mobile-share-journey-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: mobile-share-journey-${{ github.ref }}
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -43,10 +17,9 @@ defaults:
 
 jobs:
   share:
-    name: iOS share and relaunch (advisory)
+    name: iOS share and relaunch
     if: github.event.repository.visibility == 'public'
     runs-on: xcode-27
-    continue-on-error: true
     timeout-minutes: 90
     env:
       APP_VARIANT: development

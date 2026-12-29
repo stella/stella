@@ -98,9 +98,47 @@ test(
       entityIds: [lease.entityId],
     });
 
-    await page.goto(`/workspaces/${matter.id}/saved-drafts`, {
+    // Nobody is told of their own deletion, so the matter itself leads there.
+    await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
       waitUntil: "domcontentloaded",
     });
+    const drafts = page.getByRole("menuitem", {
+      exact: true,
+      name: "Saved drafts",
+    });
+    const remove = page.getByRole("menuitem", { exact: true, name: "Delete" });
+    const wide = page.viewportSize() ?? panic("The page has no size");
+    // An answer that comes while the menu is open moves nothing in it.
+    for (const size of [{ width: 390, height: 844 }, wide]) {
+      await page.setViewportSize(size);
+      const asked = Promise.withResolvers<undefined>();
+      const answer = Promise.withResolvers<undefined>();
+      const list = (url: URL) =>
+        url.pathname === `/v1/entities/${matter.id}/recovery-drafts`;
+      await page.route(list, async (route) => {
+        asked.resolve(undefined);
+        await answer.promise;
+        await route.fallback();
+      });
+      await page
+        .getByRole("button", { exact: true, name: "Matter actions" })
+        .click(ready);
+      await asked.promise;
+      // Opening scales the menu; a place is one only once it holds still.
+      await remove.click({ ...ready, trial: true });
+      const place = await remove.boundingBox();
+      await expect(drafts).toHaveCount(0);
+      answer.resolve(undefined);
+      await drafts.click({ ...ready, trial: true });
+      expect(await remove.boundingBox()).toEqual(place);
+      await page.unroute(list);
+      if (size !== wide) {
+        await page.keyboard.press("Escape");
+        await expect(remove).toBeHidden(ready);
+      }
+    }
+    await drafts.click(ready);
+    await page.waitForURL(`**/workspaces/${matter.id}/saved-drafts`, ready);
     const kept = page
       .getByRole("main")
       .getByRole("listitem")

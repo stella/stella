@@ -54,6 +54,8 @@ const LEGISLATION_DOCUMENTS_LEGACY_VERSION_LANG_IDX =
   "legislation_documents_legacy_version_lang_idx";
 const LEGISLATION_DOCUMENTS_PUBLISHER_IDENTITY_IDX =
   "legislation_documents_publisher_identity_idx";
+const NUMBER_SERIES_ALLOCATIONS_SERIES_NUMBER_UIDX =
+  "number_series_allocations_series_number_uidx";
 const PLAYBOOK_DEFINITIONS_ORG_STARTER_ID_UIDX =
   "playbook_definitions_org_starter_id_uidx";
 const PROPERTIES_WS_DOCUMENT_TYPE_CLASSIFIER_UNQ =
@@ -127,6 +129,7 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   LEGISLATION_DOCUMENTS_LEGACY_CURRENT_LANG_IDX,
   LEGISLATION_DOCUMENTS_LEGACY_VERSION_LANG_IDX,
   LEGISLATION_DOCUMENTS_PUBLISHER_IDENTITY_IDX,
+  NUMBER_SERIES_ALLOCATIONS_SERIES_NUMBER_UIDX,
   PLAYBOOK_DEFINITIONS_ORG_STARTER_ID_UIDX,
   PROPERTIES_WS_DOCUMENT_TYPE_CLASSIFIER_UNQ,
   SESSION_PRIOR_TOKEN_HASH_IDX,
@@ -482,6 +485,22 @@ export const INVOICE_SELLER_NUMBER_UNIQUE_INDEXES = [
   introducedBy: OnlineStepIntroduction;
 })[];
 
+/** A series gives a number once. */
+export const NUMBER_ALLOCATION_SERIES_NUMBER_UNIQUE_INDEXES = [
+  {
+    introducedBy: "20261229123204_number_allocation_indexes",
+    createSql:
+      'CREATE UNIQUE INDEX CONCURRENTLY "number_series_allocations_series_number_uidx" ON public."number_series_allocations" USING btree ("series_id", "number")',
+    definitionBody:
+      "ON public.number_series_allocations USING btree (series_id, number)",
+    isUnique: true,
+    name: "number_series_allocations_series_number_uidx",
+    tableName: "number_series_allocations",
+  },
+] as const satisfies readonly (OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+})[];
+
 export const EXECUTABLE_ONLINE_UNIQUE_INDEXES = [
   {
     createSql:
@@ -672,6 +691,7 @@ export const ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS: readonly (Omit<
   ...SKILL_LAW_PROPOSAL_UNIQUE_INDEXES,
   ...INVOICE_CORRECTION_UNIQUE_INDEXES,
   ...INVOICE_SELLER_NUMBER_UNIQUE_INDEXES,
+  ...NUMBER_ALLOCATION_SERIES_NUMBER_UNIQUE_INDEXES,
   ...FIRM_BILLING_CODE_UNIQUE_INDEXES,
   ...LEGISLATION_UNIQUE_INDEXES,
   ...FALLBACK_DECISION_UNIQUE_INDEXES,

@@ -1207,7 +1207,8 @@
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",
       "locked": "Klausās bez turēšanas…",
-      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu."
+      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu.",
+      "tapHint": "Lai diktētu bez taustiņa turēšanas, divreiz nospiediet {key}"
     },
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
     "removeModel": "Noņemt",

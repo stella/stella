@@ -181,6 +181,19 @@ pub async fn registry_open_company_format(
   crate::clipboard_window::hide(&window)
 }
 
+// The registry can be the first window to discover a missing device key.
+// Record it before offering the same Reconnect action as Settings.
+fn registry_connection_failure(
+  error: String,
+  observe: impl FnOnce(account::LinkObservation),
+) -> Result<serde_json::Value, String> {
+  if error != crate::device_proof::RECONNECT {
+    return Err(error);
+  }
+  observe(account::LinkObservation::DeviceProofLost);
+  Ok(serde_json::json!({"status":"reconnectRequired"}))
+}
+
 #[tauri::command]
 pub async fn registry_get_state(
   app: tauri::AppHandle,
@@ -195,10 +208,11 @@ pub async fn registry_get_state(
         serde_json::json!({"status": if account::expired(&state).await? { "expired" } else { "disconnected" }}),
       );
     }
-    Err(error) if error == crate::device_proof::RECONNECT => {
-      return Ok(serde_json::json!({"status":"reconnectRequired"}));
+    Err(error) => {
+      return registry_connection_failure(error, |event| {
+        account::observe_link(&app, event)
+      });
     }
-    Err(error) => return Err(error),
   };
   let config =
     match request_current(&app, &state, &saved, serde_json::json!({"type":"config"}))
@@ -330,6 +344,22 @@ pub async fn registry_set_default_format(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn registry_can_discover_the_missing_device_key_before_settings() {
+    let mut observed = None;
+    let state =
+      registry_connection_failure(crate::device_proof::RECONNECT.into(), |event| {
+        observed = Some(event)
+      })
+      .unwrap();
+    assert_eq!(observed, Some(account::LinkObservation::DeviceProofLost));
+    assert_eq!(state["status"], "reconnectRequired");
+    assert!(
+      registry_connection_failure("unreadable".into(), |_| panic!("unrelated failure"))
+        .is_err()
+    );
+  }
 
   #[tokio::test]
   #[ignore = "requires STELLA_DESKTOP_SMOKE_API_URL; runs in desktop transport smoke CI"]

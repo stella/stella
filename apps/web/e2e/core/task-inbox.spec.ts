@@ -137,7 +137,7 @@ test(
       // The open item's tab and title carry the same name as its row.
       const row = colleaguePage
         .locator('[data-slot="inbox-rows"]')
-        .getByRole("button", { name: TASK_NAME, exact: true });
+        .getByRole("link", { name: TASK_NAME, exact: true });
       const colleaguePane = colleaguePage.locator(
         '[data-slot="inspector"]:visible',
       );
@@ -148,6 +148,22 @@ test(
       const inspectorTitle = colleaguePage.locator(
         '[data-slot="inspector-title"]:visible',
       );
+      const address = `/workspaces/${matter.id}?task=${createdTask.entityId}`;
+      await expect(row).toHaveAttribute("href", address, ready);
+      await colleaguePage.goto(address, { waitUntil: "commit" });
+      await expect(colleaguePage).toHaveURL(
+        (url) =>
+          url.pathname.startsWith(`/workspaces/${matter.id}/`) &&
+          url.pathname.split("/")[3]?.length === 36 &&
+          !url.searchParams.has("task"),
+        ready,
+      );
+      await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
+      await colleaguePane
+        .getByRole("button", { name: "Close", exact: true })
+        .click(ready);
+      await expect(inspectorTitle).toBeHidden(ready);
+      await colleaguePage.goto("/inbox", { waitUntil: "commit" });
       await row.press("Enter", ready);
       await expect(colleaguePane).toBeFocused(ready);
       await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
@@ -219,7 +235,7 @@ test(
         .getByRole("tab", { name: "Done", exact: true })
         .click(ready);
       await expect(
-        colleaguePage.getByRole("button", { name: TASK_NAME, exact: true }),
+        colleaguePage.getByRole("link", { name: TASK_NAME, exact: true }),
       ).toBeVisible(ready);
 
       // Reload both browsers and verify completion plus preserved reassignment.

@@ -94,7 +94,7 @@ test("the simulator installs only the frozen mobile closure", () => {
   const problems = (...commands: string[]) =>
     workflowCacheProblems(
       {
-        on: ["pull_request"],
+        on: ["workflow_dispatch"],
         jobs: {
           share: {
             steps: [{ uses: raw.uses }, ...commands.map((run) => ({ run }))],

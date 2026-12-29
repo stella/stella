@@ -905,6 +905,9 @@
       "quotedText": "„{quote}“",
       "toolbarLabel": "Vybraný text"
     },
+    "sendDraftLimit": "Neodesláno. Limit pro AI je vyčerpaný.",
+    "sendDraftRefused": "Neodesláno. Zkuste to znovu.",
+    "sendDraftUnknown": "Zatím bez odpovědi. Zpráva tu zůstává.",
     "sendError": "Při odesílání zprávy došlo k problému. Pokud chyba přetrvává, kontaktujte podporu.",
     "sendErrorActiveFileNoText": "V otevřeném souboru není text, který by stella dokázala přečíst. Zavřete ho, nebo otevřete jiný soubor.",
     "sendErrorActiveFileTooLarge": "Otevřený soubor je pro chat příliš velký. Zavřete ho, nebo otevřete menší soubor.",

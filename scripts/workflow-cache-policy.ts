@@ -465,7 +465,7 @@ const inPublishChain = (workflow: unknown, job: Record<string, unknown>) =>
         candidate === job && publishingJobNames(workflow).has(name),
     ));
 
-// These PR jobs have no main-branch writer for a mobile-only store.
+// These mobile jobs have no main-branch writer for a mobile-only store.
 // Fingerprinting installs both revisions on Linux and just the head on macOS.
 const MOBILE_INSTALL_COUNTS = new Map([
   [".github/workflows/mobile-fingerprint-check.yml#fingerprint", 2],

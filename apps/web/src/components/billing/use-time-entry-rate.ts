@@ -28,6 +28,16 @@ export const useMissingRateMessage = () => {
   return t(canManageRates ? "rates.effectiveRateRequired" : "rates.askForRate");
 };
 
+/** The same, beside a form's Billable field: clearing it is the way out. */
+export const useMissingRateFieldMessage = () => {
+  const t = useTranslations("billing");
+  const canManageRates = usePermissions({ rate: ["create"] });
+  return t(
+    canManageRates ? "rates.clearBillableOrAdd" : "rates.clearBillableOrAsk",
+    { billable: t("billable") },
+  );
+};
+
 type TimeEntryRateOptions = {
   /** Null until a matter is chosen. */
   workspaceId: string | null;
@@ -70,8 +80,16 @@ export const useTimeEntryRate = ({
     refusal.date === date &&
     refusal.activityCode === activityCode &&
     refusal.billable === billable;
+  const target = { workspaceId, userId, date, activityCode, billable };
+  const [competing, setCompeting] = useKeyedState<{
+    hourlyRate: number;
+    currency: string;
+  } | null>(JSON.stringify(target), null);
+  // Keep the competing price visible after an unpriced edit's refusal clears.
   const needed =
-    billable && workspaceId !== null && (!keepRecordedPrice || refused);
+    billable &&
+    workspaceId !== null &&
+    (!keepRecordedPrice || refused || competing !== null);
   const query = useResolvedRate(
     needed && date.length > 0 && access.type === "granted"
       ? {
@@ -89,6 +107,7 @@ export const useTimeEntryRate = ({
     setRefusal({ workspaceId, userId, activityCode, date, billable }),
   );
 
+  const readsAsMissing = query?.data?.hourlyRate === null;
   const status = ((): TimeEntryRateStatus => {
     if (refused) {
       return "missing";
@@ -96,7 +115,7 @@ export const useTimeEntryRate = ({
     if (!needed) {
       return "ready";
     }
-    if (query?.data?.hourlyRate === null) {
+    if (readsAsMissing) {
       return "missing";
     }
     if (access.type === "denied" || query?.isSuccess === true) {
@@ -105,12 +124,14 @@ export const useTimeEntryRate = ({
     return query?.isError === true ? "failed" : "loading";
   })();
 
-  const target = { workspaceId, userId, date, activityCode, billable };
-  const [competing, setCompeting] = useKeyedState<{
-    hourlyRate: number;
-    currency: string;
-  } | null>(JSON.stringify(target), null);
+  const refresh = async () => {
+    if (query !== undefined && !(await query.refetch()).isSuccess) {
+      return;
+    }
+    setRefusal(null);
+  };
   return {
+    refresh,
     competing,
     setCompeting,
     status,
@@ -143,12 +164,9 @@ export const useTimeEntryRate = ({
       recordRefusal();
       return { type: "missing-rate" };
     },
-    /** Reads the rate again; without a read, lets the server decide again. */
-    retry: async () => {
-      if (query !== undefined && !(await query.refetch()).isSuccess) {
-        return;
-      }
-      setRefusal(null);
-    },
+    /** Ends a refusal that no read explains: reads the rate again or, where
+     * the person may not read it, lets the server decide again. Null for a
+     * rate read as missing, which is read again whenever they come back. */
+    retry: refused && !readsAsMissing ? refresh : null,
   };
 };

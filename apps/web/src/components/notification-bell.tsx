@@ -6,6 +6,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import type {
+  LinkComponentProps,
+  RegisteredRouter,
+} from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -51,8 +55,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { openEntityInInspector } from "@/components/chat/entity-open";
-import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { openTaskTarget, taskLink } from "@/components/inspector/task-link";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
@@ -585,6 +588,18 @@ const notificationTarget = ({
     : { documentComment, entityId, entityType, workspaceId };
 };
 
+// PopoverClose supplies button semantics for a custom trigger. Keep its Space
+// handling and ref, but let the anchor expose its native role.
+const TaskNotificationLink = ({
+  role: _buttonRole,
+  ...props
+}: LinkComponentProps<
+  "a",
+  RegisteredRouter,
+  string,
+  "/workspaces/$workspaceId"
+>) => <Link {...props} />;
+
 type NotificationLinkProps = {
   children: ReactNode;
   className: string;
@@ -680,10 +695,6 @@ const NotificationLink = ({
 }: NotificationLinkProps) => {
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
   const inboxEnabled = useInboxPreviewEnabled();
-  const openTask = useInspectorTabsStore((state) => state.openTask);
-  const requestCommentFocus = useInspectorCommandStore(
-    (state) => state.requestCommentFocus,
-  );
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -823,28 +834,43 @@ const NotificationLink = ({
         </PopoverClose>
       );
     // A task opens in the inspector over its matter, as it does from the agenda.
-    case NOTIFICATION_ENTITY_TYPE.TASK:
+    case NOTIFICATION_ENTITY_TYPE.TASK: {
+      const task = { workspaceId, taskId: entityId, commentId };
+      const location = taskLink(task, () => {
+        openTaskTarget(task);
+        detached(
+          navigate({
+            to: "/workspaces/$workspaceId",
+            params: { workspaceId },
+          }),
+          "notifications.open-task",
+        );
+      });
       return (
         <PopoverClose
-          className="block w-full"
-          onClick={() => {
-            onRead();
-            openTask({ taskId: entityId, workspaceId });
-            if (commentId !== null) {
-              requestCommentFocus({ tabId: entityId, commentId });
-            }
-            detached(
-              navigate({
-                to: "/workspaces/$workspaceId",
-                params: { workspaceId },
-              }),
-              "notifications.open-task",
-            );
-          }}
+          nativeButton={false}
+          render={
+            <TaskNotificationLink
+              className={className}
+              {...location}
+              onClick={(event) => {
+                if (!event.defaultPrevented) {
+                  onRead();
+                  location.onClick(event);
+                }
+              }}
+              onAuxClick={(event) => {
+                if (event.button === 1 && !event.defaultPrevented) {
+                  onRead();
+                }
+              }}
+            />
+          }
         >
-          <span className={className}>{children}</span>
+          {children}
         </PopoverClose>
       );
+    }
     default:
       entityType satisfies never;
       return panic(`Unhandled entity type: ${String(entityType)}`);

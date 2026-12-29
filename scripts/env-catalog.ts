@@ -1843,6 +1843,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // The release resolve job exports the network retry helper's path, staged
   // from the workflow's own revision, for its git fetches.
   "NETWORK_RETRY_SCRIPT",
+  // Base delay between reads of an empty network recording listing.
+  "EMPTY_LISTING_DELAY_SECONDS",
   // The promote names the repository whose deployment names the deploy
   // contract check reads (scripts/check-deploy-env-contract.ts).
   "DEPLOY_ENV_CONTRACT_INFRA_REPOSITORY",
@@ -2234,6 +2236,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "TANSTACK_DRIFT_INSTALL_OUTCOME",
   "TEST_API_ERROR",
   "TEST_LATER",
+  // Set by Playwright in each worker process; the e2e sign-in lock names it.
+  "TEST_WORKER_INDEX",
   "CI_GENERATED_SOURCES_MANIFEST",
   // Check pool: the job context its step hands over and an optional
   // concurrency override; the pool strips the context before running checks.

@@ -4,6 +4,7 @@ import { panic, Result } from "better-result";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
+import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type {
   BillingReadGrant,
@@ -305,6 +306,10 @@ export const resolvedRateOptions = (
         return unwrapApiResponse(response);
       },
       enabled: userId.length > 0 && date.length > 0,
+      // A missing rate blocks saving, and whoever adds one may do it in another
+      // tab: coming back to the form always reads it again.
+      staleTime: ({ state }) =>
+        state.data?.hourlyRate === null ? 0 : STALE_TIME.FIVE.MINUTES,
     }),
     {
       resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],

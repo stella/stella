@@ -1184,7 +1184,7 @@
         },
         "draftKept": {
           "description": "Amikor valaki törli az Ön által szerkesztett dokumentumot vagy verziót, és a mentett piszkozata megmarad.",
-          "title": "Megőrzött piszkozatok"
+          "title": "Mentett piszkozatok"
         },
         "inboundEmailRefused": {
           "description": "Amikor egy ügynek küldött e-mail nem kerül iktatásra.",

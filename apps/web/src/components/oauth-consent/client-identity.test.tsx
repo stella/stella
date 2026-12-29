@@ -89,7 +89,7 @@ describe("consent client identity", () => {
     expect(named("\u202E \u2069")).toBe(FALLBACK_NAME);
   });
 
-  test("the CLI metadata document renders Connect stella CLI to stella", async () => {
+  test("the CLI metadata document renders Sign in to stella CLI", async () => {
     const consentInfo = {
       client: { type: "verified", brand: "stella_cli" },
       redirectTargets: ["127.0.0.1", "localhost"],
@@ -103,7 +103,7 @@ describe("consent client identity", () => {
       dom.document.body.innerHTML = renderHeader(consentInfo);
       expect(dom.document.querySelectorAll("h1")).toHaveLength(1);
       expect(dom.document.querySelector("h1")?.textContent).toBe(
-        "Connect stella CLI to stella",
+        "Sign in to stella CLI",
       );
     } finally {
       await dom.happyDOM.close();
@@ -187,6 +187,25 @@ describe("consent client identity", () => {
     expect(renderHeader(connector, "example-app://callback")).toContain(
       "<bdi>example-app://callback</bdi>",
     );
+  });
+
+  test("stella's own app says its name where another app shows its address", () => {
+    const uri = "app.stll.preview:/oauth/callback";
+    const own = renderHeader(
+      info({ type: "verified", brand: "stella_ios" }),
+      uri,
+    );
+    expect(own).toContain("Sign in to stella for iOS");
+    expect(own).toContain("Returns you to stella for iOS");
+    expect(own).not.toContain("app.stll.preview");
+    for (const client of [
+      { type: "unverified", name: "stella for iOS" },
+      { type: "verified_unbranded", name: "stella for iOS" },
+    ] as const) {
+      const other = renderHeader(info(client), uri);
+      expect(other).toContain(`Connect ${claimed("stella for iOS")} to stella`);
+      expect(other).toContain("<bdi>app.stll.preview:</bdi>");
+    }
   });
 
   test("a client without a registered name gets the default name", () => {

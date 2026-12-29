@@ -4,12 +4,9 @@ import {
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
-import {
-  PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD,
-  PROFESSIONAL_USE_STATEMENT_VERSION,
-} from "@stll/api-contract/professional-use";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/node";
 
+import { signInWithNewCode } from "../helpers/sign-in";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -119,44 +116,13 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
     // post-login continuation is navigated and rendered on frontend routes.
     const webOrigin = new URL(WEB_BASE_URL).origin;
     const email = `oauth-bridge-${token}@stella.dev`;
-    const sendOtp = await page.request.post(
-      `${AUTH_BASE_URL}/email-otp/send-verification-otp`,
-      {
-        data: { email, type: "sign-in" },
-        headers: { origin: webOrigin },
-      },
-    );
-    expect(sendOtp.ok(), await sendOtp.text()).toBe(true);
-    const otpResponse = await page.request.get(
-      `${API_BASE_URL}/dev-public/last-otp?email=${encodeURIComponent(email)}`,
-      { headers: { origin: webOrigin } },
-    );
-    expect(otpResponse.ok(), await otpResponse.text()).toBe(true);
-    const otpPayload: unknown = await otpResponse.json();
-    if (
-      typeof otpPayload !== "object" ||
-      otpPayload === null ||
-      !("otp" in otpPayload) ||
-      typeof otpPayload.otp !== "string"
-    ) {
-      throw new Error("The development OTP response had no OTP");
-    }
-
-    const signInResponse = await page.request.post(
-      `${AUTH_BASE_URL}/sign-in/email-otp`,
-      {
-        data: {
-          email,
-          otp: otpPayload.otp,
-          [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
-            PROFESSIONAL_USE_STATEMENT_VERSION,
-          oauth_query: bridgedQuery,
-        },
-        headers: { origin: webOrigin },
-      },
-    );
-    expect(signInResponse.ok(), await signInResponse.text()).toBe(true);
-    const signInPayload: unknown = await signInResponse.json();
+    const signInPayload = await signInWithNewCode({
+      api: page.request,
+      email,
+      professionalUse: "confirmed",
+      oauthQuery: bridgedQuery,
+      origin: webOrigin,
+    });
     expect(signInPayload).toEqual(
       expect.objectContaining({
         redirect: true,

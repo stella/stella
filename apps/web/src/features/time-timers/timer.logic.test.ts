@@ -8,6 +8,7 @@ import {
   elapsedTimerSeconds,
   formatTimerSeconds,
   runningTimer,
+  shownTimer,
   timerErrorKey,
 } from "./timer.logic";
 import type { TimeTimer } from "./timer.logic";
@@ -117,7 +118,7 @@ describe("one running timer", () => {
 describe("timer refusal messages", () => {
   test("uses typed API error codes for actionable refusal messages", () => {
     for (const [code, expected] of [
-      ["narrative_required", "billing.globalTimer.narrativeRequired"],
+      ["narrative_required", "billing.quickEntry.narrativeRequired"],
       ["time_period_locked", "billing.globalTimer.periodLocked"],
       ["timer_matter_required", "billing.matterRequired"],
       ["timer_matter_inaccessible", "billing.globalTimer.matterInaccessible"],
@@ -156,5 +157,24 @@ describe("timer refusal messages", () => {
       }),
     ).toBeNull();
     expect(timerErrorKey(null)).toBeNull();
+  });
+});
+
+describe("the timer the shell shows", () => {
+  const earlier = {
+    ...paused,
+    id: toSafeId<"timeTimer">("timer-earlier"),
+    updatedAt: "2026-09-29T13:00:00Z",
+  };
+
+  test("is the running one, whichever changed last", () => {
+    const stale = { ...running, updatedAt: "2026-09-28T12:00:00Z" };
+    expect(shownTimer([paused, stale, earlier])).toBe(stale);
+  });
+
+  test("is otherwise the paused one that changed last, in any order", () => {
+    expect(shownTimer([earlier, paused])).toBe(paused);
+    expect(shownTimer([paused, earlier])).toBe(paused);
+    expect(shownTimer([])).toBeUndefined();
   });
 });

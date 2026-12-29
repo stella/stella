@@ -1184,7 +1184,7 @@
         },
         "draftKept": {
           "description": "Quando alguém exclui o documento ou a versão que você estava editando e seu rascunho salvo é mantido.",
-          "title": "Rascunhos mantidos"
+          "title": "Rascunhos salvos"
         },
         "inboundEmailRefused": {
           "description": "Quando um e-mail enviado a um caso não é arquivado.",

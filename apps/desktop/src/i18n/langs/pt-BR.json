@@ -1207,7 +1207,8 @@
       "label": "O que você ditou até agora",
       "listening": "Ouvindo…",
       "locked": "Ouvindo com mãos livres…",
-      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar."
+      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar.",
+      "tapHint": "Pressione {key} duas vezes para ditar com as mãos livres"
     },
     "removeFailed": "Não foi possível remover o modelo de fala. Tente novamente.",
     "removeModel": "Remover",

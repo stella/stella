@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "Keď niekto vymaže dokument alebo verziu, ktorú ste upravovali, a váš uložený koncept zostane zachovaný.",
-          "title": "Zachované koncepty"
+          "title": "Uložené koncepty"
         },
         "inboundEmailRefused": {
           "description": "Keď sa e-mail zaslaný do spisu neuloží.",

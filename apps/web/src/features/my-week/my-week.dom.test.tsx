@@ -2360,11 +2360,7 @@ describe("missing effective rate", () => {
       }),
     ).toBeTruthy();
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(save());
@@ -2413,11 +2409,7 @@ describe("missing effective rate", () => {
       within(dialog).queryByRole("button", { name: messages.common.save }),
     ).toBeNull();
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(save());
@@ -2463,11 +2455,7 @@ describe("missing effective rate", () => {
     ).toBeNull();
     expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(0);
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(

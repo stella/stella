@@ -14,6 +14,8 @@ import { normalizeObjectInputAtBoundary } from "@/api/mcp/input-normalization";
 import { plainRecord } from "@/api/mcp/input-schemas";
 import { ALL_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import {
+  acceptsEmptyListAsObject,
+  blankTextArbitrary,
   compileWireSchema,
   createWireSchemaValidator,
   schemaComparisonArbitrary,
@@ -55,54 +57,54 @@ describe("MCP input contracts", () => {
 
   const wireRuntimeAgreement = (
     definition: (typeof ALL_MCP_TOOL_DEFINITIONS)[number],
+    inputs = schemaComparisonArbitrary([definition.inputSchema]),
   ) => {
     if (!("inputSchemaSource" in definition)) {
       return undefined;
     }
     const acceptsWire = compileWireSchema(validator, definition.inputSchema);
-    return fc.property(
-      schemaComparisonArbitrary([definition.inputSchema]),
-      (input) => {
-        const parsed = v.safeParse(
-          definition.inputSchemaSource.advertisedSchema,
-          input,
+    return fc.property(inputs, (input) => {
+      const parsed = v.safeParse(
+        definition.inputSchemaSource.advertisedSchema,
+        input,
+      );
+      // Explicit projection waivers and declared runtime-only checks
+      // stay at runtime. Every other rejection must agree with the
+      // published schema.
+      const onlyWaivedIssues =
+        !parsed.success &&
+        parsed.issues.every(
+          (issue) =>
+            isRuntimeOnlyCheckIssue(issue) ||
+            definition.inputSchemaProjectionWaiver?.ignoreActions.some(
+              (action) => action === issue.type,
+            ),
         );
-        // Explicit projection waivers and declared runtime-only checks
-        // stay at runtime. Every other rejection must agree with the
-        // published schema.
-        const onlyWaivedIssues =
-          !parsed.success &&
-          parsed.issues.every(
-            (issue) =>
-              isRuntimeOnlyCheckIssue(issue) ||
-              definition.inputSchemaProjectionWaiver?.ignoreActions.some(
-                (action) => action === issue.type,
-              ),
-          );
-        expect(acceptsWire(input)).toBe(parsed.success || onlyWaivedIssues);
+      const runtimeAccepts = parsed.success || onlyWaivedIssues;
+      const wireAccepts =
+        acceptsWire(input) ||
+        (runtimeAccepts && acceptsEmptyListAsObject(acceptsWire, input));
+      expect(wireAccepts).toBe(runtimeAccepts);
 
-        if (!isRecord(input)) {
-          return;
-        }
-        const unknownKey = "__schema_property_unknown__";
-        expect(definition.inputSchema.properties).not.toHaveProperty(
-          unknownKey,
-        );
-        const normalized = normalizeObjectInputAtBoundary({
-          access: definition.access,
-          tool: definition,
-          value: { ...input, [unknownKey]: true },
-        });
-        if (!normalized.ok) {
-          return;
-        }
-        expect(normalized.value[unknownKey]).toBe(true);
-        expect(acceptsWire(normalized.value)).toBe(false);
-        expect(
-          v.safeParse(definition.inputSchemaSource, normalized.value).success,
-        ).toBe(false);
-      },
-    );
+      if (!isRecord(input)) {
+        return;
+      }
+      const unknownKey = "__schema_property_unknown__";
+      expect(definition.inputSchema.properties).not.toHaveProperty(unknownKey);
+      const normalized = normalizeObjectInputAtBoundary({
+        access: definition.access,
+        tool: definition,
+        value: { ...input, [unknownKey]: true },
+      });
+      if (!normalized.ok) {
+        return;
+      }
+      expect(normalized.value[unknownKey]).toBe(true);
+      expect(acceptsWire(normalized.value)).toBe(false);
+      expect(
+        v.safeParse(definition.inputSchemaSource, normalized.value).success,
+      ).toBe(false);
+    });
   };
 
   for (const [index, definition] of ALL_MCP_TOOL_DEFINITIONS.entries()) {
@@ -119,6 +121,26 @@ describe("MCP input contracts", () => {
             numRuns: 20,
             seed: propertySeed(),
           });
+        },
+        propertyTestTimeout(10_000),
+      );
+
+      test(
+        "wire and runtime agree on a blank text",
+        async () => {
+          const property = wireRuntimeAgreement(
+            definition,
+            blankTextArbitrary(definition.inputSchema),
+          );
+          expect(property).toBeDefined();
+          if (property === undefined) {
+            return;
+          }
+          await assertProperty(
+            "wire and runtime agree on a blank text",
+            property,
+            { numRuns: 20, seed: propertySeed() },
+          );
         },
         propertyTestTimeout(10_000),
       );

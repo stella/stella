@@ -14,9 +14,10 @@ export const plainDateEpoch = (date: string) =>
 export const inlinePlainDate = (
   format: ReturnType<typeof createFormatter>,
   date: string,
+  dateStyle: "long" | "medium" = "long",
 ) =>
   format
-    .dateTime(plainDateEpoch(date), { dateStyle: "long", timeZone: "UTC" })
+    .dateTime(plainDateEpoch(date), { dateStyle, timeZone: "UTC" })
     .replaceAll(" ", "\u00a0");
 
 const SHORT_DATE = {

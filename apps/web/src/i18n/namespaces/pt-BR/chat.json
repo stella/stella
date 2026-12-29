@@ -905,6 +905,9 @@
       "quotedText": "“{quote}”",
       "toolbarLabel": "Texto selecionado"
     },
+    "sendDraftLimit": "Não enviada. Você atingiu o limite de IA.",
+    "sendDraftRefused": "Não enviada. Tente novamente.",
+    "sendDraftUnknown": "Ainda sem resposta. Sua mensagem continua aqui.",
     "sendError": "Ocorreu um problema ao enviar sua mensagem. Entre em contato com o suporte se o erro persistir.",
     "sendErrorActiveFileNoText": "O arquivo aberto não tem texto que a stella consiga ler. Feche-o ou abra outro arquivo.",
     "sendErrorActiveFileTooLarge": "O arquivo aberto é grande demais para o chat. Feche-o ou abra um arquivo menor.",

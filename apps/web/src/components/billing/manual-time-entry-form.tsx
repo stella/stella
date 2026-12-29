@@ -11,6 +11,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { MAX_DAY_MINUTES } from "@stll/ui/duration-field";
 import { useKeyedState } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
@@ -33,7 +34,7 @@ import { useStoredTimeEntry } from "@/components/billing/use-stored-time-entry";
 import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import type { RecordedDay } from "@/components/billing/use-time-entry-dates";
 import {
-  useMissingRateMessage,
+  useMissingRateFieldMessage,
   useTimeEntryRate,
 } from "@/components/billing/use-time-entry-rate";
 import type { TimeEntryRateStatus } from "@/components/billing/use-time-entry-rate";
@@ -287,7 +288,7 @@ export const ManualTimeEntryForm = ({
   });
   const missingRate = rate.status === "missing";
   const { density, fieldsClass } = entryLayout(missingRate);
-  const missingRateMessage = useMissingRateMessage();
+  const missingRateMessage = useMissingRateFieldMessage();
 
   const storedMinutes = recordedDuration({
     recordedDay,
@@ -327,6 +328,7 @@ export const ManualTimeEntryForm = ({
   });
   const { pending } = submission;
   const timeRate = useTimeRateSave({
+    pending: submission.pending,
     rate,
     entryKey: JSON.stringify([
       recordedDay,
@@ -459,50 +461,60 @@ export const ManualTimeEntryForm = ({
             complete={complete}
             editing={recordedDay !== null}
             reason={saveDisabledReason}
-            onLogNonBillable={() => setBillable(false)}
+            input={timeRate.input}
+            saveLabel={tCommon("save")}
             onCancel={onCancel}
           />
         ) : (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              disabled={pending}
-              disabledReason={tCommon("saving")}
-              onClick={onCancel}
-              type="button"
-              variant="ghost"
-            >
-              {tCommon("cancel")}
-            </Button>
-            {onSaveAndNew && (
+          <DecisionBar
+            footer
+            cancel={
               <Button
-                disabled={!valid || pending}
-                disabledReason={saveDisabledReason}
-                onClick={submission.action(submit("next"))}
+                disabled={pending}
+                disabledReason={tCommon("saving")}
+                onClick={onCancel}
                 type="button"
                 variant="outline"
               >
-                {tBilling("quickEntry.saveAndNew")}
+                {tCommon("cancel")}
               </Button>
-            )}
-            {onSaveAndAddExpense && (
+            }
+            others={[
+              onSaveAndNew && (
+                <Button
+                  key="onSaveAndNew"
+                  disabled={!valid || pending}
+                  disabledReason={saveDisabledReason}
+                  onClick={submission.action(submit("next"))}
+                  type="button"
+                  variant="outline"
+                >
+                  {tBilling("quickEntry.saveAndNew")}
+                </Button>
+              ),
+              onSaveAndAddExpense && (
+                <Button
+                  key="onSaveAndAddExpense"
+                  disabled={!valid || pending}
+                  disabledReason={saveDisabledReason}
+                  onClick={submission.action(submit("expense"))}
+                  type="button"
+                  variant="outline"
+                >
+                  {tBilling("quickEntry.saveAndAddExpense")}
+                </Button>
+              ),
+            ]}
+            main={
               <Button
                 disabled={!valid || pending}
                 disabledReason={saveDisabledReason}
-                onClick={submission.action(submit("expense"))}
-                type="button"
-                variant="outline"
+                type="submit"
               >
-                {tBilling("quickEntry.saveAndAddExpense")}
+                {tCommon("save")}
               </Button>
-            )}
-            <Button
-              disabled={!valid || pending}
-              disabledReason={saveDisabledReason}
-              type="submit"
-            >
-              {tCommon("save")}
-            </Button>
-          </div>
+            }
+          />
         )}
       </BlockingFields>
     </Form>

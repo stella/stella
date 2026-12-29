@@ -150,7 +150,8 @@ import { REQUIREMENT } from "@/lib/platform/requirements.logic";
 import type { PromptSuggestion } from "@/lib/prompts/types";
 import {
   offeredSuggestedSkills,
-  useSuggestedSkills,
+  useSuggestedSkillPages,
+  useSuggestedSkillsForChat,
 } from "@/lib/prompts/use-suggested-skills";
 import { queryView } from "@/lib/query-view.logic";
 import { holdQueryRead } from "@/lib/react-query";
@@ -164,8 +165,6 @@ type ChatTabPanelProps = {
   onLabelContextMenu: (details: ContextMenuSurfaceOpenEvent) => void;
 };
 
-type SuggestedSkillPrompts = ReturnType<typeof offeredSuggestedSkills>;
-
 const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
   tab.workspaceId === undefined
     ? { scope: "global", threadId: tab.id }
@@ -175,13 +174,8 @@ const chatTabThreadRef = (tab: ChatTab): ChatThreadRef =>
         workspaceId: tab.workspaceId,
       };
 
-/**
- * A chat tab: its shell until the messages are in, then the whole chat. Both
- * offer the same skills, read here: a read of the shell's own would stop with
- * the shell and start again in the chat.
- */
 export const ChatTabPanel = (props: ChatTabPanelProps) => {
-  const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
+  const skillPages = useSuggestedSkillPages();
   return (
     // A boundary of its own, so the thread read of a new tab does not reach
     // the route's pending view.
@@ -199,26 +193,21 @@ export const ChatTabPanel = (props: ChatTabPanelProps) => {
       )}
       threadRef={chatTabThreadRef(props.tab)}
     >
-      <Suspense
-        fallback={
-          <ChatTabPanelShell
-            suggestedSkills={suggestedSkills}
-            tab={props.tab}
-          />
-        }
-      >
-        <LoadedChatTabPanel {...props} suggestedSkills={suggestedSkills} />
+      <Suspense fallback={<ChatTabPanelShell tab={props.tab} />}>
+        <LoadedChatTabPanel {...props} skillPages={skillPages} />
       </Suspense>
     </ChatThreadGate>
   );
 };
 
 const LoadedChatTabPanel = ({
+  skillPages,
   tab,
   onClose,
   onLabelContextMenu,
-  suggestedSkills,
-}: ChatTabPanelProps & { suggestedSkills: SuggestedSkillPrompts }) => {
+}: ChatTabPanelProps & {
+  skillPages: ReturnType<typeof useSuggestedSkillPages>;
+}) => {
   // The inspector pane mounts under a workspace route, but the
   // *thread* itself can be either workspace-scoped (chat lives
   // under a matter) or global (chat lives at /chat/$threadId).
@@ -339,6 +328,19 @@ const LoadedChatTabPanel = ({
     holdRead: (client) => holdQueryRead(threadQueryOptions, client),
   });
   const { getRunTarget } = composerModels;
+  const skillChat = {
+    contextMatterIds: tab.contextMatterIds,
+    document: null,
+    runTarget: composerModels.runTarget,
+    threadRef,
+    webSearch: {
+      available: data.webSearchAvailable,
+      enabled: data.webSearchEnabled,
+    },
+  };
+  const suggestedSkills = offeredSuggestedSkills(
+    useSuggestedSkillsForChat(skillChat, skillPages),
+  );
   const sendGate = useChatSendGate(composerModels);
   const surface = {
     activeOrganizationId,
@@ -350,6 +352,7 @@ const LoadedChatTabPanel = ({
 
   const {
     activitySession,
+    draftNotice,
     error,
     hasSentMessages,
     hasSentOrQueuedMessages,
@@ -441,7 +444,9 @@ const LoadedChatTabPanel = ({
       destination,
       prompt,
       files,
+      source = "composer",
     }: {
+      source?: "composer" | "action";
       destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
@@ -462,9 +467,14 @@ const LoadedChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value, destination, {
-          body: { runTarget },
-        });
+        return await sendMessage(
+          message.value,
+          destination,
+          {
+            body: { runTarget },
+          },
+          source,
+        );
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -517,10 +527,6 @@ const LoadedChatTabPanel = ({
   const decisionPrompts = useDecisionChatPrompts(tabLegalKey);
   const emptyStatePrompts =
     tabActiveSkill !== undefined ? [] : (decisionPrompts ?? suggestedSkills);
-  const handleSelectPrompt = (prompt: PromptSuggestion) => {
-    editorController.setContent(composerStoredMarkdown(prompt.body));
-    editorController.focus();
-  };
 
   // Inline rename — same UX as file tabs, plus a write-through to the
   // persisted conversation title once the thread has messages. Without the
@@ -667,7 +673,8 @@ const LoadedChatTabPanel = ({
     isPageReady: composerModels.models.state.type !== "loading",
     onSubmitError: capturePromptSubmitError,
     sendGate,
-    submit: handlePromptSubmit,
+    submit: async (draft) =>
+      await handlePromptSubmit({ ...draft, source: "action" }),
     threadRef,
   });
 
@@ -847,7 +854,7 @@ const LoadedChatTabPanel = ({
               {isEmptyChat && !isGenerating && !error ? (
                 <ChatEmptyState
                   activeSkill={tabActiveSkill}
-                  onSelectPrompt={handleSelectPrompt}
+                  onSelectPrompt={editorController.selectPrompt}
                   prompts={emptyStatePrompts}
                 />
               ) : (
@@ -959,6 +966,7 @@ const LoadedChatTabPanel = ({
               in the transcript, not over it. */}
           <PromptBar
             sendGate={sendGate}
+            draftNotice={draftNotice}
             anonymized={anonymized}
             attachmentsEnabled
             context={{ activeOrganizationId, threadRef }}
@@ -981,16 +989,7 @@ const LoadedChatTabPanel = ({
             queueWhileGenerating
             reservedCommands={{ hasSentMessages, hasSentOrQueuedMessages }}
             models={composerModels.models}
-            skillChat={{
-              contextMatterIds: tab.contextMatterIds,
-              document: null,
-              runTarget: composerModels.runTarget,
-              threadRef,
-              webSearch: {
-                available: data.webSearchAvailable,
-                enabled: data.webSearchEnabled,
-              },
-            }}
+            skillChat={skillChat}
             skillsOrganizationId={activeOrganizationId}
             status={isGenerating ? "generating" : "idle"}
             dock={
@@ -1064,7 +1063,7 @@ const useChatComposerPlaceholder = (
 
 type ChatEmptyStateProps = {
   activeSkill: ChatTab["activeSkill"];
-  prompts: readonly PromptSuggestion[];
+  prompts: readonly PromptSuggestion[] | undefined;
   onSelectPrompt: (prompt: PromptSuggestion) => void;
 };
 
@@ -1077,7 +1076,7 @@ const ChatEmptyState = ({
     {activeSkill === undefined ? (
       <>
         <StellaMark className="text-foreground size-10" />
-        {prompts.length > 0 ? (
+        {prompts !== undefined && prompts.length > 0 ? (
           <PromptSuggestions onSelect={onSelectPrompt} prompts={prompts} />
         ) : null}
       </>
@@ -1239,13 +1238,7 @@ const inactiveRename = (
  * interface immediately and the data hydrates a frame later, no
  * spinner flash, no layout shift.
  */
-const ChatTabPanelShell = ({
-  suggestedSkills,
-  tab,
-}: {
-  suggestedSkills: SuggestedSkillPrompts;
-  tab: ChatTab;
-}) => {
+const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
   const decisionPrompts = useDecisionChatPrompts(tab.activeLegalKey);
   const threadRef = chatTabThreadRef(tab);
   return (
@@ -1262,11 +1255,7 @@ const ChatTabPanelShell = ({
           <ChatEmptyState
             activeSkill={tab.activeSkill}
             onSelectPrompt={noop}
-            prompts={
-              tab.activeSkill !== undefined
-                ? []
-                : (decisionPrompts ?? suggestedSkills)
-            }
+            prompts={decisionPrompts}
           />
         </ConversationContent>
       </Conversation>

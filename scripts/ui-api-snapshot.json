@@ -1186,6 +1186,7 @@
       "snapToGrid",
       "timeToOffset"
     ],
+    "./decision-bar": ["DecisionBar"],
     "./destructive-action-confirmation": [
       "DestructiveActionConfirmation",
       "useDestructiveActionConfirmation"
@@ -2630,7 +2631,7 @@
     "ListItemMedia.variant": ["icon", "initial"],
     "ListItemSkeleton.trailing": ["text"],
     "ListItemStatus.tone": ["destructive", "neutral", "success", "warning"],
-    "ListItemTitle.variant": ["name", "statement"],
+    "ListItemTitle.variant": ["control", "name", "statement"],
     "Loader.animation": ["none", "spin"],
     "Loader.size": ["lg", "md", "sm"],
     "Loader.variant": ["decorative", "status"],

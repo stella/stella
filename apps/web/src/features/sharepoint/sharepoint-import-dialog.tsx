@@ -15,6 +15,7 @@ import {
 import { pushEach } from "@stll/collections";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -563,33 +564,43 @@ const SharepointBrowser = ({
           </div>
         )}
       </DialogPanel>
-      <DialogFooter className="items-center">
-        <p
-          aria-live="polite"
-          className="text-muted-foreground me-auto text-xs tabular-nums"
-        >
-          {footerStatus()}
-        </p>
-        <DialogClose
-          disabled={importFiles.isPending}
-          render={<Button variant="ghost" />}
-        >
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={selection.length === 0}
-          disabledReason={t("common.selectAtLeastOneFile")}
-          loading={importFiles.isPending}
-          onClick={() =>
-            importFiles.mutate({
-              workspaceId,
-              files: selection,
-              confirmAccessWarning: false,
-            })
+      <DialogFooter>
+        <DecisionBar
+          footer
+          start={
+            <p
+              aria-live="polite"
+              className="text-muted-foreground text-xs tabular-nums"
+            >
+              {footerStatus()}
+            </p>
           }
-        >
-          {t("common.import")}
-        </Button>
+          others={[
+            <DialogClose
+              key="cancel"
+              disabled={importFiles.isPending}
+              render={<Button variant="outline" />}
+            >
+              {t("common.cancel")}
+            </DialogClose>,
+          ]}
+          main={
+            <Button
+              disabled={selection.length === 0}
+              disabledReason={t("common.selectAtLeastOneFile")}
+              loading={importFiles.isPending}
+              onClick={() =>
+                importFiles.mutate({
+                  workspaceId,
+                  files: selection,
+                  confirmAccessWarning: false,
+                })
+              }
+            >
+              {t("common.import")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

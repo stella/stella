@@ -467,7 +467,7 @@ function ProtectedContent() {
   const chromeActions = (
     <ContextMenuSurface onOpenContextMenu={handleIconRowContextMenu}>
       <div className="ms-auto flex shrink-0 items-center gap-0.5">
-        <GlobalTimer />
+        <GlobalTimer mode={isMobile ? "chip" : "reporting"} />
         {/* Routes publish their actions (a matter's upload and menu, a chat's
             threads and + New chat) here via a portal, so they close the row
             without this shell importing any of their slices. */}

@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   useInfiniteQuery,
@@ -82,6 +83,8 @@ type MyWeekProps = {
   date: string;
   onSelectDate: (date: string) => void;
   onToday: () => void;
+  /** Starts a timer, beside logging time by hand. */
+  startTimer?: ReactNode;
 };
 
 type WeekDialog =
@@ -430,6 +433,7 @@ export const MyWeek = ({
   date,
   onSelectDate,
   onToday,
+  startTimer,
 }: MyWeekProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -550,7 +554,10 @@ export const MyWeek = ({
     });
 
   const logTime = canDecide && (
-    <LogTimeButton onClick={openCreate} refusal={logTimeRefusal} />
+    <>
+      {startTimer}
+      <LogTimeButton onClick={openCreate} refusal={logTimeRefusal} />
+    </>
   );
 
   const loadedDuration =

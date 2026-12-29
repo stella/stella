@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import {
   useInfiniteQuery,
@@ -19,6 +19,7 @@ import {
 import { RATE_CARD_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   useIsMounted,
   useKeyedState,
@@ -37,7 +38,10 @@ import {
 import { majorUnitInput } from "@/components/billing/amount-input.logic";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { inlinePlainDate } from "@/components/billing/format-plain-date";
-import type { useTimeEntryRate } from "@/components/billing/use-time-entry-rate";
+import {
+  useMissingRateFieldMessage,
+  type useTimeEntryRate,
+} from "@/components/billing/use-time-entry-rate";
 import type { useBlockingSubmission } from "@/components/blocking-form";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -138,7 +142,8 @@ type Props = {
   id: string;
   rate: ReturnType<typeof useTimeEntryRate>;
   onCancel: () => void;
-  onLogNonBillable: () => void;
+  input: ReturnType<typeof useRateInput>;
+  saveLabel: string;
   picker: ReturnType<typeof useBlockingSubmission>["picker"];
   action: ReturnType<typeof useBlockingSubmission>["action"];
   write: (
@@ -153,32 +158,16 @@ type Props = {
 };
 const Footer = ({
   onCancel,
-  onLogNonBillable,
   children,
-}: Pick<Props, "onCancel" | "onLogNonBillable"> & { children: ReactNode }) => {
+}: Pick<Props, "onCancel"> & { children: ReactElement | null }) => {
   const t = useTranslations();
+  const cancel = (
+    <Button variant="outline" type="button" onClick={onCancel}>
+      {t("common.cancel")}
+    </Button>
+  );
   return (
-    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-      <Button
-        className="w-full sm:w-auto"
-        variant="ghost"
-        size="sm"
-        type="button"
-        onClick={onCancel}
-      >
-        {t("common.cancel")}
-      </Button>
-      <Button
-        className="w-full sm:w-auto"
-        variant="outline"
-        size="sm"
-        type="button"
-        onClick={onLogNonBillable}
-      >
-        {t("billing.rates.logNonBillable")}
-      </Button>
-      {children}
-    </div>
+    <DecisionBar footer main={children ?? cancel} cancel={children && cancel} />
   );
 };
 const Retry = ({
@@ -198,9 +187,8 @@ const Retry = ({
       </p>
       <Footer {...form}>
         <Button
-          className="w-full sm:w-auto"
           variant="outline"
-          size="sm"
+
           type="button"
           onClick={() => detached(retry(), "missing-rate-notice.retry")}
         >
@@ -296,7 +284,7 @@ const Editor = ({ form, grant, workspaceId }: EditorProps) => {
       <Retry
         form={form}
         message={t("billing.rates.rateSavedCheckEntry")}
-        retry={rate.retry}
+        retry={rate.refresh}
       />
     );
   }
@@ -341,12 +329,15 @@ const Price = ({
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
-  const [currency, setCurrency] = useState(initialCurrency);
-  const [amount, setAmount] = useState(() =>
-    rate.competing?.currency === initialCurrency
-      ? majorUnitInput(rate.competing.hourlyRate, initialCurrency, locale)
-      : EMPTY_LOCALE_INPUT_TEXT,
-  );
+  const { draft: entered, setDraft } = form.input;
+  const currency = tableId
+    ? initialCurrency
+    : entered.currency || initialCurrency;
+  const previous =
+    rate.competing?.currency === currency
+      ? majorUnitInput(rate.competing.hourlyRate, currency, locale)
+      : EMPTY_LOCALE_INPUT_TEXT;
+  const amount = entered.currency === currency ? entered.amount : previous;
   const [failure, setFailure] = useState<string | null>(null);
   const id = useId();
   const from = inlinePlainDate(format, date);
@@ -405,7 +396,10 @@ const Price = ({
             autoFocus={rate.refused}
             onChange={(event) => {
               setFailure(null);
-              setAmount(localeInputText(event.currentTarget));
+              setDraft({
+                amount: localeInputText(event.currentTarget),
+                currency,
+              });
             }}
           />
         </div>
@@ -418,7 +412,7 @@ const Price = ({
               onValueChange={(value) => {
                 if (value) {
                   setFailure(null);
-                  setCurrency(value);
+                  setDraft({ amount, currency: value });
                 }
               }}
             >
@@ -453,8 +447,6 @@ const Price = ({
       <div className="mt-3">
         <Footer {...form}>
           <Button
-            className="w-full sm:w-auto"
-            size="sm"
             type="button"
             disabled={!complete || hourlyRate === null}
             disabledReason={!complete ? reason : t("billing.rates.hourlyRate")}
@@ -473,13 +465,36 @@ const Price = ({
     </div>
   );
 };
+// Toggling Billable hides the field without changing who or what it prices.
+const useRateInput = ({
+  workspaceId,
+  userId,
+  date,
+  activityCode,
+}: Props["rate"]["target"]) => {
+  const [draft, setDraft] = useKeyedState(
+    JSON.stringify([workspaceId, userId, date, activityCode]),
+    { amount: EMPTY_LOCALE_INPUT_TEXT, currency: "" },
+  );
+  return { draft, setDraft };
+};
+const focusNotice = (node: HTMLParagraphElement | null) => {
+  node?.focus();
+};
+const rateAmount = (value: { hourlyRate: number; currency: string }) =>
+  formatCurrencyAmount(value.hourlyRate, value.currency).replaceAll(
+    " ",
+    "\u00a0",
+  );
 type Continuation = {
+  pending: boolean;
   rate: Props["rate"];
   entryKey: string;
   complete: boolean;
   saveTime: () => Promise<void>;
 };
 export const useTimeRateSave = ({
+  pending,
   rate,
   entryKey,
   complete,
@@ -522,7 +537,7 @@ export const useTimeRateSave = ({
           hourlyRate: draft.hourlyRate,
           currency: draft.currency,
         });
-        await Promise.all([reloadTable(), rate.retry()]);
+        await Promise.all([reloadTable(), rate.refresh()]);
         return;
       }
       failed(error);
@@ -543,20 +558,15 @@ export const useTimeRateSave = ({
   const notice =
     competing && resolvedRate
       ? t("billing.rates.competingRate", {
-          current: formatCurrencyAmount(
-            resolvedRate.hourlyRate,
-            resolvedRate.currency,
-          ),
-          entered: formatCurrencyAmount(
-            competing.hourlyRate,
-            competing.currency,
-          ),
+          current: rateAmount(resolvedRate),
+          entered: rateAmount(competing),
         })
       : message;
   return {
+    input: useRateInput(rate.target),
     write,
-    message: notice && (
-      <p role="alert" className="text-sm">
+    message: !pending && notice && (
+      <p role="alert" tabIndex={-1} ref={focusNotice} className="text-sm">
         {notice}
       </p>
     ),
@@ -566,19 +576,41 @@ export const MissingRateNotice = (form: Props) => {
   const t = useTranslations();
   const allowed = usePermissions({ rate: ["create"] });
   const access = usePermissionGrant(RATE_CARD_READ_PERMISSION);
-  const { workspaceId, userId } = form.rate.target;
-  const user = useAuthenticatedUser();
+  const { workspaceId } = form.rate.target;
+  const message = useMissingRateFieldMessage();
+  const retry = form.rate.retry;
   if (!allowed || access.type !== "granted" || !workspaceId) {
     return (
-      <Retry
-        form={form}
-        message={
-          user.id === userId && user.name
-            ? t("billing.rates.entryAskNamed", { name: user.name })
-            : t("billing.rates.entryAsk")
-        }
-        retry={form.rate.retry}
-      />
+      <div className="flex flex-col gap-6">
+        <p role="alert" id={form.id} className="text-muted-foreground text-sm">
+          {message}
+        </p>
+        <DecisionBar
+          footer
+          cancel={
+            <Button variant="outline" type="button" onClick={form.onCancel}>
+              {t("common.cancel")}
+            </Button>
+          }
+          others={[
+            retry && (
+              <Button
+                key="retry"
+                variant="outline"
+                type="button"
+                onClick={() => detached(retry(), "missing-rate-notice.retry")}
+              >
+                {t("common.tryAgain")}
+              </Button>
+            ),
+          ]}
+          main={
+            <Button type="submit" disabled disabledReason={message}>
+              {form.saveLabel}
+            </Button>
+          }
+        />
+      </div>
     );
   }
   return (

@@ -151,7 +151,7 @@
         },
         "draftKept": {
           "description": "When someone deletes the document or version you were editing and your saved draft is kept.",
-          "title": "Kept drafts"
+          "title": "Saved drafts"
         },
         "inboundEmailRefused": {
           "description": "When an email sent to a matter was not filed.",

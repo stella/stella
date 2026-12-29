@@ -1184,7 +1184,7 @@
         },
         "draftKept": {
           "description": "Quando qualcuno elimina il documento o la versione che stavi modificando e la tua bozza salvata viene conservata.",
-          "title": "Bozze conservate"
+          "title": "Bozze salvate"
         },
         "inboundEmailRefused": {
           "description": "Quando un’email inviata a una pratica non viene archiviata.",

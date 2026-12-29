@@ -59,7 +59,7 @@ export const MyWeekDayShell = ({
   duration,
   children,
 }: {
-  /** Adds an entry to this day. */
+  /** Starts a timer or adds an entry to this day. */
   action: ReactNode;
   dateLabel: ReactNode;
   duration: ReactNode;
@@ -69,7 +69,7 @@ export const MyWeekDayShell = ({
     aria-labelledby="my-week-day-title"
     className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4"
   >
-    <div className="flex min-h-8 items-center gap-3">
+    <div className="flex min-h-8 items-center gap-3 max-sm:flex-wrap">
       <div className="me-auto flex min-w-0 flex-wrap items-baseline gap-x-3">
         <Heading level={2} variant="section" id="my-week-day-title">
           {dateLabel}
@@ -78,7 +78,9 @@ export const MyWeekDayShell = ({
           {duration}
         </span>
       </div>
-      {action}
+      <div className="flex flex-wrap items-center justify-end gap-2 sm:shrink-0">
+        {action}
+      </div>
     </div>
     {children}
   </section>
