@@ -29,9 +29,11 @@ describe("Open Graph card rendering", () => {
     test(`the wordmark and the start of the words stand on clear ground (${direction})`, async () => {
       // Drawing the background also loads the renderer used below.
       const background = await cardBackground(direction);
-      const { height, pixels, width } = new Resvg(
+      const renderer = new Resvg(
         `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><image width="1200" height="630" href="data:image/png;base64,${background}"/></svg>`,
-      ).render();
+      );
+      const image = renderer.render();
+      const { height, pixels, width } = image;
       const clear: number[] = [];
       const glass: number[] = [];
       for (let y = 0; y < height; y += SAMPLE_STEP) {
@@ -42,6 +44,8 @@ describe("Open Graph card rendering", () => {
           (fromStart < CLEAR_WIDTH ? clear : glass).push(red);
         }
       }
+      image.free();
+      renderer.free();
       expect(Math.min(...clear)).toBe(255);
       expect(Math.min(...glass)).toBeLessThan(150);
     });
