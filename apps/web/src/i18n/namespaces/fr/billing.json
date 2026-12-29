@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Supprimer ce brouillon de facture ?",
       "dueDate": "Date d'échéance",
+      "dueLater": "À échéance ultérieure",
       "editInvoice": "Modifier la facture",
       "emptyDescription": "Transformez en facture le temps saisi dans ce dossier.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Enregistrez ou réinitialisez les modifications de ligne non enregistrées avant de finaliser.",
       "void": "Annuler",
       "voidInvoice": "Annuler la facture",
-      "voidTitle": "Annuler cette facture ?"
+      "voidTitle": "Annuler cette facture ?",
+      "withoutDueDate": "Sans date d’échéance"
     },
     "loading": "Chargement…",
     "markBillableSelected": "Marquer facturable",

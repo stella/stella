@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Eliminare questa bozza di fattura?",
       "dueDate": "Data di scadenza",
+      "dueLater": "In scadenza più avanti",
       "editInvoice": "Modifica fattura",
       "emptyDescription": "Trasforma in fattura il tempo registrato in questa pratica.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Salva o ripristina le modifiche alle righe non salvate prima di finalizzare.",
       "void": "Annulla fattura",
       "voidInvoice": "Annulla fattura",
-      "voidTitle": "Annullare questa fattura?"
+      "voidTitle": "Annullare questa fattura?",
+      "withoutDueDate": "Senza data di scadenza"
     },
     "loading": "Caricamento…",
     "markBillableSelected": "Segna come fatturabili",

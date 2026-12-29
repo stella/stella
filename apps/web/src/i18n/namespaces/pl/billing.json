@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Usunąć tę wersję roboczą faktury?",
       "dueDate": "Termin płatności",
+      "dueLater": "Płatne później",
       "editInvoice": "Edytuj fakturę",
       "emptyDescription": "Zamień czas zapisany w tej sprawie w fakturę.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Przed sfinalizowaniem zapisz lub cofnij niezapisane zmiany pozycji.",
       "void": "Unieważnij",
       "voidInvoice": "Unieważnij fakturę",
-      "voidTitle": "Unieważnić tę fakturę?"
+      "voidTitle": "Unieważnić tę fakturę?",
+      "withoutDueDate": "Bez terminu płatności"
     },
     "loading": "Ładowanie…",
     "markBillableSelected": "Oznacz jako rozliczalne",
