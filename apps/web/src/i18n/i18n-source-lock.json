@@ -5668,7 +5668,7 @@
   "knowledge.agentSkills.share.properties": "document properties",
   "knowledge.agentSkills.share.reviewAgain": "Review the files again. Something changed.",
   "knowledge.agentSkills.share.reviewCount": "Review {count, plural, one {# file} other {# files}} first",
-  "knowledge.agentSkills.share.reviewUpdated": "The review was updated. No files need review.",
+  "knowledge.agentSkills.share.reviewUpdated": "This skill changed while this window was open. Confirm to share it as it is now.",
   "knowledge.agentSkills.share.title": "Share “{name}”",
   "knowledge.agentSkills.share.unchecked": "It couldn’t be checked.",
   "knowledge.agentSkills.share.useCurrent": "Leave {level}",

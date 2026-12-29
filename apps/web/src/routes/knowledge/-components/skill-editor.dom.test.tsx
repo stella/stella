@@ -1382,7 +1382,16 @@ test("skill sharing asks again when the reviewed file changes", async () => {
     await stageSkillChange("raise");
   const finish = await refresh();
   await finish(Response.json({ ...preview, reviewId: "b".repeat(64) }));
-  await dialog.findByText(messages.knowledge.agentSkills.share.reviewAgain);
+  const reason = messages.knowledge.agentSkills.share.reviewAgain;
+  await waitFor(() =>
+    expect(dialog.getByRole("alert").textContent).toContain(reason),
+  );
+  expect(
+    dialog.getByRole("button", {
+      name: messages.common.save,
+      description: reason,
+    }),
+  ).toBe(save());
   expect(isDisabledControl(save())).toBe(true);
   expect(writes()).toEqual([]);
 });
@@ -1399,9 +1408,26 @@ test("skill sharing requires confirmation when a draft appears without flagged f
     messages.knowledge.agentSkills.share.reviewUpdated,
   );
   expect(isDisabledControl(save())).toBe(true);
-  fireEvent.click(
-    dialog.getByRole("button", { name: messages.common.confirm }),
+  expect(
+    dialog.getByRole("button", {
+      name: messages.common.save,
+      description: messages.knowledge.agentSkills.share.reviewUpdated,
+    }),
+  ).toBe(save());
+  const confirm = () =>
+    dialog.getByRole("button", { name: messages.common.confirm });
+  const previous = confirm();
+  previous.focus();
+  const finishSecond = await refresh();
+  await finishSecond(
+    Response.json({ ...preview, reviewId: "c".repeat(64), hasDraft: true }),
   );
+  await waitFor(() =>
+    expect(document.activeElement).toBe(dialog.getByRole("alert")),
+  );
+  expect(confirm()).not.toBe(previous);
+  expect(isDisabledControl(save())).toBe(true);
+  fireEvent.click(confirm());
   await waitFor(() => expect(isDisabledControl(save())).toBe(false));
   expect(writes()).toEqual([]);
 });
@@ -1418,7 +1444,16 @@ test("skill sharing flags a change from the cached preview on opening", async ()
 test("skill sharing keeps the dialog open after the server requires a new review", async () => {
   const { save, dialog, writes } = await stageSkillChange("refused");
   fireEvent.click(save());
-  await dialog.findByText(messages.knowledge.agentSkills.share.reviewAgain);
+  const reason = messages.knowledge.agentSkills.share.reviewAgain;
+  await waitFor(() =>
+    expect(dialog.getByRole("alert").textContent).toContain(reason),
+  );
+  expect(
+    dialog.getByRole("button", {
+      name: messages.common.save,
+      description: reason,
+    }),
+  ).toBe(save());
   expect(isDisabledControl(save())).toBe(true);
   expect(
     dialog.getByText(messages.knowledge.agentSkills.accessNotChanged),

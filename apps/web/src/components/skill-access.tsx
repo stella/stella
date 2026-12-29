@@ -1,11 +1,6 @@
 import { useState } from "react";
 
-import {
-  hashKey,
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -21,7 +16,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import {
@@ -132,46 +126,18 @@ const useShareReview = (
   skillId: string,
   reviewing: boolean,
 ) => {
+  const t = useTranslations();
   const preview = useQuery({
     ...sharingOptions(organizationId, userId, skillId),
     enabled: reviewing,
   });
   const review = queryView(preview);
   const save = useSaveSkillAccess(skillId);
-  const [consent, setConsent] = useState<
-    | {
-        reviewId: string;
-        paths: string[];
-      }
-    | undefined
-  >(() =>
-    preview.data ? { reviewId: preview.data.reviewId, paths: [] } : undefined,
-  );
+  const [consent, setConsent] = useState<{
+    reviewId: string;
+    paths: string[];
+  }>();
   const reviewId = reviewing ? preview.data?.reviewId : null;
-  // Keep the first response even when no file needs acknowledgement.
-  // A later draft may change who sees what without adding a file.
-  const client = useQueryClient();
-  useExternalSyncEffect(() => {
-    if (!reviewing || consent) {
-      return undefined;
-    }
-    const { queryKey } = sharingOptions(organizationId, userId, skillId);
-    const hash = hashKey(queryKey);
-    return client.getQueryCache().subscribe((event) => {
-      if (
-        event.type === "updated" &&
-        event.action.type === "success" &&
-        event.query.queryHash === hash
-      ) {
-        const data = client.getQueryData(queryKey);
-        if (data) {
-          setConsent(
-            (current) => current ?? { reviewId: data.reviewId, paths: [] },
-          );
-        }
-      }
-    });
-  }, [client, reviewing, consent, organizationId, userId, skillId]);
   const accepted =
     consent && consent.reviewId === reviewId ? consent.paths : [];
   const remaining = reviewing
@@ -180,6 +146,9 @@ const useShareReview = (
       ).length ?? 0)
     : 0;
   const needsReview = remaining > 0;
+  const changedReason = needsReview
+    ? t("knowledge.agentSkills.share.reviewAgain")
+    : t("knowledge.agentSkills.share.reviewUpdated");
   const staleReview =
     reviewing &&
     ((needsFreshReview(save.error) && save.variables?.reviewId !== reviewId) ||
@@ -195,13 +164,14 @@ const useShareReview = (
   );
   return {
     preview,
+    firstPreview: !consent,
     review,
     save,
     reviewId,
     accepted,
     setConsent,
     needsReview,
-    staleReview: staleReview && preview.isSuccess,
+    changedReason: staleReview && preview.isSuccess ? changedReason : undefined,
     hasDraft,
     draftMessage,
     disabledReason,
@@ -229,40 +199,57 @@ const ShareFiles = ({
     setConsent,
     hasDraft,
     showFailure,
-    staleReview,
+    changedReason,
   } = files;
   return (
     <>
       {reviewing && review.type === "items" && (
         <>
-          {staleReview && (
-            <p role="alert" tabIndex={-1} ref={focusReview} className="text-sm">
-              {save.isError && (
-                <span className="block">
-                  {t("knowledge.agentSkills.accessNotChanged")}
-                </span>
-              )}
-              {needsReview
-                ? t("knowledge.agentSkills.share.reviewAgain")
-                : t("knowledge.agentSkills.share.reviewUpdated")}
-            </p>
-          )}
-          {staleReview && !needsReview && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="self-end"
-              disabled={save.isPending}
-              disabledReason={t("common.saving")}
-              onClick={() => {
-                save.reset();
-                setConsent({ reviewId: review.items.reviewId, paths: [] });
-              }}
+          {changedReason && (
+            <div
+              key={review.items.reviewId}
+              className="flex flex-col gap-2 sm:flex-row sm:items-center"
             >
-              {t("common.confirm")}
-            </Button>
+              <p
+                role="alert"
+                tabIndex={-1}
+                ref={focusReview}
+                className="min-w-0 flex-1 text-sm focus:outline-none"
+              >
+                {save.isError && (
+                  <span className="block">
+                    {t("knowledge.agentSkills.accessNotChanged")}
+                  </span>
+                )}
+                {changedReason}
+              </p>
+              {!needsReview && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 self-end sm:self-center"
+                  disabled={save.isPending}
+                  disabledReason={t("common.saving")}
+                  onClick={() => {
+                    save.reset();
+                    setConsent({ reviewId: review.items.reviewId, paths: [] });
+                  }}
+                >
+                  {t("common.confirm")}
+                </Button>
+              )}
+            </div>
           )}
-          <div inert={save.isPending} className="empty:hidden">
+          <div
+            ref={(node) => {
+              // Remember the first preview shown, even a cached one with no files.
+              if (node && files.firstPreview) {
+                setConsent({ reviewId: review.items.reviewId, paths: [] });
+              }
+            }}
+            inert={save.isPending}
+            className="empty:hidden"
+          >
             <SkillAccessFiles
               key={review.items.reviewId}
               review={review.items}
@@ -352,7 +339,7 @@ const useShareState = ({
     (!reviewing ||
       (preview.isFetchedAfterMount &&
         preview.fetchStatus !== "paused" &&
-        !files.staleReview)) &&
+        !files.changedReason)) &&
     [view, organization, groups, ...(reviewing ? [review] : [])].every(
       (item) => item.type === "items" && item.refetchError === undefined,
     );
@@ -452,9 +439,7 @@ const ShareContent = (props: ShareProps) => {
   );
 
   const readReason = failedRead ? t("common.loadFailed") : t("common.loading");
-  const saveReason = files.staleReview
-    ? t("knowledge.agentSkills.share.reviewUpdated")
-    : readReason;
+  const saveReason = files.changedReason ?? disabledReason ?? readReason;
   return (
     <>
       <DialogHeader>
@@ -588,8 +573,7 @@ const ShareContent = (props: ShareProps) => {
           <Button
             disabled={!ready || needsReview || !changes.length}
             disabledReason={
-              disabledReason ??
-              (changes.length ? saveReason : t("common.noChangesToSave"))
+              changes.length ? saveReason : t("common.noChangesToSave")
             }
             loading={save.isPending}
             onClick={confirm}

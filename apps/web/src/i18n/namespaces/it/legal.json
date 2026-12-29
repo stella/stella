@@ -1410,7 +1410,7 @@
         "properties": "proprietà del documento",
         "reviewAgain": "Qualcosa è cambiato. Controlla di nuovo i file.",
         "reviewCount": "Controlla prima {count, plural, one {# file} many {# file} other {# file}}",
-        "reviewUpdated": "La verifica è stata aggiornata. Non ci sono file da controllare.",
+        "reviewUpdated": "Questa competenza è cambiata mentre la finestra era aperta. Conferma di voler condividere la versione attuale.",
         "title": "Condividi «{name}»",
         "unchecked": "Non è stato possibile verificare il file.",
         "useCurrent": "Mantieni «{level}»"

@@ -1410,7 +1410,7 @@
         "properties": "dokumenta rekvizīti",
         "reviewAgain": "Kaut kas ir mainījies. Pārbaudiet failus vēlreiz.",
         "reviewCount": "Vispirms pārbaudiet {count, plural, zero {# failus} one {# failu} other {# failus}}",
-        "reviewUpdated": "Pārbaude ir atjaunināta. Nav failu, kas jāpārbauda.",
+        "reviewUpdated": "Kamēr šis logs bija atvērts, prasme mainījās. Apstipriniet, ka vēlaties kopīgot pašreizējo versiju.",
         "title": "Kopīgot „{name}“",
         "unchecked": "Failu nevarēja pārbaudīt.",
         "useCurrent": "Paturēt „{level}”"
