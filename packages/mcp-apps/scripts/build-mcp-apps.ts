@@ -554,7 +554,10 @@ const analyseMcpApp = async (directory: McpAppDirectory) => {
       .toSorted();
     const loadModule = async (file: string) => ({
       file,
-      text: await Bun.file(path.join(repoRoot, file)).text(),
+      // A generated module as this build has it, not as it still is in place.
+      text:
+        generatedAssets.get(path.join(repoRoot, file)) ??
+        (await Bun.file(path.join(repoRoot, file)).text()),
     });
     const [sharedModules, astModules, bundleModules] = await Promise.all([
       Promise.all(MCP_SHARED_UI_MODULE_FILES.map(loadModule)),

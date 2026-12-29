@@ -352,50 +352,33 @@ test("current outputs stay readable until new ones replace what differs", async 
   }
 });
 
-test("generation in place applies only while an expected output is absent", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "generated-absent-"));
-  const at = (file: string) => path.join(root, file);
-  const ways: string[] = [];
-  const write = async (outputRoot: string) => {
-    await mkdir(path.join(outputRoot, "generated"), { recursive: true });
-    for (const file of ["one.txt", "two.txt"]) {
-      await writeFile(path.join(outputRoot, "generated", file), file);
-    }
-  };
-  const run = async () =>
-    withGeneratedOutputCache({
-      root,
-      name: "fixture",
-      environment: "test",
-      inputs: ["input.txt"],
-      outputs: ["generated/*.txt"],
-      generateInto: async (outputRoot) => {
-        ways.push("beside");
-        await write(outputRoot);
-      },
-      whenAbsent: {
-        files: ["generated/one.txt", "generated/two.txt"],
-        generate: async () => {
-          ways.push("in place");
-          await write(root);
-        },
-      },
-    });
-  try {
-    for (const input of ["first", "second", "third"]) {
-      await writeFile(at("input.txt"), input);
-      if (input === "third") {
-        await rm(at("generated/two.txt"));
-      }
+test("an absent output never makes another one vanish", async () => {
+  const files = [
+    "generated/index.txt",
+    "generated/parts/old.txt",
+    "generated/parts/same.txt",
+  ];
+  for (const absent of files) {
+    const { at, forgetStore, inode, root, run, seen, text } =
+      await besideFixture();
+    try {
+      const kept = files.filter((file) => file !== absent);
+      const before = kept.map(inode);
+      await rm(at(absent));
+      await forgetStore();
       await run();
-      expect((await readdir(at("generated"))).toSorted()).toEqual([
-        "one.txt",
-        "two.txt",
-      ]);
+      expect(seen.at(-1), absent).toEqual({
+        value: absent === "generated/index.txt" ? undefined : "old",
+        old: absent !== "generated/parts/old.txt",
+      });
+      expect(await text(absent), absent).toBe(
+        absent.endsWith("same.txt") ? "same" : "old",
+      );
+      // The files that were there were never replaced either.
+      expect(kept.map(inode), absent).toEqual(before);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
-    expect(ways).toEqual(["in place", "beside", "in place"]);
-  } finally {
-    await rm(root, { recursive: true, force: true });
   }
 });
 

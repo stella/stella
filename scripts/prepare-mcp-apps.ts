@@ -3,13 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { MCP_APPS } from "../packages/mcp-apps/src/manifest";
 import { readRuntimeMode } from "../packages/runtime-mode/src/index";
-import {
-  MCP_APP_DIRECTORY_OUTPUTS,
-  MCP_APP_GENERATED_OUTPUTS,
-  MCP_APPS_RECORD,
-} from "../packages/scripts/src/generated-files";
+import { MCP_APPS_RECORD } from "../packages/scripts/src/generated-files";
 import { withGeneratedOutputCache } from "../packages/scripts/src/generated-output-cache";
 import { GENERATION_OUTPUT_ENV } from "../packages/scripts/src/generation-output";
 import { GENERATION_READS_ENV } from "../packages/scripts/src/generation-reads";
@@ -29,7 +24,7 @@ if (existsSync(path.join(root, ".git"))) {
 }
 
 /** Runs the owners in order; each reads what the ones before it made. */
-const generate = async (outputRoot?: string) => {
+const generate = async (outputRoot: string) => {
   const directory = mkdtempSync(path.join(tmpdir(), "mcp-app-reads-"));
   try {
     const reads = new Set(await buildScriptModules(root));
@@ -40,9 +35,7 @@ const generate = async (outputRoot?: string) => {
         env: {
           ...process.env,
           [GENERATION_READS_ENV]: report,
-          ...(outputRoot === undefined
-            ? {}
-            : { [GENERATION_OUTPUT_ENV]: outputRoot }),
+          [GENERATION_OUTPUT_ENV]: outputRoot,
         },
         stdout: "inherit",
         stderr: "inherit",
@@ -78,17 +71,5 @@ if (!hasPreparedGeneratedSources(root)) {
     outputs: MCP_APP_OWNERS.flatMap(({ outputs }) => outputs),
     record: MCP_APPS_RECORD,
     generateInto: generate,
-    // The bundler resolves these files on disk even when it reads new ones.
-    whenAbsent: {
-      files: [
-        ...Object.values(MCP_APP_GENERATED_OUTPUTS).flat(),
-        ...MCP_APPS.flatMap(({ directory }) =>
-          MCP_APP_DIRECTORY_OUTPUTS.map(
-            (file) => `packages/mcp-apps/src/${directory}/generated/${file}`,
-          ),
-        ),
-      ],
-      generate: async () => await generate(),
-    },
   });
 }
