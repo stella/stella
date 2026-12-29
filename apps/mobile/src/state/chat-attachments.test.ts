@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
 import { chatFileMimeType } from "@stll/api-contract/chat-file-types";
-import { CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_FILE_ANONYMIZATION_REFUSAL_CODE,
+  CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
+} from "@stll/api-contract/chat-run-target";
+import {
+  API_FILE_SECURITY_REJECTED_ERROR_CODE,
+  API_VALIDATION_ERROR_CODE,
+  CHAT_INPUT_REFUSAL_CODE,
+  ENCRYPTED_CONTENT_ERROR_CODE,
+} from "@stll/api-contract/error";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_FILES_PER_MESSAGE } from "@stll/chat-limits";
 
@@ -220,12 +229,41 @@ describe("sending files", () => {
   });
 
   test("tells a refused file from a failed send", () => {
-    const answered = (status?: number) =>
+    const answered = (status?: number, code?: string) =>
       ({
-        error: new ApiRequestError({ message: "refused", status }),
+        error: new ApiRequestError({ message: "refused", status, code }),
         undelivered: "not_sent",
       }) as const;
-    expect(sendRefusal(answered(422), true)).toBe("file-not-anonymizable");
+    // The server's own words for a file it cannot anonymize, and for one it
+    // or the model cannot read.
+    const { earlier, sent } = CHAT_FILE_ANONYMIZATION_REFUSAL_CODE;
+    expect(sendRefusal(answered(422, sent), true)).toBe(
+      "file-not-anonymizable",
+    );
+    // The file of an earlier message is refused whatever this one carries.
+    for (const withFiles of [false, true]) {
+      expect(sendRefusal(answered(422, earlier), withFiles)).toBe(
+        "earlier-file-not-anonymizable",
+      );
+    }
+    for (const code of [
+      CHAT_INPUT_REFUSAL_CODE.attachmentNoText,
+      CHAT_INPUT_REFUSAL_CODE.documentUnsupported,
+      CHAT_INPUT_REFUSAL_CODE.imageUnsupported,
+      API_FILE_SECURITY_REJECTED_ERROR_CODE,
+      ENCRYPTED_CONTENT_ERROR_CODE,
+    ]) {
+      expect(sendRefusal(answered(422, code), true)).toBe("file-refused");
+    }
+    // Any other 422 is not about the files, though the message has some.
+    for (const code of [
+      undefined,
+      "of_a_newer_server",
+      API_VALIDATION_ERROR_CODE,
+      CHAT_INPUT_REFUSAL_CODE.toolsUnsupported,
+    ]) {
+      expect(sendRefusal(answered(422, code), true)).toBe("failed");
+    }
     expect(sendRefusal(answered(400), true)).toBe("file-refused");
     expect(sendRefusal(answered(413), true)).toBe("file-refused");
     expect(sendRefusal(answered(503), true)).toBe("failed");
@@ -276,6 +314,7 @@ describe("sending a refused draft as written", () => {
       failed: false,
       "file-refused": false,
       "file-not-anonymizable": false,
+      "earlier-file-not-anonymizable": false,
       "local-run-not-anonymizable": true,
       "reply-too-long": false,
       "reply-partial-not-taken": false,

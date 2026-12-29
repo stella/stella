@@ -6,9 +6,16 @@ import {
 } from "@stll/api-contract/chat-file-types";
 import type { ChatFileMimeType } from "@stll/api-contract/chat-file-types";
 import {
+  CHAT_FILE_ANONYMIZATION_REFUSAL_CODE,
   CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
   type ChatLocalRunSteerRefusal,
 } from "@stll/api-contract/chat-run-target";
+import {
+  API_FILE_SECURITY_REJECTED_ERROR_CODE,
+  CHAT_INPUT_REFUSAL_CODE,
+  ENCRYPTED_CONTENT_ERROR_CODE,
+} from "@stll/api-contract/error";
+import type { ChatInputRefusalCode } from "@stll/api-contract/error";
 import {
   CHAT_CONTEXT_FILE_MAX_BYTES,
   CHAT_FILES_PER_MESSAGE,
@@ -308,6 +315,8 @@ type NamedSendRefusal =
   | "failed"
   | "file-refused"
   | "file-not-anonymizable"
+  /** An earlier message of the chat holds the file. */
+  | "earlier-file-not-anonymizable"
   | "local-run-not-anonymizable"
   | SharedChatRefusal;
 
@@ -390,6 +399,28 @@ export const sendRefusal = (
     : { type: "unconfirmed", refusal };
 };
 
+/** What each refusal of a message's content says of the files with it. */
+const INPUT_REFUSAL = {
+  [CHAT_INPUT_REFUSAL_CODE.activeFileNoText]: "failed",
+  [CHAT_INPUT_REFUSAL_CODE.activeFileTooLarge]: "failed",
+  [CHAT_INPUT_REFUSAL_CODE.agentRunAtPlan]: "failed",
+  [CHAT_INPUT_REFUSAL_CODE.agentRunsDisabled]: "failed",
+  [CHAT_INPUT_REFUSAL_CODE.attachmentNoText]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.attachmentUnsupported]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.documentUnsupported]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.imageInvalid]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.imageUnsupported]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.pdfHiddenText]: "file-refused",
+  [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "failed",
+} as const satisfies Record<ChatInputRefusalCode, NamedSendRefusal>;
+
+const FILE_REFUSAL_BY_CODE: ReadonlyMap<string, NamedSendRefusal> = new Map([
+  ...Object.entries(INPUT_REFUSAL),
+  [API_FILE_SECURITY_REJECTED_ERROR_CODE, "file-refused"],
+  [ENCRYPTED_CONTENT_ERROR_CODE, "file-refused"],
+  [CHAT_FILE_ANONYMIZATION_REFUSAL_CODE.sent, "file-not-anonymizable"],
+]);
+
 const namedRefusal = (
   error: ApiError,
   withFiles: boolean,
@@ -398,18 +429,23 @@ const namedRefusal = (
   if (shared !== null) {
     return shared;
   }
-  const status = error._tag === "ApiRequestError" ? error.status : undefined;
-  if (
-    error._tag === "ApiRequestError" &&
-    error.code === CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE
-  ) {
+  const { code, status } =
+    error._tag === "ApiRequestError"
+      ? error
+      : { code: undefined, status: undefined };
+  if (code === CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE) {
     return "local-run-not-anonymizable";
+  }
+  if (code === CHAT_FILE_ANONYMIZATION_REFUSAL_CODE.earlier) {
+    return "earlier-file-not-anonymizable";
   }
   if (!withFiles) {
     return "failed";
   }
-  if (status === 422) {
-    return "file-not-anonymizable";
+  const named = code === undefined ? undefined : FILE_REFUSAL_BY_CODE.get(code);
+  if (named !== undefined) {
+    return named;
   }
+  // A 422 without one of these codes says nothing of the files.
   return status === 400 || status === 413 ? "file-refused" : "failed";
 };

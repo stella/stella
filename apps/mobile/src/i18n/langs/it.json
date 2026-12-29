@@ -409,6 +409,7 @@
       "yesterday": "Ieri"
     },
     "send": "Invia",
+    "sendEarlierFileNotAnonymizable": "Un messaggio precedente di questa chat contiene un allegato che stella non può anonimizzare, quindi non è stato inviato nulla. Inizia una nuova chat.",
     "sendFailed": "Non è stato possibile inviare il messaggio. Riprova.",
     "sendFileNotAnonymizable": "Questa chat è anonimizzata e stella non è riuscita ad anonimizzare uno dei file, quindi non è stato inviato nulla. Rimuovi il file e riprova.",
     "sendFileRefused": "Non è stato possibile inviare un file, quindi il messaggio non è stato inviato. Rimuovi il file e riprova.",

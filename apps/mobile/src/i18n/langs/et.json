@@ -409,6 +409,7 @@
       "yesterday": "Eile"
     },
     "send": "Saada",
+    "sendEarlierFileNotAnonymizable": "Selle vestluse varasemas sõnumis on manus, mida stella ei saa anonüümida, seega midagi ei saadetud. Alusta uut vestlust.",
     "sendFailed": "Sõnumit ei õnnestunud saata. Proovige uuesti.",
     "sendFileNotAnonymizable": "See vestlus on anonüümitud ja stella ei saanud üht faili anonüümida, seega midagi ei saadetud. Eemalda fail ja proovi uuesti.",
     "sendFileRefused": "Üht faili ei saanud saata, seega sõnumit ei saadetud. Eemalda fail ja proovi uuesti.",

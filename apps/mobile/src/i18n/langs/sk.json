@@ -409,6 +409,7 @@
       "yesterday": "Včera"
     },
     "send": "Odoslať",
+    "sendEarlierFileNotAnonymizable": "Skoršia správa v tomto chate obsahuje prílohu, ktorú stella nedokáže anonymizovať, takže sa nič neodoslalo. Začnite nový chat.",
     "sendFailed": "Správu sa nepodarilo odoslať. Skúste to znova.",
     "sendFileNotAnonymizable": "Tento chat je anonymizovaný a stella nedokázala anonymizovať jeden zo súborov, takže sa nič neodoslalo. Odstráňte súbor a skúste to znova.",
     "sendFileRefused": "Súbor sa nepodarilo odoslať, takže sa správa neodoslala. Odstráňte súbor a skúste to znova.",

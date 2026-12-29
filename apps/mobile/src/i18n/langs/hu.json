@@ -409,6 +409,7 @@
       "yesterday": "Tegnap"
     },
     "send": "Küldés",
+    "sendEarlierFileNotAnonymizable": "A csevegés egy korábbi üzenete olyan mellékletet tartalmaz, amelyet a stella nem tud anonimizálni, ezért semmi sem lett elküldve. Kezdjen új csevegést.",
     "sendFailed": "Az üzenetet nem sikerült elküldeni. Próbálja újra.",
     "sendFileNotAnonymizable": "Ez a csevegés anonimizált, és a stella nem tudta anonimizálni az egyik fájlt, ezért semmi sem lett elküldve. Távolítsa el a fájlt, és próbálja újra.",
     "sendFileRefused": "Egy fájlt nem sikerült elküldeni, ezért az üzenet nem lett elküldve. Távolítsa el a fájlt, és próbálja újra.",
