@@ -1648,7 +1648,7 @@ export const useChatEditor = ({
         break;
       default:
         prompt satisfies never;
-        return panic("Unhandled prompt suggestion");
+        panic("Unhandled prompt suggestion");
     }
     editor.view.dispatch(closeHistory(editor.state.tr));
     focusEditorAtEnd(editor);

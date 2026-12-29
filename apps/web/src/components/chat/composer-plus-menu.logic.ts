@@ -108,7 +108,7 @@ export const shouldDrainSkillPages = ({
   isFetchingNextPage,
   open,
 }: ShouldDrainSkillPagesOptions): boolean => {
-  if (!open || !hasNextPage || isFetchingNextPage || !catalogIds?.size) {
+  if (!open || !hasNextPage || isFetchingNextPage || catalogIds === undefined) {
     return false;
   }
   // Pages arrive in display order. Count raw IDs before search and tool

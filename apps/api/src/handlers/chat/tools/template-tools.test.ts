@@ -394,7 +394,7 @@ describe("fill_template grades the fill", () => {
       expect(
         decide.mock.calls.map(
           ([{ generation }]) =>
-            generation?.tools?.map(({ name }) => name) ?? [],
+            generation?.tools?.map(({ name }) => String(name)) ?? [],
         ),
       ).toEqual([["load-skill", "read-skill-resource"], []]);
     } finally {
