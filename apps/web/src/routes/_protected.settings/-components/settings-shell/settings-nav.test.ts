@@ -24,6 +24,7 @@ import type {
 import {
   activeSettingsEntry,
   findSettings,
+  MOST_ANSWERS_TO_A_WORD,
   settingsNavGroups,
 } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
 import type { SettingsNavAccess } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
@@ -120,8 +121,6 @@ const search = (
     query,
     translate: translator(messages),
   });
-
-const MOST_ANSWERS_TO_A_WORD = 5;
 
 const LANGS = path.resolve(import.meta.dir, "../../../../i18n/langs");
 
@@ -278,11 +277,16 @@ describe("the settings search", () => {
     }
   });
 
-  test("a word in a title wins over fragments of other search names", () => {
+  test("whole title words lead and useful aliases fill the remaining places", () => {
     const labels = (query: string) => search(query).map(({ label }) => label);
     const providers = en.organization.aiConfig.providersPanel;
+    expect(labels("Chat").at(0)).toBe(en.settings.account.chatNotifications);
     expect(labels("Chat")).toContain(en.settings.account.documentsAndChat);
-    expect(labels("Chat")).not.toContain(providers);
+    expect(labels("Chat").length).toBeLessThanOrEqual(MOST_ANSWERS_TO_A_WORD);
+    expect(labels("vat")).toEqual([
+      en.billing.vatRates.title,
+      en.billing.sellerProfiles.title,
+    ]);
     expect(labels("ChatGPT")).toContain(providers);
     expect(labels("ChatG")).toContain(providers);
 
@@ -297,7 +301,13 @@ describe("the settings search", () => {
             ? "Translate documents"
             : translate(key),
       }).map(({ label }) => label);
-    expect(serviceLabels("Documents")).not.toContain(services);
+    const documents = serviceLabels("Documents");
+    expect(documents).toHaveLength(MOST_ANSWERS_TO_A_WORD);
+    expect(documents).toContain(services);
+    expect(documents).not.toContain(en.common.letterhead.name);
+    expect(
+      documents.indexOf(en.settings.account.documentsAndChat),
+    ).toBeLessThan(documents.indexOf(services));
     expect(serviceLabels("Translate documents")).toContain(services);
     expect(serviceLabels("Translate")).toContain(services);
   });

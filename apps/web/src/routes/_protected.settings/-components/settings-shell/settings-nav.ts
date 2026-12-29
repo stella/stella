@@ -292,6 +292,8 @@ type FindSettingsOptions = {
   translate: (key: FindableLabelKey | SettingsWordKey) => string;
 };
 
+export const MOST_ANSWERS_TO_A_WORD = 5;
+
 const WORD_BREAK = /[^\p{L}\p{N}]+/u;
 
 /** Arabic joins conjunctions, prepositions and the article to the noun.
@@ -326,62 +328,87 @@ export const findSettings = ({
   translate,
 }: FindSettingsOptions): SettingsAnswer[] => {
   const term = singleWord(query);
-  const items = [
-    ...settingsFindable(groups),
-    SHORTCUTS,
-    ...settingsElsewhere(),
-  ].map(({ answer, labelKey, names = [], words = [] }) => {
-    const title = translate(labelKey);
-    const name = foldSearchMatchText(title);
-    const parts = name.split(WORD_BREAK);
-    const literal = term !== undefined && parts.includes(term);
-    const whole =
-      literal ||
-      (term !== undefined && parts.some((word) => matchesWord(word, term)));
-    return {
-      answer,
-      title,
-      aliases: [...words.map((word) => translate(word)), ...names],
-      whole,
-      literal,
-      // Keep “faktura” (invoice) out of “Čas a fakturace”.
-      requireWhole:
-        labelKey === "common.timeBilling" &&
-        term !== undefined &&
-        !name.startsWith(term),
-    };
-  });
-  // Once a title says “Chat”, a partial alias like “ChatGPT” isn't a reason
-  // to include another row. Complete names and multi-word searches still work.
-  const titleMatch = items.some(({ whole }) => whole);
-  return rankBySearchQuery({
+  const items = [...settingsFindable(groups), SHORTCUTS, ...settingsElsewhere()]
+    .map(({ answer, labelKey, names = [], words = [] }) => {
+      const title = translate(labelKey);
+      const name = foldSearchMatchText(title);
+      const parts = name.split(WORD_BREAK);
+      const literal = term !== undefined && parts.includes(term);
+      const whole =
+        literal ||
+        (term !== undefined && parts.some((word) => matchesWord(word, term)));
+      const aliases = [...words.map((word) => translate(word)), ...names];
+      // Include a detached spelling too, e.g. الذكاء in للذكاء.
+      const titles = whole && !literal ? [title, term] : [title];
+      return {
+        answer,
+        title,
+        aliases,
+        titles,
+        whole,
+        literal,
+        // Keep “faktura” (invoice) out of “Čas a fakturace”.
+        excluded:
+          labelKey === "common.timeBilling" &&
+          term !== undefined &&
+          !name.startsWith(term) &&
+          !whole,
+      };
+    })
+    .filter(({ excluded }) => !excluded);
+  const ranked = rankBySearchQuery({
     items,
     query,
     matching: "word-forms",
-    fields: ({ title, aliases, whole, literal, requireWhole }) => {
-      if (requireWhole && !whole) {
-        return [];
-      }
-      if (!titleMatch || term === undefined) {
-        return [title, ...aliases];
-      }
-      if (literal) {
-        return [title];
-      }
-      // Include the detached spelling too, e.g. الذكاء in للذكاء.
-      return whole ||
-        aliases.some((alias) => matchesWord(foldSearchMatchText(alias), term))
-        ? [title, term]
-        : [title];
-    },
-  })
-    .toSorted(
-      (a, b) =>
-        Number(b.literal) - Number(a.literal) ||
-        Number(b.whole) - Number(a.whole),
+    fields: ({ titles, aliases }) => [...titles, ...aliases],
+  });
+  const result = ({ answer, title }: (typeof items)[number]) => ({
+    ...answer,
+    label: title,
+  });
+  if (term === undefined || !ranked.some(({ whole }) => whole)) {
+    return ranked.map(result);
+  }
+
+  // Keep every matching title. Use the remaining places for aliases, so
+  // “VAT number” still finds Seller profiles before more distant matches.
+  const byTitle = rankBySearchQuery({
+    items,
+    query,
+    matching: "word-forms",
+    fields: ({ titles }) => titles,
+  });
+  const titleHits = new Set(byTitle);
+  const aliasHits = ranked.filter((item) => !titleHits.has(item));
+  const priority = (item: (typeof items)[number]) => {
+    if (item.literal) {
+      return 0;
+    }
+    if (item.whole) {
+      return 1;
+    }
+    if (titleHits.has(item)) {
+      return 2;
+    }
+    const names = item.aliases.map((alias) => foldSearchMatchText(alias));
+    if (names.some((name) => matchesWord(name, term))) {
+      return 3;
+    }
+    if (
+      names.some((name) =>
+        name.split(WORD_BREAK).some((word) => matchesWord(word, term)),
+      )
+    ) {
+      return 4;
+    }
+    return 5;
+  };
+  return [...byTitle, ...aliasHits]
+    .map((item) => ({ item, rank: priority(item) }))
+    .toSorted((a, b) => a.rank - b.rank)
+    .filter(
+      ({ item }, index) =>
+        index < MOST_ANSWERS_TO_A_WORD || titleHits.has(item),
     )
-    .map(({ answer, title }) => ({
-      ...answer,
-      label: title,
-    }));
+    .map(({ item }) => result(item));
 };
