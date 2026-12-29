@@ -410,11 +410,27 @@ const DEFAULT_DOCUMENT_COMPARE_DEPENDENCIES: DocumentCompareDependencies = {
   withTimeout,
 };
 
-const resolutionFailure = (cause: unknown) => {
-  captureError(
-    cause,
-    handlerErrorContext("documents.compare.tracked_change_resolution_failed"),
-  );
+const resolutionFailure = (cause: unknown, signal: AbortSignal) => {
+  // The overall deadline comes through the caller's signal, while the
+  // per-comparison timer uses the tagged error from withTimeout.
+  if (
+    TimeoutError.is(cause) ||
+    (signal.aborted &&
+      signal.reason instanceof DOMException &&
+      signal.reason.name === "TimeoutError")
+  ) {
+    return failure(
+      "timeout",
+      "The document comparison timed out.",
+      "Retry with a smaller or closer pair of versions.",
+    );
+  }
+  if (!signal.aborted) {
+    captureError(
+      cause,
+      handlerErrorContext("documents.compare.tracked_change_resolution_failed"),
+    );
+  }
   return failure(
     "tracked_change_resolution_failed",
     "Tracked changes in a source version could not be resolved.",
@@ -453,11 +469,11 @@ export const compareDocxBuffers = async (
           // while the other input is still opening.
           const first = await Promise.race(inputs);
           if (Result.isError(first)) {
-            return Result.err(resolutionFailure(first.error));
+            return Result.err(resolutionFailure(first.error, signal));
           }
           const prepared = Result.all(await Promise.all(inputs));
           if (Result.isError(prepared)) {
-            return Result.err(resolutionFailure(prepared.error));
+            return Result.err(resolutionFailure(prepared.error, signal));
           }
           const [preparedBase, preparedTarget] = prepared.value;
           const redline = await dependencies.compareDocx(
@@ -488,15 +504,7 @@ export const compareDocxBuffers = async (
     catch: (cause) => cause,
   });
   if (Result.isError(comparedAttempt)) {
-    return Result.err(
-      TimeoutError.is(comparedAttempt.error)
-        ? failure(
-            "timeout",
-            "The document comparison timed out.",
-            "Retry with a smaller or closer pair of versions.",
-          )
-        : resolutionFailure(comparedAttempt.error),
-    );
+    return Result.err(resolutionFailure(comparedAttempt.error, signal));
   }
 
   return comparedAttempt.value;

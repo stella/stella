@@ -228,3 +228,41 @@ test("individual rejection restores a moved sentence once at its original place"
       .join(""),
   ).toBe("Moved.Between.");
 });
+
+test.each([
+  {
+    name: "caller cancellation",
+    signal: AbortSignal.abort(),
+    code: "tracked_change_resolution_failed",
+  },
+  {
+    name: "overall deadline",
+    signal: AbortSignal.abort(
+      new DOMException("Deadline reached", "TimeoutError"),
+    ),
+    code: "timeout",
+  },
+])(
+  "comparison handles $name without reporting a document error",
+  async ({ signal, code }) => {
+    const file = await source();
+    const report = spyOn(capture, "captureError").mockImplementation(
+      () => undefined,
+    );
+    try {
+      const result = await compareDocxBuffers({
+        author: "Reviewer",
+        base: { file, trackedChanges: "reject" },
+        target: { file, trackedChanges: "keep" },
+        granularity: "word",
+        mode: "strict",
+        signal,
+        timestamp: "2026-01-01T00:00:00Z",
+      });
+      expect(Result.isError(result) && result.error.code).toBe(code);
+      expect(report).not.toHaveBeenCalled();
+    } finally {
+      report.mockRestore();
+    }
+  },
+);
