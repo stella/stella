@@ -597,6 +597,10 @@ const LINKED_WRITE_RUN_ERRORS = {
   [SHAREPOINT_REFUSAL_CODE.throttled]: "apply_failed",
 } as const satisfies Record<LinkedWriteRefusal["code"], BilingualRunErrorCode>;
 
+// Keep the reason local to the worker. The stored run uses the existing
+// apply_failed code, with its rows and progress updated in the same write.
+type RunFailure = BilingualRunErrorCode | "none_applied";
+
 const executeRun = async ({
   actor,
   admission,
@@ -607,7 +611,7 @@ const executeRun = async ({
   admission: ModelDispatchAdmission;
   linkedWrites: LinkedWriteGate;
   run: ClaimedRun;
-}): Promise<BilingualRunErrorCode | null> => {
+}): Promise<RunFailure | null> => {
   const writer = runWriter(actor);
   // A synced document takes SharePoint's newer file first, so the run sees
   // it changed before paying for a translation SharePoint would refuse.
@@ -825,6 +829,9 @@ const executeRun = async ({
       runId: actor.runId,
       workspaceId: actor.workspaceId,
     });
+    if (applied.value.applied.length === 0) {
+      return "none_applied";
+    }
   }
 
   const validation = await validateDocxBuffer(applied.value.buffer);
@@ -926,19 +933,43 @@ const executeRun = async ({
 
 const setRunFailed = async (
   actor: RunActor,
-  errorCode: BilingualRunErrorCode,
+  failure: RunFailure,
 ): Promise<void> => {
   await actor.writeDb(async (tx) => {
     // audit: skip — failure bookkeeping on the run row audited at create.
-    await tx
+    const [failed] = await tx
       .update(bilingualTranslationRuns)
-      .set({ status: "failed", errorCode, finishedAt: new Date() })
+      .set({
+        status: "failed",
+        errorCode: failure === "none_applied" ? "apply_failed" : failure,
+        completed: failure === "none_applied" ? 0 : undefined,
+        finishedAt: new Date(),
+      })
       .where(
         and(
           eq(bilingualTranslationRuns.id, actor.runId),
           eq(bilingualTranslationRuns.workspaceId, actor.workspaceId),
           inArray(bilingualTranslationRuns.status, ["queued", "running"]),
         ),
-      );
+      )
+      .returning({ id: bilingualTranslationRuns.id });
+    if (failed && failure === "none_applied") {
+      // audit: skip — row bookkeeping inside the same failed run.
+      await tx
+        .update(bilingualTranslationRows)
+        .set({
+          status: "failed",
+          targetText: null,
+          warnings: [],
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(bilingualTranslationRows.runId, failed.id),
+            eq(bilingualTranslationRows.workspaceId, actor.workspaceId),
+            eq(bilingualTranslationRows.status, "translated"),
+          ),
+        );
+    }
   });
 };

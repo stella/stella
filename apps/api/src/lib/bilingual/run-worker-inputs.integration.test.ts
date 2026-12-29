@@ -18,9 +18,13 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  FolioDocxReviewer,
+  isFolioAIContentBlock,
+} from "@stll/folio-core/server";
 
 import { member } from "@/api/db/auth-schema";
 import {
@@ -90,36 +94,40 @@ const sourceKey = createFileKey({
   fileId: ids.fileObjectA1,
   mimeType: DOCX_MIME_TYPE,
 });
-fakeS3.put(
-  BUCKET,
-  sourceKey,
-  new Uint8Array(await sourceDocument.loadBuffer()),
-  DOCX_MIME_TYPE,
-);
+const sourceBytes = await sourceDocument.loadBuffer();
+const reviewer = await FolioDocxReviewer.fromBuffer(sourceBytes);
+const sourceBlock =
+  reviewer.snapshot().blocks.find(isFolioAIContentBlock) ??
+  panic("Expected a text block");
+
+fakeS3.put(BUCKET, sourceKey, new Uint8Array(sourceBytes), DOCX_MIME_TYPE);
 
 const runId = createSafeId<"bilingualTranslationRun">();
-const actor = createRootRunActor(
-  {
-    organizationId: ids.orgA,
-    workspaceId: ids.wsA1,
-    userId: ids.userA1,
-    runId,
-  },
-  brandPersistedBilingualTranslationRunId,
-  database,
-);
+const retryId = createSafeId<"bilingualTranslationRun">();
+const actorFor = (id: typeof runId) =>
+  createRootRunActor(
+    {
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+      runId: id,
+    },
+    brandPersistedBilingualTranslationRunId,
+    database,
+  );
+const actor = actorFor(runId);
 const outputVersionId = createSafeId<"entityVersion">();
 
 let settingsSpy: Mock<typeof aiConfigLoader.loadOrgAISettings>;
 let translateSpy: Mock<typeof bilingualAI.translateBatch>;
 let writeSpy: Mock<typeof versionWriter.createEntityVersionFromBuffer>;
 
-const readRun = async () =>
+const readRun = async (id = runId) =>
   (
     await testDb
       .select()
       .from(bilingualTranslationRuns)
-      .where(eq(bilingualTranslationRuns.id, runId))
+      .where(eq(bilingualTranslationRuns.id, id))
       .limit(1)
   ).at(0);
 
@@ -183,8 +191,12 @@ beforeEach(async () => {
     });
   });
   fakeS3.requests.length = 0;
+  await seedRun(runId);
+});
+
+const seedRun = async (id: typeof runId) => {
   await testDb.insert(bilingualTranslationRuns).values({
-    id: runId,
+    id,
     organizationId: ids.orgA,
     workspaceId: ids.wsA1,
     entityId: ids.entityA1,
@@ -201,8 +213,8 @@ beforeEach(async () => {
     id: createSafeId<"bilingualTranslationRow">(),
     organizationId: ids.orgA,
     workspaceId: ids.wsA1,
-    runId,
-    rowId: "row-1",
+    runId: id,
+    rowId: sourceBlock.id,
     ordinal: 0,
     kind: "paragraph",
     disposition: "translate",
@@ -210,16 +222,16 @@ beforeEach(async () => {
     sourceText: "The parties agree.",
     status: "pending",
   });
-});
+};
 
 afterEach(async () => {
   mock.restore();
   await testDb
     .delete(bilingualTranslationRows)
-    .where(eq(bilingualTranslationRows.runId, runId));
+    .where(inArray(bilingualTranslationRows.runId, [runId, retryId]));
   await testDb
     .delete(bilingualTranslationRuns)
-    .where(eq(bilingualTranslationRuns.id, runId));
+    .where(inArray(bilingualTranslationRuns.id, [runId, retryId]));
   await testDb
     .insert(member)
     .values(originalOrganizationMember)
@@ -279,6 +291,54 @@ describe("bilingual run", () => {
       .set({ role: "external" })
       .where(eq(member.id, ids.memberA1org));
     await expectStoppedBeforeReading();
+  });
+
+  test("nothing applied fails the run and a new run translates the row again", async () => {
+    const run = async (id: typeof runId) =>
+      await processBilingualRun(
+        actorFor(id),
+        testModelAdmission(actor.organizationId),
+        SHAREPOINT_LINKED_WRITE_GATE,
+      );
+    const rows = async (id: typeof runId) =>
+      await testDb
+        .select({
+          status: bilingualTranslationRows.status,
+          target: bilingualTranslationRows.targetText,
+        })
+        .from(bilingualTranslationRows)
+        .where(eq(bilingualTranslationRows.runId, id));
+    await testDb
+      .update(bilingualTranslationRows)
+      .set({ rowId: "missing-paragraph" })
+      .where(eq(bilingualTranslationRows.runId, runId));
+    await run(runId);
+    expect(await readRun()).toMatchObject({
+      status: "failed",
+      errorCode: "apply_failed",
+      completed: 0,
+      outputEntityVersionId: null,
+    });
+    expect(await rows(runId)).toEqual([{ status: "failed", target: null }]);
+    expect(translateSpy).toHaveBeenCalledTimes(1);
+    expect(writeSpy).not.toHaveBeenCalled();
+
+    await seedRun(retryId);
+    await run(retryId);
+    expect(translateSpy).toHaveBeenCalledTimes(2);
+    expect(writeSpy).toHaveBeenCalledTimes(1);
+    expect(await readRun(retryId)).toMatchObject({
+      status: "completed",
+      completed: 1,
+      outputEntityVersionId: outputVersionId,
+    });
+    expect(await rows(retryId)).toEqual([
+      { status: "translated", target: "[target] The parties agree." },
+    ]);
+    const output =
+      writeSpy.mock.calls.at(0)?.[0].buffer ?? panic("Missing output");
+    const saved = await FolioDocxReviewer.fromBuffer(output);
+    expect(saved.getContentAsText()).toContain("[target] The parties agree.");
   });
 
   test("a run completes while its requester keeps access", async () => {
