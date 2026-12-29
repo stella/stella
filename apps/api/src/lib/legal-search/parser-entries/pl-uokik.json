@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_UOKIK",
   "key": "pl-uokik",
-  "parserVersion": 51,
+  "parserVersion": 52,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."
+    "reason": "A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin; only block boundaries in block text change and they have no feature storage of their own."
   }
 }

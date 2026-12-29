@@ -145,7 +145,9 @@ export const CAPABILITY_CACHE_EXCLUSIONS = [
   ...CI_GENERATED_OUTPUTS.cliRuntime.map((file) => `!${file}` as const),
 ] as const;
 
-/** Travels with the outputs as a Turbo output; ignored and never an input. */
+/** Travel with the outputs as Turbo outputs; ignored and never inputs. */
+export const MCP_APPS_RECORD =
+  "packages/mcp-apps/.cache/generated-records/mcp-apps.json";
 export const CAPABILITY_RUNTIME_RECORD =
   "apps/api/.cache/generated-records/capability-runtime.json";
 

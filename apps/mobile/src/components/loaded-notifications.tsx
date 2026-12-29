@@ -398,6 +398,11 @@ const useNotificationMessage = (
         actorName: parameter("actorName"),
         bdi,
       });
+    case NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED:
+      return t.rich("inboundEmailRefused", {
+        actorName: parameter("actorName"),
+        bdi,
+      });
     case NOTIFICATION_KIND.REQUEST_ACCEPTED:
       return t.rich("requestAccepted", {
         actorName: parameter("actorName"),

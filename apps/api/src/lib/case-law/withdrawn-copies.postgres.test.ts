@@ -317,14 +317,15 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
           enabled: false,
         });
         await planDb.execute(sql`
+          -- Keep 500-id lookups selective and all three tables above the sequential scan threshold.
           INSERT INTO case_law_decisions
             (id, source_id, case_number, court, country, language, fulltext, text_withdrawn_at)
           SELECT gen_random_uuid(), ${source}, n::text, 'Fixture', 'POL', 'pl',
-            repeat('Judgment. ', 120), CASE WHEN n % 10 = 0 THEN now() END
-          FROM generate_series(1, 20000) n`);
+            repeat('Judgment. ', 120), CASE WHEN n % 6 = 0 THEN now() END
+          FROM generate_series(1, 6000) n`);
         await planDb.execute(sql`
           INSERT INTO case_law_removed_decisions (decision_id)
-          SELECT gen_random_uuid() FROM generate_series(1, 2000)`);
+          SELECT gen_random_uuid() FROM generate_series(1, 1500)`);
         await planDb.execute(sql`
           INSERT INTO case_law_decision_aliases
             (retired_decision_id, canonical_decision_id, pair_kind)
@@ -332,7 +333,7 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
           FROM (
             SELECT id, case_number, lead(id) OVER (ORDER BY case_number::int) AS canonical
             FROM case_law_decisions WHERE source_id = ${source}
-          ) pairs WHERE case_number::int % 10 = 9`);
+          ) pairs WHERE case_number::int % 6 = 5`);
         await client.unsafe(
           "ANALYZE case_law_decisions, case_law_removed_decisions, case_law_decision_aliases",
         );

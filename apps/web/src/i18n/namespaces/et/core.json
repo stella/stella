@@ -734,6 +734,7 @@
       "mcpOAuthRegistrationAnswerUnusable": "Selle ühenduse taga olev teenus andis vastuse, mida rakendus stella ei saa kasutada. Paluge administraatoril see ühendus üle vaadata.",
       "mcpOAuthRegistrationRefused": "Selle ühenduse taga olev teenus keeldus rakendust stella registreerimast. Paluge administraatoril see ühendus üle vaadata.",
       "notOrganizationMember": "Te ei ole selle organisatsiooni liige.",
+      "numberSeriesNextNumbersUsed": "Järgmised 1000 numbrit alates sellest on juba kasutatud. Jätkake suuremast numbrist.",
       "organizationDataBoxLimitReached": "See organisatsioon on jõudnud andmepostkastide piirini. Eemaldage üks andmepostkast enne uue lisamist.",
       "organizationDataBoxesChanged": "Organisatsiooni andmepostkastid on vahepeal muutunud. Laadige leht uuesti ja proovige uuesti.",
       "organizationLastOwner": "Organisatsioonil peab olema omanik. Andke esmalt omandiõigus üle.",

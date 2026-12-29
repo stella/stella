@@ -36,8 +36,9 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { DesktopConnectionGroup } =
-  await import("@/features/desktop/desktop-connection-card");
-const { desktopPresenceOptions } = await import("./desktop-presence");
+  await import("@/routes/_protected.settings/-components/account/connections/desktop-connection-card");
+const { desktopPresenceOptions } =
+  await import("@/features/desktop/desktop-presence");
 const desktopBridge = await import("@/lib/desktop-bridge");
 const userToast = await import("@/lib/errors/user-toast");
 const { AuthenticatedUserProvider } =
@@ -112,18 +113,32 @@ const mountCard = (presence: DesktopPresence) => {
   );
 };
 
+const openDesktop = async (view: ReturnType<typeof mountCard>) => {
+  const trigger = view.getByRole("button", { name: /stella desktop/iu });
+  if (trigger.getAttribute("aria-expanded") !== "true") {
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+  }
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+};
+
 test.each([PRESENCE_FIXTURES.none, PRESENCE_FIXTURES.current])(
   "setup keeps the connection action separate from the installers for %o",
-  (presence) => {
+  async (presence) => {
     spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
     const view = mountCard(presence);
     const account = messages.settings.account;
     const group = within(
       view.getByRole("region", {
-        name: account.security.desktopApp,
+        name: messages.settings.connections.computer,
       }),
     );
-    const rows = group.getAllByRole("listitem");
+    expect(group.queryByRole("link")).toBeNull();
+    await openDesktop(view);
+    const rows = within(
+      group.getAllByRole("list").at(-1) ?? group.getByRole("list"),
+    ).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     const [connection, downloads] = rows;
     if (!connection || !downloads) {
@@ -173,6 +188,13 @@ test.each(
     // The bridge keeps a captured challenge per page; this case has none.
     spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
     const view = mountCard(PRESENCE_FIXTURES[presence]);
+    if (presence !== "outdated") {
+      await openDesktop(view);
+    } else {
+      expect(
+        view.getByText(messages.settings.account.desktopCardOutdatedTitle),
+      ).toBeDefined();
+    }
     const connect = view.getByRole("button", {
       name: messages.settings.account.desktopConnectInstalled,
     });
@@ -193,9 +215,10 @@ test.each(
   },
 );
 
-test("a linked app shows the computer it runs on, and nothing when it named none", () => {
+test("a linked app shows the computer it runs on, and nothing when it named none", async () => {
   spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
   const named = mountCard(PRESENCE_FIXTURES.current);
+  await openDesktop(named);
   expect(named.container.textContent).toContain(
     "Computer: \u2068Example Laptop\u2069",
   );
@@ -204,6 +227,7 @@ test("a linked app shows the computer it runs on, and nothing when it named none
     type: "current",
     desktop: { ...desktop, deviceName: null },
   });
+  await openDesktop(unnamed);
   expect(unnamed.container.textContent).not.toContain("Computer:");
 });
 

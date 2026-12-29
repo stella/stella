@@ -56,6 +56,7 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed .ts/.tsx fil
     "ui-usage-ledger",
     "env-usages",
     "child-output-buffer",
+    "root-check-closure",
     "install-free-ci",
     "result-boundary",
     "ratchet-changed-files",
@@ -680,6 +681,7 @@ test.each([
     "packages/a/src/a.ts",
   ],
   ["api-test-timeouts", "apps/api/src/a.test.ts", "apps/api/src/a.ts"],
+  ["root-check-closure", "scripts/ratchet.ts", "apps/api/scripts/a.ts"],
   ["install-free-ci", "scripts/diff-scoped-steps.ts", "apps/web/src/a.ts"],
   [
     "ci-gate-coverage",
@@ -1160,6 +1162,9 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
     git(["init", "-q"]);
     git(["config", "user.email", "test@example.com"]);
     git(["config", "user.name", "Test"]);
+    mkdirSync(path.join(tempRepo, "scripts"));
+    const script = path.join(tempRepo, "scripts/guard.ts");
+    writeFileSync(script, 'import "./old";\nexport const limit = 1;\n');
     writeFileSync(path.join(tempRepo, "README.md"), "hello\n");
     git(["add", "."]);
     git(["commit", "-q", "-m", "init"]);
@@ -1212,6 +1217,33 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "verify --fast: not seen here, only in CI: unchanged callers of a function that now returns a Result",
       "verify --fast: not seen here, only in CI: environment keys that nothing reads",
     ]);
+
+    const closure = () => {
+      const diff = collectFastPreflightDiff(tempRepo, baseSha);
+      return planFastPreflightSteps(diff.changedFiles, diff.base, diff.context)
+        .filter((step) => step.id === "root-check-closure")
+        .map((step) => step.command);
+    };
+    writeFileSync(script, 'import "./old";\nexport const limit = 2;\n');
+    expect(closure()).toEqual([]);
+    const command = [
+      "bun",
+      "test",
+      "scripts/ci-root-checks.test.ts",
+      "-t",
+      "narrow Bun root checks declare their static module closure and file readers",
+    ];
+    writeFileSync(script, 'import "./new";\n');
+    expect(closure()).toEqual([command]);
+    writeFileSync(script, 'import "./old";\nexport const limit = 1;\n');
+    writeFileSync(
+      path.join(tempRepo, "scripts/new.ts"),
+      'export * from "./guard";\n',
+    );
+    expect(closure()).toEqual([command]);
+    rmSync(path.join(tempRepo, "scripts/new.ts"));
+    rmSync(script);
+    expect(closure()).toEqual([command]);
   } finally {
     rmSync(tempRepo, { recursive: true, force: true });
   }

@@ -25,6 +25,7 @@ import {
 import { useOpenChatInInspector } from "@/components/chat/use-request-chat-about";
 import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import {
   PLAYBOOK_BUILDER_SKILL_NAME,
   setThreadActiveSkill,
@@ -40,7 +41,6 @@ import { PlaybooksPageView } from "@/features/knowledge/views/playbooks/playbook
 import { usePermissions } from "@/hooks/use-permissions";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -118,7 +118,7 @@ export const PlaybookList = ({
   // Nothing is created here: the chat's first save creates the playbook.
   // The chat resolves the skill's title when it renders.
   const buildWithAi = () => {
-    const threadId = createChatThreadId();
+    const threadId = startChatThread();
     setThreadActiveSkill(
       { scope: "global", threadId },
       { skillName: PLAYBOOK_BUILDER_SKILL_NAME },

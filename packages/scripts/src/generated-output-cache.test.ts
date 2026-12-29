@@ -352,6 +352,36 @@ test("current outputs stay readable until new ones replace what differs", async 
   }
 });
 
+test("an absent output never makes another one vanish", async () => {
+  const files = [
+    "generated/index.txt",
+    "generated/parts/old.txt",
+    "generated/parts/same.txt",
+  ];
+  for (const absent of files) {
+    const { at, forgetStore, inode, root, run, seen, text } =
+      await besideFixture();
+    try {
+      const kept = files.filter((file) => file !== absent);
+      const before = kept.map(inode);
+      await rm(at(absent));
+      await forgetStore();
+      await run();
+      expect(seen.at(-1), absent).toEqual({
+        value: absent === "generated/index.txt" ? undefined : "old",
+        old: absent !== "generated/parts/old.txt",
+      });
+      expect(await text(absent), absent).toBe(
+        absent.endsWith("same.txt") ? "same" : "old",
+      );
+      // The files that were there were never replaced either.
+      expect(kept.map(inode), absent).toEqual(before);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
+
 test("a restored record keeps its outputs without generating or writing", async () => {
   const { forgetStore, inode, record, root, run, seen } = await besideFixture();
   try {

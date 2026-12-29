@@ -390,6 +390,7 @@ const removableNumber = async (
           organizationId: invoice.organizationId,
           invoiceId: invoice.id,
           documentType: invoice.documentType,
+          sellerProfileId: invoice.sellerProfileId,
           invoiceNumber: invoice.invoiceNumber,
         }),
 });
@@ -777,6 +778,7 @@ export const deleteInvoiceAsAllowed = async (
             organizationId,
             invoiceId,
             documentType: invoice.documentType,
+            sellerProfileId: invoice.sellerProfileId,
             invoiceNumber: invoice.invoiceNumber,
           },
           recordAuditEvent,

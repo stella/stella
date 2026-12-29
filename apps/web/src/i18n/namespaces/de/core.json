@@ -734,6 +734,7 @@
       "mcpOAuthRegistrationAnswerUnusable": "Der Dienst hinter diesem Connector hat eine Antwort gesendet, die stella nicht verwenden kann. Bitten Sie einen Administrator, diesen Connector zu prüfen.",
       "mcpOAuthRegistrationRefused": "Der Dienst hinter diesem Connector hat die Registrierung von stella abgelehnt. Bitten Sie einen Administrator, diesen Connector zu prüfen.",
       "notOrganizationMember": "Sie sind kein Mitglied dieser Organisation.",
+      "numberSeriesNextNumbersUsed": "Die nächsten 1000 Nummern ab hier sind bereits vergeben. Setzen Sie mit einer höheren fort.",
       "organizationDataBoxLimitReached": "Diese Organisation hat die Höchstzahl an Databoxen erreicht. Entfernen Sie eine Databox, bevor Sie eine weitere hinzufügen.",
       "organizationDataBoxesChanged": "Die Databoxen der Organisation wurden zwischenzeitlich geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
       "organizationLastOwner": "Eine Organisation braucht einen Eigentümer. Übertragen Sie zuerst die Eigentümerschaft.",

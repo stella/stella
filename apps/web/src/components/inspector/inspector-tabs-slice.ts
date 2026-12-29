@@ -39,6 +39,7 @@ import {
   requestMarkdownDraftLeave,
 } from "@/components/inspector/markdown-drafts";
 import { getInspectorView } from "@/components/inspector/view-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
 import {
   adoptLegalDocumentChatThread,
@@ -46,7 +47,6 @@ import {
 } from "@/features/chat/legal-document-chat-threads";
 import { documentOpenTiming } from "@/lib/analytics/document-open-timing";
 import { normalizeOptionalArray } from "@/lib/arrays";
-import { createChatThreadId } from "@/lib/chat-thread-ref";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 import { isEmailFile } from "@/lib/consts";
 import { createUuid } from "@/lib/uuid";
@@ -341,7 +341,7 @@ const resolveChatTabThreadId = ({
   id,
 }: ChatTabThreadIdArgs): ChatThreadId => {
   if (activeLegalKey === undefined) {
-    return id ?? createChatThreadId();
+    return id ?? startChatThread();
   }
   if (id === undefined) {
     return ensureLegalDocumentChatThread({ documentKey: activeLegalKey });
@@ -751,7 +751,7 @@ export const createInspectorTabsSlice = (
           {
             type: "external",
             id,
-            chatThreadId: createChatThreadId(),
+            chatThreadId: startChatThread(),
             label: label ?? fallbackLabel,
             connectorSlug,
             iconHref,

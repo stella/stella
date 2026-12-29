@@ -1078,14 +1078,15 @@ pub async fn account_record_use(
     return Err("account activity is not available in this window".into());
   }
   let previous = current(&state).await?;
-  let request = foreground_account(&state).await?;
-  let changed = previous.as_ref().map(|account| &account.credential.key)
-    != request
-      .as_ref()
-      .map(|request| &request.account.credential.key);
+  let request = foreground_account(&state).await.inspect_err(|error| {
+    if let Some(notice) = AccountNotice::after_failure(error) {
+      notify(&app, notice);
+    }
+  })?;
+  let notice = AccountNotice::after_use(previous.as_ref(), request.as_deref());
   drop(request);
-  if changed {
-    notify(&app);
+  if let Some(notice) = notice {
+    notify(&app, notice);
   }
   Ok(())
 }
@@ -1324,7 +1325,49 @@ pub(crate) fn observe_link(app: &tauri::AppHandle, observation: LinkObservation)
   }
 }
 
-pub fn notify(app: &tauri::AppHandle) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AccountNotice {
+  CredentialRenewed,
+  AccountChanged,
+}
+
+impl AccountNotice {
+  fn after_use(
+    previous: Option<&LinkedAccount>,
+    current: Option<&LinkedAccount>,
+  ) -> Option<Self> {
+    match (previous, current) {
+      (None, None) => None,
+      (Some(before), Some(after))
+        if before.current_account() == after.current_account() =>
+      {
+        (before.credential.key != after.credential.key)
+          .then_some(Self::CredentialRenewed)
+      }
+      _ => Some(Self::AccountChanged),
+    }
+  }
+
+  fn after_failure(error: &str) -> Option<Self> {
+    (error == crate::registry::not_connected() || error == keychain_clear_failed())
+      .then_some(Self::AccountChanged)
+  }
+
+  /// A successor key changes how the next request is signed, not who owns
+  /// work in progress. Refresh rights without unloading that work.
+  pub(crate) fn deliver(self, changed: impl FnOnce()) {
+    match self {
+      Self::CredentialRenewed => crate::feature_access::refresh_now(),
+      Self::AccountChanged => changed(),
+    }
+  }
+}
+
+pub(crate) fn notify(app: &tauri::AppHandle, notice: AccountNotice) {
+  notice.deliver(|| account_changed(app));
+}
+
+fn account_changed(app: &tauri::AppHandle) {
   use tauri::Manager;
   observe_link(app, LinkObservation::LinkReplaced);
   if let (Some(sessions), Some(account)) = (
@@ -1576,7 +1619,7 @@ pub async fn account_disconnect(
   *shared_browser_connection()
     .lock()
     .map_err(with_cause_logged("Desktop connection is unavailable"))? = None;
-  notify(&app);
+  notify(&app, AccountNotice::AccountChanged);
   // The Local MCP settings show the signed-in account's sources and token.
   crate::local_mcp_settings::notify_changed(&app);
   Ok(LocalAccountFiles::after(&transcripts, &learned))
@@ -2541,7 +2584,7 @@ impl IssuedCredential<'_> {
       self.revoke().await?;
       return Err(error);
     }
-    notify(self.app);
+    notify(self.app, AccountNotice::AccountChanged);
     // Approved in the browser, which still covers the app: setup goes on
     // where the person started it.
     crate::onboarding::raise_if_open(self.app);
@@ -3642,6 +3685,34 @@ mod tests {
     server.abort();
   }
 
+  #[test]
+  fn account_changes_still_unload_work_even_if_the_key_matches() {
+    let owner = fixture("same", 60);
+    assert_eq!(
+      AccountNotice::after_failure(&crate::registry::not_connected()),
+      Some(AccountNotice::AccountChanged)
+    );
+    assert_eq!(
+      AccountNotice::after_failure(&keychain_clear_failed()),
+      Some(AccountNotice::AccountChanged)
+    );
+    assert_eq!(AccountNotice::after_failure("offline"), None);
+    assert_eq!(AccountNotice::after_use(Some(&owner), Some(&owner)), None);
+    assert_eq!(AccountNotice::after_use(None, None), None);
+    let mut member = owner.clone();
+    member.identity.user_id.push('2');
+    let mut organization = owner.clone();
+    organization.identity.organization_id.push('2');
+    let mut server = owner.clone();
+    server.api_base_url = "https://other.example".into();
+    for next in [Some(&member), Some(&organization), Some(&server), None] {
+      assert_eq!(
+        AccountNotice::after_use(Some(&owner), next),
+        Some(AccountNotice::AccountChanged)
+      );
+    }
+  }
+
   #[tokio::test]
   async fn accepted_credential_rotation_keeps_the_device_key() {
     let original = fixture("stella_dr_original", 60);
@@ -3653,12 +3724,33 @@ mod tests {
     let transport = QueuedRenewal::new(vec![Ok(renewal_reply(&original))]);
     let rotated = rotate_account(
       &mut store,
-      original,
+      original.clone(),
       "stella_dr_successor".into(),
       &transport,
     )
     .await
     .unwrap();
+    let notice = AccountNotice::after_use(Some(&original), Some(&rotated)).unwrap();
+    assert_eq!(notice, AccountNotice::CredentialRenewed);
+    use crate::feature_gate::{DesktopFeature, FeatureGates, answered};
+    let gates = FeatureGates::default();
+    let feature = DesktopFeature::Dictation;
+    let namespace = original.local_data_namespace();
+    gates
+      .install(
+        gates.generation().unwrap(),
+        answered(&namespace, [feature].into()),
+      )
+      .unwrap();
+    let binding = gates.account_binding(feature).unwrap();
+    notice.deliver(|| {
+      gates.invalidate();
+    });
+    assert_eq!(gates.account_binding(feature), Some(binding));
+    assert_eq!(
+      crate::document_sessions::AccountOwner::for_account(&original),
+      crate::document_sessions::AccountOwner::for_account(&rotated)
+    );
     assert_eq!(rotated.credential.key, "stella_dr_successor");
     assert_eq!(rotated.device_key.thumbprint().unwrap(), jkt);
     assert_eq!(

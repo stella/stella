@@ -106,6 +106,7 @@ import { mobileUpdateScalingScenario } from "./mobile-updates";
 import { myLawSuggestionsScalingScenario } from "./my-law-suggestions";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
 import { notificationsScalingScenario } from "./notifications";
+import { numberSeriesPreviewScalingScenario } from "./number-series-preview";
 import { organizationAuditExportScalingScenario } from "./organization-audit-export";
 import { organizationCreateScalingScenario } from "./organization-create";
 import { organizationGroupScalingScenarios } from "./organization-groups";
@@ -208,6 +209,7 @@ const measuredApiScenarios = [
   ...skillPublicationScalingScenarios,
   organizationCreateScalingScenario,
   ...organizationGroupScalingScenarios,
+  numberSeriesPreviewScalingScenario,
   matterVocabularyScalingScenario,
   verifyQuoteApiScalingScenario,
   citationCheckApiScalingScenario,

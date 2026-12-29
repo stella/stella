@@ -441,7 +441,7 @@ pub fn start(
       let Some(gates) = app.try_state::<FeatureGates>() else {
         return;
       };
-      let Some(generation) = gates.generation() else {
+      let Some(version) = gates.read_version() else {
         return;
       };
       let read = current_decision(&app).await;
@@ -458,7 +458,7 @@ pub fn start(
         }
       };
       if let Some(decision) = decision
-        && let Some(changed) = gates.install(generation, decision)
+        && let Some(changed) = gates.install_read(version, decision)
       {
         // Before any toggle is applied, so a decision is kept before the
         // process can end.

@@ -26,6 +26,7 @@ export type SettingsGate =
   | "billing"
   | "browserExtension"
   | "browserSites"
+  | "addService"
   | "citationCheck"
   | "dataBoxes"
   | "deleteOrganization"
@@ -145,10 +146,37 @@ export const SETTINGS_MENU = [
         to: "/settings/account/connections",
         labelKey: "settings.connections.title",
         finds: [
-          { labelKey: "agentSetup.title" },
+          {
+            labelKey: "agentSetup.title",
+            shownAs: "settings.connections.connectedAppsTitle",
+            names: ["Claude", "ChatGPT"],
+          },
+          {
+            labelKey: "settings.connections.developerTitle",
+            names: ["Claude Code", "Codex"],
+          },
           { labelKey: "settings.connections.integrationsTitle" },
-          { labelKey: "sharepoint.title", gate: "sharepoint" },
-          { labelKey: "settings.connections.connectedAppsTitle" },
+          {
+            labelKey: "settings.connections.browseIntegrations",
+            words: ["settings.connections.integrationsDescription"],
+            gate: "addService",
+          },
+          {
+            labelKey: "sharepoint.title",
+            shownAs: "settings.connections.filesElsewhere",
+            names: ["Microsoft 365"],
+            gate: "sharepoint",
+          },
+          {
+            labelKey: "settings.connections.connectedAppsTitle",
+            words: [
+              "settings.connections.accessLimit",
+              "settings.connections.hasAccess",
+              "settings.connections.restricted",
+              "consent.unverifiedNamed",
+              "consent.unverifiedExplanation",
+            ],
+          },
           {
             labelKey: "settings.connections.browserExtensionTitle",
             gate: "browserExtension",
@@ -159,7 +187,10 @@ export const SETTINGS_MENU = [
           },
           { labelKey: "settings.connections.mcpTitle" },
           { labelKey: "settings.connections.cliTitle", names: ["CLI"] },
-          { labelKey: "settings.account.security.desktopApp" },
+          {
+            labelKey: "settings.account.security.desktopApp",
+            words: ["settings.connections.computer"],
+          },
         ],
       },
       {
@@ -339,13 +370,24 @@ export const SETTINGS_MENU = [
                       "Gemini",
                       "Mistral",
                     ],
-                    words: ["organization.aiConfig.apiKey"],
+                    words: [
+                      "organization.aiConfig.apiKey",
+                      "organization.aiConfig.yourAI",
+                      "organization.aiConfig.modelsByTask",
+                      "organization.aiConfig.fromStella",
+                      "organization.aiConfig.ownProvider",
+                    ],
                     gate: "providerSettings",
                   },
                   {
                     labelKey: "settings.organization.aiPage.services",
                     names: ["DeepL", "Tavily", "Jina"],
-                    words: ["workspaces.overview.activity.targets.translation"],
+                    words: [
+                      "workspaces.overview.activity.targets.translation",
+                      "settings.organization.aiPage.translateDocuments",
+                      "settings.organization.aiPage.searchWeb",
+                      "settings.organization.aiPage.readPages",
+                    ],
                     gate: "providerSettings",
                   },
                   {

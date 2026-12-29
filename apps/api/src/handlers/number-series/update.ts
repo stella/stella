@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 
-import { numberSeries, numberSeriesCounters } from "@/api/db/schema";
+import { numberSeries } from "@/api/db/schema";
 import {
   numberSeriesParams,
   updateNumberSeriesBody,
@@ -10,9 +10,15 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
+  changeNextSequence,
+  hasGivenNumbers,
+} from "@/api/lib/billing/next-number";
+import {
   MAX_NUMBER_SERIES_SEQUENCE_DIGITS,
   validateNumberPattern,
 } from "@/api/lib/billing/number-pattern";
+import { readIssueDay } from "@/api/lib/billing/number-series";
+import { lockNumberSeriesSettings } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
 
@@ -27,7 +33,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Update an active number series. Pattern and padding lock after first allocation.",
+    "Update an active number series. Pattern and padding lock after first allocation. nextSequence sets the number the current period counts on from; preview it first with number-series.draft.preview.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -53,9 +59,10 @@ export default createSafeRootHandler(
         if (!target) {
           return { status: "not_found" } as const;
         }
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${session.activeOrganizationId}:number-series:${target.documentType}`}, 0))`,
-        );
+        await lockNumberSeriesSettings(tx, {
+          organizationId: session.activeOrganizationId,
+          documentType: target.documentType,
+        });
         const rows = await tx
           .select({
             id: numberSeries.id,
@@ -128,25 +135,37 @@ export default createSafeRootHandler(
             message: validation.error.message,
           } as const;
         }
-        if (pattern !== current.pattern || padding !== current.padding) {
-          const used = await tx
-            .select({ seriesId: numberSeriesCounters.seriesId })
-            .from(numberSeriesCounters)
-            .where(
-              and(
-                eq(numberSeriesCounters.seriesId, current.id),
-                eq(
-                  numberSeriesCounters.organizationId,
-                  session.activeOrganizationId,
-                ),
-              ),
-            )
-            .limit(1);
-          if (used.length > 0) {
-            return { status: "allocated" } as const;
-          }
+        const before = {
+          ...current,
+          organizationId: session.activeOrganizationId,
+          documentType: target.documentType,
+        };
+        const templateChanged =
+          pattern !== current.pattern || padding !== current.padding;
+        if (templateChanged && (await hasGivenNumbers(tx, before))) {
+          return { status: "allocated" } as const;
         }
-        const changedFields = Object.keys(updates);
+        const sequence = await changeNextSequence(tx, {
+          before,
+          after: {
+            ...before,
+            pattern,
+            padding,
+            sellerProfileId:
+              body.sellerProfileId === undefined
+                ? current.sellerProfileId
+                : body.sellerProfileId,
+          },
+          issuedAt: await readIssueDay(tx, session.activeOrganizationId),
+          nextSequence: body.nextSequence,
+        });
+        if (sequence.isErr()) {
+          return { status: "refused", error: sequence.error } as const;
+        }
+        const changedFields = [
+          ...Object.keys(updates),
+          ...(sequence.value === null ? [] : ["nextSequence"]),
+        ];
         if (changedFields.length === 0) {
           return { status: "updated", id: current.id } as const;
         }
@@ -170,6 +189,9 @@ export default createSafeRootHandler(
           resourceId: row.id,
           workspaceId: null,
           metadata: { changedFields },
+          ...(sequence.value === null
+            ? {}
+            : { changes: { nextSequence: sequence.value } }),
         });
         return { status: "updated", id: row.id } as const;
       }),
@@ -200,6 +222,8 @@ export default createSafeRootHandler(
               "A default number series already exists for this seller scope",
           }),
         );
+      case "refused":
+        return Result.err(result.error);
       case "allocated":
         return Result.err(
           new HandlerError({

@@ -9,7 +9,7 @@ import type { InvoiceDocumentType } from "@/components/billing/invoice-document-
 
 import { invoiceTakesPayments } from "./invoice-payments.logic";
 
-type InvoiceBalance = {
+export type InvoiceBalance = {
   id: string;
   dueDate: string | null;
   currency: string;
@@ -78,6 +78,14 @@ export const matterOutstanding = (
   if (owed.some((invoice) => invoice.matterShare !== invoice.totalAmount)) {
     return { type: "unknown" };
   }
+  const refunds = matterRefunds(invoices);
+  const totals = invoiceReceivableAging(owed, today);
+  return totals && refunds
+    ? { type: "known", ...totals, refunds }
+    : { type: "unknown" };
+};
+
+export const matterRefunds = (invoices: readonly InvoiceBalance[]) => {
   // The original already accounts for credits and recorded refunds. The
   // open amount on an individual credit note is not a second balance.
   const excesses = [];
@@ -99,7 +107,7 @@ export const matterOutstanding = (
       invoice.outstandingAmount !== 0 ||
       paidAmount - settlement.refundAmount > totalAmount
     ) {
-      return { type: "unknown" };
+      return null;
     }
     excesses.push({
       currency,
@@ -107,9 +115,5 @@ export const matterOutstanding = (
       refundAmount: settlement.refundAmount,
     });
   }
-  const refunds = invoiceOverpaymentTotals(excesses);
-  const totals = invoiceReceivableAging(owed, today);
-  return totals && refunds
-    ? { type: "known", ...totals, refunds }
-    : { type: "unknown" };
+  return invoiceOverpaymentTotals(excesses);
 };

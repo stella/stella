@@ -220,6 +220,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-correspondence-drop-reason-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-data-box-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -3551,6 +3556,11 @@
   },
   {
     "id": "repairs-corpus-projection-offline-fault-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-correspondence-drop-reason-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

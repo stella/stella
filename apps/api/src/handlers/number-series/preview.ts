@@ -1,24 +1,22 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { renderMatterReference } from "@stll/api-contract";
 import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
-import { nextNumberSequence } from "@stll/api-contract/number-sequence";
 
-import { numberSeriesAllocations, numberSeriesCounters } from "@/api/db/schema";
 import { numberSeriesParams } from "@/api/handlers/number-series/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { toNumberPatternScopeKey } from "@/api/lib/billing/number-pattern";
-import { numberSeriesExhausted } from "@/api/lib/billing/number-series";
+import {
+  readLastSequence,
+  readNextNumber,
+} from "@/api/lib/billing/next-number";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
   effect: "unverified",
   contract: "patch",
   description:
-    "Preview the next number for a date without reserving it. A concurrent issue can change the result.",
+    "Preview the next number for a date without reserving it: the one an invoice issued now would get, after numbers already used. variesBySeller says that a seller this series numbers already used it and gets a later one. A concurrent issue can change the result.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -50,9 +48,11 @@ export default createSafeRootHandler(
         const series = await tx.query.numberSeries.findFirst({
           columns: {
             id: true,
+            organizationId: true,
             documentType: true,
             pattern: true,
             padding: true,
+            sellerProfileId: true,
           },
           where: {
             id: { eq: params.numberSeriesId },
@@ -63,59 +63,14 @@ export default createSafeRootHandler(
         if (!series) {
           return { status: "not_found" } as const;
         }
-        const periodKey = toNumberPatternScopeKey({
-          pattern: series.pattern,
-          now: issuedAt,
-          timeZone: "UTC",
+        const next = await readNextNumber(tx, {
+          series,
+          issuedAt,
+          lastValue: await readLastSequence(tx, { series, issuedAt }),
         });
-        const counter = await tx
-          .select({ lastValue: numberSeriesCounters.lastValue })
-          .from(numberSeriesCounters)
-          .where(
-            and(
-              eq(numberSeriesCounters.seriesId, series.id),
-              eq(
-                numberSeriesCounters.organizationId,
-                session.activeOrganizationId,
-              ),
-              eq(numberSeriesCounters.periodKey, periodKey),
-            ),
-          )
-          .limit(1);
-        const seq = nextNumberSequence(counter.at(0)?.lastValue ?? 0);
-        if (seq === null) {
-          return { status: "exhausted" } as const;
-        }
-        const number = renderMatterReference({
-          now: issuedAt,
-          pattern: series.pattern,
-          padding: series.padding,
-          seq,
-          timeZone: "UTC",
-        });
-        const existing = await tx
-          .select({ number: numberSeriesAllocations.number })
-          .from(numberSeriesAllocations)
-          .where(
-            and(
-              eq(
-                numberSeriesAllocations.organizationId,
-                session.activeOrganizationId,
-              ),
-              eq(numberSeriesAllocations.documentType, series.documentType),
-              eq(numberSeriesAllocations.number, number),
-            ),
-          )
-          .limit(1);
-        return {
-          status: "preview" as const,
-          value: {
-            seriesId: series.id,
-            number,
-            availability:
-              existing.length === 0 ? "available" : "already_allocated",
-          },
-        };
+        return next.isErr()
+          ? ({ status: "refused", error: next.error } as const)
+          : ({ status: "preview", next: next.value, id: series.id } as const);
       }),
     );
     switch (preview.status) {
@@ -123,10 +78,15 @@ export default createSafeRootHandler(
         return Result.err(
           new HandlerError({ status: 404, message: "Number series not found" }),
         );
-      case "exhausted":
-        return Result.err(numberSeriesExhausted());
+      case "refused":
+        return Result.err(preview.error);
       case "preview":
-        return Result.ok(preview.value);
+        return Result.ok({
+          seriesId: preview.id,
+          number: preview.next.number,
+          availability: preview.next.availability,
+          variesBySeller: preview.next.variesBySeller,
+        });
       default:
         preview satisfies never;
         return panic("Unhandled number series preview status");

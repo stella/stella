@@ -28,6 +28,7 @@ const task = (id: string) => ({
   matterId: "m1",
   matterName: "Matter",
   name: id,
+  updatedAt: "2026-10-20T08:00:00.000Z",
 });
 
 /** The overview over a server with `tasks` and `documents` to answer. */

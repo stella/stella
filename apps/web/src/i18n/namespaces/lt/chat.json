@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Asistentas paprašys šio adreso",
     "copy": "Nukopijuokite jam instrukcijas",
-    "description": "Klauskite Claude arba ChatGPT apie savo bylas ir dokumentus. Pasirinkite asistentą ir atsivers trumpas vadovas; tai užtruks apie minutę.",
     "instructions": "Prijunk mane prie stella, mano teisinės darbo srities. Vadovaukis DI agentų instrukcijomis adresu {guideUrl} ir naudok šį serverio adresą: {mcpUrl}",
     "openGuide": "Atidaryti vadovą: {assistant}",
     "pasteHint": "Įklijuokite jas į pokalbį su asistentu.",
-    "selfSetupHint": "Naudojate Claude Code ar Codex?",
     "title": "Naudokite stella savo DI asistente"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Kontekstas",
       "editMode": "Redagavimo režimas",
+      "mattersLoadFailed": "Nepavyko įkelti bylų",
       "mcpServers": "MCP serveriai",
       "models": "Modeliai",
       "noFiles": "Šioje byloje nėra failų",
@@ -742,6 +741,7 @@
     "newChatInSidePanel": "Naujas pokalbis pasiekiamas šoniniame skydelyje",
     "newChatRequiresMessage": "Pirmiausia išsiųskite žinutę šiame pokalbyje.",
     "nextSteps": "Tolesni žingsniai",
+    "noLongerAvailable": "Šis pokalbis nebepasiekiamas.",
     "noPromptPresetOnly": "Pranešimo nėra, tik išankstinis nustatymas",
     "noThreads": "Pokalbių dar nėra",
     "officeCitationUnavailable": "Ši citata nebepasiekiama.",
@@ -977,7 +977,6 @@
       "mattersChanged": "Bylos pasikeitė. Patikrinkite, kas turi prieigą.",
       "mattersFailed": "Nepavyko įkelti bylų.",
       "newShareRole": "Prieiga kitam bendrinimui",
-      "noLongerShared": "Šis pokalbis su jumis nebebendrinamas.",
       "onlyYou": "Šį pokalbį matote tik jūs.",
       "personalContextDetails": "Ko bendrinamas pokalbis nenaudoja",
       "personalContextOff": "Bendrinamo pokalbio atsakymai nenaudoja niekieno asmeninės atminties, kitų pokalbių, naršyklės, svetainių pastabų, jungčių, slaptų duomenų, kalendoriaus ar privačių pastabų.",

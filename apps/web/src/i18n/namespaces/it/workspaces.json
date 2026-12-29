@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Allegato rifiutato",
         "authenticationFailed": "Autenticazione della consegna non riuscita",
+        "checkUnavailable": "Non è stato ancora possibile verificare",
         "malformedMessage": "Impossibile leggere il messaggio",
         "messageTooLarge": "Messaggio troppo grande",
         "revokedAddress": "Indirizzo email revocato",
         "unauthorizedSender": "Mittente non autorizzato",
         "unknownRecipient": "Destinatario sconosciuto"
-      },
-      "title": "Consegne rifiutate"
+      }
     },
     "emptyDescription": "Le email inviate a questa pratica restano qui con i loro allegati, così nessuno deve cercarle in una casella.",
     "filers": "Archiviato da",

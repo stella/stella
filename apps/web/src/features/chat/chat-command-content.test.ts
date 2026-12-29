@@ -21,6 +21,7 @@ const MESSAGE: PersistedChatMessage = {
 
 const REQUEST = {
   browserExtension: { protocolVersion: 1, status: "checking" },
+  expectedThread: "new",
   message: { id: messageId("1"), parts: [], role: "user" },
   runId: "run-1",
   sendMode: "rawOverride",
@@ -42,6 +43,7 @@ describe("what a message's command says", () => {
         {
           ...REQUEST,
           browserExtension: { protocolVersion: 1, status: "not-installed" },
+          expectedThread: "stored",
           runId: "run-2",
         },
       ),

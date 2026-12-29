@@ -230,8 +230,9 @@ jobs:
           pr-title: "chore(deps): update dependency audit state"
           pr-body: ${{ steps.remediation.outputs.quarantined == 'true' && steps.remediation.outputs.pr_body || 'Pins available patched releases, adds temporary release-age exclusions when a security fix is still quarantined, drafts dated acceptances for remaining upstream blockers, and removes stale acceptances.' }}
 
+      # Review ends when the proposal is queued, so a queued one is not held again.
       - name: Hold quarantined remediation for publisher review
-        if: steps.remediation.outputs.changed == 'true' && steps.remediation.outputs.quarantined == 'true'
+        if: steps.remediation.outputs.changed == 'true' && steps.remediation.outputs.quarantined == 'true' && steps.decision.outputs.outcome != 'queued'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ steps.signed-commit.outputs.pull-request-number || steps.decision.outputs.pull-request-number }}

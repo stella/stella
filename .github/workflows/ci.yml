@@ -2126,24 +2126,36 @@ jobs:
       agent-sandbox-docker: ${{ steps.install.outcome == 'success' && steps.protocol.outcome == 'success' && steps.pull.outcome == 'success' && steps.image.outcome == 'success' && steps.network.outcome == 'success' && steps.canary.outcome == 'success' && steps.isolation.outcome == 'success' && steps.assert-cleanup.outcome == 'success' && steps.cleanup.outcome == 'success' && 'success' || 'failure' }}
       api-image-deps: ${{ steps.api-deps.outcome }}
     steps:
-      # Bound each attempt. Only the first may fail without failing the job.
+      # Only the first step may fail without failing the job. A slow or silent
+      # download ends after its limit and starts again on a new connection. The
+      # limit counts for each connection: the action's first attempt ends two and
+      # lets a third run, 10 to 20 seconds apart, so that one still has time for
+      # a healthy download. The second attempt runs where the first fails early.
+      # The second step gives its first one longer, for a machine that is only slow.
       - &timed_checkout
         name: Checkout
         id: checkout
         timeout-minutes: 3
         continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: &timed_inputs
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+          filter: ""
+          first-attempt-timeout-seconds: "50"
+          second-attempt-timeout-seconds: "50"
 
       - &timed_checkout_retry
         name: Retry checkout
         id: checkout-retry
         if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
         timeout-minutes: 3
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: *timed_inputs
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          persist-credentials: false
+          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+          filter: ""
+          first-attempt-timeout-seconds: "100"
 
       - &setup_bun_from_manifest
         name: Setup Bun
@@ -4796,16 +4808,22 @@ jobs:
         id: checkout
         timeout-minutes: 3
         continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: &migration_inputs
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
           persist-credentials: false
+          filter: ""
+          first-attempt-timeout-seconds: "50"
+          second-attempt-timeout-seconds: "50"
 
       - name: Retry checkout
         id: checkout-retry
         if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
         timeout-minutes: 3
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: *migration_inputs
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        with:
+          persist-credentials: false
+          filter: ""
+          first-attempt-timeout-seconds: "100"
 
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
@@ -6748,8 +6766,24 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *timed_checkout
-      - *timed_checkout_retry
+      # The shared checkout limits downloads only on Linux. Bound each native attempt here.
+      - &native_checkout
+        name: Checkout
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &native_inputs
+          persist-credentials: false
+          ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      - &native_checkout_retry
+        name: Retry checkout
+        id: checkout-retry
+        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *native_inputs
 
       - *setup_bun_package_json
 
@@ -6944,8 +6978,8 @@ jobs:
       STELLA_SIGNING_FIXTURE_PREFIX: stella-ci-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
-      - *timed_checkout
-      - *timed_checkout_retry
+      - *native_checkout
+      - *native_checkout_retry
 
       - &desktop_rust_toolchain
         name: Setup Rust
@@ -7127,8 +7161,8 @@ jobs:
       contents: read
       actions: write
     steps:
-      - *timed_checkout
-      - *timed_checkout_retry
+      - *native_checkout
+      - *native_checkout_retry
       - *desktop_rust_toolchain
       - *desktop_rust_cache
       - *desktop_rust_fetch

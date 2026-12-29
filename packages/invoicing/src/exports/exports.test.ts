@@ -159,6 +159,126 @@ describe("ABRA Flexi XML", () => {
 });
 
 describe("ISDOC", () => {
+  test("preserves every minor unit across currency scales in both XML formats", () => {
+    const maximum = Number.MAX_SAFE_INTEGER;
+    for (const [currency, value, text] of [
+      ["JPY", maximum, "9007199254740991"],
+      ["CZK", maximum - 1, "90071992547409.90"],
+      ["KWD", maximum - 1, "9007199254740.990"],
+    ] as const) {
+      for (const documentType of ["invoice", "credit_note"] as const) {
+        const credit = documentType === "credit_note";
+        const record = exportRecord({
+          currency,
+          documentType,
+          number: "1001",
+          seller: { ...DOMESTIC_INVOICE.seller, homeCurrency: currency },
+          lines: [
+            {
+              description: "Consultation",
+              netAmountMinor: cents(credit ? -value : value),
+              vatRateBps: 0,
+            },
+          ],
+        });
+        const [isdoc] = buildIsdocFiles([record]).unwrap();
+        const [ubl] = buildUblFiles([record]).unwrap();
+        expect(between(isdoc?.content ?? "", "PayableAmount")).toEqual([
+          credit ? `-${text}` : text,
+        ]);
+        expect(between(ubl?.content ?? "", "cbc:PayableAmount")).toEqual([
+          text,
+        ]);
+      }
+    }
+  });
+
+  test("the gross price of one unit matches the issued amount on both sides of a credit", async () => {
+    await assertProperty(
+      "the gross price of one unit matches the issued amount on both sides of a credit",
+      fc.property(
+        fc.oneof(fc.constant(50), fc.integer({ min: 1, max: 1_000_000 })),
+        fc.constantFrom(0, 1200, 1500, 2100, 2300),
+        (net, vatRateBps) => {
+          for (const documentType of ["invoice", "credit_note"] as const) {
+            const record = exportRecord({
+              documentType,
+              number: "1002",
+              lines: [
+                {
+                  description: "Consultation",
+                  unitPriceMinor: null,
+                  netAmountMinor: cents(
+                    documentType === "invoice" ? net : -net,
+                  ),
+                  vatRateBps,
+                },
+              ],
+            });
+            const [file] = buildIsdocFiles([record]).unwrap();
+            const xml = file?.content ?? "";
+            const prices = between(xml, "UnitPriceTaxInclusive");
+            expect(prices).toHaveLength(1);
+            expect(prices).toEqual(between(xml, "PayableAmount"));
+          }
+        },
+      ),
+    );
+  });
+
+  test("rounds a measured unit separately and refuses an unrepresentable price", () => {
+    const measured = exportRecord({
+      number: "1003",
+      lines: [
+        {
+          description: "Consultation",
+          quantity: "3.0000",
+          unit: "h",
+          unitPriceMinor: cents(50),
+          netAmountMinor: cents(150),
+          vatRateBps: 1500,
+        },
+      ],
+    });
+    const credit = exportRecord({
+      number: "1005",
+      documentType: "credit_note",
+      originalNumber: "1001",
+      lines: [
+        {
+          description: "Consultation",
+          unitPriceMinor: null,
+          netAmountMinor: cents(-50),
+          vatRateBps: 2100,
+        },
+      ],
+    });
+    const [file, reversal] = buildIsdocFiles([measured, credit]).unwrap();
+    expect(between(reversal?.content ?? "", "UnitPriceTaxInclusive")).toEqual([
+      "-0.61",
+    ]);
+    expect(between(file?.content ?? "", "UnitPriceTaxInclusive")).toEqual([
+      "0.58",
+    ]);
+    expect(
+      between(file?.content ?? "", "LineExtensionAmountTaxInclusive"),
+    ).toEqual(["1.73"]);
+    const fractional = exportRecord({
+      number: "1004",
+      lines: [
+        {
+          description: "Consultation",
+          quantity: "0.1000",
+          unit: "h",
+          unitPriceMinor: cents(Number.MAX_SAFE_INTEGER),
+          netAmountMinor: cents(900_719_925_474_099),
+          vatRateBps: 2100,
+        },
+      ],
+    });
+    expect(buildIsdocFiles([measured, fractional]).isErr()).toBe(true);
+  });
+
   test("writes one document per invoice with matching totals", () => {
     const files = buildIsdocFiles([DOMESTIC_INVOICE, CREDIT_NOTE]).unwrap();
     expect(files.map((file) => file.fileName)).toEqual([

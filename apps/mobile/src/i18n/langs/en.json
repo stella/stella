@@ -303,6 +303,7 @@
     "markUnreadFailed": "The chat could not be marked as unread.",
     "maxAttachmentsReached": "Maximum {count} files per message",
     "newChat": "New chat",
+    "noLongerAvailable": "This chat is no longer available.",
     "noMatchesDescription": "No chat title or matter contains “{search}”.",
     "noMatchesTitle": "No matching chats",
     "openChatWeb": "Open chat on the web",
@@ -727,12 +728,13 @@
     "customer": "Customer",
     "documentTitle": "{documentType, select, invoice {Invoice} creditNote {Credit note} debitNote {Debit note} advance {Advance invoice} other {Other document}}",
     "documentTitleNumbered": "{documentType, select, invoice {Invoice {number}} creditNote {Credit note {number}} debitNote {Debit note {number}} advance {Advance invoice {number}} other {Document {number}}}",
+    "dueOn": "Due {date}",
     "exemptionReason": "Exemption reason",
     "formatVersion": "{format}, version {version}",
     "grossTotal": "Total with VAT",
     "iban": "IBAN",
     "identifierWithScheme": "{kind} ({scheme})",
-    "issueDate": "Date of issue",
+    "issueDate": "Issued",
     "lineId": "No.",
     "lineItems": "Line items",
     "linesShown": "Showing {shown, number} of {count, plural, one {# line} other {# lines}}",
@@ -1135,6 +1137,7 @@
       "chatComment": "<bdi>{actorName}</bdi> commented in a chat",
       "chatShared": "<bdi>{actorName}</bdi> shared a chat with you",
       "comment": "<bdi>{actorName}</bdi> commented on a task",
+      "inboundEmailRefused": "An email from <bdi>{actorName}</bdi> was not filed",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> passed an item on to you",
       "localRunLimitReset": "The coding agent on your computer can continue your chat",
       "mention": "<bdi>{actorName}</bdi> mentioned you in a comment",
@@ -1176,6 +1179,10 @@
         "comment": {
           "description": "When someone comments on your task or on one you commented on.",
           "title": "Task comments"
+        },
+        "inboundEmailRefused": {
+          "description": "When an email sent to a matter was not filed.",
+          "title": "Emails not filed"
         },
         "inboxItemPassedOn": {
           "description": "When someone passes an item on to you.",
@@ -1528,6 +1535,7 @@
     },
     "priorityTitle": "Priority",
     "readOnly": "This task comes from a connected calendar and cannot be changed here.",
+    "renamedMeanwhile": "Someone renamed this task in the meantime: {name}. Try again to use your name instead.",
     "reopen": "Reopen",
     "reopened": "Task reopened",
     "retry": "Try again",

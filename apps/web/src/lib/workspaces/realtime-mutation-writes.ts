@@ -1290,6 +1290,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/mcp/connections/:connectionId",
     },
   ],
+  disconnectOAuthConnection: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/me/oauth-connections/:consentId",
+    },
+  ],
   removeBrowserSiteNote: [
     {
       type: "handler-route",

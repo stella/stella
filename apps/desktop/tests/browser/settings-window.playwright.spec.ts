@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-import { SETTINGS_WINDOW_MIN_WIDTH } from "../desktop-window-sizes";
+import {
+  SETTINGS_WINDOW_MIN_HEIGHT,
+  SETTINGS_WINDOW_MIN_WIDTH,
+} from "../desktop-window-sizes";
 import {
   controlMetrics,
   openSettingsWindow,
@@ -93,6 +96,66 @@ for (const variant of WINDOW_VARIANTS) {
 
     await expect(page.getByRole("status").first()).not.toBeEmpty();
     expect(await windowGeometryViolations(page, WINDOW_EDGE_INSET)).toEqual([]);
+  });
+}
+
+for (const language of ["en", "de", "hu", "pl", "ar"]) {
+  test(`dictation pickers stay beside their names at minimum size (${language})`, async ({
+    page,
+  }) => {
+    await openSettingsWindow(page, "dictation", {
+      language,
+      platform: "mac",
+      scheme: "light",
+      width: SETTINGS_WINDOW_MIN_WIDTH,
+    });
+    await page.setViewportSize({
+      width: SETTINGS_WINDOW_MIN_WIDTH,
+      height: SETTINGS_WINDOW_MIN_HEIGHT,
+    });
+    const tabs = page.getByRole("tablist").getByRole("tab");
+    const groups = [
+      ["key-mode", "microphone", "while-dictating"],
+      ["destination", "cloud-model", "language-row"],
+      ["cleanup-style", "translate-to", "cleanup-model"],
+      ["app-settings"],
+    ];
+    for (const [index, names] of groups.entries()) {
+      await tabs.nth(index).click();
+      for (const name of names) {
+        const label = page.locator(`#dictation-${name}-label`);
+        await expect(label).toBeVisible();
+        const picker = page
+          .locator("[data-slot=settings-row]")
+          .filter({ has: label })
+          .locator(
+            "[data-slot=settings-row-control] :is([data-slot=select-trigger], [data-slot=combobox-input], [data-slot=toggle-group])",
+          );
+        await expect(picker).toBeVisible();
+        const fits = await picker.evaluate((element) => {
+          const control = element.closest("[data-slot=settings-row-control]");
+          const title = control?.parentElement?.querySelector(
+            "[data-slot=settings-row-title]",
+          );
+          if (!control || !title?.parentElement) {
+            return false;
+          }
+          const text = title.parentElement.getBoundingClientRect();
+          const field = element.getBoundingClientRect();
+          return (
+            element.checkVisibility({ opacityProperty: true }) &&
+            field.width > 0 &&
+            (text.right <= field.left || field.right <= text.left) &&
+            Math.abs(text.top + text.bottom - field.top - field.bottom) <= 2 &&
+            title.scrollWidth <= title.clientWidth &&
+            control.scrollWidth <= control.clientWidth &&
+            control.parentElement?.scrollWidth ===
+              control.parentElement?.clientWidth
+          );
+        });
+        expect(fits, name).toBe(true);
+      }
+    }
   });
 }
 

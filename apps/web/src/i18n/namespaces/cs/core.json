@@ -734,6 +734,7 @@
       "mcpOAuthRegistrationAnswerUnusable": "Služba za tímto konektorem vrátila odpověď, kterou aplikace stella neumí použít. Požádejte správce, aby tento konektor zkontroloval.",
       "mcpOAuthRegistrationRefused": "Služba za tímto konektorem odmítla zaregistrovat aplikaci stella. Požádejte správce, aby tento konektor zkontroloval.",
       "notOrganizationMember": "Nejste členem této organizace.",
+      "numberSeriesNextNumbersUsed": "Od tohoto čísla je už 1000 dalších čísel použitých. Pokračujte od vyššího čísla.",
       "organizationDataBoxLimitReached": "Tato organizace dosáhla limitu datových schránek. Než přidáte další, jednu odeberte.",
       "organizationDataBoxesChanged": "Datové schránky organizace se mezitím změnily. Načtěte stránku znovu a akci zopakujte.",
       "organizationLastOwner": "Organizace musí mít vlastníka. Nejprve převeďte vlastnictví.",

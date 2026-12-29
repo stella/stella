@@ -28,6 +28,7 @@ import {
   BUFFER_INTENT_DELETE_TIMEOUT_MS,
   BUFFER_INTENT_TELEMETRY,
   BUFFER_INTENT_WRITE_TIMEOUT_MS,
+  isBufferIntentWorkspaceUnavailableError,
   lockObjectCleanupIntentsForWriter,
   objectWriterSettlementAfterCleanup,
   reserveBufferIntent,
@@ -335,7 +336,7 @@ const createDocument = async ({
   // the S3 write can therefore be distinguished from a committed entity and
   // cleaned by the bounded scheduler without adding a repair query to every
   // request.
-  const publication = await (async () => {
+  const claimed = await (async () => {
     if (userId === null) {
       // Service-owned documents have no human upload owner. The existing
       // exact-key intent protects their bytes through crash recovery.
@@ -345,12 +346,9 @@ const createDocument = async ({
         workspaceId,
         objectKey: s3Key,
       });
-      if (reserved.isErr()) {
-        throw reserved.error;
-      }
-      return { type: "service" as const, id: reserved.value };
+      return reserved.map((id) => ({ type: "service" as const, id }));
     }
-    const intent = await reserveBufferIntent({
+    const reserved = await reserveBufferIntent({
       safeDb,
       organizationId,
       workspaceId,
@@ -366,13 +364,23 @@ const createDocument = async ({
       sizeBytes: bytes.byteLength,
       sha256Hex,
     });
-    const stopHeartbeat = startBufferIntentHeartbeat({
-      safeDb,
+    return reserved.map((intent) => ({
+      type: "user" as const,
       intent,
-      telemetry: BUFFER_INTENT_TELEMETRY.entity_create,
-    });
-    return { type: "user" as const, intent, stopHeartbeat };
+      stopHeartbeat: startBufferIntentHeartbeat({
+        safeDb,
+        intent,
+        telemetry: BUFFER_INTENT_TELEMETRY.entity_create,
+      }),
+    }));
   })();
+  if (claimed.isErr()) {
+    if (isBufferIntentWorkspaceUnavailableError(claimed.error)) {
+      return Result.err(documentWriteRefusal("workspace-not-active"));
+    }
+    throw claimed.error;
+  }
+  const publication = claimed.value;
   let writeState: "confirmed" | "uncertain" = "uncertain";
 
   try {

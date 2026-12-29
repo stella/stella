@@ -449,6 +449,11 @@ describe("which routes an API access token opens", () => {
       "POST /v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer",
       "GET /v1/chat/threads/:threadId/messages/:messageId/local-files/undo",
       "POST /v1/chat/threads/:threadId/messages/:messageId/local-files/undo",
+      "GET /v1/chat/threads/:threadId/people",
+      "GET /v1/chat/threads/:threadId/comments",
+      "POST /v1/chat/threads/:threadId/messages/:messageId/comments",
+      "PATCH /v1/chat/threads/:threadId/comments/:commentId",
+      "DELETE /v1/chat/threads/:threadId/comments/:commentId",
       "GET /v1/chat/runs/active",
       "POST /v1/chat/tool-grants",
     ]);

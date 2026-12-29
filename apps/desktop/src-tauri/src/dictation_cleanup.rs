@@ -30,6 +30,7 @@ use tokio::sync::oneshot;
 use crate::{
   account::{self, AccountRequest, AccountState},
   dictation,
+  dictation_ai::{Binding, Permission},
   dictation_cleanup_skip::{CleanupId, SkipKeyReport, Skipped, Waited, wait_for},
   dictation_context::CleanupContext,
   dictation_format::{self, AppClass, Segment, Stroke},
@@ -1048,11 +1049,15 @@ fn cleanup_request<'a>(transcript: &'a str, asked: &Asked<'a>) -> CleanupRequest
 }
 
 async fn post(
+  permission: Permission<'_>,
   account: &AccountRequest,
   transcript: &str,
   asked: &Asked<'_>,
 ) -> Result<reqwest::Response, Failure> {
-  crate::http_client::device_proof_request(
+  if !permission.allows(&account.local_data_namespace()) {
+    return Err(Failure::Failed(UNAVAILABLE.to_string()));
+  }
+  let response = crate::http_client::device_proof_request(
     client()?
       .post(format!("{}{}", account.api_base_url, contract().path))
       .json(&cleanup_request(transcript, asked)),
@@ -1062,7 +1067,9 @@ async fn post(
   )?
   .send()
   .await
-  .map_err(request_failure)
+  .map_err(request_failure)?;
+  permission.observe(response.status());
+  Ok(response)
 }
 
 /// What to ask again after `status`: an API from before instructions and a
@@ -1096,15 +1103,16 @@ fn fallback<'a>(status: reqwest::StatusCode, asked: &Asked<'a>) -> Option<Asked<
 
 /// The segments, with what the API was asked for in the end.
 async fn send<'a>(
+  permission: Permission<'_>,
   account: &AccountRequest,
   transcript: &str,
   asked: &Asked<'a>,
 ) -> Result<(Vec<Segment>, Asked<'a>), Failure> {
   let mut asked = *asked;
-  let mut response = post(account, transcript, &asked).await?;
+  let mut response = post(permission, account, transcript, &asked).await?;
   while let Some(next) = fallback(response.status(), &asked) {
     asked = next;
-    response = post(account, transcript, &asked).await?;
+    response = post(permission, account, transcript, &asked).await?;
   }
   let status = response.status();
   if !status.is_success() {
@@ -1193,12 +1201,13 @@ fn enabled_account(app: &AppHandle) -> Option<String> {
 }
 
 async fn request(
+  permission: Permission<'_>,
   app: &AppHandle,
   transcript: &str,
   asked: &Asked<'_>,
 ) -> Result<(Vec<Segment>, Cleanup), Failure> {
   let account = dictation_account(app).await?;
-  let segments = send(&account, transcript, asked).await;
+  let segments = send(permission, &account, transcript, asked).await;
   drop(account);
   let (segments, answered) = segments?;
   let cleanup =
@@ -1250,6 +1259,7 @@ impl Drop for Waiting<'_> {
 /// The same request in the speaker's own Claude Code, with its answer held to
 /// the same check.
 async fn request_here(
+  permission: Permission<'_>,
   app: &AppHandle,
   transcript: &str,
   asked: &Asked<'_>,
@@ -1260,7 +1270,7 @@ async fn request_here(
   };
   let request = serde_json::to_value(cleanup_request(transcript, &here))
     .map_err(|_error| LocalSkip::Missed(Missed::cold(LocalMiss::Failed)))?;
-  let segments = dictation_local_cleanup::clean_up(app, request).await?;
+  let segments = dictation_local_cleanup::clean_up(app, permission, request).await?;
   accepted_here(transcript, segments, asked.form)
     .map(|segments| (segments, Cleanup::Applied))
     .ok_or(LocalSkip::Missed(Missed::warm(LocalMiss::AnswerRefused)))
@@ -1321,7 +1331,7 @@ pub fn clean_up(
   languages: &[&str],
   vocabulary: &[String],
   context: &CleanupContext,
-  form: CleanupForm,
+  binding: Option<&Binding>,
   preferences: &CleanupPreferences,
 ) -> CleanedUp {
   if transcript.chars().count() > contract().max_transcript_length {
@@ -1329,10 +1339,10 @@ pub fn clean_up(
   }
   // Reading the account may wait for another request, so the panel shows
   // before it, but never for a request that cannot start.
-  if enabled_account(app).is_none() {
-    tracing::info!("dictation cleanup has no account; typing the transcript");
+  let (Some(gates), Some(binding)) = (app.try_state::<FeatureGates>(), binding) else {
     return CleanedUp::none(Cleanup::Skipped);
-  }
+  };
+  let form = dictation::cleanup_form(app);
   let asked = Asked {
     locale: locale_hint(crate::i18n::active_locale()),
     languages,
@@ -1348,11 +1358,13 @@ pub fn clean_up(
   let waited = tauri::async_runtime::block_on(wait_for(
     time_limit(transcript),
     skipped,
-    race.run(
-      HEAD_START,
-      request_here(app, transcript, &asked),
-      request(app, transcript, &asked),
-    ),
+    Permission::run(&gates, binding, |permission| {
+      race.run(
+        HEAD_START,
+        request_here(permission, app, transcript, &asked),
+        request(permission, app, transcript, &asked),
+      )
+    }),
   ));
   let (computer, cloud) = race.over();
   let cloud = cloud.map(cloud_run);
@@ -1846,13 +1858,21 @@ mod tests {
       model: Some("anthropic::claude-sonnet-4-5"),
     };
     let good = AccountRequest::fixture(linked(base.clone(), "stella_dr_good")).await;
-    let (segments, answered) = send(&good, "tučně 42", &asked).await.unwrap();
+    let gates = FeatureGates::default();
+    let binding = crate::dictation_ai::tests::install(
+      &gates,
+      &good.local_data_namespace(),
+      crate::feature_gate::AiUse::Permitted,
+    );
+    let permission = Permission::obtain(&gates, &binding).await.unwrap();
+    let (segments, answered) =
+      send(permission, &good, "tučně 42", &asked).await.unwrap();
     assert_eq!(segments, parse_segments(FIXTURE.as_bytes()).unwrap());
     assert_eq!(answered.form, CleanupForm::default());
     assert_eq!(answered.custom_instructions, asked.custom_instructions);
     drop(good);
     let bad = AccountRequest::fixture(linked(base, "stella_dr_bad")).await;
-    assert!(send(&bad, "tučně 42", &asked).await.is_err());
+    assert!(send(permission, &bad, "tučně 42", &asked).await.is_err());
     drop(bad);
     server.abort();
   }

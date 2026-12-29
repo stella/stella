@@ -7,12 +7,13 @@ import { useLocale, useTranslations } from "use-intl";
 import { BRAND_CLAIM } from "@stll/brand/claim";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
 import { FlutedBrandBackdrop } from "@/components/fluted-brand-backdrop";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
+import { textStartingWithLatinName } from "@/i18n/latin-name-first";
 import { deviceAccountStore } from "@/native/account-store";
 import {
   authenticateDevice,
@@ -167,6 +168,7 @@ export const DeviceLockGate = () => {
     return null;
   }
 
+  const title = textStartingWithLatinName(locale, t("lockedTitle"));
   return (
     <View
       accessibilityViewIsModal
@@ -175,7 +177,7 @@ export const DeviceLockGate = () => {
     >
       <FlutedBrandBackdrop />
       <View className="items-center gap-3">
-        <StellaWordmarkLatin height={36} />
+        <StellaWordmark locale={locale} height={36} />
         <Text className="text-center" variant="caption">
           {BRAND_CLAIM[locale]}
         </Text>
@@ -183,8 +185,12 @@ export const DeviceLockGate = () => {
       {status === "locked" && !unlocking ? (
         <>
           <View className="items-center gap-1.5">
-            <Text accessibilityRole="header" variant="title">
-              {t("lockedTitle")}
+            <Text
+              accessibilityRole="header"
+              accessibilityLabel={title.accessibilityLabel}
+              variant="title"
+            >
+              {title.display}
             </Text>
             <Text className="text-center" variant="caption">
               {t("lockedHint")}

@@ -222,9 +222,10 @@ const drainHarness = ({
       topicArn,
       signal,
       logger,
-      receive: async (event) => {
+      receive: async (event, attempt) => {
         onReceive?.();
         const received = await receiveSesInboundMail({
+          attempt,
           event,
           bucket: "inbound-bucket",
           keyPrefix: "mail/",

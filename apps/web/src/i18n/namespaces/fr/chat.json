@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Votre assistant vous demandera cette adresse",
     "copy": "Copiez-lui les instructions",
-    "description": "Interrogez Claude ou ChatGPT sur vos dossiers et documents. Choisissez votre assistant pour un guide court ; cela prend environ une minute.",
     "instructions": "Connecte-moi à stella, mon espace de travail juridique. Suis les « Instructions for AI agents » sur {guideUrl} et utilise cette adresse de serveur : {mcpUrl}",
     "openGuide": "Ouvrir le guide pour {assistant}",
     "pasteHint": "Collez-les dans une conversation avec votre assistant.",
-    "selfSetupHint": "Vous utilisez Claude Code ou Codex ?",
     "title": "Utilisez stella dans votre assistant IA"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Contexte",
       "editMode": "Mode d'édition",
+      "mattersLoadFailed": "Impossible de charger les dossiers",
       "mcpServers": "Serveurs MCP",
       "models": "Modèles",
       "noFiles": "Aucun fichier dans ce dossier",
@@ -742,6 +741,7 @@
     "newChatInSidePanel": "La nouvelle conversation est disponible dans le panneau latéral",
     "newChatRequiresMessage": "Envoyez d’abord un message dans cette conversation.",
     "nextSteps": "Prochaines étapes",
+    "noLongerAvailable": "Cette conversation n’est plus disponible.",
     "noPromptPresetOnly": "Aucun message, préréglage uniquement",
     "noThreads": "Aucune conversation",
     "officeCitationUnavailable": "Cette citation n’est plus disponible.",
@@ -977,7 +977,6 @@
       "mattersChanged": "Les dossiers ont changé. Vérifiez qui y a accès.",
       "mattersFailed": "Impossible de charger les dossiers.",
       "newShareRole": "Accès pour le prochain partage",
-      "noLongerShared": "Cette conversation n’est plus partagée avec vous.",
       "onlyYou": "Cette conversation n’est visible que par vous.",
       "personalContextDetails": "Ce qu'une conversation partagée laisse de côté",
       "personalContextOff": "Les réponses d'une conversation partagée n'utilisent la mémoire personnelle, les autres conversations, le navigateur, les notes sur les sites, les connecteurs, les secrets, l'agenda ni les notes privées de personne.",
