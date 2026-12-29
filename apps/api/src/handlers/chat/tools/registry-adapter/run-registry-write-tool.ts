@@ -347,6 +347,7 @@ export const runRegistryWriteTool = async (
 
   // The exact grant of the operation the normalized input selects.
   const authorization = authorizeMcpToolContext({
+    mode: "default",
     context,
     dataAccess: context,
     definition: staticDefinition,

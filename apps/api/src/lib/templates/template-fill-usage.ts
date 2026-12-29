@@ -33,7 +33,7 @@ import {
   buildAiFieldGenerator,
   buildAiOccurrenceAdapter,
 } from "@/api/lib/docx/ai-field-generator";
-import type { LinkedSkillReader } from "@/api/lib/docx/ai-skill-tools";
+import type { TemplateSkillAccess } from "@/api/lib/docx/ai-skill-tools";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   authorizeOperation,
@@ -124,7 +124,7 @@ type TemplateFillAiWiringArgs = {
    *  them. Absent for a raw upload, which has no stored template row. */
   documentLanguages?: readonly string[] | undefined;
   /** A restricted session supplies its own identity-bound reads. */
-  linkedSkills?: LinkedSkillReader;
+  templateSkills: TemplateSkillAccess;
   /** The caller's own cancellation or deadline for the whole fill. */
   operationSignal?: AbortSignal | undefined;
   /** What the model work has of its request, for a fill that answers one. */
@@ -167,7 +167,7 @@ export const buildTemplateFillAiWiring = (
     workspaceId = null,
     feature,
     documentLanguages,
-    linkedSkills,
+    templateSkills,
     operationSignal: callerSignal,
     modelTime,
     getOrgAISettings = async () =>
@@ -249,10 +249,7 @@ export const buildTemplateFillAiWiring = (
             orgAIConfig,
             managedAIResidency,
             organizationId,
-            skillContext:
-              linkedSkills === undefined
-                ? { organizationId, safeDb, userId }
-                : linkedSkills,
+            skillContext: { ...templateSkills, organizationId, safeDb, userId },
             aiAnalytics: createTanStackAIAnalyticsCallbacks({
               dataClass: "customer",
               usageMetering: {

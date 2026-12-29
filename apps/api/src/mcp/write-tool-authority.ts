@@ -7,6 +7,7 @@ import { checkRestrictedAccountOperation } from "@/api/lib/auth/review-account";
 import type { LinkedSkillReader } from "@/api/lib/docx/ai-skill-tools";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+import type { McpMode } from "@/api/mcp/constants";
 import type {
   McpRequestContext,
   McpRequestDataAccess,
@@ -309,13 +310,34 @@ type McpToolAuthorityRefusal = {
   hint?: string;
 };
 
+// The gateway catalog imports this authorization module to check static tools.
+// Load it only when a stored instruction actually names a skill.
+const templateSkillReader = (
+  context: McpRequestContext & McpRequestDataAccess,
+  mode: McpMode,
+): LinkedSkillReader => {
+  let reader: LinkedSkillReader | undefined;
+  return async (names) => {
+    if (reader === undefined) {
+      const gateway = await Result.tryPromise(
+        async () => await import("@/api/mcp/gateway/skill-prompts"),
+      );
+      if (Result.isError(gateway)) {
+        return Result.err(gateway.error);
+      }
+      reader ??= gateway.value.templateSkillReader(context, mode);
+    }
+    return await reader(names);
+  };
+};
+
 const authorizedMcpRequestContextBrand: unique symbol = Symbol(
   "AuthorizedMcpRequestContext",
 );
 
 export type AuthorizedMcpRequestContext = McpRequestContext &
   McpRequestDataAccess & {
-    readonly templateSkills?: LinkedSkillReader;
+    readonly templateSkills: { type: "session"; reader: LinkedSkillReader };
     readonly [authorizedMcpRequestContextBrand]: true;
   };
 
@@ -326,6 +348,10 @@ export const authorizedMcpContextForTest = <
   context: TContext,
 ): AuthorizedMcpRequestContext & TContext => ({
   ...context,
+  templateSkills: {
+    type: "session",
+    reader: templateSkillReader(context, "default"),
+  },
   [authorizedMcpRequestContextBrand]: true,
   testDependencies: {
     admitPublicRead: async ({ run }) =>
@@ -399,6 +425,7 @@ export const mcpToolAuthorityRefusal = ({
 };
 
 type AuthorizeMcpToolContextOptions = {
+  mode: McpMode;
   context: McpRequestContext;
   dataAccess: McpRequestDataAccess;
   definition: McpToolAuthorityDeclaration;
@@ -412,6 +439,7 @@ export type AuthorizeMcpToolContextResult =
 
 /** The sole boundary that grants tool handlers access to request-scoped data. */
 export const authorizeMcpToolContext = ({
+  mode,
   context,
   dataAccess,
   definition,
@@ -442,6 +470,10 @@ export const authorizeMcpToolContext = ({
     context: {
       ...context,
       ...dataAccess,
+      templateSkills: {
+        type: "session",
+        reader: templateSkillReader({ ...context, ...dataAccess }, mode),
+      },
       [authorizedMcpRequestContextBrand]: true,
     },
   };

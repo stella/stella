@@ -49,13 +49,12 @@ import {
 } from "@/api/lib/docx/ai-condition-question";
 import {
   applyLinkedSkills,
-  type LinkedSkillReader,
   maybeSkillTools,
   prepareConditionSkills,
   promptWithLinkedSkills,
   SKILL_CATALOG_LOAD_SINK,
   SKILL_REF_GENERATOR_GUIDANCE,
-  type SkillToolsContext,
+  type TemplateSkillSource,
 } from "@/api/lib/docx/ai-skill-tools";
 import { AI_FIELD_GENERATION_FAILURE_MESSAGE } from "@/api/lib/docx/resolve-ai-fields";
 import type {
@@ -417,7 +416,7 @@ export const buildAiFieldGenerator = ({
   /** Tenant set for the model-ingress guard on every field generation. */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
   /** A session reader inlines the linked methods. Web fills offer skill tools. */
-  skillContext?: SkillToolsContext | LinkedSkillReader | undefined;
+  skillContext: TemplateSkillSource;
   /** When present, model usage is metered and failures are captured. */
   aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
@@ -430,7 +429,7 @@ export const buildAiFieldGenerator = ({
   if (calls === null && !orgAIConfig && !hasTanStackInstanceProvider()) {
     return undefined;
   }
-  const skillContext = typeof source === "function" ? undefined : source;
+  const skillContext = source.type === "member" ? source : undefined;
   // Read each time: the fill can end while one of its fields is written.
   const isOver = () => operationSignal?.aborted === true;
   return async ({
@@ -443,10 +442,16 @@ export const buildAiFieldGenerator = ({
     if (isOver()) {
       return FIELD_NOT_REACHED;
     }
-    const prompt =
-      typeof source === "function"
-        ? await applyLinkedSkills(instruction, source)
-        : instruction;
+    const linked = await applyLinkedSkills(instruction, source);
+    if (Result.isError(linked)) {
+      observeFailure(linked.error, { sink: SKILL_CATALOG_LOAD_SINK });
+      return {
+        type: "failed",
+        reason: "generation-failed",
+        message: AI_FIELD_GENERATION_FAILURE_MESSAGE,
+      };
+    }
+    const prompt = linked.value;
     // Injected only for fields that opted in via aiSeesDocument; omitted
     // entirely otherwise so non-opted fields cost the same tokens as before.
     const documentSection =
@@ -628,7 +633,7 @@ export const buildAiConditionDecider = ({
   /** Tenant set for the model-ingress guard on every field generation. */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
   /** A session reader inlines the linked methods. Web fills offer skill tools. */
-  skillContext?: SkillToolsContext | LinkedSkillReader | undefined;
+  skillContext: TemplateSkillSource;
   /** When present, model usage is metered and failures are captured. */
   aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
@@ -648,7 +653,7 @@ export const buildAiConditionDecider = ({
   ) {
     return undefined;
   }
-  const skillContext = typeof source === "function" ? undefined : source;
+  const skillContext = source.type === "member" ? source : undefined;
   // Read each time: the fill can end while a condition is decided.
   const isOver = () => operationSignal?.aborted === true;
   return async ({ prompt: instruction, values }) => {
@@ -656,10 +661,12 @@ export const buildAiConditionDecider = ({
       return { decidedBy: "undecided", reason: "failed" };
     }
     try {
-      const prompt =
-        typeof source === "function"
-          ? await applyLinkedSkills(instruction, source)
-          : instruction;
+      const linked = await applyLinkedSkills(instruction, source);
+      if (Result.isError(linked)) {
+        observeFailure(linked.error, { sink: SKILL_CATALOG_LOAD_SINK });
+        return { decidedBy: "undecided", reason: "failed" };
+      }
+      const prompt = linked.value;
       const skillToolsResult = await prepareConditionSkills(
         prompt,
         skillContext,
@@ -903,7 +910,7 @@ export const buildAiOccurrenceAdapter = ({
    *  inflection in bilingual templates. */
   documentLanguages?: readonly string[];
   /** A session reader inlines the linked methods. Web fills offer skill tools. */
-  skillContext?: SkillToolsContext | LinkedSkillReader | undefined;
+  skillContext: TemplateSkillSource;
   /** When present, model usage is metered and failures are captured. */
   aiAnalytics: AiFieldAnalytics;
   /** Whole-fill cancellation/deadline, composed with each per-call bound. */
@@ -916,21 +923,23 @@ export const buildAiOccurrenceAdapter = ({
   if (calls === null && !orgAIConfig && !hasTanStackInstanceProvider()) {
     return undefined;
   }
-  const skillContext = typeof source === "function" ? undefined : source;
+  const skillContext = source.type === "member" ? source : undefined;
   // Read each time: the fill can end while an occurrence is adapted.
   const isOver = () => operationSignal?.aborted === true;
   return async (original) => {
     if (isOver()) {
       return { type: "failed" };
     }
+    const linked = await applyLinkedSkills(original.prompt ?? "", source);
+    if (Result.isError(linked)) {
+      observeFailure(linked.error, { sink: SKILL_CATALOG_LOAD_SINK });
+      return { type: "failed" };
+    }
+    const instruction = linked.value;
     const input =
-      typeof source === "function" && original.prompt !== undefined
-        ? {
-            ...original,
-            prompt: await applyLinkedSkills(original.prompt, source),
-          }
-        : original;
-    const instruction = input.prompt ?? "";
+      original.prompt === undefined
+        ? original
+        : { ...original, prompt: instruction };
     const adaptPrompt = buildAdaptPrompt(input, documentLanguages);
     try {
       const skillToolsResult = await maybeSkillTools(instruction, skillContext);

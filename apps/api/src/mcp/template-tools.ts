@@ -1207,7 +1207,7 @@ const handleFillTemplateTool: McpToolHandler<
     signal: request?.signal ?? new AbortController().signal,
   });
   const { aiFill } = buildTemplateFillAiWiring({
-    linkedSkills: context.templateSkills ?? (async () => []),
+    templateSkills: context.templateSkills,
     organizationId: context.organizationId,
     userId: context.userId,
     safeDb: context.safeDb,
@@ -1649,7 +1649,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
       ? renderDeadline
       : AbortSignal.any([request.signal, renderDeadline]);
   const { aiFill } = buildTemplateFillAiWiring({
-    linkedSkills: context.templateSkills ?? (async () => []),
+    templateSkills: context.templateSkills,
     organizationId: context.organizationId,
     userId: context.userId,
     safeDb: context.safeDb,
@@ -2998,6 +2998,7 @@ const handlePreviewTemplateConditionsTool: TypedMcpToolHandler<
     abortSignal: context.request?.signal ?? new AbortController().signal,
     runDecisions: async ({ fields, values, abortSignal }) =>
       await previewMemberConditions({
+        templateSkills: context.templateSkills,
         abortSignal,
         completionDeps: context.testDependencies?.completionDeps,
         decideConditions: context.testDependencies?.decideTemplateConditions,

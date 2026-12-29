@@ -31,11 +31,12 @@ import {
   conditionsState,
 } from "@/api/lib/docx/ai-condition-question";
 import {
+  applyLinkedSkills,
   conditionSkillCapability,
   prepareConditionSkills,
   promptWithLinkedSkills,
   SKILL_CATALOG_LOAD_SINK,
-  type SkillToolsContext,
+  type TemplateSkillSource,
 } from "@/api/lib/docx/ai-skill-tools";
 import { deriveManifestFromDocx } from "@/api/lib/docx/derived-manifest";
 import { discoverContainerFields } from "@/api/lib/docx/discover-template";
@@ -158,7 +159,7 @@ export type DecideTemplateConditionsOptions = {
   timeoutMs?: number | undefined;
   /** Injected by tests; the org's resolved decision model otherwise. */
   client?: DecisionModel | null | undefined;
-  skillContext?: SkillToolsContext | undefined;
+  skillContext: TemplateSkillSource;
   usageMetering: DecisionUsageMetering;
 } & TemplateDecisionRuntime;
 
@@ -168,7 +169,6 @@ type TemplateConditionPlan =
       type: "model";
       conditions: TemplateAiCondition[];
       supplied: Map<string, boolean>;
-      questions: Record<string, NoulQuestion>;
     };
 
 const planTemplateConditions = (
@@ -177,20 +177,12 @@ const planTemplateConditions = (
 ): TemplateConditionPlan => {
   const conditions = templateAiConditions(fields);
   const supplied = new Map<string, boolean>();
-  const questionEntries = new Map<string, NoulQuestion>();
-  for (const { path, prompt } of conditions) {
+  for (const { path } of conditions) {
     const existing = resolvePath(path, values);
     if (existing !== undefined && existing !== "") {
       supplied.set(path, evaluateCondition(path, values));
-      continue;
     }
-    questionEntries.set(path, {
-      ...conditionQuestion(prompt),
-      ...conditionSkillCapability(prompt),
-    });
   }
-  const questions: Record<string, NoulQuestion> =
-    Object.fromEntries(questionEntries);
 
   if (supplied.size === conditions.length) {
     return {
@@ -212,7 +204,7 @@ const planTemplateConditions = (
     };
   }
 
-  return { type: "model", conditions, supplied, questions };
+  return { type: "model", conditions, supplied };
 };
 
 /** The member's own answers, with every other condition undecided. */
@@ -268,7 +260,7 @@ export const decideTemplateConditions = async ({
   timeoutMs = DECIDE_CONDITIONS_TIMEOUT_MS,
   client,
   usageMetering,
-  skillContext,
+  skillContext: source,
   generation,
   generator,
 }: DecideTemplateConditionsOptions): Promise<
@@ -278,16 +270,41 @@ export const decideTemplateConditions = async ({
   if (plan.type === "complete") {
     return Result.ok(plan.value);
   }
-  const { conditions, supplied, questions } = plan;
+  const { conditions, supplied } = plan;
   const linkedPrompts = conditions
     .filter(({ path }) => !supplied.has(path))
     .map(({ prompt }) => prompt)
     .join("\n");
+  const skillContext = source.type === "member" ? source : undefined;
   const skills = await prepareConditionSkills(linkedPrompts, skillContext);
   if (Result.isError(skills)) {
     observeFailure(skills.error, { sink: SKILL_CATALOG_LOAD_SINK });
     return Result.ok(leftOpen(plan, "failed"));
   }
+
+  const questionEntries = new Map<string, NoulQuestion>();
+  const failed = new Set<string>();
+  for (const { path, prompt } of conditions) {
+    if (supplied.has(path)) {
+      continue;
+    }
+    const linked = await applyLinkedSkills(prompt, source);
+    if (Result.isError(linked)) {
+      observeFailure(linked.error, { sink: SKILL_CATALOG_LOAD_SINK });
+      failed.add(path);
+      continue;
+    }
+    questionEntries.set(path, {
+      ...conditionQuestion(linked.value),
+      ...(skills.value.generation.tools === undefined
+        ? {}
+        : conditionSkillCapability(prompt)),
+    });
+  }
+  if (questionEntries.size === 0) {
+    return Result.ok(leftOpen(plan, "failed"));
+  }
+  const questions = Object.fromEntries(questionEntries);
 
   const question = {
     dataClass: "customer" as const,
@@ -357,6 +374,13 @@ export const decideTemplateConditions = async ({
             decidedBy: "user",
             value: suppliedValue,
           },
+        };
+      }
+      if (failed.has(path)) {
+        return {
+          path,
+          label,
+          decision: { state: "undecided", reason: "failed" },
         };
       }
       const decision = decisions[path];

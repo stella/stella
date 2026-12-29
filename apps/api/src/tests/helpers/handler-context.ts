@@ -70,6 +70,7 @@ export type BaseTestHandlerContext = {
     workspaceId: SafeId<"workspace">,
   ) => Promise<AccessibleWorkspace | null>;
   pinServerValidatedWorkspaceId: (workspaceId: SafeId<"workspace">) => boolean;
+  templateSkills: MemberCaller["templateSkills"];
   getOrgAISettings: MemberCaller["getOrgAISettings"];
 } & SafeHandlerLogContext &
   Pick<RequestContext, "set">;
@@ -169,6 +170,7 @@ const createBaseContext = (): Omit<
   | "createAuditRecorder"
   | "getOrgAISettings"
 > => ({
+  templateSkills: { type: "member" },
   workspaceId: DEFAULT_WORKSPACE_ID,
   memberRole: sessionMemberRole("owner"),
   session: { activeOrganizationId: DEFAULT_ORGANIZATION_ID },

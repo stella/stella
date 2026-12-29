@@ -444,6 +444,7 @@ export const executeRegistryRead = async ({
     return { type: "refused", error: scoped.error };
   }
   const authorization = authorizeMcpToolContext({
+    mode: "default",
     context,
     dataAccess: context,
     definition: staticDefinition,

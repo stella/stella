@@ -102,6 +102,7 @@ test("declared authorization issues no database statements before refusal or han
 
   await runWithQueryCounter(async (counter) => {
     const refused = authorizeMcpToolContext({
+      mode: "default",
       context: mcpContextFor("intern"),
       dataAccess: inaccessibleData,
       definition,
@@ -114,6 +115,7 @@ test("declared authorization issues no database statements before refusal or han
 
   await runWithQueryCounter(async (counter) => {
     const admitted = authorizeMcpToolContext({
+      mode: "default",
       context: mcpContextFor("owner"),
       dataAccess: inaccessibleData,
       definition,

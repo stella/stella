@@ -5711,6 +5711,7 @@ export const resolveValidateAuth = async ({
   };
 
   const caller: SessionMemberCaller = {
+    templateSkills: { type: "member" },
     user: callerUserFromAuthorization(userId, email, authorization),
     session: {
       id: sessionId,

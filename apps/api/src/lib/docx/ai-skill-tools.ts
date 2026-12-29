@@ -163,30 +163,47 @@ const linkedSkillsText = async (
 };
 
 export type LinkedSkillReader = (names: ReadonlySet<string>) => Promise<
-  readonly {
-    name: string;
-    read: () => Promise<LoadedChatSkill | null>;
-  }[]
+  Result<
+    readonly {
+      name: string;
+      read: () => Promise<Result<LoadedChatSkill | null, Error>>;
+    }[],
+    Error
+  >
 >;
+
+export type TemplateSkillAccess =
+  { type: "member" } | { type: "session"; reader: LinkedSkillReader };
+export type TemplateSkillSource =
+  (TemplateSkillAccess & SkillToolsContext) | { type: "plain-text" };
 
 /** Only the stored instruction selects reads. Values and document text join later. */
 export const applyLinkedSkills = async (
   instruction: string,
-  resolve: LinkedSkillReader,
+  source: TemplateSkillAccess | { type: "plain-text" },
 ) => {
+  if (source.type !== "session") {
+    return Result.ok(instruction);
+  }
   const names = new Set(extractSkillRefSlugs(instruction));
   if (names.size === 0) {
-    return instruction;
+    return Result.ok(instruction);
   }
-  const skills = await resolve(names);
+  const skills = await source.reader(names);
+  if (Result.isError(skills)) {
+    return Result.err(skills.error);
+  }
   const loaded = new Map<string, LoadedChatSkill>();
-  for (const skill of skills.slice(0, REQUESTED_SKILLS_PRELOAD_MAX)) {
+  for (const skill of skills.value.slice(0, REQUESTED_SKILLS_PRELOAD_MAX)) {
     const read = await skill.read();
-    if (read !== null) {
-      loaded.set(skill.name, read);
+    if (Result.isError(read)) {
+      return Result.err(read.error);
+    }
+    if (read.value !== null) {
+      loaded.set(skill.name, read.value);
     }
   }
-  return `${formatLinkedSkills(names, loaded)}\n\n${instruction}`;
+  return Result.ok(`${formatLinkedSkills(names, loaded)}\n\n${instruction}`);
 };
 
 const formatLinkedSkills = (
@@ -258,7 +275,7 @@ export const prepareConditionSkills = async (
     return Result.err(tools.error);
   }
   return Result.ok({
-    question: conditionSkillCapability(prompt),
+    question: tools.value === undefined ? {} : conditionSkillCapability(prompt),
     generation:
       tools.value === undefined
         ? {}

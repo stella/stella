@@ -7,6 +7,7 @@ import { Result, TaggedError } from "better-result";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 
+import { offerSkillsToModel } from "@/api/lib/agent-skills/invocation";
 import { filterSkillsWithAvailableTools } from "@/api/lib/agent-skills/required-tools";
 import {
   recordSkillReadAudit,
@@ -21,7 +22,7 @@ import { toDynamicToolTitle } from "@/api/mcp/gateway/list-tools";
 import { modeAllowsGatewayTools } from "@/api/mcp/gateway/mode-policy";
 import { skillPromptResourceUri } from "@/api/mcp/gateway/skill-prompt-resource-uri";
 import {
-  loadServedSkillTools,
+  loadSessionSkillCatalog,
   loadSkillPrompts,
   readSkillTool,
   SKILL_TOOL_READ_TYPE,
@@ -215,29 +216,32 @@ const embedResources = async ({
   return { omitted, pathsRead, read };
 };
 
-/** Each read closes over the row the session resolved. A fill has no other tools. */
+/** Concurrent fields share each attempt. A later field can retry a failed read. */
+const sharedRead = <T>(load: () => Promise<T>) => {
+  const attempt = async () => {
+    const result = await Result.tryPromise(load);
+    if (Result.isError(result)) {
+      pending = undefined;
+    }
+    return result;
+  };
+  let pending: ReturnType<typeof attempt> | undefined;
+  return () => (pending ??= attempt());
+};
+
 export const templateSkillReader = (
   context: McpRequestResources,
   mode: McpMode,
 ): LinkedSkillReader => {
   const operationKey = freshLibraryUseOperationKey("mcp-call");
-  return async (names) => {
-    const served = await loadServedSkillTools({
-      context,
-      mode,
-      invokedSkillNames: servesSkillPrompts({
-        mode,
-        scopes: context.grantedScopes,
-      })
-        ? names
-        : new Set(),
-    });
-    return filterSkillsWithAvailableTools({
-      skills: served.filter((skill) => names.has(skill.name)),
+  const catalog = sharedRead(async () =>
+    filterSkillsWithAvailableTools({
+      skills: await loadSessionSkillCatalog({ context, mode }),
       offeredToolNames: () => new Set(),
     }).map((skill) => ({
       name: skill.name,
-      read: async () => {
+      invocation: skill.invocation,
+      read: sharedRead(async () => {
         const read = await readSkillTool({
           context,
           skill,
@@ -253,9 +257,21 @@ export const templateSkillReader = (
           operationKey,
         });
         return loaded;
-      },
-    }));
-  };
+      }),
+    })),
+  );
+  return async (names) =>
+    (await catalog()).map((skills) =>
+      offerSkillsToModel({
+        skills: skills.filter((skill) => names.has(skill.name)),
+        invokedSkillNames: servesSkillPrompts({
+          mode,
+          scopes: context.grantedScopes,
+        })
+          ? names
+          : new Set(),
+      }),
+    );
 };
 
 const auditReads = async ({

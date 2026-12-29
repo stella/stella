@@ -64,7 +64,6 @@ import {
   modeAllowsSkillTools,
   SKILL_TOOL_SCOPE,
 } from "@/api/mcp/gateway/mode-policy";
-import { templateSkillReader } from "@/api/mcp/gateway/skill-prompts";
 import { hasGrantedScope } from "@/api/mcp/gateway/static-tool-visibility";
 import {
   agentInputValidationError,
@@ -114,7 +113,6 @@ import {
   wordToolResponse,
 } from "@/api/mcp/tool-utils";
 import {
-  type AuthorizedMcpRequestContext,
   authorizeMcpToolContext,
   mcpToolAuthorityRefusal,
 } from "@/api/mcp/write-tool-authority";
@@ -737,14 +735,6 @@ const documentsCapabilityRefusal = (
       })
     : undefined;
 
-const handlerContext = (
-  context: AuthorizedMcpRequestContext,
-  { mode, toolName }: { mode: McpMode; toolName: string },
-) =>
-  toolName === "fill_template" || toolName === "save_filled_template"
-    ? { ...context, templateSkills: templateSkillReader(context, mode) }
-    : context;
-
 const dispatchCurrentMcpToolCall = async ({
   args,
   argumentRefusal,
@@ -827,6 +817,7 @@ const dispatchCurrentMcpToolCall = async ({
   }
   const { args: normalizedArgs, notes: inputNotes } = read;
   const authorization = authorizeMcpToolContext({
+    mode,
     context,
     dataAccess: context,
     definition: staticTool,
@@ -893,7 +884,7 @@ const dispatchCurrentMcpToolCall = async ({
           const response = wordToolResponse(
             await runToolWithRealtime({
               args: normalizedArgs,
-              context: handlerContext(executionContext, { mode, toolName }),
+              context: executionContext,
               handler,
               toolName,
             }),
