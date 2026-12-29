@@ -838,6 +838,7 @@
   "dictation.cleanupModel.chosenDescription": "If this model takes too long, the text is typed without cleanup.",
   "dictation.cleanupModel.title": "AI model",
   "dictation.cleanupModel.withdrawn": "The model you chose is no longer available, so cleanup uses Automatic.",
+  "dictation.cleanupPlace.appCloud": "Clean up sends your text to the cloud.",
   "dictation.cleanupPlace.claudeAndCloud": "Your text goes to Claude Code and sometimes the cloud.",
   "dictation.cleanupPlace.cloud": "Cloud",
   "dictation.cleanupPlace.cloudDescription": "The text, not the audio, is sent through stella to your organization’s AI provider, with your custom words, your instructions and what you share below; stella does not store it.",

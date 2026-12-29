@@ -900,6 +900,7 @@
       "withdrawn": "El modelo que elegiste ya no está disponible, así que la corrección usa Automático."
     },
     "cleanupPlace": {
+      "appCloud": "La corrección envía el texto a la nube.",
       "claudeAndCloud": "El texto va a Claude Code y a veces a la nube.",
       "cloud": "Nube",
       "cloudDescription": "El texto, no el audio, se envía a través de stella al proveedor de IA de tu organización, junto con tus palabras propias, tus instrucciones y lo que compartas más abajo; stella no lo guarda.",
