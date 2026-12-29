@@ -521,6 +521,34 @@ describe("the settings search", () => {
     }
   });
 
+  test("old names and bookmarks still reach General in every language", async () => {
+    const pathname = "/settings/organization/general";
+    for (const locale of LOCALES) {
+      const messages = await messagesOf(locale);
+      const translate = translator(messages);
+      for (const [hash, setting, alias] of [
+        [
+          "settings.organization.practiceJurisdictions",
+          "settings.organization.practiceCountries",
+          "Jurisdiction",
+        ],
+        [
+          "settings.organization.slug.title",
+          "settings.organization.supportId",
+          "Handle",
+        ],
+        ["admin.organizationId", "settings.organization.supportId", "ID"],
+      ] as const) {
+        expect(settingAt({ hash, pathname })).toBe(setting);
+        for (const term of [translate(hash), alias]) {
+          expect(search(term, { messages }).map(({ id }) => id)).toContain(
+            `${pathname} ${setting}`,
+          );
+        }
+      }
+    }
+  });
+
   test("the old and new Profile names lead to the same settings in every language", async () => {
     for (const locale of LOCALES) {
       const messages = await messagesOf(locale);

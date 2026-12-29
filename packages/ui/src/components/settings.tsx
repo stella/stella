@@ -247,7 +247,10 @@ const SettingsRow = (props: SettingsRowProps) => {
     field &&
       "in-[[data-slot=settings-page]]:min-w-24 in-[[data-slot=settings-page]]:has-[+[data-slot=settings-row-control]_[data-slot=select-trigger]]:basis-24",
     // A title alone needs less room, so a short action stays on its line.
-    !described && "max-sm:min-w-32 max-sm:basis-32",
+    !described &&
+      (control === "value" && rendersSomething(footer)
+        ? "max-sm:min-w-24 max-sm:basis-24"
+        : "max-sm:min-w-32 max-sm:basis-32"),
     disabled && "opacity-64",
   );
   return (

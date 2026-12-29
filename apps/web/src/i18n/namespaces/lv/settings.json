@@ -1105,7 +1105,10 @@
         "toggle": "Rakstīt melnrakstus ar AI"
       },
       "citationStyle": {
+        "detail": "Katrs var izvēlēties savu stilu atsauču kopēšanai no tērzēšanas, tiesību aktiem un bibliotēkas. Saglabātie dati nemainās.",
         "example": "Piemērs:",
+        "hint": "Tā izskatās nokopēta atsauce.",
+        "shortCzech": "Čehu stils",
         "styles": {
           "cz": "Čehu stils (ISO 690)",
           "eu": "ES iestāžu stils",
@@ -1117,7 +1120,6 @@
       "connections": {
         "noneOffered": "SharePoint un OneDrive šajā instalācijā nav iestatīti. Lūdziet instalācijas uzturētājam tos iestatīt."
       },
-      "copyHandle": "Kopēt īso nosaukumu",
       "copyOrganizationId": "Kopēt ID",
       "dataBoxes": {
         "description": "Ziņas, kas nosūtītas no šīm pastkastēm, tiek reģistrētas kā izejošās, bet uz tām nosūtītās – kā ienākošās. Izmaiņas attiecas arī uz jau reģistrētajām ziņām.",
@@ -1210,22 +1212,27 @@
       },
       "logo": "Logotips",
       "logoInvalid": "Izvēlieties PNG, JPEG vai WebP attēlu, kas nepārsniedz 5 MB.",
+      "mainCountry": "Galvenā",
+      "makeMain": "Iestatīt kā galveno",
       "matterNumbering": "Lietu numerācija",
       "memoryExtraction": {
         "description": "Kad ieslēgts, stella fonā pārskata tērzēšanas kopsavilkumus un ierosina atmiņas ierakstus, kas cilvēkam jāapstiprina, pirms tie ietekmē asistentu. Tas darbojas ar jūsu organizācijas paša AI pakalpojumu sniedzēja atslēgu, tāpēc atstājiet to izslēgtu, ja vien nevēlaties, lai šis fonā notiekošais AI lietojums tiktu attiecināts uz jūsu atslēgu.",
         "summary": "No iepriekšējām tērzēšanām ierosina atmiņas ierakstus, ko apstiprina cilvēks. Izmaksas tiek attiecinātas uz jūsu pašu pakalpojumu sniedzēja atslēgu.",
         "title": "Atmiņas iegūšana"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "Paziņojumu e-pasti un push paziņojumi norāda tikai to, kas notika, nevis kuru uzdevumu, lietu vai personu tas skar.",
         "title": "Slēpt informāciju paziņojumos"
       },
       "organizationData": "Biroja dati",
-      "organizationIdHint": "Nekad nemainās. Vajadzīgs atbalstam un integrācijām.",
+      "organizationIdHint": "Tikai tad, ja to lūdz atbalsta dienests vai IT nodaļa.",
       "pastInvitations": "Iepriekšējie uzaicinājumi",
       "pendingInvitations": "Gaidošie uzaicinājumi",
+      "practiceCountries": "Valstis, kurās strādājat",
+      "practiceCountriesDetail": "Meklēšanas rezultātos vispirms redzami galvenās valsts tiesību akti. Pēc šīs valsts nosaka laika joslu un atsauču stilu, ja vien neizvēlaties citus. Piedāvājam arī šīs valsts uzņēmumu reģistru. Tērzēšanā ir zināmas izvēlētās valstis. Saglabātie dati nemainās.",
       "practiceJurisdictions": "Jurisdikcijas",
-      "practiceJurisdictionsDescription": "Galvenā norādīta pirmā.",
+      "practiceJurisdictionsDescription": "Vispirms rāda to tiesību aktus un iesaka to reģistrus.",
       "privacyAndDetails": "Privātums un informācija",
       "promptCaching": {
         "description": "Tehniskais nosaukums ir uzvedņu kešošana. Ja ieslēgts, stella pievieno kešatmiņas iezīmes, lai atkārtoti AI pieprasījumi par to pašu dokumentu vai tērzēšanu izmaksātu ~10× lētāk un beigtos ātrāk. Kešotie pieprasījumi paliek pie AI pakalpojumu sniedzēja līdz 5 minūtēm un ir ierobežoti uz jūsu organizāciju. Izslēdzot stella vairs nesūta kešatmiņas iezīmes, taču pakalpojumu sniedzēji joprojām var kešot oportūnistiski; tikai Zero Data Retention līgums ar pakalpojumu sniedzēju pilnībā izslēdz servera puses kešošanu.",
@@ -1516,6 +1523,7 @@
           "testTitle": "Testa pieslēgšanās"
         }
       },
+      "supportId": "ID atbalsta dienestam",
       "timePolicy": {
         "editWindow": "Cik dienas ierakstu vēl var mainīt",
         "editWindowHelp": "Skaita no darba veikšanas dienas. Ja norādīts 0, tikai tajā pašā dienā.",
@@ -1531,10 +1539,14 @@
         "title": "Laika uzskaite"
       },
       "timeZone": {
-        "description": "Kalendārā diena bloķētajiem mēnešiem, rēķinu datumiem un termiņā veicamajam darbam.",
+        "choose": "Izvēlieties laika joslu",
+        "description": "Nosaka dienu rēķiniem, termiņiem un mēneša slēgšanai.",
+        "detail": "Izvēlieties pilsētu, ja diena sākas citā laikā nekā galvenajā valstī. Saglabātie dati nemainās.",
         "followJurisdiction": "Atbilstoši galvenajai jurisdikcijai",
-        "followingJurisdiction": "Atbilstoši galvenajai jurisdikcijai ({timeZone})",
+        "followingJurisdiction": "{timeZone} · pēc galvenās valsts",
+        "prague": "Prāga",
         "title": "Laika josla",
+        "untilChosen": "Līdz tam izmanto UTC.",
         "updated": "Laika josla atjaunināta"
       },
       "twoFactor": {

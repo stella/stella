@@ -1105,7 +1105,10 @@
         "toggle": "Redigir rascunhos com IA"
       },
       "citationStyle": {
+        "detail": "Cada pessoa pode escolher o estilo para copiar citações do chat, das leis e da biblioteca. Os dados salvos não mudam.",
         "example": "Exemplo:",
+        "hint": "Assim fica a citação quando você a copia.",
+        "shortCzech": "Estilo tcheco",
         "styles": {
           "cz": "Estilo tcheco (ISO 690)",
           "eu": "Estilo das instituições da UE",
@@ -1117,7 +1120,6 @@
       "connections": {
         "noneOffered": "SharePoint e OneDrive não estão configurados nesta instalação. Peça a quem a administra para configurá-los."
       },
-      "copyHandle": "Copiar nome curto",
       "copyOrganizationId": "Copiar ID",
       "dataBoxes": {
         "description": "As mensagens enviadas destas caixas são arquivadas como enviadas; as enviadas para elas, como recebidas. As alterações também valem para mensagens já arquivadas.",
@@ -1210,22 +1212,27 @@
       },
       "logo": "Logotipo",
       "logoInvalid": "Escolha uma imagem PNG, JPEG ou WebP de até 5 MB.",
+      "mainCountry": "Principal",
+      "makeMain": "Tornar principal",
       "matterNumbering": "Numeração de casos",
       "memoryExtraction": {
         "description": "Quando ativado, o stella revisa em segundo plano os resumos dos chats e propõe memórias que uma pessoa precisa confirmar antes que influenciem o assistente. Isso funciona com a própria chave do provedor de IA da sua equipe, então deixe desativado, a menos que queira que esse uso de IA em segundo plano seja cobrado na sua chave.",
         "summary": "Sugere memórias a partir de chats anteriores para uma pessoa confirmar. O uso é cobrado na sua própria chave do provedor.",
         "title": "Extração de memória"
       },
+      "moreCountries": "{countries} +{count}",
       "notificationDetails": {
         "description": "E-mails de notificação e notificações push dizem só o que aconteceu, não qual tarefa, caso ou pessoa está envolvida.",
         "title": "Ocultar detalhes nos alertas"
       },
       "organizationData": "Dados do escritório",
-      "organizationIdHint": "Nunca muda. Serve para o suporte e as integrações.",
+      "organizationIdHint": "Só se o suporte ou a equipe de TI pedir.",
       "pastInvitations": "Convites anteriores",
       "pendingInvitations": "Convites pendentes",
+      "practiceCountries": "Países onde você atua",
+      "practiceCountriesDetail": "A legislação do país principal aparece primeiro na busca. Esse país define o fuso horário e o estilo de citação, a menos que você escolha outros. Também sugerimos o registro de empresas desse país. O chat conhece os países escolhidos. Os dados salvos não mudam.",
       "practiceJurisdictions": "Jurisdições",
-      "practiceJurisdictionsDescription": "O principal aparece primeiro.",
+      "practiceJurisdictionsDescription": "As leis desses países vêm primeiro e sugerimos seus registros.",
       "privacyAndDetails": "Privacidade e detalhes",
       "promptCaching": {
         "description": "O termo técnico é cache de prompts. Quando ativado, a stella adiciona marcadores de cache para que solicitações de IA repetidas sobre o mesmo documento ou chat custem ~10× menos e terminem mais rápido. Os prompts em cache permanecem com o provedor de IA por até 5 minutos, restritos à sua organização. Ao desativar, a stella para de enviar marcadores de cache, mas os provedores ainda podem cachear oportunisticamente; apenas um contrato Zero Data Retention com o provedor desativa totalmente o cache do lado do servidor.",
@@ -1516,6 +1523,7 @@
           "testTitle": "Login de teste"
         }
       },
+      "supportId": "ID para o suporte",
       "timePolicy": {
         "editWindow": "Dias em que ainda é possível alterar um registro",
         "editWindowHelp": "Contados a partir do dia do trabalho. Com 0, somente no mesmo dia.",
@@ -1531,10 +1539,14 @@
         "title": "Registro de tempo"
       },
       "timeZone": {
-        "description": "O dia do calendário para meses bloqueados, datas de fatura e trabalho com prazo.",
+        "choose": "Escolha o fuso",
+        "description": "Define a data para faturas, prazos e fechamento do mês.",
+        "detail": "Escolha uma cidade se o seu dia começa em um horário diferente do país principal. Os dados salvos não mudam.",
         "followJurisdiction": "Seguir a jurisdição principal",
-        "followingJurisdiction": "Seguir a jurisdição principal ({timeZone})",
+        "followingJurisdiction": "{timeZone} · pelo país principal",
+        "prague": "Praga",
         "title": "Fuso horário",
+        "untilChosen": "Até lá, vale o horário UTC.",
         "updated": "Fuso horário atualizado"
       },
       "twoFactor": {
