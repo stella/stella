@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -48,8 +48,8 @@ const candidate = {
 };
 
 describe("form-derived citation repair", () => {
-  test("a neutral rereading repairs each non-neutral stored label", () => {
-    assertProperty(
+  test("a neutral rereading repairs each non-neutral stored label", async () => {
+    await assertProperty(
       "a neutral rereading repairs each non-neutral stored label",
       fc.property(fc.constantFrom(...POLARITIES), (polarity) => {
         const planned = planFormRepair({ ...candidate, polarity }, rules);

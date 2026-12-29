@@ -73,6 +73,7 @@ const settingsWith = (canSend: boolean) =>
     documentNamePattern: null,
     matterNumberPadding: 3,
     matterNumberingEnabled: false,
+    protectAiActivity: false,
     notificationDetailsHidden: false,
     citationStyle: null,
     myCitationStyle: null,

@@ -234,6 +234,7 @@ export const normalizeElevenLabsResponse = (
 };
 
 type TranscribeWithElevenLabsOptions = {
+  fallback?: boolean;
   audio: File;
   modelId: string;
   language?: string | undefined;
@@ -257,6 +258,7 @@ export const transcribeWithElevenLabs = async ({
   deployment,
   scope,
   signal,
+  fallback = false,
   fetch: fetchProvider = fetchElevenLabsTranscription,
   recordKept = recordKeptTranscript,
   deleteKept = deleteKeptTranscript,
@@ -296,6 +298,14 @@ export const transcribeWithElevenLabs = async ({
   form.append("diarize", "false");
   const kept: { transcriptionId: string | null } = { transcriptionId: null };
   const fetched = await requestTranscription({
+    modelId,
+    fallback,
+    endpoint: new URL(
+      elevenLabsTranscriptionUrl(
+        deployment.environment,
+        deployment.zeroRetention,
+      ),
+    ).hostname,
     send: async (requestSignal) =>
       await fetchProvider(
         elevenLabsTranscriptionUrl(

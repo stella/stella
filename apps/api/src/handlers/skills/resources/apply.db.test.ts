@@ -175,7 +175,7 @@ test("move and merge update links in the same audited package write", async () =
 });
 test("a viewer, a stale file, and a conflicting destination leave every file intact", async () => {
   const { changes, events, save, read } = await setup();
-  expect(handlerFailure(await save(changes, "member"))?.code).toBe(403);
+  expect(handlerFailure(await save(changes, "member"))?.code).toBe(404);
   expect(
     handlerFailure(
       await save(

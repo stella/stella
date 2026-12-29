@@ -56,17 +56,6 @@ const DEFAULT_POLL_BUDGET_MS = 300_000;
 export const resolveDeepLBaseUrl = (apiKey: string): string =>
   apiKey.endsWith(FREE_KEY_SUFFIX) ? FREE_BASE_URL : PRO_BASE_URL;
 
-/**
- * Mask a DeepL API key for safe display in settings UI. Exposes
- * the first 8 chars and preserves the `:fx` free-tier suffix so
- * an admin can tell two stored keys apart without leaking either.
- */
-export const maskDeepLKey = (key: string): string => {
-  const visible = key.slice(0, 8);
-  const suffix = key.endsWith(FREE_KEY_SUFFIX) ? FREE_KEY_SUFFIX : "";
-  return `${visible}${"*".repeat(16)}${suffix}`;
-};
-
 /** Mirrors DeepL's `Formality` API parameter. */
 type DeepLFormality =
   "default" | "more" | "less" | "prefer_more" | "prefer_less";

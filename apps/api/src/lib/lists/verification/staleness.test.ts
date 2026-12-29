@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -183,8 +183,8 @@ describe("claim staleness", () => {
     ).toEqual(new Set(STALENESS_REASON_KINDS));
   });
 
-  test("every fact mutation marks exactly the claims whose grade cites that fact", () => {
-    assertProperty(
+  test("every fact mutation marks exactly the claims whose grade cites that fact", async () => {
+    await assertProperty(
       "every fact mutation marks exactly the claims whose grade cites that fact",
       fc.property(listArbitrary, ({ factCount, claims, changed, kind }) => {
         const pinned = Array.from({ length: factCount }, (_, index) =>
@@ -209,8 +209,8 @@ describe("claim staleness", () => {
     );
   });
 
-  test("a re-check against the list as it stands clears every reason", () => {
-    assertProperty(
+  test("a re-check against the list as it stands clears every reason", async () => {
+    await assertProperty(
       "a re-check against the list as it stands clears every reason",
       fc.property(listArbitrary, ({ factCount, claims, changed, kind }) => {
         const pinned = Array.from({ length: factCount }, (_, index) =>
@@ -236,8 +236,8 @@ describe("claim staleness", () => {
     );
   });
 
-  test("a fact added on an unrelated point marks no claim", () => {
-    assertProperty(
+  test("a fact added on an unrelated point marks no claim", async () => {
+    await assertProperty(
       "a fact added on an unrelated point marks no claim",
       fc.property(listArbitrary, ({ factCount, claims }) => {
         const pinned = Array.from({ length: factCount }, (_, index) =>

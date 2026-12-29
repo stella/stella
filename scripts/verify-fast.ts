@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { ownsCodeCheckPath } from "../packages/scripts/src/code-quality-partition";
 import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
+import { readRevisionFiles } from "../packages/scripts/src/git-objects";
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
 import { DESIGN_SYSTEM_CONSUMER_FILES } from "./product-frontend-files";
@@ -25,6 +26,7 @@ export type FastPreflightContext = {
   missingFiles?: ReadonlySet<string>;
   deletedOrRenamedFiles?: ReadonlySet<string>;
   apiTestTopologyChanged?: boolean;
+  scriptImportsChanged?: boolean;
 };
 
 export type FastPreflightDiff = {
@@ -284,6 +286,231 @@ const touchesMutationMatrix = (files: readonly string[]): boolean => {
   return files.some((file) => targets.has(file));
 };
 
+const CODE_FILE = String.raw`\.(?:[cm]?[jt]s|[jt]sx)$`;
+const WORKFLOW_FILE = String.raw`^\.github/(?:workflows|actions|ci-checks)/`;
+const MANIFEST_FILE = String.raw`(?:^|/)package\.json$|^bun\.lock$`;
+
+const SCRIPT_TS = /^scripts\/.+\.ts$/u;
+
+type RepositoryCheck = {
+  id: string;
+  name: string;
+  /** The files the check reads: one of them, not its own test, breaks it. */
+  reads: RegExp;
+  when?: (context: FastPreflightContext) => boolean;
+  command: readonly string[];
+  /** What CI's run of this check sees and this one does not. */
+  unseen?: string;
+};
+
+/** Repository checks CI runs on every change; here only when an input changed. */
+const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
+  {
+    id: "failure-tags",
+    name: "Failure tags",
+    reads:
+      /^(?:apps\/api|packages\/[^/]+)\/src\/.+\.tsx?$|^scripts\/(?:generate-)?failure-tags\.ts$/u,
+    command: ["bun", "scripts/generate-failure-tags.ts"],
+  },
+  {
+    id: "child-output-buffer",
+    name: "Child process output limits",
+    reads: new RegExp(CODE_FILE, "u"),
+    command: [
+      "bun",
+      "test",
+      // CI's own limit: this test parses many files and a busy machine is slow.
+      "--timeout",
+      "35000",
+      "scripts/child-output-buffer.test.ts",
+    ],
+  },
+  {
+    id: "root-check-closure",
+    name: "Root check imports and file readers",
+    reads: SCRIPT_TS,
+    when: (context) => context.scriptImportsChanged !== false,
+    command: [
+      "bun",
+      "test",
+      "scripts/ci-root-checks.test.ts",
+      "-t",
+      "narrow Bun root checks declare their static module closure and file readers",
+    ],
+  },
+  {
+    id: "connection-budget",
+    name: "Database connection budget",
+    reads: /^apps\/api\/(?:src|scripts)\/.+\.tsx?$/u,
+    command: [
+      "bun",
+      "test",
+      "--cwd",
+      "apps/api",
+      "--timeout",
+      "35000",
+      "src/db/connection-budget.test.ts",
+    ],
+  },
+  {
+    id: "api-test-timeouts",
+    name: "API test timeout guard",
+    reads: /^apps\/api\/.+\.test\.ts$|^scripts\/api-test-timeout-guard\.ts$/u,
+    command: ["bun", "scripts/api-test-timeout-guard.ts"],
+  },
+  {
+    id: "install-free-ci",
+    name: "Steps before the install",
+    reads:
+      /^\.github\/(?:workflows|actions|ci-checks)\/|^(?:scripts|packages\/scripts)\/.+\.(?:ts|sh)$|^package\.json$/u,
+    command: [
+      "bun",
+      "test",
+      "--timeout",
+      "35000",
+      "scripts/install-free-ci.test.ts",
+    ],
+  },
+  {
+    id: "ci-gate-coverage",
+    name: "Gated tests run in a workflow",
+    reads: new RegExp(
+      `\\.test\\.tsx?$|${WORKFLOW_FILE}|^(?:apps|packages)/[^/]+/package\\.json$|^scripts/workflow-steps\\.ts$`,
+      "u",
+    ),
+    command: [
+      "bun",
+      "test",
+      "--cwd",
+      "packages/property-testing",
+      "--timeout",
+      "35000",
+      "src/ci-gate-coverage.test.ts",
+    ],
+  },
+  {
+    id: "result-boundary",
+    name: "Result boundary enrolment",
+    reads: /^(?:apps|packages)\/.+\.tsx?$|result-boundary/u,
+    command: ["bun", "run", "check:result-boundary-enrolment"],
+  },
+  {
+    id: "patched-dependencies",
+    name: "Patched dependencies apply",
+    reads: new RegExp(
+      `${MANIFEST_FILE}|^patches/|^scripts/check-patched-dependencies\\.`,
+      "u",
+    ),
+    command: ["bun", "scripts/check-patched-dependencies.ts"],
+  },
+  {
+    id: "resolution-ranges",
+    name: "Resolution range guard",
+    reads: new RegExp(
+      `${MANIFEST_FILE}|^scripts/check-resolution-ranges\\.`,
+      "u",
+    ),
+    command: ["bun", "scripts/check-resolution-ranges.ts"],
+  },
+  {
+    id: "mailauth-nodemailer",
+    name: "Mail parser copy",
+    reads: /^bun\.lock$/u,
+    command: ["bun", "test", "scripts/mailauth-nodemailer-resolution.test.ts"],
+  },
+  {
+    id: "workflow-cache-policy",
+    name: "Workflow cache policy",
+    reads: new RegExp(
+      `${WORKFLOW_FILE}|^scripts/(?:workflow-(?:cache-policy|run-trust|concurrency)|ci-install-store|ci-store-save)`,
+      "u",
+    ),
+    command: [
+      "bun",
+      "test",
+      "scripts/workflow-cache-policy.test.ts",
+      "scripts/workflow-run-trust.test.ts",
+      "scripts/workflow-concurrency.test.ts",
+    ],
+  },
+  {
+    id: "flaky-test-quarantine",
+    name: "Flaky test quarantine",
+    reads: new RegExp(`${WORKFLOW_FILE}|^scripts/flaky-test-quarantine`, "u"),
+    command: ["bun", "test", "scripts/flaky-test-quarantine.test.ts"],
+  },
+  {
+    id: "bridge-version",
+    name: "Bridge version guard",
+    // Wider than the bridge: the script's own list decides, and parts of it
+    // follow the modules bridge.rs calls.
+    reads:
+      /^apps\/desktop\/(?:src-tauri\/src|src\/shared)\/|^packages\/api-contract\/src\/desktop-|^scripts\/(?:check-bridge-version|bridge-surface-files)\./u,
+    command: ["bash", "scripts/check-bridge-version.sh"],
+    unseen: "a bridge change that is not committed yet",
+  },
+  {
+    id: "migration-identity",
+    name: "Migration identity against main",
+    reads:
+      /^apps\/api\/drizzle\/|^apps\/api\/src\/lib\/db\/migration-(?:alias-inventory\.json|ledger\.ts)$|^scripts\/check-migration-order\./u,
+    // Main's tip, not the merge base: a new migration must follow its newest.
+    command: ["bun", "scripts/check-migration-order.ts", "origin/main"],
+  },
+];
+
+const PACKAGE_CODE_RE = new RegExp(`^packages/.+${CODE_FILE}`, "u");
+
+/** The changed files alone: reading every launch takes longer than the rest. */
+const packageLaunchSteps = (
+  changed: readonly string[],
+): FastPreflightStep[] => {
+  const files = changed.filter((file) => PACKAGE_CODE_RE.test(file));
+  return files.length === 0
+    ? []
+    : [
+        {
+          id: "package-launches",
+          name: `Reviewed process launches (${files.length} ${files.length === 1 ? "file" : "files"})`,
+          command: ["bun", "scripts/check-package-launches.ts", ...files],
+          unseen: "process launches in apps/api",
+        },
+      ];
+};
+
+const ENV_READER_RE =
+  /\.(?:[cm]?[jt]sx?|rs|ya?ml|sh)$|(?:^|\/)Dockerfile[^/]*$/u;
+
+/** The changed files alone: the whole audit also needs every reader. */
+const envUsageSteps = (changed: readonly string[]): FastPreflightStep[] => {
+  const files = changed.filter((file) => ENV_READER_RE.test(file));
+  return files.length === 0
+    ? []
+    : [
+        {
+          id: "env-usages",
+          name: "Cataloged environment reads",
+          command: [
+            "bun",
+            "--no-env-file",
+            "scripts/env-tool.ts",
+            "usages",
+            ...files,
+          ],
+          unseen: "environment keys that nothing reads",
+        },
+      ];
+};
+
+const repositoryCheckSteps = (
+  changed: readonly string[],
+  context: FastPreflightContext = {},
+): FastPreflightStep[] =>
+  REPOSITORY_CHECKS.filter(
+    ({ reads, when }) =>
+      changed.some((file) => reads.test(file)) && (!when || when(context)),
+  ).map(({ reads: _reads, when: _when, ...step }) => step);
+
 const pathGuardSteps = (normalized: readonly string[]): FastPreflightStep[] => {
   const steps: FastPreflightStep[] = [];
   if (
@@ -523,7 +750,12 @@ export const planFastPreflightSteps = (
     });
   }
 
-  for (const item of pathGuardSteps(normalized)) {
+  for (const item of [
+    ...pathGuardSteps(normalized),
+    ...packageLaunchSteps(normalized),
+    ...envUsageSteps(normalized),
+    ...repositoryCheckSteps(normalized, context),
+  ]) {
     steps.push(item);
   }
 
@@ -752,6 +984,46 @@ export const parseNameStatusZ = (
   };
 };
 
+// Compare runtime module edges as the root check does. If the base is
+// incomplete or the source cannot be scanned, keep the check in the plan.
+const scriptImportsChanged = (
+  repository: string,
+  revision: string,
+  changed: readonly string[],
+): boolean => {
+  const files = changed.filter((file) => SCRIPT_TS.test(file));
+  if (files.length === 0) {
+    return false;
+  }
+  const base = readRevisionFiles({
+    repository,
+    revision,
+    files,
+    missingObjects: "fail",
+  });
+  if (base.type === "failed") {
+    return true;
+  }
+  const scanner = new Bun.Transpiler({ loader: "ts" });
+  const imports = (source: string) =>
+    JSON.stringify(scanner.scanImports(source.replace(/^#![^\n]*/u, "")));
+  return files.some((file) => {
+    const before = base.contents.get(file);
+    const current = path.join(repository, file);
+    if (!before || !existsSync(current)) {
+      return true;
+    }
+    try {
+      return (
+        imports(new TextDecoder().decode(before)) !==
+        imports(readFileSync(current, "utf-8"))
+      );
+    } catch {
+      return true;
+    }
+  });
+};
+
 export const collectFastPreflightDiff = (
   repo: string,
   baseRef: string,
@@ -792,6 +1064,7 @@ export const collectFastPreflightDiff = (
         changedFiles.filter((file) => !existsSync(path.join(repo, file))),
       ),
       deletedOrRenamedFiles: nameStatus.deletedOrRenamedFiles,
+      scriptImportsChanged: scriptImportsChanged(repo, base, changedFiles),
       apiTestTopologyChanged:
         nameStatus.apiTestTopologyChanged || untrackedHasApiTest,
     },
@@ -825,6 +1098,49 @@ export const uncheckedFamilies = (
     })
     .map(({ id }) => id);
 };
+
+const REPOSITORY_CHECKS_FILE = ".github/ci-checks/ci-checks-rest.yml";
+
+/** Counts the repository checks of which no planned step runs every command. */
+export const repositoryCheckGap = (
+  source: string,
+  steps: readonly FastPreflightStep[],
+): string => {
+  const parsed: unknown = Bun.YAML.parse(source);
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("checks" in parsed) ||
+    !Array.isArray(parsed.checks)
+  ) {
+    throw new VerifyError(`${REPOSITORY_CHECKS_FILE} lists no checks`);
+  }
+  const checks: unknown[] = parsed.checks;
+  const planned = new Set(steps.map(({ command }) => command.join(" ")));
+  const left = checks.filter(
+    (check) =>
+      !(
+        typeof check === "object" &&
+        check !== null &&
+        "run" in check &&
+        typeof check.run === "string" &&
+        check.run
+          .trim()
+          .split("\n")
+          .every((line) => planned.has(line.trim()))
+      ),
+  );
+  return `${left.length} of ${checks.length} repository checks`;
+};
+
+export const readRepositoryCheckGap = (
+  repo: string,
+  steps: readonly FastPreflightStep[],
+): string =>
+  repositoryCheckGap(
+    readFileSync(path.join(repo, REPOSITORY_CHECKS_FILE), "utf-8"),
+    steps,
+  );
 
 /** Names the affected generated families, whose checks a fast run leaves out. */
 const uncheckedLines = (unchecked: readonly string[]): string[] =>

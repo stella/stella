@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   createNativePipelineFromConfig,
@@ -112,7 +112,7 @@ const DECLINED = [
 test("a declined form takes the label of its own term, whatever else is listed", async () => {
   await assertProperty(
     "a declined form takes the label of its own term, whatever else is listed",
-    fc.asyncProperty(
+    fc.property(
       fc.shuffledSubarray([...DECLINED], { minLength: 2 }),
       fc.constantFrom("person", "organization", "client"),
       async (listed, kind) => {
@@ -189,7 +189,7 @@ test(
   async () => {
     await assertProperty(
       "a name in any order carries the stored label of its own term",
-      fc.asyncProperty(
+      fc.property(
         fc.shuffledSubarray([...PEOPLE], { minLength: 1 }),
         fc.array(personArb, {
           minLength: PEOPLE.length,
@@ -277,7 +277,7 @@ test("a match under any label the engine gives it names a listed term", async ()
 
   await assertProperty(
     "a match under any label the engine gives it names a listed term",
-    fc.asyncProperty(
+    fc.property(
       fc.oneof(
         fc.constantFrom(...DEFAULT_CHAT_ANON_ENTITY_LABELS),
         fc.string({ maxLength: 16 }),
@@ -425,7 +425,7 @@ test("a declined name is blacked out where a sentence starts as in its middle", 
   const terms = DECLINED_NAMES.map(({ listed }) => listed);
   await assertProperty(
     "a declined name is blacked out where a sentence starts as in its middle",
-    fc.asyncProperty(
+    fc.property(
       fc
         .constantFrom(...DECLINED_NAMES)
         .chain(({ forms }) => fc.constantFrom(...forms)),
@@ -512,7 +512,7 @@ test(
     let compared = 0;
     await assertProperty(
       PROPERTY,
-      fc.asyncProperty(documentArb, async (parts) => {
+      fc.property(documentArb, async (parts) => {
         const text = parts
           .map(({ lead, mention, gap }) => `${lead} ${mention.text}.${gap}`)
           .join("");

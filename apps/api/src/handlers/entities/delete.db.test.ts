@@ -159,6 +159,7 @@ const seedFolders = async () => {
       await Result.gen(() =>
         deleteEntitiesHandler({
           body,
+          deletedByUserId: userId,
           enqueueCleanup: async (requestId) => {
             journal.note(HANDOFF);
             const [request] = await db
@@ -463,6 +464,8 @@ describe("stored files of a deleted document", () => {
       "insert entity_deletion_cleanup_requests",
       "insert entity_deletion_cleanup_requests",
       "insert entity_deletion_cleanup_requests",
+      // Kept drafts let go of the document before its rows take them along.
+      "update desktop_edit_sessions",
       "delete entities",
       "update workspaces",
       "insert search_projection_repair_queue",

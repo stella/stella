@@ -74,8 +74,8 @@ const config = {
     "declaredFeatureIds identifies policies in force; " +
     "capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. " +
     "timeZoneSource says whether the zone was " +
-    "chosen or derived from the primary practice jurisdiction (Europe/Prague " +
-    "for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the " +
+    "chosen or derived from the primary practice jurisdiction (its sole zone " +
+    "or CLDR primary zone, otherwise UTC). primaryJurisdictionTimeZone is the " +
     "zone the primary jurisdiction implies, regardless of an organization " +
     "override. An organization that has never saved " +
     "settings gets the defaults rather than an error.",
@@ -93,6 +93,7 @@ const config = {
 type OrganizationSettingsRow = {
   documentProcessingMode: DocumentProcessingMode;
   matterNumberingEnabled: boolean;
+  protectAiActivity: boolean;
   notificationDetailsHidden: boolean;
   matterNumberPadding: number;
   matterNumberPattern: string;
@@ -182,6 +183,7 @@ export const projectOrganizationSettingsRow = (
     matterNumberPadding:
       row?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING,
     matterNumberingEnabled: row?.matterNumberingEnabled ?? false,
+    protectAiActivity: row?.protectAiActivity ?? false,
     notificationDetailsHidden: row?.notificationDetailsHidden ?? false,
     documentNamePattern: row?.documentNamePattern ?? null,
     citationStyle: row?.citationStyle ?? null,
@@ -213,6 +215,7 @@ const readOrganizationSettings = createSafeRootHandler(
                 matterNumberPattern: true,
                 matterNumberPadding: true,
                 matterNumberingEnabled: true,
+                protectAiActivity: true,
                 notificationDetailsHidden: true,
                 documentNamePattern: true,
                 citationStyle: true,

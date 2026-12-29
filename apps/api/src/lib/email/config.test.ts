@@ -26,6 +26,17 @@ describe("email transport configuration", () => {
     ).toBe(true);
   });
 
+  test("rejects an unset or blank sender", () => {
+    for (const transactionalEmailFrom of [undefined, "", "   ", "\n"]) {
+      expect(
+        isEmailTransportConfigComplete({
+          ...baseConfig,
+          transactionalEmailFrom,
+        }),
+      ).toBe(false);
+    }
+  });
+
   test("rejects partial SMTP credentials", () => {
     expect(
       isEmailTransportConfigComplete({

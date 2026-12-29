@@ -135,6 +135,12 @@ const OWED_WORK_PAYLOADS = {
       }),
     ),
   }),
+  draft_kept: v.strictObject({
+    sessionId: resourceIdSchema("desktopEditSession"),
+    /** Who deleted the document or withdrew the version. */
+    actorUserId: resourceIdSchema("user"),
+    workspaceId: resourceIdSchema("workspace"),
+  }),
   // Names no matter: a hold keeps the uploads of an archived one too.
   held_upload: v.strictObject({
     uploadId: resourceIdSchema("pendingUpload"),

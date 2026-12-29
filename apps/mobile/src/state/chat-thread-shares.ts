@@ -194,6 +194,18 @@ export const continueInOwnChat = async ({
 const shareRoleSchema = v.picklist(CHAT_THREAD_PARTICIPANT_ROLES);
 
 const threadSharesSchema = v.object({
+  requiredMatters: v.optional(
+    v.object({
+      visible: v.array(
+        v.object({
+          id: v.string(),
+          name: v.string(),
+          color: v.nullable(v.string()),
+        }),
+      ),
+      unavailableCount: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    }),
+  ),
   participants: v.array(
     v.object({
       userId: v.pipe(v.string(), v.minLength(1)),
@@ -209,14 +221,6 @@ const threadSharesSchema = v.object({
 
 /** Who the owner shared a thread with: named colleagues, and its matter. */
 export type ChatThreadShares = v.InferOutput<typeof threadSharesSchema>;
-
-/**
- * Whether the thread is still seen by its owner alone. The first share of
- * such a thread asks once, since everything said in it so far becomes
- * readable to the people added.
- */
-export const isPrivateThread = (shares: ChatThreadShares): boolean =>
-  shares.participants.length === 0 && shares.matterShare === null;
 
 type ThreadRequest = {
   readonly fetch: Fetch;

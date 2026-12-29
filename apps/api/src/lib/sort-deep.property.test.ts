@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -50,8 +50,8 @@ const reverseKeyOrder = (value: unknown): unknown => {
 };
 
 describe("sortDeep (properties)", () => {
-  test("preserves the logical value (only key order changes)", () => {
-    assertProperty(
+  test("preserves the logical value (only key order changes)", async () => {
+    await assertProperty(
       "preserves the logical value (only key order changes)",
       fc.property(jsonValue, (value) => {
         // `toEqual` ignores key order, so equality here means no data was
@@ -62,8 +62,8 @@ describe("sortDeep (properties)", () => {
     );
   });
 
-  test("canonicalizes independently of input key order", () => {
-    assertProperty(
+  test("canonicalizes independently of input key order", async () => {
+    await assertProperty(
       "canonicalizes independently of input key order",
       fc.property(jsonValue, (value) => {
         expect(JSON.stringify(sortDeep(value))).toBe(
@@ -74,8 +74,8 @@ describe("sortDeep (properties)", () => {
     );
   });
 
-  test("is idempotent", () => {
-    assertProperty(
+  test("is idempotent", async () => {
+    await assertProperty(
       "is idempotent",
       fc.property(jsonValue, (value) => {
         const once = sortDeep(value);

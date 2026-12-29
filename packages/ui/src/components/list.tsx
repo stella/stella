@@ -149,6 +149,9 @@ const listItemTitleVariants = cva("text-foreground text-sm font-medium", {
       /** A statement a reader must see whole to judge (a proposed fact): up
        *  to two lines, then cut. */
       statement: "text-pretty wrap-break-word",
+      /** A name that is a control of its own, such as a dotted detail, and
+       *  cuts its own text: cutting here too would cut its focus ring. */
+      control: "",
     },
   },
 });
@@ -160,6 +163,7 @@ type ListItemTitleVariant = NonNullable<
 const LIST_ITEM_TITLE_LINES = {
   name: 1,
   statement: 2,
+  control: "none",
 } as const satisfies Record<ListItemTitleVariant, TruncatedTextLines>;
 
 const ListItemTitle = ({

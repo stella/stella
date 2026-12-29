@@ -64,6 +64,7 @@ import updatePracticeJurisdictions from "@/api/handlers/organization-settings/pr
 import previewOrganizationSettings from "@/api/handlers/organization-settings/preview";
 import readAIConfig from "@/api/handlers/organization-settings/read-ai-config";
 import readDeepLConfig from "@/api/handlers/organization-settings/read-deepl-config";
+import readToolServices from "@/api/handlers/organization-settings/read-tool-services";
 import readWebSearchConfig from "@/api/handlers/organization-settings/read-web-search-config";
 import updateSanctionsMonitoring from "@/api/handlers/organization-settings/sanctions-monitoring/update";
 import approveOrganizationSsoPendingMember from "@/api/handlers/organization-settings/sso/approve-pending-member";
@@ -233,6 +234,7 @@ export const organizationSettingsRoute = mount(
         DELETE: deleteDeepLKey,
       },
       "/deepl-config": { GET: readDeepLConfig },
+      "/tool-services": { GET: readToolServices },
       "/web-search-config": { GET: readWebSearchConfig },
       "/web-search-key": {
         POST: updateWebSearchKey,

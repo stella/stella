@@ -71,6 +71,7 @@ import {
   McpAuthenticationError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
+  McpRunEndedError,
   McpTokenVerificationError,
 } from "@/api/mcp/errors";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
@@ -1116,6 +1117,12 @@ describe("handleMcpHttpRequest", () => {
         status: 401,
         message: "Invalid or expired token",
       },
+      // Its own words reach the caller, which is told not to call again.
+      McpRunEndedError: {
+        error: () => new McpRunEndedError({ message: "This run has ended" }),
+        status: 403,
+        message: "This run has ended",
+      },
       McpOrganizationAccessError: {
         error: () =>
           new McpOrganizationAccessError({ message: "Membership removed" }),
@@ -1230,6 +1237,80 @@ describe("handleMcpHttpRequest", () => {
       request: expect.any(Request),
     });
     expect(captureErrorMock).not.toHaveBeenCalled();
+  });
+
+  test("answers a mismatched modern request without capturing it", async () => {
+    authenticateMcpRequestMock.mockResolvedValue(
+      Result.ok({
+        organizationId: "org_1",
+        scopes: ["stella:read"],
+        userId: "user_1",
+      }),
+    );
+    resolveMcpSessionContextMock.mockResolvedValue({});
+
+    const refusals = [
+      { header: "mcp-method", value: undefined },
+      { header: "mcp-method", value: "prompts/list" },
+      { header: "mcp-protocol-version", value: undefined },
+      { header: "mcp-name", value: undefined },
+      { header: "mcp-name", value: "another_tool" },
+    ] as const;
+    for (const { header, value } of refusals) {
+      const request = createModernMcpRequest({
+        id: 1,
+        method: "tools/call",
+        params: { arguments: {}, name: "example_tool" },
+      });
+      if (value === undefined) {
+        request.headers.delete(header);
+      } else {
+        request.headers.set(header, value);
+      }
+
+      const response = await handleMcpHttpRequest(request);
+
+      expect({
+        captured: captureErrorMock.mock.calls.length,
+        header,
+        status: response.status,
+        value,
+      }).toEqual({ captured: 0, header, status: 400, value });
+    }
+  });
+
+  test("captures a modern server build failure once", async () => {
+    const error = new Error("server build failed");
+    authenticateMcpRequestMock.mockResolvedValue(
+      Result.ok({
+        organizationId: "org_1",
+        scopes: ["stella:read"],
+        userId: "user_1",
+      }),
+    );
+    resolveMcpSessionContextMock.mockResolvedValue(
+      new Proxy(
+        {},
+        {
+          get: (_target, property) => {
+            // An awaited value is probed for `then` before it is used.
+            if (property === "then") {
+              return undefined;
+            }
+            throw error;
+          },
+        },
+      ),
+    );
+
+    const response = await handleMcpHttpRequest(
+      createModernMcpRequest({ id: 1, method: "tools/list" }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(captureErrorMock).toHaveBeenCalledTimes(1);
+    expect(captureErrorMock.mock.calls.at(0)?.at(0)).toBe(error);
+    expect(observeTransportFailureMock).not.toHaveBeenCalled();
   });
 
   test("a server fault answers with the request's JSON-RPC id on both transports", async () => {

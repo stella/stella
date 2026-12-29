@@ -28,6 +28,7 @@ import { transcribeWithElevenLabs } from "@/api/handlers/dictation/elevenlabs-pr
 import { consumeDictationLimit } from "@/api/handlers/dictation/limits";
 import {
   transcribeAudio,
+  transcriptionRefusal,
   transcriptionResultSchema,
   VOCABULARY_STATUS,
 } from "@/api/handlers/dictation/provider";
@@ -334,6 +335,11 @@ type DictationContext = DictationCaller & {
 
 export type { DictationDependencies };
 
+const TRANSCRIPTION_REFUSED = failureSink({
+  event: "dictation.transcription.provider_refused",
+  expected: [],
+});
+
 const ORGANIZATION_VOCABULARY_READ_FAILED = failureSink({
   event: "dictation.organization_vocabulary.read_failed",
   expected: [],
@@ -385,6 +391,128 @@ const requestVocabulary = async ({
     ? fitGroqPrompt(own, words.value)
     : words.value;
 };
+
+// Each attempt admits its own maximum usage. Only the successful model
+// settles, under the original request budget and usage key.
+const attemptTranscription = async (
+  ctx: DictationContext,
+  dependencies: DictationDependencies,
+  {
+    deployment,
+    endpoint,
+    chosen,
+    fallback,
+    ownKey,
+  }: {
+    deployment: ReturnType<DictationDependencies["deployment"]>;
+    endpoint: TranscriptionEndpoint;
+    chosen: TranscriptionModelId;
+    fallback: boolean;
+    ownKey: string | undefined;
+  },
+) =>
+  await Result.gen(async function* () {
+    const { body, session, user } = ctx;
+    const workspaceId = body.matterId ?? null;
+    // A direct model runs on the deployment's key, never the organization's.
+    const direct = TRANSCRIPTION_MODELS[chosen].route === "elevenlabs";
+    const isByok = !direct && ownKey !== undefined;
+    const maximumDurationMs = MAX_TRANSCRIPTION_AUDIO_SECONDS * 1000;
+    const usageCaller = {
+      safeDb: ctx.safeDb,
+      session,
+      user,
+      recordAuditEvent: ctx.recordAuditEvent,
+      transcriptionEndpoint: endpoint,
+    };
+    yield* Result.await(
+      dependencies.preflight({
+        caller: usageCaller,
+        isByok,
+        required: transcriptionUsageUnits({
+          modelId: chosen,
+          residency: endpoint,
+          durationMs: maximumDurationMs,
+          isByok,
+        }).unitsConsumed,
+      }),
+    );
+    const admission = configuredModelAdmission(ctx);
+    const scope = {
+      admission,
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
+    };
+    const transcribed = direct
+      ? await dependencies.transcribeElevenLabs({
+          audio: body.file,
+          fallback,
+          modelId: chosen,
+          language: body.language,
+          deployment: deployment.elevenLabs,
+          scope,
+          signal: ctx.request.signal,
+        })
+      : await dependencies.transcribe({
+          audio: body.file,
+          fallback,
+          modelId: chosen,
+          language: body.language,
+          vocabulary: await requestVocabulary({
+            safeDb: ctx.safeDb,
+            organizationId: session.activeOrganizationId,
+            modelId: chosen,
+            own: body.vocabulary,
+            read: dependencies.organizationVocabulary,
+          }),
+          apiKey:
+            ownKey ??
+            (yield* Result.await(dependencies.credential(admission.modelTier)))
+              .apiKey,
+          residency: endpoint,
+          scope,
+          signal: ctx.request.signal,
+        });
+    if (transcribed.isErr()) {
+      const detail = transcriptionRefusal(transcribed.error);
+      if (detail !== undefined) {
+        observeFailure(transcribed.error, {
+          sink: TRANSCRIPTION_REFUSED,
+          ctx: {
+            modelId: detail.modelId,
+            route: detail.endpoint,
+            outcome: `http_${detail.status}_code_${detail.code ?? "unknown"}`,
+          },
+        });
+      }
+      return Result.err(transcribed.error);
+    }
+    const { transcript: result, admittedDurationMs } = transcribed.value;
+    const durationMismatch =
+      result.durationMs >
+      admittedDurationMs + TRANSCRIPTION_DURATION_TOLERANCE_MS;
+    if (durationMismatch) {
+      emitTranscriptionDurationMismatchMetric(chosen);
+    }
+    yield* Result.await(
+      dependencies.settle({
+        caller: usageCaller,
+        result: {
+          modelId: result.modelId,
+          durationMs: durationMismatch
+            ? result.durationMs
+            : Math.min(result.durationMs, maximumDurationMs),
+        },
+        workspaceId,
+        isByok,
+        usageKey: ctx.usageKey,
+      }),
+    );
+    return Result.ok(result);
+  });
+
+const isProviderNotFound = (error: object) =>
+  transcriptionRefusal(error)?.status === 404;
 
 export const executeDictation = async (
   ctx: DictationContext,
@@ -502,85 +630,47 @@ export const executeDictation = async (
         userId: user.id,
       }),
     );
-    // A direct model runs on the deployment's key, never the organization's.
-    const direct = TRANSCRIPTION_MODELS[modelId].route === "elevenlabs";
-    const isByok = !direct && ownKey !== undefined;
-    const maximumDurationMs = MAX_TRANSCRIPTION_AUDIO_SECONDS * 1000;
-    const usageCaller = {
-      safeDb: ctx.safeDb,
-      session,
-      user,
-      recordAuditEvent: ctx.recordAuditEvent,
-      transcriptionEndpoint: endpoint,
-    };
-    yield* Result.await(
-      dependencies.preflight({
-        caller: usageCaller,
-        isByok,
-        required: transcriptionUsageUnits({
-          modelId,
-          residency: endpoint,
-          durationMs: maximumDurationMs,
-          isByok,
-        }).unitsConsumed,
-      }),
-    );
-    const admission = configuredModelAdmission(ctx);
-    const scope = {
-      admission,
-      organizationId: session.activeOrganizationId,
-      userId: user.id,
-    };
-    const transcribed = direct
-      ? await dependencies.transcribeElevenLabs({
-          audio: body.file,
-          modelId,
-          language: body.language,
-          deployment: deployment.elevenLabs,
-          scope,
-          signal: ctx.request.signal,
-        })
-      : await dependencies.transcribe({
-          audio: body.file,
-          modelId,
-          language: body.language,
-          vocabulary: await requestVocabulary({
-            safeDb: ctx.safeDb,
-            organizationId: session.activeOrganizationId,
-            modelId,
-            own: body.vocabulary,
-            read: dependencies.organizationVocabulary,
-          }),
-          apiKey:
-            ownKey ??
-            (yield* Result.await(dependencies.credential(admission.modelTier)))
-              .apiKey,
-          residency: endpoint,
-          scope,
-          signal: ctx.request.signal,
-        });
-    const { transcript: result, admittedDurationMs } = yield* transcribed;
-    const durationMismatch =
-      result.durationMs >
-      admittedDurationMs + TRANSCRIPTION_DURATION_TOLERANCE_MS;
-    if (durationMismatch) {
-      emitTranscriptionDurationMismatchMetric(modelId);
+    const route = { deployment, endpoint, ownKey };
+    const first = await attemptTranscription(ctx, dependencies, {
+      ...route,
+      chosen: modelId,
+      fallback: false,
+    });
+    if (
+      first.isOk() ||
+      body.modelId !== undefined ||
+      residency === null ||
+      endpoint !== residency ||
+      ctx.request.signal.aborted
+    ) {
+      return first;
     }
-    yield* Result.await(
-      dependencies.settle({
-        caller: usageCaller,
-        result: {
-          modelId: result.modelId,
-          durationMs: durationMismatch
-            ? result.durationMs
-            : Math.min(result.durationMs, maximumDurationMs),
-        },
-        workspaceId,
-        isByok,
-        usageKey: ctx.usageKey,
-      }),
+    // Only a provider 404 qualifies, even when it returned no JSON. A
+    // missing matter or an admission failure never carries this marker.
+    if (!isProviderNotFound(first.error)) {
+      return first;
+    }
+    // A named model, a credential refusal or a busy provider never triggers a
+    // substitution. Keep the same credential route and zero-retention policy.
+    const eligible = transcriptionServed(deployment, ctx.orgAIConfig, {
+      asDefault: true,
+    });
+    const next = defaultTranscriptionModelId(
+      residency,
+      (candidate, region) =>
+        candidate !== modelId &&
+        TRANSCRIPTION_MODELS[candidate].route ===
+          TRANSCRIPTION_MODELS[modelId].route &&
+        eligible(candidate, region),
     );
-    return Result.ok(result);
+    if (next === undefined) {
+      return first;
+    }
+    return await attemptTranscription(ctx, dependencies, {
+      ...route,
+      chosen: next,
+      fallback: true,
+    });
   });
 
 export const DEFAULT_DICTATION_DEPENDENCIES = {

@@ -20,7 +20,7 @@ import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Text } from "@stll/ui/text";
 
 import { DictationLearnedSetting } from "@/components/dictation-learned-setting";
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import { SettingSwitch } from "@/components/setting-switch";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { CheckIcon, ChevronDownIcon } from "@/icons.gen";
@@ -186,7 +186,7 @@ const ChoiceRows = <T extends string | null>({
 }) => {
   const ui = useUiColors();
   return (
-    <View className="border-border bg-card rounded-xl border px-3">
+    <PickerCard>
       {rows.map((row, index) => (
         <PickerRow
           accessibilityRole="radio"
@@ -211,7 +211,7 @@ const ChoiceRows = <T extends string | null>({
           ) : null}
         </PickerRow>
       ))}
-    </View>
+    </PickerCard>
   );
 };
 
@@ -439,7 +439,7 @@ const TranscriptionSetting = ({
         <Text variant="caption">{t("dictationModelOutsideRegion")}</Text>
       ) : null}
       {pickable && choosing ? (
-        <View accessibilityRole="radiogroup">
+        <View accessibilityRole="radiogroup" className="-mx-3">
           {rows.map((row, index) => (
             <PickerRow
               accessibilityRole="radio"

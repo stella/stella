@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
+import { readXlsxRows } from "@stll/spreadsheet/read-xlsx";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import {
@@ -32,6 +34,10 @@ import {
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 const sellerId = createSafeId<"sellerProfile">();
+const sellerIdentity = {
+  legalName: "Novák & Partners s.r.o.",
+  registrationId: "12345678",
+};
 const issuedId = createSafeId<"invoice">();
 const draftId = createSafeId<"invoice">();
 const clientInvoiceId = createSafeId<"invoice">();
@@ -62,8 +68,7 @@ beforeAll(async () => {
   await testDb.insert(sellerProfiles).values({
     id: sellerId,
     organizationId: ids.orgA,
-    legalName: "Novák & Partners s.r.o.",
-    registrationId: "12345678",
+    ...sellerIdentity,
     vatId: "CZ12345678",
     city: "Praha",
     country: "CZ",
@@ -218,17 +223,21 @@ const capturingExport = () => {
   return { handler, writes };
 };
 
-const writtenText = (data: unknown): string => {
+const writtenBytes = (data: unknown) => {
   if (!(data instanceof Uint8Array)) {
     throw new TypeError("the export stored no bytes");
   }
-  return new TextDecoder().decode(data);
+  return data;
 };
+
+const writtenText = (data: unknown) =>
+  new TextDecoder().decode(writtenBytes(data));
 
 describe("invoice export", () => {
   test.each([
     "xlsx",
     "xlsx_lines",
+    "xlsx_payments",
     "pohoda",
     "money_s3",
     "flexibee",
@@ -329,6 +338,89 @@ describe("invoice export", () => {
       resourceId: issuedId,
     });
   });
+
+  test.each(["xlsx", "xlsx_lines"] as const)(
+    "exports the seller and registration as text in %s",
+    async (format) => {
+      await fixture.testDb
+        .update(sellerProfiles)
+        .set({ legalName: "=1+2", registrationId: " 00123456 " })
+        .where(eq(sellerProfiles.id, sellerId));
+      try {
+        const { handler, writes } = capturingExport();
+        await handler.handler(context("own", { format }, []));
+        expect(writes).toHaveLength(1);
+        const data = writtenBytes(writes.at(0)?.data);
+        const file = await readXlsxRows(new Uint8Array(data).buffer, {
+          maxColumns: format === "xlsx" ? 30 : 20,
+          maxRows: 2,
+        });
+        const rows = file.unwrap();
+        if (format === "xlsx_lines") {
+          const zip = await ZipArchive.read(data);
+          const styles = await zip.entry("xl/styles.xml")?.text();
+          expect(rows.at(1)?.cells.at(4)).toMatchObject({
+            type: "n",
+            value: "2.5",
+          });
+          expect(styles).toContain('formatCode="#,##0.####"');
+        }
+        expect(
+          rows.map((row) => row.cells.slice(-2).map((cell) => cell?.value)),
+        ).toEqual([
+          ["Dodavatel", "IČO dodavatele"],
+          ["=1+2", "00123456"],
+        ]);
+      } finally {
+        await fixture.testDb
+          .update(sellerProfiles)
+          .set(sellerIdentity)
+          .where(eq(sellerProfiles.id, sellerId));
+      }
+    },
+  );
+
+  test.each(["123456789012.3456", "12345678901234.5678"])(
+    "refuses a lines workbook before storage if Excel would change %s units",
+    async (quantity) => {
+      const { ids, testDb } = fixture;
+      const id = createSafeId<"invoiceLine">();
+      // An unbilled line still has a quantity. Its fee leaves the totals unchanged.
+      await testDb.insert(invoiceLines).values({
+        id,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+        invoiceId: issuedId,
+        position: 1,
+        description: "Included storage",
+        quantity,
+        unit: "GB·h",
+        unitPrice: cents(0),
+        vatRateBps: 2100,
+        vatTreatment: "domestic_vat",
+        netAmount: cents(0),
+        vatAmount: cents(0),
+        grossAmount: cents(0),
+        source: INVOICE_LINE_SOURCE.MANUAL,
+      });
+      try {
+        const events: AuditEvent[] = [];
+        const { handler, writes } = capturingExport();
+        const response = await handler.handler(
+          context(
+            "own",
+            { format: "xlsx_lines", invoiceIds: [issuedId] },
+            events,
+          ),
+        );
+        expect(response).toMatchObject({ code: 409 });
+        expect(writes).toHaveLength(0);
+        expect(events).toHaveLength(0);
+      } finally {
+        await testDb.delete(invoiceLines).where(eq(invoiceLines.id, id));
+      }
+    },
+  );
 
   test("exports stored identifiers trimmed", async () => {
     await fixture.testDb

@@ -103,17 +103,64 @@ export const openSavedView = async (
 ): Promise<Locator> => {
   await settledStrip(page, options.timeout);
   const tab = savedViewTab(page, name);
-  if ((await tab.count()) > 0) {
-    await tab.click();
-  } else {
-    await moreViews(page).click();
-    await page.getByRole("menuitem", { exact: true, name }).click();
-  }
   const selectedTab = viewStrip(page).getByRole("tab", {
     exact: true,
     name,
     selected: true,
   });
+  // The tabs precede Show more. Resolve both at click time because a new
+  // measurement can replace the menu with the requested tab. Remember which
+  // control received the click, not which ones survive layout or navigation.
+  const openedMenu = await page.evaluateHandle(() => {
+    const controller = new AbortController();
+    let opened = false;
+    document.addEventListener(
+      "click",
+      ({ target }) => {
+        if (
+          target instanceof Element &&
+          target.closest('[data-slot="workspace-view-overflow-trigger"]')
+        ) {
+          opened = true;
+        }
+      },
+      { capture: true, signal: controller.signal },
+    );
+    return { controller, read: () => opened };
+  });
+  const drawnTab = drawnSavedViewTab(page, name);
+  try {
+    await drawnTab.or(moreViews(page)).first().click();
+    if (await openedMenu.evaluate((event) => event.read())) {
+      const item = page.getByRole("menuitem", { exact: true, name });
+      // When another view still overflows, the menu can stay open over
+      // the new tab. Dismiss only an overflow menu that lost our item.
+      const otherViews = page.getByRole("menu").filter({
+        has: page.locator("[data-view-overflow-item]"),
+        hasNot: item,
+      });
+      // Modal content can hide the strip from the accessibility tree.
+      // Its measuring copy is never visible on screen.
+      const movedTab = drawnStrip(page)
+        .getByRole("tab", { exact: true, includeHidden: true, name })
+        .filter({ visible: true });
+      const blockedTab = page
+        .locator("body")
+        .filter({ has: otherViews })
+        .filter({ has: movedTab });
+      await page.addLocatorHandler(blockedTab, async () => {
+        await page.keyboard.press("Escape");
+      });
+      try {
+        await item.or(drawnTab).first().click();
+      } finally {
+        await page.removeLocatorHandler(blockedTab);
+      }
+    }
+  } finally {
+    await openedMenu.evaluate((event) => event.controller.abort());
+    await openedMenu.dispose();
+  }
   const anyTab = viewStrip(page).getByRole("tab");
   const measuredCopy = viewStrip(page).locator(
     '[data-slot="workspace-view-measure"][data-measured]',

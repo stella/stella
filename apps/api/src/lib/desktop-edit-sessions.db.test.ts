@@ -31,6 +31,7 @@ import {
   BROWSER_EDIT_LEASE_MS,
   hashDesktopEditSessionToken,
   readDesktopEditSessionEventState,
+  readLapsedDesktopEditSession,
   refreshDesktopEditSessionLiveness,
   resolveEditVersionConflict,
   SESSION_TOKEN_TTL_MS,
@@ -449,6 +450,43 @@ describe("desktop edit session authorization", () => {
       }
     });
   });
+
+  test.each([
+    ["revoked", "edits", { status: "missing", reason: "ended" }],
+    ["revoked", "lost the matter", { status: "permission-revoked" }],
+    ["cancelled", "lost the matter", { status: "permission-revoked" }],
+    ["finalized", "lost the matter", { status: "missing", reason: "ended" }],
+  ] as const)(
+    "a %s edit whose holder %s says whether its text can still be uploaded",
+    async (status, access, expected) => {
+      const session =
+        access === "edits" ? sessions.withMemberRequest : sessions.revoked;
+      await withRolledBackSession(async (tx) => {
+        await tx
+          .update(desktopEditSessions)
+          .set({
+            status,
+            closedAt: new Date(createTestClock().now()),
+            closeReason: status === "revoked" ? "access_removed" : null,
+          })
+          .where(eq(desktopEditSessions.id, session.id));
+        const authorize = async (sessionToken: string) =>
+          await authorizeDesktopEditSessionWithDb(
+            { sessionId: session.id, sessionToken },
+            tx,
+          );
+        expect(await authorize(session.token)).toEqual(expected);
+        expect(await readLapsedDesktopEditSession(tx, session.id)).toEqual(
+          expected,
+        );
+        // Without the edit's token nothing is said about its holder.
+        expect(await authorize("another token")).toEqual({
+          status: "missing",
+          reason: "ended",
+        });
+      });
+    },
+  );
 
   test("authorizes an owner without a matter membership on a client matter", async () => {
     const session = sessions.ownerOnClientMatter;

@@ -916,6 +916,14 @@ export const numberSeriesAllocations = p.pgTable(
       })
       .onDelete("cascade"),
     p.index("number_series_allocations_series_idx").on(table.seriesId),
+    // A series gives a number once. Its document type never changes after it is
+    // created, so the type is no part of this key.
+    p
+      .uniqueIndex("number_series_allocations_series_number_uidx")
+      .on(table.seriesId, table.number),
+    p
+      .index("number_series_allocations_org_number_idx")
+      .on(table.organizationId, table.documentType, table.number),
     p
       .foreignKey({
         columns: [table.invoiceId],
@@ -1174,6 +1182,10 @@ export const invoices = p.pgTable(
     // payer's, NULL once any issue's status is unknown (an invoice issued
     // before it was recorded, or without a seller) and before issue.
     issuedSellerVatPayer: p.boolean("issued_seller_vat_payer"),
+    // An issued invoice whose number an earlier invoice of the same seller and
+    // document type already held before numbers were unique per seller. It
+    // keeps its number, which stays taken. Only the online repair sets this.
+    numberDuplicate: p.boolean("number_duplicate").notNull().default(false),
     // Buyer as it should read on the document, copied when set so a later
     // contact edit does not rewrite an invoice.
     buyerName: p.varchar("buyer_name", { length: 512 }),
@@ -1318,6 +1330,31 @@ export const invoices = p.pgTable(
     p
       .uniqueIndex("invoices_ws_number_uidx")
       .on(table.workspaceId, table.invoiceNumber),
+    // Answers whether a seller's issued invoice already holds a number, marked
+    // duplicates included.
+    p
+      .index("invoices_seller_number_idx")
+      .on(
+        table.organizationId,
+        table.sellerProfileId,
+        table.documentType,
+        sql`stella_invoice_number_key(${table.invoiceNumber}) COLLATE "C"`,
+      )
+      .where(
+        sql`${table.invoiceNumber} IS NOT NULL AND ${table.sellerProfileId} IS NOT NULL AND (${table.status} <> 'draft' OR ${table.finalizedAt} IS NOT NULL)`,
+      ),
+    // One issued invoice per number of a seller. Marked duplicates stay out.
+    p
+      .uniqueIndex("invoices_seller_number_uidx")
+      .on(
+        table.organizationId,
+        table.sellerProfileId,
+        table.documentType,
+        sql`stella_invoice_number_key(${table.invoiceNumber}) COLLATE "C"`,
+      )
+      .where(
+        sql`${table.invoiceNumber} IS NOT NULL AND ${table.sellerProfileId} IS NOT NULL AND NOT ${table.numberDuplicate} AND (${table.status} <> 'draft' OR ${table.finalizedAt} IS NOT NULL)`,
+      ),
     ...invoicePolicies(table),
     ...reviewResetOwnerPolicies("invoices"),
   ],

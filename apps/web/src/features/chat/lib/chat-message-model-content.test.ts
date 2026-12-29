@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -86,8 +86,8 @@ describe("model content of a composer draft", () => {
     ).toBe(false);
   });
 
-  test("blank HTML stays refused and any visible word makes it content", () => {
-    assertProperty(
+  test("blank HTML stays refused and any visible word makes it content", async () => {
+    await assertProperty(
       "blank HTML stays refused and any visible word makes it content",
       fc.property(
         fc.array(

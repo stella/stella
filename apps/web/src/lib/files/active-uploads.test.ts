@@ -36,7 +36,7 @@ test("an upload counts while it runs and releases when it fails", async () => {
   expect(hasActiveUpload()).toBe(true);
 
   pending.reject(new Error("network"));
-  expect(await rejectionOf(upload)).toBeInstanceOf(Error);
+  expect(await rejectionOf(upload)).toMatchObject({ message: "network" });
   expect(hasActiveUpload()).toBe(false);
 });
 

@@ -91,6 +91,7 @@ describe("provider response body ownership", () => {
     expect(
       await rejectionOf(
         createTavilyProvider({ apiKey: "tavily-key" }).search({
+          permit: grantThirdPartyOutboundPermit(),
           query: "example",
           jurisdiction: "global",
           freshness: "any",
@@ -125,6 +126,7 @@ describe("provider response body ownership", () => {
     );
     expect(
       await createTavilyProvider({ apiKey: "tavily-key" }).search({
+        permit: grantThirdPartyOutboundPermit(),
         query: "example",
         jurisdiction: "global",
         freshness: "any",

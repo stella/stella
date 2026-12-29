@@ -1,8 +1,10 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { PlusIcon } from "@stll/ui/icons";
 import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 import { TRUNCATED_TEXT_LINES_CLASS } from "@stll/ui/truncated-text-face";
@@ -12,6 +14,8 @@ import { PendingText } from "@/components/pending-text";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import {
   buildGridTemplate,
+  filesCompact,
+  FILESYSTEM_COMPACT_ROW_HEIGHT_PX,
   FILESYSTEM_METADATA_LABEL_IDS,
   FILESYSTEM_ROW_HEIGHT_PX,
   filesystemRowContentStyle,
@@ -30,26 +34,26 @@ export const FILESYSTEM_VIEW_CLASS =
   "flex h-full flex-1 flex-col overflow-hidden p-2";
 export const FILESYSTEM_BREADCRUMB_ROW_CLASS = "mb-2 px-2";
 export const FILESYSTEM_SCROLL_CLASS =
-  "@container mt-1 min-h-0 flex-1 overflow-auto";
+  "@container mt-1 min-h-0 flex-1 overflow-auto rounded-xl border";
 /**
  * The tree's width: the view's, so the columns yield to it, and never less
  * than the columns at their narrowest, past which it scrolls sideways.
  */
 export const FILESYSTEM_CONTENT_CLASS = "w-full min-w-min";
 export const FILESYSTEM_COLUMN_HEADER_CLASS =
-  "text-muted-foreground bg-background sticky top-0 z-10 grid w-full items-center gap-x-4 border-b px-2 pb-1 text-xs font-medium";
+  "text-muted-foreground bg-background sticky top-0 z-10 grid w-full items-center gap-x-4 border-b px-2 py-2 text-xs font-medium";
 /** One column's head inside the header row. */
 export const FILESYSTEM_COLUMN_HEAD_CLASS =
   "group/column relative flex min-w-0 items-center";
 /** The line a head's label sits on. */
 export const FILESYSTEM_COLUMN_LABEL_CLASS =
   "hover:text-foreground flex min-w-0 items-center gap-1 rounded-sm py-0.5";
-export const FILESYSTEM_ROWS_CLASS = "relative mt-1";
+export const FILESYSTEM_ROWS_CLASS = "relative w-full";
 /** A row's grid, in the header's template. */
 export const FILESYSTEM_ROW_GRID_CLASS =
-  "hover:bg-muted grid h-full w-full items-center gap-x-4 rounded-sm px-2 text-start text-sm";
+  "hover:bg-muted grid h-full w-full items-center gap-x-4 border-b px-2 text-start text-sm";
 export const FILESYSTEM_EXTRA_CELL_CLASS =
-  "text-muted-foreground flex h-full min-w-0 items-center justify-end overflow-hidden text-end text-xs whitespace-nowrap";
+  "text-muted-foreground flex h-full min-w-0 items-center overflow-hidden text-start text-xs whitespace-nowrap";
 export const FILESYSTEM_FOOTER_CLASS = "mt-2 shrink-0 px-2";
 
 /** Rows the tree stands in while its entities load: about a screen. */
@@ -88,11 +92,19 @@ const ColumnHeadPending = ({
 const FilesystemRowPending = ({
   extraColumns,
   gridTemplate,
+  compact,
 }: {
+  compact: boolean;
   extraColumns: readonly ExtraColumn[];
   gridTemplate: string;
 }) => (
-  <div style={{ height: FILESYSTEM_ROW_HEIGHT_PX }}>
+  <div
+    style={{
+      height: compact
+        ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX
+        : FILESYSTEM_ROW_HEIGHT_PX,
+    }}
+  >
     <div className="relative h-full">
       <div
         className={FILESYSTEM_ROW_GRID_CLASS}
@@ -141,12 +153,13 @@ export const FilesystemViewPending = ({
     strict: false,
     select: (search) => search.folder !== undefined,
   });
-  const extraColumns = resolveExtraColumns(
-    view.layout.hiddenProperties,
-    properties,
-    NO_LABELS,
-  );
-  const gridTemplate = buildGridTemplate(extraColumns, columnWidths);
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const width = useLayoutMeasurement(viewport, (el) => el.clientWidth, [], 0);
+  const compact = filesCompact(width);
+  const extraColumns = compact
+    ? []
+    : resolveExtraColumns(view.layout.hiddenProperties, properties, NO_LABELS);
+  const gridTemplate = buildGridTemplate(extraColumns, columnWidths, width);
   return (
     <div
       aria-hidden="true"
@@ -162,7 +175,7 @@ export const FilesystemViewPending = ({
           )}
         </div>
       </div>
-      <div className={FILESYSTEM_SCROLL_CLASS}>
+      <div className={FILESYSTEM_SCROLL_CLASS} ref={setViewport}>
         <div className={FILESYSTEM_CONTENT_CLASS}>
           <div
             className={FILESYSTEM_COLUMN_HEADER_CLASS}
@@ -172,7 +185,7 @@ export const FilesystemViewPending = ({
               <PendingText barClassName="w-10" id="common.name" />
             </ColumnHeadPending>
             {extraColumns.map((column) => (
-              <ColumnHeadPending align="end" key={column.id}>
+              <ColumnHeadPending align="start" key={column.id}>
                 {column.type === "metadata" ? (
                   <PendingText
                     barClassName="w-12"
@@ -188,6 +201,7 @@ export const FilesystemViewPending = ({
           <div className={FILESYSTEM_ROWS_CLASS}>
             {SKELETON_ROW_KEYS.slice(0, PENDING_TREE_ROWS).map((rowKey) => (
               <FilesystemRowPending
+                compact={compact}
                 extraColumns={extraColumns}
                 gridTemplate={gridTemplate}
                 key={rowKey}

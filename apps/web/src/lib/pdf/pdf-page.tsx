@@ -171,11 +171,18 @@ const PDFPageLayers = ({
   const isRenderPromiseStale = usePDFStore((s) => s.isRenderPromiseStale);
   const canvasRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
-  // Moving an existing text layer in the DOM collapses the native selection.
+  const { textLayerDiv } = rendered;
+  // Moving an existing text layer in the DOM collapses the native selection,
+  // so it is mounted apart from the canvas, which every redraw replaces.
   useLayoutSyncEffect(() => {
-    rendered.textLayerDiv.setAttribute(TEXT_LAYER_ATTRIBUTE, pageId);
+    textLayerDiv.setAttribute(TEXT_LAYER_ATTRIBUTE, pageId);
+    textRef.current?.append(textLayerDiv);
+    return () => {
+      textLayerDiv.remove();
+    };
+  }, [pageId, textLayerDiv]);
+  useLayoutSyncEffect(() => {
     canvasRef.current?.append(rendered.canvas);
-    textRef.current?.append(rendered.textLayerDiv);
     if (timingSurface !== undefined && canvasRef.current !== null) {
       const viewportEl = canvasRef.current.closest(
         SCROLL_AREA_VIEWPORT_SELECTOR,
@@ -197,7 +204,6 @@ const PDFPageLayers = ({
     }
     return () => {
       rendered.canvas.remove();
-      rendered.textLayerDiv.remove();
       if (isRenderPromiseStale(pageId, renderPromise)) {
         rendered.canvas.width = 0;
         rendered.canvas.height = 0;

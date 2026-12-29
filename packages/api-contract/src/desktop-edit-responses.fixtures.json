@@ -1,0 +1,33 @@
+{
+  "stored": {
+    "checkpointedAt": "2026-03-04T05:06:07.000Z",
+    "noop": false,
+    "rotatedSessionToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "suggestions": {
+      "type": "absent"
+    }
+  },
+  "replay": {
+    "checkpointedAt": "2026-03-04T05:06:07.000Z",
+    "noop": true,
+    "rotatedSessionToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "suggestions": {
+      "type": "absent"
+    }
+  },
+  "legacy": {
+    "checkpointedAt": "2026-03-04T05:06:07.000Z",
+    "noop": true
+  },
+  "finalized": {
+    "outcome": "finalized",
+    "entityId": "01930d31-0b22-7000-8000-0123456789ab",
+    "fieldId": "01930d31-0b22-7000-8000-0123456789ac",
+    "fileType": "docx",
+    "versionId": "01930d31-0b22-7000-8000-0123456789ad",
+    "versionNumber": 2
+  },
+  "unchanged": {
+    "outcome": "no_changes"
+  }
+}

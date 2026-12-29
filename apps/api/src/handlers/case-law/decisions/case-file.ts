@@ -1,4 +1,4 @@
-import { and, eq, getColumns, gt, inArray, or, sql } from "drizzle-orm";
+import { and, eq, getColumns, gt, inArray, sql } from "drizzle-orm";
 
 import { decisionDocketGrammarForJurisdiction } from "@stll/api-contract/decision-docket-grammar";
 import { readDecisionDocketReference } from "@stll/api-contract/decision-docket-reference";
@@ -7,6 +7,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import {
+  decisionScopeValue,
   docketFamilyKeyToRead,
   namedPublishedDecisionsCondition,
 } from "@/api/handlers/case-law/decisions/lookup-by-identity";
@@ -99,17 +100,17 @@ const caseFileCourtCondition = ({ tx, decision }: ListCaseFileOptions) => {
     )
     .where(
       and(
-        eq(publishedCaseLawDecisions.sourceId, decision.sourceId),
+        decisionScopeValue(
+          eq(publishedCaseLawDecisions.sourceId, decision.sourceId),
+        ),
         redistributableCaseLawSourceFor(caseLawSources.descriptor),
-        eq(publishedCaseLawDecisions.country, decision.country),
+        decisionScopeValue(
+          eq(publishedCaseLawDecisions.country, decision.country),
+        ),
         sql`${publishedCaseLawDecisions.id} = ANY(${decisionWorkIdArraySql(sql`${decision.id}`)})`,
       ),
     );
-  // sql-perf-allow: bounded by indexed namedPublishedDecisionsCondition membership for this one docket
-  return or(
-    exactCourt,
-    inArray(publishedCaseLawDecisions.court, localizedCourts),
-  );
+  return sql`(${exactCourt} OR ${inArray(publishedCaseLawDecisions.court, localizedCourts)})`;
 };
 
 /** One document per judgment, inside the subject's court. */
@@ -188,8 +189,7 @@ export const listCaseFileDocuments = async ({
           locator,
           tx,
         }),
-        eq(publishedCaseLawDecisions.country, decision.country),
-        caseFileCourtCondition({ tx, decision }),
+        decisionScopeValue(caseFileCourtCondition({ tx, decision })),
         redistributableCaseLawSourceFor(caseLawSources.descriptor),
       ),
     )

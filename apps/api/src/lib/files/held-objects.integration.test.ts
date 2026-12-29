@@ -255,6 +255,36 @@ const NAMED_OBJECTS: [name: string, name: () => Promise<Named>][] = [
     },
   ],
   [
+    "the kept draft of a deleted document",
+    async () => {
+      const id = createSafeId<"desktopEditSession">();
+      const checkpointFileId = createSafeId<"userFile">();
+      await db.insert(desktopEditSessions).values({
+        id,
+        workspaceId: ids.wsA1,
+        entityId: null,
+        propertyId: ids.filePropertyA1,
+        baseVersionId: null,
+        createdBy: ids.userA1,
+        fileName: "Lease",
+        fileType: "docx",
+        checkpointFileId,
+        sessionTokenHash: Bun.randomUUIDv7(),
+        tokenExpiresAt: new Date(clock.now()),
+        status: "revoked",
+        closeReason: "document_deleted",
+      });
+      return {
+        key: objectKey(checkpointFileId, "docx"),
+        forget: async () => {
+          await db
+            .delete(desktopEditSessions)
+            .where(eq(desktopEditSessions.id, id));
+        },
+      };
+    },
+  ],
+  [
     "an upload's staged file",
     async () => {
       const { forget, id } = await upload({ status: "failed" });

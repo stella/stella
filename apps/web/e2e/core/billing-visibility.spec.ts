@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { apiGet, apiPut, apiWrite } from "../helpers/api";
 import {
   BILLING_CURRENCY,
@@ -59,14 +61,15 @@ test(
       path: "v1/organization-settings/groups",
       body: { name: TAKEN_GROUP },
     });
-    const groups = async () => {
-      const stored = await apiGet<
-        ApiOk<"v1/organization-settings/groups", "get">
-      >(request, "/organization-settings/groups");
-      return stored.groups
+    const storedGroups = async () =>
+      await apiGet<ApiOk<"v1/organization-settings/groups", "get">>(
+        request,
+        "/organization-settings/groups",
+      );
+    const groups = async () =>
+      (await storedGroups()).groups
         .map(({ name, userIds }) => ({ name, userIds }))
         .toSorted((left, right) => left.name.localeCompare(right.name));
-    };
     const untouched = { name: TAKEN_GROUP, userIds: [] };
 
     const invoiceAnswer = async () =>
@@ -109,14 +112,23 @@ test(
       await expectInvoiceRefused();
 
       // 1. The owner lets the member see amounts and invoices.
-      const visibility = page
-        .getByRole("row")
-        .filter({ hasText: associate.email })
-        .getByRole("switch", { name: "Billing visibility", exact: true });
+      const memberRow = page
+        .getByRole("listitem")
+        .filter({ hasText: associate.email });
+      const expandMember = async () =>
+        await memberRow
+          .getByRole("button", { expanded: false })
+          .filter({ hasText: associate.email })
+          .click(ready);
+      const visibility = memberRow.getByRole("switch", {
+        name: "Sees billing",
+        exact: true,
+      });
       const openMembers = async () => {
         await page.goto("/settings/organization/members", {
           waitUntil: "commit",
         });
+        await expandMember();
         await expect(visibility).toBeVisible(ready);
       };
       const switchVisibility = async () => {
@@ -137,6 +149,7 @@ test(
       await expect(visibility).not.toBeChecked();
       await switchVisibility();
       await page.reload({ waitUntil: "commit" });
+      await expandMember();
       await expect(
         visibility,
         "the visibility the owner gave is stored",
@@ -212,6 +225,101 @@ test(
       await chooseAction(FIRST_GROUP, "Members");
       await expect(associateChoice).toBeChecked(ready);
 
+      // A group can receive and give up a level on all skills.
+      const groupId =
+        (await storedGroups()).groups.find(
+          (group) => group.name === FIRST_GROUP,
+        )?.id ?? panic("The newly created group is missing");
+      const grants = async () =>
+        (
+          await apiGet<ApiOk<"v1/skills/access/list", "get">>(
+            request,
+            `/skills/access/list?groupId=${groupId}`,
+          )
+        ).grants;
+      await chooseAction(FIRST_GROUP, "Skills");
+      const addSkills = page.getByRole("button", {
+        name: "Add skills",
+        exact: true,
+      });
+      await addSkills.press("Enter");
+      const chooseSkills = page.getByRole("combobox", {
+        name: "Choose skills",
+      });
+      await expect(chooseSkills).toBeFocused(ready);
+      await page
+        .getByRole("button", { name: "Cancel", exact: true })
+        .press("Enter");
+      await expect(addSkills).toBeFocused(ready);
+      await addSkills.press("Enter");
+      await expect(chooseSkills).toBeFocused(ready);
+      await chooseSkills.fill("All skills", ready);
+      await page
+        .getByRole("option", { name: "All skills", exact: true })
+        .click(ready);
+      await page.getByRole("button", { name: "Add", exact: true }).click(ready);
+      const grantMenu = page.getByRole("button", {
+        name: "All skills",
+        exact: true,
+      });
+      await expect(grantMenu).toBeVisible(ready);
+      await page.reload({ waitUntil: "commit" });
+      await chooseAction(FIRST_GROUP, "Skills");
+      await expect(grantMenu).toBeVisible(ready);
+      expect(await grants()).toMatchObject([
+        {
+          granteeType: "group",
+          granteeGroupId: groupId,
+          skillId: null,
+          tier: "view",
+        },
+      ]);
+      const viewport = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(grantMenu).toBeVisible(ready);
+      const name = page.getByText("All skills", { exact: true });
+      await expect(name).toBeVisible(ready);
+      expect(
+        await name.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const box = range.getBoundingClientRect();
+          const face = element.closest('[data-slot="truncated-text"]');
+          return {
+            lines: new Set(
+              Array.from(range.getClientRects(), (rect) => rect.top),
+            ).size,
+            fits:
+              box.width > 0 &&
+              box.left >= 0 &&
+              box.right <= window.innerWidth &&
+              face !== null &&
+              face.scrollWidth <= face.clientWidth,
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+          };
+        }),
+      ).toEqual({ lines: 1, fits: true, overflow: false });
+      await grantMenu.press("Enter");
+      const remove = page.getByRole("menuitem", {
+        name: "Remove",
+        exact: true,
+      });
+      await expect(remove).toBeVisible(ready);
+      await page.keyboard.press("End");
+      await expect(remove).toBeFocused(ready);
+      await page.keyboard.press("Enter");
+      await expect(grantMenu).toHaveCount(0, ready);
+      if (viewport) {
+        await page.setViewportSize(viewport);
+      }
+      await page.reload({ waitUntil: "commit" });
+      await chooseAction(FIRST_GROUP, "Skills");
+      await addSkills.click(ready);
+      await expect(chooseSkills).toBeVisible(ready);
+      await expect(grantMenu).toHaveCount(0, ready);
+
+      expect(await grants()).toEqual([]);
+
       // 3. The group gets a new name, loses its member and is deleted.
       await chooseAction(FIRST_GROUP, "Rename");
       await groupName.fill(RENAMED_GROUP, ready);
@@ -243,12 +351,14 @@ test(
       // open one may or may not be asked for again before its page is left.
       await theirs.goto("/workspaces", { waitUntil: "commit" });
       await expect(theirs.getByText(matter.name).first()).toBeVisible(ready);
+      await expandMember();
       await switchVisibility();
       const members = await readOrganizationMembers(request);
       expect(members.find(({ user }) => user.id === associate.id)?.role).toBe(
         "member",
       );
       await page.reload({ waitUntil: "commit" });
+      await expandMember();
       await expect(visibility).toBeVisible(ready);
       await expect(visibility).not.toBeChecked();
       await expectInvoiceRefused();

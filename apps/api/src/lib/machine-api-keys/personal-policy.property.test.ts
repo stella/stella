@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { roles, statements } from "@stll/permissions";
@@ -189,7 +189,7 @@ describe("personal API key authority", () => {
     async () => {
       await assertProperty(
         "personal keys never exceed the owner's current role",
-        fc.asyncProperty(
+        fc.property(
           roleArbitrary,
           roleArbitrary,
           fc.shuffledSubarray([...PERSONAL_API_KEY_SCOPES], { minLength: 1 }),

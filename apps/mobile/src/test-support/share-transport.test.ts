@@ -2,12 +2,14 @@ import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 
 import { createChatDrafts } from "@/state/chat-drafts";
 import { DRAFT_TAKEN } from "@/state/composer-drafts";
 import type { DraftContent } from "@/state/draft-content";
 
 import { startFixture } from "../../scripts/share-journey/fixture";
+import { NO_ANNOUNCED_FIELDS } from "./request-fields";
 import { sendToFixture } from "./share-transport";
 
 test("the pending HTTP response accepts A after B shares, then a fresh store reads B", async () => {
@@ -59,10 +61,12 @@ test("the pending HTTP response accepts A after B shares, then a fresh store rea
     const turns: string[] = [];
     const send = sendToFixture(fixture.origin, drafts.settled);
     const pending = send({
+      expectedThread: CHAT_THREAD_EXPECTATION.new,
       source: {
         session: () => session,
         accessToken: async () => Result.ok("fixture"),
         invalidate: () => {},
+        requestFields: NO_ANNOUNCED_FIELDS,
       },
       threadId: fixture.thread,
       text: fixture.question,

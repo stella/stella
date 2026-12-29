@@ -21,6 +21,7 @@ import {
   type MailVerifier,
 } from "@/api/lib/email/inbound/authentication";
 import {
+  type InboundAttempt,
   type InboundDeliveryStore,
   ingestInboundMail,
   recordOversizedInboundMail,
@@ -331,6 +332,7 @@ export const readSesInboundDelivery = async ({
 };
 
 type ReceiveSesInboundMailOptions = ReadSesDeliveryOptions & {
+  attempt: InboundAttempt;
   inboundDomain: string;
   persist: InboundDeliveryStore;
 };
@@ -338,6 +340,7 @@ type ReceiveSesInboundMailOptions = ReadSesDeliveryOptions & {
 // The host authenticates the publisher and retains the source until success.
 // Permanent size rejection is acknowledged only after its scoped drop commits.
 export const receiveSesInboundMail = async ({
+  attempt,
   inboundDomain,
   persist,
   ...source
@@ -350,6 +353,7 @@ export const receiveSesInboundMail = async ({
   switch (delivery.status) {
     case "oversized": {
       const ingested = await recordOversizedInboundMail({
+        attempt,
         envelope: delivery.envelope,
         receivedAt: delivery.receivedAt,
         deliveryKey: delivery.deliveryKey,
@@ -366,6 +370,7 @@ export const receiveSesInboundMail = async ({
     }
     case "received": {
       const ingested = await ingestInboundMail({
+        attempt,
         raw: delivery.raw,
         envelope: delivery.envelope,
         receivedAt: delivery.receivedAt,
@@ -394,7 +399,8 @@ type ReceiveAndDeleteSesInboundMailOptions = ReceiveSesInboundMailOptions & {
 
 // SES stores the object before notification. Lifecycle retention is at least
 // the queue/DLQ retention, so an absent object records a prior terminal delete.
-// Every recipient's filing and attachment writes finish before deletion.
+// Every recipient's filing and attachment writes finish before deletion, and a
+// message kept for any of them is not deleted.
 export const receiveAndDeleteSesInboundMail = async ({
   deleteObject,
   ...source
@@ -406,6 +412,10 @@ export const receiveAndDeleteSesInboundMail = async ({
       : outcome;
   }
   const { deliveries, objectKey } = outcome.value;
+  // One recipient's matter still needs the message, so the source stays whole.
+  if (deliveries.some(({ status }) => status === "kept")) {
+    return Result.ok(deliveries);
+  }
   const removed = await Result.tryPromise({
     try: async () =>
       await withTimeout(

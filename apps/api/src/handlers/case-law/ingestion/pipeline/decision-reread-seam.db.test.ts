@@ -1,13 +1,14 @@
 import { panic } from "better-result";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   describe,
   expect,
   expectTypeOf,
   test,
 } from "bun:test";
-import { eq, getColumns, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
@@ -22,6 +23,7 @@ import {
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawRereadItems,
+  caseLawRereadRuns,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
@@ -36,6 +38,8 @@ import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { replacementFixture } from "@/api/tests/helpers/decision-reread";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+import { restoredColumns } from "../reread-columns";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -68,6 +72,12 @@ beforeAll(
   },
   { timeout: 120_000 },
 );
+
+afterEach(async () => {
+  await db
+    .delete(caseLawRereadRuns)
+    .where(eq(caseLawRereadRuns.sourceId, sourceId));
+});
 
 afterAll(async () => {
   await client.close();
@@ -202,9 +212,13 @@ describe("stored replacement admission", () => {
       },
     });
     expect(gate.type).toBe("allow");
-    const allColumns = currentRowSql(getColumns(caseLawDecisions));
+    const allColumns = currentRowSql(restoredColumns);
     const [before] = await db
-      .select({ original: sql<string>`${allColumns}::text` })
+      .select({
+        original: sql<string>`${allColumns}::text`,
+        sourceUrl: caseLawDecisions.sourceUrl,
+        documentUrl: caseLawDecisions.documentUrl,
+      })
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, row.id));
     if (!before) {
@@ -240,8 +254,8 @@ describe("stored replacement admission", () => {
     }
     expect(after.sheetNumber).toBe(input.sheetNumber);
     expect(after.metadata).not.toEqual(row.metadata);
-    expect(after.sourceUrl).toBe(row.sourceUrl);
-    expect(after.documentUrl).toBe(row.documentUrl);
+    expect(after.sourceUrl).toBe(before.sourceUrl);
+    expect(after.documentUrl).toBe(before.documentUrl);
     expect(after.differences).toEqual([]);
   });
 

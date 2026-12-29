@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Inline } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -17,9 +17,9 @@ const noteCall = (label: string, href = "#note"): Inline => ({
   ],
 });
 
-test("note calls delimit digits on both sides in corpus text", () => {
+test("note calls delimit digits on both sides in corpus text", async () => {
   const digits = fc.stringMatching(/^[0-9]{1,6}$/u);
-  assertProperty(
+  await assertProperty(
     "note calls delimit digits on both sides in corpus text",
     fc.property(digits, digits, digits, (before, label, after) => {
       const body = {

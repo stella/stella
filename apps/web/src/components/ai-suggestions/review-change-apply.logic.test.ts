@@ -108,6 +108,7 @@ test("a persisted text-only anchor stays reviewable but cannot reach the editor"
   const outcomes = applyReviewChange({
     editor,
     members: [member],
+    isStanding: false,
     mode: "direct",
     author: "Reviewer",
   });
@@ -128,6 +129,7 @@ describe("accepting a deletion run", () => {
     const outcomes = applyReviewChange({
       editor,
       members: [heading, body, bodyAgain],
+      isStanding: false,
       mode: "tracked-changes",
       author: "Jana Nováková",
     });
@@ -159,6 +161,7 @@ describe("accepting a deletion run", () => {
     const outcomes = applyReviewChange({
       editor,
       members: [heading, body],
+      isStanding: false,
       mode: "tracked-changes",
       author: "",
     });
@@ -234,6 +237,7 @@ describe("one finding affecting several clauses", () => {
     const [{ outcome }] = applyReviewChange({
       editor,
       members: [finding],
+      isStanding: false,
       mode: "tracked-changes",
       author: "",
     });
@@ -262,6 +266,7 @@ describe("one finding affecting several clauses", () => {
     const [{ outcome }] = applyReviewChange({
       editor,
       members: [finding],
+      isStanding: false,
       mode: "direct",
       author: "",
     });
@@ -288,6 +293,7 @@ describe("one finding affecting several clauses", () => {
       const [{ outcome }] = applyReviewChange({
         editor,
         members: [finding],
+        isStanding: false,
         mode: "tracked-changes",
         author: "",
       });
@@ -306,6 +312,7 @@ describe("one finding affecting several clauses", () => {
       const [{ outcome }] = applyReviewChange({
         editor,
         members: [{ ...finding, reviewBatch: [payment, second] }],
+        isStanding: false,
         mode: "direct",
         author: "",
       });
@@ -320,6 +327,7 @@ describe("one finding affecting several clauses", () => {
     const outcomes = applyReviewChange({
       editor,
       members: [finding],
+      isStanding: false,
       mode: "tracked-changes",
       author: "",
     });

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { dbClock } from "@stll/test-kit/db";
 
@@ -20,6 +21,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   abandonBufferIntent,
   BUFFER_INTENT_TELEMETRY,
+  isBufferIntentWorkspaceUnavailableError,
   OBJECT_INTENT_WORKSPACE_AVAILABILITY,
   reconcileBufferObjectCleanupIntents,
   reconcileStaleBufferIntentsGlobally,
@@ -29,6 +31,7 @@ import {
   settleObjectCleanupIntentsAfterWriter,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   applicationRoleDatabase,
   transactionScopedDb,
@@ -567,8 +570,9 @@ test("an upload whose file cannot be removed waits its turn again", async () => 
   expect(await reconcileAll(refuse)).toBe(0);
 });
 
-test("an upload its writer closes during the removal keeps the writer's reason", async () => {
-  const intent = await reserveBufferIntent({
+/** A member's claim on the file of a new document. */
+const claimAs = async (userId: SafeId<"user">) =>
+  await reserveBufferIntent({
     fileName: "Contract.docx",
     mimeType: DOCX_MIME_TYPE,
     organizationId: ids.orgA,
@@ -581,9 +585,30 @@ test("an upload its writer closes during the removal keeps the writer's reason",
     safeDb: memberSafeDb(),
     sha256Hex: "0".repeat(64),
     sizeBytes: 1,
-    userId: ids.userA1,
+    userId,
     workspaceId: ids.wsA1,
   });
+
+test("only a claim in a matter that takes no writes is told apart from a failed one", async () => {
+  const refusalOf = async (userId: SafeId<"user">) => {
+    const claimed = await claimAs(userId);
+    return Result.isError(claimed)
+      ? isBufferIntentWorkspaceUnavailableError(claimed.error)
+      : panic("The claim was made");
+  };
+
+  // The database refuses the row of somebody who does not exist.
+  expect(await refusalOf(mintAuthProviderId<"user">())).toBe(false);
+
+  await database
+    .update(workspaces)
+    .set({ status: WORKSPACE_STATUS.archived })
+    .where(eq(workspaces.id, ids.wsA1));
+  expect(await refusalOf(ids.userA1)).toBe(true);
+});
+
+test("an upload its writer closes during the removal keeps the writer's reason", async () => {
+  const intent = (await claimAs(ids.userA1)).unwrap();
   await database
     .update(pendingUploads)
     .set({ claimedAt: LONG_DUE })

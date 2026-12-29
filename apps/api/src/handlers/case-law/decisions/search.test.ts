@@ -38,6 +38,7 @@ import {
   searchIndexUnavailableError,
 } from "@/api/lib/legal-search/search-index-unavailable";
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const testFetchState = createTestFetch();
@@ -549,4 +550,85 @@ test("a description whose court-by-year matrix was unread is answered and not co
     },
   ]);
   expect(reported.every(everyAnswerPartRead)).toBe(false);
+});
+
+test("a description refused for an unreadable aggregation observes the facet read's failure", async () => {
+  const originalFetch = globalThis.fetch;
+  testFetchState.set(
+    Object.assign(
+      async (
+        _input: string | URL | Request,
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const body: Record<string, unknown> =
+          typeof init?.body === "string" ? JSON.parse(init.body) : {};
+        if (body["aggs"] === undefined) {
+          panic("A description alone must not scan a page");
+        }
+        // The engine answers, but with no court aggregation in it.
+        return await Promise.resolve(
+          Response.json({ aggregations: { total: { value: 3 } } }),
+        );
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const logs = installRecordingLogger();
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    panic("Expected the base Czech corpus group to be ready");
+  }
+  const target = {
+    ...resolution.target,
+    manifest,
+    serving: {
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+    },
+  } as const satisfies ServingCorpusIndexTarget;
+
+  const answer = await searchCorpusIndexDecisions({
+    body: {
+      // A query no other test caches an aggregation for.
+      query: "describe an unreadable court aggregation",
+      country: "CZE",
+      limit: 1,
+      strict: true,
+      facets: ["court"],
+      describeOnly: true,
+    },
+    caseLawDb: Object.assign(
+      async () => panic("A description alone must not read decision rows"),
+      caseLawPublicReadDb,
+    ),
+    observer: "unobserved",
+    dependencies: {
+      loadCourtWeights: async () =>
+        await Promise.resolve(courtWeightMapFromSeed()),
+      readServingTarget: async () => await Promise.resolve(Result.ok(target)),
+      readSourceRegistry: async () =>
+        await Promise.resolve(
+          Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+        ),
+    },
+  }).finally(() => {
+    testFetchState.restore();
+    logs.restore();
+  });
+
+  expect(answer).toMatchObject({
+    code: 503,
+    response: { code: SEARCH_INDEX_UNAVAILABLE_CODE, retryable: true },
+  });
+  const refusal = logs.records.find(
+    (record) => record.message === "legal_search.index_unavailable",
+  );
+  expect(refusal?.attributes?.["error.class"]).toBe("CorpusSearchFacetsError");
 });

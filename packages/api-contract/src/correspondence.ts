@@ -73,6 +73,7 @@ export const CORRESPONDENCE_DROP_REASONS = [
   "message_too_large",
   "attachment_rejected",
   "malformed_message",
+  "check_unavailable",
 ] as const;
 export type CorrespondenceDropReason =
   (typeof CORRESPONDENCE_DROP_REASONS)[number];
@@ -82,6 +83,8 @@ export type CorrespondenceDrop = {
   sender: string;
   receivedAt: string;
   reason: CorrespondenceDropReason;
+  /** The attachment that caused it, named only for a sender who may file. */
+  attachmentName: string | null;
   setupHint: "configure_sender_spf_dkim_dmarc" | null;
 };
 

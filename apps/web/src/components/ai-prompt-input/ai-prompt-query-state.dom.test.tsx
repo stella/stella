@@ -75,7 +75,11 @@ test("prompt skill read exposes pending and retry without removing the editable 
               nextCursor: null,
             });
       }
-      return Response.json({ unavailable: [] });
+      return Response.json({
+        unavailable: [],
+        unavailableHere: [],
+        catalogIds: [],
+      });
     },
     { preconnect: () => undefined },
   );
@@ -104,7 +108,11 @@ test("prompt skill read retains the editor and reports a failed refresh of cache
       const url = new URL(input instanceof Request ? input.url : String(input));
       return url.pathname.endsWith("/skills")
         ? Response.json({ message: "Read unavailable" }, { status: 503 })
-        : Response.json({ unavailable: [] });
+        : Response.json({
+            unavailable: [],
+            unavailableHere: [],
+            catalogIds: [],
+          });
     },
     { preconnect: () => undefined },
   );

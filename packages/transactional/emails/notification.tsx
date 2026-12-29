@@ -42,6 +42,8 @@ const NOTIFICATION_EMAIL_LINE_KEYS = {
   [NOTIFICATION_KIND.REQUEST_REOPENED]: "notificationEmail.line.inboxItem",
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]:
     "notificationEmail.line.localRunLimitReset",
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: "notificationEmail.line.inboxItem",
+  [NOTIFICATION_KIND.DRAFT_KEPT]: "notificationEmail.line.draftKept",
   [NOTIFICATION_KIND.ANNOUNCEMENT]: "notificationEmail.line.announcement",
 } as const satisfies Record<
   NotificationEmailKind,

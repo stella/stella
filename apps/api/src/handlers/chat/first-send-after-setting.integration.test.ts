@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { agentSkills, chatMessages, chatThreads } from "@/api/db/schema";
@@ -183,11 +186,18 @@ type WebSearchCtx = Parameters<typeof updateThread.handler>[0];
 const SETTINGS = [
   {
     name: "model",
-    choose: async (threadId: SafeId<"chatThread">) =>
+    choose: async (
+      threadId: SafeId<"chatThread">,
+      expectedThread: ChatThreadExpectation = CHAT_THREAD_EXPECTATION.new,
+    ) =>
       await updateThreadModel.handler(
         createTestHandlerContext<ModelCtx>({
           ...settingContext(),
-          body: { model: "openai::gpt-5.4", reasoningEffort: null },
+          body: {
+            expectedThread,
+            model: "openai::gpt-5.4",
+            reasoningEffort: null,
+          },
           params: { threadId },
         }),
       ),
@@ -195,11 +205,14 @@ const SETTINGS = [
   },
   {
     name: "web search",
-    choose: async (threadId: SafeId<"chatThread">) =>
+    choose: async (
+      threadId: SafeId<"chatThread">,
+      expectedThread: ChatThreadExpectation = CHAT_THREAD_EXPECTATION.new,
+    ) =>
       await updateThread.handler(
         createTestHandlerContext<WebSearchCtx>({
           ...settingContext(),
-          body: { webSearchEnabled: true },
+          body: { expectedThread, webSearchEnabled: true },
           params: { threadId },
         }),
       ),
@@ -315,6 +328,20 @@ describe("a setting chosen before a new chat's first message", () => {
         // The setting chosen first stays.
         ...stored,
       });
+    },
+  );
+
+  test.each(SETTINGS)(
+    "the $name chosen in a chat seen stored does not store a deleted one again",
+    async ({ choose }) => {
+      const threadId = newThreadId();
+      expect(
+        await choose(threadId, CHAT_THREAD_EXPECTATION.stored),
+      ).toMatchObject({
+        code: 404,
+        response: { code: CHAT_THREAD_NOT_FOUND_ERROR_CODE },
+      });
+      expect(await storedThread(threadId)).toBeUndefined();
     },
   );
 

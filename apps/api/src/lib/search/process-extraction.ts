@@ -311,6 +311,15 @@ export const persistNativeExtractionProjection = async (
           ${unreadCitationsAssignments},
           extracted_at = EXCLUDED.extracted_at
         WHERE NOT EXISTS (SELECT 1 FROM manual_projection_ownership)
+          -- An empty native text never replaces the text recognized for the same file.
+          AND NOT (
+            EXCLUDED.char_count = 0
+            AND extracted_content.char_count > 0
+            AND extracted_content.ocr_run_id IS NOT NULL
+            AND extracted_content.source_field_id IS NOT DISTINCT FROM EXCLUDED.source_field_id
+            AND extracted_content.source_file_id IS NOT DISTINCT FROM EXCLUDED.source_file_id
+            AND extracted_content.source_sha256_hex IS NOT DISTINCT FROM EXCLUDED.source_sha256_hex
+          )
         RETURNING entity_id AS "entityId"
       `);
     return executedRows(persisted).length === 0 ? "preserved" : "persisted";

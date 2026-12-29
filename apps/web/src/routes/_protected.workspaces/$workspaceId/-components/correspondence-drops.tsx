@@ -1,6 +1,5 @@
-import { useState } from "react";
-
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
 import {
   createColumnHelper,
   createCoreRowModel,
@@ -11,12 +10,14 @@ import {
 import { useTranslations } from "use-intl";
 
 import type { CorrespondenceDrop } from "@stll/api-contract/correspondence";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { useKeyedState } from "@stll/ui/effects";
 import { ChevronDownIcon } from "@stll/ui/icons";
 import {
   Table,
@@ -26,17 +27,21 @@ import {
   TableHeader,
   TableRow,
 } from "@stll/ui/table";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { TableSkeletonRows } from "@stll/workspace-ui/table-skeleton-rows";
 
 import { ContactReadError } from "@/components/contact-read-error";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
+import { useQueryViewError } from "@/lib/use-query-view";
 import {
   CORRESPONDENCE_DROP_HINT_LABELS,
   CORRESPONDENCE_DROP_REASON_LABELS,
   correspondenceDropsOptions,
 } from "@/lib/workspaces/queries/correspondence-drops";
+import { UNFILED_EMAILS_ANCHOR } from "@/lib/workspaces/view-layout";
 
 const dropTableFeatures = tableFeatures({ coreRowModel: createCoreRowModel() });
 const columnHelper = createColumnHelper<
@@ -50,16 +55,52 @@ export const CorrespondenceDrops = ({
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const [expanded, setExpanded] = useState(false);
+  const format = useFormatter();
+  const isTarget = useLocation({
+    select: ({ hash }) => hash === UNFILED_EMAILS_ANCHOR,
+  });
+  const [expanded, setExpanded] = useKeyedState(isTarget, isTarget);
+  // Read while closed too: its count is what says that something waits here.
+  // A failed read shows no count; the opened table says that it failed.
+  const drops = useInfiniteQuery(correspondenceDropsOptions(workspaceId));
+  const view = queryView(drops);
+  useQueryViewError(view, "CorrespondenceDrops:query");
+  const count =
+    view.type === "items"
+      ? view.items.pages.flatMap((page) => page.items).length
+      : 0;
+  // The list is read after the navigation, so the router's own hash scroll
+  // comes too early. Stable once read, so a later refetch does not pull the
+  // reader back.
+  const hasArrived = isTarget && view.type !== "pending";
+  const scrollIntoViewOnArrival = (node: HTMLElement | null) => {
+    if (hasArrived) {
+      node?.scrollIntoView({ block: "start" });
+    }
+  };
   return (
-    // One disclosure, so a Collapsible. The table mounts only once opened:
-    // it pages its own query, which a closed panel must not start.
-    <Collapsible onOpenChange={setExpanded} open={expanded}>
+    <Collapsible
+      id={UNFILED_EMAILS_ANCHOR}
+      onOpenChange={setExpanded}
+      open={expanded}
+      ref={scrollIntoViewOnArrival}
+    >
       <CollapsibleTrigger
         render={<Button className="w-full" variant="plain" />}
       >
         <span className="flex min-h-11 w-full items-center justify-between gap-4 py-4 text-sm font-medium">
-          {t("correspondence.drops.title")}
+          <span>
+            {t("notifications.preferences.kinds.inboundEmailRefused.title")}
+            {count > 0 && (
+              <>
+                {" "}
+                <span className="text-muted-foreground tabular-nums">
+                  {/* Pages not read yet may hold more. */}
+                  {`${format.number(count)}${drops.hasNextPage ? "+" : ""}`}
+                </span>
+              </>
+            )}
+          </span>
           <ChevronDownIcon
             aria-hidden
             className="size-4 shrink-0 opacity-80 transition-transform duration-200 ease-in-out in-data-panel-open:rotate-180"
@@ -89,24 +130,44 @@ const CorrespondenceDropsTable = ({ workspaceId }: { workspaceId: string }) => {
     hasNextPage,
     isFetching,
   } = useInfiniteQuery(correspondenceDropsOptions(workspaceId));
+  const isMobile = useIsMobile();
+  const receivedTime = (receivedAt: string) => (
+    <time className="tabular-nums" dateTime={receivedAt}>
+      {format.dateTime(new Date(receivedAt), MEDIUM_DATE_SHORT_TIME_FORMAT)}
+    </time>
+  );
+  const receivedColumn = columnHelper.accessor("receivedAt", {
+    header: t("correspondence.receivedAt"),
+    cell: ({ getValue }) => receivedTime(getValue()),
+  });
   const columns = columnHelper.columns([
     columnHelper.accessor("sender", {
       header: t("emailViewer.from"),
-      cell: ({ getValue }) => <bdi dir="ltr">{getValue()}</bdi>,
-    }),
-    columnHelper.accessor("receivedAt", {
-      header: t("correspondence.receivedAt"),
-      cell: ({ getValue }) => (
-        <time className="tabular-nums" dateTime={getValue()}>
-          {format.dateTime(new Date(getValue()), MEDIUM_DATE_SHORT_TIME_FORMAT)}
-        </time>
+      cell: ({ getValue, row }) => (
+        <div className="space-y-1 whitespace-normal">
+          <p className="wrap-anywhere">
+            <bdi dir="ltr">{getValue()}</bdi>
+          </p>
+          {isMobile && (
+            <p className="text-muted-foreground text-xs">
+              {receivedTime(row.original.receivedAt)}
+            </p>
+          )}
+        </div>
       ),
     }),
+    // On a phone the time stands under the sender, so the reason fits.
+    ...(isMobile ? [] : [receivedColumn]),
     columnHelper.accessor("reason", {
       header: t("common.reason"),
       cell: ({ getValue, row }) => (
         <div className="space-y-1 whitespace-normal">
           <p>{t(CORRESPONDENCE_DROP_REASON_LABELS[getValue()])}</p>
+          {row.original.attachmentName !== null && (
+            <p className="text-muted-foreground text-xs wrap-anywhere">
+              <BidiText>{row.original.attachmentName}</BidiText>
+            </p>
+          )}
           {row.original.setupHint !== null && (
             <p className="text-muted-foreground text-xs">
               {t.rich(CORRESPONDENCE_DROP_HINT_LABELS[row.original.setupHint], {

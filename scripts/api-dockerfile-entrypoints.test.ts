@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { REPLAY_WRITER_REGISTRY } from "../.oxlint-plugins/case-law-replay-writer-registry.ts";
 import runnerPackage from "../apps/legal-atlas-runner/package.json" with { type: "json" };
+import { commandsReachingOwners } from "./publisher-gate-scripts.ts";
 
 // Bind builder entrypoints and their sidecars to the runner filesystem so
 // documented command overrides keep loading after dependency changes.
@@ -287,44 +289,50 @@ test("the planning command ships through the existing split operator bundle", ()
 
 // Backfill files the image leaves out: scripts that run from a checkout only,
 // and modules that other scripts import.
-const BACKFILLS_LEFT_OUT = [
-  // Modules.
-  "apps/api/scripts/backfill-image-thumbnails.helpers.ts",
-  "apps/api/src/scripts/backfill-chat-content-v3-lock.ts",
-  "apps/api/src/scripts/backfill-citation-keys-plan.ts",
-  "apps/api/src/scripts/backfill-entrypoint.ts",
-  "apps/api/src/scripts/backfill-organization-file-usage.helpers.ts",
-  // Scripts.
-  "apps/api/scripts/backfill-chat-search.ts",
-  "apps/api/scripts/backfill-document-extraction-sources.ts",
-  "apps/api/scripts/backfill-image-thumbnails.ts",
-  "apps/api/scripts/backfill-search-previews.ts",
-  "apps/api/src/scripts/backfill-chat-content-v3.ts",
-  "apps/api/src/scripts/backfill-citation-authority.ts",
-  "apps/api/src/scripts/backfill-citation-keys.ts",
-  "apps/api/src/scripts/backfill-corpus-storage.ts",
-  "apps/api/src/scripts/backfill-cz-regional-chain.ts",
-  "apps/api/src/scripts/backfill-cz-us-judges.ts",
-  "apps/api/src/scripts/backfill-document-structure.ts",
-  "apps/api/src/scripts/backfill-legislation-corpus-storage.ts",
-  "apps/api/src/scripts/backfill-legislation-version-changes.ts",
-  "apps/api/src/scripts/backfill-legislation-work-names.ts",
-  "apps/api/src/scripts/backfill-organization-file-usage.ts",
-  "apps/api/src/scripts/backfill-property-roles.ts",
-  "apps/api/src/scripts/backfill-skill-citations.ts",
-  "apps/api/src/scripts/backfill-source-document-ids.ts",
-  "apps/api/src/scripts/backfill-statute-citation-counts.ts",
-  "apps/api/src/scripts/backfill-statute-slugs.ts",
-];
+const BACKFILLS_LEFT_OUT = {
+  "apps/api/scripts/backfill-image-thumbnails.helpers.ts":
+    "Thumbnail helper only",
+  "apps/api/src/scripts/backfill-chat-content-v3-lock.ts": "Chat lock module",
+  "apps/api/src/scripts/backfill-citation-keys-plan.ts": "Key planner module",
+  "apps/api/src/scripts/backfill-entrypoint.ts": "Shared launcher module",
+  "apps/api/src/scripts/backfill-organization-file-usage.helpers.ts":
+    "File usage helper only",
+  "apps/api/scripts/backfill-chat-search.ts": "Local chat reindex",
+  "apps/api/scripts/backfill-document-extraction-sources.ts":
+    "Extraction data repair",
+  "apps/api/scripts/backfill-image-thumbnails.ts": "Local image tooling",
+  "apps/api/scripts/backfill-search-previews.ts": "Local preview rebuild",
+  "apps/api/src/scripts/backfill-chat-content-v3.ts": "Checkout chat upgrade",
+  "apps/api/src/scripts/backfill-citation-authority.ts": "Graph maintenance",
+  "apps/api/src/scripts/backfill-citation-keys.ts": "Key repair workflow",
+  "apps/api/src/scripts/backfill-corpus-storage.ts": "Storage migration",
+  "apps/api/src/scripts/backfill-cz-regional-chain.ts": "Regional chain repair",
+  "apps/api/src/scripts/backfill-cz-us-judges.ts": "Roster import",
+  "apps/api/src/scripts/backfill-document-structure.ts": "Local parser pass",
+  "apps/api/src/scripts/backfill-legislation-corpus-storage.ts":
+    "Object verification",
+  "apps/api/src/scripts/backfill-legislation-version-changes.ts":
+    "Import diff generation",
+  "apps/api/src/scripts/backfill-legislation-work-names.ts":
+    "Catalogue maintenance",
+  "apps/api/src/scripts/backfill-organization-file-usage.ts":
+    "Usage reconciliation",
+  "apps/api/src/scripts/backfill-property-roles.ts": "Role migration",
+  "apps/api/src/scripts/backfill-skill-citations.ts": "Local skill files",
+  "apps/api/src/scripts/backfill-source-document-ids.ts": "Identity repair",
+  "apps/api/src/scripts/backfill-statute-citation-counts.ts": "Graph recount",
+  "apps/api/src/scripts/backfill-statute-slugs.ts": "Route repair",
+};
 
 test("every backfill ships in the image or is named as left out", () => {
   const root = nodePath.resolve(import.meta.dirname, "..");
   const shipped = new Set(bundleBuilds(stage("builder")).flatMap(buildEntries));
   const leftOut = ["apps/api/scripts", "apps/api/src/scripts"]
     .flatMap((directory) =>
-      readdirSync(nodePath.join(root, directory)).map((name) =>
-        nodePath.posix.join(directory, name),
-      ),
+      readdirSync(nodePath.join(root, directory), {
+        recursive: true,
+        encoding: "utf-8",
+      }).map((name) => nodePath.posix.join(directory, name)),
     )
     .filter(
       (file) =>
@@ -335,7 +343,96 @@ test("every backfill ships in the image or is named as left out", () => {
   expect(
     leftOut.toSorted(),
     "add a backfill that a deployment has to run to the split build in apps/api/Dockerfile, or name it in BACKFILLS_LEFT_OUT",
-  ).toEqual(BACKFILLS_LEFT_OUT.toSorted());
+  ).toEqual(Object.keys(BACKFILLS_LEFT_OUT).toSorted());
+});
+
+const CHECKOUT_COMMANDS = {
+  "apps/api/scripts/benchmark-mcp-call.ts": "Local benchmark",
+  "apps/api/scripts/capability-description-guard.ts":
+    "Checks source descriptions",
+  "apps/api/scripts/capability-file-transport-guard.ts":
+    "Checks transport contracts",
+  "apps/api/scripts/deployment-feature-guard.ts": "Checks deploy manifests",
+  "apps/api/scripts/export-capability-catalog.ts": "Writes tracked catalogue",
+  "apps/api/scripts/export-mcp-surface.ts": "Writes contract artifact",
+  "apps/api/scripts/export-mcp-tool-registry.ts": "Writes tool registry",
+  "apps/api/scripts/generate-capability-runtime.ts": "Prebuild generator",
+  "apps/api/scripts/granted-read-routes.ts": "Inspects route grants",
+  "apps/api/scripts/idempotent-create-routes.ts": "Checks create routes",
+  "apps/api/scripts/mcp-coverage-guard.ts": "Checks MCP coverage",
+  "apps/api/scripts/mcp-surface-baseline.ts": "Updates tracked baseline",
+  "apps/api/scripts/mcp-surface-token-calibration.ts": "Local calibration",
+  "apps/api/scripts/update-role-privilege-census.ts":
+    "Updates privilege census",
+  "apps/api/scripts/migrate-shared-test-template.ts": "Test template only",
+  "apps/api/scripts/reclassify-form-citations.ts": "Form import repair",
+  "apps/api/scripts/reparse-case-law-fixtures.ts": "Writes test fixtures",
+  "apps/api/scripts/restore-e2e-route-smoke-owner.ts": "Smoke test teardown",
+  "apps/api/scripts/seed-case-law.ts": "Local court fixtures",
+  "apps/api/scripts/seed-dev.ts": "Development data",
+  "apps/api/scripts/seed-e2e-feature-access.ts": "Browser test setup",
+  "apps/api/scripts/seed-marketing-locales.ts": "Locale fixtures",
+  "apps/api/scripts/seed-templates.ts": "Local templates",
+  "apps/api/scripts/seed-test-user.ts": "Test identity",
+  "apps/api/src/scripts/assert-online-migration-rehearsal.ts":
+    "Test database only",
+  "apps/api/src/scripts/case-law-isir-attachment-raw.ts": "Insolvency import",
+  "apps/api/src/scripts/case-law-source-total.ts": "Collector diagnostics",
+  "apps/api/src/scripts/cz-regional-repair.ts": "Regional repair",
+  "apps/api/src/scripts/eu-ecj-maintenance.ts": "Court import upkeep",
+  "apps/api/src/scripts/eu-ecj-refetch.ts": "Collector refetch",
+  "apps/api/src/scripts/fold-pl-courts-reasons.ts": "Polish importer",
+  "apps/api/src/scripts/link-republished-decisions.ts": "Alias maintenance",
+  "apps/api/src/scripts/normalize-case-numbers.ts": "Docket repair",
+  "apps/api/src/scripts/readjudicate-ambiguous-citations.ts":
+    "Graph adjudication",
+  "apps/api/src/scripts/refresh-case-law-note-call-projections.ts":
+    "Annotation rebuild",
+  "apps/api/src/scripts/repair-case-law-jsonb.ts": "Import data repair",
+  "apps/api/src/scripts/repair-decision-dates.ts": "Date repair plan",
+  "apps/api/src/scripts/requeue-sk-emptied-documents.ts": "Collector recovery",
+  "apps/api/src/scripts/sync-soft-law.ts": "Local collector",
+  "apps/api/src/scripts/end-organization-evaluation.ts":
+    "Account administration",
+  "apps/api/src/scripts/move-keyless-organizations-to-free.ts":
+    "Plan migration",
+  "apps/api/src/scripts/service-oauth-client.ts": "OAuth provisioning",
+  "apps/api/src/scripts/synthetic-session.ts": "Synthetic tests only",
+};
+
+test("audited and replay operator commands ship in the API image or have a reason", () => {
+  const root = nodePath.resolve(import.meta.dirname, "..");
+  const scripts = ["apps/api/scripts", "apps/api/src/scripts"].flatMap(
+    (directory) =>
+      readdirSync(nodePath.join(root, directory), {
+        recursive: true,
+        encoding: "utf-8",
+      })
+        .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+        .map((name) => nodePath.posix.join(directory, name)),
+  );
+  const commands = commandsReachingOwners(root, scripts, [
+    ...REPLAY_WRITER_REGISTRY,
+    {
+      file: "apps/api/src/lib/system-audit/record.ts",
+      owner: "recordSystemAudit",
+    },
+    {
+      file: "apps/api/src/lib/system-audit/record.ts",
+      owner: "systemAuditRow",
+    },
+  ]);
+  expect(commands).toContain("apps/api/scripts/reread.ts");
+  const omitted = commands.filter((file) => {
+    const output = `/app/${nodePath.basename(file, ".ts")}.js`;
+    return !buildForOutput(output)?.split(/\s+/u).includes(file);
+  });
+  // The existing checkout-only backfill inventory already covers those commands.
+  expect(
+    omitted
+      .filter((file) => !Object.hasOwn(BACKFILLS_LEFT_OUT, file))
+      .toSorted(),
+  ).toEqual(Object.keys(CHECKOUT_COMMANDS).toSorted());
 });
 
 test("operator scripts build once, sharing their code through chunks", () => {

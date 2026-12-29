@@ -107,6 +107,7 @@ import {
   indexDocumentProjection,
   isCurrentNativeExtractionSource,
   isCurrentOcrSource,
+  isEmptyNativeTextOfRun,
   isPreservableAutomaticProjection,
   ownsPromotedManualOcrClaim,
   requiresOcrPolicy,
@@ -886,6 +887,7 @@ export const persistOcrProjection = async ({
     if (shouldPreserveCurrentProjection(ownedClaim.requestSource)) {
       const projections = await tx
         .select({
+          charCount: extractedContent.charCount,
           ocrRunId: extractedContent.ocrRunId,
           sourceEntityVersionId: extractedContent.sourceEntityVersionId,
           sourceFieldId: extractedContent.sourceFieldId,
@@ -922,6 +924,7 @@ export const persistOcrProjection = async ({
       if (
         projection &&
         projection.ocrRunId !== run.id &&
+        !isEmptyNativeTextOfRun(run, projection) &&
         isPreservableAutomaticProjection({
           currentEntityVersionId: run.entityVersionId,
           currentWorkspaceId: run.workspaceId,

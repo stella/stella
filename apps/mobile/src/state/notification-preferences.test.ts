@@ -56,12 +56,14 @@ const matrix = (
   [NOTIFICATION_KIND.CHAT_SHARED]: ALL_ON,
   [NOTIFICATION_KIND.TASK_ASSIGNED]: ALL_ON,
   [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: ALL_ON,
+  [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: ALL_ON,
   [NOTIFICATION_KIND.REQUEST_ACCEPTED]: ALL_ON,
   [NOTIFICATION_KIND.REQUEST_DECLINED]: ALL_ON,
   [NOTIFICATION_KIND.REQUEST_REOPENED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: ALL_ON,
   [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: ALL_ON,
   [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: ALL_ON,
+  [NOTIFICATION_KIND.DRAFT_KEPT]: ALL_ON,
   [NOTIFICATION_KIND.ANNOUNCEMENT]: ALL_ON,
   ...changes,
 });
@@ -135,15 +137,17 @@ describe("how each notification reaches the person", () => {
     expect(read.isErr()).toBe(true);
   });
 
-  test("reads an answer from a server that predates comments and the Inbox, leaving out their rows", async () => {
+  test("reads an answer from a server that predates comments, the Inbox and kept drafts, leaving out their rows", async () => {
     const {
       [NOTIFICATION_KIND.COMMENT]: _comment,
       [NOTIFICATION_KIND.CHAT_COMMENT]: _chatComment,
       [NOTIFICATION_KIND.CHAT_SHARED]: _chatShared,
       [NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON]: _passedOn,
+      [NOTIFICATION_KIND.INBOUND_EMAIL_REFUSED]: _refused,
       [NOTIFICATION_KIND.REQUEST_ACCEPTED]: _accepted,
       [NOTIFICATION_KIND.REQUEST_DECLINED]: _declined,
       [NOTIFICATION_KIND.REQUEST_REOPENED]: _reopened,
+      [NOTIFICATION_KIND.DRAFT_KEPT]: _draftKept,
       ...older
     } = matrix();
     const { fetch, source } = phoneAnswering({
@@ -154,12 +158,7 @@ describe("how each notification reaches the person", () => {
     const read = await readNotificationPreferences({ fetch, source });
 
     expect(read.isOk() && read.value.rows.map(({ kind }) => kind)).toEqual(
-      PHONE_KINDS.filter(
-        (kind) =>
-          kind !== NOTIFICATION_KIND.COMMENT &&
-          kind !== NOTIFICATION_KIND.CHAT_COMMENT &&
-          kind !== NOTIFICATION_KIND.CHAT_SHARED,
-      ),
+      PHONE_KINDS.filter((kind) => Object.hasOwn(older, kind)),
     );
   });
 

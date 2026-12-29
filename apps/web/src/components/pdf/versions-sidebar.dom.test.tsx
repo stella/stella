@@ -139,6 +139,9 @@ test("a refused label stays in the open editor, and saving it closes the editor"
   const shown = spyOn(stellaToast, "add");
   const labels: unknown[] = [];
   const view = mount(async (request) => {
+    if (new URL(request.url).pathname.endsWith("/recovery-drafts")) {
+      return Response.json({ drafts: [], nextCursor: null });
+    }
     if (request.method !== "PATCH") {
       return Response.json({});
     }

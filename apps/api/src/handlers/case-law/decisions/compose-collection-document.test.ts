@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   Block,
@@ -152,8 +152,8 @@ test("list wrapping retains an original layout and attributes both variants", ()
   );
 });
 
-test("case-law.collection-list-wrapping-preserves-original", () => {
-  assertProperty(
+test("case-law.collection-list-wrapping-preserves-original", async () => {
+  await assertProperty(
     "case-law.collection-list-wrapping-preserves-original",
     fc.property(
       fc.array(fc.constantFrom("Alpha", "Beta", "Gamma"), {
@@ -479,8 +479,8 @@ test("duplicate publication identities are refused before payload selection", ()
   expect(result.error.reason).toBe("duplicate-publication");
 });
 
-test("case-law.collection-section-order-and-duplicate-invariance", () => {
-  assertProperty(
+test("case-law.collection-section-order-and-duplicate-invariance", async () => {
+  await assertProperty(
     "case-law.collection-section-order-and-duplicate-invariance",
     fc.property(
       fc.uniqueArray(fc.integer({ min: 1, max: 100 }), {

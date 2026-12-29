@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -27,8 +27,8 @@ const counted = (spans: readonly OffsetSpan[], work: { reads: number }) =>
   }));
 
 describe("items outside spans", () => {
-  test("library items outside spans are those no span overlaps", () => {
-    assertProperty(
+  test("library items outside spans are those no span overlaps", async () => {
+    await assertProperty(
       "library items outside spans are those no span overlaps",
       fc.property(
         fc.array(spansUpTo(40), { maxLength: 12 }),

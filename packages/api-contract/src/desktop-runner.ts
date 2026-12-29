@@ -130,7 +130,8 @@ export const DESKTOP_RUNNER_DESKTOP_ID_HEADER = "stella-desktop-id";
  *   life; a `reconnect` frame with the delay to wait precedes it.
  * - `unsupportedData`: a binary frame; the protocol is JSON text.
  * - 1008, `policyViolation(reason)`: a frame the contract rejects
- *   (`not_json`, `unknown_type`, `invalid`), a message before `hello`
+ *   (`not_json`, `unknown_type`, `invalid`), a run message naming a request by
+ *   a UUID that is not in lower case (`invalid`), a message before `hello`
  *   (`hello_required`), a second `hello` (`hello_repeated`), a run message its
  *   run's state does not allow (`run_state`), a chunk that is not a valid
  *   AG-UI event or pauses for a question without a UUID request id

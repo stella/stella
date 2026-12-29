@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { plUokikDecisionIdentifiers } from "@stll/case-law-adapters/pl-uokik";
 import {
@@ -2945,12 +2945,12 @@ describe("extractCitations", () => {
     }
   });
 
-  test("a cited competition authority decision keys like the identifiers its row stores", () => {
+  test("a cited competition authority decision keys like the identifiers its row stores", async () => {
     const units = fc.constantFrom("DOK", "DKK", "RŁO", "DOZIK", "RKT");
     const divisions = fc.option(fc.constantFrom("II", "III", "1", "2"), {
       nil: undefined,
     });
-    assertProperty(
+    await assertProperty(
       "a cited competition authority decision keys like the identifiers its row stores",
       fc.property(
         units,
@@ -4430,13 +4430,13 @@ const graphemeEdges = (text: string): Set<number> => {
   return edges;
 };
 
-test("a printed citation keeps every letter whole when marks are decomposed or trail its last character", () => {
+test("a printed citation keeps every letter whole when marks are decomposed or trail its last character", async () => {
   const citations = [
     "sen. zn. 29 NSČR 112/2013",
     "sp. zn. PK 1 Tš 24/2006",
     "I. ÚS 1135/17",
   ];
-  assertProperty(
+  await assertProperty(
     "a printed citation keeps every letter whole when marks are decomposed or trail its last character",
     fc.property(
       fc.constantFrom(...citations),

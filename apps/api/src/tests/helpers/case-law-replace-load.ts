@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { expect } from "bun:test";
 import { eq, getColumns, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
 
@@ -23,6 +23,7 @@ import {
   restoreBulkLoadPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
 import {
+  bulkLoadDoorOutcome,
   type BulkLoadRunOptions,
   type BulkLoadWriteDoor,
   runBulkLoadPart,
@@ -255,18 +256,21 @@ export type ReplaceLoadScope = {
 /** A write door that is always open, onto the given handle. */
 export const openDoor =
   (scopedDb: ScopedDb): BulkLoadWriteDoor =>
-  async (work) => ({
-    type: "ran",
-    value: await work(scopedDb, new AbortController().signal, {
-      foldPopulation: async () =>
-        await Promise.resolve({
-          outcome: "done",
-          deltas: 0,
-          calendarDeltas: 0,
-          steps: 1,
-        }),
-    }),
-  });
+  async (work) =>
+    bulkLoadDoorOutcome({
+      status: "ran",
+      laneMs: 0,
+      sessionOpenMs: 0,
+      value: await work(scopedDb, new AbortController().signal, {
+        foldPopulation: async () =>
+          await Promise.resolve({
+            outcome: "done",
+            deltas: 0,
+            calendarDeltas: 0,
+            steps: 1,
+          }),
+      }),
+    });
 
 /** Transform runs and loads over one source, as an operator would start them. */
 export const replaceLoader = ({

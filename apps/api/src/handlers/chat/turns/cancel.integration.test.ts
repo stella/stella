@@ -366,6 +366,7 @@ const produceUntilCut = ({
     mode: "raw",
     heartbeat,
     owner: {
+      sender: { organizationId: ids.orgA, role: "member" },
       flushSearchRepairs: async () => await Promise.resolve(),
       execution,
       owningAssistantMessage: undefined,
