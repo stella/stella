@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/account-deletion-steps.ts",
+  "delta": 1,
+  "reason": "A deleted account's part in other people's chats ends one organization at a time, each under its own hold fence and with its own audit entry; a person is in few organizations."
+}
