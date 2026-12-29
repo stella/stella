@@ -24,7 +24,7 @@ import {
   clauseExpectedBodySchema,
 } from "@/api/lib/clauses/body-schema";
 import { validateClauseBodyDirectives } from "@/api/lib/clauses/clause-directives";
-import { normalizeClauseBody } from "@/api/lib/clauses/types";
+import { isClauseBody, normalizeClauseBody } from "@/api/lib/clauses/types";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import {
   defaultVarcharSchema,
@@ -69,6 +69,13 @@ const updateClauseParamsSchema = v.object({
 });
 
 type UpdateClauseBody = v.InferOutput<typeof updateClauseBodySchema>;
+
+const matchesStoredBody = (
+  stored: unknown,
+  candidate: Parameters<typeof normalizeClauseBody>[0],
+): boolean =>
+  isClauseBody(stored) &&
+  deepEquals(normalizeClauseBody(stored), normalizeClauseBody(candidate));
 
 /**
  * Pure decision for whether an update should append a `clause_versions`
@@ -172,32 +179,21 @@ export const updateClauseHandler = async function* ({
           return { ok: false as const, reason: "category_missing" as const };
         }
       }
+      const replaysBody =
+        body.body !== undefined && matchesStoredBody(locked.body, body.body);
       if (
         body.expectedBody !== undefined &&
-        !deepEquals(
-          normalizeClauseBody(locked.body),
-          normalizeClauseBody(body.expectedBody),
-        ) &&
-        (body.body === undefined ||
-          !deepEquals(
-            normalizeClauseBody(locked.body),
-            normalizeClauseBody(body.body),
-          ))
+        !replaysBody &&
+        !matchesStoredBody(locked.body, body.expectedBody)
       ) {
         return { ok: false as const, reason: "conflict" as const };
+      }
+      if (body.body !== undefined && !replaysBody) {
+        updates.body = body.body;
       }
       // Read history under the head lock so concurrent publications never
       // compute the same next version.
       let newVersion: number | null = null;
-      if (
-        body.body !== undefined &&
-        !deepEquals(
-          normalizeClauseBody(locked.body),
-          normalizeClauseBody(body.body),
-        )
-      ) {
-        updates.body = body.body;
-      }
       if (body.snapshotVersion === true && body.body !== undefined) {
         const [published] = await tx
           .select({ body: clauseVersions.body })
@@ -211,16 +207,13 @@ export const updateClauseHandler = async function* ({
             ),
           )
           .limit(1);
-        const matchesPublished = (candidate: ClauseBody) =>
-          published !== undefined &&
-          deepEquals(
-            normalizeClauseBody(published.body),
-            normalizeClauseBody(candidate),
-          );
         const shouldSnapshot = planClauseVersionSnapshot({
           snapshotVersion: body.snapshotVersion,
           hasBody: true,
-          bodyEqualsLatestSnapshot: matchesPublished(body.body),
+          bodyEqualsLatestSnapshot: matchesStoredBody(
+            published?.body,
+            body.body,
+          ),
         });
         if (shouldSnapshot) {
           const versionCount = await tx.$count(

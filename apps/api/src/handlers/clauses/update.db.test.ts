@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, type SQL, sql } from "drizzle-orm";
 import * as fc from "fast-check";
 
 import { CLAUSE_VERSION_LIMIT_ERROR_CODE } from "@stll/api-contract";
@@ -9,6 +9,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  auditLogs,
   clauses,
   clauseVersions,
   templateClauses,
@@ -17,7 +18,10 @@ import {
 import { createScopedDb } from "@/api/db/scoped";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
-import type { AuditEvent } from "@/api/lib/audit-log";
+import {
+  type AuditEvent,
+  createBackgroundAuditRecorder,
+} from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { type ClauseBody, isClauseBody } from "@/api/lib/clauses/types";
@@ -76,7 +80,7 @@ afterAll(async () => {
 });
 
 const opened = new Date("2026-01-02T09:00:00Z");
-const seedClause = async (body: ClauseBody = initialBody) => {
+const seedClause = async (body: ClauseBody | SQL = initialBody) => {
   const clauseId = createSafeId<"clause">();
   clauseIds.push(clauseId);
   await testDb.insert(clauses).values({
@@ -91,6 +95,61 @@ const seedClause = async (body: ClauseBody = initialBody) => {
 };
 
 describe("clause body preconditions", () => {
+  test.each([
+    { kind: "string", raw: "  Původní text  " },
+    { kind: "object", raw: { text: "  Původní text  " } },
+  ])(
+    "replacing a stored JSON $kind preserves the original in the audit alone",
+    async ({ raw }) => {
+      const clauseId = await seedClause(
+        sql`${JSON.stringify(raw)}::text::jsonb`,
+      );
+      const organizationId = ids.orgA;
+      const context = { safeDb, organizationId, clauseId };
+      const id = createSafeId<"clauseVersion">();
+      await testDb.insert(clauseVersions).values({
+        id,
+        organizationId,
+        clauseId,
+        version: 1,
+        body: initialBody,
+      });
+
+      (
+        await Result.gen(() =>
+          updateClauseHandler({
+            ...context,
+            editorId: ids.userA1,
+            body: { body: nextBody, expectedUpdatedAt: opened.toISOString() },
+            recordAuditEvent: createBackgroundAuditRecorder({
+              organizationId,
+              workspaceId: null,
+              userId: ids.userA1,
+              execution: {
+                performer: { type: "user", id: ids.userA1 },
+                trigger: { type: "direct" },
+              },
+            }),
+          }),
+        )
+      ).unwrap();
+
+      const detail = (
+        await Result.gen(() => getClauseHandler(context))
+      ).unwrap();
+      expect(detail.body).toEqual(nextBody);
+      expect(detail.versions).toMatchObject([{ id, version: 1 }]);
+      expect(detail.autosaves).toBeUndefined();
+      const audit = await testDb
+        .select({ changes: auditLogs.changes })
+        .from(auditLogs)
+        .where(eq(auditLogs.resourceId, clauseId));
+      expect(audit).toStrictEqual([
+        { changes: { body: { old: raw, new: nextBody } } },
+      ]);
+    },
+  );
+
   test("an imported working text keeps its original fields and unknown author on a normalized replay", async () => {
     const raw = [{ text: "Initial text", extra: "preserved" }];
     const clauseId = await seedClause(raw);
