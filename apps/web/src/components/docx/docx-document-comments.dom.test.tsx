@@ -248,6 +248,7 @@ type BrowserEditorOptions = {
   /** The edit session opens once this settles. */
   sessionOpens?: Promise<null>;
   onCommit?: () => void;
+  scaleOffset?: number;
   /** Saves are answered once this settles. */
   savesAnswered?: Promise<null>;
   /** The comment whose reply waits for approval in the document's chat. */
@@ -270,6 +271,7 @@ const openBrowserEditor = async (
     savesAnswered,
     sessionOpens,
     onCommit,
+    scaleOffset,
   }: BrowserEditorOptions = {},
 ) => {
   const uploads: File[] = [];
@@ -390,6 +392,7 @@ const openBrowserEditor = async (
               })
             : undefined
         }
+        scaleOffset={scaleOffset}
         canUnlock={canUnlock}
         entityId={ENTITY_ID}
         fieldId={fieldId}
@@ -810,6 +813,41 @@ describe("suggestion review while opening a stored draft", () => {
     expect(useReviewStore.getState().focusedId[ENTITY_ID]).toBe(second);
   });
 
+  test("holding Alt+Enter in the editable document while accepting keeps a single paragraph", async () => {
+    // Happy DOM has no page width for fit-to-width. Use the editor’s manual zoom.
+    const opened = await openBrowserEditor(PLAIN, "editing", {
+      scaleOffset: 0.1,
+    });
+    await offerDecision(opened);
+    const view = viewOf(opened);
+    const surface = await waitFor(
+      () =>
+        document.querySelector<HTMLElement>(
+          '.folio-docx-preview [contenteditable="true"][aria-label="Document content"]',
+        ) ?? panic("Missing editing surface"),
+    );
+    surface.focus();
+    expect(document.activeElement === surface).toBeTrue();
+    expect(view.editable).toBeTrue();
+
+    const before = view.state.doc;
+    const repeated = reviewShortcut("accept", true);
+    await act(async () => {
+      surface.dispatchEvent(reviewShortcut("accept"));
+      expect(decisionStatus()).toBe("applying");
+      surface.dispatchEvent(repeated);
+      surface.dispatchEvent(reviewShortcut("reject", true));
+      expect(view.state.doc.childCount).toBe(before.childCount);
+      expect(view.state.doc.textContent).toBe(before.textContent);
+      expect(view.state.doc.eq(before)).toBeTrue();
+      expect(repeated.defaultPrevented).toBeTrue();
+    });
+    await waitFor(() => expect(opened.decisions).toHaveLength(1));
+    expect(decisionStatus()).toBe("accepted");
+    expect(view.state.doc.childCount).toBe(before.childCount);
+    expect(view.state.doc.textContent.split("Revised")).toHaveLength(2);
+  });
+
   test.each(["Accept", "Accept all"])(
     "%s waits for the draft and applies once",
     async (label) => {
@@ -824,6 +862,7 @@ describe("suggestion review while opening a stored draft", () => {
       expect(bar.isConnected).toBeTrue();
       expect(isDisabledControl(bar)).toBeTrue();
       expect(bar.hasAttribute("inert")).toBeTrue();
+      expect(viewOf(opened).editable).toBeFalse();
       for (const action of reviewKeys) {
         const key = reviewShortcut(action);
         fireEvent(document, key);

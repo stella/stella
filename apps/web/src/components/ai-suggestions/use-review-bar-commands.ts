@@ -11,7 +11,7 @@ import { keysOf } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 
 type ReviewCommands = {
-  disabled: boolean;
+  availability: "inactive" | "busy" | "ready";
   canDecide: boolean;
   bindings: {
     accept: HotkeyChord;
@@ -31,7 +31,7 @@ export const useReviewBarCommands = (actions: ReviewCommands) => {
   const accepting = useRef(false);
 
   const runAcceptance = async (apply: () => Promise<void>) => {
-    if (actionsRef.current.disabled || accepting.current) {
+    if (actionsRef.current.availability !== "ready" || accepting.current) {
       return;
     }
     // Opening the draft starts before the disabled bar commits.
@@ -46,17 +46,22 @@ export const useReviewBarCommands = (actions: ReviewCommands) => {
     event?: KeyboardEvent,
   ) => {
     const bar = actionsRef.current;
-    if (
-      bar.disabled ||
-      accepting.current ||
-      (!bar.canDecide && (key === "accept" || key === "reject"))
-    ) {
+    if (bar.availability === "inactive") {
       return;
     }
+    // A busy bar still owns its shortcuts: Folio can insert a break on Alt+Enter.
     if (event) {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
+    }
+    const decision = key === "accept" || key === "reject";
+    if (
+      bar.availability === "busy" ||
+      accepting.current ||
+      (decision && (!bar.canDecide || event?.repeat))
+    ) {
+      return;
     }
     if (key === "accept") {
       detached(runAcceptance(bar.accept), "review-bar.accept-and-advance");

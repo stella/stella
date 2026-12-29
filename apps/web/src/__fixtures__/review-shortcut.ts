@@ -9,7 +9,7 @@ const shortcuts = {
 export const reviewKeys = keysOf(shortcuts);
 export type ReviewAction = keyof typeof shortcuts;
 
-export const reviewShortcut = (action: ReviewAction) => {
+export const reviewShortcut = (action: ReviewAction, repeat = false) => {
   // Happy DOM aliases AltGraph to Alt. These bindings use plain Alt.
   class ReviewKey extends KeyboardEvent {
     override getModifierState(key: string) {
@@ -18,6 +18,7 @@ export const reviewShortcut = (action: ReviewAction) => {
   }
   return new ReviewKey("keydown", {
     ...shortcuts[action],
+    repeat,
     altKey: true,
     cancelable: true,
     bubbles: true,

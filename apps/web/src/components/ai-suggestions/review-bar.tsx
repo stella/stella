@@ -110,6 +110,24 @@ type ReviewBarProps = {
   requestDocxEditMode?: (() => Promise<DocxEditModeResult>) | undefined;
 };
 
+// Only a missing bar or an unavailable read-only editor may let keys through.
+const reviewCommandAvailability = ({
+  total,
+  disabled,
+  editable,
+  applying,
+}: {
+  total: number;
+  disabled: boolean;
+  editable: boolean;
+  applying: boolean;
+}): "inactive" | "busy" | "ready" => {
+  if (total === 0 || (disabled && !editable)) {
+    return "inactive";
+  }
+  return disabled || applying ? "busy" : "ready";
+};
+
 export const ReviewBar = ({
   entityId,
   persistence,
@@ -265,7 +283,12 @@ export const ReviewBar = ({
   });
 
   const commands = useReviewBarCommands({
-    disabled: disabled || total === 0,
+    availability: reviewCommandAvailability({
+      total,
+      disabled,
+      editable: docxEditable,
+      applying: activeAction === "busy",
+    }),
     canDecide: activeAction === "resolve",
     bindings: {
       reject: rejectHotkey,

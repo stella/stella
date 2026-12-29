@@ -670,7 +670,6 @@
     "apps/web/src/components/ai-suggestions/file-chat-overlay.tsx": 1,
     "apps/web/src/components/ai-suggestions/host.tsx": 1,
     "apps/web/src/components/ai-suggestions/playbook-review-store.ts": 2,
-    "apps/web/src/components/ai-suggestions/review-bar.tsx": 1,
     "apps/web/src/components/ai-suggestions/use-review-actions.ts": 1,
     "apps/web/src/components/app-sidebar.tsx": 2,
     "apps/web/src/components/breadcrumbs/workspace-breadcrumb.tsx": 1,

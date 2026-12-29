@@ -25,7 +25,7 @@ const press = (action: Action) =>
   document.dispatchEvent(reviewShortcut(action));
 const actions = (disabled: boolean, record: (name: Action) => void) =>
   ({
-    disabled,
+    availability: disabled ? "inactive" : "ready",
     canDecide: true,
     bindings: {
       accept: "Alt+Enter",
@@ -109,7 +109,7 @@ test.each([["accept"], ["accept all"]])(
       });
     }
     for (const action of reviewKeys) {
-      press(action);
+      expect(press(action)).toBeFalse();
       result.current[action]();
     }
     expect(seen).toEqual([name]);
@@ -117,3 +117,21 @@ test.each([["accept"], ["accept all"]])(
     await pending;
   },
 );
+
+test("an applying change claims all review keys without deciding or moving", () => {
+  const seen: string[] = [];
+  renderHook(() =>
+    useReviewBarCommands({
+      ...actions(false, (action) => {
+        seen.push(action);
+      }),
+      availability: "busy",
+      canDecide: false,
+    }),
+  );
+  for (const action of reviewKeys) {
+    expect(press(action)).toBeFalse();
+    expect(document.dispatchEvent(reviewShortcut(action, true))).toBeFalse();
+  }
+  expect(seen).toEqual([]);
+});
