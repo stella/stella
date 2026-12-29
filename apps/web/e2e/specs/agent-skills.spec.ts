@@ -693,8 +693,14 @@ for (const publish of [false, true]) {
       expect(await stored()).toBe("edit");
       if (publish) {
         await expect(dialog.getByRole("alert")).toHaveText(
-          "The review was updated. No files need review.",
+          "This skill changed while this window was open. Confirm to share it as it is now.",
         );
+        await expect(save).toBeDisabled();
+        await dialog
+          .getByRole("button", { name: "Confirm", exact: true })
+          .click();
+        await expect(save).toBeEnabled();
+        expect(await stored()).toBe("edit");
       } else {
         await expect(dialog.getByRole("alert")).toHaveCount(0);
       }
@@ -806,7 +812,7 @@ test("reviewing a file preserves the chosen recipient until the author shares", 
     );
     await dialog.getByRole("button", share).click();
     await expect(dialog.getByRole("alert")).toHaveText(
-      "Review the files again. Something changed.",
+      "Access could not be changed. Review the files again. Something changed.",
     );
     await expect(
       dialog.getByText("Review 2 files first").filter({ visible: true }),

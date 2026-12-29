@@ -909,7 +909,7 @@
       "accessEditFirst": "Najprv upraviť zručnosť",
       "accessEditHelp": "Upravuje, prijíma návrhy a publikuje.",
       "accessInherited": "Zdedené zo všetkých zručností",
-      "accessNotChanged": "Prístup sa nepodarilo zmeniť",
+      "accessNotChanged": "Prístup sa nepodarilo zmeniť.",
       "accessOwners": "Vlastníci a správcovia organizácie",
       "accessPendingDraft": "Správcovia a editori vidia aj predchádzajúce verzie a nezverejnený koncept.",
       "accessThrough": "Cez {source}. Priamy prístup: {level}.",
@@ -1410,7 +1410,7 @@
         "properties": "vlastnosti dokumentu",
         "reviewAgain": "Niečo sa zmenilo. Skontrolujte súbory znova.",
         "reviewCount": "Najprv skontrolujte {count, plural, one {# súbor} few {# súbory} many {# súboru} other {# súborov}}",
-        "reviewUpdated": "Kontrola sa aktualizovala. Netreba skontrolovať žiadne súbory.",
+        "reviewUpdated": "Kým bolo toto okno otvorené, zručnosť sa zmenila. Potvrďte, že ju chcete zdieľať v aktuálnej podobe.",
         "title": "Zdieľať „{name}“",
         "unchecked": "Súbor sa nepodarilo skontrolovať.",
         "useCurrent": "Ponechať „{level}“"

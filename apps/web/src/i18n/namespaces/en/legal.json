@@ -909,7 +909,7 @@
       "accessEditFirst": "Edit the skill first",
       "accessEditHelp": "Edits, accepts suggestions and publishes.",
       "accessInherited": "Inherited from all skills",
-      "accessNotChanged": "Access could not be changed",
+      "accessNotChanged": "Access could not be changed.",
       "accessOwners": "Organization owners and admins",
       "accessPendingDraft": "Admins and editors can also see earlier versions and the unpublished draft.",
       "accessThrough": "Through {source}. Own access: {level}.",
@@ -1410,7 +1410,7 @@
         "properties": "document properties",
         "reviewAgain": "Review the files again. Something changed.",
         "reviewCount": "Review {count, plural, one {# file} other {# files}} first",
-        "reviewUpdated": "The review was updated. No files need review.",
+        "reviewUpdated": "This skill changed while this window was open. Confirm to share it as it is now.",
         "title": "Share “{name}”",
         "unchecked": "It couldn’t be checked.",
         "useCurrent": "Leave {level}"
