@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { ChevronDownIcon, DownloadIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { cn } from "@stll/ui/utils";
@@ -95,13 +96,23 @@ export const DocumentUnavailable = ({
           <p role="alert" className="max-w-[29rem] text-sm text-balance">
             {message}
           </p>
-          <div className="mt-4 flex flex-col-reverse items-center justify-center gap-2 sm:flex-row sm:flex-wrap">
-            {retry && (
-              <Button size="sm" variant="outline" onClick={retry}>
-                {t("common.tryAgain")}
-              </Button>
-            )}
-            <OriginalDownload file={file} />
+          <div className="mt-4 w-fit max-w-full">
+            <DecisionBar
+              footer
+              main={<OriginalDownload file={file} />}
+              others={[
+                retry && (
+                  <Button
+                    key="retry"
+                    size="sm"
+                    variant="outline"
+                    onClick={retry}
+                  >
+                    {t("common.tryAgain")}
+                  </Button>
+                ),
+              ]}
+            />
           </div>
           {error.message && (
             <Button
