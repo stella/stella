@@ -217,6 +217,7 @@ mod tests {
       retired_sessions: Vec::new(),
       cleanup_paths: vec!["/tmp/old.docx".into()],
       linked_account: Some(LinkedAccountSnapshot {
+        organization_name: None,
         email: "user@example.com".into(),
         name: Some("Test User".into()),
         verified_at: "2026-01-01T00:00:00Z".into(),
@@ -324,6 +325,7 @@ mod tests {
     let path = unique_path("persist");
     let session = make_session();
     let linked = Some(LinkedAccountSnapshot {
+      organization_name: None,
       email: "test@test.com".into(),
       name: None,
       verified_at: "2026-04-25T00:00:00Z".into(),

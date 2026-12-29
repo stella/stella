@@ -1086,6 +1086,82 @@ describe("suggestions", () => {
     expect(
       matchedSuggestions(drafted.groups, new Set()).map(({ id }) => id),
     ).toEqual(["lease"]);
+    expect(
+      draftedBlocks(
+        [{ start: at(0), end: at(20), entryId: "entry-1" }],
+        [
+          {
+            id: "entry-1",
+            matterId: LEASE.id,
+            matterName: LEASE.name,
+            splitFrom: null,
+            durationMinutes: 45,
+          },
+        ],
+        drafted.openMatters,
+      ),
+    ).toEqual([
+      {
+        startMs: ms(0),
+        endMs: ms(20),
+        entryId: "entry-1",
+        durationMinutes: 45,
+        matter: { id: LEASE.id, name: LEASE.name, color: LEASE.color },
+      },
+    ]);
+  });
+
+  test("an entry in several pieces shows its minutes on none of them", () => {
+    const pieces = [
+      { start: at(0), end: at(20), entryId: "entry-1" },
+      { start: at(40), end: at(60), entryId: "entry-1" },
+    ];
+    const entry = {
+      id: "entry-1",
+      matterId: LEASE.id,
+      matterName: LEASE.name,
+      splitFrom: null,
+      durationMinutes: 40,
+    };
+    const minutesOf = (ranges: typeof pieces) =>
+      draftedBlocks(ranges, [entry], new Map([[LEASE.id, LEASE]])).map(
+        ({ durationMinutes }) => durationMinutes,
+      );
+    expect(minutesOf(pieces)).toEqual([null, null]);
+    expect(minutesOf(pieces.slice(0, 1))).toEqual([40]);
+  });
+
+  test("an entry split elsewhere shows its parts, not what was first saved", () => {
+    const marker = {
+      start: at(0),
+      end: at(45),
+      entryId: "whole",
+      saved: { matterId: LEASE.id, durationMinutes: 45 },
+    };
+    const part = (id: string, of: typeof LEASE, durationMinutes: number) => ({
+      id,
+      matterId: of.id,
+      matterName: of.name,
+      splitFrom: "whole",
+      durationMinutes,
+    });
+    const shown = (entries: ReturnType<typeof part>[]) =>
+      draftedBlocks([marker], entries, new Map([[LEASE.id, LEASE]])).map(
+        ({ durationMinutes, matter: shownMatter }) => ({
+          durationMinutes,
+          matterId: shownMatter?.id ?? null,
+        }),
+      );
+    expect(shown([])).toEqual([{ durationMinutes: 45, matterId: LEASE.id }]);
+    expect(shown([part("a", LEASE, 10), part("b", LEASE, 5)])).toEqual([
+      { durationMinutes: 15, matterId: LEASE.id },
+    ]);
+    expect(shown([part("a", SERVICES, 10), part("b", SERVICES, 5)])).toEqual([
+      { durationMinutes: 15, matterId: SERVICES.id },
+    ]);
+    expect(shown([part("a", LEASE, 10), part("b", SERVICES, 5)])).toEqual([
+      { durationMinutes: 15, matterId: null },
+    ]);
   });
 
   test("entries sharing a recording show their own saved matters", () => {
@@ -1096,20 +1172,34 @@ describe("suggestions", () => {
     ];
     const matters = new Map([[LEASE.id, LEASE]]);
     const entries = [
-      { id: "two", matterId: SERVICES.id, matterName: SERVICES.name },
-      { id: "one", matterId: LEASE.id, matterName: LEASE.name },
+      {
+        id: "two",
+        matterId: SERVICES.id,
+        matterName: SERVICES.name,
+        splitFrom: null,
+        durationMinutes: 10,
+      },
+      {
+        id: "one",
+        matterId: LEASE.id,
+        matterName: LEASE.name,
+        splitFrom: null,
+        durationMinutes: 25,
+      },
     ];
     expect(draftedBlocks(markers, entries, matters)).toEqual([
       {
         startMs: ms(0),
         endMs: ms(20),
         entryId: "one",
-        matter: { id: LEASE.id, name: LEASE.name, color: null },
+        durationMinutes: 25,
+        matter: { id: LEASE.id, name: LEASE.name, color: LEASE.color },
       },
       {
         startMs: ms(0),
         endMs: ms(20),
         entryId: "two",
+        durationMinutes: 10,
         matter: { id: SERVICES.id, name: SERVICES.name, color: null },
       },
     ]);

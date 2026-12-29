@@ -35,13 +35,16 @@ const user = {
   timezoneId: "UTC",
   wordEditShortcut: null,
 };
-const companyId = "06120486";
-const registry = "companies-house";
-const mount = (
-  type: string,
-  locale: "en" | "cs" = "en",
-  status?: { type: string; dissolvedAt?: string },
-) => {
+type Locale = "en" | "cs";
+type MountRecordOptions = {
+  id: string;
+  details:
+    | { registry: "companies-house"; company: object }
+    | { registry: "us-fdic"; institution: object };
+  locale: Locale;
+};
+const mountRecord = ({ id, details, locale }: MountRecordOptions) => {
+  const { registry } = details;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -75,18 +78,10 @@ const mount = (
         type: "lookup",
         registry,
         hit: {
-          id: companyId,
+          id,
           name: "Sample company",
           registryUrl: "https://example.test/",
-          details: {
-            registry,
-            company: {
-              companyNumber: companyId,
-              status: status ?? { type: "active" },
-              type,
-              dateOfCessation: status?.dissolvedAt,
-            },
-          },
+          details,
         },
       });
     },
@@ -104,7 +99,7 @@ const mount = (
             <TooltipProvider>
               <CompanyRegistryPreview
                 registry={registry}
-                companyId={companyId}
+                companyId={id}
                 placement="page"
               />
             </TooltipProvider>
@@ -113,6 +108,37 @@ const mount = (
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
   );
+};
+const mount = (
+  type: string,
+  locale: Locale = "en",
+  status?: { type: string; dissolvedAt?: string },
+) => {
+  const companyNumber = "06120486";
+  mountRecord({
+    id: companyNumber,
+    details: {
+      registry: "companies-house",
+      company: {
+        companyNumber,
+        status: status ?? { type: "active" },
+        type,
+        dateOfCessation: status?.dissolvedAt,
+      },
+    },
+    locale,
+  });
+};
+const mountFdic = (status: string, locale: Locale = "en") => {
+  const certificate = "3511";
+  mountRecord({
+    id: certificate,
+    details: {
+      registry: "us-fdic",
+      institution: { certificate, legalForm: null, status },
+    },
+    locale,
+  });
 };
 
 test("a company status and a legal form each have one label and one value", async () => {
@@ -145,4 +171,25 @@ test("a dissolved company keeps its cessation date once", async () => {
   expect(document.querySelectorAll('time[datetime="2025-01-03"]')).toHaveLength(
     1,
   );
+});
+
+test.each([
+  ["active", "Active"],
+  ["inactive", "Inactive"],
+  ["unknown", "Status unknown"],
+])("an FDIC status of %s reads %s in one row", async (status, label) => {
+  mountFdic(status);
+  const row = await screen.findByRole("row", { name: /^Status/u });
+  expect(within(row).getByRole("cell").textContent).toBe(label);
+  expect(screen.getAllByRole("row", { name: /status/iu })).toHaveLength(1);
+});
+
+test("an unfamiliar FDIC status stays visible as received", async () => {
+  mountFdic("future-status");
+  expect(await screen.findByText("future-status")).toBeDefined();
+});
+
+test("the FDIC status follows the reader’s language", async () => {
+  mountFdic("inactive", "cs");
+  expect(await screen.findByText("Neaktivní")).toBeDefined();
 });

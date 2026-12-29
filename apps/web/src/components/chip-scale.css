@@ -1,0 +1,48 @@
+/* Proportional em metrics for chips in running text (`ChipScale = "text"`).
+ * Kept in `@layer components` so Tailwind utilities override them cleanly.
+ * TruncatedText carries `leading-normal` itself for diacritic and descender
+ * room; single-line `inline-flex` chips carry a zero-width `::before` strut as
+ * their first flex item (centred like the label via `align-items: center`) so
+ * the flex container's synthesized baseline matches the label's baseline even
+ * with a leading SVG icon, `overflow: hidden`, or a 1px border. */
+@layer components {
+  [data-chip-scale="text"] {
+    --chip-text-height: 1.35em;
+  }
+
+  span[data-chip-scale="text"][data-chip-kind="reference"],
+  [data-chip-scale="text"] > [data-slot="inline-pill-surface"] {
+    --chip-text-gap: 0.2em;
+    gap: var(--chip-text-gap);
+    border-radius: 0.25em;
+    padding-inline: 0.25em;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  [data-chip-scale="text"]:not([data-chip-kind="reference"]) {
+    --chip-text-gap: 0.25em;
+    gap: var(--chip-text-gap);
+    border-radius: 0.35em;
+    padding-inline: 0.35em;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  @media (pointer: coarse) {
+    [data-chip-scale="text"]:not([data-chip-kind="reference"]) {
+      --chip-text-gap: 0.5rem;
+    }
+  }
+
+  span[data-chip-scale="text"][data-chip-kind="reference"]:not(
+      [data-chip-wrap="true"]
+    )::before,
+  [data-chip-scale="text"]:not([data-chip-wrap="true"])
+    > [data-slot="inline-pill-surface"]::before,
+  [data-chip-scale="text"]:not([data-chip-kind="reference"])::before {
+    content: "\200b";
+    width: 0;
+    margin-inline-end: calc(-1 * var(--chip-text-gap));
+  }
+}

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rowShift } from "@/state/reorder";
+
 import {
   decodeScannedPages,
   dropIndex,
@@ -9,7 +11,6 @@ import {
   removePage,
   reviewPages,
   rotatePage,
-  rowShift,
   sizeInUnits,
   totalSize,
 } from "./scan-pages";

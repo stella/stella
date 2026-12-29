@@ -1053,7 +1053,7 @@
     "name": "Nimi",
     "noLead": "Vastutajat pole",
     "noParties": "Sellele toimikule pole osapooli lisatud.",
-    "number": "Toimiku number",
+    "number": "Nr",
     "numberConvention": "Eelistatud vorming: {example}",
     "numberDeparts": "Ei vasta eelistatud vormingule.",
     "numberHint": "Asja dokumendid nummerdatakse selle all, näiteks {example}.",
@@ -1469,11 +1469,12 @@
   },
   "tasks": {
     "add": "Lisa",
+    "addDate": "Lisa kuupäev",
     "addFailed": "Ülesannet ei õnnestunud lisada. Proovige uuesti.",
     "assign": "Määra",
     "assignFailed": "Ülesannet ei õnnestunud määrata. Proovige uuesti.",
-    "assignedTo": "Määratud",
     "cancel": "Tühista",
+    "chooseMatter": "Vali toimik",
     "comments": {
       "add": "Lisa kommentaar…",
       "cannotBeUndone": "Seda toimingut ei saa tagasi võtta.",
@@ -1515,7 +1516,6 @@
     "emptyFilteredTitle": "Ülesandeid pole",
     "emptyTitle": "Avatud ülesandeid pole",
     "findMatter": "Leia toimik",
-    "linked": "Seotud üksused",
     "loadFailed": "Teie ülesandeid ei õnnestunud laadida.",
     "loadMore": "Laadi rohkem",
     "loadMoreFailed": "Rohkem ülesandeid ei õnnestunud laadida.",
@@ -1530,6 +1530,7 @@
     "nobody": "Määramata",
     "openMatter": "Ava toimik",
     "overdueOn": "Üle tähtaja alates {day}",
+    "people": "Isikud",
     "pickDescription": "Vali loendist ülesanne, et seda siin näha.",
     "pickTitle": "Vali ülesanne",
     "priority": {

@@ -15,6 +15,8 @@
     "./payment-amounts": "./src/invoice-payment-amounts.ts",
     "./receivable-aging": "./src/receivable-aging.ts",
     "./pay-by-square": "./src/pay-by-square.ts",
+    "./e-invoice-nodes": "./src/e-invoice-nodes.ts",
+    "./isdoc-preview": "./src/isdoc-preview.ts",
     "./ksef": "./src/ksef/client.ts"
   },
   "scripts": {

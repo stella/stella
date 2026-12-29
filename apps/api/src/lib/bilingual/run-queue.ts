@@ -151,19 +151,11 @@ export const failUnqueuedBilingualRun = async (
     workspaceId,
   }: Pick<EnqueueBilingualRunArgs, "runId" | "workspaceId">,
 ): Promise<boolean> => {
-  const failed = await transitionBatch({
+  const failed = await failActiveRun(
     tx,
-    spec: BILINGUAL_RUN_TRANSITIONS,
-    ids: [runId],
-    options: {
-      from: ["queued"],
-      to: "failed",
-      guard: eq(bilingualTranslationRuns.workspaceId, workspaceId),
-      set: { errorCode: "enqueue_failed", finishedAt: new Date() },
-    },
-    // audit: skip — status bookkeeping on the run row audited at insert.
-    recordTransitionAuditEvent: () => undefined,
-  });
+    { runId, workspaceId },
+    "enqueue_failed",
+  );
   if (failed.length > 0) {
     return true;
   }
@@ -597,6 +589,10 @@ const LINKED_WRITE_RUN_ERRORS = {
   [SHAREPOINT_REFUSAL_CODE.throttled]: "apply_failed",
 } as const satisfies Record<LinkedWriteRefusal["code"], BilingualRunErrorCode>;
 
+// Keep the reason local to the worker. The stored run uses the existing
+// apply_failed code, with its rows and progress updated in the same write.
+type RunFailure = BilingualRunErrorCode | "none_applied";
+
 const executeRun = async ({
   actor,
   admission,
@@ -607,7 +603,7 @@ const executeRun = async ({
   admission: ModelDispatchAdmission;
   linkedWrites: LinkedWriteGate;
   run: ClaimedRun;
-}): Promise<BilingualRunErrorCode | null> => {
+}): Promise<RunFailure | null> => {
   const writer = runWriter(actor);
   // A synced document takes SharePoint's newer file first, so the run sees
   // it changed before paying for a translation SharePoint would refuse.
@@ -825,6 +821,9 @@ const executeRun = async ({
       runId: actor.runId,
       workspaceId: actor.workspaceId,
     });
+    if (applied.value.applied.length === 0) {
+      return "none_applied";
+    }
   }
 
   const validation = await validateDocxBuffer(applied.value.buffer);
@@ -924,21 +923,56 @@ const executeRun = async ({
   return null;
 };
 
+const failActiveRun = async (
+  tx: Transaction,
+  {
+    runId,
+    workspaceId,
+  }: Pick<EnqueueBilingualRunArgs, "runId" | "workspaceId">,
+  failure: RunFailure,
+) =>
+  await transitionBatch({
+    tx,
+    spec: BILINGUAL_RUN_TRANSITIONS,
+    ids: [runId],
+    options: {
+      // An enqueue failure cannot take a run already claimed by a worker.
+      from: failure === "enqueue_failed" ? ["queued"] : ["queued", "running"],
+      to: "failed",
+      guard: eq(bilingualTranslationRuns.workspaceId, workspaceId),
+      set: {
+        errorCode: failure === "none_applied" ? "apply_failed" : failure,
+        ...(failure === "none_applied" ? { completed: 0 } : {}),
+        finishedAt: new Date(),
+      },
+    },
+    // audit: skip — status bookkeeping on the run row audited at insert.
+    recordTransitionAuditEvent: () => undefined,
+  });
+
 const setRunFailed = async (
   actor: RunActor,
-  errorCode: BilingualRunErrorCode,
+  failure: RunFailure,
 ): Promise<void> => {
   await actor.writeDb(async (tx) => {
-    // audit: skip — failure bookkeeping on the run row audited at create.
-    await tx
-      .update(bilingualTranslationRuns)
-      .set({ status: "failed", errorCode, finishedAt: new Date() })
-      .where(
-        and(
-          eq(bilingualTranslationRuns.id, actor.runId),
-          eq(bilingualTranslationRuns.workspaceId, actor.workspaceId),
-          inArray(bilingualTranslationRuns.status, ["queued", "running"]),
-        ),
-      );
+    const [failed] = await failActiveRun(tx, actor, failure);
+    if (failed && failure === "none_applied") {
+      // audit: skip — row bookkeeping inside the same failed run.
+      await tx
+        .update(bilingualTranslationRows)
+        .set({
+          status: "failed",
+          targetText: null,
+          warnings: [],
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(bilingualTranslationRows.runId, failed.id),
+            eq(bilingualTranslationRows.workspaceId, actor.workspaceId),
+            eq(bilingualTranslationRows.status, "translated"),
+          ),
+        );
+    }
   });
 };

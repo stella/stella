@@ -82,7 +82,7 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
     return (
       <NodeViewWrapper className="inline" data-source={attrs.source}>
         <span className="select-none" contentEditable={false}>
-          <ChatCommandChip label={chipLabel} />
+          <ChatCommandChip label={chipLabel} size="text" />
         </span>
       </NodeViewWrapper>
     );
@@ -123,6 +123,7 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
             id: "inline-pasted-text",
             text: attrs.text,
           }}
+          size="text"
         />
       </NodeViewWrapper>
     );
@@ -133,7 +134,7 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
       <Popover>
         <PopoverTrigger
           aria-label={t("chat.pastedText.expand")}
-          className="inline-flex max-w-full cursor-pointer align-middle select-none"
+          className="inline-flex max-w-full cursor-pointer align-baseline select-none"
           contentEditable={false}
           tooltip={chipLabel}
           type="button"

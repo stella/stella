@@ -1053,7 +1053,7 @@
     "name": "Název",
     "noLead": "Bez odpovědné osoby",
     "noParties": "Ke spisu nejsou přidáni žádní účastníci.",
-    "number": "Spisová značka",
+    "number": "Číslo",
     "numberConvention": "Preferovaný formát: {example}",
     "numberDeparts": "Neodpovídá preferovanému formátu.",
     "numberHint": "Dokumenty spisu se číslují pod ní, například {example}.",
@@ -1469,11 +1469,12 @@
   },
   "tasks": {
     "add": "Přidat",
+    "addDate": "Přidat datum",
     "addFailed": "Úkol se nepodařilo přidat. Zkuste to znovu.",
     "assign": "Přiřadit",
     "assignFailed": "Úkol se nepodařilo přidělit. Zkuste to znovu.",
-    "assignedTo": "Řešitel",
     "cancel": "Zrušit",
+    "chooseMatter": "Vybrat spis",
     "comments": {
       "add": "Přidat komentář…",
       "cannotBeUndone": "Tuto akci nelze vrátit zpět.",
@@ -1515,7 +1516,6 @@
     "emptyFilteredTitle": "Žádné úkoly",
     "emptyTitle": "Žádné otevřené úkoly",
     "findMatter": "Najít spis",
-    "linked": "Propojené položky",
     "loadFailed": "Vaše úkoly se nepodařilo načíst.",
     "loadMore": "Načíst další",
     "loadMoreFailed": "Další úkoly se nepodařilo načíst.",
@@ -1530,6 +1530,7 @@
     "nobody": "Nepřiřazeno",
     "openMatter": "Otevřít spis",
     "overdueOn": "Po termínu od {day}",
+    "people": "Osoby",
     "pickDescription": "Vyberte úkol ze seznamu a zobrazí se zde.",
     "pickTitle": "Vyberte úkol",
     "priority": {
