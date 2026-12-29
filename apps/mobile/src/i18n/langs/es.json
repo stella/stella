@@ -1469,11 +1469,12 @@
   },
   "tasks": {
     "add": "Añadir",
+    "addDate": "Añadir una fecha",
     "addFailed": "No se pudo añadir la tarea. Inténtelo de nuevo.",
     "assign": "Asignar",
     "assignFailed": "No se pudo asignar la tarea. Inténtelo de nuevo.",
-    "assignedTo": "Asignada a",
     "cancel": "Cancelar",
+    "chooseMatter": "Elegir un asunto",
     "comments": {
       "add": "Añadir comentario…",
       "cannotBeUndone": "Esta acción no se puede deshacer.",
@@ -1515,7 +1516,6 @@
     "emptyFilteredTitle": "No hay tareas",
     "emptyTitle": "No hay tareas abiertas",
     "findMatter": "Buscar un asunto",
-    "linked": "Elementos vinculados",
     "loadFailed": "No se pudieron cargar sus tareas.",
     "loadMore": "Cargar más",
     "loadMoreFailed": "No se pudieron cargar más tareas.",
@@ -1530,6 +1530,7 @@
     "nobody": "Sin asignar",
     "openMatter": "Abrir asunto",
     "overdueOn": "Vencida desde el {day}",
+    "people": "Personas",
     "pickDescription": "Elija una tarea de la lista para verla aquí.",
     "pickTitle": "Elija una tarea",
     "priority": {
