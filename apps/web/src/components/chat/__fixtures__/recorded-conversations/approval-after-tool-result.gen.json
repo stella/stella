@@ -342,6 +342,11 @@
             "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:12.000Z"
+          },
+          "waitingInputs": {
+            "call-3": {
+              "type": "none"
+            }
           }
         }
       ]
@@ -1043,6 +1048,11 @@
             "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:25.000Z"
+          },
+          "waitingInputs": {
+            "call-4": {
+              "type": "none"
+            }
           }
         }
       ]

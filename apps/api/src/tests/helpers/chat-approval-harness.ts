@@ -11,6 +11,8 @@ import type { BrowserExtensionCapability } from "@stll/api-contract/browser-cont
 import { CHAT_COMMAND_ERROR_CODE } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { chatWaitingCallInputSchema } from "@stll/api-contract/chat-waiting-call-input";
+import type { ChatWaitingCallInput } from "@stll/api-contract/chat-waiting-call-input";
 import type { ChatTurnBudget } from "@stll/chat-limits";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
@@ -219,6 +221,9 @@ export type RecordedExchange = {
   request: unknown;
   /** The SSE body the page read, or the route's refusal. */
   response: { body: string; status: number; turnId: string | null };
+  /** Per call that waits on the page once the request had settled: what the
+   *  API answers for its input. Absent when none waits. */
+  waitingInputs?: Record<string, ChatWaitingCallInput>;
 };
 
 const CHAT_ROUTE_PATH = "/v1/chat";
@@ -1104,6 +1109,26 @@ export const createApprovalHarness = ({
     return toResponse(answer, set);
   };
 
+  /** What the API answers for each call that waits on `page`. */
+  const readWaitingInputs = async (threadId: string, page: RecordedPage) => {
+    const waiting = asTestRaw<{ parts: readonly ChatPart[] }[]>(page.messages)
+      .flatMap(({ parts }) => parts)
+      .flatMap((part) =>
+        part.type === "tool-call" && part.state === "approval-requested"
+          ? [part.id]
+          : [],
+      );
+    const inputs: Record<string, ChatWaitingCallInput> = {};
+    for (const toolCallId of waiting) {
+      const answer = await readWaitingCall(threadId, toolCallId);
+      inputs[toolCallId] = v.parse(
+        chatWaitingCallInputSchema,
+        await answer.json(),
+      );
+    }
+    return inputs;
+  };
+
   type CancelTurnCtx = Parameters<typeof cancelTurn.handler>[0];
 
   /** The Stop route for a web client: the real handler, answered as the
@@ -1533,8 +1558,11 @@ export const createApprovalHarness = ({
     const entry = asTestRaw<RecordedExchange>({ request: raw });
     recording.push(entry);
     return async (exchange, page) => {
+      const settled = page ?? (await readPage(raw.threadId));
+      const waitingInputs = await readWaitingInputs(raw.threadId, settled);
       Object.assign(entry, exchange, {
-        page: page ?? (await readPage(raw.threadId)),
+        page: settled,
+        ...(Object.keys(waitingInputs).length === 0 ? {} : { waitingInputs }),
       });
     };
   };

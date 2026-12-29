@@ -367,6 +367,14 @@
             "writers": "owner",
             "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:10.000Z"
+          },
+          "waitingInputs": {
+            "call-1": {
+              "type": "none"
+            },
+            "call-2": {
+              "type": "none"
+            }
           }
         }
       ]
