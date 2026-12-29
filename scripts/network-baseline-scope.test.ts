@@ -1150,6 +1150,7 @@ describe("merge-base preparation integration", () => {
           NETWORK_BASELINE_PURPOSE: "comparison",
           REPOSITORY: "fixture/fixture",
           RUNNER_TEMP: directory,
+          EMPTY_LISTING_DELAY_SECONDS: "0",
           GITHUB_STEP_SUMMARY: summary,
         });
       expect(
@@ -1326,6 +1327,7 @@ esac
             GITHUB_EVENT_NAME: "push",
             REPOSITORY: "fixture/fixture",
             RUNNER_TEMP: directory,
+            EMPTY_LISTING_DELAY_SECONDS: "0",
             GITHUB_STEP_SUMMARY: summary,
             TEST_ARTIFACTS: '{"total_count":0,"artifacts":[]}',
             TEST_RUNS: '{"workflow_runs":[]}',
@@ -1553,6 +1555,7 @@ esac
           GITHUB_EVENT_NAME: "push",
           REPOSITORY: "fixture/fixture",
           RUNNER_TEMP: directory,
+          EMPTY_LISTING_DELAY_SECONDS: "0",
           GITHUB_STEP_SUMMARY: summary,
           TEST_ARTIFACTS: "fail",
         },
@@ -1674,6 +1677,7 @@ esac
             NETWORK_BASELINE_PURPOSE: purpose,
             REPOSITORY: "fixture/fixture",
             RUNNER_TEMP: directory,
+            EMPTY_LISTING_DELAY_SECONDS: "0",
             GITHUB_STEP_SUMMARY: summary,
             TEST_ARTIFACTS: JSON.stringify({
               total_count: 1,

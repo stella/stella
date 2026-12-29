@@ -43,6 +43,8 @@ type ReplayOptions = {
   landed?: RecordingRun[];
   failure?: { endpoint: string; reason: string };
   malformed?: string;
+  /** Leading listing reads that return no runs. */
+  emptyListingReads?: number;
   selectorSource?: string;
 };
 
@@ -52,6 +54,7 @@ const replay = async ({
   landed = [],
   failure,
   malformed,
+  emptyListingReads = 0,
   selectorSource = readFileSync(selector, "utf-8"),
 }: ReplayOptions = {}) => {
   const runnerPath = process.env["PATH"];
@@ -124,6 +127,10 @@ if [[ "$endpoint" == "\${REPLAY_MALFORMED:-}" ]]; then
   exit 0
 fi
 if [[ "$key" == record-runs ]]; then
+  if (($(grep -c '^record-runs-' "$REPLAY_DIR/requests") <= REPLAY_EMPTY_LISTING_READS)); then
+    jq -nc '{total_count: 0, workflow_runs: []}' | jq -c "$projection"
+    exit
+  fi
   slice='
     .["record-runs"]
     | if (.workflow_runs | type) == "array" then
@@ -154,8 +161,10 @@ jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)
           REPLAY_FAILURE_ENDPOINT: failure?.endpoint ?? "",
           REPLAY_FAILURE_REASON: failure?.reason ?? "",
           REPLAY_MALFORMED: malformed ?? "",
+          REPLAY_EMPTY_LISTING_READS: String(emptyListingReads),
           REPOSITORY: "stella/stella",
           RUNNER_TEMP: directory,
+          EMPTY_LISTING_DELAY_SECONDS: "0",
           GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
           gh_retry_script: path.join(bin, "gh"),
           base,
@@ -287,6 +296,20 @@ test("an empty recording list retains the committed bootstrap with an explicit m
   expect(result.summary).toContain(
     `committed bootstrap at merge base ${fixture.base} (recording unavailable)`,
   );
+  expect(result.pages).toEqual(
+    Array.from({ length: 4 }, () => "record-runs-1"),
+  );
+});
+
+test("an empty first page is read again before the listing counts as empty", async () => {
+  for (const emptyListingReads of [1, 3]) {
+    const result = await replay({ emptyListingReads });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      `selected=${fixture.expected} recorded=true`,
+    );
+    expect(result.pages).toHaveLength(emptyListingReads + 1);
+  }
 });
 
 for (const [endpoint, response] of [
