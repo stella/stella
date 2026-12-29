@@ -120,9 +120,9 @@
   },
   "dependencies": {
     "@ag-ui/core": "1.0.7",
-    "@aws-sdk/client-s3": "^3.1196.0",
-    "@aws-sdk/client-sts": "^3.1196.0",
-    "@aws-sdk/s3-request-presigner": "^3.1196.0",
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/client-sts": "^3.1197.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
     "@better-auth/api-key": "catalog:",
     "@better-auth/cimd": "catalog:",
     "@better-auth/core": "catalog:",
@@ -135,7 +135,7 @@
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@modelcontextprotocol/server": "2.6.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
-    "@openrouter/sdk": "1.5.282",
+    "@openrouter/sdk": "1.5.285",
     "@resvg/resvg-wasm": "2.6.2",
     "@silurus/ooxml": "catalog:",
     "@smithy/fetch-http-handler": "^5.8.1",
@@ -234,7 +234,7 @@
     "asn1js": "4.1.0",
     "better-auth": "catalog:",
     "better-result": "catalog:",
-    "bullmq": "6.9.0",
+    "bullmq": "6.9.1",
     "d3-scale": "catalog:",
     "disposable-email-domains-js": "catalog:",
     "drizzle-orm": "catalog:",
@@ -276,7 +276,7 @@
   "devDependencies": {
     "@anomaly/tear": "catalog:",
     "@anthropic-ai/sdk": "1.25.0",
-    "@aws-sdk/client-bedrock-runtime": "^3.1196.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1197.0",
     "@electric-sql/pglite": "^0.6.4",
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
@@ -296,7 +296,7 @@
     "drizzle-kit": "catalog:",
     "fast-check": "catalog:",
     "hyparquet": "^1.35.3",
-    "openai": "7.82.0",
+    "openai": "7.82.1",
     "tsrs": "catalog:"
   },
   "ciGateTestRunners": {
