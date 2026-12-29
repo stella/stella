@@ -171,10 +171,11 @@ const createHarness = ({
     },
   });
   const applyDispositionMock = mock(
-    async (file: ScannedFile, _disposition: "keep" | "accept" | "reject") => ({
-      file,
-      unresolvedCount: 0,
-    }),
+    async (file: ScannedFile, _disposition: "keep" | "accept" | "reject") =>
+      Result.ok({
+        file,
+        unresolvedCount: 0,
+      }),
   );
   let comparisonIndex = 0;
   const compareDocxMock = mock(

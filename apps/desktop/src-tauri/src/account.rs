@@ -487,6 +487,7 @@ impl AccountStore {
           crate::logging::json_cause_logged("Could not save desktop account"),
         )?;
         crate::keychain::store_account_connection(value).await?;
+        *PENDING_KEYS.lock().await = false;
         crate::keychain::clear_account_expired().await
       }
       #[cfg(test)]
@@ -534,9 +535,20 @@ impl AccountStore {
   }
 
   async fn clear_ended_link(&mut self) -> Result<(), String> {
+    self.clear_link_after_proof(|| {}).await
+  }
+
+  async fn clear_link_after_proof(
+    &mut self,
+    retired: impl FnOnce(),
+  ) -> Result<(), String> {
     if matches!(self, Self::Keychain) {
       retire_filings();
-      crate::device_proof::unlink(crate::keychain::delete_account_connection()).await
+      crate::device_proof::unlink(async {
+        retired();
+        crate::keychain::delete_account_connection().await
+      })
+      .await
     } else {
       self.clear().await
     }
@@ -1603,6 +1615,34 @@ impl LocalAccountFiles {
   }
 }
 
+// A partial key deletion and a file error can occur together. Retry the
+// remaining keys only for that retired link, under the same request lease.
+// Every successful connection write clears this flag. A refresh reporting
+// missing device proof changes the filing revision but is still this link.
+static PENDING_KEYS: Mutex<bool> = Mutex::const_new(false);
+
+async fn retry_keys(
+  pending: &mut bool,
+  proof: impl FnOnce() -> Result<bool, String>,
+  delete: impl std::future::Future<Output = Result<(), String>>,
+) -> Result<(), String> {
+  if *pending && !proof()? {
+    delete.await?;
+  }
+  *pending = false;
+  Ok(())
+}
+
+fn disconnect_result(
+  disconnect: Result<Option<String>, String>,
+  files: LocalAccountFiles,
+) -> Result<LocalAccountFiles, String> {
+  if files == LocalAccountFiles::Erased {
+    disconnect?;
+  }
+  Ok(files)
+}
+
 /// Tries again to delete what a disconnected account left on this computer.
 /// An account connected since keeps its own files.
 #[tauri::command]
@@ -1612,9 +1652,16 @@ pub async fn account_erase_left_files(
 ) -> Result<LocalAccountFiles, String> {
   require_account_window(&window)?;
   let _lease = lock_requests().await;
+  let keys = retry_keys(
+    &mut *PENDING_KEYS.lock().await,
+    crate::keychain::account_device_key_present,
+    crate::keychain::delete_account_connection(),
+  )
+  .await;
   let connected = stored_account_namespace_for_cleanup()?;
   let transcripts = crate::transcribe_history::erase_left(&app).await;
   let learned = crate::dictation_learned::erase_except(connected.as_deref());
+  keys?;
   Ok(LocalAccountFiles::after(&transcripts, &learned))
 }
 
@@ -1630,33 +1677,42 @@ pub async fn account_disconnect(
   let cleanup_namespace = stored_account_namespace_for_cleanup()?;
   use tauri::Manager;
   let history = app.state::<crate::transcribe_history::TranscribeHistoryState>();
-  let _preparation = cleanup_namespace
+  let preparation = cleanup_namespace
     .as_deref()
     .map(|namespace| crate::transcribe_history::prepare_disconnect(&history, namespace))
     .transpose()?;
+  let mut proof_removed = false;
   let disconnect = async {
     let account = load_account_to_disconnect(&state).await?;
     let owner = disconnect_owner(account.as_ref(), cleanup_namespace.clone());
     if let Some(namespace) = &owner {
       crate::local_mcp_settings::erase_account(namespace)?;
     }
-    end_link(&state, &sessions, account.as_ref()).await?;
+    end_link(&state, &sessions, account.as_ref(), || proof_removed = true).await?;
     Ok::<_, String>(owner)
   }
   .await;
   let owner = cleanup_after_disconnect(
     &disconnect,
     cleanup_namespace,
+    proof_removed,
     stored_account_namespace_for_cleanup,
   )?;
-  let transcripts = match owner {
-    Some(namespace) => crate::transcribe_history::erase_account(&app, namespace).await,
-    None => Ok(()),
-  };
-  if let Err(error) = disconnect {
-    crate::transcribe_history::resume_disconnect()?;
-    return Err(error);
+  if let Err(error) = &disconnect
+    && !proof_removed
+    && owner.is_none()
+  {
+    if let Some(guard) = preparation {
+      guard.cancel()?;
+    }
+    return Err(error.clone());
   }
+  let transcripts = finish_transcript_cleanup(
+    owner,
+    async |namespace| crate::transcribe_history::erase_account(&app, namespace).await,
+    crate::transcribe_history::erase_left(&app),
+  )
+  .await;
   // So do the learned dictation fixes kept here, also when the account had
   // expired and its namespace is gone; the server keeps the member's own
   // list.
@@ -1669,19 +1725,41 @@ pub async fn account_disconnect(
   notify(&app, AccountNotice::AccountChanged);
   // The Local MCP settings show the signed-in account's sources and token.
   crate::local_mcp_settings::notify_changed(&app);
-  Ok(LocalAccountFiles::after(&transcripts, &learned))
+  // A link already gone still requires cleanup and notification above,
+  // but a failed key removal cannot be reported as a successful disconnect.
+  if proof_removed && disconnect.is_err() {
+    *PENDING_KEYS.lock().await = true;
+  }
+  disconnect_result(disconnect, LocalAccountFiles::after(&transcripts, &learned))
+}
+
+// A retry after an interrupted unlink may have no connection record.
+// The pending disk markers then determine whether cleanup is complete.
+async fn finish_transcript_cleanup<E>(
+  owner: Option<String>,
+  erase: impl AsyncFnOnce(String) -> Result<(), E>,
+  retry_pending: impl std::future::Future<Output = Result<(), E>>,
+) -> Result<(), E> {
+  match owner {
+    Some(namespace) => erase(namespace).await,
+    None => retry_pending.await,
+  }
 }
 
 fn cleanup_after_disconnect(
   result: &Result<Option<String>, String>,
   prepared: Option<String>,
+  proof_removed: bool,
   read: impl FnOnce() -> Result<Option<String>, String>,
 ) -> Result<Option<String>, String> {
-  // Keychain can remove the connection before a later key fails. A disk
-  // marker alone cannot fence a delayed write or clear an in-memory history.
+  // Once unlink has removed the device proof this link cannot be used.
+  // Finish the confirmed cleanup even if a sibling key or readback fails.
+  // Recovery may also have ended the link before unlink was reached.
   match result {
     Ok(owner) => Ok(owner.clone()),
-    Err(_) if prepared.is_some() && read()?.is_none() => Ok(prepared),
+    Err(_) if proof_removed || (prepared.is_some() && read()?.is_none()) => {
+      Ok(prepared)
+    }
     Err(_) => Ok(None),
   }
 }
@@ -1721,6 +1799,7 @@ async fn end_link(
   state: &AccountState,
   sessions: &crate::commands::AppState,
   account: Option<&LinkedAccount>,
+  retired: impl FnOnce(),
 ) -> Result<(), String> {
   // Revocation may succeed even if a later local operation fails.
   retire_filings();
@@ -1745,7 +1824,7 @@ async fn end_link(
   let mut manager = sessions.lock().await;
   manager.set_account_owner(None).await?;
   let mut store = state.lock().await;
-  store.clear_ended_link().await?;
+  store.clear_link_after_proof(retired).await?;
   drop(store);
   drop(manager);
   Ok(())
@@ -2810,7 +2889,7 @@ impl crate::account_switch::SwitchHost for AccountSwitch<'_> {
     {
       return Err(EndCurrentLink::Changed);
     }
-    end_link(&state, &sessions, account.as_ref())
+    end_link(&state, &sessions, account.as_ref(), || {})
       .await
       .map_err(EndCurrentLink::Failed)?;
     self.fresh.adopt().await.map_err(EndCurrentLink::Failed)
@@ -3475,15 +3554,73 @@ mod tests {
     assert_eq!(next_reconnect_cause(None, DeviceProofReadable), None);
   }
 
+  #[tokio::test]
+  async fn key_retry_stays_with_the_disconnected_link() {
+    let mut pending = true;
+    assert!(
+      retry_keys(&mut pending, || Ok(false), async { Err("busy".to_owned()) })
+        .await
+        .is_err()
+    );
+    assert!(pending);
+    retry_keys(&mut pending, || Ok(false), async { Ok(()) })
+      .await
+      .unwrap();
+    assert!(!pending);
+    for (saved, has_proof) in [(true, false), (false, true)] {
+      pending = !saved;
+      retry_keys(&mut pending, || Ok(has_proof), async {
+        panic!("replacement")
+      })
+      .await
+      .unwrap();
+      assert!(!pending);
+    }
+  }
+
+  #[tokio::test]
+  async fn a_retry_without_an_owner_reports_pending_files_until_erasure_succeeds() {
+    for pending in [Err("disk unavailable"), Ok(())] {
+      let sibling_failure = Err("another key could not be removed".to_owned());
+      let owner =
+        cleanup_after_disconnect(&sibling_failure, None, true, || panic!("no owner"))
+          .unwrap();
+      let erased = finish_transcript_cleanup(
+        owner,
+        async |_| panic!("no owner to erase"),
+        async { pending },
+      )
+      .await;
+      let result = disconnect_result(
+        sibling_failure,
+        LocalAccountFiles::after(&erased, &Ok::<_, ()>(())),
+      );
+      if pending.is_ok() {
+        assert!(result.is_err());
+      } else {
+        assert_eq!(result.unwrap(), LocalAccountFiles::Left);
+      }
+    }
+  }
+
   #[test]
   fn disconnect_fences_memory_after_the_connection_was_removed_before_a_later_error() {
     let owner = fixture("stella_dr_a", 3600).local_data_namespace();
     let failed = Err("another key could not be removed".to_owned());
-    let cleanup =
-      |remaining| cleanup_after_disconnect(&failed, Some(owner.clone()), || remaining);
+    let cleanup = |remaining| {
+      cleanup_after_disconnect(&failed, Some(owner.clone()), false, || remaining)
+    };
     assert_eq!(cleanup(Ok(Some(owner.clone()))), Ok(None));
     assert_eq!(cleanup(Ok(None)), Ok(Some(owner.clone())));
     assert!(cleanup(Err("unreadable".into())).is_err());
+    // After proof removal the UI offers Reconnect, not a second Disconnect.
+    // Erase now even if the account key is retained or cannot be read.
+    assert_eq!(
+      cleanup_after_disconnect(&failed, Some(owner.clone()), true, || panic!(
+        "readback is not required"
+      )),
+      Ok(Some(owner))
+    );
   }
 
   #[test]
