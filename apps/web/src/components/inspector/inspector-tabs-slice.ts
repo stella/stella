@@ -1784,14 +1784,14 @@ export const reconcileSharedInspectorTabs = (
   const sharedChatIds = new Set(
     sharedTabs.flatMap((tab) => (tab.type === "chat" ? [tab.id] : [])),
   );
-  const localTabs = [
-    ...state.tabs.filter(
-      (tab) =>
-        isWindowLocalTab(tab) &&
-        (tab.type !== "chat" || !sharedChatIds.has(tab.id)),
-    ),
-    ...unsavedTabsMissingFrom(state.tabs, sharedTabs),
-  ];
+  const unsaved = new Set(unsavedTabsMissingFrom(state.tabs, sharedTabs));
+  // One pass, as a window-local tab can hold unsaved input too.
+  const localTabs = state.tabs.filter(
+    (tab) =>
+      unsaved.has(tab) ||
+      (isWindowLocalTab(tab) &&
+        (tab.type !== "chat" || !sharedChatIds.has(tab.id))),
+  );
   // A file tab's lane follows the route of the window it lives in, so the
   // sender's lane never applies here.
   const localMetadataLanes = new Map(

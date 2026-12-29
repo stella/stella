@@ -22,7 +22,11 @@ import {
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import { inboxItemRef, inboxKeys } from "@/lib/inbox/queries";
+import {
+  inboxItemRef,
+  inboxKeys,
+  inboxSignalOptions,
+} from "@/lib/inbox/queries";
 import type { InboxItem } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -39,12 +43,37 @@ const ANSWERED_ELSEWHERE_CODES = [
   "inbox_item_not_found",
 ] as const satisfies readonly ApiRefusalCode[];
 
-const isAnsweredElsewhere = (error: unknown) => {
+const refusalOf = (error: unknown) => {
   const thrown = UnhandledException.is(error) ? error.cause : error;
-  return (
-    APIError.is(thrown) &&
-    ANSWERED_ELSEWHERE_CODES.some((code) => code === thrown.code)
-  );
+  return APIError.is(thrown) ? thrown : null;
+};
+const isAnsweredElsewhere = (error: unknown) => {
+  const refusal = refusalOf(error);
+  return ANSWERED_ELSEWHERE_CODES.some((code) => code === refusal?.code);
+};
+const isMissing = (error: unknown) => refusalOf(error)?.status === 404;
+
+/** Whether an answer was refused because its item no longer exists. */
+const useIsItemGone = ({ id, type }: InboxItem) => {
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const queryClient = useQueryClient();
+  return async (error: unknown) => {
+    if (!isMissing(error)) {
+      return false;
+    }
+    if (type === INBOX_ITEM_TYPE.TASK) {
+      return true;
+    }
+    // Accepting names a matter too, so the signal itself says if it is gone.
+    const read = await Result.tryPromise(
+      async () =>
+        await queryClient.query({
+          ...inboxSignalOptions(activeOrganizationId, userId, id),
+          staleTime: 0,
+        }),
+    );
+    return Result.isError(read) && isMissing(read.error);
+  };
 };
 
 export const useInboxActions = (row: InboxItem) => {
@@ -115,6 +144,7 @@ export const useInboxActions = (row: InboxItem) => {
       ),
   });
   const returnToList = useIsMobile();
+  const isItemGone = useIsItemGone(row);
   const run = async (operation: () => Promise<Result<unknown, unknown>>) =>
     (await flight.run(async () => {
       const answer = await operation();
@@ -124,7 +154,10 @@ export const useInboxActions = (row: InboxItem) => {
           isVersionConflict(answer.error)
         ) {
           notifyUserProblem("expected", t("inbox.personal.taskChanged"));
-        } else if (isAnsweredElsewhere(answer.error)) {
+        } else if (
+          isAnsweredElsewhere(answer.error) ||
+          (await isItemGone(answer.error))
+        ) {
           notifyUserProblem("expected", t("inbox.personal.answeredElsewhere"));
         } else {
           notifyUserError(answer.error, t("inbox.personal.updateFailed"));

@@ -60,7 +60,7 @@ const {
   tabDraft,
   useTabDraftLeave,
 } = await import("@/components/inspector/tab-drafts");
-const { reconcileSharedInspectorTabs } =
+const { isWindowLocalTab, reconcileSharedInspectorTabs } =
   await import("@/components/inspector/inspector-tabs-slice");
 const { myWorkKeys } = await import("@/lib/workspaces/queries/my-work");
 const { InboxPage } = await import("./-inbox.page");
@@ -208,11 +208,14 @@ const showAgenda = ({
   role = "owner",
   answer = 200,
   refusal = "refused",
+  gone,
   listed = waiting.length,
 }: {
   role?: "owner" | "external";
   answer?: number;
   refusal?: string;
+  /** A signal that no longer exists. */
+  gone?: string;
   /** How many of the waiting items the first page holds. */
   listed?: number;
 } = {}) => {
@@ -259,6 +262,12 @@ const showAgenda = ({
         return Response.json({
           item: left.find(({ id }) => id === asked) ?? null,
         });
+      }
+      if (gone !== undefined && pathname.endsWith(gone)) {
+        return Response.json(
+          { code: "not_found", message: "Signal not found" },
+          { status: 404 },
+        );
       }
       const read = waiting.find(({ id }) => pathname.endsWith(id));
       return Response.json(read ? signal(read.id, read.title) : null);
@@ -526,6 +535,48 @@ test("an answer refused because someone else gave one says so", async () => {
   }
 });
 
+test.each([
+  {
+    refused: "a task that is gone",
+    name: "File the reply",
+    action: "Done",
+    gone: TASK,
+    says: messages.inbox.personal.answeredElsewhere,
+  },
+  {
+    refused: "a request that is gone",
+    name: "Answer the client",
+    action: "Accept",
+    gone: REQUEST,
+    says: messages.inbox.personal.answeredElsewhere,
+  },
+  {
+    refused: "a request whose matter is gone",
+    name: "Answer the client",
+    action: "Accept",
+    gone: undefined,
+    says: messages.inbox.personal.updateFailed,
+  },
+])(
+  "an answer to $refused says what happened",
+  async ({ name, action, gone, says }) => {
+    showAgenda({
+      answer: 404,
+      refusal: "not_found",
+      ...(gone === undefined ? {} : { gone }),
+    });
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      fireEvent.click(row(name));
+      fireEvent.click(inspector().getByRole("button", { name: action }));
+      await waitFor(() => expect(toasts.mock.calls.length).toBe(1));
+      expect(toasts.mock.calls.at(0)?.[0].title).toBe(says);
+    } finally {
+      toasts.mockRestore();
+    }
+  },
+);
+
 const reasonField = () =>
   screen.queryByRole("textbox", { name: messages.inbox.dismissReason });
 
@@ -586,13 +637,16 @@ const typeDay = (value: string) => {
   fireEvent.blur(dayField());
 };
 
-/** The tabs as a window reports them that saw no typing. */
+/** The tabs as a window sends them that saw no typing: without the ones that
+ *  stay in their own window. */
 const asSeenElsewhere = (tabs: readonly InspectorTab[]): InspectorTab[] =>
-  tabs.map((tab) =>
-    tab.type === "task" && tab.agenda
-      ? { ...tab, agenda: { ...tab.agenda, tab: AGENDA_TAB.REUSED } }
-      : tab,
-  );
+  tabs
+    .filter((tab) => !isWindowLocalTab(tab))
+    .map((tab) =>
+      tab.type === "task" && tab.agenda
+        ? { ...tab, agenda: { ...tab.agenda, tab: AGENDA_TAB.REUSED } }
+        : tab,
+    );
 const hearFromElsewhere = () => {
   const { getState, setState } = useInspectorTabsStore;
   act(() =>
@@ -814,6 +868,8 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
             default:
               next satisfies never;
           }
+          const ids = store.getState().tabs.map(({ id }) => id);
+          expect(new Set(ids).size).toBe(ids.length);
         }
         // Nothing the reader did asked to close a tab, so nothing asks back.
         expect(useTabDraftLeave.getState().type).toBe("idle");
@@ -837,6 +893,13 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
       numRuns: 60,
       examples: [
         [[...TYPED_TASK, { type: "elsewhere" }, { type: "open", row: 1 }]],
+        [
+          [
+            { type: "open", row: 1 },
+            { type: "type", text: "reply" },
+            { type: "elsewhere" },
+          ],
+        ],
         [[...TYPED_TASK, { type: "refusedClose" }]],
         [[...TYPED_TASK, { type: "deleted" }]],
       ],

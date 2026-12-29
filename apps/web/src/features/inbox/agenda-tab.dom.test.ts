@@ -17,6 +17,8 @@ GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { isWindowLocalTab, reconcileSharedInspectorTabs } =
+  await import("@/components/inspector/inspector-tabs-slice");
 const { dropDraftsOfMissingTabs, updateTabDraft } =
   await import("@/components/inspector/tab-drafts");
 const { closeAnsweredAgendaItem, dismissAgendaItem, openAgendaItem } =
@@ -92,4 +94,22 @@ test("closing a tab asks about its text, not about a chosen day", () => {
   updateTabDraft(id, { dismissReason: undefined });
   store().closeTab(id);
   expect(tabIds()).toEqual([]);
+});
+
+test.each([
+  { typed: "a due date", draft: { dueDate: "2027-03-12" } },
+  { typed: "a reason", draft: { dismissReason: "Done by post" } },
+])("a signal tab with $typed stays one tab through broadcasts", ({ draft }) => {
+  useInspectorTabsStore
+    .getState()
+    .openTask({ taskId: "own-task", workspaceId: MATTER });
+  open(request, INBOX_LIST.NEEDS_YOU);
+  const id = inboxSignalTabId(request.id);
+  updateTabDraft(id, draft);
+  // What the other window sends: no tab that stays in its own window.
+  const sent = store().tabs.filter((tab) => !isWindowLocalTab(tab));
+  for (const _ of [1, 2]) {
+    useInspectorTabsStore.setState(reconcileSharedInspectorTabs(store(), sent));
+    expect(tabIds()).toEqual(["own-task", id]);
+  }
 });
