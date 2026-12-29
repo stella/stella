@@ -87,6 +87,7 @@ import { buildBudgetMs, IMAGE_MODE_BUDGET_MS } from "./ci-service-images";
 import { longestShardBudgetMinutes } from "./e2e-shard-deadline";
 import { E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 import { addedEntries } from "./ledger-membership";
+import { repositoryActionPath } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const ALLOWLIST_REL = BASELINE_PATHS.ciNetworkSteps;
@@ -947,7 +948,7 @@ const LOCAL_ACTION =
 
 /** The repository action a `uses:` names, or null for a remote action. */
 export const localAction = (uses: string): string | null => {
-  const match = LOCAL_ACTION.exec(uses);
+  const match = LOCAL_ACTION.exec(repositoryActionPath(uses));
   return match?.[1] ?? null;
 };
 

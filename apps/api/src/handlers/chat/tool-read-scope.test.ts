@@ -126,7 +126,10 @@ describe("tool read scope", () => {
       Promise.resolve(tools["read"]?.execute?.({}, undefined)),
     );
 
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject({
+      message: "Failed to record the thread's data scope.",
+      cause: { message: "scope write failed" },
+    });
   });
 
   test("a read in a chat that is gone fails as unavailable", async () => {

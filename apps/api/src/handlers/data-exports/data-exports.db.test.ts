@@ -893,7 +893,9 @@ describe("data export maintenance", () => {
         sql`ALTER TABLE organization_data_exports RENAME COLUMN heartbeat_at TO heartbeat_at_away`,
       );
       try {
-        expect(await rejectionOf(run())).toBeInstanceOf(Error);
+        expect(await rejectionOf(run())).toMatchObject({
+          cause: { message: 'column "heartbeat_at" does not exist' },
+        });
       } finally {
         await testDb.execute(
           sql`ALTER TABLE organization_data_exports RENAME COLUMN heartbeat_at_away TO heartbeat_at`,

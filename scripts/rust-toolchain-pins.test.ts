@@ -11,6 +11,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import { repositoryActionPath } from "./workflow-actions";
 
 const root = path.resolve(import.meta.dir, "..");
 const PINNED_VERSION = "1.100.1";
@@ -99,7 +100,7 @@ type ToolchainUse = { file: string; job: string; version: string };
 // Every Rust toolchain a workflow job selects: setup-action inputs and
 // RUSTUP_TOOLCHAIN at workflow, job or step level.
 /** The shared action, from the checkout or from the workflow's own revision. */
-const SETUP_RUST = /^[.$]\/\.github\/actions\/setup-rust$/u;
+const SETUP_RUST = "./.github/actions/setup-rust";
 
 const toolchainUses = (): ToolchainUse[] =>
   [
@@ -112,7 +113,7 @@ const toolchainUses = (): ToolchainUse[] =>
         body.env["RUSTUP_TOOLCHAIN"],
         ...body.steps.flatMap((step) => [
           step.env["RUSTUP_TOOLCHAIN"],
-          SETUP_RUST.test(step.uses ?? "") ||
+          repositoryActionPath(step.uses ?? "") === SETUP_RUST ||
           step.uses?.startsWith("dtolnay/rust-toolchain@")
             ? // Without an input the action installs its floating default.
               (step.with["toolchain"] ?? "stable")

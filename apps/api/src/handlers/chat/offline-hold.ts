@@ -61,7 +61,12 @@ type HoldSendWhileComputerAwayOptions = {
  * a regeneration, an answer. The queue's schema names what those carry.
  */
 const queuedSendOf = (
-  { threadId: _threadId, runId: _runId, ...body }: ChatSendRequest,
+  {
+    threadId: _threadId,
+    expectedThread: _expectedThread,
+    runId: _runId,
+    ...body
+  }: ChatSendRequest,
   { parts }: PersistableChatMessage,
 ): QueuedChatSend | null => {
   const parsed = v.safeParse(queuedChatSendSchema, {
