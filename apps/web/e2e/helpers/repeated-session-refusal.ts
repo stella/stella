@@ -130,13 +130,16 @@ export const watchPageRefusals = (
     organizationId: string;
   }[] = [];
   const unexpected: string[] = [];
-  const pageAtSend = new WeakMap<Request, number>();
+  const pageAtSend = new WeakMap<
+    Request,
+    { index: number; document: number }
+  >();
   let documents = 0;
   page.on("domcontentloaded", () => {
     documents += 1;
   });
   page.on("request", (request) => {
-    pageAtSend.set(request, ended());
+    pageAtSend.set(request, { index: ended(), document: documents });
   });
   page.on("console", (message) => {
     if (
@@ -152,15 +155,18 @@ export const watchPageRefusals = (
       return;
     }
     // Requests already in flight when observation began belong to the first page.
-    const index = pageAtSend.get(response.request()) ?? 0;
-    const organizationId = organizations[index];
-    if (organizationId === undefined || started() <= index) {
+    const sent = pageAtSend.get(response.request()) ?? {
+      index: 0,
+      document: 0,
+    };
+    const organizationId = organizations[sent.index];
+    if (organizationId === undefined || started() <= sent.index) {
       unexpected.push(requestOf(response));
       return;
     }
     refused.push({
       response,
-      document: documents,
+      document: sent.document,
       organizationId,
       body: readRefusalBody(response),
     });
