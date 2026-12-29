@@ -16,9 +16,9 @@ type MemberStanding =
 /**
  * The active member's role and billing grant, as far as deciding the
  * requested permissions needs them. The grant is read only when the role
- * alone does not hold them. A failed refresh keeps the last answer so an
- * open form keeps its draft. A changed role takes effect at once, and the
- * API checks each request.
+ * alone does not hold them. A failed refresh keeps the last answer because
+ * removing a control can also discard its open form's draft. The API checks
+ * the current role on every request. A newly read role applies immediately.
  */
 export const useMemberStanding = (
   permissions: PermissionInput,

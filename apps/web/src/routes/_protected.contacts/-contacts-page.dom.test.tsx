@@ -652,10 +652,10 @@ test.each([412, 500])(
       );
       const ui = await openContacts(client);
       await testing.waitFor(() => expect(contactNames(ui).length).toBe(2));
+      await testing.screen.findByText("success/success");
       await clickButton(messages.contacts.newContact);
       const field = textField(messages.contacts.fields.firstName);
       await editField(field, "Nina");
-      await testing.screen.findByText("success/success");
       const refresh = async () =>
         await Promise.all([
           client.refetchQueries({ queryKey: roleOptions.queryKey }),
