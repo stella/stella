@@ -61,6 +61,8 @@ export type PreviewSnapshot = {
   /** The key named in the tap or hands-free instructions. */
   finishKey: string | null;
   noSoundDevice: string | null;
+  menuOpen: boolean;
+  microphoneFailed: boolean;
   /** A long dictation's first cancel asks for a second. */
   cancel: CancelPrompt;
   /** Whether Escape skips the cleanup that runs. */
@@ -77,6 +79,8 @@ const HIDDEN: PreviewSnapshot = {
   anchor: "top",
   finishKey: null,
   noSoundDevice: null,
+  menuOpen: false,
+  microphoneFailed: false,
   cancel: CANCEL_PROMPTS.hidden,
   skipKey: SKIP_KEYS.notTaken,
 };
@@ -89,6 +93,14 @@ const isCancelPrompt = (value: unknown): value is CancelPrompt =>
 
 const isSkipKey = (value: unknown): value is SkipKey =>
   Object.keys(SKIP_KEYS).includes(String(value));
+
+const hasMicrophoneState = (value: object) =>
+  "menuOpen" in value &&
+  typeof value.menuOpen === "boolean" &&
+  "microphoneFailed" in value &&
+  typeof value.microphoneFailed === "boolean" &&
+  "noSoundDevice" in value &&
+  (value.noSoundDevice === null || typeof value.noSoundDevice === "string");
 
 const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   typeof value === "object" &&
@@ -109,8 +121,7 @@ const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   (value.anchor === "top" || value.anchor === "bottom") &&
   "finishKey" in value &&
   (value.finishKey === null || typeof value.finishKey === "string") &&
-  "noSoundDevice" in value &&
-  (value.noSoundDevice === null || typeof value.noSoundDevice === "string") &&
+  hasMicrophoneState(value) &&
   "cancel" in value &&
   isCancelPrompt(value.cancel) &&
   "skipKey" in value &&
@@ -202,6 +213,22 @@ const drag = (movement: Drag) => {
   });
 };
 
+const microphones = {
+  read: async () => invoke<unknown>("dictation_get_microphones"),
+  menu: (id: number, open: boolean) => {
+    invoke("dictation_preview_menu", { id, open }).catch((error: unknown) => {
+      reportPreviewFailure("invokeFailed", error);
+    });
+  },
+  choose: (id: number, deviceId: string | null) => {
+    invoke("dictation_preview_switch", { id, deviceId }).catch(
+      (error: unknown) => {
+        reportPreviewFailure("invokeFailed", error);
+      },
+    );
+  },
+};
+
 const DictationPreviewApp = () => {
   const t = useTranslations("dictation.preview");
   const tStage = useTranslations();
@@ -291,6 +318,18 @@ const DictationPreviewApp = () => {
       <main
         className="dictation-preview-window"
         data-floating=""
+        onPointerDownCapture={({ target }) => {
+          if (
+            snapshot.menuOpen &&
+            snapshot.id !== null &&
+            target instanceof Element &&
+            !target.closest(
+              '[data-slot="microphone-menu"], [data-microphone-trigger]',
+            )
+          ) {
+            microphones.menu(snapshot.id, false);
+          }
+        }}
         aria-live="polite"
       >
         {visible ? (
@@ -300,6 +339,7 @@ const DictationPreviewApp = () => {
             wave={wave}
             control={control}
             drag={drag}
+            microphones={microphones}
           />
         ) : null}
       </main>

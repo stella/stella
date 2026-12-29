@@ -54,12 +54,15 @@
 }
 
 [data-slot="dictation-capsule"][data-interactive="true"] {
-  cursor: grab;
   pointer-events: auto;
   touch-action: none;
 }
 
-[data-slot="dictation-capsule"]:active {
+[data-slot="dictation-capsule"][data-draggable="true"] {
+  cursor: grab;
+}
+
+[data-slot="dictation-capsule"][data-draggable="true"]:active {
   cursor: grabbing;
 }
 
@@ -131,10 +134,53 @@
 }
 
 [data-slot="dictation-no-sound"] {
+  display: flex;
+  align-items: center;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  gap: 4px;
+}
+
+[data-slot="dictation-no-sound"] button,
+[data-slot="microphone-menu"] button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  pointer-events: auto;
+  cursor: pointer;
+  height: 34px;
+}
+
+[data-slot="microphone-menu"] {
+  width: max-content;
+  max-width: min(300px, 100%);
+  border-radius: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  background: var(--bar-surface);
+  color: var(--bar-text);
+  box-shadow:
+    0 0 0 0.5px #ffffff2e,
+    0 6px 18px -4px #0007;
+}
+
+[data-slot="microphone-menu"] button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: start;
+  border-radius: 10px;
+  padding-inline: 8px 12px;
+  gap: 8px;
+}
+
+[data-slot="microphone-menu"] button:hover {
+  background: #ffffff1a;
+}
+
+[data-slot="dictation-speech"] .dictation-preview-text p {
+  text-wrap: balance;
 }
 
 [data-slot="dictation-buttons"] {

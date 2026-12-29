@@ -1,12 +1,20 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { AppWindowIcon } from "@stll/ui/icons";
+import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { AppWindowIcon, CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { ClipboardSourceIcon } from "../clipboard/ClipboardSourceIcon";
+import {
+  microphoneChoice,
+  selectedMicrophone,
+} from "../mainview/dictation-microphone";
+import { useMicrophones } from "../mainview/use-microphones";
+import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import type { PreviewSnapshot } from "./DictationPreviewApp";
 import { DotScope } from "./DotScope";
 import { STAGE_LABELS } from "./preview-stages";
@@ -17,6 +25,11 @@ type Action = "pause" | "resume" | "discard" | "finish";
 
 type FloatingDictationBarProps = {
   snapshot: PreviewSnapshot;
+  microphones: {
+    read: () => Promise<unknown>;
+    menu: (id: number, open: boolean) => void;
+    choose: (id: number, deviceId: string | null) => void;
+  };
   wave: RefObject<HTMLDivElement | null>;
   control: (id: number, action: Action) => void;
   drag: (movement: {
@@ -32,23 +45,32 @@ export const FloatingDictationBar = ({
   wave,
   control,
   drag,
+  microphones,
 }: FloatingDictationBarProps) => {
-  const { id, stage, icon, noSoundDevice, paused } = snapshot;
+  const { id, stage, icon, noSoundDevice, paused, menuOpen, microphoneFailed } =
+    snapshot;
   const t = useTranslations();
   const previous = useRef<{ x: number; y: number } | null>(null);
   const interactive = stage === "locked" && id !== null;
   const listening = stage === "listening" || stage === "locked";
+  const warning = noSoundDevice !== null && !paused && id !== null && listening;
   return (
     <>
-      <PreviewMessage snapshot={snapshot} />
+      {menuOpen && warning ? (
+        <MicrophoneMenu id={id} microphones={microphones} />
+      ) : (
+        <PreviewMessage snapshot={snapshot} />
+      )}
       {stage === "tapHint" ? null : (
         <section
           aria-label={t("dictation.preview.label")}
           data-slot="dictation-capsule"
-          data-interactive={interactive}
+          data-interactive={interactive || warning}
+          data-draggable={interactive && !menuOpen}
           onPointerDown={(event) => {
             if (
               !interactive ||
+              menuOpen ||
               !event.isPrimary ||
               event.button !== 0 ||
               (event.target instanceof Element &&
@@ -98,14 +120,35 @@ export const FloatingDictationBar = ({
             muted={paused || noSoundDevice !== null || !listening}
             wave={wave}
           />
-          {noSoundDevice !== null && !paused ? (
+          {warning ? (
             <span data-slot="dictation-no-sound">
-              {t("dictation.preview.noSound", {
-                device: `\u2068${noSoundDevice}\u2069`,
-              })}
+              {t.rich(
+                microphoneFailed
+                  ? "dictation.preview.switchFailed"
+                  : "dictation.preview.noSound",
+                {
+                  device: () => (
+                    <Button
+                      aria-label={noSoundDevice}
+                      data-microphone-trigger=""
+                      aria-controls={menuOpen ? "microphone-menu" : undefined}
+                      aria-expanded={menuOpen}
+                      variant="plain"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => microphones.menu(id, !menuOpen)}
+                    >
+                      <TruncatedText dir="auto">{noSoundDevice}</TruncatedText>
+                      <ChevronDownIcon
+                        aria-hidden="true"
+                        className="size-3 shrink-0"
+                      />
+                    </Button>
+                  ),
+                },
+              )}
             </span>
           ) : null}
-          {interactive ? (
+          {interactive && !menuOpen ? (
             <div data-slot="dictation-buttons">
               {(
                 [paused ? "resume" : "pause", "discard", "finish"] as const
@@ -145,6 +188,54 @@ export const FloatingDictationBar = ({
         </section>
       )}
     </>
+  );
+};
+
+const MicrophoneMenu = ({
+  id,
+  microphones,
+}: Pick<FloatingDictationBarProps, "microphones"> & { id: number }) => {
+  const t = useTranslations("dictation");
+  const { snapshot, options, failed } = useMicrophones({
+    telemetryWindow: DESKTOP_TELEMETRY_WINDOWS.main,
+    read: microphones.read,
+    active: true,
+    refresh: "menu",
+  });
+  return (
+    <div
+      data-slot="microphone-menu"
+      role="group"
+      id="microphone-menu"
+      aria-label={t("microphone.title")}
+      aria-busy={!snapshot && !failed}
+    >
+      {failed ? <p role="status">{t("preview.listFailed")}</p> : null}
+      {snapshot && !failed
+        ? options.map((option) => {
+            const checked = option.id === selectedMicrophone(snapshot);
+            return (
+              <Button
+                key={option.id}
+                aria-pressed={checked}
+                variant="plain"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() =>
+                  microphones.choose(id, microphoneChoice(option.id))
+                }
+              >
+                <CheckIcon
+                  aria-hidden="true"
+                  className={
+                    checked ? "size-4 shrink-0" : "invisible size-4 shrink-0"
+                  }
+                />
+                <TruncatedText dir="auto">{option.label}</TruncatedText>
+              </Button>
+            );
+          })
+        : null}
+    </div>
   );
 };
 
@@ -199,11 +290,34 @@ const PreviewMessage = ({
             : null}
         </p>
       ) : null}
-      {text ? (
-        <div className="dictation-preview-text">
-          <p dir="auto">{text}</p>
-        </div>
-      ) : null}
+      {text ? <SpeechText key={text} text={text} /> : null}
+    </div>
+  );
+};
+
+// A constrained fit-content box retains the entire available width after
+// wrapping. Use the actual line widths, measuring afresh for each transcript.
+const measureLines = (paragraph: HTMLParagraphElement) => {
+  const range = document.createRange();
+  range.selectNodeContents(paragraph);
+  let width = 0;
+  for (const rect of range.getClientRects()) {
+    width = Math.max(width, rect.width);
+  }
+  return Math.ceil(width);
+};
+
+const SpeechText = ({ text }: { text: string }) => {
+  const [paragraph, setParagraph] = useState<HTMLParagraphElement | null>(null);
+  const width = useLayoutMeasurement(paragraph, measureLines, [text], 0);
+  return (
+    <div
+      className="dictation-preview-text"
+      style={{ width: width || undefined }}
+    >
+      <p dir="auto" ref={setParagraph}>
+        {text}
+      </p>
     </div>
   );
 };
