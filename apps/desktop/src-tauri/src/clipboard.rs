@@ -61,6 +61,10 @@ const HISTORY_LOADING_ERROR: &str = "clipboard history is still loading";
 const INTERNAL_CLIPBOARD_FORMAT: &str = "legal.stella.desktop.clipboard";
 #[cfg(target_os = "windows")]
 const WINDOWS_CLIPBOARD_HISTORY_CONTROL_FORMAT: &str = "CanIncludeInClipboardHistory";
+#[cfg(target_os = "windows")]
+const WINDOWS_CLOUD_CLIPBOARD_CONTROL_FORMAT: &str = "CanUploadToCloudClipboard";
+#[cfg(not(target_os = "windows"))]
+const CONCEALED_PASTEBOARD_FORMAT: &str = "org.nspasteboard.ConcealedType";
 const WINDOWS_MONITOR_PROCESSING_EXCLUSION_FORMAT: &str =
   "ExcludeClipboardContentFromMonitorProcessing";
 const MAX_HISTORY_ITEMS: usize = 500;
@@ -1020,6 +1024,7 @@ pub struct ClipboardSnapshot {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardSettingsSnapshot {
+  pub encrypted_history: bool,
   pub revision: u32,
   pub capture_status: ClipboardCaptureStatus,
   pub group_limit: usize,
@@ -1765,6 +1770,7 @@ impl ClipboardManager {
     _caller: &ClipboardSettingsCaller,
   ) -> ClipboardSettingsSnapshot {
     ClipboardSettingsSnapshot {
+      encrypted_history: matches!(self.persistence, ClipboardPersistence::Encrypted(_)),
       revision: self.revision,
       capture_status: self.capture_status,
       group_limit: MAX_GROUPS,
@@ -5078,9 +5084,32 @@ fn current_clipboard_export_file() -> Result<Option<PathBuf>, ExportReconcileErr
 /// Only content history already holds, or a selection copied inside a Clips
 /// window, may be marked; anything else would be copied without ever reaching
 /// history.
+///
+/// `Concealed` text belongs in no history, stella's or another program's: it
+/// carries the platform's own marks for that, which the watcher honors too.
 enum ClipboardWriteOrigin {
   History,
   New,
+  Concealed,
+}
+
+/// The marks clipboard histories honor on this platform.
+fn concealed_clipboard_marks() -> Vec<ClipboardContent> {
+  #[cfg(target_os = "windows")]
+  let formats = [
+    WINDOWS_MONITOR_PROCESSING_EXCLUSION_FORMAT,
+    WINDOWS_CLIPBOARD_HISTORY_CONTROL_FORMAT,
+    WINDOWS_CLOUD_CLIPBOARD_CONTROL_FORMAT,
+  ];
+  #[cfg(not(target_os = "windows"))]
+  let formats = [CONCEALED_PASTEBOARD_FORMAT];
+  // Windows reads the two control formats as a DWORD: zero means no.
+  formats
+    .into_iter()
+    .map(|format| {
+      ClipboardContent::Other(format.to_string(), 0_u32.to_le_bytes().to_vec())
+    })
+    .collect()
 }
 
 /// Publishes one pasteboard item holding both representations, so rich targets
@@ -5090,6 +5119,15 @@ pub(crate) fn write_plain_text(plain_text: String) -> Result<(), String> {
     .map_err(|error| format!("clipboard is unavailable: {error}"))?;
   publish_plain_text(plain_text, |contents| {
     set_clipboard_contents(&clipboard, contents, ClipboardWriteOrigin::New)
+  })
+}
+
+/// Copies text that must not be kept, such as a configuration with a key in it.
+pub(crate) fn write_concealed_text(plain_text: String) -> Result<(), String> {
+  let clipboard = ClipboardContext::new()
+    .map_err(|error| format!("clipboard is unavailable: {error}"))?;
+  publish_plain_text(plain_text, |contents| {
+    set_clipboard_contents(&clipboard, contents, ClipboardWriteOrigin::Concealed)
   })
 }
 
@@ -5169,11 +5207,14 @@ fn marked_clipboard_contents(
   mut contents: Vec<ClipboardContent>,
   origin: &ClipboardWriteOrigin,
 ) -> Vec<ClipboardContent> {
-  if matches!(origin, ClipboardWriteOrigin::History) {
-    contents.push(ClipboardContent::Other(
+  match origin {
+    ClipboardWriteOrigin::History => contents.push(ClipboardContent::Other(
       INTERNAL_CLIPBOARD_FORMAT.to_string(),
-      Vec::new(),
-    ));
+      // Windows does not write a format without data.
+      vec![1],
+    )),
+    ClipboardWriteOrigin::Concealed => contents.extend(concealed_clipboard_marks()),
+    ClipboardWriteOrigin::New => {}
   }
   contents
 }
@@ -5237,6 +5278,33 @@ mod tests {
       &ClipboardWriteOrigin::New,
     ));
     assert!(!is_internal_clipboard_write(&formats));
+  }
+
+  #[test]
+  fn every_mark_carries_data_so_windows_writes_it() {
+    for origin in [
+      ClipboardWriteOrigin::History,
+      ClipboardWriteOrigin::Concealed,
+    ] {
+      let marks = marked_clipboard_contents(Vec::new(), &origin);
+      assert!(!marks.is_empty());
+      assert!(marks.iter().all(|mark| {
+        matches!(mark, ClipboardContent::Other(_, data) if !data.is_empty())
+      }));
+    }
+  }
+
+  #[test]
+  fn concealed_text_is_marked_so_the_watcher_skips_it() {
+    let contents = marked_clipboard_contents(
+      vec![ClipboardContent::Text("configuration".to_string())],
+      &ClipboardWriteOrigin::Concealed,
+    );
+    assert!(matches!(
+      contents.first(),
+      Some(ClipboardContent::Text(text)) if text == "configuration"
+    ));
+    assert!(should_ignore_formats(&content_formats(&contents)));
   }
 
   #[test]
@@ -8831,6 +8899,7 @@ mod tests {
       keys,
       [
         "captureStatus",
+        "encryptedHistory",
         "groupLimit",
         "groups",
         "retention",
@@ -8843,6 +8912,14 @@ mod tests {
     assert!(!json.to_string().contains(clip_text));
     assert_eq!(json["retention"], "week");
     assert_eq!(json["captureStatus"], "paused");
+    assert_eq!(json["encryptedHistory"], false);
+    let store = ClipboardStore::new([7; 32], temp_test_path("settings"));
+    manager.persistence = ClipboardPersistence::Encrypted(store);
+    assert!(
+      manager
+        .settings_snapshot(&ClipboardSettingsCaller::for_test())
+        .encrypted_history
+    );
     assert_eq!(json["groupLimit"], MAX_GROUPS);
     assert_eq!(json["groups"][0]["name"], "Prompts");
     assert_eq!(json["sourceAppExclusionLimit"], MAX_CAPTURE_EXCLUSIONS);

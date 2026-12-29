@@ -51,10 +51,15 @@
     "aiUseOriginal": "Utiliser l’original",
     "allActivity": "Toute l’activité",
     "appNameOnlyApps": "Applications dont seul le nom est enregistré",
+    "batchCheck": "Consulter les feuilles de temps",
+    "batchClosed": "Impossible de vérifier ces saisies.",
     "batchCreated": "{count, plural, one {# brouillon créé} other {# brouillons créés}}",
+    "batchDismiss": "Retirer de cette liste",
+    "batchDismissDetails": "Les détails seront retirés de cet ordinateur. Rien ne sera supprimé des feuilles de temps.",
     "batchFailed": "Impossible de créer les brouillons. Réessayez.",
     "batchMissingRate": "Aucun taux applicable n’est défini pour ce dossier, cette personne et cette date. Ajoutez un taux ou enregistrez ce temps comme non facturable.",
     "batchMissingRateAskAdministrator": "Aucun taux n’est défini pour ce dossier, cette personne et cette date. Demandez à un administrateur d’en définir un ou enregistrez ce temps comme non facturable.",
+    "batchUnconfirmed": "Ces saisies de temps ne sont pas encore confirmées.",
     "billingDraftsForgetPreference": "Oublier la préférence",
     "billingDraftsGranted": "Rédige les descriptions de vos entrées de temps.",
     "billingDraftsManaged": "Votre organisation a désactivé les brouillons de stella AI sur cet ordinateur.",
@@ -304,7 +309,6 @@
     "pendingRetry": "Réessayer la création des brouillons",
     "previousDay": "Jour précédent",
     "rangeBreakdown": "Où ce temps a été enregistré",
-    "rangeDraftedLeftOut": "{duration}, hors temps déjà en brouillon",
     "rangeEmpty": "Rien n’a été enregistré sur cette plage.",
     "rangeEndBeforeStart": "Choisissez une heure de fin après le début.",
     "rangeMostlyUnmatched": "La majeure partie de cette plage ne relève d’aucun dossier, donc aucun n’est présélectionné.",
@@ -439,6 +443,7 @@
     "writeDescription": "Saisissez une description pour cette saisie."
   },
   "agentSubscriptions": {
+    "actions": "Actions pour {name}",
     "antigravity": {
       "checkAgain": "Vérifier à nouveau",
       "checkFailed": "Impossible de vérifier la connexion. Vérifiez à nouveau dans un instant.",
@@ -492,6 +497,7 @@
     "finishingSignIn": "Finalisation de la connexion…",
     "install": {
       "activeStays": "La version {version} reste utilisée.",
+      "cancel": "Annuler l’installation",
       "downloading": "Téléchargement de {name} {version} : {percent} %",
       "failure": {
         "download": "Impossible de télécharger {name}. Vérifiez votre connexion Internet et réessayez.",
@@ -505,8 +511,7 @@
       "verifying": "Vérification de {name} {version}"
     },
     "manageUsage": "Gérer l’utilisation",
-    "needsReconnect": "Votre connexion à ChatGPT a expiré. Reconnectez-vous pour continuer à utiliser votre forfait.",
-    "notSignedIn": "Non connecté",
+    "needsReconnect": "Session expirée. Reconnectez-vous.",
     "notice": {
       "actionFailed": "Cela n’a pas fonctionné. Réessayez.",
       "pasteRejected": "Cette adresse ne correspond pas à la connexion en cours. Copiez l’adresse complète de l’onglet du navigateur qui s’est ouvert.",
@@ -514,11 +519,10 @@
     },
     "pasteDescription": "Si le navigateur affiche une page d’erreur après la connexion, copiez son adresse et collez-la ici.",
     "pasteSubmit": "Terminer la connexion",
-    "sectionDescription": "Utilisez vos propres abonnements IA pour les agents locaux de stella. L’utilisation est décomptée de chaque abonnement, séparément de votre abonnement stella.",
+    "sectionDescription": "Vos agents locaux utilisent vos forfaits IA. L’usage est décompté de chaque forfait, pas de votre abonnement stella.",
     "signIn": "Se connecter",
     "signOut": "Se déconnecter",
     "signedIn": "Connecté",
-    "signedInAs": "Connecté en tant que {email}",
     "signingIn": "Terminez la connexion dans votre navigateur.",
     "title": "Abonnements IA",
     "useDifferentAccount": "Utiliser un autre compte"
@@ -551,6 +555,7 @@
     "copySelection": "Copier",
     "create": "Créer",
     "createGroup": "Nouveau groupe",
+    "createGroupAction": "Créer le groupe",
     "creatingGroup": "Création du groupe…",
     "deleteGroup": "Supprimer le groupe",
     "deleteGroupConfirmation": "Que doit-il advenir des extraits du groupe « {groupName} » ?",
@@ -583,6 +588,8 @@
     "groupEmpty": "Ce groupe est vide",
     "groupLimitReached": "Vous pouvez créer jusqu’à {max} groupes.",
     "groupName": "Nom du groupe",
+    "groupNameTaken": "Un groupe porte déjà ce nom.",
+    "groupNameTooLong": "Utilisez au maximum {limit, number} caractères.",
     "groups": "Groupes",
     "image": "Image",
     "imageCleanupPending": "Certaines données d’image supprimées n’ont pas pu être effacées. Le nettoyage sera retenté automatiquement.",
@@ -603,7 +610,6 @@
     "keepEditing": "Continuer à modifier",
     "keyboardNavigate": "← → naviguer",
     "link": "Lien",
-    "loadingAutostart": "Vérification du démarrage du presse-papiers à la connexion…",
     "loadingClips": "Chargement des extraits…",
     "local": "Local",
     "longClip": "{size} : se colle en entier ; quitte l’historique au plus tard un jour après sa dernière copie, sauf s’il est nommé, dans un groupe ou conservé d’un groupe supprimé",
@@ -622,6 +628,7 @@
     "moveGroupEarlier": "Déplacer vers la gauche",
     "moveGroupLater": "Déplacer vers la droite",
     "moveToGroup": "Déplacer vers le groupe",
+    "newGroupName": "Nom du nouveau groupe",
     "newGroupOption": "Nouveau groupe…",
     "noGroup": "Aucun groupe",
     "noGroupMatches": "Aucun résultat dans ce groupe",
@@ -653,7 +660,6 @@
     },
     "plainText": "Texte brut",
     "plainTextPreview": "Aperçu en texte brut",
-    "registryActiveTradeLicences": "Autorisations d’exercer en vigueur",
     "registryAddCompanyFormat": "Ajouter un modèle de fiche d’entreprise",
     "registryAddRegistryFormat": "Ajouter un modèle de résultat du registre",
     "registryClearDefaultFormat": "Effacer mon format par défaut",
@@ -677,7 +683,6 @@
     "registryFormatting": "Mise en forme du résultat du registre…",
     "registryIdentifierSearchHint": "Saisissez {identifiers}.",
     "registryLoading": "Chargement des connexions aux registres…",
-    "registryNoActiveTradeLicences": "ARES ne répertorie aucune autorisation d’exercer en vigueur.",
     "registryPreview": "Aperçu du registre du commerce",
     "registryPreviewAddress": "Adresse enregistrée",
     "registryPreviewCompact": "Compact",
@@ -693,8 +698,6 @@
     "registrySearchPlaceholder": "Nom de l’entreprise ou numéro d’immatriculation",
     "registrySearching": "Recherche en cours…",
     "registrySelect": "Sélectionner un registre",
-    "registryTradeLicence": "Autorisation d’exercer",
-    "registryTradeRegisterUnavailable": "Les données du registre des autorisations d’exercer sont temporairement indisponibles.",
     "registryUnavailable": "Aucun registre n’est activé pour vos juridictions d’exercice.",
     "registryUseAsDefaultFormat": "Toujours utiliser ce format",
     "removeSourceAppExclusion": "Enregistrer à nouveau les nouveaux extraits de <bdi>{source}</bdi>",
@@ -706,7 +709,6 @@
     "retryImagePreview": "Recharger l’aperçu de l’image",
     "save": "Enregistrer",
     "saveAsNewClip": "Enregistrer comme nouvel extrait",
-    "savingAutostart": "Enregistrement de la préférence de démarrage à la connexion…",
     "savingChanges": "Enregistrement des modifications…",
     "search": "Rechercher dans l’historique du presse-papiers",
     "searchOptionExactPhrase": "Expression exacte",
@@ -717,7 +719,7 @@
     "searchOptionsReset": "Réinitialiser les options de recherche",
     "searchPlaceholder": "Rechercher dans l’historique du presse-papiers",
     "selectionCount": "{count, plural, one {# extrait sélectionné} other {# extraits sélectionnés}}",
-    "shorterRetentionConfirmation": "Les éléments plus anciens que la nouvelle durée sont supprimés immédiatement. Ceux qui ont un nom, sont dans un groupe ou ont été gardés d’un groupe supprimé sont conservés. Cette action est irréversible.",
+    "shorterRetentionConfirmation": "Les éléments plus anciens que la nouvelle durée sont supprimés immédiatement. Les extraits que vous nommez, placez dans un groupe ou gardez en supprimant un groupe sont conservés. Cette action est irréversible.",
     "showInRecordings": "Afficher dans les enregistrements",
     "strikethrough": "Barré",
     "timeline": "Chronologie du presse-papiers",
@@ -728,15 +730,13 @@
     "unsavedTitle": "Abandonner vos modifications ?",
     "welcomeCaptureDescription": "Le texte et les images copiés dans n’importe quelle application apparaissent ici automatiquement.",
     "welcomeCaptureDescriptionTextOnly": "Le texte copié dans n’importe quelle application apparaît ici automatiquement.",
-    "welcomeCaptureTitle": "Copiez comme d’habitude.",
-    "welcomeDescription": "stella garde le contenu copié à portée de main sans interrompre votre travail.",
+    "welcomeExample": "Exemple",
     "welcomeHelp": "Fonctionnement du presse-papiers",
-    "welcomeLocalDescription": "L’historique du presse-papiers reste sur cet ordinateur.",
-    "welcomeLocalTitle": "Conservé sur cet appareil.",
-    "welcomeShortcutDescription": "Appuyez sur {shortcut} pour parcourir l’historique et choisir un extrait.",
-    "welcomeShortcutTitle": "Ouvrez-le partout.",
+    "welcomeHistory": "Historique du presse-papiers",
+    "welcomePaused": "Raccourci en pause",
     "welcomeStart": "Commencer à copier",
-    "welcomeTitle": "Découvrez votre presse-papiers"
+    "welcomeTitle": "Tout ce que vous copiez, en un raccourci",
+    "welcomeUnavailable": "Raccourci indisponible"
   },
   "clipboardSettings": {
     "capture": "Enregistrer les nouveaux extraits",
@@ -745,13 +745,15 @@
     "excludedDescription": "Rien de ce que vous copiez dans ces applications n’est enregistré.",
     "excludedEmpty": "Pour exclure une application, faites un clic droit sur l’un de ses extraits dans le presse-papiers et choisissez de ne plus enregistrer ses nouveaux extraits.",
     "groupActions": "Actions pour {groupName}",
+    "groupPosition": "{name}, {position} sur {count}",
     "groupsDescription": "Faites glisser un groupe pour changer sa place dans le presse-papiers.",
     "groupsEmpty": "Créez un groupe, puis faites-y glisser des extraits dans le presse-papiers.",
     "history": "Historique",
     "moveGroupDown": "Déplacer vers le bas",
     "moveGroupUp": "Déplacer vers le haut",
     "recordingsDescription": "Autoriser les captures d’écran, les enregistrements et le partage d’écran à montrer le presse-papiers.",
-    "retentionDescription": "Les extraits plus anciens sont supprimés. Ceux d’un groupe sont conservés."
+    "reorderGroup": "Déplacer {name}",
+    "retentionDescription": "Les extraits plus anciens sont supprimés. Les extraits que vous nommez, placez dans un groupe ou gardez en supprimant un groupe sont conservés."
   },
   "dialog": {
     "accountEmail": "Compte",
@@ -857,9 +859,10 @@
     "selfHostSubtitle": "Autoriser ce site stella à ouvrir des documents dans stella desktop.",
     "selfHostTitle": "Connecter cette instance stella auto-hébergée ?",
     "selfHostWindowTitle": "Connecter une instance stella auto-hébergée",
-    "switchConfirm": "Déconnecter et connecter",
-    "switchSubtitle": "stella desktop est connecté à {currentEmail}. Déconnecter ce compte et connecter {email} à la place ?",
-    "switchTitle": "Passer à un autre compte ?",
+    "switchConfirm": "Changer",
+    "switchPrivacy": "Les <detail>transcriptions</detail> de <owner>{account}</owner> restent privées.",
+    "switchRetention": "Elles restent sur cet ordinateur pendant {days} jours après leur création. Seul ce compte peut les ouvrir.",
+    "switchTitle": "Changer de compte ?",
     "switchWindowTitle": "Changer de compte",
     "takeoverFile": "Fichier Office",
     "takeoverRequester": "Quelqu’un",
@@ -877,6 +880,7 @@
       "title": "Mettre en forme les citations juridiques"
     },
     "cleanup": {
+      "appType": "Partage le type d’application, jamais son nom.",
       "description": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",
       "descriptionCloud": "stella AI corrige aussi les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",
       "title": "Corriger avec l’IA",
@@ -897,12 +901,14 @@
       "withdrawn": "Le modèle choisi n’est plus disponible ; la correction utilise donc le mode automatique."
     },
     "cleanupPlace": {
+      "appCloud": "La correction envoie votre texte dans le cloud.",
+      "claudeAndCloud": "Le texte va à Claude Code et parfois au cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous ; stella ne le conserve pas.",
-      "computer": "Votre ordinateur",
-      "computerDescription": "Le texte, et non l’audio, est transmis à votre propre compte Claude via Claude Code sur cet ordinateur, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous. Si Claude Code est inutilisable ou met trop de temps, le tout est envoyé via stella au fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
+      "computerDescription": "Claude Code utilise votre compte Claude. En cas d’erreur ou sans réponse sous 1,5 seconde, stella envoie aussi le texte au fournisseur d’IA de votre organisation. Les deux services peuvent alors le recevoir. Le texte part sans l’audio, avec vos mots, vos consignes et le contexte partagé ci-dessous. stella ne le conserve pas.",
       "lastInCloud": "La dernière correction a été faite dans le cloud.",
-      "nowInCloud": "Pour l’instant, la correction se fait dans le cloud.",
+      "modelCloud": "Avec ce modèle, votre texte est envoyé dans le cloud.",
+      "nowInCloud": "Votre texte est envoyé dans le cloud.",
       "reason": {
         "answerRefused": "La réponse de Claude Code n’a pas pu être utilisée.",
         "failed": "Claude Code n’a pas répondu.",
@@ -910,6 +916,7 @@
         "notOffered": "Claude Code n’est pas disponible pour votre compte.",
         "notPermitted": "Votre rôle dans l’organisation n’inclut pas l’IA ; les dictées sont donc saisies telles qu’elles sont reconnues.",
         "notReady": "Claude Code n’était pas prêt à temps.",
+        "serverUpdate": "La correction nécessite une mise à jour du serveur stella de votre cabinet. En attendant, les dictées sont saisies telles qu’elles sont reconnues.",
         "slower": "Le cloud a répondu en premier.",
         "usageLimit": "Votre forfait Claude a atteint sa limite d’utilisation."
       },
@@ -937,17 +944,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Jusqu’à {limit, number} caractères du document où vous êtes, pour que la dictée s’accorde avec ce que vous écrivez.",
+        "summary": "Jusqu’à {limit, number} caractères.",
         "title": "Partager le texte avant le curseur"
       },
       "windowTitle": {
         "description": "Aide à distinguer un contrat d’une note interne. Les titres de fenêtre peuvent contenir des noms de clients ou de dossiers.",
+        "summary": "Le titre peut contenir un nom de client ou de dossier.",
         "title": "Partager le titre de la fenêtre"
       }
     },
     "customWords": {
       "add": "Ajouter",
       "count": "{count, number} sur {limit, number}",
-      "description": "Par exemple des noms de clients, ou des termes anglais que vous employez en parlant une autre langue. Ils sont conservés sur cet ordinateur pour ce compte et envoyés uniquement avec votre dictée, à la transcription par stella AI et à la correction par IA. Lorsque le modèle vocal de cet ordinateur transcrit et que la correction par IA est désactivée, stella corrige leur orthographe sur cet ordinateur.",
+      "description": "Par exemple des noms de clients, ou des termes anglais que vous employez en parlant une autre langue. Ces mots sont enregistrés sur cet ordinateur pour ce compte. Pour les dictées et les enregistrements, stella les envoie aux modèles de transcription de stella AI qui acceptent les listes de mots et au service de correction par IA si vous l’utilisez. Lorsque le modèle vocal de cet ordinateur transcrit et que la correction par IA est désactivée, stella corrige leur orthographe sur cet ordinateur.",
       "duplicate": "Ce mot figure déjà dans la liste.",
       "failed": "La liste n’a pas pu être enregistrée. Réessayez.",
       "full": "La liste contient au plus {limit, number} mots. Retirez-en un pour en ajouter un autre.",
@@ -963,6 +972,7 @@
         "title": "Mauvaises transcriptions de {word}"
       },
       "remove": "Retirer {word}",
+      "summary": "L’IA peut les recevoir avec vos dictées et enregistrements.",
       "title": "Mots et noms que stella doit écrire correctement",
       "transfer": {
         "added": "Nouveaux mots : {count, number}",
@@ -980,6 +990,7 @@
         "misheardLeftOut": "Mauvaises transcriptions écartées : {count, number}",
         "mode": "Mode d’import",
         "notText": "Le fichier n’est ni un fichier texte ni un CSV.",
+        "options": "Options des mots",
         "overLimit": "Au-delà de la limite de {limit, number} mots, ignorés : {count, number}",
         "removed": "Retirés de la liste : {count, number}",
         "repeated": "Répétés dans le fichier : {count, number}",
@@ -995,6 +1006,7 @@
     "description": "Maintenez {shortcut} et parlez. Le texte apparaît dans l'application que vous utilisez. La parole est transcrite sur cet ordinateur et n'est pas conservée.",
     "descriptionCloud": "Maintenez {shortcut} et parlez. Le texte apparaît dans l’application que vous utilisez. La parole est transcrite par stella AI et n’est pas conservée par stella.",
     "destination": {
+      "audioLeaves": "L’audio quitte cet ordinateur.",
       "chooseModel": "Choisissez un modèle",
       "cloud": "stella AI",
       "cloudDescription": "L’audio quitte cet ordinateur : il est envoyé à stella puis, via le fournisseur d’IA de stella, au fournisseur du modèle choisi pour être transcrit. stella ne le conserve pas.",
@@ -1007,6 +1019,7 @@
       "retainsData": "Conserve votre audio",
       "retainsDataTitle": "{provider} conserve ce que vous dictez",
       "retainsDataWarning": "Ce modèle fonctionne avec un compte sans conservation nulle des données. {provider} stocke l’audio et la transcription de tout ce que vous dictez selon ses propres conditions, hors du contrôle de stella. N’y dictez aucune information confidentielle ni aucune donnée client.",
+      "retentionSummary": "{provider} garde l’audio. N’envoyez pas de données client.",
       "title": "Transcrire avec",
       "unavailable": "La transcription par stella AI n’est pas disponible pour le moment. Réessayez plus tard.",
       "unavailableProvider": "Le fournisseur d’IA de votre organisation ne propose pas de transcription.",
@@ -1018,6 +1031,7 @@
     "downloading": "Téléchargement du modèle vocal : {percent} %",
     "failure": {
       "accessibility": "Autorisez l'accès Accessibilité pour que stella puisse écrire dans d'autres applications.",
+      "aiNotPermitted": "Votre rôle ne vous permet pas de dicter dans le cloud.",
       "cloudTranscription": "stella AI n’a pas pu transcrire cette dictée et le modèle vocal n’est pas sur cet ordinateur. Réessayez, ou choisissez « Cet ordinateur » pour « Transcrire avec » et téléchargez le modèle.",
       "focusChanged": "Vous êtes passé à une autre application avant que le texte soit prêt, rien n’a donc été saisi. Réessayez.",
       "focusUnconfirmed": "stella n’a pas pu confirmer quelle application est au premier plan, rien n’a donc été saisi. Réessayez.",
@@ -1026,6 +1040,7 @@
       "modelMissing": "Téléchargez d'abord le modèle vocal.",
       "nothingHeard": "stella n'a entendu aucune parole. Vérifiez le périphérique d'entrée dans les réglages Son.",
       "passwordField": "Un champ de mot de passe est actif : la dictée n'a été ni conservée ni saisie.",
+      "serverUpdate": "Pour dicter dans le cloud, votre cabinet doit mettre à jour son serveur stella.",
       "shortcutHeld": "Relâchez les touches du raccourci pour saisir le texte. Rien n’a été saisi ; réessayez.",
       "transcription": "La transcription a échoué. Réessayez."
     },
@@ -1055,13 +1070,16 @@
       "writtenAs": "Orthographe correcte"
     },
     "groups": {
+      "basics": "Réglages de base",
       "cleanup": "Correction",
       "shortcut": "Raccourci",
       "thisComputer": "Sur cet ordinateur",
-      "transcription": "Transcription"
+      "transcription": "Transcription",
+      "wordsAndFixes": "Mots et corrections"
     },
     "holdKey": {
       "description": "Les autres raccourcis qui utilisent cette touche fonctionnent toujours.",
+      "keyboardAction": "Dans les réglages Clavier, choisissez « Ne rien faire » pour {shortcut}.",
       "openKeyboardSettings": "Ouvrir les réglages Clavier",
       "right": "{key} droite",
       "systemRespondsMac": "macOS utilise aussi {shortcut}, par exemple pour les emojis. Choisissez « Ne rien faire » pour cette touche dans les réglages Clavier.",
@@ -1069,6 +1087,7 @@
       "unavailable": "stella ne peut pas détecter {shortcut} sur cet ordinateur. Choisissez une autre touche.",
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
+    "holdToSpeak": "Maintenez <key>{shortcut}</key> et parlez.",
     "instructionPhrases": {
       "description": "À la fin d’une dictée, dites l’une de ces phrases, puis comment rédiger le texte, par exemple « plus formel ». La correction la suit pour cette dictée seulement. Elle n’est jamais saisie et, si la correction est désactivée, elle est ignorée.",
       "phrases": "Phrases qui introduisent une consigne",
@@ -1094,6 +1113,7 @@
     "learnFromEdits": {
       "description": "Désactivé tant que vous ne l’activez pas. Pendant {seconds, number} secondes au plus après une dictée, tant que son champ reste actif, stella relit ce champ pour voir comment vous corrigez les mots dictés. Jamais dans un champ de mot de passe ni dans une fenêtre de stella. Ce qui est lu reste sur cet ordinateur, puis est oublié ; seuls les mots corrigés sont conservés, avec vos autres corrections.",
       "managed": "Votre organisation a désactivé l’apprentissage à partir de vos modifications.",
+      "summary": "Relit le champ pendant {seconds, number} secondes au maximum après la dictée.",
       "title": "Apprendre de vos modifications"
     },
     "learned": {
@@ -1188,7 +1208,8 @@
       "label": "Ce que vous avez dicté jusqu’ici",
       "listening": "Écoute…",
       "locked": "Écoute mains libres…",
-      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler."
+      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler.",
+      "tapHint": "Appuyez deux fois sur {key} pour dicter en mode mains libres"
     },
     "removeFailed": "Le modèle vocal n’a pas pu être supprimé. Réessayez.",
     "removeModel": "Supprimer",
@@ -1220,6 +1241,7 @@
     "transcribeRecording": {
       "description": "Convertit en texte un mémo vocal ou une réunion de 4 heures maximum.",
       "failed": "Impossible d’ouvrir la fenêtre. Réessayez.",
+      "limit": "Jusqu’à quatre heures.",
       "open": "Ouvrir",
       "title": "Transcrire un enregistrement"
     },
@@ -1336,24 +1358,30 @@
     "checkpointDelayedTitle": "Modifications pas encore synchronisées",
     "diagnosticsCopiedBody": "Collez-les dans votre demande de support si nécessaire.",
     "diagnosticsCopiedTitle": "Diagnostics copiés",
-    "editsSetAsideBody": "Les modifications non enregistrées ont été mises de côté. Reconnectez le même compte pour ouvrir le dossier de récupération dans les paramètres.",
+    "documentRemovedTitle": "Document déplacé ou devenu indisponible",
+    "earlierEditsKeptBody": "{fileName} : une copie plus ancienne avec des modifications non enregistrées est peut-être encore ouverte. Après sa fermeture, vous la trouverez dans Paramètres › Modifications mises de côté et pourrez la téléverser dans stella comme nouvelle version.",
+    "earlierEditsKeptTitle": "Modifications précédentes conservées",
+    "editingEndedTitle": "Modification terminée dans stella",
+    "editsSetAsideBody": "Les modifications non enregistrées sont conservées sur cet ordinateur dans Paramètres › Modifications mises de côté, pour le compte avec lequel vous les avez faites. Si le document est toujours dans stella, ouvrez-y le dossier et téléversez la copie comme nouvelle version.",
     "editsSetAsideTitle": "Modifications mises de côté",
     "finalizeDelayedPreserved": "Votre copie sur cet ordinateur est conservée et stella réessaiera",
     "finalizeDelayedResumed": "stella réessaiera sous peu",
     "finalizeDelayedTitle": "Version finale pas encore enregistrée",
     "openedBody": "{fileName} est prêt à être modifié. {subtitle}",
+    "openedNewerVersion": "Vos modifications enregistrées partent de la version {baseVersion} ; la version actuelle est désormais la {currentVersion}",
     "openedRecovered": "Dernier brouillon récupéré",
     "openedResumed": "Édition reprise sur cet appareil",
     "openedSaveNormally": "Enregistrez normalement",
     "openedTitle": "Ouvert dans stella desktop",
+    "permissionRevokedTitle": "Vous ne pouvez plus modifier ce document",
     "proxyBlockedBody": "Pour certaines connexions, les paramètres de proxy de votre système n’indiquent que des proxys que stella ne peut pas utiliser. Ajoutez-y un proxy HTTP, HTTPS ou SOCKS ou autorisez une connexion directe, ou adressez-vous à votre administrateur informatique.",
     "proxyBlockedTitle": "Vos paramètres de proxy bloquent stella",
     "recoveryResetBody": "stella desktop n'a pas pu lire ses données de récupération et les a réinitialisées. Si vous modifiiez un document, ouvrez-le à nouveau depuis stella.",
     "recoveryResetTitle": "Les données de récupération ont été réinitialisées",
     "revisionCreatedBody": "{fileName} enregistré en tant que version {versionNumber}. Modification sur le bureau terminée",
     "revisionCreatedTitle": "Nouvelle version enregistrée",
-    "sessionClosedSaved": "{fileName} : une copie est conservée dans Copies de travail temporaires",
-    "sessionClosedUnsaved": "{fileName} : vous avez des modifications locales non enregistrées. Retrouvez votre copie dans Copies de travail temporaires.",
+    "sessionClosedSaved": "{fileName} : une copie est conservée sur cet ordinateur dans Paramètres › Modifications mises de côté.",
+    "sessionClosedUnsaved": "{fileName} : vos modifications non enregistrées sont conservées dans Paramètres › Modifications mises de côté. Ouvrez-y le dossier et téléversez la copie dans stella comme nouvelle version.",
     "takenOverBody": "{fileName} : rouvrez depuis stella ici pour reprendre la modification",
     "takenOverLocalError": "La modification sur le bureau a été déplacée vers un autre appareil. Cette copie locale est préservée.",
     "takenOverTitle": "Modification déplacée vers un autre appareil"
@@ -1531,6 +1559,7 @@
     "email": "E-mail",
     "errorCopyDiagnostics": "Impossible de copier les diagnostics. Réessayez.",
     "errorDisconnectAccount": "Impossible de déconnecter votre compte. Vérifiez votre connexion Internet et réessayez.",
+    "errorDisconnectSpace": "Il n’y a pas assez d’espace sur cet ordinateur pour terminer. Libérez de l’espace, puis réessayez.",
     "errorEmailSupport": "Impossible d'ouvrir votre application de messagerie. Vérifiez qu'une application de messagerie par défaut est définie sur cet ordinateur, puis réessayez.",
     "errorOpenStellaWeb": "Impossible d'ouvrir stella web. Vérifiez qu'un navigateur par défaut est défini sur cet ordinateur, puis réessayez.",
     "errorPermissions": "Impossible de lire ou de modifier cette autorisation. Modifiez-la dans les réglages de votre système.",
@@ -1590,7 +1619,7 @@
     "reconnectHostDescription": "La connexion à {host} doit être renouvelée. Approuvez à nouveau cet ordinateur dans votre navigateur.",
     "reconnectNeeded": "Reconnexion nécessaire",
     "reconnectToStella": "Se reconnecter à stella web",
-    "recoveryBody": "Les modifications non enregistrées sont conservées ici pour votre compte. Ouvrez le dossier pour les récupérer.",
+    "recoveryBody": "Les modifications non enregistrées sont conservées ici pour votre compte. Ouvrez le dossier et téléversez la copie voulue dans stella comme nouvelle version du document.",
     "recoveryError": "Impossible d’ouvrir le dossier de récupération. Réessayez.",
     "recoveryFilePending": "En attente de mise de côté",
     "recoveryOpenFolder": "Ouvrir le dossier de récupération",
@@ -1730,7 +1759,7 @@
       "localMissing": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, pour transcrire sur cet ordinateur.",
       "localMissingCloud": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, ou transcrivez avec stella AI.",
       "modelFailed": "Le modèle de stella AI n’a pas pu être lu : stella AI ne peut pas transcrire pour le moment. Réessayez ou transcrivez sur cet ordinateur.",
-      "retainsData": "Veuillez prendre connaissance des conditions de traitement de {provider}.",
+      "retainsData": "{provider} conserve l’enregistrement et la transcription selon ses propres conditions, hors du contrôle de stella. N’envoyez aucune information confidentielle ni donnée client.",
       "thisComputer": "Cet ordinateur",
       "title": "Transcrire avec",
       "useLocal": "Choisissez cet ordinateur pour transcrire l’enregistrement."
@@ -1749,6 +1778,7 @@
       "cloud": "stella AI n’a pas pu transcrire une partie de l’enregistrement. Le texte obtenu jusqu’ici est conservé ; réessayez plus tard.",
       "load": "Cette fenêtre n’a pas pu se charger. Réessayez.",
       "modelMissing": "Le modèle vocal n’est pas sur cet ordinateur. Téléchargez-le dans Paramètres, sous Dictée.",
+      "recording": "Impossible de transcrire l’enregistrement. Enregistrez-le avant de fermer cette fenêtre.",
       "start": "Impossible de lancer la transcription. Réessayez.",
       "thisComputer": "Le modèle vocal de cet ordinateur n’a pas pu transcrire une partie de l’enregistrement. Le texte obtenu jusqu’ici est conservé.",
       "tooLong": "L’enregistrement dure plus de 4 heures. Le texte obtenu jusqu’ici est conservé.",
@@ -1769,7 +1799,6 @@
       "gone": "Cette transcription n’est plus conservée. Copiez le texte pour garder vos modifications.",
       "goneDescription": "Cette transcription n’est plus conservée sur cet ordinateur : vos dernières modifications ne peuvent donc pas être enregistrées. Copiez d’abord le texte, ou abandonnez les modifications et continuez.",
       "keepFailed": "Vos modifications n’ont pas pu être enregistrées sur cet ordinateur.",
-      "keepOpen": "Laisser ouverte",
       "loadFailed": "Les transcriptions n’ont pas pu être chargées.",
       "new": "Nouvelle transcription",
       "notCleaned": "Cette transcription n’a pas été nettoyée.",
@@ -1841,8 +1870,13 @@
       "matter": "dossier {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "Aucune parole n’a été trouvée dans cet enregistrement.",
+      "recordingDelete": "Supprimer cet enregistrement ?",
+      "recordingSaveFailed": "Impossible d’enregistrer l’audio. Réessayez.",
+      "recordingSaved": "Audio enregistré.",
+      "recordingUnsaved": "Vous ne l’avez pas enregistré.",
       "saveAs": "Enregistrer sous",
       "saveFailed": "Impossible de copier ou d’enregistrer la transcription. Réessayez.",
+      "saveRecording": "Enregistrer l’audio",
       "saveRecordingToMatter": "Enregistrer l’audio et le texte dans le dossier",
       "saveToMatter": "Enregistrer le texte dans le dossier",
       "saveToMatterFailed": "Impossible d’enregistrer la transcription dans le dossier. Réessayez.",

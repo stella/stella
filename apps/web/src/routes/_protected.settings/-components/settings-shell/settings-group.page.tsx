@@ -25,6 +25,7 @@ import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
+import { ssoStatusKey } from "@/routes/_protected.settings/-components/settings-availability.logic";
 import {
   SettingsGroupPageShell,
   settingsGroupRowPending,
@@ -121,7 +122,7 @@ const ReadValue = <TData,>({
   }
 };
 
-// Nothing set is a value too ("0 terms"), never an empty page.
+// A successful read with nothing set still leaves a link to the setting.
 const ANSWERED = { isEmpty: () => false } as const;
 
 const TwoFactorValue = () => {
@@ -147,14 +148,7 @@ const SsoValue = () => {
       fingerprintKey="SettingsGroup.sso:query"
       view={queryView(useQuery(orgSsoSettingsOptions()), ANSWERED)}
     >
-      {({ providers, requirement }) => {
-        if (providers.length === 0) {
-          return t("settings.menu.notSetUp");
-        }
-        return requirement === "required"
-          ? t("settings.menu.requiredForEveryone")
-          : t("internalLibrary.optionalPlaceholder");
-      }}
+      {(settings) => t(ssoStatusKey(settings))}
     </ReadValue>
   );
 };
@@ -219,7 +213,11 @@ const AnonymizationValue = () => {
         ANSWERED,
       )}
     >
-      {({ entries }) => t("settings.menu.terms", { count: entries.length })}
+      {({ entries }) =>
+        entries.length === 0
+          ? null
+          : t("settings.menu.terms", { count: entries.length })
+      }
     </ReadValue>
   );
 };
@@ -238,7 +236,7 @@ const DictationValue = () => {
         ANSWERED,
       )}
     >
-      {(count) => t("settings.menu.words", { count })}
+      {(count) => (count === 0 ? null : t("settings.menu.words", { count }))}
     </ReadValue>
   );
 };

@@ -789,6 +789,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
+    path: "apps/web/src/features/matter-import/migration-center.tsx",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Reads and controls import jobs on the operator's same-origin migration worker.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "apps/web/src/features/statutes/statute-sitemap.ts",
     class: "operator-configured-infrastructure",
     reason: "Reads public statute sitemap metadata from the configured API.",

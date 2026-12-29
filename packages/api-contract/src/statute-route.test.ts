@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -100,8 +100,8 @@ describe("statute public slugs", () => {
     );
   });
 
-  test("a derived slug always matches the column CHECK and the route param", () => {
-    assertProperty(
+  test("a derived slug always matches the column CHECK and the route param", async () => {
+    await assertProperty(
       "a derived slug always matches the column CHECK and the route param",
       fc.property(
         fc.integer({ min: 1, max: 999_999 }),
@@ -126,8 +126,8 @@ describe("statute public slugs", () => {
     );
   });
 
-  test("distinct citations in one jurisdiction never share a segment", () => {
-    assertProperty(
+  test("distinct citations in one jurisdiction never share a segment", async () => {
+    await assertProperty(
       "distinct citations in one jurisdiction never share a segment",
       fc.property(
         fc.tuple(
@@ -241,13 +241,13 @@ describe("public statute addresses", () => {
     );
   });
 
-  test("a slug-less statute's param carries its id; a stored slug is the param", () => {
+  test("a slug-less statute's param carries its id; a stored slug is the param", async () => {
     const storedSlug = fc.oneof(
       fc.stringMatching(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
       fc.string({ maxLength: 300 }),
     );
 
-    assertProperty(
+    await assertProperty(
       "a slug-less statute's param carries its id; a stored slug is the param",
       fc.property(
         fc.uuid(),
@@ -319,8 +319,8 @@ describe("reading a statute address back", () => {
     fc.string({ maxLength: 12 }),
   );
 
-  test("reads back every path the builder writes", () => {
-    assertProperty(
+  test("reads back every path the builder writes", async () => {
+    await assertProperty(
       "reads back every path the builder writes",
       fc.property(
         fc.option(fc.string({ maxLength: 8 }), { nil: null }),
@@ -359,8 +359,8 @@ describe("reading a statute address back", () => {
     expect(parseStatutePath(createStatutePath(idForm))).toEqual(idForm);
   });
 
-  test("a path outside the statutes route is not a statute", () => {
-    assertProperty(
+  test("a path outside the statutes route is not a statute", async () => {
+    await assertProperty(
       "a path outside the statutes route is not a statute",
       fc.property(
         fc.constantFrom("cases", "statute", "decisions", "coverage"),

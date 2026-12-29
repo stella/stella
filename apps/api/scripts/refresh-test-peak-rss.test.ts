@@ -10,6 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { sha256Hex } from "@stll/sha256/bun";
+
 import { outdatedTestRssFiles } from "./outdated-test-rss-files";
 import {
   measuredSoFar,
@@ -20,7 +22,9 @@ import {
   withNewerRows,
 } from "./refresh-test-peak-rss";
 import {
+  batchPeakRss,
   readTestRssTable,
+  TEST_BATCH_KIND,
   type TestRssShard,
   type TestRssTable,
   testRssTableMeasuredAt,
@@ -43,6 +47,7 @@ const ONLY_SHARD = { index: 1, count: 1 };
 const EARLIER_SOURCE = { runId: "100", job: "measure-1" };
 /** The report of a run that measured every file it owned, passing. */
 const NOTHING_KEPT = {
+  changedSinceMeasured: [],
   keptFiles: [],
   raisedFiles: [],
   failedFiles: [],
@@ -112,7 +117,7 @@ const fixture = () => {
   writeFileSync(path.join(apiRoot, SECOND), "");
   const receipt = (name: string, payload: unknown) =>
     writeFileSync(path.join(artifactDirectory, name), JSON.stringify(payload));
-  const refresh = (previousTable?: ReturnType<typeof previous>) =>
+  const refresh = (previousTable?: Pick<TestRssTable, "files" | "runs">) =>
     refreshTestPeakRss({
       artifactDirectory,
       apiRoot,
@@ -121,6 +126,68 @@ const fixture = () => {
   const clean = () => rmSync(directory, { recursive: true, force: true });
   return { artifactDirectory, apiRoot, receipt, refresh, clean };
 };
+
+test("plan with the last three peaks of this content, counting a run only once", () => {
+  const f = fixture();
+  try {
+    let table: TestRssTable | undefined;
+    const take = (id: number, peak: number, text = "", baselineMb = 30) => {
+      const sample = {
+        ...measurement(FIRST, peak),
+        hash: sha256Hex(text).slice(0, 12),
+      };
+      f.receipt(
+        "a.json",
+        artifact({
+          measurements: [sample],
+          baselineMb,
+          source: { ...SOURCE, runId: String(id) },
+          measuredAt: new Date(id * 1000).toISOString(),
+        }),
+      );
+      table = readTestRssTable(f.refresh(table).table);
+      return batchPeakRss({
+        files: [FIRST],
+        rssTable: table,
+        dbTestPaths: new Set(),
+        budgetMb: 2560,
+      });
+    };
+    expect(take(1, 1500)).toBe(1500);
+    expect(take(2, 100, "", 40)).toBe(1510);
+    expect(take(2, 100, "", 40)).toBe(1510);
+    expect(take(3, 120)).toBe(1510);
+    expect(take(4, 130)).toBe(140);
+    writeFileSync(path.join(f.apiRoot, FIRST), "edited");
+    expect(take(5, 50, "edited")).toBe(50);
+    expect(take(4, 130)).toBe(50);
+    expect(take(6, 1500)).toBe(50);
+    expect(take(3, 100, "edited")).toBe(50);
+  } finally {
+    f.clean();
+  }
+});
+
+test("a new file edited after measurement waits for the next run without hiding missing files", () => {
+  const f = fixture();
+  try {
+    const sample = { ...measurement(FIRST), hash: sha256Hex("").slice(0, 12) };
+    f.receipt(
+      "a.json",
+      artifact({ measurements: [sample], plannedFiles: [FIRST, SECOND] }),
+    );
+    writeFileSync(path.join(f.apiRoot, FIRST), "edited");
+    const { changes, table } = f.refresh();
+    expect(table.files).toEqual({});
+    expect(changes).toMatchObject({
+      missingFiles: [SECOND],
+      changedSinceMeasured: [FIRST],
+      unmeasuredFiles: [FIRST, SECOND],
+    });
+  } finally {
+    f.clean();
+  }
+});
 
 test("refresh preserves per-shard baselines and provenance in stable sorted bytes", () => {
   const f = fixture();
@@ -393,6 +460,7 @@ test("a failed test keeps its previous peak while every passing file takes its n
     expect(refreshed.changes).toEqual({
       newFiles: [],
       keptFiles: [FIRST],
+      changedSinceMeasured: [],
       raisedFiles: [raised],
       unmeasuredFiles: [added],
       // The run set out to measure it, and it still has no row.
@@ -798,6 +866,7 @@ test("a run that proposes nothing leaves its rows for the next one", async () =>
                   [SECOND, 1],
                 ],
           ),
+        kindOf: () => TEST_BATCH_KIND.regular,
       }).selected;
     const committed = tableOf(EARLIER_RUNS, EARLIER_SOURCE, {
       [FIRST]: 130,

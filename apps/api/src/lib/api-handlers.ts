@@ -2187,6 +2187,7 @@ const safeErrorBody = (error: HandlerError): SafeErrorBody => ({
   ...(error.providerRefusals
     ? { providerRefusals: error.providerRefusals }
     : {}),
+  ...(error.creditLimit ? { creditLimit: error.creditLimit } : {}),
 });
 
 /**

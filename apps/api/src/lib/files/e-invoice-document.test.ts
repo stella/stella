@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { E_INVOICE_PREVIEW_MAX_LINES } from "@stll/invoicing/e-invoice-nodes";
+
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
 import {
   E_INVOICE_PREVIEW_MAX_JSON_BYTES,
   readEInvoiceFile,
 } from "@/api/lib/files/e-invoice-document";
-import { E_INVOICE_PREVIEW_MAX_LINES } from "@/api/lib/files/e-invoice-nodes";
 import { eInvoiceDocumentText } from "@/api/lib/files/e-invoice-text";
 import { listEInvoiceParts } from "@/api/lib/files/e-invoice-worker";
 import {
@@ -91,6 +92,59 @@ describe("XML document routing", () => {
 });
 
 describe("structured invoice reading", () => {
+  test("keeps ISDOC header references separate from line and payment identifiers", async () => {
+    const xml = isdocXml().replace(
+      "<InvoiceLines>",
+      () => `<OriginalDocumentReferences xmlns:x="urn:extension">
+      <OriginalDocumentReference id="A"><ID>00042</ID></OriginalDocumentReference>
+      <OriginalDocumentReference><ID>first</ID><ID>second</ID></OriginalDocumentReference>
+      <OriginalDocumentReference><ID>part<x:ID/>ial</ID></OriginalDocumentReference>
+      <OriginalDocumentReference><x:ID>other</x:ID></OriginalDocumentReference>
+      <x:OriginalDocumentReference><ID>foreign</ID></x:OriginalDocumentReference>
+      <OriginalDocumentReference><ID>${"x".repeat(10_001)}</ID></OriginalDocumentReference>
+      <OriginalDocumentReference><ID>A  02</ID></OriginalDocumentReference>
+      <OriginalDocumentReference id="B"><ID>00042</ID></OriginalDocumentReference>
+    </OriginalDocumentReferences><InvoiceLines>`,
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.precedingInvoices).toEqual([
+      { number: "00042", issueDate: null },
+      { number: "A  02", issueDate: null },
+      { number: "00042", issueDate: null },
+    ]);
+    const text = eInvoiceDocumentText(preview);
+    expect(text).toContain("Preceding invoice: 00042");
+    expect(text).toContain("reference 20260042");
+  });
+
+  test("reads each UBL billing reference with its own stated issue date", async () => {
+    const xml = ublXml().replace(
+      "<cac:PaymentMeans>",
+      `<cbc:BuyerReference>not-an-invoice</cbc:BuyerReference>
+    <cac:BillingReference><cac:InvoiceDocumentReference>
+      <cbc:ID>ADV-01</cbc:ID><cbc:IssueDate>2026-01-02</cbc:IssueDate>
+    </cac:InvoiceDocumentReference></cac:BillingReference>
+    <cac:BillingReference><cac:InvoiceDocumentReference>
+      <cbc:ID>ADV-02</cbc:ID><cbc:IssueDate/><cbc:IssueDate>2026-02-02</cbc:IssueDate>
+    </cac:InvoiceDocumentReference></cac:BillingReference>
+    <cac:BillingReference><cac:InvoiceDocumentReference>
+      <cac:ID>wrong namespace</cac:ID>
+    </cac:InvoiceDocumentReference></cac:BillingReference>
+    <cac:BillingReference><cac:InvoiceDocumentReference>
+      <cbc:ID>ambiguous</cbc:ID><cbc:ID>different</cbc:ID>
+    </cac:InvoiceDocumentReference></cac:BillingReference>
+    <cac:PaymentMeans>`,
+    );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.precedingInvoices).toEqual([
+      { number: "ADV-01", issueDate: "2026-01-02" },
+      { number: "ADV-02", issueDate: null },
+    ]);
+    expect(eInvoiceDocumentText(preview)).toContain(
+      "Preceding invoice: ADV-01 (2026-01-02)",
+    );
+  });
+
   test("reads an ISDOC invoice with parties, lines, VAT, totals and payment", async () => {
     const { preview } = await read(xmlBytes(isdocXml()));
     expect(preview.syntax).toBe("isdoc");
@@ -152,6 +206,109 @@ describe("structured invoice reading", () => {
       vatCategory: null,
       netAmount: "3000.00",
     });
+  });
+
+  test.each([
+    "<PayableAmount>0.00</PayableAmount><PayableAmount>7260.00</PayableAmount>",
+    "<PayableAmount>7260.00</PayableAmount><PayableAmount>0.00</PayableAmount>",
+    "<PayableAmount/><PayableAmount>7260.00</PayableAmount>",
+    "<PayableAmount>72<Note>6</Note>0.00</PayableAmount>",
+  ])("withholds an ambiguous ISDOC amount (%s)", async (replacement) => {
+    const xml = isdocXml().replace(
+      "<PayableAmount>7260.00</PayableAmount>",
+      () => replacement,
+    );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      payableAmount: null,
+      grossAmount: "7260.00",
+      prepaidAmount: "0.00",
+    });
+  });
+
+  test("reads ISDOC totals only in the invoice namespace", async () => {
+    const xml = isdocXml().replace(
+      "<PayableAmount>",
+      '<PayableAmount xmlns="urn:example:extension">99.00</PayableAmount><PayableAmount>',
+    );
+    const { preview } = await read(xmlBytes(xml));
+    expect(preview.invoices.at(0)?.totals.payableAmount).toBe("7260.00");
+  });
+
+  test("keeps repeated ISDOC bands and checks each tax amount in its own band", async () => {
+    const xml = isdocXml().replace(
+      "</TaxSubTotal>",
+      `</TaxSubTotal>
+        <TaxSubTotal xmlns="urn:example:extension"><TaxAmount>99.00</TaxAmount></TaxSubTotal>
+        <TaxSubTotal><TaxAmount>4.00</TaxAmount><TaxAmount>7.00</TaxAmount></TaxSubTotal>`,
+    );
+    const { preview } = await read(xmlBytes(xml));
+    const invoice = preview.invoices.at(0);
+    expect(invoice?.vatBreakdown.map((band) => band.taxAmount)).toEqual([
+      "1260.00",
+      null,
+    ]);
+    expect(invoice?.totals.taxAmount).toBe("1260.00");
+  });
+
+  test("withholds repeated ISDOC totals without losing the invoice lines", async () => {
+    const xml = isdocXml().replace(
+      "</Invoice>",
+      "<LegalMonetaryTotal/><TaxTotal/></Invoice>",
+    );
+    const { preview } = await read(xmlBytes(xml));
+    const invoice = preview.invoices.at(0);
+    expect(invoice?.totals).toMatchObject({
+      netAmount: null,
+      taxAmount: null,
+      grossAmount: null,
+      prepaidAmount: null,
+      payableAmount: null,
+    });
+    expect(invoice?.lines).toHaveLength(2);
+  });
+
+  test("keeps the ISDOC gross deduction and difference apart from paid deposits", async () => {
+    const xml = isdocXml()
+      .replace(
+        "<PaidDepositsAmount>0.00</PaidDepositsAmount>",
+        `<AlreadyClaimedTaxInclusiveAmount>1210.00</AlreadyClaimedTaxInclusiveAmount>
+         <DifferenceTaxInclusiveAmount>6050.00</DifferenceTaxInclusiveAmount>
+         <PaidDepositsAmount>50.00</PaidDepositsAmount>`,
+      )
+      .replace("<PayableAmount>7260.00", "<PayableAmount>6000.00")
+      .replace("<PaidAmount>7260.00", "<PaidAmount>6000.00");
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      grossAmount: "7260.00",
+      alreadyClaimedGross: "1210.00",
+      grossDifference: "6050.00",
+      prepaidAmount: "50.00",
+      payableAmount: "6000.00",
+    });
+    expect(eInvoiceDocumentText(preview)).toContain(
+      "already claimed with VAT 1210.00 CZK; difference with VAT 6050.00 CZK; prepaid 50.00 CZK; payable 6000.00 CZK",
+    );
+  });
+
+  test("reads only stated ISDOC totals and keeps a stated zero", async () => {
+    const xml = isdocXml()
+      .replace(
+        "<TaxSubTotal>",
+        "<TaxSubTotal><AlreadyClaimedTaxInclusiveAmount>1.00</AlreadyClaimedTaxInclusiveAmount>",
+      )
+      .replace(
+        "<PaidDepositsAmount>",
+        "<DifferenceTaxInclusiveAmount>0.00</DifferenceTaxInclusiveAmount><PaidDepositsAmount>",
+      );
+    const preview = await listed(await read(xmlBytes(xml)));
+    expect(preview.invoices.at(0)?.totals).toMatchObject({
+      alreadyClaimedGross: null,
+      grossDifference: "0.00",
+    });
+    const text = eInvoiceDocumentText(preview);
+    expect(text).not.toContain("already claimed");
+    expect(text).toContain("difference with VAT 0.00 CZK");
   });
 
   test("keeps the line count when a long invoice is cut short", async () => {

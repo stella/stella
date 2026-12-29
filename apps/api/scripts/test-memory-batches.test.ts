@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   planApiTestBatchesFromSourceIndex,
@@ -18,6 +20,7 @@ import {
   MIN_TEST_RSS_CLASS_MEASUREMENTS,
   parseRssMeasurementArguments,
   readTestRssTable,
+  SOLO_TEST_PATHS,
   SOLO_TEST_RSS_RATIO,
   splitMemoryBoundedBatches,
   staleTestRssTableAnnotation,
@@ -243,8 +246,8 @@ test("impossible plans fail before running and name their files and class cap", 
     }),
   ).toThrow("unknown requires 2717 MB, class budget 2560 MB");
 });
-test("calibrated splitting preserves every file and never exceeds its composition model", () => {
-  assertProperty(
+test("calibrated splitting preserves every file and never exceeds its composition model", async () => {
+  await assertProperty(
     "calibrated splitting preserves every file and never exceeds its composition model",
     fc.property(
       fc.integer({ min: 500, max: 5000 }),
@@ -385,6 +388,29 @@ test("invalid observations and budgets fail before composition", () => {
     }),
   ).toThrow("The table does not name run 1 behind orphan");
 });
+test("the RSS table rejects incomplete or unbound histories", () => {
+  const hash = sha256Hex("same file").slice(0, 12);
+  const read = (window: unknown) =>
+    readTestRssTable({
+      baselineMb: 100,
+      environment: ENVIRONMENT,
+      runs: RUNS,
+      files: { bad: { peakMb: 100, baselineMb: 100, source: SOURCE, window } },
+    });
+  for (const entry of [
+    1,
+    `${hash}:120`,
+    `${hash}:120/90:120/90:120/90`,
+    `${hash}:120/-1`,
+  ]) {
+    expect(() => read(entry)).toThrow("Invalid RSS history for bad");
+  }
+  expect(() => read("invalid:120/90")).toThrow("Invalid RSS file hash");
+  expect(() => read(`${hash}:150/101`)).toThrow(
+    "Table baseline is below the measured baseline for bad",
+  );
+});
+
 test("measurement mode composes fresh children without consulting normal estimates", async () => {
   const testPaths = [
     "scripts/resource-usage.test.ts",
@@ -482,6 +508,15 @@ test("measurement arguments preserve provenance without entering test filters", 
     );
   }
 });
+test("repeatedly high singleton measurements stay isolated while the window fills", () => {
+  for (const file of [
+    "src/lib/legal-search/corpus-index-group-enrollment-store.db.test.ts",
+    "src/handlers/case-law/ingestion/decision-identifier-reconciliation.db.test.ts",
+    "src/lib/legal-search/corpus-index-projection-legacy-retire.db.test.ts",
+  ]) {
+    expect(SOLO_TEST_PATHS.has(file)).toBe(true);
+  }
+});
 test("receipts preserve singleton peaks and baseline metadata", () => {
   const receipt = JSON.parse(
     testRssArtifact({
@@ -490,9 +525,15 @@ test("receipts preserve singleton peaks and baseline metadata", () => {
       commit: COMMIT,
       measuredAt: MEASURED_AT,
       baselineMb: 100,
-      measurements: [{ file: "scripts/one.test.ts", peakMb: 700, exitCode: 0 }],
+      measurements: [
+        {
+          file: "scripts/test-memory-batches.test.ts",
+          peakMb: 700,
+          exitCode: 0,
+        },
+      ],
       shard: { index: 2, count: 4 },
-      plannedFiles: ["scripts/one.test.ts"],
+      plannedFiles: ["scripts/test-memory-batches.test.ts"],
     }),
   );
   expect(receipt).toEqual({
@@ -502,9 +543,16 @@ test("receipts preserve singleton peaks and baseline metadata", () => {
     commit: COMMIT,
     measuredAt: MEASURED_AT,
     shard: { index: 2, count: 4 },
-    plannedFiles: ["scripts/one.test.ts"],
+    plannedFiles: ["scripts/test-memory-batches.test.ts"],
     baselineMb: 100,
-    measurements: [{ file: "scripts/one.test.ts", peakMb: 700, exitCode: 0 }],
+    measurements: [
+      {
+        file: "scripts/test-memory-batches.test.ts",
+        peakMb: 700,
+        exitCode: 0,
+        hash: sha256Hex(readFileSync(import.meta.path)).slice(0, 12),
+      },
+    ],
   });
 });
 test("the table is as old as the run behind its oldest rows", () => {

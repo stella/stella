@@ -7,6 +7,7 @@ import type { ChatConsultRequest } from "./chat-consult";
 import type { DocxEditSnapshot } from "./chat-docx-suggestions";
 import type { ExternalChatContext } from "./chat-external";
 import type { ChatRunTarget } from "./chat-run-target";
+import type { ChatThreadExpectation } from "./chat-thread-state";
 import type {
   ChatAnswerAgain,
   ChatRunMode,
@@ -227,6 +228,9 @@ type ChatSendRequestBase = {
   devModelId?: string;
   docxEditRepresentation?: "tracked-changes" | "direct";
   editApplyMode?: "manual" | "auto";
+  /** What the page holds of the chat: the server stores no `stored` one again.
+   *  Absent only from an installed phone app; read as `new`. */
+  expectedThread?: ChatThreadExpectation;
   runMode?: ChatRunMode;
   /** Where the turn runs; absent runs it where its thread runs, and a consult
    *  on stella's own models (`cloudRunTargetWithinThread`). */

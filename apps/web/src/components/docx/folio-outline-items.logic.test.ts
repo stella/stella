@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -49,8 +49,8 @@ describe("retainOutlinePageNumbers", () => {
     expect(retainOutlinePageNumbers(previous, relaidOut)).toBe(relaidOut);
   });
 
-  it("a reported page wins, an unreported one keeps the last known page, the rest of the heading is the new one", () => {
-    assertProperty(
+  it("a reported page wins, an unreported one keeps the last known page, the rest of the heading is the new one", async () => {
+    await assertProperty(
       "a reported page wins, an unreported one keeps the last known page, the rest of the heading is the new one",
       fc.property(outline, outline, (previous, next) => {
         const known = new Map(previous.map((h) => [h.id, h.meta]));

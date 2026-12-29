@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, inArray, not, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseCaseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import {
@@ -231,12 +231,12 @@ const expectOffsetPage = async (
   }
 };
 
-test(
-  "the typed walk lists what the filtered walk lists, page by page, by cursor and by offset",
-  async () => {
+test.each(DECISION_DATE_BANDS.map((band) => ({ band })))(
+  "the typed walk lists what the filtered walk lists on $band decisions, page by page, by cursor and by offset",
+  async ({ band }) => {
     await assertProperty(
-      "the typed walk lists what the filtered walk lists, page by page, by cursor and by offset",
-      fc.asyncProperty(
+      "the typed walk lists what the filtered walk lists on $band decisions, page by page, by cursor and by offset",
+      fc.property(
         fc.array(decisionArbitrary, { minLength: 1, maxLength: 40 }),
         fc.constantFrom(...REQUESTED),
         fc.constantFrom(...DECISION_LIST_SORTS),
@@ -272,51 +272,40 @@ test(
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
           const tx = db as unknown as Tx;
           const query = { country: "CZE", decisionType };
-          for (const band of DECISION_DATE_BANDS) {
-            // db-await-in-loop: two bands, each compared whole.
-            const expected = ids(
-              await filteredWalkOracle(
-                tx,
-                query,
-                sort,
-                band,
-                undefined,
-                1000,
-                0,
-              ),
-            );
-            // Page by cursor: each page resumes after the last row listed.
-            const paged: string[] = [];
-            let position: DecisionDatePosition | undefined;
-            for (let page = 0; page <= expected.length; page += 1) {
-              // db-await-in-loop: pages follow one another by cursor.
-              const rows = await readDecisionBandPage({
-                query,
-                sort,
-                band,
-                take: pageSize,
-                position,
-                tx,
-              });
-              paged.push(...ids(rows));
-              const last = rows.at(-1);
-              if (rows.length < pageSize || last === undefined) {
-                break;
-              }
-              position = decisionDatePositionOf({
-                decisionDate: last.decisionDate,
-                id: String(last.id),
-              });
+          const expected = ids(
+            await filteredWalkOracle(tx, query, sort, band, undefined, 1000, 0),
+          );
+          // Page by cursor: each page resumes after the last row listed.
+          const paged: string[] = [];
+          let position: DecisionDatePosition | undefined;
+          for (let page = 0; page <= expected.length; page += 1) {
+            // db-await-in-loop: pages follow one another by cursor.
+            const rows = await readDecisionBandPage({
+              query,
+              sort,
+              band,
+              take: pageSize,
+              position,
+              tx,
+            });
+            paged.push(...ids(rows));
+            const last = rows.at(-1);
+            if (rows.length < pageSize || last === undefined) {
+              break;
             }
-            expect(paged).toEqual(expected);
-            // db-await-in-loop: one page by number per band, read each way.
-            await expectOffsetPage(
-              { tx, query, sort, band },
-              expected,
-              pageSize,
-              offset,
-            );
+            position = decisionDatePositionOf({
+              decisionDate: last.decisionDate,
+              id: String(last.id),
+            });
           }
+          expect(paged).toEqual(expected);
+          // One page by number, read each way.
+          await expectOffsetPage(
+            { tx, query, sort, band },
+            expected,
+            pageSize,
+            offset,
+          );
         },
       ),
       { numRuns: 120 },

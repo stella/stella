@@ -793,7 +793,11 @@ describe("a resumed tool-use turn whose reasoning cannot be replayed", () => {
       }),
     );
     // The recorded answer refuses; only the request matters here.
-    expect(refusal).toBeInstanceOf(Error);
+    expect(refusal).toMatchObject({
+      message: expect.stringContaining(
+        "Structured output generation failed: 400",
+      ),
+    });
     expectAnthropicContinuationWithoutThinking(onlyBody(bodies));
   });
 

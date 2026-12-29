@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_US",
   "key": "cz-us",
-  "parserVersion": 52,
+  "parserVersion": 53,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. Decode complete named HTML references in stripped publisher text. Interpret legacy run breaks and retain evidence of undecodable Word controls in visible text."
+    "reason": "A printed line that breaks a sentence listing cited points (\"písm. e), i), l),\" / \"m) a n)\") no longer opens a paragraph at the next line's label when the line above ran to the margin; only block boundaries in block text change and they have no feature storage of their own."
   }
 }

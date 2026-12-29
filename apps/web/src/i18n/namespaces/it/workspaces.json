@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Allegato rifiutato",
         "authenticationFailed": "Autenticazione della consegna non riuscita",
+        "checkUnavailable": "Non è stato ancora possibile verificare",
         "malformedMessage": "Impossibile leggere il messaggio",
         "messageTooLarge": "Messaggio troppo grande",
         "revokedAddress": "Indirizzo email revocato",
         "unauthorizedSender": "Mittente non autorizzato",
         "unknownRecipient": "Destinatario sconosciuto"
-      },
-      "title": "Consegne rifiutate"
+      }
     },
     "emptyDescription": "Le email inviate a questa pratica restano qui con i loro allegati, così nessuno deve cercarle in una casella.",
     "filers": "Archiviato da",
@@ -93,6 +93,7 @@
     "uploadedFile": "File email caricato"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Importo già detratto IVA inclusa",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "File allegati",
     "bankCode": "Codice bancario",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Motivo dell’esenzione",
     "formatVersion": "{format}, versione {version}",
+    "grossDifference": "Differenza IVA inclusa",
     "grossTotal": "Totale con IVA",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Data di emissione",
@@ -122,6 +124,7 @@
     "paymentDueDate": "Scadenza del pagamento",
     "paymentMeansCode": "Codice del mezzo di pagamento",
     "paymentReference": "Riferimento del pagamento",
+    "precedingInvoice": "Fattura precedente",
     "prepaidAmount": "Pagato in anticipo",
     "quantity": "Quantità e unità",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +207,8 @@
     "compareRedlineUnavailable": "Il confronto è stato salvato, ma non è stato possibile aprire il file. Aggiorna la cronologia delle versioni e riprova.",
     "compareRequestFailed": "Non è stato possibile confrontare le versioni.",
     "compareTo": "Confronta con",
+    "compareUnresolvedBase": "{count, plural, one {Non è stato possibile accettare né rifiutare # revisione nella versione di partenza, che la contiene ancora.} many {Non è stato possibile accettare né rifiutare # revisioni nella versione di partenza, che le contiene ancora.} other {Non è stato possibile accettare né rifiutare # revisioni nella versione di partenza, che le contiene ancora.}}",
+    "compareUnresolvedTarget": "{count, plural, one {Non è stato possibile accettare né rifiutare # revisione nella versione di destinazione, che la contiene ancora.} many {Non è stato possibile accettare né rifiutare # revisioni nella versione di destinazione, che le contiene ancora.} other {Non è stato possibile accettare né rifiutare # revisioni nella versione di destinazione, che le contiene ancora.}}",
     "compareUnsupported": "{count, plural, one {# parte non confrontata} many {# parti non confrontate} other {# parti non confrontate}}",
     "compareUnsupportedDescription": "Queste parti del documento non sono state confrontate:",
     "compareUnsupportedReasons": {
@@ -245,7 +250,11 @@
     "noLabel": "Nessuna etichetta",
     "peopleInDocument": "{count, plural, one {# persona nel documento} many {# di persone nel documento} other {# persone nel documento}}",
     "recoveryDraftExpiry": "Scarica una copia entro il {expiresAt}.",
+    "recoveryDraftKeptUntil": "Disponibile fino al {keptUntil}",
+    "recoveryDraftSavedAt": "Salvata il {savedAt}",
+    "recoveryDraftStartedFrom": "Creata a partire dalla versione {version, number}",
     "recoveryDrafts": "Bozze salvate",
+    "recoveryDraftsEmpty": "Non ci sono bozze salvate per te in questa pratica.",
     "recoveryDraftsFailed": "Impossibile caricare le bozze salvate.",
     "redlinePreview": "Revisioni",
     "removeLabel": "Rimuovi etichetta",
@@ -268,9 +277,6 @@
     "wordsRemoved": "parole rimosse"
   },
   "inbox": {
-    "ask": "Chiedi informazioni",
-    "askPrompt": "Spiegami questo elemento della posta in arrivo e cosa conviene fare.\n\n{title}\n{summary}",
-    "assignTo": "Assegna a",
     "confidence": "{percent} di affidabilità",
     "dismissReason": "Motivo (facoltativo)",
     "evidence": {
@@ -281,7 +287,6 @@
       "dueAt": "Scadenza",
       "findings": "Rilievi",
       "hearingType": "Tipo di udienza",
-      "noAttachments": "Nessun allegato",
       "previous": "In precedenza",
       "quote": "Passaggio citato",
       "title": "Riscontri",
@@ -302,6 +307,7 @@
       "source": "Fonte esterna"
     },
     "personal": {
+      "answeredElsewhere": "Questo elemento non è più in attesa di te. Forse se n’è già occupato qualcun altro.",
       "asks": "Richiesta di {name}",
       "bringBack": "Ripristina",
       "empty": "Al momento non hai nulla in sospeso.",
@@ -312,7 +318,6 @@
       "newHearing": "Nuovo avviso di udienza",
       "nextDays": "Prossimi 7 giorni",
       "noDate": "Senza data",
-      "openTask": "Apri attività",
       "optionalDate": "Scadenza (facoltativa)",
       "passOn": "Passa ad altri",
       "passedBy": "Passato da {name}",
@@ -337,9 +342,6 @@
       "notice": "Avviso",
       "warning": "Attenzione"
     },
-    "snooze": "Posticipa",
-    "snoozeNextWeek": "Alla prossima settimana",
-    "snoozeTomorrow": "A domani",
     "snoozedUntil": "Posticipato al {date}",
     "suggestion": {
       "assign": "Assegna"
@@ -399,9 +401,9 @@
     "conflict": {
       "changed": "Il file è cambiato in SharePoint prima che la tua versione potesse esservi salvata. Ora la versione corrente è quella di SharePoint; la tua resta nella cronologia delle versioni.",
       "changedInSharepoint": "Questo file è cambiato in SharePoint. La versione più recente viene aggiunta al termine della modifica.",
-      "choose": "Scegli",
       "compareDescription": "Salva come versione da esaminare un confronto tra la versione di SharePoint e la tua. La versione di SharePoint resta quella corrente.",
       "compared": "Confronto salvato come versione {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {Non è stato possibile accettare né rifiutare # revisione, ancora presente nelle versioni confrontate.} many {Non è stato possibile accettare né rifiutare # revisioni, ancora presenti nelle versioni confrontate.} other {Non è stato possibile accettare né rifiutare # revisioni, ancora presenti nelle versioni confrontate.}}",
       "copyNotSaved": "La copia non è stata salvata su SharePoint",
       "dismiss": "Mantieni la versione di SharePoint",
       "dismissDescription": "Chiudi senza fare una copia. La tua versione resta nella cronologia delle versioni.",
@@ -591,7 +593,9 @@
     "hardDeadline": "Termine perentorio",
     "hardDeadlineOverdue": "Termine perentorio scaduto",
     "linkEntity": "Collega elemento",
+    "linkFailed": "Impossibile collegare l’elemento",
     "linkedEntities": "Elementi collegati",
+    "links": "Collegamenti",
     "markDone": "Segna come completata",
     "myTasksTitle": "Le mie attività",
     "myWorkTitle": "Il mio lavoro",
@@ -1264,7 +1268,6 @@
         },
         "runCount": "{count, plural, one {# attività} many {# attività} other {# attività}}",
         "sources": {
-          "chat": "Conversazione in chat",
           "mcp": "Strumento connesso"
         },
         "targetDeleted": "eliminato",
@@ -1744,6 +1747,10 @@
         "startDate": "Data di inizio",
         "week": "Settimana"
       },
+      "unknownFilter": "Filtro o gruppo sconosciuto",
+      "unknownFilterDetail": "I filtri sconosciuti e i loro interi gruppi vengono ignorati. La rimozione li elimina tutti.",
+      "unknownFilterNotApplied": "Non è stato applicato un filtro o un intero gruppo.",
+      "unknownFiltersNotApplied": "Non sono stati applicati alcuni filtri o interi gruppi.",
       "useTemplate": "Usa preimpostazione…",
       "view": "Vista",
       "viewSettings": "Impostazioni della vista",

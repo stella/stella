@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -83,7 +83,7 @@ const anyText = fc
 const dialect = new PgDialect();
 
 const fixedPointProperty = (query: Query) =>
-  fc.asyncProperty(
+  fc.property(
     fc.array(fc.oneof(namedAddress, anyText), { minLength: 1, maxLength: 40 }),
     async (raws) => {
       const keys = raws.map(normalizeEmail);
@@ -96,7 +96,7 @@ const fixedPointProperty = (query: Query) =>
   );
 
 const asciiFoldProperty = (query: Query) =>
-  fc.asyncProperty(
+  fc.property(
     fc.array(asciiAddress, { minLength: 1, maxLength: 40 }),
     async (raws) => {
       const rows = await query(
@@ -110,7 +110,7 @@ const asciiFoldProperty = (query: Query) =>
   );
 
 const matchingKeysProperty = (query: Query) =>
-  fc.asyncProperty(
+  fc.property(
     fc.uniqueArray(namedAddress, {
       minLength: 1,
       maxLength: 12,

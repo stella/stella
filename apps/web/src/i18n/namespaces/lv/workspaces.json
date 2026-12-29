@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Pielikums noraidīts",
         "authenticationFailed": "Piegādes autentifikācija neizdevās",
+        "checkUnavailable": "Vēl neizdevās pārbaudīt",
         "malformedMessage": "Ziņojumu neizdevās nolasīt",
         "messageTooLarge": "Ziņojums ir pārāk liels",
         "revokedAddress": "E-pasta adrese ir atsaukta",
         "unauthorizedSender": "Sūtītājam nav atļaujas",
         "unknownRecipient": "Nezināms saņēmējs"
-      },
-      "title": "Noraidītās piegādes"
+      }
     },
     "emptyDescription": "Uz šo lietu sūtītie e-pasti ar pielikumiem glabājas šeit, tāpēc nevienam nav jāmeklē pastkastē.",
     "filers": "Iesniedzēji",
@@ -93,6 +93,7 @@
     "uploadedFile": "Augšupielādēts e-pasta fails"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Jau atskaitīts ar PVN",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pievienotās datnes",
     "bankCode": "Bankas kods",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Atbrīvojuma iemesls",
     "formatVersion": "{format}, versija {version}",
+    "grossDifference": "Starpība ar PVN",
     "grossTotal": "Kopā ar PVN",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Izrakstīšanas datums",
@@ -122,6 +124,7 @@
     "paymentDueDate": "Apmaksas termiņš",
     "paymentMeansCode": "Maksājuma veida kods",
     "paymentReference": "Maksājuma mērķis",
+    "precedingInvoice": "Iepriekšējais rēķins",
     "prepaidAmount": "Samaksāts avansā",
     "quantity": "Daudzums un mērvienība",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +207,8 @@
     "compareRedlineUnavailable": "Salīdzinājums tika saglabāts, taču tā failu nevarēja atvērt. Atsvaidziniet versiju vēsturi, lai mēģinātu vēlreiz.",
     "compareRequestFailed": "Versijas nevarēja salīdzināt.",
     "compareTo": "Salīdzināt ar",
+    "compareUnresolvedBase": "{count, plural, zero {# izsekotās izmaiņas bāzes versijā nevarēja ne pieņemt, ne noraidīt, un tās tajā ir palikušas.} one {# izsekoto izmaiņu bāzes versijā nevarēja ne pieņemt, ne noraidīt, un tā tajā ir palikusi.} other {# izsekotās izmaiņas bāzes versijā nevarēja ne pieņemt, ne noraidīt, un tās tajā ir palikušas.}}",
+    "compareUnresolvedTarget": "{count, plural, zero {# izsekotās izmaiņas mērķa versijā nevarēja ne pieņemt, ne noraidīt, un tās tajā ir palikušas.} one {# izsekoto izmaiņu mērķa versijā nevarēja ne pieņemt, ne noraidīt, un tā tajā ir palikusi.} other {# izsekotās izmaiņas mērķa versijā nevarēja ne pieņemt, ne noraidīt, un tās tajā ir palikušas.}}",
     "compareUnsupported": "{count, plural, zero {Neviena daļa netika salīdzināta} one {# daļa netika salīdzināta} other {# daļas netika salīdzinātas}}",
     "compareUnsupportedDescription": "Šīs dokumenta daļas netika salīdzinātas:",
     "compareUnsupportedReasons": {
@@ -245,7 +250,11 @@
     "noLabel": "Nav apzīmējuma",
     "peopleInDocument": "{count, plural, zero {Dokumentā ir # cilvēku} one {Dokumentā ir # cilvēks} other {Dokumentā ir # cilvēki}}",
     "recoveryDraftExpiry": "Kopiju var lejupielādēt līdz {expiresAt}.",
+    "recoveryDraftKeptUntil": "Pieejams līdz {keptUntil}",
+    "recoveryDraftSavedAt": "Saglabāts {savedAt}",
+    "recoveryDraftStartedFrom": "Sākts no {version, number}. versijas",
     "recoveryDrafts": "Saglabātie melnraksti",
+    "recoveryDraftsEmpty": "Šajā lietā jums nav saglabātu melnrakstu.",
     "recoveryDraftsFailed": "Neizdevās ielādēt saglabātos melnrakstus.",
     "redlinePreview": "Izsekotās izmaiņas",
     "removeLabel": "Noņemt apzīmējumu",
@@ -268,9 +277,6 @@
     "wordsRemoved": "vārdi noņemti"
   },
   "inbox": {
-    "ask": "Jautāt par šo",
-    "askPrompt": "Pastāsti vairāk par šo iesūtnes ierakstu un ko man darīt tālāk.\n\n{title}\n{summary}",
-    "assignTo": "Piešķirt",
     "confidence": "Ticamība {percent}",
     "dismissReason": "Iemesls (neobligāti)",
     "evidence": {
@@ -281,7 +287,6 @@
       "dueAt": "Termiņš",
       "findings": "Konstatējumi",
       "hearingType": "Sēdes veids",
-      "noAttachments": "Nav pielikumu",
       "previous": "Iepriekš",
       "quote": "Citētais fragments",
       "title": "Pierādījumi",
@@ -302,6 +307,7 @@
       "source": "Ārējs avots"
     },
     "personal": {
+      "answeredElsewhere": "Šis vienums jūs vairs negaida. Iespējams, ar to jau ir ticis galā kāds cits.",
       "asks": "Lūdz {name}",
       "bringBack": "Atgriezt",
       "empty": "Pašlaik nekas nav jādara.",
@@ -312,7 +318,6 @@
       "newHearing": "Jauns paziņojums par tiesas sēdi",
       "nextDays": "Nākamās 7 dienas",
       "noDate": "Bez datuma",
-      "openTask": "Atvērt uzdevumu",
       "optionalDate": "Termiņš (nav obligāts)",
       "passOn": "Nodot",
       "passedBy": "Nodeva {name}",
@@ -337,9 +342,6 @@
       "notice": "Paziņojums",
       "warning": "Brīdinājums"
     },
-    "snooze": "Atlikt",
-    "snoozeNextWeek": "Līdz nākamajai nedēļai",
-    "snoozeTomorrow": "Līdz rītdienai",
     "snoozedUntil": "Atlikts līdz {date}",
     "suggestion": {
       "assign": "Piešķirt"
@@ -399,9 +401,9 @@
     "conflict": {
       "changed": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. Šī versija paliek versiju vēsturē.",
       "changedInSharepoint": "Šis fails SharePoint ir mainījies. Jaunākā versija tiks pievienota, kad rediģēšana beigsies.",
-      "choose": "Izvēlēties",
       "compareDescription": "Saglabāt SharePoint versijas un šeit saglabātās versijas salīdzinājumu kā versiju pārskatīšanai. Pašreizējā versija nemainās.",
       "compared": "Salīdzinājums saglabāts kā versija {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, zero {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.} one {# izsekoto izmaiņu nevarēja ne pieņemt, ne noraidīt, un tā ir palikusi salīdzinātajās versijās.} other {# izsekotās izmaiņas nevarēja ne pieņemt, ne noraidīt, un tās ir palikušas salīdzinātajās versijās.}}",
       "copyNotSaved": "Kopija netika saglabāta pakalpojumā SharePoint",
       "dismiss": "Paturēt pašreizējo versiju",
       "dismissDescription": "Dokuments paliek tāds, kāds tas ir tagad. Jūsu versija paliek versiju vēsturē.",
@@ -591,7 +593,9 @@
     "hardDeadline": "Saistošais termiņš",
     "hardDeadlineOverdue": "Saistošais termiņš nokavēts",
     "linkEntity": "Saistīt vienumu",
+    "linkFailed": "Neizdevās piesaistīt vienumu",
     "linkedEntities": "Saistītie vienumi",
+    "links": "Saites",
     "markDone": "Atzīmēt kā pabeigtu",
     "myTasksTitle": "Mani uzdevumi",
     "myWorkTitle": "Mans darbs",
@@ -1264,7 +1268,6 @@
         },
         "runCount": "{count, plural, zero {# darbību} one {# darbība} other {# darbības}}",
         "sources": {
-          "chat": "Tērzēšana",
           "mcp": "Pievienots rīks"
         },
         "targetDeleted": "dzēsts",
@@ -1744,6 +1747,10 @@
         "startDate": "Sākuma datums",
         "week": "Nedēļa"
       },
+      "unknownFilter": "Nezināms filtrs vai grupa",
+      "unknownFilterDetail": "Nezināmie filtri un to grupas tiek pilnībā izlaistas. Noņemot tiks dzēsti tie visi.",
+      "unknownFilterNotApplied": "Netika lietots viens filtrs vai vesela grupa.",
+      "unknownFiltersNotApplied": "Netika lietoti daži filtri vai veselas grupas.",
       "useTemplate": "Lietot iepriekšiestatījumu…",
       "view": "Skats",
       "viewSettings": "Skata iestatījumi",

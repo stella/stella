@@ -45,10 +45,7 @@ import {
   EMPTY_CHAT_THREAD_ATTACHED_FILES,
   readChatThreadAttachedFiles,
 } from "@/api/handlers/chat/threads/list-context";
-import {
-  areSubagentToolsRegistered,
-  isWebSearchAvailable,
-} from "@/api/handlers/chat/tools/chat-tools";
+import { areSubagentToolsRegistered } from "@/api/handlers/chat/tools/chat-tools";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -79,13 +76,12 @@ import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
-import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+import { loadWebResearchMode } from "@/api/lib/web-search/load-org-keys";
 
 /**
  * Where a thread runs, as a reader it is shared with sees it: the computer's
@@ -315,7 +311,7 @@ const getMessages = createSafeRootHandler(
         summaryMarkdown: string;
       } | null;
       threadChatModel: string | null;
-      webResearch: "none" | "search_and_fetch";
+      webResearch: Awaited<ReturnType<typeof loadWebResearchMode>>;
     }): ChatContextEstimate => {
       const { promptTokens, toolTokens } = estimateChatContextPromptTokens({
         toolAvailability: {
@@ -386,36 +382,11 @@ const getMessages = createSafeRootHandler(
             .limit(1)
         ).at(0);
 
-        // Widened to also cover the web-search BYOK key columns, so this one
-        // row read serves both the native-tool-override computation below
-        // and web-search provider resolution — replacing a second,
-        // independent read of the same organizationSettings row.
-
-        const orgSettingsForChat =
-          await tx.query.organizationSettings.findFirst({
-            where: {
-              organizationId: { eq: session.activeOrganizationId },
-            },
-            columns: {
-              practiceJurisdictions: true,
-              nativeToolOverrides: true,
-              webSearchApiKeyEncrypted: true,
-              webSearchApiKeyIv: true,
-              urlFetchApiKeyEncrypted: true,
-              urlFetchApiKeyIv: true,
-            },
-          });
-        const disabledNativeToolSlugs =
-          getDisabledNativeToolSlugsFromSettingsRow(orgSettingsForChat);
-        const { webSearchProvider } =
-          await resolveWebSearchProvidersFromOrgSettingsRow(
-            session.activeOrganizationId,
-            orgSettingsForChat,
-          );
-        const webSearchAvailable = isWebSearchAvailable({
-          webSearchProviderAvailable: webSearchProvider !== null,
-          disabledNativeToolSlugs,
-        });
+        const webResearch = await loadWebResearchMode(
+          tx,
+          session.activeOrganizationId,
+        );
+        const webSearchAvailable = webResearch !== "none";
 
         const modelTier = await readManagedModelTierOnTx(
           tx,
@@ -548,11 +519,12 @@ const getMessages = createSafeRootHandler(
                 workspaceId: parent.workspaceId,
               };
         return {
-          kind: "ok" as const,
+          kind: "ok",
           access,
           unplaced,
           attachedFiles,
           authorship,
+          webResearch,
           webSearchAvailable,
           modelTier,
           thread,
@@ -561,7 +533,7 @@ const getMessages = createSafeRootHandler(
           checkpoint,
           windowedMessages,
           revisionNoteTokens: estimateChatRevisionNoteTokens(revisionChanges),
-        };
+        } as const;
       }),
     );
 
@@ -634,6 +606,7 @@ const getMessages = createSafeRootHandler(
       attachedFiles,
       authorship,
       thread,
+      webResearch,
       webSearchAvailable,
       page,
       parent,
@@ -676,10 +649,7 @@ const getMessages = createSafeRootHandler(
             }
           : null,
         threadChatModel: thread.chatModel,
-        webResearch:
-          webSearchAvailable && thread.webSearchEnabled
-            ? "search_and_fetch"
-            : "none",
+        webResearch: thread.webSearchEnabled ? webResearch : "none",
         modelTier,
       });
 

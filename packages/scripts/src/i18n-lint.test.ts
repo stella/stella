@@ -1647,3 +1647,52 @@ describe("terminology: the organization in the real glossary", () => {
     ).toEqual([]);
   });
 });
+
+describe("chat and matter labels", () => {
+  const checkLabel = (
+    key: string,
+    source: string,
+    locale = "en",
+    target = source,
+  ) => findForbiddenTerms({ key, source, target, locale, rules: realRules });
+
+  test("chat labels follow the local term and leave email threads alone", () => {
+    expect(checkLabel("chat.renameThread", "Rename conversation")).toContain(
+      "conversation",
+    );
+    expect(checkLabel("chat.noThreads", "No threads yet")).toContain("thread");
+    expect(
+      checkLabel("chat.deleteThread", "Delete chat", "cs", "Smazat konverzaci"),
+    ).toContain("konverzaci");
+    expect(
+      checkLabel(
+        "chat.deleteThread",
+        "Delete chat",
+        "fr",
+        "Supprimer la conversation",
+      ),
+    ).toEqual([]);
+    expect(checkLabel("inbox.openThread", "Open email thread")).toEqual([]);
+  });
+
+  test("anonymization uses matter terms and sharing names a person", () => {
+    expect(
+      checkLabel(
+        "inspector.anonymization.emptyState",
+        "No workspace terms yet",
+      ),
+    ).toContain("workspace terms");
+    expect(
+      checkLabel(
+        "errors.apiCodes.chatShareInviteeIsOwner",
+        "Choose a colleague",
+      ),
+    ).toContain("colleague");
+    expect(
+      checkLabel(
+        "errors.apiCodes.chatShareInviteeIsOwner",
+        "Choose another person",
+      ),
+    ).toEqual([]);
+  });
+});

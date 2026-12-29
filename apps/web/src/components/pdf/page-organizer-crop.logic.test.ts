@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -38,8 +38,8 @@ const marginsArbitrary = fc.record({
   left: fc.integer({ min: -100, max: MAX_GENERATED_MARGIN_MM }),
 });
 
-test("pdf crop millimetre round trip within 0.01 mm", () => {
-  assertProperty(
+test("pdf crop millimetre round trip within 0.01 mm", async () => {
+  await assertProperty(
     "pdf crop millimetre round trip within 0.01 mm",
     fc.property(pageArbitrary, marginsArbitrary, (page, requested) => {
       const margins = clampCropMarginsMm(requested, page);
@@ -60,8 +60,8 @@ test("pdf crop millimetre round trip within 0.01 mm", () => {
   );
 });
 
-test("pdf crop gestures preserve bounds and minimum physical size", () => {
-  assertProperty(
+test("pdf crop gestures preserve bounds and minimum physical size", async () => {
+  await assertProperty(
     "pdf crop gestures preserve bounds and minimum physical size",
     fc.property(
       pageArbitrary,
@@ -153,7 +153,7 @@ test("arrow keys nudge one millimetre or ten with Shift", () => {
   expect(cropKeyDelta("Enter", false)).toBeNull();
 });
 
-test("pdf crop normalized output satisfies the worker protocol", () => {
+test("pdf crop normalized output satisfies the worker protocol", async () => {
   const positive = fc.double({
     min: 30,
     max: MAX_GENERATED_PAGE_POINTS,
@@ -169,7 +169,7 @@ test("pdf crop normalized output satisfies the worker protocol", () => {
       noDefaultInfinity: true,
     }),
   );
-  assertProperty(
+  await assertProperty(
     "pdf crop normalized output satisfies the worker protocol",
     fc.property(
       fc.record({

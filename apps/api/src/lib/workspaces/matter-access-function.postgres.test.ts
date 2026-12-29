@@ -1,7 +1,7 @@
 import { panic, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { MATTER_VISIBILITIES } from "@stll/api-contract/matter-visibility";
@@ -254,7 +254,7 @@ describe.skipIf(!enabled)("the matter access function", () => {
           const told = new Set<RuleBranch>();
           await assertProperty(
             "the matter access function returns what the rule returns for every person and firm",
-            fc.asyncProperty(
+            fc.property(
               seatsArbitrary,
               fc.array(matterArbitrary, { minLength: 1, maxLength: 10 }),
               leaverArbitrary,

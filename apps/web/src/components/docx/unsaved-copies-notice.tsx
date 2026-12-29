@@ -98,6 +98,13 @@ type UnsavedCopiesNoticeProps = DocumentTarget & {
   canEdit: boolean;
   /** The copy whose text the open editor shows already. */
   copyInHand: UnsavedCopy["id"] | null;
+  opened?:
+    | {
+        revision: number;
+        leave: () => Promise<void>;
+        retry: (() => Promise<void>) | null;
+      }
+    | undefined;
   /** Ends the open edit, so that a new version has nothing to collide with. */
   finishEditing: (() => Promise<boolean>) | null;
 };
@@ -138,7 +145,8 @@ export const UnsavedCopiesNotice = (props: UnsavedCopiesNoticeProps) => {
   }
   if (
     view.type !== "items" ||
-    (Object.hasOwn(view.items, "hasUnsavedCopies") &&
+    (!props.opened &&
+      Object.hasOwn(view.items, "hasUnsavedCopies") &&
       !view.items.hasUnsavedCopies)
   ) {
     return null;
@@ -153,7 +161,12 @@ export const UnsavedCopiesNotice = (props: UnsavedCopiesNoticeProps) => {
 
 type CopyPageProps = UnsavedCopiesNoticeProps & { before?: string };
 
-const KeptCopies = ({ before, copyInHand, ...target }: CopyPageProps) => {
+const KeptCopies = ({
+  before,
+  copyInHand,
+  opened,
+  ...target
+}: CopyPageProps) => {
   const t = useTranslations();
   const [expanded, setExpanded] = useState(false);
   const [showNext, setShowNext] = useState(false);
@@ -177,6 +190,23 @@ const KeptCopies = ({ before, copyInHand, ...target }: CopyPageProps) => {
     return null;
   }
   const { copies, nextCursor } = view.items;
+  if (opened && !before) {
+    const active = copies.find(
+      (copy) => copy.id === copyInHand && copy.revision === opened.revision,
+    );
+    if (active) {
+      return (
+        <OpenCopy
+          {...target}
+          copy={active}
+          retry={opened.retry}
+          leave={opened.leave}
+          earlier={false}
+        />
+      );
+    }
+    return query.isFetching ? null : <CopyCheckFailed retry={query.refetch} />;
+  }
   const visible = copies.filter((copy) => copy.id !== copyInHand);
   const first = visible.at(0);
   if (!first) {
@@ -399,6 +429,70 @@ const useCopyActions = ({
         }
       }),
   };
+};
+
+/** The editor already shows this text. Only a retry can update its document here. */
+const OpenCopy = ({
+  retry,
+  leave,
+  ...props
+}: CopyNoticeProps & {
+  leave: () => Promise<void>;
+  retry: (() => Promise<void>) | null;
+}) => {
+  const t = useTranslations();
+  const flight = useSingleFlight();
+  const actions = useCopyActions(props);
+  return (
+    <div className="@container/notice shrink-0 px-3 pt-3">
+      <ReviewOutOfDateNotice
+        tone="muted"
+        reasons={[
+          {
+            id: "private",
+            label: (
+              <>
+                {t("folio.unsavedCopyPrivate")}
+                {props.copy.isMainFile && props.canEdit && (
+                  <> {t("folio.unsavedCopyReopen")}</>
+                )}
+              </>
+            ),
+          },
+        ]}
+        secondaryAction={
+          <>
+            <Button
+              size="xs"
+              variant="outline"
+              loading={flight.pending}
+              onClick={() =>
+                detached(flight.run(actions.download), "unsaved-copy.download")
+              }
+            >
+              {t("common.downloadCopy")}
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => detached(leave(), "unsaved-copy.leave")}
+            >
+              {t("folio.unsavedCopyLeave")}
+            </Button>
+            {retry && (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => detached(retry(), "unsaved-copy.retry")}
+              >
+                {t("common.tryAgain")}
+              </Button>
+            )}
+          </>
+        }
+      />
+    </div>
+  );
 };
 
 const CopyNotice = (props: CopyNoticeProps) => {

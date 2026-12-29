@@ -14,6 +14,7 @@ import type {
 } from "@stll/ai-catalog";
 import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
+import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { organizationSettings } from "@/api/db/schema";
@@ -23,6 +24,10 @@ import {
   lockAIConfig,
   storeAIConfig,
 } from "@/api/handlers/organization-settings/ai-config-revision";
+import {
+  isFirstMessageProvider,
+  sendFirstMessage,
+} from "@/api/handlers/organization-settings/ai-provider-first-message";
 import {
   type DataRegion,
   type DecisionModelProvider,
@@ -70,6 +75,10 @@ import {
 } from "@/api/lib/openai-compatible/config";
 import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
 import { openAICompatibleNetworkPolicy } from "@/api/lib/openai-compatible/transport";
+import {
+  consumeValidateProviderRateLimit,
+  tooManyProviderChecks,
+} from "@/api/lib/rate-limit/validate-provider-rate-limit";
 import { isAllowedOrgModelForTask } from "@/api/lib/tanstack-ai-models";
 import { probeDecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
@@ -181,7 +190,7 @@ const AI_CONFIG_ERROR_CODE = {
  */
 const updateAIConfig = createSafeRootHandler(
   updateAIConfigConfig,
-  async function* ({ safeDb, session, body, recordAuditEvent }) {
+  async function* ({ safeDb, session, user, body, recordAuditEvent }) {
     let existingConfig: OrgAIConfig | undefined;
     const row = yield* Result.await(
       readStoredAIConfig(safeDb, session.activeOrganizationId),
@@ -262,7 +271,10 @@ const updateAIConfig = createSafeRootHandler(
       );
     }
 
-    const newKeyProviders = changedProviderKeys(body.providers, existingConfig);
+    const newKeyProviders = changedProviderKeys(
+      providerResult.providers,
+      existingConfig,
+    );
 
     const providersToValidate = providerResult.providers.filter(
       (providerConfig) =>
@@ -273,19 +285,19 @@ const updateAIConfig = createSafeRootHandler(
         }),
     );
 
-    const validationResults = await Promise.all(
-      providersToValidate.map(
-        async (providerConfig) =>
-          await validateProviderKey(
-            providerConfig,
-            grantThirdPartyOutboundPermit(),
-          ),
-      ),
-    );
+    // Only a save that asks a provider counts, so other edits never meet it.
+    if (providersToValidate.length > 0 || decisionResult.needsProbe) {
+      const withinBudget = await consumeValidateProviderRateLimit({
+        userId: user.id,
+      });
+      if (!withinBudget) {
+        return Result.err(tooManyProviderChecks());
+      }
+    }
 
-    const refusedKeys = providerKeyRefusal({
+    const { refusedKeys, validationResults } = await checkProviderKeys({
+      newKeyProviders,
       providers: providersToValidate,
-      results: validationResults,
     });
     if (refusedKeys) {
       return Result.err(refusedKeys);
@@ -786,24 +798,30 @@ const azureFoundryConfigChanged = (
   );
 };
 
+/** Whether the save stores an entered key: a kept one keeps its id. */
+const hasNewKey = (
+  resolved: { apiKeyId?: string | undefined },
+  existing: OrgAIProviderConfig | undefined,
+): boolean =>
+  resolved.apiKeyId !== undefined && resolved.apiKeyId !== existing?.apiKeyId;
+
+/** The providers whose key, or the workspace it is used in, is new. */
 const changedProviderKeys = (
-  providers: readonly ProviderConfigInput[],
+  providers: readonly TanStackBYOKProviderConfig[],
   existingConfig: OrgAIConfig | undefined,
 ) => {
   const newKeyProviders = new Set<BYOKProvider>();
   for (const provider of providers) {
-    const existingProvider = existingConfig?.providers.find(
+    const existing = existingConfig?.providers.find(
       (candidate) => candidate.provider === provider.provider,
     );
-    const existingAnthropicWorkspaceId =
-      existingProvider?.provider === "anthropic"
-        ? existingProvider.anthropicWorkspaceId
-        : undefined;
     const workspaceIdChanged =
-      provider.anthropicWorkspaceId !== undefined &&
-      (provider.anthropicWorkspaceId.trim() || undefined) !==
-        existingAnthropicWorkspaceId;
-    if (provider.apiKey || workspaceIdChanged) {
+      provider.provider === "anthropic" &&
+      provider.anthropicWorkspaceId !==
+        (existing?.provider === "anthropic"
+          ? existing.anthropicWorkspaceId
+          : undefined);
+    if (hasNewKey(provider, existing) || workspaceIdChanged) {
       newKeyProviders.add(provider.provider);
     }
   }
@@ -902,7 +920,7 @@ const resolveProviderConfig = ({
       existingProvider?.provider === "anthropic"
         ? existingProvider.anthropicWorkspaceId
         : undefined;
-    let anthropicWorkspaceId = providerInput.apiKey
+    let anthropicWorkspaceId = hasNewKey(key, existingProvider)
       ? undefined
       : existingAnthropicWorkspaceId;
     if (providerInput.anthropicWorkspaceId !== undefined) {
@@ -1144,8 +1162,8 @@ const SETTINGS_PROBE_TIMEOUT_MS = 20_000;
 
 /**
  * Validate a provider API key via the shared lightweight probe
- * (provider's own auth/list-models endpoint). No token cost and
- * avoids per-model quirks like reasoning-model token minimums.
+ * (provider's own auth/list-models endpoint), which is free except on Azure
+ * AI Foundry. The first message is separate: `sendFirstMessages`.
  */
 const validateProviderKey = async (
   providerConfig: TanStackBYOKProviderConfig,
@@ -1178,5 +1196,87 @@ const validateProviderKey = async (
           timeoutMs: SETTINGS_PROBE_TIMEOUT_MS,
         },
   );
+
+type CheckProviderKeysOptions = {
+  newKeyProviders: ReadonlySet<BYOKProvider>;
+  providers: readonly TanStackBYOKProviderConfig[];
+};
+
+/**
+ * The free check of every key first, then a short message with each new key
+ * whose provider supports it, sent once per save. The decision model has its
+ * own check. Both steps here share the deadline of the free check, so the
+ * message adds nothing to the longest wait of a save; where the free checks
+ * used it up, no message is sent.
+ */
+const checkProviderKeys = async ({
+  newKeyProviders,
+  providers,
+}: CheckProviderKeysOptions) => {
+  const startedAt = Temporal.Now.instant().epochMilliseconds;
+  const validationResults = await Promise.all(
+    providers.map(
+      async (providerConfig) =>
+        await validateProviderKey(
+          providerConfig,
+          grantThirdPartyOutboundPermit(),
+        ),
+    ),
+  );
+  const refusedKeys = providerKeyRefusal({
+    providers,
+    results: validationResults,
+  });
+  const timeoutMs =
+    SETTINGS_PROBE_TIMEOUT_MS -
+    (Temporal.Now.instant().epochMilliseconds - startedAt);
+  if (refusedKeys !== null || timeoutMs <= 0) {
+    return { refusedKeys, validationResults };
+  }
+  return {
+    refusedKeys: await sendFirstMessages({
+      providers: providers.filter(({ provider }) =>
+        newKeyProviders.has(provider),
+      ),
+      timeoutMs,
+    }),
+    validationResults,
+  };
+};
+
+const sendFirstMessages = async ({
+  providers,
+  timeoutMs,
+}: {
+  providers: readonly TanStackBYOKProviderConfig[];
+  timeoutMs: number;
+}): Promise<HandlerError | null> => {
+  const messaged = providers.flatMap((providerConfig) =>
+    isFirstMessageProvider(providerConfig.provider) &&
+    providerConfig.apiKey !== undefined
+      ? [
+          {
+            providerConfig,
+            provider: providerConfig.provider,
+            apiKey: providerConfig.apiKey,
+          },
+        ]
+      : [],
+  );
+  return providerKeyRefusal({
+    providers: messaged.map(({ providerConfig }) => providerConfig),
+    results: await Promise.all(
+      messaged.map(
+        async ({ apiKey, provider }) =>
+          await sendFirstMessage({
+            apiKey,
+            permit: grantThirdPartyOutboundPermit(),
+            provider,
+            timeoutMs,
+          }),
+      ),
+    ),
+  });
+};
 
 export default updateAIConfig;

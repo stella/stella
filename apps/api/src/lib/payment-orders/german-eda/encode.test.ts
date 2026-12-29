@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -444,8 +444,8 @@ describe("input the format cannot hold", () => {
   });
 });
 
-test("an accepted text is written whole, and every record has 128 bytes", () => {
-  assertProperty(
+test("an accepted text is written whole, and every record has 128 bytes", async () => {
+  await assertProperty(
     "an accepted text is written whole, and every record has 128 bytes",
     fc.property(
       fc.string({ unit: "binary", minLength: 1, maxLength: 40 }),

@@ -21,6 +21,8 @@ import {
 } from "@stll/ui/select";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { UnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes";
+import { countUnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes.logic";
 import { versionDisplayLabel } from "@/components/versions/version-label";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -661,6 +663,10 @@ const CompareResultView = ({
   } else if (outcome.redlineStatus === "unavailable") {
     outcomeDescription = t("fileDetail.compareRedlineUnavailable");
   }
+  const verified = result.verification.status === "verified";
+  const showVerification =
+    !verified ||
+    countUnresolvedTrackedChanges(result.unresolvedTrackedChanges) === 0;
   const unsupportedCounts = new Map<
     CompareCreatedResult["unsupported"][number]["reason"],
     number
@@ -672,16 +678,16 @@ const CompareResultView = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <ReviewStatusBadge
-          tone={
-            result.verification.status === "verified" ? "success" : "warning"
-          }
-          variant="solid"
-        >
-          {result.verification.status === "verified"
-            ? t("fileDetail.compareVerified")
-            : t("fileDetail.compareUnverified")}
-        </ReviewStatusBadge>
+        {showVerification && (
+          <ReviewStatusBadge
+            tone={verified ? "success" : "warning"}
+            variant="solid"
+          >
+            {verified
+              ? t("fileDetail.compareVerified")
+              : t("fileDetail.compareUnverified")}
+          </ReviewStatusBadge>
+        )}
         {result.unsupported.length > 0 && (
           <ReviewStatusBadge tone="warning" variant="solid">
             {t("fileDetail.compareUnsupported", {
@@ -707,6 +713,11 @@ const CompareResultView = ({
           })}
         </p>
       )}
+
+      <UnresolvedTrackedChanges
+        className="bg-warning/10 text-warning-foreground mt-3 rounded-md p-3 text-xs text-pretty"
+        counts={result.unresolvedTrackedChanges}
+      />
 
       {result.unsupported.length > 0 && (
         <div className="bg-warning/10 mt-3 rounded-md p-3">

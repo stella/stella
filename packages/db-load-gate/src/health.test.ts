@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -118,8 +118,8 @@ describe("fail-closed start decisions", () => {
       });
     }
   }
-  test("combination is permutation independent and worst wins", () => {
-    assertProperty(
+  test("combination is permutation independent and worst wins", async () => {
+    await assertProperty(
       "combination is permutation independent and worst wins",
       fc.property(fc.array(fc.constantFrom(...kinds)), (sequence) => {
         const signals = sequence.map((kind) => reading(50, kind));
@@ -140,8 +140,8 @@ describe("fail-closed start decisions", () => {
       {},
     );
   });
-  test("any index metric sequence starts only above the configured floor", () => {
-    assertProperty(
+  test("any index metric sequence starts only above the configured floor", async () => {
+    await assertProperty(
       "any index metric sequence starts only above the configured floor",
       fc.property(
         fc.integer({ min: 1, max: 100 }),
@@ -232,8 +232,8 @@ describe("critical readings cancel only consecutively", () => {
       ).toBe("continue");
     }
   });
-  test("for every history cancellation happens on the second real hard-floor reading, independently of progress", () => {
-    assertProperty(
+  test("for every history cancellation happens on the second real hard-floor reading, independently of progress", async () => {
+    await assertProperty(
       "for every history cancellation happens on the second real hard-floor reading, independently of progress",
       fc.property(
         fc.integer({ min: 1, max: 100 }),
@@ -585,8 +585,8 @@ describe("adaptive batch bounds and durable hold", () => {
       state: { size: 100, holdCause: "statement_timeout", minSizeTimeouts: 1 },
     });
   });
-  test("a batch that times out on every try stops after a bounded number of timeouts from any size", () => {
-    assertProperty(
+  test("a batch that times out on every try stops after a bounded number of timeouts from any size", async () => {
+    await assertProperty(
       "a batch that times out on every try stops after a bounded number of timeouts from any size",
       fc.property(
         fc.integer({ min: 1, max: 500 }),
@@ -776,8 +776,8 @@ describe("adaptive batch bounds and durable hold", () => {
     expect(resumed.state.holdCount).toBe(0);
     expectLogged(resumed);
   });
-  test("batch size and step ratio stay bounded through any health/duration sequence and configured bounds", () => {
-    assertProperty(
+  test("batch size and step ratio stay bounded through any health/duration sequence and configured bounds", async () => {
+    await assertProperty(
       "batch size and step ratio stay bounded through any health/duration sequence and configured bounds",
       fc.property(
         fc.integer({ min: 1, max: 100 }),
@@ -837,8 +837,8 @@ describe("adaptive batch bounds and durable hold", () => {
       expectLogged(result);
     }
   });
-  test("an admission with no new measurement keeps the size a slow batch earned", () => {
-    assertProperty(
+  test("an admission with no new measurement keeps the size a slow batch earned", async () => {
+    await assertProperty(
       "an admission with no new measurement keeps the size a slow batch earned",
       fc.property(
         fc.integer({ min: 1, max: 10_000_000 }),
@@ -955,8 +955,8 @@ describe("adaptive batch bounds and durable hold", () => {
     expect(isHeldTooLong({ heldSince: null }, 1000, defaultConfig)).toBe(false);
     expect(isHeldTooLong({ heldSince: 1000 }, 999, defaultConfig)).toBe(false);
   });
-  test("busy-only extension and duplicated windows never consume held budget", () => {
-    assertProperty(
+  test("busy-only extension and duplicated windows never consume held budget", async () => {
+    await assertProperty(
       "busy-only extension and duplicated windows never consume held budget",
       fc.property(fc.integer({ min: 1, max: 90 * 60_000 }), (extension) => {
         const heldSince = Temporal.Instant.from(
@@ -980,8 +980,8 @@ describe("adaptive batch bounds and durable hold", () => {
       {},
     );
   });
-  test("held budget matches elapsed nonbusy minutes for arbitrary hold ranges", () => {
-    assertProperty(
+  test("held budget matches elapsed nonbusy minutes for arbitrary hold ranges", async () => {
+    await assertProperty(
       "held budget matches elapsed nonbusy minutes for arbitrary hold ranges",
       fc.property(
         fc.integer({ min: 0, max: 1439 }),
@@ -1026,7 +1026,7 @@ describe("adaptive batch bounds and durable hold", () => {
       {},
     );
   });
-  test("effective growth streak and upper clamp apply to fast healthy batches", () => {
+  test("effective growth streak and upper clamp apply to fast healthy batches", async () => {
     for (const [required, completed, expected] of [
       [1, 0, 1200],
       [5, 2, 1000],
@@ -1041,7 +1041,7 @@ describe("adaptive batch bounds and durable hold", () => {
       expect(result.size).toBe(expected);
       expectLogged(result);
     }
-    assertProperty(
+    await assertProperty(
       "effective growth streak and upper clamp apply to fast healthy batches",
       fc.property(
         fc.integer({ min: 100, max: 20_000 }),

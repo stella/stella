@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { LEGISLATION_WINDOW_DISPOSITION_BASES } from "@stll/api-contract/legislation-expression";
 import { assertProperty } from "@stll/property-testing";
@@ -474,13 +474,13 @@ describe("how adjacent consolidation windows meet", () => {
     }
   });
 
-  test("legislation windows are reported exactly when a day has two texts or a lone day has none", () => {
+  test("legislation windows are reported exactly when a day has two texts or a lone day has none", async () => {
     const window = fc.record({
       opensOn: fc.integer({ min: 0, max: 12 }),
       days: fc.option(fc.integer({ min: 1, max: 8 }), { nil: null }),
     });
     const reached = new Set<boolean>();
-    assertProperty(
+    await assertProperty(
       "legislation windows are reported exactly when a day has two texts or a lone day has none",
       fc.property(fc.array(window, { minLength: 1, maxLength: 5 }), (chain) => {
         // Past every possible start and close, so an open window is seen open.
@@ -532,8 +532,8 @@ describe("a work's whole history, as its publisher states it", () => {
   });
   const MARGIN = 3;
 
-  test("legislation history covers each day from entry into force once", () => {
-    assertProperty(
+  test("legislation history covers each day from entry into force once", async () => {
+    await assertProperty(
       "legislation history covers each day from entry into force once",
       fc.property(history, ({ lengths, lastIsOpen, endTypes }) => {
         let opensOn = MARGIN;
@@ -601,8 +601,8 @@ describe("a work's whole history, as its publisher states it", () => {
       }),
     );
 
-  test("legislation windows settle independently of arrival order", () => {
-    assertProperty(
+  test("legislation windows settle independently of arrival order", async () => {
+    await assertProperty(
       "legislation windows settle independently of arrival order",
       fc.property(arrivals, ({ versions, order }) => {
         const stated = versions.map(

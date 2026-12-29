@@ -22,8 +22,9 @@
  * Checks (`lib/playbook-journey-checks`): every run reaches `completed`;
  * progress accounts for every finding and never stalls at 0; no verdict is
  * `missing`, unfinished or read from a cut document; each tier is one the
- * fixture expects; panel deviations carry a proposed fix; the table's verdict
- * cells hold known tiers that agree with the table run's findings.
+ * fixture expects; panel deviations carry the proposed fix their contract
+ * expects; the table's verdict cells hold known tiers that agree with the table
+ * run's findings.
  *
  * Usage (from apps/api, with the stack up):
  *   bun evals/e2e/playbook-journey.ts [--api-url http://localhost:3001]
@@ -45,6 +46,7 @@ import {
   checkBadges,
   checkFindings,
   checkRunProgress,
+  citedBlockIds,
   pollOf,
   runDetailSchema,
 } from "../lib/playbook-journey-checks";
@@ -54,9 +56,9 @@ import type {
   RunPoll,
 } from "../lib/playbook-journey-checks";
 import {
+  EXPECTED_FIXES,
   EXPECTED_REFERENCE_TIERS,
   EXPECTED_TIERS,
-  FIX_EXPECTED_POSITION_IDS,
   fixtureDocx,
   JOURNEY_CONTRACT,
   JOURNEY_DOCUMENTS,
@@ -432,14 +434,18 @@ type RunReport = {
   contract: JourneyContract;
   runId: string | null;
   status: string | null;
-  verdicts: { position: string; verdict: string | null }[];
+  verdicts: {
+    position: string;
+    verdict: string | null;
+    citedBlockIds: string[];
+  }[];
   problems: string[];
 };
 
 const expectedFor = (contract: JourneyContract): ExpectedTiers => ({
   byPositionId: EXPECTED_TIERS[contract],
   reference: EXPECTED_REFERENCE_TIERS,
-  fixPositionIds: FIX_EXPECTED_POSITION_IDS,
+  fixByPositionId: EXPECTED_FIXES[contract],
 });
 
 const summarize = (
@@ -450,6 +456,7 @@ const summarize = (
   verdicts: detail.findings.map((finding) => ({
     position: finding.positionTitle,
     verdict: finding.payload.finding.verdict,
+    citedBlockIds: citedBlockIds(finding),
   })),
 });
 

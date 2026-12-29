@@ -162,7 +162,12 @@ test("formatting previews canonical Markdown and accepts through the revision bo
   await waitFor(() =>
     expect(view.getByRole("button", { name: "Accept" })).toBeTruthy(),
   );
-  expect(view.container.querySelector("ins")?.textContent).toBe("**old text**");
+  await waitFor(() =>
+    expect(
+      view.container.querySelector('[data-streamdown="strong"]')?.textContent,
+    ).toBe("old text"),
+  );
+  expect(view.container.querySelector("del,ins")).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Accept" }));
   await waitFor(() => expect(refreshed).toBe(1));
   expect(
@@ -321,7 +326,15 @@ test("confirming a changed link explicitly sets its destination in the preview a
     expect(view.getByRole("button", { name: "Accept" })).toBeTruthy(),
   );
   expect(view.container.querySelector("ins")?.textContent).toBe(
-    "[old text](<https://updated.test/>)",
+    "https://updated.test/",
+  );
+  expect(view.container.querySelector("del")?.textContent).toBe(
+    "https://example.test",
+  );
+  await waitFor(() =>
+    expect(view.container.querySelector("a")?.textContent).toContain(
+      "old text",
+    ),
   );
   fireEvent.click(view.getByRole("button", { name: "Accept" }));
   await waitFor(() =>
@@ -422,7 +435,11 @@ test.each([
     await waitFor(() =>
       expect(view.getByRole("button", { name: "Accept" })).toBeTruthy(),
     );
-    const replacement = view.container.querySelector("ins")?.textContent;
+    await waitFor(() =>
+      expect(view.container.querySelector("p[dir]")?.textContent).toBe("Email"),
+    );
+    expect(view.container.querySelector("a")).toBeNull();
+    const replacement = view.container.querySelector("p[dir]")?.textContent;
     expect(replacement).toBe("Email");
     if (typeof replacement !== "string") {
       return;

@@ -13,6 +13,8 @@ import {
   CHAT_THREAD_CONTEXT_MODE,
   type ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import { lifecycleIn } from "@/api/db/literal-comparison";
@@ -25,6 +27,7 @@ import {
   loadWindowedThreadHistory,
 } from "@/api/handlers/chat/history-window";
 import type { ChatHistorySnapshot } from "@/api/handlers/chat/history-window";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import {
   resolveSendThreadFields,
   resolveSendThreadSkill,
@@ -328,6 +331,8 @@ type ChatThreadRecord = {
 };
 
 type LoadThreadProps = {
+  /** What the sender holds of the thread; `stored` never inserts one. */
+  expectedThread: ChatThreadExpectation | undefined;
   caseLawDb?: Parameters<typeof readChatCopyProjection>[0]["caseLawDb"];
   initialActiveSkill?: ChatSendRequest["activeSkill"];
   /**
@@ -387,6 +392,7 @@ type LoadThreadAttemptProps = LoadThreadProps & {
 const loadThreadAttempt = async ({
   claimAttempt,
   caseLawDb,
+  expectedThread,
   initialActiveSkill,
   initialDataWorkspaceIds,
   initialContextMatterIds,
@@ -609,6 +615,7 @@ const loadThreadAttempt = async ({
       return await loadThreadAttempt({
         caseLawDb,
         claimAttempt: claimAttempt + 1,
+        expectedThread,
         initialActiveSkill,
         initialDataWorkspaceIds,
         initialContextMatterIds,
@@ -656,6 +663,12 @@ const loadThreadAttempt = async ({
         return Result.ok(retried);
       }
       return Result.ok(opened);
+    }
+    // Nothing is inserted on this path, so a thread deleted after the lookup
+    // cannot come back either: the turn's acceptance locks the row and refuses
+    // one that is gone (`takePlannedThreadOnTx`).
+    if (expectedThread === CHAT_THREAD_EXPECTATION.stored) {
+      return Result.err(chatThreadNotFound());
     }
 
     const fields = resolveSendThreadFields({
@@ -717,12 +730,7 @@ const loadThreadAttempt = async ({
         }
         return Result.ok(opened);
       }
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          message: "Chat thread not found",
-        }),
-      );
+      return Result.err(chatThreadNotFound());
     }
 
     return Result.ok<ChatThreadState>({

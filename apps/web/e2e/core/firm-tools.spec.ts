@@ -56,6 +56,10 @@ test(
       path: `/v1${BILLING_DRAFTS}`,
     });
     await page.goto("/settings/organization/models", { waitUntil: "commit" });
+    const draftSettings = page.getByRole("button", {
+      name: /^Draft invoices with AI (On|Off)$/u,
+    });
+    await draftSettings.click(ready);
     const drafts = page.getByRole("switch", {
       exact: true,
       name: "Write drafts with AI",
@@ -108,6 +112,7 @@ test(
     await expect(ledes).toBeEnabled(ready);
 
     await page.reload({ waitUntil: "commit" });
+    await draftSettings.click(ready);
     await expect(drafts).not.toBeChecked(ready);
     await chooseClient(client.displayName);
     await expect(ledes).toBeChecked(ready);
@@ -152,6 +157,10 @@ test(
       await expect(tool(name)).toBeChecked({ checked, ...ready });
       await expect(tool(name)).toBeEnabled(ready);
     };
+    const otherCountries = page.getByRole("button", {
+      name: /^[0-9]+ more in other countries$/u,
+    });
+    await otherCountries.click(ready);
     await turn(KEPT_TOOL, true);
     await turn(MISTAKEN_TOOL, true);
     await turn(MISTAKEN_TOOL, false);
@@ -161,6 +170,9 @@ test(
       tool(KEPT_TOOL),
       "the tool turned on first stays on",
     ).toBeChecked(ready);
+    await expect(tool(KEPT_TOOL)).toBeVisible(ready);
+    await otherCountries.click(ready);
+    await expect(tool(MISTAKEN_TOOL)).toBeVisible(ready);
     await expect(tool(MISTAKEN_TOOL)).not.toBeChecked();
     expect(await toolsOn(colleague.api)).toEqual(
       [...before, KEPT_TOOL].toSorted(),

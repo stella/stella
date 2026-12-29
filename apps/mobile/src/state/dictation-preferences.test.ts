@@ -7,6 +7,7 @@ import {
   chosenModelId,
   DEFAULT_DICTATION_PREFERENCES,
   forgetDictationPreferences,
+  needsModelPicker,
   readDictationChoice,
   readDictationPreferences,
   shownModel,
@@ -176,6 +177,22 @@ describe("dictation preferences", () => {
     const picked = { ...DEFAULT_DICTATION_PREFERENCES, modelId: "m" };
     expect(chosenModelId(picked)).toBe("m");
     expect(chosenModelId(DEFAULT_DICTATION_PREFERENCES)).toBeUndefined();
+  });
+
+  test("the model picker keeps an explicit choice when Automatic cannot use the only model", () => {
+    const standard = { id: "standard" };
+    expect(needsModelPicker([standard], standard.id, standard.id)).toBe(true);
+    const retaining = { id: "other", retainsData: true };
+    expect(needsModelPicker([standard], standard.id, null)).toBe(false);
+    expect(needsModelPicker([standard], standard.id, "withdrawn-id")).toBe(
+      true,
+    );
+    expect(needsModelPicker([retaining], null, null)).toBe(true);
+    expect(needsModelPicker([standard, retaining], standard.id, null)).toBe(
+      true,
+    );
+    expect(needsModelPicker([], null, standard.id)).toBe(true);
+    expect(needsModelPicker([], null, null)).toBe(false);
   });
 
   test("settings show the picked model and where it stands in the list", () => {

@@ -447,7 +447,22 @@ for (const task of ["typecheck", "lint", "test"]) {
       expect(localReplay.code).toBe(0);
       expect(localReplay.stdout).toContain("cache hit");
       expect(uploads).toBe(1);
+      // A cache server that did not start exports no connection settings.
+      const serverless = {
+        TURBO_API: undefined,
+        TURBO_TEAM: undefined,
+        TURBO_TOKEN: undefined,
+      };
+      for (const mode of ["local:rw,remote:rw", "local:rw,remote:r"]) {
+        write("packages/example/source.ts", `without a server, ${mode}`);
+        const alone = await run([], { ...serverless, TURBO_CACHE: mode });
+        expect(alone.code, alone.stderr).toBe(0);
+        expect(alone.stdout).toContain("cache miss");
+        expect(alone.stdout).toContain("fixture proven result");
+        expect(uploads).toBe(1);
+      }
       write("packages/example/source.ts", "failure");
+      expect((await run([], serverless)).code).not.toBe(0);
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const failed = await run([]);
         expect(failed.code).not.toBe(0);

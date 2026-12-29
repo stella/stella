@@ -79,6 +79,30 @@ describe("DottedDetail", () => {
     ).toBe(DETAIL);
   });
 
+  test("a list keeps its items outside the card description", async () => {
+    const view = render(
+      <DottedDetail
+        structured
+        title={TITLE}
+        detail={
+          <ul>
+            <li>{DETAIL}</li>
+          </ul>
+        }
+      >
+        {WORDS}
+      </DottedDetail>,
+    );
+    const page = within(view.baseElement);
+    await act(async () => {
+      fireEvent.click(page.getByRole("button", { name: WORDS }));
+    });
+    const card = await page.findByRole("dialog", { name: TITLE });
+    expect(card.hasAttribute("aria-describedby")).toBe(false);
+    const list = within(card).getByRole("list");
+    expect(within(list).getByRole("listitem").textContent).toBe(DETAIL);
+  });
+
   test("the card's text can be selected, unlike a tooltip's", async () => {
     const { page, words } = mount();
     await act(async () => {

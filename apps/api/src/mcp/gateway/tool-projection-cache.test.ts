@@ -1,7 +1,7 @@
 import type { Tool as McpTool } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -177,9 +177,9 @@ describe("tools/list projection cache", () => {
     }
   });
 
-  test("any sequence of hidden sets is served exactly as a cold process would serve it", () => {
+  test("any sequence of hidden sets is served exactly as a cold process would serve it", async () => {
     const descriptor = fc.constantFrom(...REGISTERED_MCP_TOOL_NAMES);
-    assertProperty(
+    await assertProperty(
       "any sequence of hidden sets is served exactly as a cold process would serve it",
       fc.property(
         fc.array(fc.uniqueArray(descriptor, { maxLength: 6 }), {

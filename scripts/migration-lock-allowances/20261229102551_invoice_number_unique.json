@@ -1,0 +1,3 @@
+{
+  "create-index": "Runs only while invoices is empty on disk and lacks the index, as in a new database, under 1s lock_timeout and 5s statement_timeout. A table that has the index, or has rows, is not locked."
+}

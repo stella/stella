@@ -157,7 +157,7 @@ import {
   type ReferenceNameLookup,
   ReferencePassageList,
 } from "@/components/ai-suggestions/review-position-row";
-import { RedlinePreview } from "@/components/ai-suggestions/review-redline-preview";
+import { ReviewRedlines } from "@/components/ai-suggestions/review-redline-preview";
 import {
   acceptedInDraftOf,
   getReviewFocusedId,
@@ -168,7 +168,6 @@ import type {
   ReviewSeverityKey,
   ReviewSuggestion,
 } from "@/components/ai-suggestions/review-store";
-import { summarizeOperation } from "@/components/ai-suggestions/review-suggestion-builder";
 import {
   isDealBreakingSeverity,
   isNegotiableVerdict,
@@ -2020,7 +2019,7 @@ const ResultsView = ({
   onScrollToBlock,
 }: ResultsViewProps) => {
   const t = useTranslations();
-  const { findingLabel } = useReviewLabels();
+  const { findingHeaderLabel } = useReviewLabels();
   const results = buildReviewResultItems({
     positions: basis.positions,
     findings,
@@ -2137,7 +2136,8 @@ const ResultsView = ({
     if (marginMode) {
       const { anchored, unanchored } = buildMarginNotes({
         results,
-        findingLabel: (finding) => findingLabel(finding, basis.perspective),
+        findingLabel: (finding) =>
+          findingHeaderLabel(finding, basis.perspective),
         insufficientEvidenceLabel: t("inspector.review.insufficientEvidence"),
       });
       return (
@@ -3799,29 +3799,6 @@ const WhyDisclosure = ({
   );
 };
 
-const ReviewRedlines = ({
-  suggestion,
-  rejected,
-}: {
-  suggestion: ReviewSuggestion;
-  rejected: boolean;
-}) =>
-  (suggestion.reviewPreviews ?? [suggestion.preview]).map((preview, index) => {
-    const operation = suggestion.reviewBatch?.at(index);
-    return (
-      <RedlinePreview
-        key={operation?.id ?? suggestion.id}
-        preview={preview}
-        rejected={rejected}
-        srSummary={
-          operation === undefined
-            ? suggestion.summary
-            : summarizeOperation(operation)
-        }
-      />
-    );
-  });
-
 type ReviewCardActionsProps = {
   item: ReviewResultItem;
   suggestion: ReviewSuggestion | undefined;
@@ -4609,7 +4586,7 @@ const ChatSuggestionsSection = ({
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
           <Heading level={3} tone="muted" variant="note">
-            {t("inspector.review.fromChat")}
+            {t("common.fromChat")}
           </Heading>
           <span className="text-foreground-ghost text-xs tabular-nums">
             {format.number(visible.length)}
@@ -4751,7 +4728,10 @@ const ChatSuggestionCard = ({
             size="sm"
             variant="ghost"
           >
-            {t("inspector.review.showInDocument")}
+            {status === "pending" &&
+            members.some((member) => member.previewRefused === true)
+              ? t("caseLaw.viewer.goToParagraph", { count: 1 })
+              : t("inspector.review.showInDocument")}
           </Button>
         </section>
       </div>

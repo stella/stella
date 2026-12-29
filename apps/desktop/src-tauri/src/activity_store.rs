@@ -56,6 +56,34 @@ fn mark_outages_deleted(root: &Path) {
 }
 
 #[derive(Serialize, Deserialize)]
+// Keep the original format until a refusal closes a batch. Older readers
+// reject the new shape as incompatible rather than silently dropping it.
+#[serde(untagged)]
+enum StoredBatches {
+  Open(ActivityPendingBatch),
+  WithClosed {
+    open: Option<ActivityPendingBatch>,
+    closed: Vec<ActivityPendingBatch>,
+  },
+}
+
+impl StoredBatches {
+  fn split(self) -> (Option<ActivityPendingBatch>, Vec<ActivityPendingBatch>) {
+    match self {
+      Self::Open(batch) => (Some(batch), vec![]),
+      Self::WithClosed { open, closed } => (open, closed),
+    }
+  }
+
+  fn open(&self) -> Option<&ActivityPendingBatch> {
+    match self {
+      Self::Open(batch) => Some(batch),
+      Self::WithClosed { open, .. } => open.as_ref(),
+    }
+  }
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ActivityDayFile {
   segments: Vec<ActivitySegment>,
@@ -67,7 +95,7 @@ struct ActivityDayFile {
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   skipped: Vec<String>,
   #[serde(default)]
-  pending_batch: Option<ActivityPendingBatch>,
+  pending_batch: Option<StoredBatches>,
   /// Files written before gaps were kept have none.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   gaps: Vec<ActivityGap>,
@@ -114,30 +142,38 @@ pub(crate) fn day_file_data_map_samples(
   manual_assignments: Vec<ActivityManualAssignment>,
   drafted_entries: Vec<ActivityDraftedEntry>,
 ) -> Vec<serde_json::Value> {
-  let day = ActivityDayFile {
+  let mut day = ActivityDayFile {
     segments,
     drafted_entries,
     manual_assignments,
     skipped: vec!["matter-1".into()],
-    pending_batch: Some(ActivityPendingBatch {
+    pending_batch: Some(StoredBatches::Open(ActivityPendingBatch {
       idempotency_key: "batch".into(),
       entries: serde_json::Value::Array(Vec::new()),
       ranges: vec![vec![crate::activity::ActivityRange {
         start: "2026-01-01T00:00:00Z".into(),
         end: "2026-01-01T00:01:00Z".into(),
       }]],
-    }),
+    })),
     gaps,
     scrub_version: SCRUB_VERSION,
     extra: BTreeMap::new(),
   };
-  vec![serde_json::to_value(day).expect("a day file serializes")]
+  let original = serde_json::to_value(&day).expect("a day file serializes");
+  let batch = day.pending_batch.take().unwrap().split().0.unwrap();
+  day.pending_batch = Some(StoredBatches::WithClosed {
+    open: Some(batch.clone()),
+    closed: vec![batch],
+  });
+  vec![original, serde_json::to_value(day).unwrap()]
 }
 
 enum PendingMutation<'a> {
   Preserve,
   Reserve(&'a ActivityPendingBatch),
   Cancel(&'a str),
+  Close(&'a str),
+  Dismiss(&'a str),
   Finish(&'a [ActivityDraftedEntry]),
 }
 
@@ -509,15 +545,38 @@ impl ActivityStore {
       .load::<ActivityDayFile>()?
       .unwrap_or_else(ActivityDayFile::empty);
     day.bring_current();
-    let saved_pending = day.pending_batch.clone();
+    let (saved_pending, mut closed) = day
+      .pending_batch
+      .take()
+      .map(StoredBatches::split)
+      .unwrap_or_default();
     update(&mut day);
-    day.pending_batch = match pending {
+    let open = match pending {
       PendingMutation::Preserve => saved_pending,
       PendingMutation::Reserve(pending) => {
-        if saved_pending.as_ref().is_some_and(|saved| saved != pending) {
+        if closed
+          .iter()
+          .any(|batch| batch.idempotency_key == pending.idempotency_key)
+          || saved_pending.as_ref().is_some_and(|saved| saved != pending)
+        {
           return Err("another activity batch is pending".into());
         }
         Some(pending.clone())
+      }
+      PendingMutation::Close(key) => {
+        let batch = saved_pending
+          .filter(|batch| batch.idempotency_key == key)
+          .ok_or("activity batch key does not match")?;
+        closed.push(batch);
+        None
+      }
+      PendingMutation::Dismiss(key) => {
+        let batch = closed
+          .iter_mut()
+          .find(|batch| batch.idempotency_key == key)
+          .ok_or("activity batch key does not match")?;
+        batch.entries = serde_json::json!([]);
+        saved_pending
       }
       PendingMutation::Cancel(key) => {
         if saved_pending
@@ -547,6 +606,11 @@ impl ActivityStore {
         day.drafted_entries = entries.to_vec();
         None
       }
+    };
+    day.pending_batch = if closed.is_empty() {
+      open.map(StoredBatches::Open)
+    } else {
+      Some(StoredBatches::WithClosed { open, closed })
     };
     if day.segments.is_empty()
       && day.drafted_entries.is_empty()
@@ -607,8 +671,30 @@ impl ActivityStore {
       self
         .day_file(date)
         .load_checked::<ActivityDayFile>()?
-        .and_then(|day| day.pending_batch),
+        .and_then(|day| day.pending_batch?.split().0),
     )
+  }
+
+  pub fn closed_batches(
+    &self,
+    date: NaiveDate,
+  ) -> Result<Vec<ActivityPendingBatch>, String> {
+    Ok(
+      self
+        .day_file(date)
+        .load::<ActivityDayFile>()?
+        .and_then(|day| day.pending_batch)
+        .map(|batches| batches.split().1)
+        .unwrap_or_default(),
+    )
+  }
+
+  pub fn close_batch(&self, date: NaiveDate, key: &str) -> Result<(), String> {
+    self.mutate_day(date, PendingMutation::Close(key), |_| {})
+  }
+
+  pub fn dismiss_batch(&self, date: NaiveDate, key: &str) -> Result<(), String> {
+    self.mutate_day(date, PendingMutation::Dismiss(key), |_| {})
   }
 
   pub fn save_pending(
@@ -741,7 +827,15 @@ impl ActivityStore {
     let mut pending = Vec::new();
     for date in self.day_dates().map_err(EncryptedReadError::Unavailable)? {
       match self.day_file(date).load_checked::<ActivityDayFile>() {
-        Ok(Some(day)) if day.pending_batch.is_some() => pending.push(date),
+        Ok(Some(day))
+          if day
+            .pending_batch
+            .as_ref()
+            .and_then(StoredBatches::open)
+            .is_some() =>
+        {
+          pending.push(date)
+        }
         Ok(_) => {}
         Err(EncryptedReadError::Unreadable(_)) if date < earliest => {}
         Err(error) => return Err(error),
@@ -1474,6 +1568,58 @@ mod tests {
         end: recorded.end.to_rfc3339(),
       }]],
     }
+  }
+
+  #[test]
+  fn closed_batch_survives_restart_and_old_readers_leave_it_alone() {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PreviousDay {
+      pending_batch: Option<ActivityPendingBatch>,
+    }
+    let (store, root) = store();
+    let day = date(1);
+    let mut batch = pending();
+    batch.entries =
+      serde_json::json!([{"matterId":"private-matter","narrative":"private-title"}]);
+    let key = &batch.idempotency_key;
+    store.save_pending(day, &batch).unwrap();
+    let file = store.day_file(day);
+    assert_eq!(
+      file.load::<PreviousDay>().unwrap().unwrap().pending_batch,
+      Some(batch.clone())
+    );
+    assert!(store.close_batch(day, "other").is_err());
+    store.close_batch(day, key).unwrap();
+    let reopened = ActivityStore::new(store.key, root.clone());
+    assert_eq!(reopened.load_pending(day).unwrap(), None);
+    assert_eq!(reopened.closed_batches(day).unwrap(), vec![batch.clone()]);
+    assert!(reopened.pending_dates(NaiveDate::MIN).unwrap().is_empty());
+    let bytes = fs::read(file.path()).unwrap();
+    assert!(matches!(
+      file.load_checked::<PreviousDay>(),
+      Err(EncryptedReadError::Incompatible(_))
+    ));
+    assert_eq!(fs::read(file.path()).unwrap(), bytes);
+    assert!(reopened.save_pending(day, &batch).is_err());
+    let mut next = pending();
+    next.idempotency_key = "new-key".into();
+    reopened.save_pending(day, &next).unwrap();
+    reopened.dismiss_batch(day, key).unwrap();
+    assert_eq!(reopened.load_pending(day).unwrap(), Some(next.clone()));
+    reopened.cancel_pending(day, &next.idempotency_key).unwrap();
+    let raw = file.load::<serde_json::Value>().unwrap().unwrap();
+    assert_eq!(
+      raw["pendingBatch"]["closed"],
+      serde_json::json!([{"idempotencyKey":key,"entries":[],"ranges":batch.ranges}])
+    );
+    assert!(!raw.to_string().contains("private-"));
+    assert!(matches!(
+      file.load_checked::<PreviousDay>(),
+      Err(EncryptedReadError::Incompatible(_))
+    ));
+    reopened.delete_day(day).unwrap();
+    ActivityStore::remove(&root).unwrap();
   }
 
   #[test]

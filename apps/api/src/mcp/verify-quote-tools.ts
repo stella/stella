@@ -189,7 +189,8 @@ const handleVerifyQuote: TypedMcpToolHandler<
     context.testDependencies?.readGatedDecisionWithDocument ??
     defaultReadGatedDecisionWithDocument
   )({
-    caseLawDb: caseLawPublicReadDb,
+    caseLawDb:
+      context.testDependencies?.caseLawPublicReadDb ?? caseLawPublicReadDb,
     locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
     citationsCursor: null,
     caller: "attributed",

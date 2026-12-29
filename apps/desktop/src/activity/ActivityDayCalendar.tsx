@@ -16,6 +16,7 @@ import type {
   DesktopTimeEntryMatterCandidate,
 } from "@stll/api-contract/desktop-time-entries";
 import { Temporal } from "@stll/time";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DayCalendar } from "@stll/ui/day-calendar";
 import type {
@@ -28,9 +29,11 @@ import type {
   DayCalendarGranularity,
   DayCalendarRange,
 } from "@stll/ui/day-calendar.logic";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
+import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import {
   Select,
   SelectItem,
@@ -64,9 +67,9 @@ import {
   undoneBillable,
 } from "./activity-calendar-logic";
 import type {
-  ActivityBlock,
   ActivitySuggestion,
   BillableState,
+  DraftedRange,
   SuggestionSummary,
 } from "./activity-calendar-logic";
 import { calendarDate, MINUTE_MS, timedSegments } from "./activity-logic";
@@ -190,7 +193,7 @@ type Submission =
   | ({ type: "retry" } & PendingBatch)
   | { type: "saved"; count: number };
 export type ActivityReviewStatus = Submission["type"];
-type DraftedEntries = ActivityDaySnapshot["draftedEntries"];
+type DraftedEntries = DraftedRange[];
 
 /** Why nothing on the day can change now, if anything stops it. While
  * Activity cannot record, its history is read-only: every action that
@@ -379,23 +382,128 @@ const CalendarOptions = ({
   );
 };
 
+type StoredBatch = NonNullable<ActivityDaySnapshot["pendingBatch"]>;
+
+// The command resolves only after the day file is written. Apply the same
+// change here even when the subsequent snapshot is delayed or unavailable.
+function useClosedBatches(
+  snapshot: ActivityDaySnapshot,
+  readId: number,
+  onReview: () => void,
+) {
+  // A fresh read always wins, including after history is cleared.
+  const [updates, setUpdates] = useKeyedState<ReadonlyMap<string, StoredBatch>>(
+    `${snapshot.date}:${readId}`,
+    () => new Map(),
+  );
+  const remember = (batch: StoredBatch) =>
+    setUpdates((current) => new Map(current).set(batch.idempotencyKey, batch));
+  const merged = new Map(
+    snapshot.closedBatches?.map((batch) => [batch.idempotencyKey, batch]),
+  );
+  for (const [key, batch] of updates) {
+    merged.set(key, batch);
+  }
+  const batches = [...merged.values()];
+  return {
+    batches,
+    onReview,
+    onClosed: ({ idempotencyKey, items }: PendingBatch) =>
+      remember({
+        idempotencyKey,
+        entries: items.map((item) => item.entry),
+        ranges: items.map((item) => item.ranges),
+      }),
+    dismiss: async (batch: StoredBatch) => {
+      await invoke("activity_dismiss_closed_batch", {
+        date: snapshot.date,
+        idempotencyKey: batch.idempotencyKey,
+      });
+      remember({ ...batch, entries: [] });
+    },
+  };
+}
+type ClosedReview = ReturnType<typeof useClosedBatches>;
+const ClosedBatches = ({ closed }: { closed: ClosedReview }) => {
+  const t = useTranslations("activity");
+  const minutes = useMinutesLabel();
+  const batches = closed.batches.filter((batch) => batch.entries.length > 0);
+  if (batches.length === 0) {
+    return null;
+  }
+  return (
+    <ScrollArea axis="vertical" className="h-auto max-h-44 shrink-0">
+      <section className="space-y-2 text-sm" aria-label={t("batchClosed")}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status">{t("batchClosed")}</span>
+          <Button size="sm" variant="outline" onClick={closed.onReview}>
+            {t("batchCheck")}
+          </Button>
+        </div>
+        {batches.map((batch) => (
+          <div
+            key={batch.idempotencyKey}
+            className="flex flex-wrap items-center justify-between gap-2"
+          >
+            <ul className="min-w-0 flex-1">
+              {/* A confirmed batch is immutable. Its request key and slot
+                 identify each entry even when two descriptions match. */}
+              {Array.from(batch.entries.entries(), ([slot, entry]) => (
+                <li
+                  className="wrap-anywhere"
+                  key={`${batch.idempotencyKey}:${slot}`}
+                >
+                  <bdi>{entry.narrative}</bdi> ·{" "}
+                  {minutes(entry.durationMinutes)}
+                </li>
+              ))}
+            </ul>
+            <DestructiveConfirm
+              title={t("batchDismiss")}
+              description={t("batchDismissDetails")}
+              cancelLabel={t("cancel")}
+              confirmLabel={t("batchDismiss")}
+              describeFailure={() => t("skipFailed")}
+              onConfirm={async () => {
+                await closed.dismiss(batch);
+                return "done";
+              }}
+              trigger={
+                <Button size="sm" variant="ghost">
+                  {t("batchDismiss")}
+                </Button>
+              }
+            />
+          </div>
+        ))}
+      </section>
+    </ScrollArea>
+  );
+};
+
 type SubmissionFeedbackProps = {
+  closed: ClosedReview;
   submission: Submission;
   errorMessage: string | null;
   onRetry: () => void;
 };
 
 export const SubmissionFeedback = ({
+  closed,
   submission,
   errorMessage,
   onRetry,
 }: SubmissionFeedbackProps) => {
   const t = useTranslations("activity");
+  const message =
+    errorMessage ??
+    (submission.type === "retry" ? t("batchUnconfirmed") : null);
   return (
     <>
-      {errorMessage ? (
+      <ClosedBatches closed={closed} />
+      {message ? (
         <p role="alert" className="text-destructive text-sm">
-          {errorMessage}
+          {message}
         </p>
       ) : null}
       {submission.type === "saved" ? (
@@ -411,7 +519,8 @@ export const SubmissionFeedback = ({
             disabledReason={t("creatingDrafts")}
             onClick={onRetry}
           >
-            {t("pendingRetry")}
+            {t("retry")}
+            <span className="sr-only"> · {t("timeEntries")}</span>
           </Button>
         </div>
       ) : null}
@@ -449,7 +558,7 @@ type SuggestionAcceptanceInput = {
   timeZone: string;
   onSaved: (
     suggestion: ActivitySuggestion,
-    items: readonly BatchItem[],
+    items: readonly BatchItem[] | null,
   ) => void;
 };
 
@@ -530,7 +639,8 @@ const suggestionAcceptance = ({
   /** A saved entry takes its edits with it: time the row gains later is
    * new work and starts from the template. */
   const afterSaved =
-    (suggestion: ActivitySuggestion) => (items: readonly BatchItem[]) => {
+    (suggestion: ActivitySuggestion) =>
+    (items: readonly BatchItem[] | null) => {
       narratives.forget(suggestion);
       onSaved(suggestion, items);
     };
@@ -538,6 +648,7 @@ const suggestionAcceptance = ({
 };
 
 type DaySessionOptions = {
+  readId?: number;
   snapshot: ActivityDaySnapshot;
   onReviewStatusChange: (status: ActivityReviewStatus) => void;
   /** Opens the member's own time for the day in stella web. */
@@ -551,26 +662,59 @@ type DaySessionOptions = {
  * view is the same change in the other.
  */
 export function useActivityDaySession({
-  snapshot,
+  readId = 0,
+  snapshot: source,
   onReviewStatusChange,
   onOpenDayTime,
 }: DaySessionOptions) {
   const t = useTranslations("activity");
   const nowMs = Temporal.Now.instant().epochMilliseconds;
+  const closed = useClosedBatches(source, readId, onOpenDayTime);
+  const snapshot = { ...source, closedBatches: closed.batches };
   const [localDrafts, setLocalDrafts] = useState<DraftedEntries>([]);
+  /** What the member already recorded on the day, on any device. An entry
+   * this computer created that the day no longer holds lets its recorded
+   * work be reviewed again. */
+  const elsewhere = useRecordedElsewhere(
+    snapshot,
+    onOpenDayTime,
+    setLocalDrafts,
+  );
   const { submission, submitBatch, errorMessage } = useBatchSubmission({
     date: snapshot.date,
     pendingBatch: snapshot.pendingBatch,
+    onClosed: closed.onClosed,
     onReviewStatusChange,
-    onDrafted: (drafted) =>
-      setLocalDrafts((current) => [...current, ...drafted]),
+    onDrafted: (drafted) => {
+      setLocalDrafts((current) => [...current, ...drafted]);
+      elsewhere.onRetry();
+    },
   });
   const skips = useSkippedRows(snapshot);
   /** Matters the member chose from search, whose billing default is read
    * for the day. */
   const [chosenMatterIds, setChosenMatterIds] = useState<readonly string[]>([]);
+  const savedIds = new Set(
+    [...snapshot.draftedEntries, ...localDrafts].map(({ entryId }) => entryId),
+  );
+  const savedMatterIds =
+    elsewhere.dayEntries.type === "ready"
+      ? elsewhere.dayEntries.entries
+          .filter(
+            ({ id, splitFrom }) =>
+              savedIds.has(id) ||
+              (splitFrom !== null && savedIds.has(splitFrom)),
+          )
+          .map(({ matterId }) => matterId)
+      : [];
   const review = useDayReview({
-    chosenMatterIds,
+    chosenMatterIds: [
+      ...new Set([
+        ...chosenMatterIds,
+        ...savedMatterIds,
+        ...localDrafts.flatMap(({ saved }) => (saved ? [saved.matterId] : [])),
+      ]),
+    ],
     leftOut: skips.leftOut,
     localDrafts,
     nowMs,
@@ -601,7 +745,9 @@ export function useActivityDaySession({
       date: snapshot.date,
       timeZone,
       onSaved: (suggestion, items) => {
-        review.learning.learnFrom(suggestion, items);
+        if (items !== null) {
+          review.learning.learnFrom(suggestion, items);
+        }
         onSaved(suggestion);
       },
     });
@@ -612,14 +758,6 @@ export function useActivityDaySession({
       skips.set(suggestion.id, true);
     }
   };
-  /** What the member already recorded on the day, on any device. An entry
-   * this computer created that the day no longer holds lets its recorded
-   * work be reviewed again. */
-  const elsewhere = useRecordedElsewhere(
-    snapshot,
-    onOpenDayTime,
-    setLocalDrafts,
-  );
   const restore = (id: string) => skips.set(id, false);
   /** Files the entry under `matter`. Codes follow the matter's billing
    * format, so a new matter drops them until it is drafted again. Billing
@@ -643,6 +781,7 @@ export function useActivityDaySession({
   };
   return {
     acceptance,
+    closed,
     chooseMatter,
     billing: entryBilling(review.candidates),
     drafting,
@@ -727,7 +866,6 @@ export const ActivityDayCalendar = ({
 
   const rangeSuggestion = ({ id, range }: RangeCard) =>
     manualSuggestion({
-      drafted: review.draftedEntries,
       id,
       range,
       segments: day.segments,
@@ -770,6 +908,8 @@ export const ActivityDayCalendar = ({
     sourceAppVisuals: snapshot.sourceAppVisuals,
     rangeSelection: editable,
     draftedEntries: review.draftedEntries,
+    dayEntries: elsewhere.dayEntries,
+    openMatters: review.entryMatters,
     suggestions,
     narrativeFor: (suggestion) => narratives.editFor(suggestion).narrative,
     onActivate: (suggestion) => open({ id: suggestion.id, type: "suggestion" }),
@@ -868,6 +1008,7 @@ export const ActivityDayCalendar = ({
       <MatterLearningNotice learning={review.learning} day={day} />
       <CalendarEventsNotice calendar={calendar} />
       <SubmissionFeedback
+        closed={session.closed}
         submission={submission}
         errorMessage={errorMessage}
         onRetry={() => {
@@ -1346,6 +1487,8 @@ type CalendarColumnsOptions = {
   sourceAppVisuals: ActivityDaySnapshot["sourceAppVisuals"];
   rangeSelection: boolean;
   draftedEntries: DraftedEntries;
+  dayEntries: DayEntriesRead;
+  openMatters: ReadonlyMap<string, DesktopTimeEntryMatterCandidate>;
   suggestions: readonly ActivitySuggestion[];
   narrativeFor: (suggestion: ActivitySuggestion) => string;
   onActivate: (suggestion: ActivitySuggestion) => void;
@@ -1370,6 +1513,8 @@ function useCalendarColumns({
   sourceAppVisuals,
   rangeSelection,
   draftedEntries,
+  dayEntries,
+  openMatters,
   suggestions,
   narrativeFor,
   onActivate,
@@ -1411,7 +1556,7 @@ function useCalendarColumns({
           id: `outage:${String(range.startMs)}:${range.reason}`,
           kind: "unrecorded",
           startMs: range.startMs,
-          title: <bdi>{t("unrecorded", { reason })}</bdi>,
+          title: t("unrecorded", { reason }),
           tone: { type: "neutral" },
         };
       }
@@ -1432,7 +1577,7 @@ function useCalendarColumns({
           id: `gap:${String(range.startMs)}`,
           kind: "unrecorded",
           startMs: range.startMs,
-          title: <bdi>{title}</bdi>,
+          title,
           tone: { type: "neutral" },
           tooltip: {
             content: (
@@ -1481,7 +1626,7 @@ function useCalendarColumns({
         { type: "unit" },
       );
       const duration = durationLabel(block.durationMs);
-      // A block is named by the topic that sets its colour: the app its topic
+      // A block without a matter is named by its topic: the app its topic
       // was held in, or a call there, with that app's icon; time it took in
       // from other apps is listed under it, never named.
       const { topicApp } = block;
@@ -1533,12 +1678,12 @@ function useCalendarColumns({
         title: (
           <span className="flex min-w-0 items-center gap-1.5">
             {appIcon}
-            <TruncatedText hint={false} render={<bdi />}>
+            <TruncatedText hint={false} render={<BidiText as="span" />}>
               {label}
             </TruncatedText>
           </span>
         ),
-        tone: activityTone(block),
+        tone: matterTone(block.matter),
         // The notice holds an action, so the hover must stay reachable.
         tooltip: {
           content: details,
@@ -1554,21 +1699,39 @@ function useCalendarColumns({
 
   const entries: DayCalendarBlock[] = draftedBlocks(
     draftedEntries,
-    segments,
+    dayEntries.type === "ready" ? dayEntries.entries : [],
+    openMatters,
   ).map((block) => {
     const name = block.matter?.name ?? t("draftedEntry");
-    const caption = t("draftedRange", {
-      range: formatRange(block.startMs, block.endMs),
-    });
+    const range = formatRange(block.startMs, block.endMs);
+    const caption = t("draftedRange", { range });
+    const status =
+      block.durationMinutes === null
+        ? caption
+        : t("dayLine.entered", {
+            duration: minutesLabel(block.durationMinutes),
+          });
     return {
-      accessibleLabel: `${name}, ${caption}`,
-      caption,
+      accessibleLabel:
+        block.durationMinutes === null
+          ? `${name}, ${status}`
+          : `${name}, ${status}, ${range}`,
+      ...(block.durationMinutes === null ? { caption } : {}),
       endMs: block.endMs,
       id: `drafted:${block.entryId}:${String(block.startMs)}`,
       kind: "entry",
       startMs: block.startMs,
       state: "final",
-      title: <bdi>{name}</bdi>,
+      title:
+        block.durationMinutes === null ? (
+          name
+        ) : (
+          <SuggestionPieceLabel
+            matter={name}
+            duration={minutesLabel(block.durationMinutes)}
+            range={range}
+          />
+        ),
       tone: matterTone(block.matter),
     };
   });
@@ -1588,7 +1751,7 @@ function useCalendarColumns({
           total,
         }),
         // The description reads under the time, as on a timesheet.
-        ...(narrative.length > 0 ? { caption: <bdi>{narrative}</bdi> } : {}),
+        ...(narrative.length > 0 ? { caption: narrative } : {}),
         endMs: piece.endMs,
         id: `${suggestion.id}:${String(piece.startMs)}`,
         kind: "entry",
@@ -1627,25 +1790,10 @@ function useCalendarColumns({
   ];
 }
 
-/** A matter's time in its colour; other time in its topic's, so one document
- * reads alike all day; time no one topic held in the neutral tone. */
-function activityTone(
-  block: Pick<ActivityBlock, "matter" | "topic">,
-): DayCalendarTone {
-  if (block.matter !== null) {
-    return matterTone(block.matter);
-  }
-  return block.topic === null
-    ? { type: "neutral" }
-    : { key: block.topic, type: "topic" };
-}
-
 function matterTone(
-  matter: Pick<DesktopMatter, "color" | "id"> | null,
+  matter: Pick<DesktopMatter, "color" | "id" | "name"> | null,
 ): DayCalendarTone {
-  return matter === null
-    ? { type: "neutral" }
-    : { color: matter.color, matterId: matter.id, type: "matter" };
+  return matter === null ? { type: "neutral" } : { matter, type: "matter" };
 }
 
 /** The titles a card's description names: those whose time went to its
@@ -2335,6 +2483,7 @@ const batchFailureKey = (error: unknown) => {
 };
 
 type BatchSubmissionOptions = {
+  onClosed: ClosedReview["onClosed"];
   date: string;
   pendingBatch: ActivityDaySnapshot["pendingBatch"];
   onReviewStatusChange: (status: ActivityReviewStatus) => void;
@@ -2344,6 +2493,7 @@ type BatchSubmissionOptions = {
 /** The confirmed-batch path: a stored pending batch is retried with its own
  * key; a new acceptance gets a new key. */
 function useBatchSubmission({
+  onClosed,
   date,
   pendingBatch,
   onReviewStatusChange,
@@ -2361,14 +2511,14 @@ function useBatchSubmission({
    * replaces it, and one that can no longer be retried drops it. */
   const afterSaving = useRef<{
     key: string;
-    onSaved: (items: readonly BatchItem[]) => void;
+    onSaved: (items: readonly BatchItem[] | null) => void;
   } | null>(null);
 
   /** Sends `pending`; `onSaved` runs once it is saved. A retry passes none
    * and runs what its first attempt was given. */
   const submitBatch = (
     pending: PendingBatch,
-    onSaved?: (items: readonly BatchItem[]) => void,
+    onSaved?: (items: readonly BatchItem[] | null) => void,
   ) => {
     if (sending.current) {
       return;
@@ -2398,7 +2548,14 @@ function useBatchSubmission({
           pending.items.flatMap((item, index) => {
             const entry = entries.at(index);
             return entry
-              ? item.ranges.map((range) => ({ ...range, entryId: entry.id }))
+              ? item.ranges.map((range) => ({
+                  ...range,
+                  entryId: entry.id,
+                  saved: {
+                    matterId: entry.matterId,
+                    durationMinutes: item.entry.durationMinutes,
+                  },
+                }))
               : [];
           }),
         );
@@ -2420,12 +2577,24 @@ function useBatchSubmission({
         return undefined;
       })
       .catch((error: unknown) => {
-        const rejected =
-          typeof error === "object" &&
-          error !== null &&
-          "type" in error &&
-          error.type === "rejected";
-        if (rejected && pendingBatch === null) {
+        const kind =
+          typeof error === "object" && error !== null && "type" in error
+            ? error.type
+            : null;
+        const rejected = kind === "rejected" || kind === "cancelled";
+        if (kind === "closed") {
+          // Close the original card without teaching a match or claiming
+          // saved time. The day file has already closed this key.
+          onClosed(pending);
+          updateSubmission({ type: "editing" });
+          const original = afterSaving.current;
+          afterSaving.current = null;
+          if (original?.key === pending.idempotencyKey) {
+            original.onSaved(null);
+          }
+          return;
+        }
+        if (kind === "cancelled" || (rejected && pendingBatch === null)) {
           afterSaving.current = null;
           updateSubmission({ type: "editing" });
         } else {
@@ -2435,7 +2604,7 @@ function useBatchSubmission({
             items: pending.items,
           });
         }
-        setError(t(batchFailureKey(error)));
+        setError(rejected ? t(batchFailureKey(error)) : null);
       })
       .finally(() => {
         sending.current = false;
@@ -2487,13 +2656,13 @@ function useDayMatters({
   useForgetInaccessible({ candidates, learningStore });
   const matters = candidates.type === "ready" ? candidates.matters : [];
   const resolved = candidates.type === "ready" ? candidates.resolved : [];
-  const billingDefaults = new Map(
+  const entryMatters = new Map(
     [
       ...matters,
       ...resolved.flatMap((resolution) =>
         resolution.type === "accessible" ? [resolution.matter] : [],
       ),
-    ].map(({ id, billableByDefault }) => [id, billableByDefault]),
+    ].map((matter) => [matter.id, matter]),
   );
   const daySet = new Set(dayMatterIds);
   const day = matchDay({
@@ -2507,6 +2676,8 @@ function useDayMatters({
     captureDetails: snapshot.captureDetails,
     manualAssignments,
     draftedEntries,
+    closedRanges:
+      snapshot.closedBatches?.flatMap((batch) => batch.ranges.flat()) ?? [],
     learning,
     nowMs,
   });
@@ -2524,11 +2695,12 @@ function useDayMatters({
   return {
     day,
     matters,
+    entryMatters,
     /** Whether time on a matter bills by default on the day: read, still
      * being read, or never, because the member cannot record time on it or
      * its read failed. */
     billingDefault: (matterId: string): BillableState => {
-      const known = billingDefaults.get(matterId);
+      const known = entryMatters.get(matterId)?.billableByDefault;
       if (known !== undefined) {
         return known;
       }

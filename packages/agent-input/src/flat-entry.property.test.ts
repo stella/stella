@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -61,8 +61,8 @@ const pick = (keys: readonly string[], minLength: number) =>
     );
 
 describe("readFlatEntryAsBatch", () => {
-  test("entry fields sent at the top level read as a batch of that one entry", () => {
-    assertProperty(
+  test("entry fields sent at the top level read as a batch of that one entry", async () => {
+    await assertProperty(
       "entry fields sent at the top level read as a batch of that one entry",
       fc.property(
         batchToolArb.chain((tool) =>
@@ -95,8 +95,8 @@ describe("readFlatEntryAsBatch", () => {
     );
   });
 
-  test("a sent key that is both an argument and an entry field asks instead of splitting the entry", () => {
-    assertProperty(
+  test("a sent key that is both an argument and an entry field asks instead of splitting the entry", async () => {
+    await assertProperty(
       "a sent key that is both an argument and an entry field asks instead of splitting the entry",
       fc.property(
         batchToolArb
@@ -118,8 +118,8 @@ describe("readFlatEntryAsBatch", () => {
     );
   });
 
-  test("a call with a key neither place declares, or with the array already sent, is read as sent", () => {
-    assertProperty(
+  test("a call with a key neither place declares, or with the array already sent, is read as sent", async () => {
+    await assertProperty(
       "a call with a key neither place declares, or with the array already sent, is read as sent",
       fc.property(
         batchToolArb.chain((tool) =>

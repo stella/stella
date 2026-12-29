@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
 import { provisionClauses } from "./provision-clauses";
 
-test("only semicolons and blank lines bound provision clauses", () => {
+test("only semicolons and blank lines bound provision clauses", async () => {
   const part = fc
     .tuple(
       fc.constantFrom("dall'", "all'", "dell'", "dall’", ""),
@@ -26,7 +26,7 @@ test("only semicolons and blank lines bound provision clauses", () => {
       ([prefix, article, number, qualifier, punctuation, next]) =>
         `${prefix}${article} ${number} ${qualifier}${punctuation} ${next}`,
     );
-  assertProperty(
+  await assertProperty(
     "only semicolons and blank lines bound provision clauses",
     fc.property(
       fc.array(part, { minLength: 2, maxLength: 6 }),
@@ -43,9 +43,9 @@ test("only semicolons and blank lines bound provision clauses", () => {
   );
 });
 
-test("clause text reconstructs the source with contiguous offsets", () => {
+test("clause text reconstructs the source with contiguous offsets", async () => {
   const delimiter = fc.constantFrom(";", ";;", "\r\n\r\n", "\n\n", "\r\n \r\n");
-  assertProperty(
+  await assertProperty(
     "clause text reconstructs the source with contiguous offsets",
     fc.property(
       fc.array(

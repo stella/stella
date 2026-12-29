@@ -9,6 +9,7 @@ const tags = {
   invoicePayment: "@core-invoice-payment",
   invoiceCorrection: "@core-invoice-correction",
   expenseToInvoice: "@core-expense-to-invoice",
+  firstMatterRate: "@core-first-matter-rate",
   rateApplies: "@core-rate-applies",
   invoiceExport: "@core-invoice-export",
   clientInvoice: "@core-client-invoice",
@@ -25,6 +26,9 @@ export const moneyArea = {
   tags,
   covers: {
     [tags.timeApproval]: { screens: ["/time", "/time/approvals"] },
+    [tags.firstMatterRate]: {
+      screens: ["/workspaces/$workspaceId/timesheets"],
+    },
     [tags.rateApplies]: { screens: ["/workspaces/$workspaceId/timesheets"] },
     [tags.invoiceIssue]: {
       screens: [
@@ -56,7 +60,15 @@ export const moneyArea = {
     ],
     // The issuing reply is lost on purpose, so no response can stand for it.
     // The journey reads the issued status and amounts back instead.
-    [tags.invoiceIssue]: ["create-invoice", "invoice", "navigation", "invoice"],
+    [tags.invoiceIssue]: [
+      "create-invoice",
+      "invoice",
+      "navigation",
+      "invoice",
+      "delete-invoice",
+      "time-entry",
+      "navigation",
+    ],
     // The first reply to the first payment is lost, so its replay stands for it.
     [tags.invoicePayment]: [
       "record-payment",
@@ -84,6 +96,12 @@ export const moneyArea = {
       "navigation",
       "invoice",
       "expenses",
+    ],
+    [tags.firstMatterRate]: [
+      "first-matter-rate",
+      "log-time",
+      "navigation",
+      "time-entry",
     ],
     [tags.rateApplies]: [
       "add-rate",
@@ -234,6 +252,11 @@ export const moneyArea = {
         /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/transition$/u,
       domain: "invoices",
     },
+    "delete-invoice": {
+      pattern:
+        /^DELETE \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)$/u,
+      domain: "invoices",
+    },
     "record-payment": {
       pattern:
         /^POST \/v1\/invoices\/(?<workspaceId>[^/]+)\/(?<invoiceId>[^/]+)\/payments$/u,
@@ -329,6 +352,10 @@ export const moneyArea = {
     },
     "create-rate-card": {
       pattern: /^PUT \/v1\/rate-cards$/u,
+      domain: "rates",
+    },
+    "first-matter-rate": {
+      pattern: /^PUT \/v1\/rates\/(?<workspaceId>[^/]+)\/first$/u,
       domain: "rates",
     },
     "create-rate-table": {

@@ -53,7 +53,10 @@ export const ConsentClientOriginShell = ({
   children: ReactNode;
   icon: ReactNode;
 }) => (
-  <div className="flex min-h-10 gap-2 text-sm" data-slot="consent-client">
+  <div
+    className="mb-1 flex min-h-10 gap-2 text-sm lg:mb-2 lg:[@media(height>=48rem)]:mt-2"
+    data-slot="consent-client"
+  >
     <span
       aria-hidden="true"
       className="flex h-5 shrink-0 items-center [&_svg]:size-4"

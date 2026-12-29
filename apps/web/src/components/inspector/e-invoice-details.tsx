@@ -398,6 +398,8 @@ const TOTAL_LABELS = {
   netAmount: "eInvoice.netTotal",
   taxAmount: "eInvoice.taxTotal",
   grossAmount: "eInvoice.grossTotal",
+  alreadyClaimedGross: "eInvoice.alreadyClaimedGross",
+  grossDifference: "eInvoice.grossDifference",
   prepaidAmount: "eInvoice.prepaidAmount",
   payableAmount: "eInvoice.payableAmount",
 } as const satisfies Record<keyof EInvoice["totals"], TranslationKey>;
@@ -406,6 +408,8 @@ const TOTAL_ORDER = [
   "netAmount",
   "taxAmount",
   "grossAmount",
+  "alreadyClaimedGross",
+  "grossDifference",
   "prepaidAmount",
   "payableAmount",
 ] as const satisfies readonly (keyof EInvoice["totals"])[];
@@ -413,7 +417,7 @@ const TOTAL_ORDER = [
 const Totals = ({ invoice }: { invoice: EInvoice }) => {
   const t = useTranslations();
   const stated = TOTAL_ORDER.flatMap((total) => {
-    const amount = invoice.totals[total];
+    const amount = invoice.totals[total] ?? null;
     return amount === null ? [] : [{ amount, total }];
   });
   if (stated.length === 0) {
@@ -495,6 +499,8 @@ const InvoiceDetails = ({
 }) => {
   const t = useTranslations();
   const documentType = DOCUMENT_TYPES[invoice.documentType];
+  const references = invoice.precedingInvoices;
+  const hasReferences = references !== undefined && references.length > 0;
   const facts = [
     { label: t("eInvoice.issueDate"), value: invoice.issueDate },
     { label: t("eInvoice.taxPointDate"), value: invoice.taxPointDate },
@@ -521,13 +527,27 @@ const InvoiceDetails = ({
               })}
         </Heading>
       </header>
-      {facts.length > 0 && (
+      {(facts.length > 0 || hasReferences) && (
         <DetailsGrid variant="list">
           {facts.map(({ label, value }) => (
             <DetailsItem key={label} label={label}>
               <bdi className="tabular-nums">{value}</bdi>
             </DetailsItem>
           ))}
+          {hasReferences &&
+            keyed(references).map(({ item, key }) => (
+              <DetailsItem key={key} label={t("eInvoice.precedingInvoice")}>
+                <bdi className="wrap-break-word whitespace-pre-wrap tabular-nums">
+                  {item.number}
+                </bdi>
+                {item.issueDate !== null && (
+                  <>
+                    {" "}
+                    (<bdi>{item.issueDate}</bdi>)
+                  </>
+                )}
+              </DetailsItem>
+            ))}
         </DetailsGrid>
       )}
       <div className="grid grid-cols-1 gap-4 @md:grid-cols-2">

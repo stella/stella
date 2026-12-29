@@ -33,7 +33,12 @@ const SKIP_HINT = defaultMessages.dictation.preview.cleaningUpHint;
 
 const CHANGED_EVENT = "dictation-preview-changed";
 
-type Snapshot = { stage: string; text: string; skipKey?: string };
+type Snapshot = {
+  stage: string;
+  text: string;
+  skipKey?: string;
+  finishKey?: string;
+};
 
 /** The panel with the snapshot the native side answers, and a way to change
  *  what it answers. */
@@ -119,3 +124,34 @@ test("the first stage shown changes a live region that was there before", async 
   });
   expect(container.querySelector("[aria-live=polite]")).toBe(region);
 });
+
+test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
+  "a tap announces both ways to dictate with %s and yields to recording",
+  async (finishKey) => {
+    const { container, change } = openPanel({ stage: "hidden", text: "" });
+    await act(nextMacrotask);
+    const region = container.querySelector("[aria-live=polite]");
+    await change({ stage: "tapHint", text: "", finishKey });
+    await waitFor(() => {
+      expect(
+        Array.from(region?.querySelectorAll("p") ?? [], (p) => p.textContent),
+      ).toEqual([
+        `Press ${finishKey} twice to dictate hands-free`,
+        `Hold ${finishKey} to dictate`,
+      ]);
+    });
+    expect(container.querySelector(".dictation-preview-text")).toBeNull();
+    expect(container.querySelector("canvas")).toBeNull();
+    await change({ stage: "listening", text: "" });
+    await waitFor(() => {
+      expect(region?.textContent).toBe("");
+    });
+    await change({ stage: "locked", text: "", finishKey });
+    await waitFor(() => {
+      expect(region?.textContent).toContain(
+        defaultMessages.dictation.preview.locked,
+      );
+    });
+    expect(region?.textContent).not.toContain("twice");
+  },
+);

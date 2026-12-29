@@ -1,8 +1,8 @@
 /**
  * The fields of the DOCX suggestion answers that came with the column
- * `docx_suggestions.draft_held_at`. A server from before it names none of them,
- * and one may answer while a release rolls out. Drop this module once no server
- * of the earlier release can answer.
+ * `docx_suggestions.draft_held_at`, and `ownDraftText` after them. An earlier
+ * server does not name them, and one may answer while a release rolls out. Drop
+ * this module once no server of an earlier release can answer.
  */
 
 import type { WebApiRoutes } from "@/lib/api-contract";
@@ -36,6 +36,19 @@ export const resolveRefusalIn = ({ reason = "decided" }: RefusedAnswer) =>
 /** The earlier server reopens every decided suggestion, so this one was not. */
 export const revertRefusalIn = ({ reason = "already_open" }: RefusedAnswer) =>
   reason;
+
+type OwnDraftText =
+  SuggestionEndpoint["reject-pending"]["patch"]["response"][200]["ownDraftText"];
+
+/** Whether the person has to hear that their unfinished draft may still contain
+ *  the rejected text. An earlier server does not say, and neither does one that
+ *  could not look. */
+export const mayBeInOwnDraft = ({
+  ownDraftText = "none",
+}: {
+  updated?: true;
+  ownDraftText?: OwnDraftText;
+}) => ownDraftText === "possible";
 
 type RejectPendingAnswer = {
   rejectedIds: readonly string[];

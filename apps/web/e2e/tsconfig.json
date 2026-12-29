@@ -3,7 +3,13 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "paths": { "@/*": ["../src/*"] },
-    "types": ["node", "vite/client"],
+    "types": [
+      "bun-types/bun",
+      "bun-types/bun.ns",
+      "bun-types/sqlite",
+      "node",
+      "vite/client"
+    ],
     "tsBuildInfoFile": "${configDir}/.cache/tsbuildinfo.json"
   },
   "include": ["**/*.ts", "**/*.tsx"],

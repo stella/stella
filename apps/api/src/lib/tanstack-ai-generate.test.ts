@@ -25,7 +25,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -36,6 +36,7 @@ import {
   type ReasoningEffort,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
+import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -114,6 +115,7 @@ import {
   toTanStackValibotSchema,
 } from "@/api/lib/tanstack-ai-schema";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
 import {
   scriptedAdapterBase,
   scriptedTurnChunks,
@@ -1625,8 +1627,9 @@ describe("TanStack AI model-ingress guard", () => {
           await Promise.resolve(Result.err(refusal)),
       }),
     );
-    // The run may wrap what the check threw; nothing reached the provider.
-    expect(caught).toBeInstanceOf(Error);
+    // The caller gets its own answer back; nothing reached the provider.
+    expect(caught).toBeInstanceOf(DispatchRefusedError);
+    expect(caught).toHaveProperty("refusal", refusal);
     expect(providerRequests).toEqual([]);
   });
 
@@ -2585,6 +2588,19 @@ describe("provider status recovery preserves failure ownership", () => {
     });
   }
 
+  test("names a provider setup refusal that carries no status", () => {
+    const { error, provider } =
+      PROVIDER_SETUP_ERROR_FIXTURES[
+        PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired
+      ];
+    const recovered = withRecoveredProviderStatus({
+      error: new Error(JSON.stringify({ error })),
+      model: { ...testModel, provider, keySource: "byok" },
+    });
+    expect(recovered).toBeInstanceOf(ProviderCallError);
+    expect(recovered).toMatchObject({ kind: "model_unavailable", status: 502 });
+  });
+
   test("keeps the caller's own abort", () => {
     const controller = new AbortController();
     controller.abort(new Error("caller abort"));
@@ -2598,7 +2614,7 @@ describe("provider status recovery preserves failure ownership", () => {
     ).toBe(error);
   });
 
-  test("every foreign model-run failure leaves with an application-owned message and code", () => {
+  test("every foreign model-run failure leaves with an application-owned message and code", async () => {
     const SENTINEL = "SENTINEL_ARBITRARY_PROVIDER_TEXT";
     const sentinelText = fc.string().map((text) => `${SENTINEL}${text}`);
     const foreignFailure = fc.oneof(
@@ -2631,7 +2647,7 @@ describe("provider status recovery preserves failure ownership", () => {
             }),
         ),
     );
-    assertProperty(
+    await assertProperty(
       "every foreign model-run failure leaves with an application-owned message and code",
       fc.property(foreignFailure, (error) => {
         const recovered = withRecoveredProviderStatus({

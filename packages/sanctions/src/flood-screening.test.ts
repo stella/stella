@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -227,7 +227,7 @@ test("one substitution outranks two-edit spellings with the same character count
 
 test("adding unrelated common-token entries preserves a previously found match", async () => {
   const base = await fixtureEntry();
-  assertProperty(
+  await assertProperty(
     "adding unrelated common-token entries preserves a previously found match",
     fc.property(
       fc
@@ -282,7 +282,7 @@ test("adding unrelated common-token entries preserves a previously found match",
 
 test("single-edit matches survive common vocabulary across Unicode spellings", async () => {
   const base = await fixtureEntry();
-  assertProperty(
+  await assertProperty(
     "single-edit matches survive common vocabulary across Unicode spellings",
     fc.property(
       fc.array(fc.constantFrom(...Array.from("abcdefghilmnoprstu")), {

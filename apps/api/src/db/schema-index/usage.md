@@ -146,106 +146,107 @@ account_deletion_effect_chunks.{...destructiveEffectChunkColumns()}  spread     
 ```text
 usage_events.id                     pUuid               pk,not null       usage.ts:752
 usage_events.organization_id        safeOrganizationId  fk,not null       usage.ts:753
-usage_events.workspace_id           safeWorkspaceId     fk,null           usage.ts:756
-usage_events.user_id                text                fk,not null       usage.ts:762
-usage_events.period_start           timestamptz         not null          usage.ts:766
-usage_events.period_end             timestamptz         not null          usage.ts:767
-usage_events.action_type            text                not null          usage.ts:768
-usage_events.model_role             varchar             not null          usage.ts:769
-usage_events.units_consumed         integer             not null          usage.ts:770
-usage_events.raw_usage_micro_units  bigint              null              usage.ts:771
-usage_events.service_tier           text                not null          usage.ts:772
-usage_events.is_byok                boolean             default,not null  usage.ts:775
-usage_events.lane                   text                default,not null  usage.ts:781  Which budget this event settles against.
-usage_events.model_provider         text                null              usage.ts:787  Who served the call.
-usage_events.model_id               text                null              usage.ts:793  The model that answered, or the one asked for where the provider named none or the server is the organization's own.
-usage_events.requested_model_id     text                null              usage.ts:795  The model asked for, where another id answered.
-usage_events.input_tokens           integer             null              usage.ts:797  The whole input, cache reads and writes included.
-usage_events.output_tokens          integer             null              usage.ts:799  The whole output, reasoning included.
-usage_events.cache_read_tokens      integer             null              usage.ts:801  The part of the input read from the provider's prompt cache.
-usage_events.cache_write_tokens     integer             null              usage.ts:803  The part of the input written to the provider's prompt cache.
-usage_events.reasoning_tokens       integer             null              usage.ts:805  The part of the output spent on reasoning.
-usage_events.action_kind            text                null              usage.ts:806
-usage_events.logical_phase_id       text                null              usage.ts:807
-usage_events.trace_id               text                null              usage.ts:808
-usage_events.idempotency_key        text                null              usage.ts:809
-usage_events.created_at             timestamptz         default,not null  usage.ts:810
+usage_events.former_matter_group    text                null              usage.ts:756
+usage_events.workspace_id           safeWorkspaceId     fk,null           usage.ts:757
+usage_events.user_id                text                fk,not null       usage.ts:763
+usage_events.period_start           timestamptz         not null          usage.ts:767
+usage_events.period_end             timestamptz         not null          usage.ts:768
+usage_events.action_type            text                not null          usage.ts:769
+usage_events.model_role             varchar             not null          usage.ts:770
+usage_events.units_consumed         integer             not null          usage.ts:771
+usage_events.raw_usage_micro_units  bigint              null              usage.ts:772
+usage_events.service_tier           text                not null          usage.ts:773
+usage_events.is_byok                boolean             default,not null  usage.ts:776
+usage_events.lane                   text                default,not null  usage.ts:782  Which budget this event settles against.
+usage_events.model_provider         text                null              usage.ts:788  Who served the call.
+usage_events.model_id               text                null              usage.ts:794  The model that answered, or the one asked for where the provider named none or the server is the organization's own.
+usage_events.requested_model_id     text                null              usage.ts:796  The model asked for, where another id answered.
+usage_events.input_tokens           integer             null              usage.ts:798  The whole input, cache reads and writes included.
+usage_events.output_tokens          integer             null              usage.ts:800  The whole output, reasoning included.
+usage_events.cache_read_tokens      integer             null              usage.ts:802  The part of the input read from the provider's prompt cache.
+usage_events.cache_write_tokens     integer             null              usage.ts:804  The part of the input written to the provider's prompt cache.
+usage_events.reasoning_tokens       integer             null              usage.ts:806  The part of the output spent on reasoning.
+usage_events.action_kind            text                null              usage.ts:807
+usage_events.logical_phase_id       text                null              usage.ts:808
+usage_events.trace_id               text                null              usage.ts:809
+usage_events.idempotency_key        text                null              usage.ts:810
+usage_events.created_at             timestamptz         default,not null  usage.ts:811
 ```
 
-## usage_seat_assignments · `usageSeatAssignments` · usage.ts:886 · rls
+## usage_seat_assignments · `usageSeatAssignments` · usage.ts:887 · rls
 
 Which members occupy the organisation's purchased seats.
 
 ```text
-usage_seat_assignments.id                   pUuid               pk,not null       usage.ts:889
-usage_seat_assignments.organization_id      safeOrganizationId  fk,not null       usage.ts:890
-usage_seat_assignments.user_id              text                fk,not null       usage.ts:893
-usage_seat_assignments.assigned_by_user_id  text                fk,null           usage.ts:894
-usage_seat_assignments.created_at           timestamptz         default,not null  usage.ts:897
+usage_seat_assignments.id                   pUuid               pk,not null       usage.ts:890
+usage_seat_assignments.organization_id      safeOrganizationId  fk,not null       usage.ts:891
+usage_seat_assignments.user_id              text                fk,not null       usage.ts:894
+usage_seat_assignments.assigned_by_user_id  text                fk,null           usage.ts:895
+usage_seat_assignments.created_at           timestamptz         default,not null  usage.ts:898
 ```
 
-## organization_file_usage · `organizationFileUsage` · usage.ts:958 · rls
+## organization_file_usage · `organizationFileUsage` · usage.ts:959 · rls
 
 ```text
-organization_file_usage.organization_id  safeOrganizationId  pk,fk,not null    usage.ts:961
-organization_file_usage.committed_bytes  bigint              default,not null  usage.ts:964
-organization_file_usage.reserved_bytes   bigint              default,not null  usage.ts:968
-organization_file_usage.updated_at       timestamptz         default,not null  usage.ts:972
+organization_file_usage.organization_id  safeOrganizationId  pk,fk,not null    usage.ts:962
+organization_file_usage.committed_bytes  bigint              default,not null  usage.ts:965
+organization_file_usage.reserved_bytes   bigint              default,not null  usage.ts:969
+organization_file_usage.updated_at       timestamptz         default,not null  usage.ts:973
 ```
 
-## organization_file_objects · `organizationFileObjects` · usage.ts:1011 · rls
+## organization_file_objects · `organizationFileObjects` · usage.ts:1012 · rls
 
 ```text
-organization_file_objects.object_key                    text                pk,not null       usage.ts:1014
-organization_file_objects.organization_id               safeOrganizationId  fk,not null       usage.ts:1015
-organization_file_objects.size_bytes                    bigint              not null          usage.ts:1018
-organization_file_objects.pending_size_bytes            bigint              null              usage.ts:1019
-organization_file_objects.write_id                      text                null              usage.ts:1020
-organization_file_objects.expected_sha256_hex           text                null              usage.ts:1021
-organization_file_objects.reservation_started_at        timestamptz         null              usage.ts:1022
-organization_file_objects.reconciliation_state          text                default,not null  usage.ts:1024  Active rows are eligible for bounded recovery; quarantined mismatches require operator repair.
-organization_file_objects.reconciliation_attempt_count  integer             default,not null  usage.ts:1030
-organization_file_objects.reconcile_after               timestamptz         null              usage.ts:1035  Durable backoff cursor for unresolved writes; null after settlement or quarantine.
-organization_file_objects.status                        text                not null          usage.ts:1036
-organization_file_objects.created_at                    timestamptz         default,not null  usage.ts:1037
-organization_file_objects.updated_at                    timestamptz         default,not null  usage.ts:1038
+organization_file_objects.object_key                    text                pk,not null       usage.ts:1015
+organization_file_objects.organization_id               safeOrganizationId  fk,not null       usage.ts:1016
+organization_file_objects.size_bytes                    bigint              not null          usage.ts:1019
+organization_file_objects.pending_size_bytes            bigint              null              usage.ts:1020
+organization_file_objects.write_id                      text                null              usage.ts:1021
+organization_file_objects.expected_sha256_hex           text                null              usage.ts:1022
+organization_file_objects.reservation_started_at        timestamptz         null              usage.ts:1023
+organization_file_objects.reconciliation_state          text                default,not null  usage.ts:1025  Active rows are eligible for bounded recovery; quarantined mismatches require operator repair.
+organization_file_objects.reconciliation_attempt_count  integer             default,not null  usage.ts:1031
+organization_file_objects.reconcile_after               timestamptz         null              usage.ts:1036  Durable backoff cursor for unresolved writes; null after settlement or quarantine.
+organization_file_objects.status                        text                not null          usage.ts:1037
+organization_file_objects.created_at                    timestamptz         default,not null  usage.ts:1038
+organization_file_objects.updated_at                    timestamptz         default,not null  usage.ts:1039
 ```
 
-## usage_lane_counters · `usageLaneCounters` · usage.ts:1128 · rls
+## usage_lane_counters · `usageLaneCounters` · usage.ts:1129 · rls
 
 ```text
-usage_lane_counters.id               pUuid               pk,not null       usage.ts:1131
-usage_lane_counters.organization_id  safeOrganizationId  fk,not null       usage.ts:1132
-usage_lane_counters.user_id          text                fk,not null       usage.ts:1135
-usage_lane_counters.kind             text                not null          usage.ts:1139
-usage_lane_counters.bucket_start     timestamptz         not null          usage.ts:1140
-usage_lane_counters.micro_units      bigint              default,not null  usage.ts:1141
-usage_lane_counters.updated_at       timestamptz         default,not null  usage.ts:1145
+usage_lane_counters.id               pUuid               pk,not null       usage.ts:1132
+usage_lane_counters.organization_id  safeOrganizationId  fk,not null       usage.ts:1133
+usage_lane_counters.user_id          text                fk,not null       usage.ts:1136
+usage_lane_counters.kind             text                not null          usage.ts:1140
+usage_lane_counters.bucket_start     timestamptz         not null          usage.ts:1141
+usage_lane_counters.micro_units      bigint              default,not null  usage.ts:1142
+usage_lane_counters.updated_at       timestamptz         default,not null  usage.ts:1146
 ```
 
-## usage_provider_webhook_events · `hostedUsageWebhookEvents` · usage.ts:1188 · rls
+## usage_provider_webhook_events · `hostedUsageWebhookEvents` · usage.ts:1189 · rls
 
 ```text
-usage_provider_webhook_events.event_id       text         pk,not null       usage.ts:1193  Provider event ID; making it the PK keeps duplicate deliveries structural no-ops via ON CONFLICT DO NOTHING.
-usage_provider_webhook_events.event_type     text         not null          usage.ts:1194
-usage_provider_webhook_events.payload        jsonb        not null          usage.ts:1195
-usage_provider_webhook_events.processed_at   timestamptz  default,not null  usage.ts:1196
-usage_provider_webhook_events.result         text         not null          usage.ts:1197
-usage_provider_webhook_events.error_message  text         null              usage.ts:1198
-usage_provider_webhook_events.replay_audit   jsonb        null              usage.ts:1200  Ordered replay attempts survive redaction; ignored attempts remain eligible.
+usage_provider_webhook_events.event_id       text         pk,not null       usage.ts:1194  Provider event ID; making it the PK keeps duplicate deliveries structural no-ops via ON CONFLICT DO NOTHING.
+usage_provider_webhook_events.event_type     text         not null          usage.ts:1195
+usage_provider_webhook_events.payload        jsonb        not null          usage.ts:1196
+usage_provider_webhook_events.processed_at   timestamptz  default,not null  usage.ts:1197
+usage_provider_webhook_events.result         text         not null          usage.ts:1198
+usage_provider_webhook_events.error_message  text         null              usage.ts:1199
+usage_provider_webhook_events.replay_audit   jsonb        null              usage.ts:1201  Ordered replay attempts survive redaction; ignored attempts remain eligible.
 ```
 
-## hosted_customer_erasures · `hostedCustomerErasures` · usage.ts:1254 · rls
+## hosted_customer_erasures · `hostedCustomerErasures` · usage.ts:1255 · rls
 
 Reference-free provider deletion intents which survive the organization cascade.
 
 ```text
-hosted_customer_erasures.id                     uuid         pk,default,not null  usage.ts:1257
-hosted_customer_erasures.external_customer_ref  text         unique,not null      usage.ts:1258
-hosted_customer_erasures.status                 text         default,not null     usage.ts:1259
-hosted_customer_erasures.attempts               integer      default,not null     usage.ts:1263
-hosted_customer_erasures.next_attempt_at        timestamptz  default,not null     usage.ts:1264
-hosted_customer_erasures.last_error_code        varchar      null                 usage.ts:1265
-hosted_customer_erasures.created_at             timestamptz  default,not null     usage.ts:1266
-hosted_customer_erasures.updated_at             timestamptz  default,not null     usage.ts:1267
+hosted_customer_erasures.id                     uuid         pk,default,not null  usage.ts:1258
+hosted_customer_erasures.external_customer_ref  text         unique,not null      usage.ts:1259
+hosted_customer_erasures.status                 text         default,not null     usage.ts:1260
+hosted_customer_erasures.attempts               integer      default,not null     usage.ts:1264
+hosted_customer_erasures.next_attempt_at        timestamptz  default,not null     usage.ts:1265
+hosted_customer_erasures.last_error_code        varchar      null                 usage.ts:1266
+hosted_customer_erasures.created_at             timestamptz  default,not null     usage.ts:1267
+hosted_customer_erasures.updated_at             timestamptz  default,not null     usage.ts:1268
 ```

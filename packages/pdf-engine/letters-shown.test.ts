@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { initSync, PdfDocument } from "./generated/darkline.js";
 import enginePath from "./generated/darkline_bg.wasm" with { type: "file" };
 import { LETTER_ON_PAGE, lettersOnPage } from "./letters-shown.ts";
-import { PdfFixture } from "./test-fixture.ts";
+import { PdfFixture, pdfObjects, pdfStream } from "./test-fixture.ts";
 
 beforeAll(async () => {
   initSync({ module: await Bun.file(enginePath).arrayBuffer() });
@@ -181,5 +181,135 @@ test("a judged page keeps none of its drawings", () => {
   } finally {
     withText.mockRestore();
     without.mockRestore();
+  }
+});
+
+describe("a page's text is what its glyphs say", () => {
+  const utf16 = (text: string) =>
+    Buffer.from(text, "utf16le").swap16().toString("hex");
+  const BOX = "1000 0 0 0 1000 700 d1 0 0 1000 700 re f";
+  const NOTHING = "1000 0 0 0 1000 700 d1";
+  // Code 1 of the font /T has no character; /M reads X as ARABIC and Y as LIGATURE.
+  const ARABIC = "\u0628";
+  const LIGATURE = "\uFB01";
+  const UNMAPPED = "/T 20 Tf <01> Tj";
+  const DRAWN = {
+    "one sign, filled": { sign: BOX, draw: UNMAPPED, text: "" },
+    "one sign, empty": { sign: NOTHING, draw: UNMAPPED, text: "" },
+    "three signs": { sign: BOX, draw: "/T 20 Tf <010101> Tj", text: "" },
+    "a sign after a letter": {
+      sign: BOX,
+      draw: `/F 20 Tf (a) Tj ${UNMAPPED}`,
+      text: "a",
+    },
+    "a letter": { sign: BOX, draw: "/F 20 Tf (a) Tj", text: "a" },
+    "a hyphen": { sign: BOX, draw: "/F 20 Tf (-) Tj", text: "-" },
+    "an Arabic letter": {
+      sign: BOX,
+      draw: "/M 20 Tf (X) Tj",
+      text: ARABIC,
+    },
+    "a ligature": { sign: BOX, draw: "/M 20 Tf (Y) Tj", text: LIGATURE },
+  };
+  const PROPERTIES = [
+    "WORD",
+    "aWORD",
+    "two words",
+    "fi",
+    "\u00AD",
+    `${ARABIC}\u0629\u062A`,
+  ];
+
+  /** The places a file can say what a marked part of a page stands for. */
+  type Marking = {
+    before: string;
+    after: string;
+    list?: string;
+    element?: string;
+  };
+  const WAYS: Record<string, (words: string) => Marking> = {
+    "in the content": (words) => ({
+      before: `/Span << /ActualText ${words} /Alt ${words} /E ${words} >> BDC`,
+      after: "EMC",
+    }),
+    "in a named list": (words) => ({
+      before: "/Span /P BDC",
+      after: "EMC",
+      list: `/ActualText ${words}`,
+    }),
+    nested: (words) => ({
+      before: `/Span << /ActualText ${words} >> BDC /Span << /ActualText ${words} >> BDC`,
+      after: "EMC EMC",
+    }),
+    "on a structure element": (words) => ({
+      before: "/Span << /MCID 0 >> BDC",
+      after: "EMC",
+      element: `/ActualText ${words} /Alt ${words} /E ${words}`,
+    }),
+  };
+
+  const pageOf = (
+    sign: string,
+    draw: string,
+    { before, after, list = "", element = "" }: Marking,
+  ) => {
+    const bytes = pdfObjects([
+      "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 10 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /StructParents 0 /Contents 4 0 R /Resources << /Font << /F 5 0 R /T 6 0 R /M 8 0 R >> /Properties << /P << ${list} >> >> >> >>`,
+      pdfStream(
+        `BT /F 12 Tf 20 150 Td (Visible) Tj ET ${before} BT 100 100 Td ${draw} ET ${after}`,
+      ),
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /zz1 7 0 R >> /Encoding << /Type /Encoding /Differences [1 /zz1] >> /FirstChar 1 /LastChar 1 /Widths [1000] >>",
+      pdfStream(sign),
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 9 0 R >>",
+      pdfStream(
+        `/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar <58> <${utf16(ARABIC)}> <59> <${utf16(LIGATURE)}> endbfchar endcmap end`,
+      ),
+      "<< /Type /StructTreeRoot /K 11 0 R /ParentTree << /Nums [0 [11 0 R]] >> >>",
+      `<< /Type /StructElem /S /Span /P 10 0 R /Pg 3 0 R /K 0 ${element} >>`,
+    ]);
+    using document = new PdfDocument(bytes);
+    using page = document.styledPage(0);
+    return {
+      styled: page.text,
+      glyphs: Array.from(page.glyphs),
+      quads: Array.from(page.quads),
+      withheld: page.withheld.map(({ text }) => text),
+      text: document.text(0),
+      search: document.searchPage(0).text,
+      lines: document.lines(0).map(({ text }) => text),
+    };
+  };
+
+  for (const [name, { sign, draw, text }] of Object.entries(DRAWN)) {
+    test.each(Object.entries(WAYS))(`${name}, marked %s`, (_, mark) => {
+      const plain = pageOf(sign, draw, { before: "", after: "" });
+      expect(plain.styled).toBe(`Visible${text}`);
+      for (const property of PROPERTIES) {
+        const marked = pageOf(sign, draw, mark(`<FEFF${utf16(property)}>`));
+        expect({ property, ...marked }).toEqual({ property, ...plain });
+      }
+    });
+
+    test.each(Object.entries(WAYS))(
+      `${name}, clipped, marked %s`,
+      (_, mark) => {
+        const clip = { before: "q 0 0 10 10 re W n", after: "Q" };
+        const plain = pageOf(sign, draw, clip);
+        expect(plain.styled).toBe("Visible");
+        expect(plain.withheld.join("")).toBe(text);
+        for (const property of PROPERTIES) {
+          const { before, after, ...rest } = mark(`<FEFF${utf16(property)}>`);
+          const marked = pageOf(sign, draw, {
+            ...rest,
+            before: `${clip.before} ${before}`,
+            after: `${after} ${clip.after}`,
+          });
+          expect({ property, ...marked }).toEqual({ property, ...plain });
+        }
+      },
+    );
   }
 });

@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Příloha byla odmítnuta",
         "authenticationFailed": "Ověření doručení selhalo",
+        "checkUnavailable": "Zatím se nepodařilo zkontrolovat",
         "malformedMessage": "Zprávu se nepodařilo přečíst",
         "messageTooLarge": "Zpráva je příliš velká",
         "revokedAddress": "E-mailová adresa byla zrušena",
         "unauthorizedSender": "Odesílatel nemá oprávnění",
         "unknownRecipient": "Neznámý příjemce"
-      },
-      "title": "Odmítnutá doručení"
+      }
     },
     "emptyDescription": "E-maily poslané do tohoto spisu zůstávají zde i s přílohami, takže je nikdo nemusí hledat ve schránce.",
     "filers": "Podavatelé",
@@ -93,6 +93,7 @@
     "uploadedFile": "Nahraný soubor e-mailu"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Již uplatněno včetně DPH",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Přiložené soubory",
     "bankCode": "Kód banky",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Důvod osvobození",
     "formatVersion": "{format}, verze {version}",
+    "grossDifference": "Rozdíl včetně DPH",
     "grossTotal": "Celkem s DPH",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Datum vystavení",
@@ -122,6 +124,7 @@
     "paymentDueDate": "Datum splatnosti",
     "paymentMeansCode": "Kód způsobu platby",
     "paymentReference": "Identifikace platby",
+    "precedingInvoice": "Předchozí faktura",
     "prepaidAmount": "Uhrazeno zálohou",
     "quantity": "Množství a jednotka",
     "quantityWithUnit": "{quantity} {unit}",
@@ -204,6 +207,8 @@
     "compareRedlineUnavailable": "Porovnání bylo uloženo, ale jeho soubor nelze otevřít. Obnovte historii verzí a zkuste to znovu.",
     "compareRequestFailed": "Verze se nedaly srovnávat.",
     "compareTo": "Porovnat s",
+    "compareUnresolvedBase": "{count, plural, one {# sledovanou změnu v základní verzi nešlo přijmout ani odmítnout a zůstala v ní.} few {# sledované změny v základní verzi nešlo přijmout ani odmítnout a zůstaly v ní.} many {# sledované změny v základní verzi nešlo přijmout ani odmítnout a zůstaly v ní.} other {# sledovaných změn v základní verzi nešlo přijmout ani odmítnout a zůstalo v ní.}}",
+    "compareUnresolvedTarget": "{count, plural, one {# sledovanou změnu v cílové verzi nešlo přijmout ani odmítnout a zůstala v ní.} few {# sledované změny v cílové verzi nešlo přijmout ani odmítnout a zůstaly v ní.} many {# sledované změny v cílové verzi nešlo přijmout ani odmítnout a zůstaly v ní.} other {# sledovaných změn v cílové verzi nešlo přijmout ani odmítnout a zůstalo v ní.}}",
     "compareUnsupported": "{count, plural, one {# část nebyla porovnána} few {# části nebyly porovnány} other {# částí nebylo porovnáno} many {# části nebylo porovnáno}}",
     "compareUnsupportedDescription": "Tyto části dokumentu nebyly porovnávány:",
     "compareUnsupportedReasons": {
@@ -245,7 +250,11 @@
     "noLabel": "Bez označení",
     "peopleInDocument": "{count, plural, one {V dokumentu je # člověk} few {V dokumentu jsou # lidé} many {V dokumentu je # člověka} other {V dokumentu je # lidí}}",
     "recoveryDraftExpiry": "Kopii si můžete stáhnout do {expiresAt}.",
+    "recoveryDraftKeptUntil": "K dispozici do {keptUntil}",
+    "recoveryDraftSavedAt": "Uloženo {savedAt}",
+    "recoveryDraftStartedFrom": "Vychází z verze {version, number}",
     "recoveryDrafts": "Uložené koncepty",
+    "recoveryDraftsEmpty": "V tomto spisu pro vás nejsou žádné uložené koncepty.",
     "recoveryDraftsFailed": "Uložené koncepty se nepodařilo načíst.",
     "redlinePreview": "Sledované změny",
     "removeLabel": "Odebrat označení",
@@ -268,9 +277,6 @@
     "wordsRemoved": "slov odebráno"
   },
   "inbox": {
-    "ask": "Zeptat se",
-    "askPrompt": "Vysvětlete mi tuto položku agendy a navrhněte další postup.\n\n{title}\n{summary}",
-    "assignTo": "Přiřadit",
     "confidence": "Jistota {percent}",
     "dismissReason": "Důvod (nepovinné)",
     "evidence": {
@@ -281,7 +287,6 @@
       "dueAt": "Lhůta",
       "findings": "Zjištění",
       "hearingType": "Druh jednání",
-      "noAttachments": "Bez příloh",
       "previous": "Původně",
       "quote": "Citovaná pasáž",
       "title": "Podklady",
@@ -302,6 +307,7 @@
       "source": "Externí zdroj"
     },
     "personal": {
+      "answeredElsewhere": "Tato položka už na vás nečeká. Možná ji mezitím vyřídil někdo jiný.",
       "asks": "Žádost od {name}",
       "bringBack": "Vrátit",
       "empty": "Teď od vás nic není potřeba.",
@@ -312,7 +318,6 @@
       "newHearing": "Nové oznámení o jednání",
       "nextDays": "Příštích 7 dní",
       "noDate": "Bez data",
-      "openTask": "Otevřít úkol",
       "optionalDate": "Termín (volitelný)",
       "passOn": "Předat",
       "passedBy": "Předáno od {name}",
@@ -337,9 +342,6 @@
       "notice": "Upozornění",
       "warning": "Varování"
     },
-    "snooze": "Odložit na později",
-    "snoozeNextWeek": "Do příštího týdne",
-    "snoozeTomorrow": "Do zítřka",
     "snoozedUntil": "Odloženo do {date}",
     "suggestion": {
       "assign": "Přiřadit"
@@ -399,9 +401,9 @@
     "conflict": {
       "changed": "Soubor se v SharePointu změnil dříve, než do něj dorazila verze uložená zde. Tato verze zůstává v historii verzí.",
       "changedInSharepoint": "Tento soubor se v SharePointu změnil. Novější verze bude přidána po skončení úprav.",
-      "choose": "Vybrat",
       "compareDescription": "Uložit porovnání verze ze SharePointu s verzí uloženou zde jako verzi ke kontrole. Aktuální verze se nemění.",
       "compared": "Porovnání bylo uloženo jako verze {versionNumber, number}.",
+      "comparedUnresolved": "{count, plural, one {# sledovanou změnu nešlo přijmout ani odmítnout a zůstala v porovnaných verzích.} few {# sledované změny nešlo přijmout ani odmítnout a zůstaly v porovnaných verzích.} many {# sledované změny nešlo přijmout ani odmítnout a zůstaly v porovnaných verzích.} other {# sledovaných změn nešlo přijmout ani odmítnout a zůstalo v porovnaných verzích.}}",
       "copyNotSaved": "Kopie nebyla uložena do SharePointu",
       "dismiss": "Ponechat aktuální verzi",
       "dismissDescription": "Dokument zůstane tak, jak je teď. Vaše verze zůstává v historii verzí.",
@@ -591,7 +593,9 @@
     "hardDeadline": "Pevná lhůta",
     "hardDeadlineOverdue": "Pevná lhůta překročena",
     "linkEntity": "Propojit položku",
+    "linkFailed": "Položku se nepodařilo propojit",
     "linkedEntities": "Propojené položky",
+    "links": "Odkazy",
     "markDone": "Označit jako hotový",
     "myTasksTitle": "Moje úkoly",
     "myWorkTitle": "Moje práce",
@@ -1264,7 +1268,6 @@
         },
         "runCount": "{count, plural, one {# aktivita} few {# aktivity} other {# aktivit} many {# aktivity}}",
         "sources": {
-          "chat": "Konverzace v chatu",
           "mcp": "Připojený nástroj"
         },
         "targetDeleted": "odstraněno",
@@ -1744,6 +1747,10 @@
         "startDate": "Datum zahájení",
         "week": "Týden"
       },
+      "unknownFilter": "Neznámý filtr nebo skupina",
+      "unknownFilterDetail": "Neznámé filtry i celé jejich skupiny se nepoužijí. Volbou Odebrat je odeberete všechny najednou.",
+      "unknownFilterNotApplied": "Vynechali jsme jeden filtr nebo celou skupinu.",
+      "unknownFiltersNotApplied": "Vynechali jsme některé filtry nebo celé skupiny.",
       "useTemplate": "Použít předvolbu…",
       "view": "Zobrazení",
       "viewSettings": "Nastavení zobrazení",

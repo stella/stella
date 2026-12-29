@@ -342,7 +342,8 @@ describe("useSkillsPages", () => {
         slug: "playbook-builder",
       });
     });
-    expect(result.current?.pages.at(0)?.installed).toEqual([installedRow]);
+    const { body: _body, ...metadata } = installedRow;
+    expect(result.current?.pages.at(0)?.installed).toEqual([metadata]);
 
     await act(async () => {
       switchTo("en");
@@ -366,14 +367,18 @@ describe("useSkillsPages", () => {
     const czech = LOCALES.cs.knowledge.agentSkills.starter.summarize;
 
     await waitFor(() => {
-      expect(result.current?.at(0)).toMatchObject(czech);
+      expect(result.current?.at(0)).toMatchObject({
+        name: czech.name,
+        description: czech.description,
+      });
+      expect(result.current?.at(0)).not.toHaveProperty("body");
     });
 
     await act(async () => {
       switchTo("en");
     });
+    expect(result.current?.at(0)).not.toHaveProperty("body");
     expect(result.current?.at(0)).toMatchObject({
-      body: summarizeSeed.body,
       description: summarizeSeed.description,
       name: summarizeSeed.name,
     });
@@ -391,7 +396,8 @@ describe("useSkillsPages", () => {
     );
 
     await waitFor(() => {
-      expect(result.current).toEqual([authoredStarterRow]);
+      const { body: _body, ...metadata } = authoredStarterRow;
+      expect(result.current).toEqual([metadata]);
     });
   });
 });

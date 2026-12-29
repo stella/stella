@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fileURLToPath } from "node:url";
 
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -26,6 +26,7 @@ import {
   type Inline,
 } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { collapseLetterSpacing } from "@stll/text-normalize";
 
 import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 
@@ -663,7 +664,7 @@ describe("the portal's typesetting, read as a browser lays it out", () => {
 
   test(
     "pl-tk.hard-wrapped-paragraph-reads-as-its-words",
-    () => {
+    async () => {
       const word = fc.stringMatching(/^[a-ząćęłńóśźż0-9.,()§]{1,8}$/u);
       const gap = fc.oneof(
         fc.constant(" "),
@@ -671,7 +672,7 @@ describe("the portal's typesetting, read as a browser lays it out", () => {
           .integer({ min: 0, max: 24 })
           .map((width) => `\n${" ".repeat(width)}`),
       );
-      assertProperty(
+      await assertProperty(
         "pl-tk.hard-wrapped-paragraph-reads-as-its-words",
         fc.property(
           fc.array(fc.tuple(word, gap, fc.boolean()), {
@@ -679,6 +680,9 @@ describe("the portal's typesetting, read as a browser lays it out", () => {
             maxLength: 30,
           }),
           (runs) => {
+            const words = runs.map(([text]) => text).join(" ");
+            // Single letters in a row are one letter-spaced word.
+            fc.pre(collapseLetterSpacing(words) === words);
             const body = runs
               .map(([text, separator, italic], index) => {
                 const run = italic
@@ -707,7 +711,6 @@ describe("the portal's typesetting, read as a browser lays it out", () => {
               documentUrl: undefined,
               textHtml: ruling?.textHtml ?? "",
             });
-            const words = runs.map(([text]) => text).join(" ");
             const [paragraph] = documentAst.blocks;
 
             expect(paragraph?.plainText).toBe(words);

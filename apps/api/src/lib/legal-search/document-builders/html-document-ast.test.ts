@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -467,8 +467,8 @@ const textOfBlocks = (blocks: readonly Block[]): string =>
   blocks.map((block) => block.plainText).join(" ");
 
 describe("HTML builder output", () => {
-  test("is a valid document that round-trips through the persisted reader", () => {
-    assertProperty(
+  test("is a valid document that round-trips through the persisted reader", async () => {
+    await assertProperty(
       "is a valid document that round-trips through the persisted reader",
       fc.property(document, (blocks) => {
         const ast = build(render(blocks));
@@ -486,8 +486,8 @@ describe("HTML builder output", () => {
     );
   });
 
-  test("keeps every word and gives every block a unique, repeatable id", () => {
-    assertProperty(
+  test("keeps every word and gives every block a unique, repeatable id", async () => {
+    await assertProperty(
       "keeps every word and gives every block a unique, repeatable id",
       fc.property(document, (blocks) => {
         const html = render(blocks);
@@ -513,8 +513,8 @@ describe("HTML builder output", () => {
     );
   });
 
-  test("keeps ids outside an edited section", () => {
-    assertProperty(
+  test("keeps ids outside an edited section", async () => {
+    await assertProperty(
       "keeps ids outside an edited section",
       fc.property(document, document, words, (before, after, inserted) => {
         const edited: GeneratedBlock[] = [

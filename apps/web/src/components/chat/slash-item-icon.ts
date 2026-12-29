@@ -8,7 +8,5 @@ export const slashItemIcon = (item: SlashItem): SkillIconName => {
   if (item.kind === "skill") {
     return item.skill.icon;
   }
-  return item.kind === "prompt"
-    ? (item.prompt.icon ?? DEFAULT_SKILL_ICON)
-    : DEFAULT_SKILL_ICON;
+  return DEFAULT_SKILL_ICON;
 };

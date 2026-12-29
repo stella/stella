@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -675,7 +675,7 @@ describe("access tokens", () => {
 
     await assertProperty(
       "credentials follow session generations across event interleavings",
-      fc.asyncProperty(fc.array(event, { maxLength: 40 }), async (events) => {
+      fc.property(fc.array(event, { maxLength: 40 }), async (events) => {
         const persistence = deferredPersistence();
         const store = createSessionStore(persistence.adapter);
         const mutations: Promise<void>[] = [];

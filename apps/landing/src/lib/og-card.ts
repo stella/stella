@@ -3,7 +3,7 @@
 // the per-page cards the og-cards integration writes at build time, the
 // changelog release cards served from an endpoint, and the committed
 // site-wide fallback — so a layout change lands on all of them at once.
-import { Resvg } from "@resvg/resvg-js";
+import { initWasm, Resvg, type ResvgRenderOptions } from "@resvg/resvg-wasm";
 import { readFileSync } from "node:fs";
 
 import { flutedGlassSvg } from "@stll/ui/fluted-glass-artwork";
@@ -40,23 +40,75 @@ type OgCardOptions = {
  * hiding them.
  */
 export const renderOgCard = async (options: OgCardOptions): Promise<Buffer> => {
-  const face = CARD_FACES[options.direction ?? "ltr"];
-  const rendered = new Resvg(cardSvg(options), {
+  const direction = options.direction ?? "ltr";
+  const background = await cardBackground(direction);
+  const png = await rasterize(cardSvg(options, background), {
     fitTo: { mode: "width", value: WIDTH },
-    font: { fontFiles: [face.path], loadSystemFonts: false },
-  }).render();
+    font: { fontBuffers: [fontBuffer(direction)] },
+  });
 
   Bun.Image.backend = "bun";
-  return await new Bun.Image(rendered.asPng())
-    .png({ compressionLevel: 9 })
-    .buffer();
+  return await new Bun.Image(png).png({ compressionLevel: 9 }).buffer();
 };
 
-const cardSvg = ({
-  headline,
-  badge,
-  direction = "ltr",
-}: OgCardOptions): string => {
+declare global {
+  var stllOgCardRenderer: Promise<void> | undefined;
+}
+
+/**
+ * The renderer may be initialised once per process. A site build holds two
+ * copies of this module, the bundled one behind the changelog endpoint and the
+ * one the og-cards integration imports, so the shared promise is global.
+ */
+const initialize = async (): Promise<void> => {
+  // Resolved from a directory only the landing app has: the working directory
+  // may be the repository root, which does not depend on the renderer.
+  globalThis.stllOgCardRenderer ??= Bun.file(
+    Bun.resolveSync(
+      "@resvg/resvg-wasm/index_bg.wasm",
+      resolveLandingPath("public"),
+    ),
+  )
+    .arrayBuffer()
+    .then(initWasm);
+  await globalThis.stllOgCardRenderer;
+};
+
+/** Frees the renderer's memory by hand: the garbage collector does not see it. */
+const rasterize = async (
+  svg: string,
+  options: ResvgRenderOptions,
+): Promise<Uint8Array> => {
+  await initialize();
+  const renderer = new Resvg(svg, options);
+  try {
+    const image = renderer.render();
+    try {
+      return image.asPng();
+    } finally {
+      image.free();
+    }
+  } finally {
+    renderer.free();
+  }
+};
+
+const fonts = new Map<CardDirection, Uint8Array>();
+
+const fontBuffer = (direction: CardDirection): Uint8Array => {
+  const cached = fonts.get(direction);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const font = readFileSync(CARD_FACES[direction].path);
+  fonts.set(direction, font);
+  return font;
+};
+
+const cardSvg = (
+  { headline, badge, direction = "ltr" }: OgCardOptions,
+  backgroundImage: string,
+): string => {
   const rtl = direction === "rtl";
   // The whole card mirrors, not just the text: an Arabic reader starts at the
   // right edge, so the wordmark and the headline both anchor there.
@@ -77,7 +129,6 @@ const cardSvg = ({
     )
     .join("\n  ");
 
-  const backgroundImage = cardBackground(direction);
   return String.raw`<svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <style>
@@ -115,7 +166,7 @@ const GLASS_SHARE = 0.62;
 /** How far the glass moves out over that edge. */
 const GLASS_SHIFT = 0.1;
 
-const backgrounds = new Map<CardDirection, string>();
+const backgrounds = new Map<CardDirection, Promise<string>>();
 
 /**
  * The brand's glass opposite the edge the page's direction starts at, so the
@@ -124,22 +175,26 @@ const backgrounds = new Map<CardDirection, string>();
  * per direction: its blur dominates a card's render time, and every page gets
  * a card.
  */
-export const cardBackground = (direction: CardDirection): string => {
+export const cardBackground = async (
+  direction: CardDirection,
+): Promise<string> => {
   const cached = backgrounds.get(direction);
   if (cached !== undefined) {
-    return cached;
+    return await cached;
   }
+  const drawn = drawBackground(direction);
+  backgrounds.set(direction, drawn);
+  return await drawn;
+};
+
+const drawBackground = async (direction: CardDirection): Promise<string> => {
   // The drawing is densest at its left edge, which is where Arabic ends.
   const side = direction === "rtl" ? "" : `translate(${WIDTH} 0) scale(-1 1) `;
-  const drawn = new Resvg(
+  const png = await rasterize(
     `<svg width="${WIDTH}" height="${HEIGHT}" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="side"><rect width="${WIDTH * GLASS_SHARE}" height="${HEIGHT}" /></clipPath></defs><rect width="100%" height="100%" fill="white" /><g transform="${side}" clip-path="url(#side)"><g transform="translate(${-WIDTH * GLASS_SHIFT} 0)">${flutedGlassSvg()}</g></g></svg>`,
     { fitTo: { mode: "width", value: WIDTH } },
-  )
-    .render()
-    .asPng()
-    .toString("base64");
-  backgrounds.set(direction, drawn);
-  return drawn;
+  );
+  return png.toBase64();
 };
 
 const logos = new Map<string, string>();

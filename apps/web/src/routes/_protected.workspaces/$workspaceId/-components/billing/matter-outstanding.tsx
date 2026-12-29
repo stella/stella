@@ -37,8 +37,16 @@ export const OutstandingLead = ({
   if (outstanding.type === "unknown") {
     return null;
   }
-  const { amounts, bands, dueToday, overdueAmounts, overdueCount, refunds } =
-    outstanding;
+  const {
+    amounts,
+    bands,
+    dueToday,
+    dueLater,
+    withoutDueDate,
+    overdueAmounts,
+    overdueCount,
+    refunds,
+  } = outstanding;
   const formatAmounts = (entries: typeof amounts) =>
     format.list(
       entries.map(({ amountCents, currency }) =>
@@ -56,16 +64,26 @@ export const OutstandingLead = ({
       <BillingLead detail={refundDue}>
         {t("payments.outstandingAmount", { amount: formatAmounts(amounts) })}
       </BillingLead>
-      {dueToday.items.length > 0 && (
-        <p className="text-sm">
-          {composer("dueOn", {
+      {[
+        {
+          key: "today",
+          group: dueToday,
+          label: composer("dueOn", {
             date: format.dateTime(plainDateEpoch(today), MEDIUM_DATE),
-          })}{" "}
-          ·{" "}
-          <span className="tabular-nums">
-            {formatAmounts(dueToday.amounts)}
-          </span>
-        </p>
+          }),
+        },
+        { key: "later", group: dueLater, label: t("dueLater") },
+        { key: "undated", group: withoutDueDate, label: t("withoutDueDate") },
+      ].map(
+        ({ key, group, label }) =>
+          group.items.length > 0 && (
+            <p key={key} className="text-sm">
+              {label} ·{" "}
+              <span className="tabular-nums">
+                {formatAmounts(group.amounts)}
+              </span>
+            </p>
+          ),
       )}
       {overdueCount > 0 && (
         <Accordion>

@@ -15,8 +15,9 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
+import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
@@ -33,6 +34,7 @@ import { withProviderRequest } from "@/api/lib/errors/provider-request";
 import { sendThrough } from "@/api/lib/tanstack-ai-generate";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
 import {
   openTestSend,
   unrecordedRequestScope,
@@ -1615,6 +1617,50 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     }
   });
 
+  test("logs a refusal of the organization's own provider setup at WARN", async () => {
+    const { createTanStackAIAnalyticsCallbacks } =
+      await loadTanStackAIAnalytics();
+    const { logger } = await import("@/api/lib/observability/logger");
+    const errorSpy = spyOn(logger, "error");
+    const warnSpy = spyOn(logger, "warn");
+
+    try {
+      createTanStackAIAnalyticsCallbacks({
+        usageMetering: "no_organization",
+        modelTier: MANAGED_MODEL_TIER.standard,
+        dataClass: "public_corpus",
+        analytics: {
+          capture: () => undefined,
+          flush: async () => undefined,
+          identifyOrganizationGroup: () => undefined,
+        },
+        feature: "subagent",
+        orgAIConfig: createOpenAIOrgAIConfig(),
+        traceId: "trace_provider_setup",
+      }).captureError({
+        status: 400,
+        error:
+          PROVIDER_SETUP_ERROR_FIXTURES[
+            PROVIDER_SETUP_ERROR_CODE.openaiProjectOrganizationMismatch
+          ].error,
+      });
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        "tanstack_ai.generation.failed",
+        expect.objectContaining({
+          "ai.error_kind": "provider_credentials_rejected",
+        }),
+      );
+      expect(errorSpy).not.toHaveBeenCalledWith(
+        "tanstack_ai.generation.failed",
+        expect.anything(),
+      );
+    } finally {
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
+
   test.each([
     {
       name: "the run error's raw event",
@@ -2727,7 +2773,7 @@ describe("a failed generation is recorded once per callbacks family", () => {
     });
     await assertProperty(
       "every interleaving of run failures and catch-path reports records each request once",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 12 }),
         async (steps) => {
           const { recorded, root } = await createFamilyRoot();

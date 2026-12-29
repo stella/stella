@@ -31,14 +31,13 @@ import {
   suggestionSummary,
   titleRows,
   TOPIC_BRIDGE_GAP_MS,
-  undraftedParts,
   wallClockTime,
   withMovedEdge,
 } from "../src/activity/activity-calendar-logic";
 import type { BillableState } from "../src/activity/activity-calendar-logic";
 import { timedSegments } from "../src/activity/activity-logic";
 import type { ActivitySegment } from "../src/activity/activity-types";
-import { BRIEF_MS, matchDay } from "../src/activity/day-review-logic";
+import { BRIEF_MS, dayLine, matchDay } from "../src/activity/day-review-logic";
 import { EMPTY_MATTER_LEARNING } from "../src/activity/matter-learning";
 
 const MINUTE = 60_000;
@@ -538,8 +537,8 @@ describe("an activity block's stated time", () => {
 
   test(
     "a matter block states only its matter's own time, the time its suggestion counts",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "a matter block states only its matter's own time, the time its suggestion counts",
         fc.property(
           fc.array(generatedSegment, { maxLength: 40, minLength: 1 }),
@@ -638,8 +637,8 @@ describe("worked minutes", () => {
 
   test(
     "suggestions never claim more than was recorded, each is its own segments' time, and no instant is in two entries",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "suggestions never claim more than was recorded, each is its own segments' time, and no instant is in two entries",
         fc.property(
           fc.array(generatedSegment, { maxLength: 40, minLength: 1 }),
@@ -648,7 +647,9 @@ describe("worked minutes", () => {
               fc.integer({ min: 0, max: 600 }),
               fc.integer({ min: 1, max: 30 }),
             ),
-            { maxLength: 3 },
+            {
+              maxLength: 3,
+            },
           ),
           fc.constantFrom("none", "first", "afterAnEntry"),
           (parts, draftedSpans, slivers) => {
@@ -813,6 +814,66 @@ describe("worked minutes", () => {
             }
           },
         ),
+        {
+          examples: [
+            // A stretch around an entry already made: the minutes its segments
+            // claim are not its own time rounded.
+            [
+              [
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 1.0783430923073583,
+                  matterId: "lease",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.636573572324803,
+                  matterId: "lease",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.17114091137362455,
+                  matterId: undefined,
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.09361141967055142,
+                  matterId: "lease",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.09637067878297345,
+                  matterId: "services",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.13421032350618337,
+                  matterId: "lease",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 0.9676993776764944,
+                  matterId: "elsewhere",
+                },
+                {
+                  app: "editor",
+                  gapMinutes: 0,
+                  lengthMinutes: 4.879300622323505,
+                  matterId: "lease",
+                },
+              ],
+              [[3, 1]],
+              "none",
+            ],
+          ],
+        },
       );
     },
     propertyTestTimeout(10_000),
@@ -1028,11 +1089,123 @@ describe("suggestions", () => {
     expect(
       draftedBlocks(
         [{ start: at(0), end: at(20), entryId: "entry-1" }],
-        drafted.segments,
+        [
+          {
+            id: "entry-1",
+            matterId: LEASE.id,
+            matterName: LEASE.name,
+            splitFrom: null,
+            durationMinutes: 45,
+          },
+        ],
+        drafted.openMatters,
       ),
     ).toEqual([
-      { startMs: ms(0), endMs: ms(20), entryId: "entry-1", matter: SERVICES },
+      {
+        startMs: ms(0),
+        endMs: ms(20),
+        entryId: "entry-1",
+        durationMinutes: 45,
+        matter: { id: LEASE.id, name: LEASE.name, color: LEASE.color },
+      },
     ]);
+  });
+
+  test("an entry in several pieces shows its minutes on none of them", () => {
+    const pieces = [
+      { start: at(0), end: at(20), entryId: "entry-1" },
+      { start: at(40), end: at(60), entryId: "entry-1" },
+    ];
+    const entry = {
+      id: "entry-1",
+      matterId: LEASE.id,
+      matterName: LEASE.name,
+      splitFrom: null,
+      durationMinutes: 40,
+    };
+    const minutesOf = (ranges: typeof pieces) =>
+      draftedBlocks(ranges, [entry], new Map([[LEASE.id, LEASE]])).map(
+        ({ durationMinutes }) => durationMinutes,
+      );
+    expect(minutesOf(pieces)).toEqual([null, null]);
+    expect(minutesOf(pieces.slice(0, 1))).toEqual([40]);
+  });
+
+  test("an entry split elsewhere shows its parts, not what was first saved", () => {
+    const marker = {
+      start: at(0),
+      end: at(45),
+      entryId: "whole",
+      saved: { matterId: LEASE.id, durationMinutes: 45 },
+    };
+    const part = (id: string, of: typeof LEASE, durationMinutes: number) => ({
+      id,
+      matterId: of.id,
+      matterName: of.name,
+      splitFrom: "whole",
+      durationMinutes,
+    });
+    const shown = (entries: ReturnType<typeof part>[]) =>
+      draftedBlocks([marker], entries, new Map([[LEASE.id, LEASE]])).map(
+        ({ durationMinutes, matter: shownMatter }) => ({
+          durationMinutes,
+          matterId: shownMatter?.id ?? null,
+        }),
+      );
+    expect(shown([])).toEqual([{ durationMinutes: 45, matterId: LEASE.id }]);
+    expect(shown([part("a", LEASE, 10), part("b", LEASE, 5)])).toEqual([
+      { durationMinutes: 15, matterId: LEASE.id },
+    ]);
+    expect(shown([part("a", SERVICES, 10), part("b", SERVICES, 5)])).toEqual([
+      { durationMinutes: 15, matterId: SERVICES.id },
+    ]);
+    expect(shown([part("a", LEASE, 10), part("b", SERVICES, 5)])).toEqual([
+      { durationMinutes: 15, matterId: null },
+    ]);
+  });
+
+  test("entries sharing a recording show their own saved matters", () => {
+    const range = { start: at(0), end: at(20) };
+    const markers = [
+      { ...range, entryId: "one" },
+      { ...range, entryId: "two" },
+    ];
+    const matters = new Map([[LEASE.id, LEASE]]);
+    const entries = [
+      {
+        id: "two",
+        matterId: SERVICES.id,
+        matterName: SERVICES.name,
+        splitFrom: null,
+        durationMinutes: 10,
+      },
+      {
+        id: "one",
+        matterId: LEASE.id,
+        matterName: LEASE.name,
+        splitFrom: null,
+        durationMinutes: 25,
+      },
+    ];
+    expect(draftedBlocks(markers, entries, matters)).toEqual([
+      {
+        startMs: ms(0),
+        endMs: ms(20),
+        entryId: "one",
+        durationMinutes: 25,
+        matter: { id: LEASE.id, name: LEASE.name, color: LEASE.color },
+      },
+      {
+        startMs: ms(0),
+        endMs: ms(20),
+        entryId: "two",
+        durationMinutes: 10,
+        matter: { id: SERVICES.id, name: SERVICES.name, color: null },
+      },
+    ]);
+    expect(
+      draftedBlocks(markers, [], matters).map((block) => block.matter),
+    ).toEqual([null, null]);
   });
 
   test("a selected range is the entry to the minute, whether or not activity was recorded in it", () => {
@@ -1042,7 +1215,6 @@ describe("suggestions", () => {
     ]);
     // 08:03 to 08:15: twelve minutes, five of them recorded.
     const manual = manualSuggestion({
-      drafted: [],
       id: "manual:picked",
       range: { startMs: ms(3), endMs: ms(15) },
       segments,
@@ -1063,7 +1235,6 @@ describe("suggestions", () => {
     ).toEqual([[ms(3), ms(8)]]);
     // The entry claims the range's own minutes; billing rounds on the server.
     const tenMinutes = manualSuggestion({
-      drafted: [],
       id: "manual:ten",
       range: { startMs: ms(5), endMs: ms(15) },
       segments,
@@ -1073,7 +1244,6 @@ describe("suggestions", () => {
     expect(instantPairs(tenMinutes.ranges)).toEqual([[ms(5), ms(15)]]);
 
     const unrecorded = manualSuggestion({
-      drafted: [],
       id: "manual:call",
       range: { startMs: ms(200), endMs: ms(215) },
       segments,
@@ -1089,7 +1259,7 @@ describe("suggestions", () => {
     expect(instantPairs(unrecorded.ranges)).toEqual([[ms(200), ms(215)]]);
   });
 
-  test("a selected range leaves out drafted time and starts with the matter that took most of the rest", () => {
+  test("a selected range includes drafted time when choosing the starting matter", () => {
     const drafted = [{ start: at(40), end: at(50), entryId: "entry-1" }];
     const { segments } = day(
       [
@@ -1100,37 +1270,29 @@ describe("suggestions", () => {
       drafted,
     );
     const manual = manualSuggestion({
-      drafted,
       id: "manual:around",
       range: { startMs: ms(10), endMs: ms(60) },
       segments,
     });
     expect(manual.matter?.id).toBe("lease");
-    expect(manual.durationMs).toBe(40 * MINUTE);
-    expect(manual.workedMinutes).toBe(40);
-    expect(instantPairs(manual.ranges)).toEqual([
-      [ms(10), ms(40)],
-      [ms(50), ms(60)],
-    ]);
+    expect(manual.durationMs).toBe(50 * MINUTE);
+    expect(manual.workedMinutes).toBe(50);
+    expect(instantPairs(manual.ranges)).toEqual([[ms(10), ms(60)]]);
     // The card and the selection keep the range as the user set it.
     expect([manual.startMs, manual.endMs]).toEqual([ms(10), ms(60)]);
 
     const covered = manualSuggestion({
-      drafted,
       id: "manual:covered",
       range: { startMs: ms(42), endMs: ms(48) },
       segments,
     });
-    expect(covered).toMatchObject({
-      durationMs: 0,
-      ranges: [],
-      workedMinutes: 0,
-    });
+    expect(covered.durationMs).toBe(6 * MINUTE);
+    expect(covered.workedMinutes).toBe(6);
+    expect(instantPairs(covered.ranges)).toEqual([[ms(42), ms(48)]]);
   });
 
   test("a backwards range claims no time", () => {
     const manual = manualSuggestion({
-      drafted: [],
       id: "manual:backwards",
       range: { startMs: ms(30), endMs: ms(20) },
       segments: day([segment({ from: 0, to: 60 })]).segments,
@@ -1154,7 +1316,6 @@ describe("suggestions", () => {
     // 08:00 to 08:45: 31 on the lease, 6 on services, 3 with no matter and
     // 5 not recorded.
     const manual = manualSuggestion({
-      drafted: [],
       id: "manual:breakdown",
       range: { startMs: ms(0), endMs: ms(45) },
       segments,
@@ -1193,7 +1354,6 @@ describe("suggestions", () => {
     ]);
     const breakdown = rangeBreakdown(
       manualSuggestion({
-        drafted: [],
         id: "manual:short",
         range: { startMs: ms(0), endMs: ms(1) },
         segments,
@@ -1207,47 +1367,129 @@ describe("suggestions", () => {
     });
   });
 
+  type Span = { from: number; to: number };
+  const totals = (recordings: Span[], lines: Span[]) => {
+    const receipts = lines.map(({ from, to }, i) => ({
+      start: at(from),
+      end: at(to),
+      entryId: String(i),
+    }));
+    const { segments } = day(
+      recordings.map((span) => segment(span)),
+      receipts,
+    );
+    const entries = lines.map(({ from, to }, i) => {
+      const manual = manualSuggestion({
+        id: String(i),
+        range: { startMs: ms(from), endMs: ms(to) },
+        segments,
+      });
+      expect(instantPairs(manual.ranges)).toEqual([[ms(from), ms(to)]]);
+      return {
+        id: String(i),
+        matterId: String(i),
+        matterName: "Matter",
+        matterReference: "A/1",
+        narrative: "Review",
+        durationMinutes: manual.workedMinutes,
+        billedMinutes: manual.workedMinutes,
+        splitFrom: null,
+      };
+    });
+    return dayLine({
+      segments,
+      dayEntries: { type: "ready", entries },
+      outages: [],
+      skippedMs: 0,
+    });
+  };
+
+  test("overlapping recordings count once across a receipt boundary", () => {
+    expect(
+      totals(
+        [
+          { from: 0, to: 10 },
+          { from: 5, to: 15 },
+        ],
+        [{ from: 7, to: 12 }],
+      ),
+    ).toMatchObject({
+      recordedMs: 15 * MINUTE,
+      unassignedMs: 10 * MINUTE,
+    });
+  });
+
+  test("matched and manual entries share one timeline of evidence", () => {
+    const { segments, groups } = day([
+      segment({ from: 0, to: 10, matterId: "lease" }),
+      segment({ from: 5, to: 15, matterId: "lease" }),
+    ]);
+    const manual = manualSuggestion({
+      id: "manual",
+      range: { startMs: ms(0), endMs: ms(15) },
+      segments,
+    });
+    expect(rangeBreakdown(manual, "lease").onMatter.minutes).toBe(15);
+    const suggestions = matchedSuggestions(groups, new Set());
+    expect(suggestions.map((s) => s.workedMinutes)).toEqual([15]);
+    expect(instantPairs(suggestions.flatMap((s) => s.ranges))).toEqual([
+      [ms(0), ms(10)],
+      [ms(10), ms(15)],
+    ]);
+  });
+
+  test("partial and identical overlaps enter two hours against 95 recorded minutes", () => {
+    expect(
+      totals(
+        [
+          { from: 60, to: 140 },
+          { from: 150, to: 165 },
+        ],
+        [
+          { from: 60, to: 102 },
+          { from: 92, to: 140 },
+          { from: 150, to: 165 },
+          { from: 150, to: 165 },
+        ],
+      ),
+    ).toMatchObject({
+      recordedMs: 95 * MINUTE,
+      unassignedMs: 0,
+      timesheet: { enteredMinutes: 120, billedMinutes: 120 },
+    });
+  });
+
   test(
-    "undrafted parts cover the range exactly where nothing is drafted",
-    () => {
-      const span = fc
-        .tuple(
-          fc.integer({ min: 0, max: 120 }),
-          fc.integer({ min: 0, max: 60 }),
-        )
-        .map(([from, length]) => ({
-          startMs: ms(from),
-          endMs: ms(from + length),
-        }));
-      assertProperty(
-        "undrafted parts cover the range exactly where nothing is drafted",
-        fc.property(
-          span,
-          fc.array(span, { maxLength: 6 }),
-          (range, drafted) => {
-            const parts = undraftedParts(range, drafted);
-            const isDrafted = (minuteMs: number) =>
-              drafted.some(
-                ({ startMs, endMs }) => startMs <= minuteMs && minuteMs < endMs,
-              );
-            for (const [index, part] of parts.entries()) {
-              expect(part.endMs).toBeGreaterThan(part.startMs);
-              const next = parts.at(index + 1);
-              if (next !== undefined) {
-                // Parts are ordered and a drafted stretch separates them.
-                expect(next.startMs).toBeGreaterThan(part.endMs);
-              }
-            }
-            for (let minuteMs = ms(0); minuteMs < ms(180); minuteMs += MINUTE) {
-              const inRange =
-                range.startMs <= minuteMs && minuteMs < range.endMs;
-              const inPart = parts.some(
-                ({ startMs, endMs }) => startMs <= minuteMs && minuteMs < endMs,
-              );
-              expect(inPart).toBe(inRange && !isDrafted(minuteMs));
-            }
-          },
-        ),
+    "each entry keeps its minutes and each recorded minute is covered at most once",
+    async () => {
+      const spans = fc.array(
+        fc
+          .tuple(
+            fc.integer({ min: 0, max: 120 }),
+            fc.integer({ min: 1, max: 60 }),
+          )
+          .map(([from, length]) => ({ from, to: from + length })),
+        { maxLength: 8 },
+      );
+      const minutes = (ranges: Span[]) =>
+        new Set(
+          ranges.flatMap(({ from, to }) =>
+            Array.from({ length: to - from }, (_, i) => from + i),
+          ),
+        );
+      await assertProperty(
+        "each entry keeps its minutes and each recorded minute is covered at most once",
+        fc.property(spans, spans, (recordings, lines) => {
+          const recorded = minutes(recordings);
+          const entered = minutes(lines);
+          const left = [...recorded].filter((minute) => !entered.has(minute));
+          const total = lines.reduce((sum, { from, to }) => sum + to - from, 0);
+          expect(totals(recordings, lines)).toMatchObject({
+            recordedMs: recorded.size * MINUTE,
+            unassignedMs: left.length * MINUTE,
+            timesheet: { enteredMinutes: total, billedMinutes: total },
+          });
+        }),
       );
     },
     propertyTestTimeout(5000),
@@ -1283,7 +1525,6 @@ describe("suggestions", () => {
 describe("a selected range's starting matter", () => {
   const select = (segments: ActivitySegment[], from: number, to: number) =>
     manualSuggestion({
-      drafted: [],
       id: "manual:range",
       range: { startMs: ms(from), endMs: ms(to) },
       segments: day(segments).segments,
@@ -1373,12 +1614,12 @@ describe("a selected range's starting matter", () => {
 
   test(
     "a range starts on a matter exactly when that matter holds at least half its recorded time",
-    () => {
+    async () => {
       const stretch = fc.record({
         length: fc.integer({ min: 1, max: 20 }),
         matterId: fc.constantFrom("lease", "services", undefined),
       });
-      assertProperty(
+      await assertProperty(
         "a range starts on a matter exactly when that matter holds at least half its recorded time",
         fc.property(
           fc.array(stretch, { maxLength: 8 }),
@@ -1498,26 +1739,28 @@ describe("suggestion pieces", () => {
     });
   });
 
-  test("a selected range's pieces are the parts no entry covers, at full length", () => {
+  test("an earlier entry does not split a selection into pieces", () => {
     const suggestion = manualSuggestion({
-      drafted: [{ start: at(20), end: at(30) }],
       id: "manual:test",
       range: { startMs: ms(0), endMs: ms(60) },
-      segments: [],
+      segments: day(
+        [segment({ from: 0, to: 60 })],
+        [{ start: at(20), end: at(30), entryId: "earlier" }],
+      ).segments,
     });
     expect(suggestionPieces(suggestion).map(({ minutes }) => minutes)).toEqual([
-      20, 30,
+      60,
     ]);
     expect(suggestionSummary(suggestion)).toMatchObject({
-      count: 2,
-      type: "pieces",
+      workedMinutes: 60,
+      type: "range",
     });
   });
 
   test(
     "pieces round together: their minutes add up to the rounded total and each is within a minute of its time",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "pieces round together: their minutes add up to the rounded total and each is within a minute of its time",
         fc.property(
           // Seconds worked in each piece; pieces sit ten minutes apart, so
@@ -1643,7 +1886,10 @@ describe("a selected range set to the minute", () => {
     });
     expect(
       manualDefaultRange({ date, nowMs: wall("15:20"), timeZone, today: date }),
-    ).toEqual({ startMs: wall("14:50"), endMs: wall("15:20") });
+    ).toEqual({
+      startMs: wall("14:50"),
+      endMs: wall("15:20"),
+    });
     // A window left open past midnight still adds within the reviewed day.
     const nextDay = Temporal.PlainDate.from(date)
       .add({ days: 1 })
@@ -1677,7 +1923,6 @@ describe("a selected range set to the minute", () => {
     });
     expect(moved).toEqual({ startMs: wall("10:03"), endMs: wall("10:15") });
     const entry = manualSuggestion({
-      drafted: [],
       id: "manual:edited",
       range: moved,
       segments: [],
@@ -1781,12 +2026,12 @@ describe("an entry's billing", () => {
     }),
   );
   const defaults = fc.dictionary(
-    fc.constantFrom("a", "b"),
+    fc.constantFrom<string[]>("a", "b"),
     fc.constantFrom<BillableState[]>(true, false, "unavailable", "failed"),
   );
 
-  test("the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise", () => {
-    assertProperty(
+  test("the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise", async () => {
+    await assertProperty(
       "the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise",
       fc.property(
         choices,
@@ -1811,8 +2056,8 @@ describe("an entry's billing", () => {
     );
   });
 
-  test("a draft never replaces the member's choice, and proposing nothing keeps the choice", () => {
-    assertProperty(
+  test("a draft never replaces the member's choice, and proposing nothing keeps the choice", async () => {
+    await assertProperty(
       "a draft never replaces the member's choice, and proposing nothing keeps the choice",
       fc.property(
         choices,

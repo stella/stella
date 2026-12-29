@@ -1,12 +1,10 @@
 import { useRef, useState } from "react";
 
 import { panic } from "better-result";
-import { GlassView } from "expo-glass-effect";
 import {
   AccessibilityInfo,
   Animated,
   Easing,
-  Platform,
   StyleSheet,
   View,
 } from "react-native";
@@ -26,6 +24,7 @@ import type { RunMarkState } from "@stll/ui/run-state-mark";
 import { Text } from "@stll/ui/text";
 
 import { useActiveChatRuns } from "@/components/active-chat-runs";
+import { MessageSurface } from "@/components/message-surface";
 import { useOpenThread, useThreadOnScreen } from "@/components/open-thread";
 import { WindowOverlay } from "@/components/window-overlay";
 import { RUN_BANNER_TYPE } from "@/state/run-banners";
@@ -142,7 +141,6 @@ const Banner = ({
   const t = useTranslations("chat");
   const tabs = useTranslations("tabs");
   const insets = useSafeAreaInsets();
-  const glass = Platform.OS === "ios";
   const { heading, mark } = bannerContent(bannerType);
   const [progress] = useState(() => new Animated.Value(0));
   const [drag] = useState(() => new Animated.Value(0));
@@ -286,19 +284,9 @@ const Banner = ({
           },
         ]}
       >
-        {glass ? (
-          <GlassView
-            glassEffectStyle="regular"
-            isInteractive
-            style={styles.card}
-          >
-            {content}
-          </GlassView>
-        ) : (
-          <View className="bg-card border-border border" style={styles.card}>
-            {content}
-          </View>
-        )}
+        <MessageSurface interactive style={styles.card}>
+          {content}
+        </MessageSurface>
       </Animated.View>
     </View>
   );

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Window } from "happy-dom";
 import path from "node:path";
 import * as pele from "pele/lazy";
@@ -207,7 +207,7 @@ describe("mermaid diagrams", () => {
     let rendered = 0;
     await assertProperty(
       "hostile diagram text never yields active content, links, or remote fetches",
-      fc.asyncProperty(template, text, async (build, value) => {
+      fc.property(template, text, async (build, value) => {
         const result = await renderWithPele(build(value));
         if (Result.isOk(result)) {
           rendered += 1;

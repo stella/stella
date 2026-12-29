@@ -618,11 +618,13 @@ pub fn request_permission() {
 pub fn open_accessibility_settings() -> Result<(), String> {
   #[cfg(target_os = "macos")]
   {
-    opener::open(crate::permissions::ACCESSIBILITY_SETTINGS_URL).map_err(
-      crate::logging::with_cause_logged(
-        "activity accessibility settings could not be opened",
-      ),
+    tauri_plugin_opener::open_url(
+      crate::permissions::ACCESSIBILITY_SETTINGS_URL,
+      None::<&str>,
     )
+    .map_err(crate::logging::with_cause_logged(
+      "activity accessibility settings could not be opened",
+    ))
   }
   #[cfg(not(target_os = "macos"))]
   Err("activity accessibility settings are unavailable".to_string())

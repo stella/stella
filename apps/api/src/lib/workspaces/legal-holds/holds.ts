@@ -17,6 +17,7 @@ import { isUuid } from "@stll/uuid-codec";
 import { organization } from "@/api/db/auth-schema";
 import {
   aiMemories,
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
   chatSubagentRuns,
   chatThreadCompactions,
@@ -705,9 +706,24 @@ const keysNamedByMatterRow = (
       UNION ALL SELECT p.workspace_id, p.id::text FROM ${pendingUploads} p WHERE p.id = ANY(${ids}) AND p.workspace_id = ANY(${matters}) AND p.status <> 'finalized'
       UNION ALL SELECT p.workspace_id, p.purpose_data->>'reservedFileId' FROM ${pendingUploads} p WHERE p.workspace_id = ANY(${matters}) AND p.status IN (${uploadStatuses}) AND p.purpose_data->>'reservedFileId' = ANY(${ids}::text[])
     ) named ON named.workspace_id = q.matter_id AND named.object_id = q.object_id::text
-    UNION SELECT i.object_key FROM ${bufferObjectCleanupIntents} i JOIN unnest(${keys}, ${organizations}, ${matters}) q(object_key, organization_id, matter_id) ON i.object_key = q.object_key AND i.organization_id = q.organization_id AND i.workspace_id = q.matter_id WHERE i.workspace_id = ANY(${matters}) AND i.object_key = ANY(${keys})
+    UNION SELECT i.object_key FROM ${bufferObjectCleanupIntents} i JOIN unnest(${keys}, ${organizations}, ${matters}) q(object_key, organization_id, matter_id) ON i.object_key = q.object_key AND i.organization_id = q.organization_id AND i.workspace_id = q.matter_id WHERE i.workspace_id = ANY(${matters}) AND i.object_key = ANY(${keys}) AND i.status <> ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT}
   )`;
 };
+
+/**
+ * Whether the requested object is an automatic save of an open edit that a
+ * newer save replaced. A hold keeps the newest save, the draft of an ended
+ * edit and every version, but not each step in between: saving again always
+ * replaced the text before it, under a hold too. This lifts only what keeps an
+ * object for its place in the matter; one that any row still names stays.
+ */
+const requestedIsReplacedDraft = sql`EXISTS (
+  SELECT 1 FROM ${bufferObjectCleanupIntents} i
+  WHERE i.workspace_id = requested.matter_id
+    AND i.organization_id = requested.organization_id
+    AND i.object_key = requested.object_key
+    AND i.status = ${BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT}
+)`;
 
 const fieldFilePredicate = (fileId: SQL) => sql`EXISTS (
   SELECT 1 FROM ${fields} f JOIN ${entityVersions} v ON v.id = f.entity_version_id
@@ -733,7 +749,7 @@ const retainedObjects = (objectKeys: readonly string[]) => {
       ${column(({ legacyUploadId }) => legacyUploadId, "uuid")}
     ) requested(object_key, organization_id, matter_id, legacy_upload_id)
     WHERE EXISTS (
-      SELECT 1 WHERE ${legalHolds.workspaceId}::text = split_part(requested.object_key, '/', 2)
+      SELECT 1 WHERE ${legalHolds.workspaceId}::text = split_part(requested.object_key, '/', 2) AND NOT ${requestedIsReplacedDraft}
       UNION ALL SELECT 1 WHERE ${fieldFilePredicate(sql`split_part(split_part(requested.object_key, '/', 3), '.', 1)`)}
       UNION ALL SELECT 1 FROM ${documentProcessingRuns} dp WHERE dp.id::text = split_part(split_part(requested.object_key, '/', 4), '.', 1) AND dp.entity_id = ${legalHolds.entityId}
       UNION ALL SELECT 1 FROM ${userFiles} uf WHERE (uf.s3_key = requested.object_key OR uf.thumbnail_file_id = split_part(split_part(requested.object_key, '/', 2), '.', 1)) AND ${retainsChatThreads(sql`ARRAY[uf.thread_id]`)}

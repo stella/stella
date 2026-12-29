@@ -30,7 +30,7 @@ import {
   Trash2Icon,
   UserPlusIcon,
 } from "@stll/ui/icons";
-import { resolveMatterColor } from "@stll/ui/matter-colors";
+import { MatterIcon } from "@stll/ui/matter-icon";
 import {
   Menu,
   MenuAnchor,
@@ -75,6 +75,7 @@ type MatterMenuBaseCallbacks = {
   onArchive: () => void;
   isPinned: boolean;
   canUpdate: boolean;
+  canDelete: boolean;
 };
 
 export type MatterMenuCallbacks =
@@ -111,17 +112,19 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
         <ExternalLinkIcon />
         {t("common.openInNewTab")}
       </MenuItem>
-      <MenuItem
-        disabled={lifecycle.editing === "read-only"}
-        onClick={props.onRename}
-      >
-        <PenLineIcon />
-        {t("common.rename")}
-      </MenuItem>
+      {props.canUpdate && (
+        <MenuItem
+          disabled={lifecycle.editing === "read-only"}
+          onClick={props.onRename}
+        >
+          <PenLineIcon />
+          {t("common.rename")}
+        </MenuItem>
+      )}
       {canOfferAddMatterMember(props.isArchived, props.canUpdate) && (
         <MenuItem onClick={props.onAddMember}>
           <UserPlusIcon />
-          {t("workspaces.members.addMember")}
+          {t("chat.share.addPeople")}
         </MenuItem>
       )}
       <MenuItem onClick={props.onCopyLink}>
@@ -132,7 +135,7 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
         {props.isPinned ? <PinOffIcon /> : <PinIcon />}
         {props.isPinned ? t("common.unpin") : t("common.pin")}
       </MenuItem>
-      <MenuSeparator />
+      {(props.canDelete || lifecycle.action !== "none") && <MenuSeparator />}
       {lifecycle.action === "unarchive" && (
         <MenuItem onClick={props.onUnarchive}>
           <ArchiveRestoreIcon />
@@ -145,19 +148,21 @@ export const MatterMenuItems = (props: MatterMenuCallbacks) => {
           {t("common.archive")}
         </MenuItem>
       )}
-      {lifecycle.deletion === "unarchive-first" && (
+      {props.canDelete && lifecycle.deletion === "unarchive-first" && (
         <div className="text-muted-foreground max-w-64 px-2 py-1 text-xs">
           {t("workspaces.unarchiveBeforeDelete")}
         </div>
       )}
-      <MenuItem
-        disabled={lifecycle.deletion === "unarchive-first"}
-        onClick={props.onDelete}
-        variant="destructive"
-      >
-        <Trash2Icon />
-        {t("common.delete")}
-      </MenuItem>
+      {props.canDelete && (
+        <MenuItem
+          disabled={lifecycle.deletion === "unarchive-first"}
+          onClick={props.onDelete}
+          variant="destructive"
+        >
+          <Trash2Icon />
+          {t("common.delete")}
+        </MenuItem>
+      )}
     </>
   );
 };
@@ -168,12 +173,12 @@ type MatterMenuHeaderProps = {
   id: string;
   name: string;
   /** Client display name, or null for a personal matter. */
-  clientName: string | null;
+  clientName: string | null | undefined;
   color: string | null;
 };
 
 /**
- * The name + client + colour-bar header shown above the menu items.
+ * The matter tile, name and client header shown above the menu items.
  * Rendered in every surface's popup so the menu looks identical
  * everywhere.
  */
@@ -186,22 +191,24 @@ export const MatterMenuHeader = ({
   const t = useTranslations();
 
   return (
-    <div
-      className="max-w-48 border-s-2 px-2 py-1.5"
-      style={{ borderColor: resolveMatterColor(id, color) }}
-    >
-      <TruncatedText
-        className="text-xs font-medium"
-        render={<BidiText as="div" />}
-      >
-        {name}
-      </TruncatedText>
-      <TruncatedText
-        className="text-muted-foreground text-xs"
-        render={<BidiText as="div" />}
-      >
-        {clientName ?? t("workspaces.parties.personalLabel")}
-      </TruncatedText>
+    <div className="flex max-w-48 items-center gap-2 px-2 py-1.5">
+      <MatterIcon matter={{ id, name, color }} className="size-5 shrink-0" />
+      <div className="min-w-0">
+        <TruncatedText
+          className="text-xs font-medium"
+          render={<BidiText as="div" />}
+        >
+          {name}
+        </TruncatedText>
+        {clientName !== undefined && (
+          <TruncatedText
+            className="text-muted-foreground text-xs"
+            render={<BidiText as="div" />}
+          >
+            {clientName ?? t("workspaces.parties.personalLabel")}
+          </TruncatedText>
+        )}
+      </div>
     </div>
   );
 };
@@ -250,6 +257,7 @@ export const useMatterActions = (
   const archiveWorkspace = useArchiveWorkspace();
   const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const canUpdate = usePermissions({ workspace: ["update"] });
+  const canDelete = usePermissions({ workspace: ["delete"] });
 
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -302,6 +310,7 @@ export const useMatterActions = (
 
   const base = {
     canUpdate,
+    canDelete,
     isPinned,
     onAddMember: () => setAddMemberOpen(true),
     onCopyLink: () => {
@@ -396,14 +405,15 @@ type MatterContextMenuController = MatterContextMenuChildArgs & {
  */
 export const useMatterContextMenu = (
   target: MatterTarget,
+  initial?: Pick<ContextMenuSurfaceOpenEvent, "anchor" | "returnFocus">,
 ): MatterContextMenuController => {
   const updateWorkspace = useUpdateWorkspace();
 
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuOpener, setMenuOpener] = useState<HTMLElement | null>(null);
+  const [menuOpen, setMenuOpen] = useState(initial !== undefined);
+  const [menuOpener, setMenuOpener] = useState(initial?.returnFocus ?? null);
   const [menuAnchor, setMenuAnchor] = useState<{
     getBoundingClientRect: () => DOMRect;
-  } | null>(null);
+  } | null>(initial?.anchor ?? null);
 
   const [rename, setRename] = useState<
     { status: "idle" } | { status: "editing"; draft: string }
@@ -458,7 +468,9 @@ export const useMatterContextMenu = (
         finalFocus={() => menuOpener}
       >
         <MatterMenuHeader
-          clientName={target.client?.displayName ?? null}
+          clientName={
+            initial ? undefined : (target.client?.displayName ?? null)
+          }
           color={target.color}
           id={target.id}
           name={target.name}

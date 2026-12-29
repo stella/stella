@@ -115,6 +115,14 @@
       "date": "2026-10-05"
     }
   ],
+  "apps/api/src/lib/case-law/us-provision-keys.test.ts::a page links the works a decision is keyed by": [
+    {
+      "seed": 1741715349,
+      "path": "3707:0:1",
+      "note": "Several works cited on one page",
+      "date": "2026-12-29"
+    }
+  ],
   "apps/api/src/lib/files/part-media-type.test.ts::a part is never typed as what its bytes contradict": [
     {
       "seed": 2023251540,
@@ -137,6 +145,30 @@
       "path": "935:1:1:1:4:3:8:10:13:15:15:15",
       "note": "Repeated status lines beyond a single marker",
       "date": "2026-12-21"
+    }
+  ],
+  "apps/desktop/tests/start-desk.test.ts::a file is offered or started only while native code holds it": [
+    {
+      "seed": 1497507421,
+      "path": "599:3:0:0:0:0:1:5:10:12:13:18:20:20:24:17:18:26:28:28:32:35:35:42:42:45:46:47:48:54:54:54:54:57:55:54:55:55:55:60:60:62:62:62:62:64:65:65",
+      "note": "A session that ends while a recording is live",
+      "date": "2026-12-29"
+    }
+  ],
+  "apps/web/src/components/ai-suggestions/use-review-actions.dom.test.tsx::the draft agrees with the editor after each of 11 to 13 review steps": [
+    {
+      "seed": -1333013990,
+      "path": "18:0",
+      "note": "A longer review with a decision by another reviewer",
+      "date": "2026-12-29"
+    }
+  ],
+  "apps/web/src/components/ai-suggestions/use-review-actions.dom.test.tsx::the draft agrees with the editor after each of 8 to 10 review steps": [
+    {
+      "seed": -1333013990,
+      "path": "18:0",
+      "note": "A longer review with a decision by another reviewer",
+      "date": "2026-12-29"
     }
   ],
   "apps/web/src/components/chat/markdown-selection.dom.test.tsx::every generated rendered markdown leaf maps to the same stripped source text": [
@@ -174,14 +206,6 @@
       "path": "86",
       "note": "Revert during playbook save settlement",
       "date": "2026-12-22"
-    }
-  ],
-  "packages/agent-engine/src/harness/codex/turn.test.ts::an item of any kind and shape on a subagent's thread is a step of the subagent or an unsupported one, and the turn completes": [
-    {
-      "seed": 943168198,
-      "path": "956:1:6:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:5:5",
-      "note": "Subagent command results with a fractional exit status",
-      "date": "2026-12-21"
     }
   ],
   "packages/api-contract/src/court-citation-aliases.property.test.ts::court-citation.alias-spelling-variants": [
@@ -254,6 +278,22 @@
       "path": "0:0:0:0:0:0:0:0:0",
       "note": "Regression coverage",
       "date": "2026-10-03"
+    }
+  ],
+  "packages/citations/src/format-citation.property.test.ts::doubles no punctuation, closed or open": [
+    {
+      "seed": 1497507421,
+      "path": "10349:0:0:1:1:1:1:1:1",
+      "note": "A first note with few details",
+      "date": "2026-12-29"
+    }
+  ],
+  "packages/citations/src/format-citation.property.test.ts::gives a citation or a named gap": [
+    {
+      "seed": 1497507421,
+      "path": "8158:0:1:1:1:1:1:1:2:1",
+      "note": "A later note without a name or a number",
+      "date": "2026-12-29"
     }
   ],
   "packages/legal-atlas/src/eu-provision-citations.test.ts::eu-secondary-law-year-never-follows-citing-date": [

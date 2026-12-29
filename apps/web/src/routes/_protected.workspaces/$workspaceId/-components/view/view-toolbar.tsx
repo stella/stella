@@ -11,6 +11,7 @@ import { VIEW_FILTERS_MAX } from "@stll/api-contract";
 import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { Button } from "@stll/ui/button";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
   AiActionIcon,
   CalendarIcon,
@@ -54,7 +55,7 @@ import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-c
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -141,6 +142,41 @@ type ViewToolbarProps = {
   workspaceId: string;
 };
 
+const UnknownFilterChip = ({
+  count,
+  onRemove,
+}: {
+  count: number;
+  onRemove: (() => void) | undefined;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const label = t("workspaces.views.unknownFilter");
+  return (
+    <ViewToolbarChip>
+      <span className="inline-flex h-7 items-center gap-1.5 px-2 text-sm font-medium whitespace-nowrap sm:h-6 sm:text-xs">
+        <DottedDetail
+          title={label}
+          detail={t("workspaces.views.unknownFilterDetail")}
+        >
+          {label}
+          {count > 1 && <> {format.number(count)}</>}
+        </DottedDetail>
+      </span>
+      {onRemove !== undefined && (
+        <Button
+          aria-label={`${t("common.remove")} ${label}`}
+          onClick={onRemove}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <XIcon />
+        </Button>
+      )}
+    </ViewToolbarChip>
+  );
+};
+
 function useViewActions(view: WorkspaceView, workspaceId: string) {
   const propertiesQuery = useQuery(
     resourceQueryOptions(propertiesOptions(workspaceId), {
@@ -192,7 +228,9 @@ export const ViewToolbar = ({
   };
   const columnToggleGroups = useMatterColumnToggleGroups(properties);
   const t = useTranslations();
+  const unknownFilterCount = view.unknownFilterCount ?? 0;
   const { addFilter, chips: filterChips } = useFilterControls({
+    unknownFilterCount,
     addButton: (disabled) => (
       <Button
         aria-label={t("workspaces.views.filter")}
@@ -221,44 +259,70 @@ export const ViewToolbar = ({
     view.layout.type === "table" ? view.layout.groupByPropertyId : undefined,
     properties,
   );
+  const knownChips = (
+    <>
+      {filterChips}
+      <SortChips
+        onUpdate={(updatedSorts) =>
+          handleUpdate({ type: layoutType, sorts: updatedSorts })
+        }
+        properties={properties}
+        sorts={sorts}
+      />
+      {groupLabel !== null && (
+        <ViewToolbarChip>
+          <span className={TOOLBAR_GROUP_CHIP_CLASS}>
+            <ListTreeIcon className="text-muted-foreground size-3.5" />
+            <span className="text-muted-foreground font-normal">
+              {t("workspaces.views.groupBy")}
+            </span>
+            {groupLabel}
+          </span>
+          <Button
+            aria-label={`${t("common.remove")} ${t("workspaces.views.groupBy")} ${groupLabel}`}
+            onClick={() =>
+              handleUpdate({ type: "table", groupByPropertyId: null })
+            }
+            size="icon-xs"
+            variant="ghost"
+          >
+            <XIcon />
+          </Button>
+        </ViewToolbarChip>
+      )}
+    </>
+  );
   const hasChips =
-    filters.length > 0 || sorts.length > 0 || groupLabel !== null;
+    unknownFilterCount > 0 ||
+    filters.length > 0 ||
+    sorts.length > 0 ||
+    groupLabel !== null;
   return (
     <>
       {hasChips && (
-        <fieldset className="contents" disabled={readOnlyFiles}>
-          <ViewToolbarChips>
-            {filterChips}
-            <SortChips
-              onUpdate={(updatedSorts) =>
-                handleUpdate({ type: layoutType, sorts: updatedSorts })
+        <ViewToolbarChips>
+          {unknownFilterCount > 0 && (
+            <UnknownFilterChip
+              count={unknownFilterCount}
+              onRemove={
+                !mayUpdate
+                  ? undefined
+                  : () =>
+                      updateView.mutate({
+                        viewId: view.id,
+                        removeUnknownFilters: true,
+                      })
               }
-              properties={properties}
-              sorts={sorts}
             />
-            {groupLabel !== null && (
-              <ViewToolbarChip>
-                <span className={TOOLBAR_GROUP_CHIP_CLASS}>
-                  <ListTreeIcon className="text-muted-foreground size-3.5" />
-                  <span className="text-muted-foreground font-normal">
-                    {t("workspaces.views.groupBy")}
-                  </span>
-                  {groupLabel}
-                </span>
-                <Button
-                  aria-label={`${t("common.remove")} ${t("workspaces.views.groupBy")} ${groupLabel}`}
-                  onClick={() =>
-                    handleUpdate({ type: "table", groupByPropertyId: null })
-                  }
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <XIcon />
-                </Button>
-              </ViewToolbarChip>
-            )}
-          </ViewToolbarChips>
-        </fieldset>
+          )}
+          {readOnlyFiles ? (
+            <fieldset className="contents" disabled>
+              {knownChips}
+            </fieldset>
+          ) : (
+            knownChips
+          )}
+        </ViewToolbarChips>
       )}
 
       <ViewToolbarChrome data-slot="workspace-view-toolbar">
@@ -556,7 +620,7 @@ type TableExportMenuProps = {
     ComponentProps<typeof TranslateAnswersControl>,
     "entityIds" | "language" | "onLanguageChange" | "propertyIds"
   >;
-  view: Pick<WorkspaceView, "id" | "name">;
+  view: Pick<WorkspaceView, "id" | "name" | "unknownFilterCount">;
   workspaceId: string;
 };
 
@@ -660,6 +724,17 @@ const TableExportMenu = ({
               </span>
             </MenuSubTrigger>
             <MenuSubPopup className="min-w-56">
+              {(view.unknownFilterCount ?? 0) > 0 && (
+                <MenuGroup>
+                  <MenuGroupLabel className="max-w-64 whitespace-normal">
+                    {t(
+                      view.unknownFilterCount === 1
+                        ? "workspaces.views.unknownFilterNotApplied"
+                        : "workspaces.views.unknownFiltersNotApplied",
+                    )}
+                  </MenuGroupLabel>
+                </MenuGroup>
+              )}
               {TABLE_EXPORT_FORMATS.map((option) => (
                 <Fragment key={option.format}>
                   {option.separatorBefore ? <MenuSeparator /> : null}

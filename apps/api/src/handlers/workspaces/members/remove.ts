@@ -267,16 +267,20 @@ export const removeWorkspaceMemberHandler = async function* ({
   recordAuditEvent,
   dependencies = defaultRemoveWorkspaceMemberDependencies,
 }: RemoveWorkspaceMemberProps) {
+  // One answer for a missing workspace, member or row: a non-member
+  // learns nothing about which.
+  const memberNotFound = Result.err(
+    new HandlerError({ status: 404, message: "Member not found" }),
+  );
+  const nextOwnerUserId = reassignTo ?? null;
+  const nextWorkStatus = reassignTo
+    ? WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT
+    : WORK_OBLIGATION_STATUS.UNASSIGNED;
   // Lock + delete in one transaction to prevent TOCTOU.
   // FOR UPDATE on the row select (not aggregate) locks
   // member rows so concurrent removals serialize.
   const txResult = yield* Result.await(
     resultTx(safeDb, async (tx) => {
-      // One answer for a missing workspace, member or row: a non-member
-      // learns nothing about which.
-      const memberNotFound = Result.err(
-        new HandlerError({ status: 404, message: "Member not found" }),
-      );
       const authorityRows = await tx
         .select({ organizationId: workspaces.organizationId })
         .from(workspaces)
@@ -411,10 +415,6 @@ export const removeWorkspaceMemberHandler = async function* ({
         )
         .returning({ id: correspondence.id });
 
-      const nextOwnerUserId = reassignTo ?? null;
-      const nextWorkStatus = reassignTo
-        ? WORK_OBLIGATION_STATUS.AWAITING_ACKNOWLEDGEMENT
-        : WORK_OBLIGATION_STATUS.UNASSIGNED;
       if (ownedWork.length > 0) {
         const activeEntityIds = ownedWork.map(({ entityId }) => entityId);
         const now = new Date();
@@ -469,7 +469,11 @@ export const removeWorkspaceMemberHandler = async function* ({
       });
       const closedSessions = await tx
         .update(desktopEditSessions)
-        .set({ status: closure.status, closedAt: closure.closedAt })
+        .set({
+          status: closure.status,
+          closedAt: closure.closedAt,
+          closeReason: closure.closeReason,
+        })
         .where(
           and(
             eq(desktopEditSessions.workspaceId, workspaceId),

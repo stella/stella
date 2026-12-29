@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -69,8 +69,8 @@ const edit = fc.oneof(
 );
 
 describe("the files of a skill draft", () => {
-  test("a draft shows exactly the folder its edits describe", () => {
-    assertProperty(
+  test("a draft shows exactly the folder its edits describe", async () => {
+    await assertProperty(
       "a draft shows exactly the folder its edits describe",
       fc.property(
         fc.dictionary(pathOf, textOf),

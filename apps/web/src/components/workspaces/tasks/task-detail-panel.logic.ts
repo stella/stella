@@ -220,10 +220,6 @@ export const captureReasonDraft = (
   }
 };
 
-export const acknowledgeReasonDraft =
-  (submitted: ReasonDraft | undefined) => (current: ReasonDraft) =>
-    current === submitted ? { text: "" } : current;
-
 export const getTaskStatusUpdate = (
   taskId: string,
   status: TaskStatus,

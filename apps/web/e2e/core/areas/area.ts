@@ -30,7 +30,14 @@ type WriteKind = {
  * A request the browser sends that saves nothing, such as a search or a public
  * page. It can open a journey but never counts as covering a domain.
  */
-type AskKind = { pattern: RegExp };
+type AskKind = {
+  pattern: RegExp;
+  /**
+   * The target whose object ends here: the journey goes on with a new one,
+   * which the next write names.
+   */
+  releases?: string;
+};
 
 type ReadKind = {
   pattern: RegExp;

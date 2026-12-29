@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -9,8 +9,8 @@ import {
   SOURCE_ARRIVALS_WINDOW_MS,
 } from "@/api/lib/case-law/source-arrivals-window";
 
-test("the arrival spans tile the week before any count instant exactly", () => {
-  assertProperty(
+test("the arrival spans tile the week before any count instant exactly", async () => {
+  await assertProperty(
     "the arrival spans tile the week before any count instant exactly",
     fc.property(
       // Any millisecond instant from 2000 to 2100, aligned or not.

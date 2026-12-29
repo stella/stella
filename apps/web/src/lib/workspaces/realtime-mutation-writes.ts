@@ -432,6 +432,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/tasks/:workspaceId",
     },
   ],
+  createTaskLink: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/tasks/:workspaceId/links",
+    },
+  ],
   createTaskComment: [
     {
       type: "handler-route",
@@ -624,6 +631,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/members/:memberId/billing",
     },
   ],
+  shareSkill: [
+    { type: "handler-route", method: "POST", route: "/skills/:skillId/share" },
+  ],
+  manageSkillAccess: [
+    { type: "handler-route", method: "POST", route: "/skills/access/set" },
+    { type: "handler-route", method: "POST", route: "/skills/access/remove" },
+  ],
   manageOrganizationGroups: [
     {
       type: "handler-route",
@@ -733,6 +747,18 @@ export const RESOURCE_MUTATION_WRITES = {
     },
   ],
   createRateEntry: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  createTimeEntryRate: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/first",
+    },
     {
       type: "handler-route",
       method: "PUT",
@@ -1274,6 +1300,13 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PATCH",
       route: "/mcp/connections/:connectionId",
+    },
+  ],
+  disconnectOAuthConnection: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/me/oauth-connections/:consentId",
     },
   ],
   removeBrowserSiteNote: [

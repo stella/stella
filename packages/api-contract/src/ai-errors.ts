@@ -96,6 +96,21 @@ export const HARNESS_FAILURE_KINDS = [
 
 export type HarnessFailureKind = (typeof HARNESS_FAILURE_KINDS)[number];
 
+/**
+ * How the RUN_ERROR that ends a failed chat run names its failure. Clients
+ * read the message (`aiErrorKindFromMessage`), never the code: a delivery
+ * failure carries the same message with its REST code.
+ */
+export const aiRunFailure = (kind: AIErrorKind) => ({
+  message: kind,
+  code: kind,
+});
+
+/** The failure a RUN_ERROR's message names, or undefined when it names none. */
+export const aiErrorKindFromMessage = (
+  message: unknown,
+): AIErrorKind | undefined => AI_ERROR_KINDS.find((kind) => kind === message);
+
 /** Stable REST error codes for failures at an AI boundary. */
 export const AI_FAILURE_CODES = {
   quota_exhausted: "ai_quota_exhausted",

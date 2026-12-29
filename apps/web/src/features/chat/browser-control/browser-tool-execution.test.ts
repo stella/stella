@@ -251,7 +251,7 @@ describe("chat browser tool execution cache", () => {
     const outcome = await rejectionOf(
       cache.executeOnce("call-1", { action: "snapshot" }, RUN),
     );
-    expect(outcome).toBeInstanceOf(Error);
+    expect(outcome).toMatchObject({ message: "postMessage failed" });
     expect(
       state.decide({
         command: ELEMENT_STEPS[0].command,

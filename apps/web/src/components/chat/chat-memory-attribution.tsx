@@ -53,12 +53,12 @@ export const memoryAttributionOptions = (userId: string, memoryId: string) =>
   );
 
 const SCOPE_TAB_KEY = {
-  organization: "memory.tabs.firm",
+  organization: "settings.menu.yourFirm",
   user: "common.you",
-  workspace: "memory.tabs.matter",
+  workspace: "common.matter",
 } as const satisfies Record<
   MemoryScope,
-  "memory.tabs.firm" | "common.you" | "memory.tabs.matter"
+  "settings.menu.yourFirm" | "common.you" | "common.matter"
 >;
 
 type ChatMemoryAttributionProps = {

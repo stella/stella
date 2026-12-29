@@ -205,7 +205,10 @@ for (const stickyUserMessages of [false, true]) {
           '[data-turn-live-status], [data-slot="loader"], [data-status="running"]',
         ),
       ).toHaveLength(0);
-      expect(view.container.textContent).toContain("Processing time: 5s");
+      expect(view.container.textContent).not.toContain("Processing time: 5s");
+      expect(
+        view.container.querySelectorAll("[data-chat-turn-finished]"),
+      ).toHaveLength(1);
       expect(
         view.container.querySelectorAll("[data-tool-duration]"),
       ).toHaveLength(1);
@@ -228,7 +231,12 @@ for (const stickyUserMessages of [false, true]) {
           '[data-turn-live-status], [data-slot="loader"], [data-status="running"]',
         ),
       ).toHaveLength(0);
-      expect(reloaded.container.textContent).toContain("Processing time: 5s");
+      expect(reloaded.container.textContent).not.toContain(
+        "Processing time: 5s",
+      );
+      expect(
+        reloaded.container.querySelectorAll("[data-chat-turn-finished]"),
+      ).toHaveLength(1);
       expect(
         reloaded.container.querySelectorAll(
           "[data-tool-duration], [data-process-duration]",
@@ -251,7 +259,7 @@ for (const stickyUserMessages of [false, true]) {
             ?.textContent,
         ).toContain(messages.chat.thinking);
         expect(
-          reloaded.container.querySelectorAll("[data-chat-turn-duration]"),
+          reloaded.container.querySelectorAll("[data-chat-turn-finished]"),
         ).toHaveLength(1);
       }
     });

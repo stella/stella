@@ -63,6 +63,7 @@ mod device_preference;
 mod device_proof;
 mod diagnostics;
 mod dictation;
+mod dictation_ai;
 mod dictation_app_settings;
 mod dictation_audio;
 mod dictation_cancel_confirm;
@@ -159,6 +160,7 @@ mod presence;
 mod proxy_notice;
 mod recording_cleanup;
 mod registry;
+mod remote_refusal;
 mod runner_protocol;
 mod server_answer;
 mod session_manager;
@@ -302,7 +304,6 @@ pub fn run() {
       MacosLauncher::LaunchAgent,
       Some(vec![app_lifecycle::BACKGROUND_LAUNCH_ARGUMENT]),
     ))
-    .plugin(tauri_plugin_clipboard_manager::init())
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_global_shortcut::Builder::new().build())

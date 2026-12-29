@@ -26,6 +26,7 @@ import {
   mcpOAuthClients,
   mcpUserConnections,
   notifications,
+  OWED_WORK_KINDS,
   owedWork,
   taskAssignees,
   workspaceMembers,
@@ -947,62 +948,55 @@ test("a deleted account's tokens are revoked later, and leave when their time is
   expect(await owed(connectionId)).toEqual([]);
 });
 
-test("work of a kind a newer release added waits for it, and holds up no other", async () => {
-  const known = createSafeId<"comment">();
-  const later = createSafeId<"chatThreadShare">();
-  for (const [work, minutes] of [
-    [
+test.each(OWED_WORK_KINDS.filter((kind) => kind !== "chat_comment"))(
+  "work of a kind a newer release added waits for it, and holds up no other (%s)",
+  async (added) => {
+    const known = createSafeId<"comment">();
+    const later = Bun.randomUUIDv7();
+    // The unknown kind is due first, and an older release cannot read its payload.
+    await testDb.insert(owedWork).values([
       {
-        kind: "chat_shared",
+        kind: added,
         sourceId: later,
         organizationId: ids.orgA,
-        payload: { shareId: later },
+        payload: {},
+        runAt: sql`now() - interval '5 minutes'`,
       },
-      5,
-    ],
-    [
       {
         kind: "chat_comment",
         sourceId: known,
         organizationId: ids.orgA,
         payload: { commentId: known },
+        runAt: sql`now() - interval '1 minute'`,
       },
-      1,
-    ],
-  ] as const) {
-    // db-await-in-loop: two rows, the unknown kind due first
-    await testDb.transaction(async (tx) => {
-      await oweWork(testTransaction(tx), work);
-    });
-    await testDb
-      .update(owedWork)
-      .set({ runAt: sql`now() - make_interval(mins => ${minutes}::int)` })
-      .where(eq(owedWork.sourceId, work.sourceId));
-  }
-  const { chat_shared: _later, ...olderRelease } = OWED_WORKS;
-  const done: string[] = [];
-  const works = {
-    ...olderRelease,
-    chat_comment: defineOwedWork("chat_comment", async ({ payload }) => {
-      done.push(payload.commentId);
-      return await Promise.resolve(Result.ok());
-    }),
-  };
-  expect(
-    await drainOwedWork({
-      db: executeRowsDatabase(testDb),
-      works: asTestRaw<typeof OWED_WORKS>(works),
-      limit: 20,
-      signal: new AbortController().signal,
-    }),
-  ).toEqual({ done: 1, retried: 0, dropped: 0, taken: 0 });
-  expect(done).toEqual([known]);
-  expect(
-    await testDb
-      .select({ id: owedWork.sourceId, attempts: owedWork.attempts })
-      .from(owedWork),
-  ).toEqual([{ id: later, attempts: 0 }]);
-});
+    ]);
+    const olderRelease = Object.fromEntries(
+      Object.entries(OWED_WORKS).filter(([kind]) => kind !== added),
+    );
+    const done: string[] = [];
+    const works = {
+      ...olderRelease,
+      chat_comment: defineOwedWork("chat_comment", async ({ payload }) => {
+        done.push(payload.commentId);
+        return await Promise.resolve(Result.ok());
+      }),
+    };
+    expect(
+      await drainOwedWork({
+        db: executeRowsDatabase(testDb),
+        works: asTestRaw<typeof OWED_WORKS>(works),
+        limit: 20,
+        signal: new AbortController().signal,
+      }),
+    ).toEqual({ done: 1, retried: 0, dropped: 0, taken: 0 });
+    expect(done).toEqual([known]);
+    expect(
+      await testDb
+        .select({ id: owedWork.sourceId, attempts: owedWork.attempts })
+        .from(owedWork),
+    ).toEqual([{ id: later, attempts: 0 }]);
+  },
+);
 
 test("work that keeps failing is given up after its attempts", async () => {
   const commentId = createSafeId<"legalListItemComment">();

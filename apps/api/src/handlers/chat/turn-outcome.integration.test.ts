@@ -81,6 +81,7 @@ import type {
 import { registerProviderWireReplay } from "@/api/tests/helpers/provider-wire-replay";
 import type { ProviderWireReplay } from "@/api/tests/helpers/provider-wire-replay";
 import { replayedHarnessModel } from "@/api/tests/helpers/replayed-harness-model";
+import { withFreeStoredContentEgress } from "@/api/tests/helpers/stored-content-egress";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -417,7 +418,7 @@ const prepareThread = async (
         threadId,
         triggerTokens: 1,
         userId: ids.userA1,
-        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
+        withStoredContentEgress: withFreeStoredContentEgress,
       });
       replay.takeFindings();
       expect(

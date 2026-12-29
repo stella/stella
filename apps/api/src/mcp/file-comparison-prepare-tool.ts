@@ -12,6 +12,7 @@ import * as v from "valibot";
 import { FILE_COMPARISON_TRANSPORT } from "@stll/api-contract";
 import { UPLOAD_FILE_MIN_BYTES } from "@stll/api-contract/limits";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { NON_BLANK_TEXT_CHECK } from "@stll/api-contract/non-blank-text";
 
 import { fileComparisonUploads } from "@/api/db/schema";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -95,6 +96,7 @@ const comparisonFileSchema = (side: ComparisonSide) =>
     v.strictObject({
       name: v.pipe(
         v.string(),
+        NON_BLANK_TEXT_CHECK,
         v.trim(),
         v.minLength(LIMITS.mcpNonEmptyMin),
         v.maxLength(MAX_FILENAME_LENGTH),

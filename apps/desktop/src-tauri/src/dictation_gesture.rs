@@ -32,8 +32,10 @@ use tauri_plugin_global_shortcut::{
 use tokio::sync::oneshot;
 
 use crate::{
+  dictation_ai::Binding,
   dictation_cleanup_skip::{CleanupEscape, Skip, SkipKey, SkipKeyReport, Skipped},
   dictation_hold_key::{Action, Claim, Gesture, HoldChoice, Input, MenuCommand},
+  dictation_preview,
 };
 
 /// Tells one dictation from the next, across listeners too, so the end of
@@ -54,8 +56,8 @@ impl DictationId {
 }
 
 enum Event {
-  Key(Input, Instant),
-  Menu(MenuCommand, Instant),
+  Key(Input, Instant, Option<Binding>, Option<u64>),
+  Menu(MenuCommand, Instant, Option<Binding>),
   /// The engine ended this dictation without the key.
   Ended(DictationId),
   /// A dictation is cleaned up from now on: Escape skips that.
@@ -70,17 +72,37 @@ enum Event {
 /// Where listeners and the engine report to a gesture thread. A report to a
 /// thread that stopped is dropped: its listener is being replaced.
 #[derive(Clone)]
-pub struct GestureInputs(Sender<Event>);
+pub struct GestureInputs {
+  sender: Sender<Event>,
+  binding: Arc<dyn Fn() -> Option<Binding> + Send + Sync>,
+  idle: Arc<dyn Fn() -> bool + Send + Sync>,
+}
 
 impl GestureInputs {
   /// What the key did, now.
   pub fn key(&self, input: Input) {
-    self.send(Event::Key(input, Instant::now()));
+    let at = Instant::now();
+    // Sample on the listener, before either queue can outlive a busy engine.
+    let pointer = (matches!(input, Input::Down { others_held: false })
+      && (self.idle)())
+    .then(dictation_preview::pointer_at_press);
+    let account = if matches!(input, Input::Down { .. }) {
+      (self.binding)()
+    } else {
+      None
+    };
+    self.send(Event::Key(input, at, account, pointer));
   }
 
-  /// What the tray menu asked, now.
-  pub fn menu(&self, command: MenuCommand) {
-    self.send(Event::Menu(command, Instant::now()));
+  /// Bind at the click, before waiting for the tray menu to close.
+  /// The gesture clock still starts when recording can begin.
+  pub fn menu_action(self, command: MenuCommand) -> impl FnOnce() {
+    let account = if command == MenuCommand::Start {
+      (self.binding)()
+    } else {
+      None
+    };
+    move || self.send(Event::Menu(command, Instant::now(), account))
   }
 
   /// The engine ended dictation `id` itself.
@@ -103,7 +125,7 @@ impl GestureInputs {
   }
 
   fn send(&self, event: Event) {
-    if self.0.send(event).is_err() {
+    if self.sender.send(event).is_err() {
       tracing::debug!("dictation gesture already stopped");
     }
   }
@@ -374,11 +396,28 @@ fn handle_key(
   now: Duration,
 ) -> Vec<Action> {
   cleanup.elapse(now);
-  let mut actions = std::iter::from_fn(|| gesture.elapse(now)).collect::<Vec<_>>();
+  let mut actions = gesture.elapse_all(now);
   if input != Input::Escape || !cleanup.press(claims_escape(gesture)) {
     actions.extend(gesture.handle(input, now));
   }
   actions
+}
+
+/// A menu start before the hold deadline begins a new recording. At or
+/// after the deadline, Gesture::menu emits the key's delayed Start first.
+fn handle_menu(
+  gesture: &mut Gesture,
+  command: MenuCommand,
+  now: Duration,
+  pressed: &mut Option<Binding>,
+  account: Option<Binding>,
+) -> Vec<Action> {
+  let key_starts =
+    gesture.waiting_to_record() && gesture.deadline().is_some_and(|at| at <= now);
+  if command == MenuCommand::Start && !key_starts {
+    *pressed = account;
+  }
+  gesture.menu(command, now)
 }
 
 /// A gesture's inputs before its thread starts, so a listener can report to
@@ -388,10 +427,17 @@ pub struct PendingGesture {
   events: Receiver<Event>,
 }
 
-pub fn prepare() -> PendingGesture {
+pub fn prepare(
+  idle: impl Fn() -> bool + Send + Sync + 'static,
+  binding: impl Fn() -> Option<Binding> + Send + Sync + 'static,
+) -> PendingGesture {
   let (sender, events) = mpsc::channel();
   PendingGesture {
-    inputs: GestureInputs(sender),
+    inputs: GestureInputs {
+      sender,
+      binding: Arc::new(binding),
+      idle: Arc::new(idle),
+    },
     events,
   }
 }
@@ -405,15 +451,16 @@ impl PendingGesture {
   /// with its dictation; `claimer` takes the keys the gesture claims.
   pub fn start(
     self,
+    app: AppHandle,
     gesture: Gesture,
-    send: impl Fn(DictationId, Action) + Send + 'static,
+    send: impl Fn(DictationId, Action, Option<Binding>) + Send + 'static,
     claimer: Claimer,
   ) -> Option<GestureDriver> {
     let Self { inputs, events } = self;
     let thread_inputs = inputs.clone();
     match thread::Builder::new()
       .name("dictation-gesture".to_string())
-      .spawn(move || run(gesture, &events, &send, claimer, &thread_inputs))
+      .spawn(move || run(&app, gesture, &events, &send, claimer, &thread_inputs))
     {
       Ok(_) => Some(GestureDriver { inputs }),
       Err(error) => {
@@ -425,18 +472,22 @@ impl PendingGesture {
 }
 
 fn run(
+  app: &AppHandle,
   mut gesture: Gesture,
   events: &Receiver<Event>,
-  send: &dyn Fn(DictationId, Action),
+  send: &dyn Fn(DictationId, Action, Option<Binding>),
   mut claimer: Claimer,
   inputs: &GestureInputs,
 ) {
   let started = Instant::now();
   let mut current = None;
+  let mut pointer_at_press = None;
+  let mut pressed = None;
   let mut cleanup = CleanupEscape::default();
   let mut claimed = (Claim::Nothing, false);
   loop {
-    let deadline = [gesture.deadline(), cleanup.deadline()]
+    let gesture_deadline = gesture.deadline();
+    let deadline = [gesture_deadline, cleanup.deadline()]
       .into_iter()
       .flatten()
       .min();
@@ -444,16 +495,35 @@ fn run(
       Some(deadline) => events.recv_timeout(deadline.saturating_sub(started.elapsed())),
       None => events.recv().map_err(RecvTimeoutError::from),
     };
+    // Even Option's typing delay must not leave the previous hint up.
+    if matches!(
+      &event,
+      Ok(Event::Key(Input::Down { .. }, ..) | Event::Menu(..))
+    ) {
+      dictation_preview::dismiss_hint(app);
+    }
     let actions = match event {
-      Ok(Event::Key(input, at)) => handle_key(
-        &mut gesture,
-        &mut cleanup,
-        input,
-        at.saturating_duration_since(started),
-      ),
-      Ok(Event::Menu(command, at)) => {
-        gesture.menu(command, at.saturating_duration_since(started))
+      Ok(Event::Key(input, at, account, pointer)) => {
+        // A repeated down must not replace the first press while the
+        // gesture waits to distinguish a hold from a tap.
+        if matches!(input, Input::Down { .. }) && !gesture.waiting_to_record() {
+          pointer_at_press = pointer;
+          pressed = account;
+        }
+        handle_key(
+          &mut gesture,
+          &mut cleanup,
+          input,
+          at.saturating_duration_since(started),
+        )
       }
+      Ok(Event::Menu(command, at, account)) => handle_menu(
+        &mut gesture,
+        command,
+        at.saturating_duration_since(started),
+        &mut pressed,
+        account,
+      ),
       Ok(Event::Ended(id)) if current == Some(id) => {
         current = None;
         gesture.handle(Input::Ended, started.elapsed())
@@ -480,11 +550,24 @@ fn run(
       Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => break,
     };
     for action in actions {
-      if action == Action::Start {
+      if matches!(action, Action::Start | Action::UnrecordedTap) {
         current = Some(DictationId::next());
       }
       if let Some(id) = current {
-        send(id, action);
+        if matches!(action, Action::SingleTap | Action::UnrecordedTap)
+          && let Some((pointer, due)) = pointer_at_press.take().zip(gesture_deadline)
+        {
+          dictation_preview::prepare_hint(app, id, started + due, pointer);
+        }
+        send(
+          id,
+          action,
+          if action == Action::Start {
+            pressed.take()
+          } else {
+            None
+          },
+        );
       }
       if action.ends() {
         current = None;
@@ -510,7 +593,128 @@ mod tests {
     dictation_hold_key::{KeyMode, MINIMUM_HOLD},
   };
 
+  use crate::{
+    dictation_ai::{Permission, tests::decision},
+    feature_gate::{AccountDecision, AiUse, DesktopFeature, FeatureGates},
+  };
+
   const ALONE: Input = Input::Down { others_held: false };
+
+  fn allow_audio(gates: &FeatureGates, name: &str) {
+    let mut granted = decision(name, AiUse::Permitted);
+    let AccountDecision::Answered { enabled, .. } = &mut granted else {
+      unreachable!()
+    };
+    enabled.insert(DesktopFeature::DictationCloud);
+    gates.install(gates.generation().unwrap(), granted).unwrap();
+  }
+
+  #[test]
+  fn a_menu_start_uses_the_click_only_if_the_key_did_not_already_start() {
+    for before in [true, false] {
+      let mut gesture = Gesture::new(KeyMode::Hold, HoldChoice::RightOption);
+      assert!(gesture.handle(ALONE, Duration::ZERO).is_empty());
+      let deadline = gesture.deadline().unwrap();
+      let mut pressed = Some((1, "key".to_string()));
+      let now = if before { Duration::ZERO } else { deadline };
+      let actions = handle_menu(
+        &mut gesture,
+        MenuCommand::Start,
+        now,
+        &mut pressed,
+        Some((2, "menu".to_string())),
+      );
+      assert!(actions.contains(&Action::Start));
+      assert_eq!(pressed.unwrap().1, if before { "menu" } else { "key" });
+    }
+  }
+
+  #[test]
+  fn a_tap_queued_while_busy_cannot_offer_a_hint_once_idle() {
+    let busy = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let state = busy.clone();
+    let pending = prepare(move || !state.load(Ordering::Relaxed), || None);
+    pending.inputs().key(ALONE);
+    busy.store(false, Ordering::Relaxed);
+    assert!(matches!(
+      pending.events.try_recv(),
+      Ok(Event::Key(_, _, _, None))
+    ));
+    pending.inputs().key(ALONE);
+    assert!(matches!(
+      pending.events.try_recv(),
+      Ok(Event::Key(_, _, _, Some(_)))
+    ));
+  }
+
+  #[tokio::test]
+  async fn a_queued_press_cannot_clean_up_with_a_later_sign_in() {
+    let gates = Arc::new(FeatureGates::default());
+    allow_audio(&gates, "first");
+    let source = Arc::clone(&gates);
+    let pending = prepare(
+      || true,
+      move || source.account_binding(DesktopFeature::Dictation),
+    );
+    pending.inputs().key(ALONE);
+    gates.invalidate();
+    gates.finish_account_change();
+    allow_audio(&gates, "second");
+    let Event::Key(_, _, Some(pressed), _) = pending.events.try_recv().unwrap() else {
+      panic!("expected a bound key down")
+    };
+    assert_eq!(pressed.1, "first");
+    let result = Permission::run(&gates, &pressed, |_| async {
+      panic!("neither the local nor cloud cleanup may start")
+    })
+    .await;
+    assert_eq!(result, None::<()>);
+  }
+
+  #[tokio::test]
+  async fn a_tray_click_keeps_its_account_while_the_menu_closes() {
+    let gates = Arc::new(FeatureGates::default());
+    allow_audio(&gates, "first");
+    let source = Arc::clone(&gates);
+    let pending = prepare(
+      || true,
+      move || source.account_binding(DesktopFeature::Dictation),
+    );
+    let start = pending.inputs().menu_action(MenuCommand::Start);
+    gates.invalidate();
+    gates.finish_account_change();
+    allow_audio(&gates, "second");
+    start();
+    let Event::Menu(_, _, Some(pressed)) = pending.events.try_recv().unwrap() else {
+      panic!("expected a bound menu start")
+    };
+    assert_eq!(pressed.1, "first");
+    assert!(Permission::obtain(&gates, &pressed).await.is_none());
+  }
+
+  #[tokio::test]
+  async fn a_tray_recording_cannot_send_replacements_after_relinking() {
+    let gates = Arc::new(FeatureGates::default());
+    allow_audio(&gates, "first");
+    let source = Arc::clone(&gates);
+    let pending = prepare(
+      || true,
+      move || source.account_binding(DesktopFeature::Dictation),
+    );
+    let start = pending.inputs().menu_action(MenuCommand::Start);
+    start();
+    let Event::Menu(_, _, Some(pressed)) = pending.events.try_recv().unwrap() else {
+      panic!("expected a bound menu start")
+    };
+    let grant = Permission::obtain(&gates, &pressed).await.unwrap();
+    assert!(grant.for_audio().allows("first"));
+    gates.invalidate();
+    gates.finish_account_change();
+    allow_audio(&gates, "second");
+    assert!(!grant.for_audio().allows("second"));
+    assert!(!grant.for_audio().allows("first"));
+    assert!(Permission::obtain(&gates, &pressed).await.is_none());
+  }
 
   fn shortcuts(
     choice: HoldChoice,
@@ -685,7 +889,7 @@ mod tests {
 
   #[test]
   fn escape_is_given_up_when_cleanup_panics() {
-    let pending = prepare();
+    let pending = prepare(|| true, || None);
     let inputs = pending.inputs();
     let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
       let (_claim, _skipped) = inputs.claim_for_cleanup(SkipKeyReport::new(|_key| {}));

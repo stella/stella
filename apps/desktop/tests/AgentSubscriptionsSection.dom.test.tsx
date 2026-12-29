@@ -236,6 +236,66 @@ test("shows each download's progress and cancels that download", async () => {
   });
 });
 
+test.each([
+  [defaultMessages.agentSubscriptions.cancel, "chatgpt_auth_cancel"],
+  [install.cancel, "harness_cancel_install"],
+])(
+  "%s stops only its own operation when sign-in and installation overlap",
+  async (label, command) => {
+    const { calls, findByRole } = renderSection({
+      chatGpt: () => ({ ...SIGNED_OUT_CHATGPT, state: "signing_in" }),
+      harnesses: () =>
+        statuses(
+          {
+            state: "downloading",
+            operationId: "codex-install",
+            version: "0.180.0",
+            active: null,
+            downloadedBytes: 1,
+            totalBytes: 2,
+          },
+          { state: "ready", active: "2.1.354" },
+        ),
+    });
+    await findByRole("button", { name: install.cancel });
+    fireEvent.click(await findByRole("button", { name: label }));
+    await waitFor(() => {
+      expect(
+        calls
+          .map((call) => call.command)
+          .filter((name) => name.includes("cancel")),
+      ).toEqual([command]);
+    });
+  },
+);
+
+test("finishing an install leaves the sign-in address and focus in place", async () => {
+  let current: HarnessInstallState = {
+    state: "verifying",
+    operationId: "install",
+    version: "0.180.0",
+    active: null,
+  };
+  const { findByRole, queryByRole, getByDisplayValue } = renderSection({
+    chatGpt: () => ({ ...SIGNED_OUT_CHATGPT, state: "signing_in" }),
+    harnesses: () => statuses(current, { state: "ready", active: "2.1.354" }),
+  });
+  await findByRole("button", { name: install.cancel });
+  const input = await findByRole("textbox");
+  input.focus();
+  const address = "https://example.com/callback";
+  fireEvent.change(input, { target: { value: address } });
+  current = { state: "ready", active: "0.180.0" };
+  await act(async () => {
+    await emit(HARNESS_INSTALL_CHANGED_EVENT);
+  });
+  await waitFor(() => {
+    expect(queryByRole("button", { name: install.cancel })).toBeNull();
+  });
+  expect(getByDisplayValue(address)).toBe(input);
+  expect(document.activeElement).toBe(input);
+});
+
 test("offers to install a missing CLI and says so once", async () => {
   const { calls, findByRole, queryAllByText } = renderSection(() =>
     statuses({ state: "ready", active: "0.164.0" }, { state: "not_installed" }),
@@ -309,6 +369,14 @@ test("reads the status again when an install changes", async () => {
     await emit(HARNESS_INSTALL_CHANGED_EVENT);
   });
 
+  await waitFor(() => {
+    expect(
+      document.querySelector(
+        '[data-settings-target="agents-codex"] [data-slot="dotted-detail"]',
+      ),
+    ).not.toBeNull();
+  });
+  fireEvent.click(await findByText(defaultMessages.agentSubscriptions.chatGpt));
   await findByText(
     message(install.ready, { name: "Codex", version: "0.164.0" }),
   );
@@ -547,7 +615,7 @@ test.each([
 ] satisfies [AntigravityAnswer, string][])(
   "the Antigravity row says what the CLI answered: %o",
   async (answer, expected) => {
-    const { statusLine, queryByText } = renderAntigravity(answer);
+    const { statusLine, queryByText, getByText } = renderAntigravity(answer);
     await waitFor(() => {
       expect(statusLine()).toBe(expected);
     });
@@ -559,7 +627,13 @@ test.each([
             version: answer.version,
           });
     if (installed !== null) {
-      expect(queryByText(installed)).not.toBeNull();
+      expect(queryByText(installed)).toBeNull();
+      const title = getByText(antigravityMessages.title);
+      expect(title.closest('[data-slot="dotted-detail"]')).not.toBeNull();
+      fireEvent.click(title);
+      await waitFor(() => {
+        expect(queryByText(installed)).not.toBeNull();
+      });
     }
   },
 );
@@ -622,7 +696,7 @@ test("Check again shows the check running, then what the CLI answered", async ()
 
 test("every subscription row says its sign-in the same way and keeps one text edge", async () => {
   const email = "counsel.with.a.long.address@example-law-firm.test";
-  const { findByText, getByText, queryByText } = renderSection({
+  const { findByText, queryByText } = renderSection({
     harnesses: () =>
       statuses(
         { state: "ready", active: "0.164.0" },
@@ -638,19 +712,6 @@ test("every subscription row says its sign-in the same way and keeps one text ed
     claudeCode: () => ({ state: "signed_in", email, plan: "pro" }),
     antigravity: () => ({ state: "signed_in", version: "1.5.17" }),
   });
-  const versions = [
-    ["Codex", "0.164.0"],
-    ["Claude Code", "2.1.309"],
-    [antigravityMessages.title, "1.5.17"],
-  ] as const;
-  const signedInAs = message(defaultMessages.agentSubscriptions.signedInAs, {
-    email,
-  });
-  await Promise.all(
-    versions.map(async ([name, version]) =>
-      findByText(message(install.ready, { name, version })),
-    ),
-  );
   // Every greyed out stand-in has given way to its row.
   await waitFor(() => {
     expect(queryByText(antigravityMessages.checking)).toBeNull();
@@ -667,24 +728,24 @@ test("every subscription row says its sign-in the same way and keeps one text ed
     expect(
       row?.querySelector('[data-slot="list-item-media"] svg'),
     ).not.toBeNull();
-    // The version line starts on the title's edge, past the mark.
-    expect(row?.lastElementChild?.className).toContain("ps-15");
+    expect(row?.querySelector('[data-slot="dotted-detail"]')).not.toBeNull();
+    expect(
+      row?.querySelector('[data-slot="settings-row-control"]')?.textContent,
+    ).toBe(defaultMessages.agentSubscriptions.signedIn);
   }
-  // Rows stella can sign out have a control; signed-in Antigravity, which
-  // stella cannot sign out, asks nothing of the member.
   const [chatGptRow, claudeCodeRow, antigravityRow] = rows;
   for (const row of [chatGptRow, claudeCodeRow]) {
     expect(
-      row?.querySelector('[data-slot="settings-row-control"]')?.textContent,
-    ).not.toBe("");
+      row?.querySelector('[data-slot="settings-row-control"] button'),
+    ).not.toBeNull();
   }
   expect(
-    antigravityRow?.querySelector('[data-slot="settings-row-control"]'),
+    antigravityRow?.querySelector('[data-slot="settings-row-control"] button'),
   ).toBeNull();
   // One line, cut short rather than wrapped when the email is long.
   const lines = await waitFor(() => {
     const found = [...document.querySelectorAll("span")].filter(
-      (span) => span.textContent === signedInAs && span.children.length === 0,
+      (span) => span.textContent === email && span.children.length === 0,
     );
     expect(found).toHaveLength(2);
     return found;
@@ -692,20 +753,11 @@ test("every subscription row says its sign-in the same way and keeps one text ed
   for (const line of lines) {
     expect(line.className).toContain("truncate");
   }
-  // The same verbs on every row that can sign out.
-  const signOuts = [...document.querySelectorAll("button")].filter(
-    (button) =>
-      button.textContent === defaultMessages.agentSubscriptions.signOut,
-  );
-  expect(signOuts).toHaveLength(2);
-  expect(getByText(defaultMessages.agentSubscriptions.signedIn)).toBeTruthy();
+  expect(queryByText(defaultMessages.agentSubscriptions.signOut)).toBeNull();
 });
 
 test("shown again, a row starts from its last answer while a slow read runs", async () => {
   const email = "counsel@example-law-firm.test";
-  const signedInAs = message(defaultMessages.agentSubscriptions.signedInAs, {
-    email,
-  });
   let claudeCodeAnswer: () => unknown = () => ({
     state: "signed_in",
     email,
@@ -759,16 +811,16 @@ test("shown again, a row starts from its last answer while a slow read runs", as
       <Window />
     </DesktopIntlProvider>,
   );
-  await view.findByText(signedInAs);
+  await view.findByText(email);
   fireEvent.click(view.getByRole("button", { name: "toggle page" }));
-  expect(view.queryByText(signedInAs)).toBeNull();
+  expect(view.queryByText(email)).toBeNull();
 
   // The CLI is slow to answer this time: the row must not wait for it.
   const { promise: neverAnswers } = Promise.withResolvers<never>();
   claudeCodeAnswer = async () => neverAnswers;
   const readsBefore = calls.length;
   fireEvent.click(view.getByRole("button", { name: "toggle page" }));
-  expect(view.getByText(signedInAs)).toBeTruthy();
+  expect(view.getByText(email)).toBeTruthy();
   // It still asks again, so the remembered answer is replaced.
   await waitFor(() => {
     expect(
@@ -809,7 +861,7 @@ test("every row is there, greyed out, until its status is read, and goes when it
     answers.chatGpt.resolve(SIGNED_OUT_CHATGPT);
     await drainReactScheduler();
   });
-  await view.findByText(messages.notSignedIn);
+  await view.findByRole("button", { name: messages.signIn });
   expect(rows()).toEqual([
     { waiting: false, title: messages.chatGpt },
     { waiting: true, title: messages.claudeCode.title },

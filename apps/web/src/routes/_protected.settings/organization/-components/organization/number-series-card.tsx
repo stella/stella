@@ -367,6 +367,7 @@ const NumberSeriesCardBody = ({
             ) : (
               <NumberSeriesForm
                 key={dialog.type === "edit" ? dialog.series.id : "new"}
+                organizationId={organizationId}
                 {...(dialog.type === "edit" ? { series: dialog.series } : {})}
                 pending={mutation.isPending}
                 onCancel={close}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -85,8 +85,8 @@ describe("Supreme Court collection citations", () => {
     }
   });
 
-  test("an entry's stored citations read back as themselves, and the part-less one names it whatever its part", () => {
-    assertProperty(
+  test("an entry's stored citations read back as themselves, and the part-less one names it whatever its part", async () => {
+    await assertProperty(
       "an entry's stored citations read back as themselves, and the part-less one names it whatever its part",
       fc.property(
         fc.constantFrom(...CZ_NS_COLLECTION_PARTS),

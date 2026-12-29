@@ -1,7 +1,7 @@
 import { EventType } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
@@ -544,7 +544,7 @@ describe("the restorations stored with an anonymized answer", () => {
   test("name every text put back, whenever its name first appears", async () => {
     await assertProperty(
       "name every text put back, whenever its name first appears",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           continued: fc.array(step, { maxLength: 3 }),
           history: threadHistory,

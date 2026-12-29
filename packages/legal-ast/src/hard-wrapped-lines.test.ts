@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -81,8 +81,8 @@ const paragraphOfLength = (min: number, max: number) =>
 const ordinaryParagraph = paragraphOfLength(40, 100);
 
 describe("printed lines of a typescript", () => {
-  test("wrapped at one margin are read back as the paragraphs printed", () => {
-    assertProperty(
+  test("wrapped at one margin are read back as the paragraphs printed", async () => {
+    await assertProperty(
       "wrapped at one margin are read back as the paragraphs printed",
       fc.property(
         fc.array(sentence, { minLength: 2, maxLength: 6 }),
@@ -101,8 +101,8 @@ describe("printed lines of a typescript", () => {
     );
   });
 
-  test("of ordinary paragraphs of similar length stay as printed", () => {
-    assertProperty(
+  test("of ordinary paragraphs of similar length stay as printed", async () => {
+    await assertProperty(
       "of ordinary paragraphs of similar length stay as printed",
       fc.property(
         fc.array(
@@ -135,8 +135,8 @@ describe("printed lines of a typescript", () => {
     expect(reflowPrintedText(lines)).toEqual(lines);
   });
 
-  test("that do not share a margin stay as printed", () => {
-    assertProperty(
+  test("that do not share a margin stay as printed", async () => {
+    await assertProperty(
       "that do not share a margin stay as printed",
       fc.property(
         fc.array(paragraphOfLength(101, 400), { minLength: 1, maxLength: 30 }),
@@ -482,6 +482,79 @@ describe("positioned lines", () => {
       opensBlockParagraph(
         options("wykonawca nie spełnia warunków:", "b) wiedzy"),
       ),
+    ).toBe(true);
+  });
+
+  test("a full line listing cited points runs on into the next label", () => {
+    const full = (above: string, line: string) => ({
+      previous: at(above),
+      line: at(line, 72, 300),
+      indented: false,
+      rightEdge: RIGHT_EDGE,
+    });
+    expect(
+      opensBlockParagraph(
+        full(
+          "povolil provozování sázkových her vymezených v § 2 písm. e), i), l),",
+          "m) a n) a loterií a jiných podobných her",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      opensBlockParagraph(
+        full("podle § 2 písm. a), c) a", "g) přestupkového zákona"),
+      ),
+    ).toBe(false);
+  });
+
+  test("a list point closing on a cited label still ends its point", () => {
+    expect(
+      opensBlockParagraph({
+        previous: at("a) podle § 2 písm. b),", 72, 200),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    // A one-line point that fills the measure still ends at the next label.
+    expect(
+      opensBlockParagraph({
+        previous: at("a) podle § 2 písm. b),"),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    // In a hanging list a point's wrapped last line sits right of the
+    // markers; a label back at the marker margin opens the next point.
+    expect(
+      opensBlockParagraph({
+        previous: at(
+          "kdy zadavatel postupuje podle ustanovení uvedených v § 2 písm. b),",
+          90,
+        ),
+        line: at("c) pro elektronickou aukci,", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    // A list goes on in its own kind of label: a number after a cited letter
+    // opens a point.
+    expect(
+      opensBlockParagraph({
+        previous: at("podle § 2 písm. b),"),
+        line: at("2) další bod", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
+    ).toBe(true);
+    expect(
+      opensBlockParagraph({
+        previous: at("je-li to vzhledem k jejich povaze vhodné, a"),
+        line: at("f) informace týkající se použitého nástroje", 72, 300),
+        indented: false,
+        rightEdge: RIGHT_EDGE,
+      }),
     ).toBe(true);
   });
 });

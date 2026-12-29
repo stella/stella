@@ -230,6 +230,10 @@ export const NO_NATIVE_UI_REGISTRY = {
   "day-calendar.logic": notComponent(
     "day calendar layout and snapping helpers",
   ),
+  "decision-bar": owned(
+    "decision-bar-owns-choices/decision-bar-owns-choices",
+    "the decision rule groups choices in one shared bar",
+  ),
   "destructive-action-confirmation": owned(
     "eslint/no-alert",
     "the browser's confirm() dialog is reported there",
@@ -803,6 +807,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "date-range-filter": webOnly("the app has no date-range filters"),
   "day-calendar": webOnly("the web's day grid; the app has no calendar view"),
+  "decision-bar": renderer("DecisionBar from @stll/ui/decision-bar", []),
   "destructive-action-confirmation": webOnly(
     "a phone confirms through the platform's own alert",
   ),
@@ -824,9 +829,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "directional-icon": webOnly(
     "React Native mirrors layout for right-to-left itself",
   ),
-  "dotted-detail": webOnly(
-    "opens on a resting pointer; a phone shows the detail in the line itself",
-  ),
+  "dotted-detail": renderer("DottedDetail from @stll/ui/dotted-detail", []),
   "document-identity-badge": webOnly(
     "a web review badge the app does not show",
   ),
@@ -987,7 +990,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
-    "StellaWordmarkLatin from @stll/ui/stella-wordmark",
+    "StellaWordmark from @stll/ui/stella-wordmark",
     [],
   ),
   steps: webOnly("the app has no step flows"),

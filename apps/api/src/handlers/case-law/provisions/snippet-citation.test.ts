@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
 import { snippetCitation } from "./snippet-citation";
 
-test("snippet citation offsets only identify an unambiguous exact printed span", () => {
-  assertProperty(
+test("snippet citation offsets only identify an unambiguous exact printed span", async () => {
+  await assertProperty(
     "snippet citation offsets only identify an unambiguous exact printed span",
     fc.property(
       fc.array(fc.constantFrom("a", " ", "😀", "ě", "ع", "\n"), {

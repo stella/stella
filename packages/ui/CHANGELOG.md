@@ -1,5 +1,55 @@
 # @stll/ui
 
+## 0.141.0
+
+### Minor Changes
+
+- [#13313](https://github.com/stella/stella/pull/13313) [`18e6b63`](https://github.com/stella/stella/commit/18e6b6336d8879ff9af01c330784b809cc3443ad) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add provider and service marks for settings lists.
+
+- [#13340](https://github.com/stella/stella/pull/13340) [`d8b8692`](https://github.com/stella/stella/commit/d8b86921f694dd91b41414d4879c0ed887a6d1f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Render the wordmark in the interface language on web and native screens.
+
+- [#13455](https://github.com/stella/stella/pull/13455) [`ea27d96`](https://github.com/stella/stella/commit/ea27d96c4b9072a22da754feae52f66d2d2c21d3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show the lone item of a row action menu as its own button.
+
+### Patch Changes
+
+- [#13455](https://github.com/stella/stella/pull/13455) [`ea27d96`](https://github.com/stella/stella/commit/ea27d96c4b9072a22da754feae52f66d2d2c21d3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Size the comment card's avatar to the author line and center it there.
+
+- [#13455](https://github.com/stella/stella/pull/13455) [`ea27d96`](https://github.com/stella/stella/commit/ea27d96c4b9072a22da754feae52f66d2d2c21d3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a disabled item row's text at full strength and show its reason under the title.
+
+- [#13419](https://github.com/stella/stella/pull/13419) [`cb3e340`](https://github.com/stella/stella/commit/cb3e340e9068206837438bb4cdbe44992ebc2677) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep pickers beside their labels in narrow desktop settings windows.
+
+## 0.140.0
+
+### Minor Changes
+
+- [#13303](https://github.com/stella/stella/pull/13303) [`2185113`](https://github.com/stella/stella/commit/2185113b07079e1f3cb4e8b9f9bac2bf5829bb8f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a `flush` variant to `TabsList` that aligns tab labels with the content edge and underlines the active label.
+
+- [#13310](https://github.com/stella/stella/pull/13310) [`0239f23`](https://github.com/stella/stella/commit/0239f2338b3ecc1425a531d77d1d15ec8bbef955) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `control="value"` on a settings row to keep a short value beside its name on narrow screens. Select and combobox triggers support `variant="row"` and popover triggers support `appearance="row"` for a trailing value.
+
+- [#13276](https://github.com/stella/stella/pull/13276) [`4a7e9f7`](https://github.com/stella/stella/commit/4a7e9f751fa18c4fd44eb33d2ee7bd24390c8e5f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Date picker triggers can highlight a date due today with the optional `isToday` prop. Use `showChevron` to place a chevron inside the trigger. An overdue date keeps its existing tone.
+
+  Headings can use ordinary line breaks with `balance={false}` to match an inline editor.
+
+### Patch Changes
+
+- [#13322](https://github.com/stella/stella/pull/13322) [`8061cce`](https://github.com/stella/stella/commit/8061cce589ca13df1935a1247584ea548270ee52) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let dotted explanations inherit the colour and weight of the surrounding text.
+
+- [#13280](https://github.com/stella/stella/pull/13280) [`354cb8e`](https://github.com/stella/stella/commit/354cb8e7c0838ae959c5090297995f959c22492b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Give transparent rows a temporary card surface while dragging with ReorderHandle. Preserve row colours and restore the resting appearance when the gesture ends.
+
+- [#13395](https://github.com/stella/stella/pull/13395) [`8deee6a`](https://github.com/stella/stella/commit/8deee6a9fbb4fec438fd6c5db2ec2603124323ec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `lucide-react` to `1.96.0`.
+
+- [#13306](https://github.com/stella/stella/pull/13306) [`5960cfe`](https://github.com/stella/stella/commit/5960cfe77e9ac56b3acb16ed305fd6e7e26094bf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Make arrow keys follow the reading direction set by `dir` on `Tabs`.
+
+- [#13346](https://github.com/stella/stella/pull/13346) [`8779434`](https://github.com/stella/stella/commit/8779434589f8f16c104c9f3242423fb8c173a1ad) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use the settings row title colour for labels that open additional details.
+
+- [#13291](https://github.com/stella/stella/pull/13291) [`b98312e`](https://github.com/stella/stella/commit/b98312e9744fa46af0f000bf5005498a7941167a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `lucide-react` to `1.95.0` and `@ag-ui/core` to `1.0.7`.
+
+## 0.139.0
+
+### Minor Changes
+
+- [#13218](https://github.com/stella/stella/pull/13218) [`804ce36`](https://github.com/stella/stella/commit/804ce360aece6992f59ade88cd53ffd62b87a84b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `ReorderList` and `ReorderHandle` from `@stll/ui/reorder-handle` for lists that support drag, keyboard and menu moves.
+
 ## 0.138.0
 
 ### Minor Changes
