@@ -78,9 +78,10 @@ export const SettingsDetails = ({
 
 /** The same disclosure at the end of a surface or on its own. */
 export const SettingsFoldTrigger = ({
+  children,
   label,
   status,
-}: Pick<SettingsFoldProps, "label" | "status">) => (
+}: Pick<SettingsFoldProps, "label" | "status"> & { children?: ReactNode }) => (
   <CollapsibleTrigger
     data-settings-label={label}
     render={
@@ -91,6 +92,6 @@ export const SettingsFoldTrigger = ({
       />
     }
   >
-    <SettingsFoldLine status={status}>{label}</SettingsFoldLine>
+    <SettingsFoldLine status={status}>{children ?? label}</SettingsFoldLine>
   </CollapsibleTrigger>
 );

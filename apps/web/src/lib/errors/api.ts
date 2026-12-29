@@ -791,6 +791,10 @@ const CODE_ERROR_KEYS = {
   advance_deduction_refused: "billing.invoices.deduction.refused",
   invoice_transition_unavailable:
     "errors.apiCodes.invoiceTransitionUnavailable",
+  invoice_number_in_other_series: "errors.apiCodes.invoiceNumberInOtherSeries",
+  invoice_number_taken: "errors.apiCodes.invoiceNumberTaken",
+  invoice_number_taken_in_matter: "errors.apiCodes.invoiceNumberTakenInMatter",
+  invoice_series_numbers_taken: "errors.apiCodes.invoiceSeriesNumbersTaken",
   invoice_replacement_live: "billing.invoices.removal.replacementLive",
   correction_credit_note_first:
     "billing.invoices.removal.replacementAfterCreditNote",
@@ -798,6 +802,8 @@ const CODE_ERROR_KEYS = {
   credit_note_replacement_issued: "billing.invoices.removal.replacementIssued",
   credit_note_replacement_reopened:
     "billing.invoices.removal.replacementReopened",
+  credit_note_seller_differs:
+    "billing.invoices.removal.creditNoteSellerDiffers",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:

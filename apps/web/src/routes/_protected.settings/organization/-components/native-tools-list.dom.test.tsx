@@ -14,6 +14,7 @@ const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { roleOptions } = await import("@/lib/auth-queries");
@@ -47,7 +48,12 @@ const OWNER_SESSION = {
   },
 } satisfies typeof MEMBER_SESSION;
 
-const mount = async (refuse = false) => {
+const mount = async (
+  refuse = false,
+  role = "owner",
+  extras: McpConnectorsResponse["nativeTools"] = [],
+  held?: Promise<undefined>,
+) => {
   let enabled = true;
   let reads = 0;
   const writes: unknown[] = [];
@@ -56,6 +62,7 @@ const mount = async (refuse = false) => {
       canManageCustomConnectors: true,
       connectors: [],
       nativeTools: [
+        ...extras,
         {
           slug: "ares",
           displayName: "Český registr",
@@ -77,7 +84,7 @@ const mount = async (refuse = false) => {
         return Response.json(OWNER_SESSION);
       }
       if (path.endsWith("/auth/organization/get-active-member-role")) {
-        return Response.json({ role: "owner" });
+        return Response.json({ role });
       }
       if (path.endsWith("/mcp/connectors")) {
         reads += 1;
@@ -85,10 +92,14 @@ const mount = async (refuse = false) => {
       }
       if (
         request.method === "PATCH" &&
-        path.endsWith("/mcp/native-tools/ares")
+        (path.endsWith("/mcp/native-tools/ares") ||
+          path.endsWith("/mcp/native-tools/orsr"))
       ) {
         const body = await request.json();
         writes.push(body);
+        if (held) {
+          await held;
+        }
         if (refuse) {
           return Response.json(
             { code: "forbidden", message: "Permission denied" },
@@ -124,7 +135,9 @@ const mount = async (refuse = false) => {
             wordEditShortcut: null,
           }}
         >
-          <NativeToolsList />
+          <FormattingProvider locale="en" timeZone="UTC">
+            <NativeToolsList />
+          </FormattingProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -191,4 +204,104 @@ test("native tool inventory filters locally without case or accents and clears s
   }
   expect(screen.getByRole("switch", { name: "Český registr" })).toBeDefined();
   expect(server.reads()).toBe(1);
+});
+
+const extraTool = (
+  slug: string,
+  displayName: string,
+  recommendedJurisdictions: McpConnectorsResponse["nativeTools"][number]["recommendedJurisdictions"],
+) => ({
+  slug,
+  displayName,
+  recommendedJurisdictions,
+  enabled: false,
+  iconUrl: null,
+  documentationUrl: null,
+  isRecommended: false,
+  description: displayName,
+  url: "https://example.test",
+});
+
+test("firm countries lead, cross-border tools stay visible and country search reaches the folded rows", async () => {
+  const server = await mount(false, "owner", [
+    extraTool("web-search", "Web search", []),
+    extraTool("rpo", "RPO", ["SK"]),
+    extraTool("orsr", "ORSR", ["SK"]),
+    extraTool("vies", "VIES", ["EU"]),
+    extraTool("planned", "Planned service", []),
+  ]);
+  const fold = await screen.findByRole("button", {
+    name: "2 more in other countries",
+  });
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  expect(
+    screen
+      .getByText("Czechia")
+      .compareDocumentPosition(screen.getByText("Other tools")),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(
+    screen.queryByText(messages.admin.toolHints.setByOrganization),
+  ).toBeNull();
+  expect(screen.queryByText("Planned service")).toBeNull();
+  expect(screen.getByRole("switch", { name: "Web search" })).toBeDefined();
+  expect(
+    screen.getByRole("switch", { name: "EU VAT numbers (VIES)" }),
+  ).toBeDefined();
+  fireEvent.click(fold);
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  await screen.findByText("Slovakia");
+  fireEvent.click(fold);
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "slovakia commercial" },
+  });
+  expect(screen.getByRole("switch", { name: "ORSR" })).toBeDefined();
+  expect(screen.queryByText("RPO")).toBeNull();
+  expect(screen.queryByText("Czechia")).toBeNull();
+  expect(server.reads()).toBe(1);
+});
+
+test("a member can read and search tools without changing firm settings", async () => {
+  const server = await mount(false, "member", [
+    extraTool("web-search", "Web search", []),
+  ]);
+  const toggle = await screen.findByRole("switch", { name: "Český registr" });
+  const reason = screen.getByText(messages.admin.toolHints.setByOrganization);
+  expect(reason.id).not.toBe("");
+  for (const control of screen.getAllByRole("switch")) {
+    expect(control.getAttribute("aria-describedby")?.split(" ")).toContain(
+      reason.id,
+    );
+  }
+  expect(toggle.getAttribute("aria-describedby")?.split(" ")).toHaveLength(2);
+  expect(Object.hasOwn(toggle.dataset, "disabled")).toBe(true);
+  fireEvent.click(toggle);
+  expect(server.writes).toEqual([]);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+});
+
+test("a country tool stays disabled if search moves it during a save", async () => {
+  const held = Promise.withResolvers<undefined>();
+  const server = await mount(
+    false,
+    "admin",
+    [extraTool("orsr", "ORSR", ["SK"])],
+    held.promise,
+  );
+  try {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "1 more in other countries" }),
+    );
+    fireEvent.click(await screen.findByRole("switch", { name: "ORSR" }));
+    await waitFor(() => expect(server.writes).toHaveLength(1));
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Slovakia" },
+    });
+    const result = screen.getByRole("switch", { name: "ORSR" });
+    expect(Object.hasOwn(result.dataset, "disabled")).toBe(true);
+    fireEvent.click(result);
+  } finally {
+    held.resolve(undefined);
+  }
+  await waitFor(() => expect(server.reads()).toBe(2));
+  expect(server.writes).toEqual([{ enabled: true }]);
 });

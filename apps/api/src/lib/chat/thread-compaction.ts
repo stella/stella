@@ -167,8 +167,8 @@ export type ChatCompactionOutcome =
    */
   | { type: "member-computer" }
   /**
-   * A transaction waited for the owner's fence while the model was writing, so
-   * the call was stopped and nothing of it was kept.
+   * A transaction waited for the owner's fence or the thread's while the model
+   * was writing, so the call was stopped and nothing of it was kept.
    */
   | { type: "gave-way" };
 
@@ -205,7 +205,7 @@ type RunChatThreadCompactionOptions = {
 type ChatCompactionSummarize = (
   prompt: IncrementalSummaryPrompt,
   authority: ChatCompactionDispatchAuthority,
-  /** Ends the call: the run's own signal, or a waiter for the owner's fence. */
+  /** Ends the call: the run's own signal, or a waiter for either fence. */
   abortSignal: AbortSignal,
 ) => Promise<string>;
 

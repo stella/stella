@@ -3601,6 +3601,8 @@ const COMPLETED_BILLING_REPAIR_QUERIES = [
   "FROM public.invoice_payments p",
   // Every allocated number is linked to its invoice.
   "public.number_series_allocations a",
+  // No issued invoice repeats a number of its seller unmarked.
+  "FROM public.invoices i WHERE NOT i.number_duplicate",
 ] as const;
 
 const createHarness = ({

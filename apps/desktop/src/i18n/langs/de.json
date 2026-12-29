@@ -555,6 +555,7 @@
     "copySelection": "Kopieren",
     "create": "Erstellen",
     "createGroup": "Neue Gruppe",
+    "createGroupAction": "Gruppe erstellen",
     "creatingGroup": "Gruppe wird erstellt…",
     "deleteGroup": "Gruppe löschen",
     "deleteGroupConfirmation": "Was soll mit den Clips in der Gruppe „{groupName}“ geschehen?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Diese Gruppe ist leer",
     "groupLimitReached": "Sie können bis zu {max} Gruppen erstellen.",
     "groupName": "Gruppenname",
+    "groupNameTaken": "Es gibt schon eine Gruppe mit diesem Namen.",
+    "groupNameTooLong": "Höchstens {limit, number} Zeichen verwenden.",
     "groups": "Gruppen",
     "image": "Bild",
     "imageCleanupPending": "Einige gelöschte Bilddaten konnten nicht entfernt werden. Die Bereinigung wird automatisch wiederholt.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Nach links verschieben",
     "moveGroupLater": "Nach rechts verschieben",
     "moveToGroup": "In Gruppe verschieben",
+    "newGroupName": "Gruppenname",
     "newGroupOption": "Neue Gruppe…",
     "noGroup": "Keine Gruppe",
     "noGroupMatches": "Keine Treffer in dieser Gruppe",
@@ -997,6 +1001,7 @@
     "description": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird auf diesem Computer umgewandelt und nicht gespeichert.",
     "descriptionCloud": "Halten Sie {shortcut} gedrückt und sprechen Sie. Der Text erscheint in der App, die Sie gerade verwenden. Die Sprache wird von stella KI umgewandelt und von stella nicht gespeichert.",
     "destination": {
+      "audioLeaves": "Audio verlässt diesen Computer.",
       "chooseModel": "Wählen Sie ein Modell",
       "cloud": "stella KI",
       "cloudDescription": "Der Ton verlässt diesen Computer: Er wird zur Umwandlung an stella und über den KI-Anbieter von stella an den Anbieter des ausgewählten Modells gesendet. stella speichert ihn nicht.",
@@ -1057,10 +1062,12 @@
       "writtenAs": "Richtig geschrieben"
     },
     "groups": {
+      "basics": "Grundlagen",
       "cleanup": "Überarbeitung",
       "shortcut": "Tastenkürzel",
       "thisComputer": "Auf diesem Computer",
-      "transcription": "Transkription"
+      "transcription": "Transkription",
+      "wordsAndFixes": "Wörter und Korrekturen"
     },
     "holdKey": {
       "description": "Andere Kurzbefehle mit dieser Taste funktionieren weiterhin.",

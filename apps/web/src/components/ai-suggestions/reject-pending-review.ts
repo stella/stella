@@ -6,7 +6,12 @@ import type { DocxEditorRef } from "@stll/folio-react";
 
 import { rejectPendingDocxSuggestionsRequest } from "@/components/ai-suggestions/docx-suggestion-persistence";
 import { readStanding } from "@/components/ai-suggestions/review-change-apply.logic";
-import { settleRefusedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
+import {
+  draftNoticeOf,
+  findShownDraft,
+  settleDraftNotice,
+  settleRefusedSuggestions,
+} from "@/components/ai-suggestions/review-change-resolution.logic";
 import { notifyReviewFeedback } from "@/components/ai-suggestions/review-feedback";
 import type { ReviewFeedback } from "@/components/ai-suggestions/review-feedback";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
@@ -40,7 +45,8 @@ export const rejectPendingReview = async ({
   t,
 }: RejectPendingReviewOptions): Promise<boolean> => {
   const feedback: ReviewFeedback[] = [];
-  const notifyFeedback = () => notifyReviewFeedback(feedback, t);
+  const notifyFeedback = () =>
+    notifyReviewFeedback(feedback, { entityId: reviewEntityId, t });
   for (;;) {
     await settleWrites();
     const session = useReviewStore.getState().sessions[reviewEntityId];
@@ -57,6 +63,11 @@ export const rejectPendingReview = async ({
       if (file === null) {
         panic("Persisted DOCX suggestions require a workspace file");
       }
+      const draftNotice = draftNoticeOf({
+        // Said below, in the same notice.
+        isStanding: false,
+        shownDraft: findShownDraft(reviewEntityId, readEditor()),
+      });
       const rejected = await rejectPendingDocxSuggestionsRequest({
         queryClient,
         ...file,
@@ -74,6 +85,7 @@ export const rejectPendingReview = async ({
         notifyUserError(rejected.error, t("docxReview.persistFailed"));
         return false;
       }
+      feedback.push(settleDraftNotice(rejected.value.landed, draftNotice));
       settleRefusedSuggestions(reviewEntityId, rejected.value.refused);
       for (const refusal of rejected.value.refused) {
         refused.add(refusal.id);

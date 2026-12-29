@@ -555,6 +555,7 @@
     "copySelection": "Copiar",
     "create": "Criar",
     "createGroup": "Novo grupo",
+    "createGroupAction": "Criar grupo",
     "creatingGroup": "Criando o grupo…",
     "deleteGroup": "Excluir grupo",
     "deleteGroupConfirmation": "O que deve acontecer com os recortes em “{groupName}”?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Este grupo está vazio",
     "groupLimitReached": "Você pode criar até {max} grupos.",
     "groupName": "Nome do grupo",
+    "groupNameTaken": "Já existe um grupo com esse nome.",
+    "groupNameTooLong": "Use no máximo {limit, number} caracteres.",
     "groups": "Grupos",
     "image": "Imagem",
     "imageCleanupPending": "Não foi possível remover alguns dados de imagens excluídas. A limpeza será repetida automaticamente.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Mover para a esquerda",
     "moveGroupLater": "Mover para a direita",
     "moveToGroup": "Mover para grupo",
+    "newGroupName": "Nome do novo grupo",
     "newGroupOption": "Novo grupo…",
     "noGroup": "Sem grupo",
     "noGroupMatches": "Nenhum resultado neste grupo",
@@ -997,6 +1001,7 @@
     "description": "Segure {shortcut} e fale. O texto aparece no aplicativo que você está usando. A fala é transcrita neste computador e não é armazenada.",
     "descriptionCloud": "Mantenha {shortcut} pressionado e fale. O texto aparece no aplicativo que você está usando. A fala é transcrita pela stella IA e não é armazenada pela stella.",
     "destination": {
+      "audioLeaves": "O áudio sai deste computador.",
       "chooseModel": "Escolha um modelo",
       "cloud": "stella IA",
       "cloudDescription": "O áudio sai deste computador: é enviado à stella e, por meio do provedor de IA da stella, ao provedor do modelo selecionado para transcrição. A stella não o armazena.",
@@ -1057,10 +1062,12 @@
       "writtenAs": "Grafia correta"
     },
     "groups": {
+      "basics": "Noções básicas",
       "cleanup": "Revisão",
       "shortcut": "Atalho",
       "thisComputer": "Neste computador",
-      "transcription": "Transcrição"
+      "transcription": "Transcrição",
+      "wordsAndFixes": "Palavras e correções"
     },
     "holdKey": {
       "description": "Outros atalhos que usam esta tecla continuam funcionando.",

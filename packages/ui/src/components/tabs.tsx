@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useRef, useState } from "react";
 
+import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 
 import { useObservedValue } from "../effects/dom";
@@ -27,16 +28,23 @@ const FlushTabsContext = createContext(false);
 /** The size the strip gives its tabs. */
 const TabsSizeContext = createContext<TabsSize>("default");
 
-const Tabs = ({ className, ...props }: TabsPrimitive.Root.Props) => (
-  <TabsPrimitive.Root
-    className={cn(
-      "flex flex-col gap-2 data-[orientation=vertical]:flex-row",
-      className,
-    )}
-    data-slot="tabs"
-    {...props}
-  />
-);
+const Tabs = ({ className, ...props }: TabsPrimitive.Root.Props) => {
+  const root = (
+    <TabsPrimitive.Root
+      className={cn(
+        "flex flex-col gap-2 data-[orientation=vertical]:flex-row",
+        className,
+      )}
+      data-slot="tabs"
+      {...props}
+    />
+  );
+  // Base UI reads arrow-key direction from context, independently of DOM dir.
+  if (props.dir === "rtl" || props.dir === "ltr") {
+    return <DirectionProvider direction={props.dir}>{root}</DirectionProvider>;
+  }
+  return root;
+};
 
 const TabsList = ({
   variant = "default",

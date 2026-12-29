@@ -62,6 +62,19 @@ export type SuggestionRefusal =
 export type SuggestionDecision =
   { updated: true } | { updated: false; reason: SuggestionRefusal };
 
+/**
+ * Whether the person's own unfinished draft of the document may still contain
+ * the clause they just rejected. A draft that names the suggestion refuses the
+ * rejection instead; this is about one saved without naming it. `unknown`: it
+ * could not be looked up, and the rejection stands all the same.
+ */
+export type OwnDraftText = "possible" | "none" | "unknown";
+
+/** What a rejection answers. */
+export type SuggestionRejection =
+  | { updated: true; ownDraftText: OwnDraftText }
+  | { updated: false; reason: SuggestionRefusal };
+
 export const refuseDecision = (reason: SuggestionRefusal) =>
   ({ updated: false, reason }) as const;
 

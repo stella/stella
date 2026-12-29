@@ -7,7 +7,8 @@ import {
 } from "@stll/api-contract";
 import {
   type DesktopTimeEntryBatch,
-  desktopTimeEntryBatchResponseSchema,
+  desktopTimeEntryBatchReplySchema,
+  type DesktopTimeEntryBatchResponse,
   desktopTimeEntryBatchSchema,
   type DesktopTimeEntryClassification,
 } from "@stll/api-contract/desktop-time-entries";
@@ -249,8 +250,28 @@ const refusalForRole = <TError>(
       })
     : error;
 
+// Keep the insert version, never a later edit read during recovery.
+const receiptVersion = (updatedAt: Date | null | undefined) =>
+  updatedAt
+    ? { updatedAt: updatedAt.toISOString(), undo: "available" as const }
+    : {};
+
+/** Never replay an undone line as a successful creation, even in a mixed batch. */
+export const removedBatchReply = (receipt: DesktopTimeEntryBatchResponse) => {
+  const removedEntryIds = receipt.entries
+    .filter((entry) => entry.undo === "removed")
+    .map((entry) => entry.id);
+  if (removedEntryIds.length === 0) {
+    return null;
+  }
+  const remaining = receipt.entries.flatMap((entry, index) =>
+    entry.undo === "removed" ? [] : [{ ...entry, index }],
+  );
+  return { type: "removed" as const, removedEntryIds, remaining };
+};
+
 const responseSchemas = safePublicHandlerResponseSchemasWithStatusText(
-  desktopTimeEntryBatchResponseSchema,
+  desktopTimeEntryBatchReplySchema,
 );
 
 const desktopTimeEntryBatchConfig = {
@@ -349,9 +370,9 @@ export const createDesktopTimeEntryBatchEndpoint = (
                 }),
               );
             }
-            return (
-              receipt.result ?? panic("Committed batch receipt has no result")
-            );
+            const saved =
+              receipt.result ?? panic("Committed batch receipt has no result");
+            return removedBatchReply(saved) ?? saved;
           }
           // A replayed batch answers with its receipt; a new one is checked
           // against the billing format as it stands now.
@@ -442,10 +463,7 @@ export const createDesktopTimeEntryBatchEndpoint = (
             });
             entries.push({
               id: String(entry.id),
-              // Keep the insert version, never a later edit read during recovery.
-              ...(entry.updatedAt
-                ? { updatedAt: entry.updatedAt.toISOString() }
-                : {}),
+              ...receiptVersion(entry.updatedAt),
               matterId: String(workspaceId),
             });
           }

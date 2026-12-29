@@ -371,6 +371,7 @@
         "correctTitle": "Taisyti sąskaitą {number}?",
         "correctsInvoice": "Taiso sąskaitą {number}",
         "creditNoteLinesMixed": "Ranka įrašytas eilutes ir eilutes, kurių PVM pakeitėte, perkelkite į atskirą kreditinę sąskaitą. Kreditinės sąskaitos ištisoms eilutėms panaikinti nebegalima.",
+        "creditNoteSellerDiffers": "Šioje kreditinėje sąskaitoje nurodytas kitas pardavėjas nei pradinėje sąskaitoje. Ištrinkite šį juodraštį ir sukurkite kreditinę sąskaitą iš naujo.",
         "creditedWorkKept": "Už dalį šios sąskaitos darbo klientas nebėra nieko skolingas, bet to darbo laikas čia lieka pažymėtas kaip įtrauktas į sąskaitą. Jei už šį darbą dar reikia išrašyti sąskaitą, įveskite jį ranka į naują sąskaitą.",
         "deleteInvoice": "Ištrinti sąskaitą",
         "deleteSentDescription": "Sąskaita {number} jau išsiųsta klientui. Ją ištrynus klientas jos neneteks, todėl praneškite jam, kad sąskaita atšaukta.",

@@ -555,6 +555,7 @@
     "copySelection": "Kopírovat",
     "create": "Vytvořit",
     "createGroup": "Nová skupina",
+    "createGroupAction": "Vytvořit skupinu",
     "creatingGroup": "Vytváří se skupina…",
     "deleteGroup": "Smazat skupinu",
     "deleteGroupConfirmation": "Co se má stát s klipy ve skupině „{groupName}“?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Tato skupina je prázdná",
     "groupLimitReached": "Můžete vytvořit nejvýše {max} skupin.",
     "groupName": "Název skupiny",
+    "groupNameTaken": "Skupina s tímto názvem už existuje.",
+    "groupNameTooLong": "Použijte nejvýše {limit, number} znaků.",
     "groups": "Skupiny",
     "image": "Obrázek",
     "imageCleanupPending": "Některá smazaná obrazová data se nepodařilo odstranit. Čištění se automaticky zopakuje.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Posunout doleva",
     "moveGroupLater": "Posunout doprava",
     "moveToGroup": "Přesunout do skupiny",
+    "newGroupName": "Název nové skupiny",
     "newGroupOption": "Nová skupina…",
     "noGroup": "Bez skupiny",
     "noGroupMatches": "V této skupině nic neodpovídá",
@@ -997,6 +1001,7 @@
     "description": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč se převádí na tomto počítači a neukládá se.",
     "descriptionCloud": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč převádí stella AI a stella ji neukládá.",
     "destination": {
+      "audioLeaves": "Zvuk opouští tento počítač.",
       "chooseModel": "Zvolte model",
       "cloud": "stella AI",
       "cloudDescription": "Zvuk opustí tento počítač: k převodu se odešle do aplikace stella a přes poskytovatele AI aplikace stella k poskytovateli vybraného modelu. stella ho neukládá.",
@@ -1057,10 +1062,12 @@
       "writtenAs": "Správně"
     },
     "groups": {
+      "basics": "Základy",
       "cleanup": "Úprava",
       "shortcut": "Zkratka",
       "thisComputer": "Na tomto počítači",
-      "transcription": "Přepis"
+      "transcription": "Přepis",
+      "wordsAndFixes": "Slova a opravy"
     },
     "holdKey": {
       "description": "Ostatní zkratky s touto klávesou fungují dál.",

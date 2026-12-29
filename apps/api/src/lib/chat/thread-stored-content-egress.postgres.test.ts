@@ -10,6 +10,7 @@ import { deferred, settledWithin } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   chatMessages,
   chatThreadCompactions,
@@ -19,7 +20,9 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import deleteThread from "@/api/handlers/chat/threads/delete";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runChatThreadCompaction } from "@/api/lib/chat/thread-compaction";
 import type { ChatCompactionOutcome } from "@/api/lib/chat/thread-compaction";
@@ -45,8 +48,13 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -699,7 +707,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    describe("a transaction waiting for the owner fence", () => {
+    describe("a transaction waiting for one of the fences", () => {
       /**
        * Compactions of one member's threads on one fence session, one after
        * another as the scheduler runs them, with a model that writes until it
@@ -715,9 +723,11 @@ if (!databaseUrl || !runPostgresTests) {
         const model = { finishing: false };
         const sent: SafeId<"chatThread">[] = [];
         const writing = deferred();
-        const compact = async (threadId: SafeId<"chatThread">) =>
-          await runChatThreadCompaction({
-            abortSignal: new AbortController().signal,
+        const scheduler = new AbortController();
+        const started: Promise<unknown>[] = [];
+        const compact = async (threadId: SafeId<"chatThread">) => {
+          const compaction = runChatThreadCompaction({
+            abortSignal: scheduler.signal,
             admission: testModelAdmission(organizationId),
             extractionFeatureEnabled: false,
             managedAIResidency: "eu",
@@ -749,7 +759,16 @@ if (!databaseUrl || !runPostgresTests) {
                 ...EGRESS_WAIT,
               }),
           });
-        return { compact, model, reserved, sent, writing: writing.promise };
+          started.push(compaction);
+          return await compaction;
+        };
+        /** Ends a model still writing, so a failed test frees its waiters. */
+        const close = async () => {
+          scheduler.abort();
+          await Promise.allSettled(started);
+          await reserved.release();
+        };
+        return { close, compact, model, sent, writing: writing.promise };
       };
 
       const checkpointCount = async (
@@ -769,7 +788,7 @@ if (!databaseUrl || !runPostgresTests) {
           const { memberId, organizationId, ownerId, userId } = fixture;
           const running = await seedThread(setup.db, fixture, 6);
           const next = await seedThread(setup.db, fixture, 6);
-          const { compact, reserved, sent, writing } = await openCompactions(
+          const { close, compact, sent, writing } = await openCompactions(
             openClient,
             fixture,
           );
@@ -806,8 +825,68 @@ if (!databaseUrl || !runPostgresTests) {
             expect(await checkpointCount(setup.db, running)).toBe(0);
             expect(await checkpointCount(setup.db, next)).toBe(0);
           } finally {
+            await close();
             await Promise.allSettled([removal]);
-            await reserved.release();
+            await removeEgressFixture(setup.db, fixture);
+          }
+        });
+      });
+
+      test("deleting a thread stops its compaction, and the member's next thread is compacted", async () => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const setup = openClient();
+          const deleter = openClient();
+          const fixture = await seedEgressFixture(setup.db);
+          const { organizationId, userId } = fixture;
+          const running = await seedThread(setup.db, fixture, 6);
+          const next = await seedThread(setup.db, fixture, 6);
+          const { close, compact, model, sent, writing } =
+            await openCompactions(openClient, fixture);
+          let deletion:
+            | Promise<Awaited<ReturnType<typeof deleteThread.handler>>>
+            | undefined;
+          try {
+            const stopped = compact(running);
+            await settledWithin(writing, {
+              description: "the model to be writing",
+            });
+            deletion = deleteThread.handler(
+              createTestHandlerContext<
+                Parameters<typeof deleteThread.handler>[0]
+              >({
+                audit: async () => {},
+                params: { threadId: running },
+                query: {},
+                safeDb: asTestRaw<SafeDb>(
+                  createSafeDb(
+                    markRlsDatabase(deleter.db),
+                    [],
+                    organizationId,
+                    userId,
+                  ),
+                ),
+                scopedDb: NO_DB,
+                session: { activeOrganizationId: organizationId },
+                user: { id: userId },
+              }),
+            );
+            const answer = await settledWithin(deletion, {
+              description: "the deletion to go through",
+            });
+            expect(answer).toEqual({});
+            expect((await stopped).unwrap()).toEqual({ type: "gave-way" });
+            expect(
+              await setup.db.$count(chatThreads, eq(chatThreads.id, running)),
+            ).toBe(0);
+
+            model.finishing = true;
+            expect((await compact(next)).unwrap()).toMatchObject({
+              type: "advanced",
+            });
+            expect(sent).toEqual([running, next]);
+          } finally {
+            await close();
+            await Promise.allSettled([deletion]);
             await removeEgressFixture(setup.db, fixture);
           }
         });
@@ -820,7 +899,7 @@ if (!databaseUrl || !runPostgresTests) {
           const fixture = await seedEgressFixture(setup.db);
           const { organizationId, userId } = fixture;
           const threadId = await seedThread(setup.db, fixture, 6);
-          const { compact, model, reserved, sent, writing } =
+          const { close, compact, model, sent, writing } =
             await openCompactions(openClient, fixture);
           try {
             const stopped = compact(threadId);
@@ -846,7 +925,7 @@ if (!databaseUrl || !runPostgresTests) {
             expect(sent).toEqual([threadId, threadId]);
             expect(await checkpointCount(setup.db, threadId)).toBe(1);
           } finally {
-            await reserved.release();
+            await close();
             await removeEgressFixture(setup.db, fixture);
           }
         });
@@ -855,73 +934,83 @@ if (!databaseUrl || !runPostgresTests) {
 
     // timeout: the second egress is watched through several real one-second
     // questions of the holder, on top of opening three sessions.
-    test("an egress queued behind the holder's transaction does not stop its call", async () => {
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const observer = openClient();
-        const first = await openClient().sql.reserve();
-        const second = await openClient().sql.reserve();
-        const secondPid = await backendPid(second);
-        const fence = {
-          organizationId: mintAuthProviderId<"organization">(),
-          threadId: createSafeId<"chatThread">(),
-          userId: mintAuthProviderId<"user">(),
-        };
-        const providerEntered = deferred();
-        const releaseProvider = deferred();
-        const holding = withChatStoredContentEgressSessionLock({
-          connection: first,
-          ...fence,
-          ...EGRESS_WAIT,
-          work: async ({ giveWay }) => {
-            // An egress in line queues in Postgres only while the holder is in
-            // a transaction.
-            await first.unsafe("BEGIN");
-            const outcome = await giveWay(async (stop) => {
-              providerEntered.resolve();
-              await releaseProvider.promise;
-              return stop.aborted ? "stopped" : "undisturbed";
-            });
-            await first.unsafe("COMMIT");
-            return outcome;
-          },
-        });
-        let waiting: Promise<unknown> | undefined;
-        try {
-          await Promise.race([providerEntered.promise, holding]);
-          waiting = withChatStoredContentEgressSessionLock({
-            connection: second,
+    test.each(["owner", "thread"] as const)(
+      "an egress queued for the holder's %s fence does not stop its call",
+      async (queuedFor) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const observer = openClient();
+          const first = await openClient().sql.reserve();
+          const second = await openClient().sql.reserve();
+          const secondPid = await backendPid(second);
+          const fence = {
+            organizationId: mintAuthProviderId<"organization">(),
+            threadId: createSafeId<"chatThread">(),
+            userId: mintAuthProviderId<"user">(),
+          };
+          const providerEntered = deferred();
+          const releaseProvider = deferred();
+          const holding = withChatStoredContentEgressSessionLock({
+            connection: first,
             ...fence,
             ...EGRESS_WAIT,
-            work: async () => {
-              await Promise.resolve();
+            work: async ({ giveWay }) => {
+              // An egress in line queues in Postgres only while the holder is in
+              // a transaction.
+              await first.unsafe("BEGIN");
+              const outcome = await giveWay(async (stop) => {
+                providerEntered.resolve();
+                await releaseProvider.promise;
+                return stop.aborted ? "stopped" : "undisturbed";
+              });
+              await first.unsafe("COMMIT");
+              return outcome;
             },
           });
-          // One turn in the queue lasts a second, too short for five samples,
-          // so the holder has asked during at least one whole turn.
-          let samples = 0;
-          await waitForExternalState({
-            description: "five samples of the queued egress",
-            intervalMs: 300,
-            read: async () => {
-              const queued = await observer.sql<
-                { pid: number }[]
-              >`SELECT pid FROM pg_locks WHERE pid = ${secondPid} AND locktype = 'advisory' AND NOT granted`;
-              samples += queued.length;
-              return samples >= 5;
-            },
-          });
-        } finally {
-          releaseProvider.resolve();
-        }
-        expect((await holding).unwrap()).toEqual({
-          status: "settled",
-          value: "undisturbed",
+          let waiting: Promise<unknown> | undefined;
+          try {
+            await Promise.race([providerEntered.promise, holding]);
+            // The owner's fence comes first, so one owner's egresses meet there.
+            waiting = withChatStoredContentEgressSessionLock({
+              connection: second,
+              ...fence,
+              ...(queuedFor === "thread" && {
+                userId: mintAuthProviderId<"user">(),
+              }),
+              ...EGRESS_WAIT,
+              work: async () => {
+                await Promise.resolve();
+              },
+            });
+            // One turn in the queue lasts a second, too short for five samples,
+            // so the holder has asked during at least one whole turn.
+            let samples = 0;
+            await waitForExternalState({
+              description: "five samples of the queued egress",
+              intervalMs: 300,
+              read: async () => {
+                const queued = await observer.sql<
+                  { pid: number }[]
+                >`SELECT pid FROM pg_locks WHERE pid = ${secondPid} AND locktype = 'advisory' AND NOT granted`;
+                samples += queued.length;
+                return samples >= 5;
+              },
+            });
+            releaseProvider.resolve();
+            expect((await holding).unwrap()).toEqual({
+              status: "settled",
+              value: "undisturbed",
+            });
+            await waiting;
+          } finally {
+            releaseProvider.resolve();
+            await Promise.allSettled([holding, waiting]);
+            await first.release();
+            await second.release();
+          }
         });
-        await waiting;
-        await first.release();
-        await second.release();
-      });
-    }, 30_000);
+      },
+      30_000,
+    );
 
     // timeout: the waiter spends its full 3 s real-clock budget before it
     // refuses, on top of opening three sessions.

@@ -1,11 +1,12 @@
 Persisted approvals from before native interrupt descriptors have only part.approval,
 not a resumable run binding. Keep the former processor update and guarded continuation
 for this exact legacy boundary. Native bound descriptors reject this path.
+The answer advances the client's tool result revision: since 1.6.0
+(TanStack/ai#2493) a continuation is sent once per revision, so an answer
+that did not advance it would be recorded and never sent.
 Remove when pre-interrupt stored approvals are no longer supported.
 Canary: approval-answer-order.test.ts drives the real client, server settlement,
 core tool execution and persisted/reloaded result for approval and denial.
-
-
 
 A rejoin whose stream fails after it attached ends the runs it followed before
 it reports the failure, as the subscription loop does when it fails; otherwise
@@ -22,10 +23,10 @@ Canary: chat-runtime-session-ended.test.ts (the text arrives before the stop)
 and packages/chat connect-failure.test.ts (a stop during that drain).
 
 diff --git a/dist/esm/chat-client.d.ts b/dist/esm/chat-client.d.ts
-index b58b88e..6fa2dfd 100644
+index a55914281d5148f9f6f7709f5b025737e9184c52..f9b5a350bc85931cd3672546ac652965fc04f2b4 100644
 --- a/dist/esm/chat-client.d.ts
 +++ b/dist/esm/chat-client.d.ts
-@@ -574,6 +574,8 @@ export declare class ChatClient<TTools extends ReadonlyArray<AnyClientTool> = an
+@@ -580,6 +580,8 @@ export declare class ChatClient<TTools extends ReadonlyArray<AnyClientTool> = an
      /** Run a client tool, then add its result and continue the loop. */
      private runClientTool;
      private addToolResultForClientTool;
@@ -35,10 +36,10 @@ index b58b88e..6fa2dfd 100644
      /**
       * Queue an action to be executed after the current stream ends
 diff --git a/dist/esm/chat-client.js b/dist/esm/chat-client.js
-index 5bba2f9..09a9770 100644
+index 3c13282ad8ce2626914d65547ba24d7e02eee8bb..753728b99621ee48872f5e2a188a14c9426868c4 100644
 --- a/dist/esm/chat-client.js
 +++ b/dist/esm/chat-client.js
-@@ -1589,7 +1589,11 @@ var ChatClient = class {
+@@ -1634,7 +1634,11 @@ var ChatClient = class {
  			} catch (error) {
  				const isAbort = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
  				if (!attached && !isAbort) refused = true;
@@ -51,7 +52,7 @@ index 5bba2f9..09a9770 100644
  			} finally {
  				clearTimeout(connectTimer);
  				if (this.tailing && !this.disposed) {
-@@ -2364,6 +2368,18 @@ var ChatClient = class {
+@@ -2431,6 +2435,20 @@ var ChatClient = class {
  		}
  		await this.checkForContinuation();
  	}
@@ -60,6 +61,8 @@ index 5bba2f9..09a9770 100644
 +		const found = this.processor.getMessages().some((message) => message.parts.some((part) => part.type === "tool-call" && part.state === "approval-requested" && part.approval?.id === response.id && part.approval.approved === void 0));
 +		if (!found) throw new Error("The stored approval is no longer pending");
 +		this.processor.addToolApprovalResponse(response.id, response.approved);
++		// The answer opens a new round, so the once-per-round guard sends its continuation.
++		this.toolResultRevision++;
 +		this.devtoolsBridge.emitSnapshot();
 +		if (this.isLoading) {
 +			this.queuePostStreamAction(() => this.checkForContinuation());
@@ -71,10 +74,10 @@ index 5bba2f9..09a9770 100644
  		const validation = await validateWithStandardSchema(clientTool.outputSchema, output);
  		if (!validation.success) throw new Error(validation.issues.map((issue) => issue.message).join(", "));
 diff --git a/dist/esm/connection-adapters.js b/dist/esm/connection-adapters.js
-index 463c261..adf42de 100644
+index 2e0d8c0f23e2d156e41904e5ddcce4f2a6474350..aa108345fbbcf36fea738e82834a4ea5db5ecee7 100644
 --- a/dist/esm/connection-adapters.js
 +++ b/dist/esm/connection-adapters.js
-@@ -614,6 +614,10 @@ function normalizeConnectionAdapter(connection) {
+@@ -626,6 +626,10 @@ function normalizeConnectionAdapter(connection) {
  					model: "connect-wrapper"
  				}), runContext.runId);
  			} catch (err) {

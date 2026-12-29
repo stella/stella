@@ -555,6 +555,7 @@
     "copySelection": "نسخ",
     "create": "إنشاء",
     "createGroup": "مجموعة جديدة",
+    "createGroupAction": "إنشاء مجموعة",
     "creatingGroup": "جارٍ إنشاء المجموعة…",
     "deleteGroup": "حذف المجموعة",
     "deleteGroupConfirmation": "ما الذي يجب أن يحدث للمقتطفات في «{groupName}»؟",
@@ -587,6 +588,8 @@
     "groupEmpty": "هذه المجموعة فارغة",
     "groupLimitReached": "يمكنك إنشاء ما يصل إلى {max} من المجموعات.",
     "groupName": "اسم المجموعة",
+    "groupNameTaken": "توجد مجموعة بهذا الاسم.",
+    "groupNameTooLong": "استخدم {limit, number} حرفًا كحد أقصى.",
     "groups": "المجموعات",
     "image": "صورة",
     "imageCleanupPending": "تعذّرت إزالة بعض بيانات الصور المحذوفة. ستُعاد محاولة التنظيف تلقائياً.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "نقل إلى اليمين",
     "moveGroupLater": "نقل إلى اليسار",
     "moveToGroup": "النقل إلى مجموعة",
+    "newGroupName": "سمّ المجموعة الجديدة",
     "newGroupOption": "مجموعة جديدة…",
     "noGroup": "بلا مجموعة",
     "noGroupMatches": "لا توجد نتائج مطابقة في هذه المجموعة",
@@ -997,6 +1001,7 @@
     "description": "اضغط باستمرار على {shortcut} وتحدث. يظهر النص في التطبيق الذي تستخدمه. يتم تحويل الكلام إلى نص على هذا الكمبيوتر ولا يتم تخزينه.",
     "descriptionCloud": "اضغط مع الاستمرار على {shortcut} وتحدّث. يظهر النص في التطبيق الذي تستخدمه. يحوّل الذكاء الاصطناعي في stella الكلام إلى نص ولا تحتفظ به stella.",
     "destination": {
+      "audioLeaves": "يغادر الصوت هذا الكمبيوتر.",
       "chooseModel": "اختر نموذجًا",
       "cloud": "الذكاء الاصطناعي في stella",
       "cloudDescription": "يغادر الصوت هذا الكمبيوتر: يُرسَل إلى stella، ومن خلال مزوّد الذكاء الاصطناعي لدى stella إلى مزوّد النموذج المحدد لتحويله إلى نص. لا تحتفظ به stella.",
@@ -1057,10 +1062,12 @@
       "writtenAs": "الكتابة الصحيحة"
     },
     "groups": {
+      "basics": "الأساسيات",
       "cleanup": "التنقيح",
       "shortcut": "الاختصار",
       "thisComputer": "على هذا الكمبيوتر",
-      "transcription": "التحويل إلى نص"
+      "transcription": "التحويل إلى نص",
+      "wordsAndFixes": "الكلمات والتصحيحات"
     },
     "holdKey": {
       "description": "تظل الاختصارات الأخرى التي تستخدم هذا المفتاح تعمل.",

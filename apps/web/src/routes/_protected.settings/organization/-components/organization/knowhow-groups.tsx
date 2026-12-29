@@ -17,10 +17,18 @@ import { PlusIcon } from "@stll/ui/icons";
 import { getInitials } from "@stll/ui/initials";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
-import { ListItemMedia } from "@stll/ui/list";
+import {
+  List,
+  ListGroup,
+  ListGroupAction,
+  ListGroupHeader,
+  ListGroupHeading,
+  ListGroupTitle,
+  ListItemMedia,
+} from "@stll/ui/list";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
-import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
+import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
@@ -238,178 +246,197 @@ export const KnowhowGroups = ({
     query,
     fields: (group) => [group.name],
   });
+  if (groups.length === 0 && management === null) {
+    return null;
+  }
+  const title = t("settings.organization.knowhowGroups");
+  const action = management !== null && editor?.type !== "create" && (
+    <ListGroupAction className="me-1">
+      <Button
+        variant="ghost"
+        size="xs"
+        onClick={() => setEditor({ type: "create" })}
+        disabled={management.isPending}
+        disabledReason={t("common.saving")}
+      >
+        <PlusIcon aria-hidden="true" />
+        {t("inspector.groups.newGroup")}
+      </Button>
+    </ListGroupAction>
+  );
   return (
-    <SettingsSection
-      title={t("settings.organization.knowhowGroups")}
-      action={
-        management &&
-        editor?.type !== "create" && (
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={() => setEditor({ type: "create" })}
-            disabled={management.isPending}
-            disabledReason={t("common.saving")}
-          >
-            <PlusIcon aria-hidden="true" />
-            {t("inspector.groups.newGroup")}
-          </Button>
-        )
-      }
-    >
-      {management && editor?.type === "create" && (
-        <GroupNameForm group={null} management={management} close={close} />
-      )}
-      {matches.length === 0 && editor?.type !== "create" && (
-        <SettingsPanel>
-          <CollectionEmpty
-            layout="inline"
-            filters={null}
-            elsewhere={null}
-            search={{
-              query: toSearchQuery(query),
-              onClear: onClearSearch,
-              field: searchField,
-            }}
-            noRecords={t("settings.organization.knowhowGroupsEmpty")}
-          />
-        </SettingsPanel>
-      )}
-      {matches.map((group) => {
-        const { id, name } = group;
-        if (management && editor?.type === "rename" && editor.groupId === id) {
-          return (
-            <GroupNameForm
-              key={id}
-              group={group}
-              management={management}
-              close={close}
-            />
-          );
-        }
-        const expanded = editor?.type === "members" && editor.groupId === id;
-        const showSkills = editor?.type === "skills" && editor.groupId === id;
-        const toggleSkills = () =>
-          setEditor(showSkills ? null : { type: "skills", groupId: id });
-        const toggle = () =>
-          setEditor(expanded ? null : { type: "members", groupId: id });
-        return (
-          <EntityActions
-            key={id}
-            label={t("common.actions")}
-            heading={name}
-            actions={
-              management
-                ? [
-                    {
-                      label: t("catalogue.filter.skills"),
-                      onClick: toggleSkills,
-                      disabled: management.isPending,
-                    },
-                    {
-                      label: t("common.members"),
-                      onClick: toggle,
-                      disabled: management.isPending,
-                    },
-                    {
-                      label: t("common.rename"),
-                      onClick: () => setEditor({ type: "rename", groupId: id }),
-                      disabled: management.isPending,
-                    },
-                    {
-                      label: t("common.delete"),
-                      onClick: () => setEditor({ type: "delete", groupId: id }),
-                      variant: "destructive",
-                      disabled: management.isPending,
-                    },
-                  ]
-                : []
+    <ListGroup aria-labelledby="knowhow-groups-title">
+      <ListGroupHeader>
+        <ListGroupHeading>
+          <ListGroupTitle id="knowhow-groups-title">{title}</ListGroupTitle>
+        </ListGroupHeading>
+        {action}
+      </ListGroupHeader>
+      {(groups.length > 0 || editor?.type === "create") && (
+        <List>
+          {management && editor?.type === "create" && (
+            <GroupNameForm group={null} management={management} close={close} />
+          )}
+          {matches.length === 0 && editor?.type !== "create" && (
+            <SettingsPanel>
+              <CollectionEmpty
+                layout="inline"
+                filters={null}
+                elsewhere={null}
+                search={{
+                  query: toSearchQuery(query),
+                  onClear: onClearSearch,
+                  field: searchField,
+                }}
+                noRecords={t("settings.organization.knowhowGroupsEmpty")}
+              />
+            </SettingsPanel>
+          )}
+          {matches.map((group) => {
+            const { id, name } = group;
+            if (
+              management &&
+              editor?.type === "rename" &&
+              editor.groupId === id
+            ) {
+              return (
+                <GroupNameForm
+                  key={id}
+                  group={group}
+                  management={management}
+                  close={close}
+                />
+              );
             }
-          >
-            <SettingsRow
-              media={
-                <ListItemMedia variant="initial">
-                  {getInitials(name)}
-                </ListItemMedia>
-              }
-              title={name}
-              description={t("workspaces.overview.membersCount", {
-                count: group.userIds.length,
-              })}
-              footer={
-                management && showSkills ? (
-                  <GroupSkillAccess groupId={group.id} />
-                ) : (
-                  management &&
-                  expanded && (
-                    <GroupMembers
-                      group={group}
-                      rosterReady={rosterReady}
-                      members={members}
-                      management={management}
-                    />
-                  )
-                )
-              }
-            >
-              {management && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-expanded={showSkills}
-                    onClick={toggleSkills}
-                    disabled={management.isPending}
-                    disabledReason={t("common.saving")}
-                  >
-                    {t("catalogue.filter.skills")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-expanded={expanded}
-                    onClick={toggle}
-                    disabled={management.isPending}
-                    disabledReason={t("common.saving")}
-                  >
-                    {t("common.members")}
-                  </Button>
-                  <EntityActionsButton />
-                  {editor?.type === "delete" && editor.groupId === id && (
-                    <DestructiveConfirmDialog
-                      open
-                      onOpenChange={(open) => {
-                        if (!open) {
-                          close();
-                        }
-                      }}
-                      title={t("common.delete")}
-                      description={t("common.deleteConfirmDescription", {
-                        name,
-                      })}
-                      cancelLabel={t("common.cancel")}
-                      confirmLabel={t("common.delete")}
-                      confirmation={name}
-                      describeFailure={(error) =>
-                        describeUserError(error, t("errors.actionFailed"))
-                      }
-                      inputLabel={t("common.typeNameToConfirm")}
-                      loading={management.isPending}
-                      onConfirm={async () => {
-                        await management.mutateAsync({
-                          type: "delete",
-                          groupId: id,
-                        });
-                        return "done";
-                      }}
-                    />
+            const expanded =
+              editor?.type === "members" && editor.groupId === id;
+            const showSkills =
+              editor?.type === "skills" && editor.groupId === id;
+            const toggleSkills = () =>
+              setEditor(showSkills ? null : { type: "skills", groupId: id });
+            const toggle = () =>
+              setEditor(expanded ? null : { type: "members", groupId: id });
+            return (
+              <EntityActions
+                key={id}
+                label={t("common.actions")}
+                heading={name}
+                actions={
+                  management
+                    ? [
+                        {
+                          label: t("catalogue.filter.skills"),
+                          onClick: toggleSkills,
+                          disabled: management.isPending,
+                        },
+                        {
+                          label: t("common.members"),
+                          onClick: toggle,
+                          disabled: management.isPending,
+                        },
+                        {
+                          label: t("common.rename"),
+                          onClick: () =>
+                            setEditor({ type: "rename", groupId: id }),
+                          disabled: management.isPending,
+                        },
+                        {
+                          label: t("common.delete"),
+                          onClick: () =>
+                            setEditor({ type: "delete", groupId: id }),
+                          variant: "destructive",
+                          disabled: management.isPending,
+                        },
+                      ]
+                    : []
+                }
+              >
+                <SettingsRow
+                  media={
+                    <ListItemMedia variant="initial">
+                      {getInitials(name)}
+                    </ListItemMedia>
+                  }
+                  title={name}
+                  description={t("workspaces.overview.membersCount", {
+                    count: group.userIds.length,
+                  })}
+                  footer={
+                    management && showSkills ? (
+                      <GroupSkillAccess groupId={group.id} />
+                    ) : (
+                      management &&
+                      expanded && (
+                        <GroupMembers
+                          group={group}
+                          rosterReady={rosterReady}
+                          members={members}
+                          management={management}
+                        />
+                      )
+                    )
+                  }
+                >
+                  {management && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-expanded={showSkills}
+                        onClick={toggleSkills}
+                        disabled={management.isPending}
+                        disabledReason={t("common.saving")}
+                      >
+                        {t("catalogue.filter.skills")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-expanded={expanded}
+                        onClick={toggle}
+                        disabled={management.isPending}
+                        disabledReason={t("common.saving")}
+                      >
+                        {t("common.members")}
+                      </Button>
+                      <EntityActionsButton />
+                      {editor?.type === "delete" && editor.groupId === id && (
+                        <DestructiveConfirmDialog
+                          open
+                          onOpenChange={(open) => {
+                            if (!open) {
+                              close();
+                            }
+                          }}
+                          title={t("common.delete")}
+                          description={t("common.deleteConfirmDescription", {
+                            name,
+                          })}
+                          cancelLabel={t("common.cancel")}
+                          confirmLabel={t("common.delete")}
+                          confirmation={name}
+                          describeFailure={(error) =>
+                            describeUserError(error, t("errors.actionFailed"))
+                          }
+                          inputLabel={t("common.typeNameToConfirm")}
+                          loading={management.isPending}
+                          onConfirm={async () => {
+                            await management.mutateAsync({
+                              type: "delete",
+                              groupId: id,
+                            });
+                            return "done";
+                          }}
+                        />
+                      )}
+                    </>
                   )}
-                </>
-              )}
-            </SettingsRow>
-          </EntityActions>
-        );
-      })}
-    </SettingsSection>
+                </SettingsRow>
+              </EntityActions>
+            );
+          })}
+        </List>
+      )}
+    </ListGroup>
   );
 };

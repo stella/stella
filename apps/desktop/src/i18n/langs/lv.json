@@ -555,6 +555,7 @@
     "copySelection": "Kopēt",
     "create": "Izveidot",
     "createGroup": "Jauna grupa",
+    "createGroupAction": "Izveidot grupu",
     "creatingGroup": "Notiek grupas izveide…",
     "deleteGroup": "Dzēst grupu",
     "deleteGroupConfirmation": "Kas jādara ar grupas “{groupName}” izgriezumiem?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Šī grupa ir tukša",
     "groupLimitReached": "Varat izveidot līdz {max} grupām.",
     "groupName": "Grupas nosaukums",
+    "groupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
+    "groupNameTooLong": "Izmantojiet ne vairāk kā {limit, number} rakstzīmes.",
     "groups": "Grupas",
     "image": "Attēls",
     "imageCleanupPending": "Dažus dzēstos attēlu datus neizdevās noņemt. Tīrīšana tiks automātiski atkārtota.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Pārvietot pa kreisi",
     "moveGroupLater": "Pārvietot pa labi",
     "moveToGroup": "Pārvietot uz grupu",
+    "newGroupName": "Jaunās grupas nosaukums",
     "newGroupOption": "Jauna grupa…",
     "noGroup": "Bez grupas",
     "noGroupMatches": "Šajā grupā nav atbilstību",
@@ -997,6 +1001,7 @@
     "description": "Turiet {shortcut} un runājiet. Teksts parādās lietotnē, kuru izmantojat. Runa tiek pārveidota šajā datorā un netiek saglabāta.",
     "descriptionCloud": "Turiet {shortcut} un runājiet. Teksts parādās lietotnē, kuru izmantojat. Runu tekstā pārvērš stella AI, un stella to nesaglabā.",
     "destination": {
+      "audioLeaves": "Audio tiek nosūtīts ārpus šī datora.",
       "chooseModel": "Izvēlieties modeli",
       "cloud": "stella AI",
       "cloudDescription": "Audio pamet šo datoru: pārvēršanai tekstā tas tiek nosūtīts uz stella un caur stella AI pakalpojumu sniedzēju izvēlētā modeļa nodrošinātājam. stella to nesaglabā.",
@@ -1057,10 +1062,12 @@
       "writtenAs": "Pareizā rakstība"
     },
     "groups": {
+      "basics": "Pamati",
       "cleanup": "Labošana",
       "shortcut": "Īsinājumtaustiņš",
       "thisComputer": "Šajā datorā",
-      "transcription": "Transkripcija"
+      "transcription": "Transkripcija",
+      "wordsAndFixes": "Vārdi un labojumi"
     },
     "holdKey": {
       "description": "Citi īsinājumtaustiņi ar šo taustiņu joprojām darbojas.",

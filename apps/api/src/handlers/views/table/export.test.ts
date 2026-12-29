@@ -344,7 +344,15 @@ describe("table export", () => {
       tableLayout({
         hiddenProperties: ["p3", "_updated-at"],
         calculations: [],
-        columnOrder: ["_version", "p2", "missing", "p1"],
+        columnOrder: [
+          "_version",
+          "p2",
+          "missing",
+          "p2",
+          "p3",
+          "_updated-at",
+          "p1",
+        ],
       }),
       [
         { id: "p1", name: "A", tool: manualTool },

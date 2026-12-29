@@ -555,6 +555,7 @@
     "copySelection": "Másolás",
     "create": "Létrehozás",
     "createGroup": "Új csoport",
+    "createGroupAction": "Csoport létrehozása",
     "creatingGroup": "A csoport létrehozása…",
     "deleteGroup": "Csoport törlése",
     "deleteGroupConfirmation": "Mi történjen a(z) „{groupName}” csoport vágólapelemeivel?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Ez a csoport üres",
     "groupLimitReached": "Legfeljebb {max} csoportot hozhat létre.",
     "groupName": "Csoport neve",
+    "groupNameTaken": "Már van ilyen nevű csoport.",
+    "groupNameTooLong": "Legfeljebb {limit, number} karaktert használjon.",
     "groups": "Csoportok",
     "image": "Kép",
     "imageCleanupPending": "Néhány törölt képadatot nem sikerült eltávolítani. A tisztítás automatikusan újrapróbálkozik.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Mozgatás balra",
     "moveGroupLater": "Mozgatás jobbra",
     "moveToGroup": "Áthelyezés csoportba",
+    "newGroupName": "Az új csoport neve",
     "newGroupOption": "Új csoport…",
     "noGroup": "Nincs csoport",
     "noGroupMatches": "Nincs találat ebben a csoportban",
@@ -997,6 +1001,7 @@
     "description": "Tartsa lenyomva a(z) {shortcut} billentyűt, és beszéljen. A szöveg a használt alkalmazásban jelenik meg. A beszéd átírása ezen a számítógépen történik, és nem kerül tárolásra.",
     "descriptionCloud": "Tartsa lenyomva a(z) {shortcut} billentyűt, és beszéljen. A szöveg abban az alkalmazásban jelenik meg, amelyet éppen használ. A beszédet a stella AI írja át, és a stella nem tárolja.",
     "destination": {
+      "audioLeaves": "A hang elhagyja ezt a számítógépet.",
       "chooseModel": "Válasszon modellt",
       "cloud": "stella AI",
       "cloudDescription": "A hang elhagyja ezt a számítógépet: átírásra a stella alkalmazáshoz, majd a stella AI-szolgáltatóján keresztül a kiválasztott modell szolgáltatójához kerül. A stella nem tárolja.",
@@ -1057,10 +1062,12 @@
       "writtenAs": "Helyesen"
     },
     "groups": {
+      "basics": "Alapok",
       "cleanup": "Javítás",
       "shortcut": "Billentyűparancs",
       "thisComputer": "Ezen a számítógépen",
-      "transcription": "Átírás"
+      "transcription": "Átírás",
+      "wordsAndFixes": "Szavak és javítások"
     },
     "holdKey": {
       "description": "Az ezt a billentyűt használó többi billentyűparancs továbbra is működik.",

@@ -555,6 +555,7 @@
     "copySelection": "Kopijuoti",
     "create": "Kurti",
     "createGroup": "Nauja grupė",
+    "createGroupAction": "Sukurti grupę",
     "creatingGroup": "Kuriama grupė…",
     "deleteGroup": "Ištrinti grupę",
     "deleteGroupConfirmation": "Kas turi nutikti grupės „{groupName}“ iškarpoms?",
@@ -587,6 +588,8 @@
     "groupEmpty": "Ši grupė tuščia",
     "groupLimitReached": "Galite sukurti ne daugiau kaip {max} grupių.",
     "groupName": "Grupės pavadinimas",
+    "groupNameTaken": "Grupė tokiu pavadinimu jau yra.",
+    "groupNameTooLong": "Naudokite ne daugiau kaip {limit, number} simbolius.",
     "groups": "Grupės",
     "image": "Paveikslėlis",
     "imageCleanupPending": "Kai kurių ištrintų vaizdo duomenų pašalinti nepavyko. Valymas bus automatiškai pakartotas.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Perkelti į kairę",
     "moveGroupLater": "Perkelti į dešinę",
     "moveToGroup": "Perkelti į grupę",
+    "newGroupName": "Naujos grupės pavadinimas",
     "newGroupOption": "Nauja grupė…",
     "noGroup": "Be grupės",
     "noGroupMatches": "Šioje grupėje atitikmenų nėra",
@@ -997,6 +1001,7 @@
     "description": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras naudojamoje programoje. Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
     "descriptionCloud": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras programoje, kurią naudojate. Kalbą paverčia tekstu stella DI, o stella jos nesaugo.",
     "destination": {
+      "audioLeaves": "Garsas siunčiamas iš šio kompiuterio.",
       "chooseModel": "Pasirinkite modelį",
       "cloud": "stella DI",
       "cloudDescription": "Garsas palieka šį kompiuterį: jis siunčiamas į stella, o per stella DI teikėją – pasirinkto modelio teikėjui, kad būtų paverstas tekstu. stella jo nesaugo.",
@@ -1057,10 +1062,12 @@
       "writtenAs": "Teisinga rašyba"
     },
     "groups": {
+      "basics": "Pagrindai",
       "cleanup": "Taisymas",
       "shortcut": "Spartusis klavišas",
       "thisComputer": "Šiame kompiuteryje",
-      "transcription": "Perrašymas"
+      "transcription": "Perrašymas",
+      "wordsAndFixes": "Žodžiai ir pataisymai"
     },
     "holdKey": {
       "description": "Kiti šį klavišą naudojantys spartieji klavišai veikia kaip anksčiau.",

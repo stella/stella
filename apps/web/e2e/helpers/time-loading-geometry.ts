@@ -80,14 +80,14 @@ const SURFACES = [
   {
     type: "steady",
     path: "/settings/organization/members",
-    busy: "table:first-of-type tbody[aria-busy=true]",
+    busy: "[data-slot=member-directory][aria-busy=true]",
     loaded:
-      "table:first-of-type tbody:not([aria-busy=true]) tr [data-slot=avatar]",
+      "[data-slot=member-directory]:not([aria-busy=true]) [data-slot=avatar]",
     landmarks: {
       heading: "h1",
       section: "h2",
-      table: "table",
-      firstRow: "tbody tr",
+      list: "[data-slot=member-directory] [data-slot=list]",
+      firstRow: "[data-slot=member-directory] li",
     },
   },
   {

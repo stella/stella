@@ -50,6 +50,7 @@ import {
   recordDraftSuggestions,
 } from "@/api/lib/docx/suggestion-draft";
 import type { DraftSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { checkpointReply } from "@/api/lib/entities/desktop-edit-responses";
 import {
   endUnsavedCopy,
   readOwnUnsavedCopy,
@@ -458,7 +459,7 @@ const storeCheckpoint = async ({
       })
       .where(eq(desktopEditSessions.id, existingSession.id));
 
-    return {
+    return checkpointReply({
       checkpointedAt:
         existingSession.checkpointUpdatedAt?.toISOString() ??
         Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
@@ -476,7 +477,7 @@ const storeCheckpoint = async ({
               now: new Date(),
               recordAuditEvent,
             }),
-    };
+    });
   }
 
   const refused = await writeCheckpointObject(checkpoint, existingSession);
@@ -575,12 +576,12 @@ const storeCheckpoint = async ({
     },
   });
 
-  return {
+  return checkpointReply({
     checkpointedAt: checkpointedAt.toISOString(),
     noop: false,
     rotatedSessionToken: nextSessionToken,
     suggestions: recordedSuggestions,
-  };
+  });
 };
 
 const COPY_CLEANUP_FAILED = failureSink({
@@ -678,7 +679,7 @@ export const checkpointDesktopEditSessionHandler = async ({
     propertyId = existingSession.propertyId;
     const stored =
       presented.type === "replay"
-        ? {
+        ? checkpointReply({
             checkpointedAt: (
               existingSession.checkpointUpdatedAt ??
               panic("A stored checkpoint has no time")
@@ -690,7 +691,7 @@ export const checkpointDesktopEditSessionHandler = async ({
               existingSession,
               checkpoint.draftSuggestions,
             ),
-          }
+          })
         : await storeCheckpoint({
             tx,
             checkpoint,

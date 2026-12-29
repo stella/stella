@@ -555,6 +555,7 @@
     "copySelection": "Kopeeri",
     "create": "Loo",
     "createGroup": "Uus rühm",
+    "createGroupAction": "Loo rühm",
     "creatingGroup": "Rühma loomine…",
     "deleteGroup": "Kustuta rühm",
     "deleteGroupConfirmation": "Mis peaks juhtuma rühma „{groupName}“ lõigetega?",
@@ -587,6 +588,8 @@
     "groupEmpty": "See rühm on tühi",
     "groupLimitReached": "Saate luua kuni {max} rühma.",
     "groupName": "Rühma nimi",
+    "groupNameTaken": "Selle nimega rühm on juba olemas.",
+    "groupNameTooLong": "Kasuta kuni {limit, number} märki.",
     "groups": "Rühmad",
     "image": "Pilt",
     "imageCleanupPending": "Mõnda kustutatud pildiandmestikku ei saanud eemaldada. Puhastamist proovitakse automaatselt uuesti.",
@@ -625,6 +628,7 @@
     "moveGroupEarlier": "Liiguta vasakule",
     "moveGroupLater": "Liiguta paremale",
     "moveToGroup": "Teisalda rühma",
+    "newGroupName": "Uue rühma nimi",
     "newGroupOption": "Uus rühm…",
     "noGroup": "Rühmata",
     "noGroupMatches": "Selles rühmas vasteid pole",
@@ -997,6 +1001,7 @@
     "description": "Hoidke all klahve {shortcut} ja rääkige. Tekst ilmub rakendusse, mida kasutate. Kõne muudetakse tekstiks selles arvutis ja seda ei salvestata.",
     "descriptionCloud": "Hoidke all klahvi {shortcut} ja rääkige. Tekst ilmub rakendusse, mida kasutate. Kõne teisendab stella AI ja stella seda ei salvesta.",
     "destination": {
+      "audioLeaves": "Heli saadetakse sellest arvutist välja.",
       "chooseModel": "Valige mudel",
       "cloud": "stella AI",
       "cloudDescription": "Heli lahkub sellest arvutist: see saadetakse teisendamiseks rakendusele stella ja stella tehisintellekti teenusepakkuja kaudu valitud mudeli pakkujale. stella seda ei salvesta.",
@@ -1057,10 +1062,12 @@
       "writtenAs": "Õige kuju"
     },
     "groups": {
+      "basics": "Põhiseaded",
       "cleanup": "Parandamine",
       "shortcut": "Kiirklahv",
       "thisComputer": "Selles arvutis",
-      "transcription": "Transkribeerimine"
+      "transcription": "Transkribeerimine",
+      "wordsAndFixes": "Sõnad ja parandused"
     },
     "holdKey": {
       "description": "Muud seda klahvi kasutavad kiirklahvid töötavad endiselt.",

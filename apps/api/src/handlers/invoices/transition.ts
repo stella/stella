@@ -15,7 +15,6 @@ import {
 
 import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
-import type { SafeDbError } from "@/api/db/safe-db";
 import {
   INVOICE_STATUS,
   invoiceLines,
@@ -29,6 +28,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
+import { firstIssueSellerRefusal } from "@/api/lib/billing/credit-note-seller";
 import {
   advanceDeductedError,
   liveDeductedAmount,
@@ -56,6 +56,11 @@ import {
   lockDraftInvoiceForLines,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
+import {
+  invoiceNumberConflict,
+  invoiceNumberTaken,
+  readTakenInvoiceNumbers,
+} from "@/api/lib/billing/invoice-number";
 import {
   hasActiveInvoicePayments,
   settleCreditedInvoice,
@@ -91,13 +96,12 @@ import {
   releaseInvoiceTimeEntries,
   transition as transitionStatus,
 } from "@/api/lib/db/transitions";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
 import {
   assertUnchangedSince,
   optionalExpectedUpdatedAtSchema,
 } from "@/api/lib/optimistic-concurrency";
-import { PG_ERROR } from "@/api/lib/pg-error";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 
 // Settlement belongs to `lib/billing/invoice-payments`, including zero totals on send.
@@ -184,16 +188,29 @@ const releaseInvoiceEntries = async (
   });
 };
 
-/** A finalize that reuses an issued number surfaces as a conflict. */
-const duplicateInvoiceNumberError = (
-  error: HandlerError | SafeDbError,
-): HandlerError | null =>
-  DatabaseError.is(error) && error.code === PG_ERROR.UNIQUE_VIOLATION
-    ? new HandlerError({
-        status: 409,
-        message: "An invoice with this number already exists",
-      })
-    : null;
+type TypedNumberCandidate = Pick<
+  typeof invoices.$inferSelect,
+  "documentType" | "invoiceNumber" | "sellerProfileId"
+>;
+
+/**
+ * A number typed on a draft that the seller already used. Runs after the issue
+ * check locked the seller, so no other issue takes the number meanwhile.
+ */
+const typedNumberRefusal = async (
+  tx: Transaction,
+  { documentType, invoiceNumber, sellerProfileId }: TypedNumberCandidate,
+): Promise<HandlerError | null> => {
+  if (invoiceNumber === null || sellerProfileId === null) {
+    return null;
+  }
+  const taken = await readTakenInvoiceNumbers(tx, {
+    sellerProfileId,
+    documentType,
+    numbers: [invoiceNumber],
+  });
+  return taken.has(invoiceNumber) ? invoiceNumberTaken(invoiceNumber) : null;
+};
 
 type RefreshDraftInvoiceAmountsOptions = {
   scope: Parameters<typeof lockDraftInvoiceForLines>[1];
@@ -245,7 +262,10 @@ const allocateDefaultInvoiceNumber = async (
     tx,
     series.id,
     new Date(`${invoiceDate}T00:00:00Z`),
-    id,
+    {
+      id,
+      sellerProfileId,
+    },
   );
 };
 
@@ -605,7 +625,7 @@ const settleOriginalOfCredit = async (
 type PrepareFirstIssueOptions = {
   existing: Pick<
     NonNullable<Awaited<ReturnType<typeof lockInvoiceInStatus>>>,
-    "id" | "sellerProfileId"
+    "documentType" | "id" | "invoiceNumber" | "sellerProfileId"
   >;
   matterLocks: InvoiceMatterLocks;
   options: ApplyTransitionOptions;
@@ -613,13 +633,18 @@ type PrepareFirstIssueOptions = {
 };
 
 /**
- * The content an invoice is first issued with: the official VAT rate resolved
- * before the write, and totals recomputed from its lines.
+ * What an invoice is first issued with: a typed number its seller did not use
+ * yet, the official VAT rate resolved before the write, and totals recomputed
+ * from its lines.
  */
 const prepareFirstIssue = async (
   tx: Transaction,
   { existing, matterLocks, options, set }: PrepareFirstIssueOptions,
 ) => {
+  const taken = await typedNumberRefusal(tx, existing);
+  if (taken !== null) {
+    return Result.err(taken);
+  }
   if (options.resolvedVatRate !== null) {
     const changedError = await storeResolvedVatRate(
       tx,
@@ -641,6 +666,24 @@ const prepareFirstIssue = async (
     recordAuditEvent: options.recordAuditEvent,
   });
 };
+
+/** What an invoice's place in a correction refuses before its first issue. */
+const correctionIssueRefusal = async (
+  tx: Transaction,
+  existing: Pick<
+    typeof invoices.$inferSelect,
+    | "id"
+    | "documentType"
+    | "finalizedAt"
+    | "correctsInvoiceId"
+    | "originalInvoiceId"
+    | "sellerProfileId"
+  >,
+  workspaceId: SafeId<"workspace">,
+) =>
+  (await replacementIssueRefusal(tx, existing, workspaceId)) ??
+  (await mixedCreditNoteRefusal(tx, existing)) ??
+  (await firstIssueSellerRefusal(tx, existing, workspaceId));
 
 /**
  * Entries billed on another invoice that this transition may release, which
@@ -783,9 +826,11 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
-    const early =
-      (await replacementIssueRefusal(tx, existing, options.workspaceId)) ??
-      (await mixedCreditNoteRefusal(tx, existing));
+    const early = await correctionIssueRefusal(
+      tx,
+      existing,
+      options.workspaceId,
+    );
     if (early !== null) {
       return Result.err(early);
     }
@@ -1024,6 +1069,8 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
                   country: sellerProfiles.country,
                   vatId: sellerProfiles.vatId,
                   finalizedAt: invoices.finalizedAt,
+                  originalInvoiceId: invoices.originalInvoiceId,
+                  sellerProfileId: invoices.sellerProfileId,
                 })
                 .from(invoices)
                 .leftJoin(
@@ -1038,7 +1085,10 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
                 )
                 .limit(1)
             ).at(0);
-            return row === undefined
+            // The rate follows the seller's country: none is refused or fetched
+            // for a wrong seller, which the transition itself refuses.
+            return row === undefined ||
+              (await firstIssueSellerRefusal(tx, row, workspaceId)) !== null
               ? undefined
               : {
                   ...row,
@@ -1067,7 +1117,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
           }),
       );
       const conflict = result.isErr()
-        ? duplicateInvoiceNumberError(result.error)
+        ? invoiceNumberConflict(result.error)
         : null;
       if (conflict !== null) {
         return Result.err(conflict);
