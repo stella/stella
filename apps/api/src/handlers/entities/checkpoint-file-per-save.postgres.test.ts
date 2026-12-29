@@ -614,6 +614,23 @@ describe.skipIf(!enabled)("a file of its own for each save", () => {
     });
   });
 
+  test("after a link that was not recorded, opening again gives a new one to the newest text", async () => {
+    const opened = await openBrowser();
+    await fixture.save(opened, first);
+    const early = await openBrowser();
+    // As a server does that does not record its links yet.
+    await rootDb
+      .update(desktopEditSessions)
+      .set({ checkpointLinkExpiresAt: null })
+      .where(eq(desktopEditSessions.id, opened.sessionId));
+    await fixture.save(early, second);
+    expect(await textAt(early.downloadUrl)).toBe(404);
+
+    const again = await openBrowser();
+    expect(again.downloadUrl).not.toBe(early.downloadUrl);
+    expect(await textAt(again.downloadUrl)).toBe("second");
+  });
+
   test("of two openings the later link decides how long the file waits", async () => {
     const opened = await openBrowser();
     await fixture.save(opened, first);
