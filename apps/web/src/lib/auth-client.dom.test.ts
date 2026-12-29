@@ -5,15 +5,19 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   spyOn,
   test,
 } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
 
-const { authClient, listAuthSessions } = await import("@/lib/auth-client");
+const { authClient, listAuthSessions, OAUTH_RESTART_SETTLE_MS } =
+  await import("@/lib/auth-client");
+const { browserStorage } = await import("@/lib/account/browser-storage");
 const { getOauthHashFragment } = await import("@/lib/oauth-provider");
 
 const originalFetch = globalThis.fetch;
@@ -152,11 +156,36 @@ describe("a refused signed OAuth request", () => {
     await authClient.signIn.social({ provider: "google" });
 
   beforeEach(() => {
+    browserStorage("session")?.clear();
     window.location.hash = getOauthHashFragment("client_id=client-1&sig=abc");
   });
 
   afterEach(() => {
     window.location.hash = "";
+  });
+
+  test("reaches the caller when the browser keeps the page", async () => {
+    jest.useFakeTimers();
+    const replaced = Promise.withResolvers<undefined>();
+    const replace = spyOn(window.location, "replace").mockImplementation(() =>
+      replaced.resolve(undefined),
+    );
+    try {
+      let settled = false;
+      const call = signIn().finally(() => {
+        settled = true;
+      });
+      await replaced.promise;
+      jest.advanceTimersByTime(OAUTH_RESTART_SETTLE_MS - 1);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect((await call).error?.status).toBe(400);
+      expect(replace).toHaveBeenCalledTimes(1);
+    } finally {
+      replace.mockRestore();
+      restoreRealTimers();
+    }
   });
 
   test("restarts once and leaves the call pending", async () => {
