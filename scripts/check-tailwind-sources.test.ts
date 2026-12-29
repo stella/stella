@@ -165,3 +165,55 @@ test.each([
 ])("a module of classes is scanned by %s", async (_case, css) => {
   expect(await unscannedModules(css)).toEqual([]);
 });
+
+// `box.view.tsx` imports `./tokens`; `files` says what that can resolve to.
+const modulesReached = async (css: string, files: Record<string, string>) => {
+  const { root, entry } = makeRepo(css);
+  const dir = path.join(root, "packages/ui/src");
+  const all = { "box.view.tsx": 'import { box } from "./tokens";', ...files };
+  for (const [name, contents] of Object.entries(all)) {
+    const file = path.join(dir, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, contents);
+  }
+  const findings = await findUnscannedClassModules(entry, root);
+  return findings.map(({ dependency }) =>
+    dependency.replace("packages/ui/src/", ""),
+  );
+};
+
+test.each([
+  [
+    "a folder's TSX index",
+    VIEWS,
+    { "tokens/index.tsx": '"border-2"' },
+    ["tokens/index.tsx"],
+  ],
+  [
+    "the web's file in a web app",
+    VIEWS,
+    { "tokens.ts": '"border-2"', "tokens.native.ts": '""' },
+    ["tokens.ts"],
+  ],
+  [
+    "the phone's file in a phone app",
+    `@import "uniwind";\n${VIEWS}`,
+    { "tokens.ts": '""', "tokens.native.ts": '"border-2"' },
+    ["tokens.native.ts"],
+  ],
+  [
+    "a file that @source not leaves out",
+    '@source "../../../packages/ui/src";\n@source not "../../../packages/ui/src/tokens.ts";',
+    { "tokens.ts": '"border-2"' },
+    ["tokens.ts"],
+  ],
+  [
+    "a font the app's theme names",
+    `@theme { --font-brand: "Brand"; }\n${VIEWS}`,
+    { "tokens.ts": '"font-brand"' },
+    ["tokens.ts"],
+  ],
+  ["no lone word", VIEWS, { "tokens.ts": '"fixed"' }, []],
+])("reports %s", async (_case, css, files, expected) => {
+  expect(await modulesReached(css, files)).toEqual(expected);
+});

@@ -213,20 +213,26 @@ const MODULE = /\.tsx?$/u;
 /** Tests and their fixtures: an app renders none of what they import. */
 const TEST_MODULE = /\.(?:fixture|spec|test)\.tsx?$/u;
 
-/** The TypeScript files the `@source`s name: a file, a folder or a glob. */
+/** The TypeScript files a source names: a file, a folder or a glob. */
+const modulesNamed = (cwd: string, source: string): string[] => {
+  const target = statSync(path.resolve(cwd, source), { throwIfNoEntry: false });
+  const pattern = target?.isDirectory() ? `${source}/**/*` : source;
+  return [...new Bun.Glob(pattern).scanSync({ absolute: true, cwd })]
+    .map((file) => path.normalize(file))
+    .filter((file) => MODULE.test(file));
+};
+
+/** What the `@source`s name, less what an `@source not` leaves out. */
 const scannedModules = (entryFile: string, css: string): Set<string> => {
   const cwd = path.dirname(entryFile);
+  const excluded = css
+    .split("\n")
+    .map((line) => directiveArgument(line, "@source not"))
+    .filter((source) => source !== undefined)
+    .flatMap((source) => modulesNamed(cwd, source));
   return new Set(
-    sourceArguments(css).flatMap((source) => {
-      const target = statSync(path.resolve(cwd, source), {
-        throwIfNoEntry: false,
-      });
-      const pattern = target?.isDirectory() ? `${source}/**/*` : source;
-      return [...new Bun.Glob(pattern).scanSync({ absolute: true, cwd })]
-        .map((file) => path.normalize(file))
-        .filter((file) => MODULE.test(file));
-    }),
-  );
+    sourceArguments(css).flatMap((source) => modulesNamed(cwd, source)),
+  ).difference(new Set(excluded));
 };
 
 const transpilers = {
@@ -235,19 +241,29 @@ const transpilers = {
   tsx: new Bun.Transpiler({ loader: "tsx" }),
 };
 
-/** What a specifier leaves out; Metro takes a platform's own file first. */
-const MODULE_ENDINGS = [
+/** What a specifier leaves out, in the order a bundler tries it. */
+const WEB_ENDINGS = ["", ".tsx", ".ts", "/index.tsx", "/index.ts"];
+
+/** Metro takes a platform's own file first. */
+const NATIVE_ENDINGS = [
   "",
   ".ios.tsx",
+  ".ios.ts",
   ".native.tsx",
   ".native.ts",
-  ".tsx",
-  ".ts",
-  "/index.ts",
+  ...WEB_ENDINGS.slice(1),
 ];
 
+/** The endings of the app a sheet styles; only a phone's imports `uniwind`. */
+const moduleEndings = (css: string): readonly string[] =>
+  css
+    .split("\n")
+    .some((line) => directiveArgument(line, "@import") === "uniwind")
+    ? NATIVE_ENDINGS
+    : WEB_ENDINGS;
+
 /** The modules `file` imports by a relative path, type-only imports aside. */
-const relativeImports = (file: string): string[] =>
+const relativeImports = (file: string, endings: readonly string[]): string[] =>
   transpilers[file.endsWith(".tsx") ? "tsx" : "ts"]
     .scanImports(readFileSync(file, "utf-8"))
     .filter(({ path: specifier }) => specifier.startsWith("."))
@@ -255,12 +271,16 @@ const relativeImports = (file: string): string[] =>
       const target = path
         .resolve(path.dirname(file), specifier)
         .replace(/\.js$/u, "");
-      return MODULE_ENDINGS.map((ending) => `${target}${ending}`)
+      return endings
+        .map((ending) => `${target}${ending}`)
         .filter((candidate) => MODULE.test(candidate) && isFile(candidate))
         .slice(0, 1);
     });
 
-/** What may be a utility. A lone word (`fixed`, `table`) is mostly code. */
+/**
+ * What may be a utility. A lone word (`fixed`, `hidden`, `table`) is left out:
+ * in a module it is mostly a value, and it would report files without classes.
+ */
 const classCandidates = (file: string): string[] =>
   readFileSync(file, "utf-8")
     .split(/[\s"'`]+/u)
@@ -271,7 +291,11 @@ const TAILWIND_THEME = readFileSync(
   "utf-8",
 );
 
-/** Tailwind's theme and the names of the colours the app's own sheets add. */
+/** Theme names that become utilities, such as `--font-sans-bold`. */
+const THEME_NAME =
+  /--(?:animate|color|container|ease|font|leading|radius|shadow|text|tracking)-[\w-]+(?=:)/gu;
+
+/** Tailwind's theme and the names the app's own sheets add to it. */
 const utilitiesSheet = (entryFile: string, css: string): string => {
   const own = css
     .split("\n")
@@ -280,13 +304,12 @@ const utilitiesSheet = (entryFile: string, css: string): string => {
     .map((name) => path.resolve(path.dirname(entryFile), name ?? ""))
     .filter(isFile)
     .map((file) => readFileSync(file, "utf-8"));
-  const colours = new Set(
-    [css, ...own].flatMap(
-      (sheet) => sheet.match(/--color-[\w-]+(?=:)/gu) ?? [],
-    ),
+  const names = new Set(
+    [css, ...own].flatMap((sheet) => sheet.match(THEME_NAME) ?? []),
   );
-  const names = [...colours].map((name) => `${name}: red;`).join(" ");
-  return `${TAILWIND_THEME}\n@theme { ${names} }\n@tailwind utilities;`;
+  // Only the names count here, so any value does.
+  const added = [...names].map((name) => `${name}: red;`).join(" ");
+  return `${TAILWIND_THEME}\n@theme { ${added} }\n@tailwind utilities;`;
 };
 
 /** The candidates Tailwind draws something for. */
@@ -314,12 +337,13 @@ export const findUnscannedClassModules = async (
   }
   const scanned = scannedModules(entryFile, css);
   const known = new Set([...scanned].flatMap(classCandidates));
+  const endings = moduleEndings(css);
   // A set also visits what is added while it is walked.
   const reached = new Set(
     [...scanned].filter((file) => !TEST_MODULE.test(file)),
   );
   for (const file of reached) {
-    for (const imported of relativeImports(file)) {
+    for (const imported of relativeImports(file, endings)) {
       reached.add(imported);
     }
   }
