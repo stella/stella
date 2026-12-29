@@ -311,4 +311,39 @@ describe("SkillPreviewCard", () => {
       "14 uses by 4 people in the last 90 days",
     );
   });
+
+  test("keyboard activation without pointer over the row does not suppress the next hover", async () => {
+    jest.useFakeTimers();
+    const onSelect = mock(() => undefined);
+    const { trigger } = renderCard({ onSelect });
+
+    focusByKeyboard(trigger);
+    await advance(100);
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(trigger);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    await advance(500);
+    expect(popup()).toBeNull();
+
+    hover(trigger);
+    await advance(500);
+    expect(popup()).not.toBeNull();
+  });
+
+  test("mouse click without focusing the button does not suppress the next keyboard focus", async () => {
+    jest.useFakeTimers();
+    const onSelect = mock(() => undefined);
+    const { trigger } = renderCard({ onSelect });
+
+    hover(trigger);
+    await advance(100);
+    fireEvent.click(trigger);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    leave(trigger);
+
+    focusByKeyboard(trigger);
+    await advance(500);
+    expect(popup()).not.toBeNull();
+  });
 });

@@ -45,8 +45,7 @@ export const SkillPreviewCard = ({
 }: SkillPreviewCardProps) => {
   const [open, setOpen] = useState(false);
   const actionsRef = useRef<PreviewCardPrimitive.Root.Actions | null>(null);
-  const suppressHoverRef = useRef(false);
-  const suppressFocusRef = useRef(false);
+  const suppressOpenRef = useRef(false);
   const popupId = useId();
   const formatRecentUsageLabel = useLibraryRecentUsageLabel();
 
@@ -61,8 +60,9 @@ export const SkillPreviewCard = ({
   > = (nextOpen, eventDetails) => {
     if (
       nextOpen &&
-      ((eventDetails.reason === "trigger-hover" && suppressHoverRef.current) ||
-        (eventDetails.reason === "trigger-focus" && suppressFocusRef.current))
+      suppressOpenRef.current &&
+      (eventDetails.reason === "trigger-hover" ||
+        eventDetails.reason === "trigger-focus")
     ) {
       eventDetails.cancel();
       return;
@@ -71,10 +71,13 @@ export const SkillPreviewCard = ({
   };
 
   const handleActivate = () => {
-    suppressHoverRef.current = true;
-    suppressFocusRef.current = true;
+    suppressOpenRef.current = true;
     actionsRef.current?.close();
     setOpen(false);
+  };
+
+  const clearSuppression = () => {
+    suppressOpenRef.current = false;
   };
 
   return (
@@ -87,13 +90,9 @@ export const SkillPreviewCard = ({
         aria-describedby={open ? popupId : undefined}
         closeDelay={PREVIEW_CLOSE_DELAY_MS}
         delay={PREVIEW_OPEN_DELAY_MS}
-        onBlur={() => {
-          suppressFocusRef.current = false;
-        }}
         onClick={handleActivate}
-        onMouseLeave={() => {
-          suppressHoverRef.current = false;
-        }}
+        onFocus={clearSuppression}
+        onMouseEnter={clearSuppression}
         render={children}
       />
       <PreviewCardPopup
