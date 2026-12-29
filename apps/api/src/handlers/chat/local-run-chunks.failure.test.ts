@@ -2,13 +2,18 @@ import { EventType } from "@tanstack/ai";
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import { AI_FAILURE_CODES, isAIFailureCode } from "@stll/api-contract";
+import { AI_FAILURE_CODES, HARNESS_FAILURE_KINDS } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   createComputer,
   localSource,
 } from "@/api/tests/helpers/fake-local-computer";
+
+/** The codes a computer's harness names its failures with. */
+const HARNESS_CODES = new Set<string>(
+  HARNESS_FAILURE_KINDS.map((kind) => AI_FAILURE_CODES[kind]),
+);
 
 /** The code the turn ends with when its computer reports `code`. */
 const endingCodeOf = async (code: string | undefined) => {
@@ -32,7 +37,7 @@ const endingCodeOf = async (code: string | undefined) => {
   return codes;
 };
 
-test("a local run's failure ends the turn with a code the contract lists", async () => {
+test("a local run's failure ends the turn with a code of its harness", async () => {
   await assertProperty(
     "local-run-failure-code",
     fc.asyncProperty(
@@ -46,7 +51,9 @@ test("a local run's failure ends the turn with a code the contract lists", async
       ),
       async (code) => {
         expect(await endingCodeOf(code)).toEqual([
-          isAIFailureCode(code) ? code : AI_FAILURE_CODES.local_runner_failed,
+          code !== undefined && HARNESS_CODES.has(code)
+            ? code
+            : AI_FAILURE_CODES.local_runner_failed,
         ]);
       },
     ),

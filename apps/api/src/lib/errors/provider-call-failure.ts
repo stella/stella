@@ -16,6 +16,7 @@ import {
 import { providerRetryDelayMs } from "@/api/lib/errors/provider-retry-delay";
 import { PROVIDER_TRANSPORT_CODES } from "@/api/lib/errors/provider-retry-evidence";
 import { createProviderDiagnostic } from "@/api/lib/errors/redacted-provider-diagnostic";
+import type { RedactedProviderDiagnostic } from "@/api/lib/errors/redacted-provider-diagnostic";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { HandlerErrorStatusCode } from "@/api/lib/errors/tagged-errors";
 import { isRecord } from "@/api/lib/type-guards";
@@ -169,7 +170,8 @@ const PROVIDER_SETUP_FAILURE_KIND = {
   [PROVIDER_SETUP_ERROR_CODE.openaiProjectOrganizationMismatch]:
     "provider_credentials_rejected",
   [PROVIDER_SETUP_ERROR_CODE.openaiInsufficientQuota]: "provider_billing",
-  [PROVIDER_SETUP_ERROR_CODE.googleApiNotEnabled]: "model_unavailable",
+  [PROVIDER_SETUP_ERROR_CODE.googleApiNotEnabled]:
+    "provider_credentials_rejected",
   [PROVIDER_SETUP_ERROR_CODE.googleKeyRestricted]:
     "provider_credentials_rejected",
   [PROVIDER_SETUP_ERROR_CODE.openrouterNoCredits]: "provider_billing",
@@ -179,6 +181,22 @@ const PROVIDER_SETUP_FAILURE_KIND = {
   ProviderSetupErrorCode,
   Exclude<AIErrorKind, "unknown">
 >;
+
+/**
+ * The kind of a failure whose provider response alone names none, when its
+ * diagnostic recognises a refusal of the organization's own setup. Only the
+ * organization's own key has a diagnostic: a refusal of an instance key stays
+ * unknown, for whoever runs the instance to see.
+ */
+export const kindWithProviderSetup = (
+  kind: AIErrorKind,
+  diagnostic: Pick<RedactedProviderDiagnostic, "code"> | undefined,
+): AIErrorKind => {
+  const setupCode = diagnostic?.code ?? null;
+  return kind === "unknown" && setupCode !== null
+    ? PROVIDER_SETUP_FAILURE_KIND[setupCode]
+    : kind;
+};
 
 type CreateProviderCallErrorOptions = {
   model: Pick<ResolvedTanStackTextModelInfo, "provider" | "keySource">;
@@ -204,19 +222,12 @@ export const createProviderCallError = ({
     cause: providerEvidence,
   });
   const providerDiagnostic = createProviderDiagnostic({ model, evidence });
-  const kind = providerFailureKind(input);
-  // Only the organization's own key has a diagnostic: a setup refusal of an
-  // instance key stays unknown, for whoever runs the instance to see.
-  const setupCode = providerDiagnostic?.code ?? null;
   return new ProviderCallError({
     model,
     status,
     providerDiagnostic,
     code: providerCallErrorCode(code) ?? "provider_error",
-    kind:
-      kind === "unknown" && setupCode !== null
-        ? PROVIDER_SETUP_FAILURE_KIND[setupCode]
-        : kind,
+    kind: kindWithProviderSetup(providerFailureKind(input), providerDiagnostic),
     facts: providerFailureFacts(input),
     requestId: providerRequestIdFrom(evidence),
     retryAfterMs: providerRetryDelayMs(evidence),
