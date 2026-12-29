@@ -337,8 +337,8 @@ const expectHeadsMatchCells = async (page: Page) => {
   const tables = await page.locator("main table").evaluateAll((elements) =>
     elements.map((table) => {
       const shown = (selector: string, root: Element) =>
-        [...root.querySelectorAll(selector)].filter(
-          (cell) => getComputedStyle(cell).display !== "none",
+        [...root.querySelectorAll(selector)].filter((cell) =>
+          cell.checkVisibility(),
         ).length;
       return {
         heads: shown("thead th", table),
@@ -348,13 +348,39 @@ const expectHeadsMatchCells = async (page: Page) => {
       };
     }),
   );
-  expect(tables, "no grouped table is shown").not.toEqual([]);
+  expect(tables, "no table is shown").not.toEqual([]);
   for (const { heads, rows } of tables) {
-    expect(rows, "a grouped table shows no matters").not.toEqual([]);
+    expect(rows, "a table shows no matters").not.toEqual([]);
     expect(rows, "a row's cells do not match the table's heads").toEqual(
       rows.map(() => heads),
     );
   }
+};
+
+/** A client name with nowhere to break stays inside its group's band. */
+const expectLongClientInBand = async (page: Page, clientName: string) => {
+  const overhang = await page
+    .getByRole("heading", { name: clientName, exact: true })
+    .evaluate((heading, name) => {
+      const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+      const band = heading.closest("[data-group-id]");
+      let text = walker.nextNode();
+      while (text !== null && text.nodeValue !== name) {
+        text = walker.nextNode();
+      }
+      if (band === null || text === null) {
+        return null;
+      }
+      text.nodeValue = "x".repeat(80);
+      const past = [...band.querySelectorAll("*")].map(
+        (part) =>
+          part.getBoundingClientRect().right -
+          band.getBoundingClientRect().right,
+      );
+      text.nodeValue = name;
+      return Math.max(0, Math.round(Math.max(...past)));
+    }, clientName);
+  expect(overhang, "a long client name runs past its band").toBe(0);
 };
 
 /** A longer date than English has wraps inside its narrow column. */
@@ -493,11 +519,13 @@ test.describe("the matters never scroll sideways on a phone", () => {
       page.getByRole("table").getByText(LONG_MATTER_NAME, { exact: true }),
     ).toBeVisible();
     await expectNoSidewaysScroll(page, "table");
+    await expectHeadsMatchCells(page);
     await expectLongDateInColumn(page);
 
     await chooseGrouping(page, "By client");
     await expectNoSidewaysScroll(page, "table grouped by client");
     await expectHeadsMatchCells(page);
+    await expectLongClientInBand(page, clientCard.clientName);
   });
 
   test("the search opens from its magnifier's edge and a filter stays shown", async ({
@@ -529,11 +557,10 @@ test.describe("the matters never scroll sideways on a phone", () => {
     await expect
       .poll(async () => await button.boundingBox())
       .toMatchObject({ width: closed.width, height: closed.height });
-    await expect(
-      page
-        .getByRole("button", { name: "Clear search" })
-        .filter({ hasText: clientCard.matterName }),
-    ).toBeVisible();
+    const chip = page
+      .getByRole("button", { name: "Clear search" })
+      .filter({ hasText: clientCard.matterName });
+    await expect(chip).toBeVisible();
     await expect(page.getByText(LONG_MATTER_NAME, { exact: true })).toHaveCount(
       0,
     );
@@ -541,5 +568,12 @@ test.describe("the matters never scroll sideways on a phone", () => {
       await findPhoneLayoutProblems(page),
       "a filtered list breaks the phone layout rules",
     ).toEqual([]);
+
+    await chip.click();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(
+      page.getByText(LONG_MATTER_NAME, { exact: true }).first(),
+    ).toBeVisible();
   });
 });

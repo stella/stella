@@ -10,6 +10,7 @@ import { Button } from "@stll/ui/button";
 import {
   Dialog,
   DialogHeader,
+  DialogPanel,
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
@@ -227,12 +228,12 @@ export const MattersToolbar = ({
                   <DialogHeader>
                     <DialogTitle>{columnLabels[filter]}</DialogTitle>
                   </DialogHeader>
-                  <div className="flex justify-center px-4 pb-4">
+                  <DialogPanel className="flex justify-center">
                     <ColumnFilterFields
                       columnId={filter}
                       workspaces={workspaces}
                     />
-                  </div>
+                  </DialogPanel>
                 </>
               )}
             </DialogPopup>
@@ -246,7 +247,11 @@ export const MattersToolbar = ({
               size="chip"
               variant="secondary"
               aria-label={t("common.clearSearch")}
-              onClick={() => onSearchChange("")}
+              onClick={() => {
+                // The chip leaves with the search, so the focus moves on.
+                searchRef.current?.focus();
+                onSearchChange("");
+              }}
             >
               <TruncatedText dir="auto">{search}</TruncatedText>
               <XIcon />

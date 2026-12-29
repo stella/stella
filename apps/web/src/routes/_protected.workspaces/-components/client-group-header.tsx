@@ -79,7 +79,7 @@ export const ClientGroupHeader = ({
             icon={ChevronRightIcon}
           />
         </Button>
-        <Heading level={3} variant="label">
+        <Heading className="min-w-0 wrap-anywhere" level={3} variant="label">
           {group.type === "personal" ? (
             <span>{personalLabel}</span>
           ) : (

@@ -129,6 +129,7 @@ export const MattersTable = ({
   return (
     <MattersTableShell
       columns={columns}
+      narrowHeader={<MattersTableLabels columns={columns} />}
       header={columns.map((col) => {
         const trailing = filterTrigger(col.id);
         if (col.sortKey === null) {
@@ -447,6 +448,17 @@ const MATTERS_TABLE_CELLS = {
   (props: CellProps) => ReactNode
 >;
 
+/** The heads as plain text, for a table that shows none of its own. */
+const MattersTableLabels = ({ columns }: { columns: readonly ColumnDef[] }) => {
+  const t = useTranslations();
+  const columnLabels = useColumnLabels();
+  return columns.map(({ id }) => (
+    <TableHead className={cn(matterHeadClass(id))} key={id}>
+      {id === "name" ? t("common.matter") : columnLabels[id]}
+    </TableHead>
+  ));
+};
+
 type MattersTableGroupProps = {
   group: WorkspaceGroup;
   baseIndex: number;
@@ -466,7 +478,6 @@ const MattersTableGroup = ({
 }: MattersTableGroupProps) => {
   const t = useTranslations();
   const contentId = useId();
-  const columnLabels = useColumnLabels();
   if (group.workspaces.length === 0) {
     return null;
   }
@@ -485,11 +496,7 @@ const MattersTableGroup = ({
           <MattersTableShell
             columns={columns}
             grouped
-            header={columns.map(({ id }) => (
-              <TableHead className={cn(matterHeadClass(id))} key={id}>
-                {id === "name" ? t("common.matter") : columnLabels[id]}
-              </TableHead>
-            ))}
+            header={<MattersTableLabels columns={columns} />}
           >
             {group.workspaces.map((ws, i) => (
               <MattersTableRow

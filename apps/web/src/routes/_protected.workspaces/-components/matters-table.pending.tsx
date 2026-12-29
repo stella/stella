@@ -74,6 +74,9 @@ type MattersTableShellProps = {
   columns: readonly MattersTableColumn[];
   /** The head cells, one per column. */
   header: ReactNode;
+  /** The heads as text, for a screen reader where the page is too narrow to
+   *  show `header`: its sort and filter controls live in the toolbar there. */
+  narrowHeader?: ReactNode;
   grouped?: boolean;
   /** The rows. */
   children: ReactNode;
@@ -89,6 +92,7 @@ export const MattersTableShell = ({
   children,
   columns,
   header,
+  narrowHeader,
   grouped = false,
 }: MattersTableShellProps) => (
   <ListSurface>
@@ -117,12 +121,18 @@ export const MattersTableShell = ({
           <col className="w-10 @3xl/matters-page:w-11" />
         </colgroup>
         <TableHeader
-          className={cn(grouped ? "sr-only" : "@max-3xl/matters-page:hidden")}
+          className={cn(grouped ? "sr-only" : "@max-3xl/matters-page:sr-only")}
         >
-          <TableRow>
+          <TableRow className={cn(!grouped && "@max-3xl/matters-page:hidden")}>
             {header}
             <TableHead />
           </TableRow>
+          {narrowHeader !== undefined && (
+            <TableRow className="@3xl/matters-page:hidden">
+              {narrowHeader}
+              <TableHead />
+            </TableRow>
+          )}
         </TableHeader>
         <TableBody>{children}</TableBody>
       </Table>
