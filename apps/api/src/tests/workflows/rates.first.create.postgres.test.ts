@@ -7,7 +7,7 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import first from "@/api/handlers/rates/first/create";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -252,17 +252,30 @@ if (!databaseUrl || !runPostgres) {
           .values({ workspaceId: sibling, userId });
         try {
           await db.insert(rateTables).values(neighbor);
+          const database = markRlsDatabase(db);
+          const scope = [workspaceId, sibling];
+          const scopedDb = createScopedDb(
+            database,
+            scope,
+            organizationId,
+            userId,
+          );
+          expect(
+            await scopedDb(
+              async (tx) =>
+                await tx
+                  .select({ id: rateTables.id })
+                  .from(rateTables)
+                  .where(eq(rateTables.workspaceId, sibling)),
+            ),
+          ).toEqual([{ id: neighbor.id }]);
           const input = context("PUT", "owner", "/first");
           input.request.headers.set("Idempotency-Key", Bun.randomUUIDv7());
           const answer = await first.handler(
             createTestHandlerContext<Parameters<typeof first.handler>[0]>({
               ...input,
-              safeDb: createSafeDb(
-                markRlsDatabase(db),
-                [workspaceId, sibling],
-                organizationId,
-                userId,
-              ),
+              safeDb: createSafeDb(database, scope, organizationId, userId),
+              scopedDb,
               body: { ...terms, userId },
             }),
           );
