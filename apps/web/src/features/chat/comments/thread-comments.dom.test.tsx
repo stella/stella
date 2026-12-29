@@ -278,6 +278,7 @@ test("a comment stands at its message, and says nothing where there is none", as
   expect(
     document.querySelectorAll("[data-chat-message-comments] li"),
   ).toHaveLength(1);
+  expect((await button(messages.folio.comment)).textContent).toBe("1");
   cleanup();
   show(chatServer([]).answer);
   await button(messages.folio.comment);
