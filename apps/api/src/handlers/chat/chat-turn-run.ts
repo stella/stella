@@ -674,8 +674,8 @@ export class ChatTurnRun {
     | { status: "closed" } = { status: "not-started" };
   /** A cut requested before the run produced; applied once it does. */
   private pendingAbort: string | undefined;
-  /** The look at the sender's access that has no answer yet. */
-  private accessLook: Promise<void> | undefined;
+  /** Whether a look at the sender's access has no answer yet. */
+  private accessLook: "answered" | "open" = "answered";
   /** What the first explained delivery failure said, if delivery failed. */
   private deliveryFailure: AIErrorKind = "unknown";
   private provider: ChatTurnObservation["provider"] = "none";
@@ -1204,19 +1204,23 @@ export class ChatTurnRun {
    * long; an answer that comes later still counts.
    */
   private async watchSenderAccess(isStopped: () => boolean): Promise<void> {
-    if (this.accessLook !== undefined) {
+    if (this.accessLook === "open") {
       return;
     }
     const {
       accessTimeoutMs: timeoutMs = CHAT_TURN_RUN_HEARTBEAT.accessTimeoutMs,
     } = this.options.heartbeat ?? CHAT_TURN_RUN_HEARTBEAT;
-    const look = this.stopWithoutAccess(isStopped).finally(() => {
-      this.accessLook = undefined;
-    });
-    this.accessLook = look;
+    this.accessLook = "open";
+    const look = async () => {
+      try {
+        await this.stopWithoutAccess(isStopped);
+      } finally {
+        this.accessLook = "answered";
+      }
+    };
     const waited = await Result.tryPromise(
       async () =>
-        await withTimeout(async () => await look, {
+        await withTimeout(look, {
           label: "chat turn sender access",
           timeoutMs,
         }),
