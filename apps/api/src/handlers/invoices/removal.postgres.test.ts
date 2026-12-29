@@ -567,10 +567,24 @@ if (!databaseUrl || !runPostgres) {
           body: { pattern },
         }),
       );
-    const previewPattern = async (scenario: Scenario, pattern: string) =>
+    const patternOf = async (scenario: Scenario) =>
+      (
+        await scoped(scenario)(
+          async (tx) =>
+            await tx.query.numberSeries.findFirst({
+              where: { id: { eq: scenario.seriesId } },
+              columns: { pattern: true },
+            }),
+        )
+      )?.pattern;
+    const previewPattern = async (
+      scenario: Scenario,
+      pattern: string,
+      connection: GatedTestDb = db,
+    ) =>
       await previewNumberSeriesDraft.handler(
         asTestRaw<Parameters<typeof previewNumberSeriesDraft.handler>[0]>({
-          ...context(scenario, db, [], {
+          ...context(scenario, connection, [], {
             url: "https://example.test/v1/number-series/preview",
             method: "GET",
             route: "/v1/number-series/preview",
@@ -594,6 +608,7 @@ if (!databaseUrl || !runPostgres) {
       expect(await changePattern(scenario, pattern)).toMatchObject({
         code: 409,
       });
+      expect(await patternOf(scenario)).toBe("INV-{SEQ}");
       await releaseOf(scenario, second);
       expect(await allocatedNumbers(scenario)).toEqual([]);
       expect(await counterOf(scenario)).toBe(1);
@@ -624,6 +639,38 @@ if (!databaseUrl || !runPostgres) {
       expect(await changePattern(scenario, "NEW-{SEQ}")).toMatchObject({
         code: 409,
       });
+      expect(await patternOf(scenario)).toBe("INV-{SEQ}");
+    });
+
+    test("a preview reserves nothing: of two that saw one number, the first to issue gets it", async () => {
+      const scenario = await seedScenario();
+      const first = await seedDraft(scenario, scenario.plainSeller);
+      const second = await seedDraft(scenario, scenario.plainSeller);
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const [one, other] = [openClient().db, openClient().db];
+        const previews = await Promise.all([
+          previewPattern(scenario, "INV-{SEQ}", one),
+          previewPattern(scenario, "INV-{SEQ}", other),
+        ]);
+        expect(previews).toMatchObject([
+          { number: "INV-001", availability: "available" },
+          { number: "INV-001", availability: "available" },
+        ]);
+        expect(await allocatedNumbers(scenario)).toEqual([]);
+        expect(await counterOf(scenario)).toBe(0);
+
+        expect(
+          await transition(scenario, first, "finalize", { connection: one }),
+        ).toEqual({ id: first });
+        expect(
+          await previewPattern(scenario, "INV-{SEQ}", other),
+        ).toMatchObject({ number: "INV-002" });
+        expect(
+          await transition(scenario, second, "finalize", { connection: other }),
+        ).toEqual({ id: second });
+      });
+      expect(await numberOf(first)).toBe("INV-001");
+      expect(await numberOf(second)).toBe("INV-002");
     });
 
     const issuedNumbers = async (scenario: Scenario, count: number) => {

@@ -74,7 +74,7 @@ const seedSeries = async (fixture: BillingWorkflow) => {
       documentType: "advance" as const,
     },
   ];
-  const counter = { seriesId: target.id, periodKey: "2026", lastValue: 7 };
+  const counter = { seriesId: target.id, periodKey: "DE-2026-", lastValue: 7 };
   const series = [current, target, ...others];
   await scopedRead(async (tx) => {
     await tx
