@@ -16,4 +16,4 @@ tar -xzf "$archive" -C upstream --strip-components=1 \
   "darkline-$revision/Cargo.toml" "darkline-$revision/crates/core" \
   "darkline-$revision/crates/pdf3d" "darkline-$revision/crates/ops" \
   "darkline-$revision/vendor/"{hayro-syntax,hayro-interpret,hayro-font,hayro-cmap,hayro-jpeg2000,hayro-jbig2,zune-jpeg,vello_common,vello_cpu}
-patch -d upstream -p1 < "$root/editor/pages.patch"
+patch -d upstream -p1 <"$root/editor/pages.patch"
