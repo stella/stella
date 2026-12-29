@@ -784,7 +784,8 @@ const usEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
     number === null ? null : `${applications} ${number}`,
     placed(citation, ", "),
   ];
-  if (note.type !== "first") {
+  // Without a name or a number, only the court and the day identify the case.
+  if (note.type !== "first" && (cited !== null || number !== null)) {
     return stated;
   }
   const date = gaps.require(source.decisionDate, "date");
