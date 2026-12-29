@@ -471,6 +471,22 @@ const ActionControl = ({
       );
     }
     case "menu": {
+      const [only, ...rest] = action.items;
+      if (only !== undefined && rest.length === 0) {
+        return (
+          <Button
+            aria-label={only.ariaLabel}
+            disabled={disabled || pending}
+            disabledReason={disabledReason}
+            loading={pending}
+            onClick={only.onSelect}
+            size="sm"
+            variant={quietVariant(placement)}
+          >
+            {only.label}
+          </Button>
+        );
+      }
       const Icon = action.icon;
       return (
         <Menu>
@@ -892,6 +908,11 @@ const ItemRow = ({
   value,
 }: ItemRowProps) => {
   const ids = useRowIds();
+  // A disabled item is still there and its status still true: only its
+  // actions stop, so its text keeps full strength and the reason takes the
+  // free line under the title.
+  const reasonAsDescription =
+    state.type === "disabled" && description === undefined;
   return (
     <RowItem media={media} slot="item-row" state={state}>
       <div
@@ -926,10 +947,10 @@ const ItemRow = ({
             help === undefined
           }
           badge={badge}
-          description={description}
+          description={reasonAsDescription ? state.reason : description}
           descriptionId={ids.description}
           help={help}
-          state={state}
+          state={READY}
           title={title}
           titleId={ids.title}
         />
@@ -957,7 +978,7 @@ const ItemRow = ({
             ))}
           </Trailing>
         )}
-        <StateLine state={state} />
+        {!reasonAsDescription && <StateLine state={state} />}
       </div>
     </RowItem>
   );

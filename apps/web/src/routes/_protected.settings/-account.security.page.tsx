@@ -28,6 +28,10 @@ import { PersonalDataExportCard } from "@/routes/_protected.settings/-components
 import { SecurityEmailsCard } from "@/routes/_protected.settings/-components/account/security/security-emails-card";
 import { SignInReviewCard } from "@/routes/_protected.settings/-components/account/security/sign-in-review-card";
 import {
+  revealSignInReview,
+  SIGN_IN_REVIEW_ID,
+} from "@/routes/_protected.settings/-components/account/security/sign-in-review-target";
+import {
   SignedInDevices,
   useSignOutDevice,
 } from "@/routes/_protected.settings/-components/account/security/signed-in-devices";
@@ -142,16 +146,23 @@ const ReviewSection = ({ targetSessionId }: { targetSessionId: string }) => {
     }
   });
   return (
-    <SignInReviewCard
-      onDismiss={() =>
-        detached(
-          navigate({ search: {}, replace: true }),
-          "security.review-dismiss",
-        )
-      }
-      onSignOut={(device) => signOut.mutate(device.id)}
-      signOutPending={signOut.isPending}
-      state={reviewCardState({ targetSessionId, devices, outcome })}
-    />
+    <div
+      className="scroll-mt-4 outline-none"
+      id={SIGN_IN_REVIEW_ID}
+      ref={revealSignInReview}
+      tabIndex={-1}
+    >
+      <SignInReviewCard
+        onDismiss={() =>
+          detached(
+            navigate({ search: {}, replace: true }),
+            "security.review-dismiss",
+          )
+        }
+        onSignOut={(device) => signOut.mutate(device.id)}
+        signOutPending={signOut.isPending}
+        state={reviewCardState({ targetSessionId, devices, outcome })}
+      />
+    </div>
   );
 };

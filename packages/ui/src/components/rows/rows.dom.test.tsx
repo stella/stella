@@ -151,6 +151,7 @@ test("an open menu's items stop acting once its row turns pending", async () => 
                   selected.push("rename");
                 },
               },
+              { label: "Move", onSelect: () => undefined },
             ],
           },
         ]}
@@ -174,6 +175,55 @@ test("an open menu's items stop acting once its row turns pending", async () => 
     fireEvent.click(item);
   });
   expect(selected).toStrictEqual([]);
+});
+
+test("a menu's lone item is the button itself and acts on one press", async () => {
+  const selected: string[] = [];
+  const view = render(
+    <RowsSection>
+      <ItemRow
+        actions={[
+          {
+            kind: "menu",
+            label: "More",
+            items: [
+              {
+                ariaLabel: "Sign out: Safari",
+                label: "Sign out",
+                onSelect: () => {
+                  selected.push("sign-out");
+                },
+              },
+            ],
+          },
+        ]}
+        title="Safari"
+      />
+    </RowsSection>,
+  );
+  expect(view.queryByRole("button", { name: "More" })).toBeNull();
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Sign out: Safari" }));
+  });
+  expect(selected).toStrictEqual(["sign-out"]);
+});
+
+test("a disabled item keeps its text at full strength, with the reason under its title", () => {
+  const view = render(
+    <RowsSection>
+      <ItemRow
+        actions={[
+          { kind: "button", label: "Disconnect", onPress: () => undefined },
+        ]}
+        state={DISABLED}
+        status={{ tone: "ok", label: "Connected" }}
+        title="Google"
+      />
+    </RowsSection>,
+  );
+  const text = view.getByText("Google").parentElement?.parentElement;
+  expect(text?.className).not.toContain("opacity-");
+  expect(text?.textContent).toBe(`Google${DISABLED.reason}`);
 });
 
 test("an open confirmation cannot confirm while its row is pending or disabled, and can once it acts again", async () => {
