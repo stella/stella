@@ -52,6 +52,8 @@ const LABELS = {
     matter: "Matter",
     matterReference: "Matter reference",
     buyer: "Client",
+    seller: "Seller",
+    sellerRegistration: "Seller company ID",
     registrationNumber: "Company ID",
     vatId: "VAT ID",
     issueDate: "Issue date",
@@ -110,6 +112,8 @@ const LABELS = {
     matter: "Spis",
     matterReference: "Číslo spisu",
     buyer: "Odběratel",
+    seller: "Dodavatel",
+    sellerRegistration: "IČO dodavatele",
     registrationNumber: "IČO",
     vatId: "DIČ",
     issueDate: "Datum vystavení",
@@ -255,7 +259,6 @@ const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
 
 const PAYMENT_LABELS = {
   en: {
-    seller: "Seller",
     paymentDay: "Payment date",
     paymentSource: "Payment evidence",
     recorded: "Recorded",
@@ -269,7 +272,6 @@ const PAYMENT_LABELS = {
     },
   },
   cs: {
-    seller: "Dodavatel",
     paymentDay: "Datum úhrady",
     paymentSource: "Doklad o úhradě",
     recorded: "Evidovaná platba",
@@ -357,7 +359,7 @@ export const buildInvoicePaymentsTable = (
       t.number,
       t.documentType,
       t.issueDate,
-      labels.seller,
+      t.seller,
       t.buyer,
       t.variableSymbol,
       t.originalNumber,
@@ -370,6 +372,13 @@ export const buildInvoicePaymentsTable = (
     rows,
   };
 };
+
+// A number can recur across sellers and document types. Keep the seller
+// beside each document and its lines, even when two names match.
+const sellerCells = ({ seller }: InvoiceExportRecord) => [
+  textCell(seller.name),
+  textCell(seller.registrationNumber),
+];
 
 type InvoiceSummaryInput =
   | readonly InvoiceExportRecord[]
@@ -413,6 +422,8 @@ export const buildInvoiceSummaryTable = (
       ...("ledger" in input
         ? [t.settlement, t.cash, t.credited, t.outstanding, t.excess]
         : []),
+      t.seller,
+      t.sellerRegistration,
     ],
     rows: records.map((record) => [
       textCell(record.number),
@@ -446,6 +457,7 @@ export const buildInvoiceSummaryTable = (
       ...("ledger" in input
         ? settlementCells({ record, entry: input.ledger.get(record.id), lang })
         : []),
+      ...sellerCells(record),
     ]),
   };
 };
@@ -474,6 +486,10 @@ export const buildInvoiceLinesTable = (
       t.timekeeper,
       t.matter,
       t.matterReference,
+      t.documentType,
+      t.issueDate,
+      t.seller,
+      t.sellerRegistration,
     ],
     rows: records.flatMap((record) =>
       record.lines.map((line, index) => [
@@ -493,6 +509,9 @@ export const buildInvoiceLinesTable = (
         textCell(line.timekeeper?.name),
         textCell(line.matter.name),
         textCell(line.matter.reference),
+        textCell(t.documentTypes[record.documentType]),
+        textCell(record.issueDate),
+        ...sellerCells(record),
       ]),
     ),
   };
