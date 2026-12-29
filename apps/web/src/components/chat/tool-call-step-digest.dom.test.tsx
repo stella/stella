@@ -640,11 +640,9 @@ describe("the technical details setting", () => {
       });
       await openStep();
 
-      // The mark names the failure; the step body draws no red and no
+      // The label names the failure; the step body draws no red and no
       // per-step failure line.
-      expect(
-        screen.getByRole("img", { name: enMessages.chat.toolCall.failed }),
-      ).toBeDefined();
+      expect(screen.getByText(enMessages.common.failed)).toBeDefined();
       expect(
         view.container.textContent.includes(enMessages.chat.toolCall.failed),
       ).toBe(false);
