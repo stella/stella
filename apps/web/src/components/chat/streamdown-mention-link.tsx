@@ -50,6 +50,8 @@ import { InlinePill } from "@/components/inline-pill";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
+  ContactReferenceChip,
+  contactReferenceId,
   MarkdownReferenceChip,
   ReferenceFileTypeIcon,
 } from "@/components/references/reference-chip";
@@ -343,6 +345,17 @@ export const StreamdownMentionLink = ({
       >
         {children}
       </ReferenceCitationLink>
+    );
+  }
+
+  const contactId = interactive
+    ? contactReferenceId(href, new URL(env.VITE_PUBLIC_APP_URL).origin)
+    : null;
+  if (contactId) {
+    return withAbsorbedCourt(
+      <ContactReferenceChip contactId={contactId}>
+        {children}
+      </ContactReferenceChip>,
     );
   }
 

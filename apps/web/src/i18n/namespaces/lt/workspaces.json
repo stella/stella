@@ -93,6 +93,7 @@
     "uploadedFile": "Įkeltas el. laiško failas"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Jau išskaičiuota su PVM",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pridėti failai",
     "bankCode": "Banko kodas",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Atleidimo priežastis",
     "formatVersion": "{format}, versija {version}",
+    "grossDifference": "Skirtumas su PVM",
     "grossTotal": "Iš viso su PVM",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Išrašymo data",

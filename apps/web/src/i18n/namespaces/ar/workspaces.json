@@ -93,6 +93,7 @@
     "uploadedFile": "ملف بريد إلكتروني مرفوع"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "المبلغ المخصوم سابقًا شاملًا ضريبة القيمة المضافة",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "الملفات المرفقة",
     "bankCode": "رمز البنك",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "سبب الإعفاء",
     "formatVersion": "{format}، الإصدار {version}",
+    "grossDifference": "الفرق شاملًا ضريبة القيمة المضافة",
     "grossTotal": "الإجمالي شاملًا ضريبة القيمة المضافة",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "تاريخ الإصدار",

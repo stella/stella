@@ -455,6 +455,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-one-file-per-save",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-organization-access-state-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -3897,6 +3902,11 @@
   },
   {
     "id": "repairs-oauth-granting-session-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-one-file-per-save",
     "lifecycle": "pending",
     "type": "repairs"
   },

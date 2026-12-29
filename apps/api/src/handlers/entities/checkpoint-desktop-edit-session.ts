@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -9,6 +9,8 @@ import { Temporal } from "@stll/time";
 
 import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
+import { safeDbFromScoped } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { desktopEditSessions, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { isHttpStatusResponse, status } from "@/api/http/status";
@@ -20,12 +22,12 @@ import {
 } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isBufferIntentWorkspaceUnavailableError } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   lockDesktopEditSession,
   lockWorkspaceLifecycle,
 } from "@/api/lib/db/aggregate-lock";
-import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
@@ -55,16 +57,24 @@ import {
   endUnsavedCopy,
   readOwnUnsavedCopy,
 } from "@/api/lib/entities/unsaved-document-copies";
+import {
+  discardDraftFile,
+  removeOwedDraftFile,
+  storeDraftFile,
+  takeOverDraftFile,
+} from "@/api/lib/entity-versions/edit-draft-files";
+import type { NewDraftFile } from "@/api/lib/entity-versions/edit-draft-files";
 import { validateDesktopEditFileBuffer } from "@/api/lib/entity-versions/validate-desktop-edit-file-buffer";
 import { scanFile } from "@/api/lib/file-scan/scan";
-import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
-import { createFileKey } from "@/api/lib/files/utils";
+import {
+  OrganizationFileUsageError,
+  organizationFileUsageResponseStatus,
+} from "@/api/lib/files/organization-file-usage";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
-import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import {
   lockLegalHoldOrganization,
@@ -347,88 +357,75 @@ type LockedSession = Exclude<
   HttpStatusResponse
 >["existingSession"];
 
-/** Write the session's fixed draft slot; answers only when that is refused. */
-const writeCheckpointObject = async (
+/**
+ * Store the bytes in a file of their own, before any lock: no edit names it
+ * yet, so a save that is refused or fails later leaves the saved text alone.
+ * Null when nothing new would be stored.
+ */
+const storeCheckpointFile = async (
   {
     buffer,
-    authorizedSession,
+    authorizedSession: {
+      value: { organizationId, savedSha256Hex, workspaceId },
+    },
     canonicalMimeType,
+    inspected,
     sha256Hex,
   }: AcceptedCheckpoint,
-  existingSession: LockedSession,
+  safeDb: SafeDb,
 ) => {
-  const key = createFileKey({
-    fileId: existingSession.checkpointFileId,
-    mimeType: canonicalMimeType,
-    organizationId: authorizedSession.value.organizationId,
-    workspaceId: authorizedSession.value.workspaceId,
-  });
-
-  // This S3 write stays inside the FOR UPDATE transaction by design (do
-  // not hoist it out to shorten the lock): `key` is the fixed per-session
-  // checkpoint slot, and the write runs only after the row-locked token
-  // check in `lockCheckpointSession`. Writing before the lock would let a
-  // stale or taken-over token-holder overwrite the checkpoint, desyncing the
-  // S3 object from the persisted checkpointSha256Hex. The lock is held for
-  // one write on a low-frequency, single-session path.
-  const checkpointBytes = new Uint8Array(buffer);
-  if (!isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
-    await writeS3ObjectWithRetry(
-      { data: checkpointBytes, key },
-      { type: "fixed-key", reason: "Row-locked per-session checkpoint slot" },
-    );
-  } else {
-    const fileWrite = await writeOrganizationFile({
-      organizationId: authorizedSession.value.organizationId,
-      objectKey: key,
-      sizeBytes: checkpointBytes.byteLength,
-      contentSha256Hex: sha256Hex,
-      content: checkpointBytes,
-      write: async ({ content, objectKey }) =>
-        await writeS3ObjectWithRetry(
-          { data: content, key: objectKey },
-          {
-            type: "fixed-key",
-            reason: "Row-locked per-session checkpoint slot",
-          },
-        ),
-    });
-    if (Result.isError(fileWrite)) {
-      let responseStatus: 409 | 413 | 503 = 503;
-      if (fileWrite.error.reason === "capacity_exceeded") {
-        responseStatus = 413;
-      } else if (
-        fileWrite.error.reason === "key_conflict" ||
-        fileWrite.error.reason === "reservation_busy"
-      ) {
-        responseStatus = 409;
-      }
-      return observedStatus(
-        { sink: CHECKPOINT_WRITE_FAILED, cause: fileWrite.error },
-        responseStatus,
-        { message: fileWrite.error.message },
-      );
-    }
+  if (inspected === null || savedSha256Hex === sha256Hex) {
+    return null;
   }
-  return undefined;
+  const stored = await storeDraftFile({
+    bytes: new Uint8Array(buffer),
+    mimeType: canonicalMimeType,
+    organizationId,
+    replacesSavedText: savedSha256Hex !== null,
+    safeDb,
+    sha256Hex,
+    workspaceId,
+  });
+  if (Result.isOk(stored)) {
+    return stored.value;
+  }
+  const { error } = stored;
+  if (isBufferIntentWorkspaceUnavailableError(error)) {
+    return status(409, { message: "Workspace is not active" });
+  }
+  return error instanceof OrganizationFileUsageError
+    ? observedStatus(
+        { sink: CHECKPOINT_WRITE_FAILED, cause: error },
+        organizationFileUsageResponseStatus(error.reason),
+        // Refused before the token was judged: the same bytes, sent before,
+        // may be stored. The code tells this from bytes that are refused.
+        { code: error.code, message: error.message },
+      )
+    : observedStatus({ sink: CHECKPOINT_WRITE_FAILED, cause: error }, 503, {
+        message: "The draft could not be stored. Try again.",
+      });
 };
 
 type StoreCheckpointOptions = {
   tx: Transaction;
   checkpoint: AcceptedCheckpoint;
   existingSession: LockedSession;
+  /** The stored bytes; null when they were the saved ones already. */
+  file: NewDraftFile | null;
   recordAuditEvent: AuditRecorder;
 };
 
-/** Consume the token and store the bytes, under the session's row lock. */
+/** Consume the token and name the stored file, under the session's row lock. */
 const storeCheckpoint = async ({
   tx,
   checkpoint,
   existingSession,
+  file,
   recordAuditEvent,
 }: StoreCheckpointOptions) => {
   const {
     buffer,
+    canonicalMimeType,
     inspected,
     authorizedSession,
     sessionToken,
@@ -459,31 +456,34 @@ const storeCheckpoint = async ({
       })
       .where(eq(desktopEditSessions.id, existingSession.id));
 
-    return checkpointReply({
-      checkpointedAt:
-        existingSession.checkpointUpdatedAt?.toISOString() ??
-        Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
-      noop: true,
-      rotatedSessionToken: nextSessionToken,
-      // The same bytes still contain what they did when a client that names
-      // nothing sends them again.
-      suggestions:
-        draftSuggestions.type === "absent"
-          ? draftSuggestions
-          : await recordDraftSuggestions({
-              tx,
-              session: existingSession,
-              draft: draftSuggestions,
-              now: new Date(),
-              recordAuditEvent,
-            }),
-    });
+    return {
+      ...checkpointReply({
+        checkpointedAt:
+          existingSession.checkpointUpdatedAt?.toISOString() ??
+          Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
+        noop: true,
+        rotatedSessionToken: nextSessionToken,
+        // The same bytes still contain what they did when a client that names
+        // nothing sends them again.
+        suggestions:
+          draftSuggestions.type === "absent"
+            ? draftSuggestions
+            : await recordDraftSuggestions({
+                tx,
+                session: existingSession,
+                draft: draftSuggestions,
+                now: new Date(),
+                recordAuditEvent,
+              }),
+      }),
+      replaced: null,
+    };
   }
 
-  const refused = await writeCheckpointObject(checkpoint, existingSession);
-  if (refused) {
-    return refused;
-  }
+  // Bytes that were the saved ones when they came in are still: replacing the
+  // saved text takes the token this save presented.
+  const newFile =
+    file ?? panic("Changed bytes were not stored before the lock");
 
   const checkpointedAt = new Date();
 
@@ -494,6 +494,8 @@ const storeCheckpoint = async ({
   const updatedSessions = await tx
     .update(desktopEditSessions)
     .set({
+      checkpointFileId: newFile.fileId,
+      checkpointLinkExpiresAt: null,
       checkpointScanWarnings: inspected?.scanWarnings ?? null,
       checkpointSha256Hex: sha256Hex,
       checkpointSizeBytes: buffer.byteLength,
@@ -512,9 +514,12 @@ const storeCheckpoint = async ({
         ),
       ),
     )
-    .returning({ id: desktopEditSessions.id });
+    .returning({
+      isLinkGood: sql<boolean>`COALESCE(old.checkpoint_link_expires_at > clock_timestamp(), false)`,
+    });
 
-  if (!updatedSessions.at(0)) {
+  const updated = updatedSessions.at(0);
+  if (!updated) {
     const latestSessions = await tx
       .select({
         sessionTokenHash: desktopEditSessions.sessionTokenHash,
@@ -546,6 +551,21 @@ const storeCheckpoint = async ({
     });
   }
 
+  // Only now: a refusal above commits, and must leave the new file's removal.
+  const replaced = await takeOverDraftFile(tx, {
+    file: newFile,
+    mimeType: canonicalMimeType,
+    organizationId: authorizedSession.value.organizationId,
+    replaced: {
+      fileId: existingSession.checkpointFileId,
+      sizeBytes: existingSession.checkpointSizeBytes,
+      linkedUntil: updated.isLinkGood
+        ? existingSession.checkpointLinkExpiresAt
+        : null,
+    },
+    workspaceId: authorizedSession.value.workspaceId,
+  });
+
   const recordedSuggestions = await recordDraftSuggestions({
     tx,
     session: existingSession,
@@ -576,12 +596,15 @@ const storeCheckpoint = async ({
     },
   });
 
-  return checkpointReply({
-    checkpointedAt: checkpointedAt.toISOString(),
-    noop: false,
-    rotatedSessionToken: nextSessionToken,
-    suggestions: recordedSuggestions,
-  });
+  return {
+    ...checkpointReply({
+      checkpointedAt: checkpointedAt.toISOString(),
+      noop: false,
+      rotatedSessionToken: nextSessionToken,
+      suggestions: recordedSuggestions,
+    }),
+    replaced,
+  };
 };
 
 const COPY_CLEANUP_FAILED = failureSink({
@@ -669,43 +692,74 @@ export const checkpointDesktopEditSessionHandler = async ({
     server,
   });
 
+  const { organizationId, scopedDb } = authorizedSession.value;
+  const safeDb = safeDbFromScoped(scopedDb);
+  const file = await storeCheckpointFile(checkpoint, safeDb);
+  if (isHttpStatusResponse(file)) {
+    return file;
+  }
+
   let propertyId: SafeId<"property"> | undefined;
-  const result = await authorizedSession.value.scopedDb(async (tx) => {
-    const locked = await lockCheckpointSession(tx, checkpoint);
-    if (isHttpStatusResponse(locked)) {
-      return locked;
-    }
-    const { existingSession, presented } = locked;
-    propertyId = existingSession.propertyId;
-    const stored =
-      presented.type === "replay"
-        ? checkpointReply({
-            checkpointedAt: (
-              existingSession.checkpointUpdatedAt ??
-              panic("A stored checkpoint has no time")
-            ).toISOString(),
-            noop: true,
-            rotatedSessionToken: presented.rotatedSessionToken,
-            suggestions: await readDraftSuggestionsAnswer(
-              tx,
-              existingSession,
-              checkpoint.draftSuggestions,
-            ),
-          })
+  const recordCheckpoint = async () =>
+    await scopedDb(async (tx) => {
+      const locked = await lockCheckpointSession(tx, checkpoint);
+      if (isHttpStatusResponse(locked)) {
+        return locked;
+      }
+      const { existingSession, presented } = locked;
+      propertyId = existingSession.propertyId;
+      return presented.type === "replay"
+        ? {
+            ...checkpointReply({
+              checkpointedAt: (
+                existingSession.checkpointUpdatedAt ??
+                panic("A stored checkpoint has no time")
+              ).toISOString(),
+              noop: true,
+              rotatedSessionToken: presented.rotatedSessionToken,
+              suggestions: await readDraftSuggestionsAnswer(
+                tx,
+                existingSession,
+                checkpoint.draftSuggestions,
+              ),
+            }),
+            replaced: null,
+          }
         : await storeCheckpoint({
             tx,
             checkpoint,
             existingSession,
+            file,
             recordAuditEvent,
           });
-    return stored;
-  });
+    });
+  // An error does not say whether the edit names the new file, so it removes
+  // nothing: the removal recorded before the upload does that where it is due.
+  const recorded = await recordCheckpoint();
+  const isFileNamed = !isHttpStatusResponse(recorded) && !recorded.noop;
+  if (file && !isFileNamed) {
+    await discardDraftFile({ file, organizationId, safeDb });
+  }
+  if (isHttpStatusResponse(recorded)) {
+    return recorded;
+  }
+  const { replaced, ...result } = recorded;
+  // Nobody reads the older file any more: everything that reads an open edit's
+  // file holds the edit's row, except a link, and one that is still good has
+  // left the removal to the cleanup.
+  if (replaced) {
+    await removeOwedDraftFile({
+      ...replaced,
+      organizationId,
+      workspaceId: authorizedSession.value.workspaceId,
+      safeDb,
+    });
+  }
 
   // Cleanup has a separate commit. Its failure leaves an extra copy and
   // cannot roll back the metadata of an already written draft.
   const { unsavedCopyId, unsavedCopyRevision } = body;
   if (
-    "noop" in result &&
     !result.noop &&
     propertyId &&
     unsavedCopyId &&
@@ -719,8 +773,8 @@ export const checkpointDesktopEditSessionHandler = async ({
     });
   }
 
-  // Only broadcast when a real checkpoint was saved (not on noop/replay/error)
-  if ("noop" in result && !result.noop) {
+  // Only broadcast when a real checkpoint was saved (not on noop/replay)
+  if (!result.noop) {
     broadcastWorkspaceResourceUpdated(
       authorizedSession.value.workspaceId,
       resourceRef({

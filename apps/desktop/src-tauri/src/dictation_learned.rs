@@ -690,6 +690,26 @@ fn learned(stored: &mut Stored, edits: &DictationEdits) -> bool {
   true
 }
 
+/// A confirmed disconnect can be resumed before this account signs in
+/// again. Only the file named by its own pending marker belongs to it.
+pub(crate) fn disconnect_file(
+  data: &std::path::Path,
+  namespace: &str,
+) -> std::path::PathBuf {
+  data.join(format!("{FILE_PREFIX}{namespace}"))
+}
+
+pub(crate) fn erase_disconnected(
+  data: &std::path::Path,
+  namespace: &str,
+) -> std::io::Result<()> {
+  let _files = FILES.lock().unwrap_or_else(|error| error.into_inner());
+  match std::fs::remove_file(disconnect_file(data, namespace)) {
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+    result => result,
+  }
+}
+
 /// Forgets every account's fixes on this computer, as the account
 /// disconnects: the server keeps the speaker's list for their other devices.
 /// Files of an account that expired before are erased too, since its

@@ -2394,6 +2394,11 @@ const SEEDS = {
     "desktop_edit_sessions_document_check",
     KEPT_DRAFT_INSERT,
   ),
+  buffer_object_cleanup_status_check: noRowSeed(
+    "buffer_object_cleanup_intents",
+    "buffer_object_cleanup_status_check",
+    `INSERT INTO buffer_object_cleanup_intents (id, organization_id, workspace_id, object_key, status) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'org/${WORKSPACE_ID}/${ID_2}.docx', 'replaced_draft')`,
+  ),
   notifications_kind_check: noRowSeed(
     "notifications",
     "notifications_kind_check",

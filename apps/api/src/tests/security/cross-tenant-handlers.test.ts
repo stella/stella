@@ -747,7 +747,7 @@ type CompareDocumentDependencies = NonNullable<
 >;
 
 const compareDocumentDependencies = {
-  applyDisposition: async (file) => ({ file, unresolvedCount: 0 }),
+  applyDisposition: async (file) => Result.ok({ file, unresolvedCount: 0 }),
   compareDocx: async () =>
     Result.ok({
       buffer: new ArrayBuffer(1),

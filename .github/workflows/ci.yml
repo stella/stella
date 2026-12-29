@@ -140,6 +140,8 @@ jobs:
       test_scope: ${{ steps.api-tests.outputs.test_scope }}
       comparison_base: ${{ steps.changed-files.outputs.comparison_base }}
       root_checks: ${{ steps.root-checks.outputs.root_checks }}
+      # Only a queue plan with API work and its required quality job can move the models.
+      api_tear_in_lib: ${{ github.event_name == 'merge_group' && steps.changed-files.outputs.package_checks_required == 'true' && steps.api-tests.outputs.ci_tests_required == 'true' && steps.api-tests.outputs.api_test_shards > 0 && 'true' || 'false' }}
       api_test_shards: ${{ steps.api-tests.outputs.api_test_shards }}
       api_test_durations_key: ${{ steps.api-test-durations.outputs.key }}
       api_test_durations_hash: ${{ steps.api-test-durations.outputs.hash }}
@@ -3477,8 +3479,8 @@ jobs:
           API_TEST_SHARD_COUNT: ${{ needs.ci-plan.outputs.api_test_shards }}
           API_TEST_DURATIONS_HASH: ${{ needs.ci-plan.outputs.api_test_durations_hash }}
           API_TEST_DURATIONS_FILE: ${{ runner.temp }}/api-test-durations.json
-          # Every plan with an API shard has api-1, which runs the Tear models.
-          API_TEAR_MODELS: ${{ startsWith(matrix.shard, 'api-') && matrix.shard != 'api-1' && 'other-shard' || '' }}
+          # api-1 runs the models unless the plan assigns them to the lib job.
+          API_TEAR_MODELS: ${{ startsWith(matrix.shard, 'api-') && (matrix.shard != 'api-1' || needs.ci-plan.outputs.api_tear_in_lib == 'true') && 'other-shard' || '' }}
           # Route tests append each declared read they ran read only.
           ROUTE_EFFECT_PROOF_FILE: ${{ runner.temp }}/route-effect-proofs-${{ matrix.shard }}.txt
         # Not --affected: a suite that reads files outside its own package also
@@ -4070,6 +4072,8 @@ jobs:
         || github.event_name == 'workflow_dispatch')
       )
       )
+    outputs:
+      api_tear_verified: ${{ steps.api-tear.outputs.verified }}
     strategy:
       fail-fast: false
       matrix:
@@ -4181,6 +4185,36 @@ jobs:
           else
             bun run check:result-consumption -- --base "origin/$BASE_REF" --leg api
           fi
+
+      - name: Configure flaky-test quarantine
+        if: &api_tear_host matrix.shard == 'lib' && needs.ci-plan.outputs.api_tear_in_lib == 'true'
+        uses: ./.github/actions/flaky-test-quarantine
+
+      - name: Test API Tear models
+        id: api-tear
+        if: *api_tear_host
+        run: |
+          set -o pipefail
+          FLAKY_TEST_QUARANTINE_DIGEST=$(bun scripts/flaky-test-quarantine.ts digest)
+          export FLAKY_TEST_QUARANTINE_DIGEST
+          output="$RUNNER_TEMP/api-tear.log"
+          /usr/bin/time -f 'API Tear maximum RSS: %M KiB' bun --bun turbo run test:tear --filter=@stll/api --concurrency=2 --output-logs=full --log-order=stream 2>&1 | tee "$output"
+          # Include concurrent children and earlier lib work where the runner exposes its cgroup peak.
+          peak="/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.peak"
+          if [[ -r "$peak" ]]; then
+            echo "API lib cgroup peak: $(cat "$peak") bytes"
+          fi
+          bun scripts/test-shards.ts --verify-tear "$output"
+          echo 'verified=true' >> "$GITHUB_OUTPUT"
+
+      - name: Upload quarantined test outcomes
+        if: "!cancelled() && matrix.shard == 'lib' && needs.ci-plan.outputs.api_tear_in_lib == 'true'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flaky-test-quarantine-api-tear
+          path: ${{ runner.temp }}/flaky-test-quarantine/*.jsonl
+          retention-days: 8
+          if-no-files-found: ignore
 
   code-quality-api-cancel:
     needs: code-quality-api
@@ -7829,6 +7863,14 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - *preserve_gh_api_tooling
+
+      - name: Require API Tear models
+        if: >-
+          always() && needs.ci-plan.outputs.api_tear_in_lib == 'true'
+          && (needs.code-quality-api.result != 'success' || needs.code-quality-api.outputs.api_tear_verified != 'true')
+        run: |
+          echo "::error::The API quality job did not verify every planned Tear model."
+          exit 1
 
       # Job results and plan outputs reach the outcome step as files: one
       # environment value above Linux's 128 KiB limit stops a step before it

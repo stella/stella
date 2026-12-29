@@ -1778,6 +1778,7 @@ mod tests {
         organization_id: "org_fixture".into(),
       },
       account: crate::types::LinkedAccountSnapshot {
+        organization_name: None,
         email: "desktop@example.test".into(),
         name: None,
         verified_at: chrono::Utc::now().to_rfc3339(),

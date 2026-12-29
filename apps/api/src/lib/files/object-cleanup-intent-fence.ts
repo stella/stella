@@ -79,6 +79,25 @@ export const insertOwedObjectDeletion = async (
   );
 };
 
+type ReplacedDraftRemoval = Required<OwedObjectDeletion> & {
+  /** Not before then; at the next cleanup without it. */
+  nextAttemptAt: Date | undefined;
+};
+
+/**
+ * Leave the removal of an open edit's older automatic save to the cleanup, in
+ * the transaction in which the edit names the newer one. A legal hold does not
+ * keep such a file, so no other object may be recorded here.
+ */
+export const insertReplacedDraftRemoval = async (
+  tx: Transaction,
+  removal: ReplacedDraftRemoval,
+): Promise<void> => {
+  await insertObjectCleanupIntents(tx, [
+    { ...removal, status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT },
+  ]);
+};
+
 /** Serialize an exact-key writer with organization lifecycle teardown. */
 export const lockOrganizationObjectIntentsForWriter = async (
   tx: Transaction,

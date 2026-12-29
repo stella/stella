@@ -779,6 +779,10 @@ pub(crate) enum ConnectionConfirmation<'a> {
   /// Replacing the linked account; Cancel is the default answer.
   Switch {
     current_email: &'a str,
+    current_name: Option<&'a str>,
+    current_organization: Option<&'a str>,
+    name: Option<&'a str>,
+    days: Option<u16>,
     email: &'a str,
     organization_name: &'a str,
   },
@@ -812,6 +816,11 @@ pub(crate) async fn show_connection_confirmation(
   // The dialog holds no strings of its own; its wording travels in the hash
   // with the origins, so it renders in the language the rest of the app runs
   // in.
+  let width = if matches!(&confirmation, ConnectionConfirmation::Switch { .. }) {
+    640.0
+  } else {
+    420.0
+  };
   let (details, title_key) = match confirmation {
     ConnectionConfirmation::HandoffError(failure) => {
       let detail = match failure {
@@ -873,17 +882,22 @@ pub(crate) async fn show_connection_confirmation(
     ),
     ConnectionConfirmation::Switch {
       current_email,
+      current_name,
+      current_organization,
+      name,
+      days,
       email,
       organization_name,
     } => (
       format!(
-        "mode=switch&message={}&accountEmail={}&organizationName={}",
-        percent_encode(&crate::i18n::t_fmt(
-          "dialog.switchSubtitle",
-          &[("currentEmail", current_email), ("email", email)],
-        )),
+        "mode=switch&currentEmail={}&currentName={}&currentOrganization={}&accountEmail={}&accountName={}&organizationName={}&days={}",
+        percent_encode(current_email),
+        percent_encode(current_name.unwrap_or_default()),
+        percent_encode(current_organization.unwrap_or_default()),
         percent_encode(email),
-        percent_encode(organization_name)
+        percent_encode(name.unwrap_or_default()),
+        percent_encode(organization_name),
+        days.unwrap_or_default(),
       ),
       "dialog.switchWindowTitle",
     ),
@@ -902,12 +916,12 @@ pub(crate) async fn show_connection_confirmation(
     crate::app_window::WindowKind::App,
   )
   .title(crate::i18n::t(title_key))
-  .inner_size(420.0, 320.0)
+  .inner_size(width, 320.0)
   .resizable(false);
   let builder = crate::window_placement::centered_on_target_screen(
     app_handle,
     builder,
-    tauri::LogicalSize::new(420.0, 320.0),
+    tauri::LogicalSize::new(width, 320.0),
   );
 
   #[cfg(target_os = "macos")]

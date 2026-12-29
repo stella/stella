@@ -8,7 +8,7 @@ const run = (text: string) =>
   `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
 
 /** An inserted custom XML range: Word records it, and it stays as it is. */
-const customXmlChange = (id: number, text: string) =>
+export const customXmlChange = (id: number, text: string) =>
   `<w:customXmlInsRangeStart w:id="${String(id)}" ${MARK}/>${run(text)}` +
   `<w:customXmlInsRangeEnd w:id="${String(id)}"/>`;
 

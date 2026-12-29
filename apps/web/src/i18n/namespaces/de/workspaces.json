@@ -93,6 +93,7 @@
     "uploadedFile": "Hochgeladene E-Mail-Datei"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Bereits angerechnet inkl. MwSt.",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Angehängte Dateien",
     "bankCode": "Bankleitzahl",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Befreiungsgrund",
     "formatVersion": "{format}, Version {version}",
+    "grossDifference": "Differenz inkl. MwSt.",
     "grossTotal": "Gesamtbetrag inkl. USt.",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Ausstellungsdatum",

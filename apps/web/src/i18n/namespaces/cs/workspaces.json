@@ -93,6 +93,7 @@
     "uploadedFile": "Nahraný soubor e-mailu"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Již uplatněno včetně DPH",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Přiložené soubory",
     "bankCode": "Kód banky",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Důvod osvobození",
     "formatVersion": "{format}, verze {version}",
+    "grossDifference": "Rozdíl včetně DPH",
     "grossTotal": "Celkem s DPH",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Datum vystavení",

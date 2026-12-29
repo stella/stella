@@ -35,6 +35,7 @@ import {
   changedEditor,
   createTypingEditor,
 } from "./editor-snapshot.test-fixtures";
+import { isStorageFull } from "./use-edit-session.logic";
 
 registerDomEnvironment({
   url: "http://localhost:3000/workspaces/matter-fixture",
@@ -84,6 +85,8 @@ const { acceptedDirectly } =
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession, useDocxSessionFinish } =
   await import("./use-docx-session-finish");
+const { useDocxUnlockTransition } =
+  await import("./use-docx-unlock-transition");
 const { activeDraft } = await import("./use-edit-session.logic");
 const { createCopiedEditor } = await import("./unsaved-copy.test-fixtures");
 const { useEndedSession } = await import("./use-ended-session");
@@ -158,13 +161,12 @@ const Editor = ({
     entityId: ENTITY_ID,
     fieldId: "019a0000-0000-7000-8000-000000000006",
     finalizedBufferRef: { current: null },
-    onClose,
-    onSaved,
+    host: { onClose, onSaved, sharepoint },
     optimisticPreviewRef: { current: null },
     preservedLoadedBufferRef: { current: null },
     previewFile: null,
     propertyId: "019a0000-0000-7000-8000-000000000007",
-    sharepoint,
+    setAutosaveStatus,
     workspaceId: WORKSPACE_ID,
   });
   useEndedSession(editSession, leave);
@@ -192,6 +194,11 @@ const Editor = ({
       originalMimeType: DOCX_MIME_TYPE,
       buffer: new ArrayBuffer(4),
     },
+  });
+  useDocxUnlockTransition({
+    editorRef: useRef(null),
+    isUnlocked,
+    setAutosaveStatus,
   });
   const hasSessionChangesRef = useRef(false);
   const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
@@ -283,7 +290,7 @@ const mount = (
   const copies: Request[] = [];
   const copyAnswers: (Response | Error | Promise<Response>)[] = [];
   const autosaveStatuses: AutosaveStatus[] = [];
-  const finalizeFailures: Error[] = [];
+  const finalizeFailures: (Response | Error)[] = [];
   const releases: string[] = [];
   const finalizedRequests: {
     request: Request;
@@ -350,9 +357,12 @@ const mount = (
         if (holdFinalize) {
           await answerFinalize.promise;
         }
-        const lost = finalizeFailures.shift();
-        if (lost) {
-          throw lost;
+        const failure = finalizeFailures.shift();
+        if (failure instanceof Error) {
+          throw failure;
+        }
+        if (failure) {
+          return failure;
         }
         if (finalized.outcome === "diverged") {
           return finalizedRequests.length === 1
@@ -901,22 +911,31 @@ test("bytes with a lost reply are sent again before newer ones", async () => {
   expect(session().state).toMatchObject({ sessionToken: "newer" });
 });
 
-for (const { status, next } of [
-  { status: 422, next: ["session-token", 17] },
-  { status: 429, next: ["session-token", 3] },
+for (const { refusal, status, code, judged } of [
+  { refusal: "its content is refused", status: 422, judged: true },
+  { refusal: "it is too large", status: 413, judged: true },
+  { refusal: "too many are sent", status: 429, judged: false },
+  {
+    // The first attempt may be what took the last of the storage.
+    refusal: "the storage is full",
+    status: 413,
+    code: "FILE_USAGE_CAPACITY_EXCEEDED",
+    judged: false,
+  },
 ]) {
-  test(`an unanswered upload ${status === 422 ? "gives way once its bytes are refused" : "stays first until the server judges it"}`, async () => {
+  test(`an unanswered upload ${judged ? "gives way" : "stays first"} when ${refusal}`, async () => {
+    const next = ["session-token", judged ? 17 : 3];
     const server = mount();
     const session = await server.opened();
     server.checkpointAnswers.push(
       lostReply(),
       lostReply(),
-      Response.json({ message: "Refused." }, { status }),
+      Response.json({ message: "Refused.", code }, { status }),
     );
     await act(async () => {
       await session().saveCheckpoint(new ArrayBuffer(3), []);
       await session().saveCheckpoint(new ArrayBuffer(17), []);
-      if (status === 429) {
+      if (!judged) {
         await session().saveCheckpoint(new ArrayBuffer(17), []);
       }
     });
@@ -925,6 +944,40 @@ for (const { status, next } of [
     expect(sent.at(-1)?.at(1)).toBe(17);
   });
 }
+
+test("while the storage stays full each save is asked once, and none is lost when there is room", async () => {
+  const server = mount();
+  const session = await server.opened();
+  const full = () =>
+    Response.json(
+      { message: "Full.", code: "FILE_USAGE_CAPACITY_EXCEEDED" },
+      { status: 413 },
+    );
+  server.checkpointAnswers.push(lostReply(), lostReply(), full(), full());
+  await act(async () => {
+    await session().saveCheckpoint(new ArrayBuffer(3), []);
+    for (const typed of [17, 23]) {
+      // db-await-in-loop: each save follows the answer to the one before
+      const outcome = await session().saveCheckpoint(
+        new ArrayBuffer(typed),
+        [],
+      );
+      expect(isStorageFull(outcome)).toBe(true);
+    }
+  });
+  expect(server.checkpoints).toHaveLength(4);
+  expect(session().state.status).toBe("editing");
+
+  server.checkpointAnswers.push(confirmed("first"), confirmed("newest"));
+  await act(async () => {
+    expect(await session().saveCheckpoint(new ArrayBuffer(29), [])).toEqual({
+      type: "saved",
+    });
+  });
+  const sent = await sentCheckpoints(server);
+  expect(sent.map((save) => save[1])).toEqual([3, 3, 3, 3, 3, 29]);
+  expect(session().state).toMatchObject({ sessionToken: "newest" });
+});
 
 test("a take-over during a lost reply keeps the newest text", async () => {
   const server = mount();
@@ -2033,6 +2086,78 @@ test("a leave whose finish fails answers everyone who asked, and can be asked ag
   });
   expect(server.finalizedRequests).toHaveLength(3);
   expect(server.onClose).toHaveBeenCalledTimes(1);
+});
+
+test("a leave with no room for the version stays and says why, each time it is asked", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  type(EARLIER);
+  // The second leave has nothing new to save.
+  for (const attempt of [1, 2]) {
+    const addToast = jest.spyOn(stellaToast, "add");
+    try {
+      server.finalizeFailures.push(
+        Response.json(
+          { message: "Full.", code: "FILE_USAGE_CAPACITY_EXCEEDED" },
+          { status: 413 },
+        ),
+      );
+      // db-await-in-loop: the second leave follows the refusal of the first
+      const refused = await startLeave(session);
+      await act(async () => {
+        expect(await refused.finished).toBe(false);
+      });
+      expect(server.finalizedRequests).toHaveLength(attempt);
+      expect(server.onClose).not.toHaveBeenCalled();
+      expect(session().state.status).toBe("editing");
+      expect(server.autosaveStatuses.at(-1)).toBe("storageFull");
+      // The text is stored: only the version is missing.
+      expect(await sentTexts()).toEqual([EARLIER]);
+      expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+        expect.objectContaining({
+          title: messages.folio.notSavedStorageFull,
+          description: messages.folio.storageFullVersionDescription,
+          type: "error",
+        }),
+      ]);
+    } finally {
+      addToast.mockRestore();
+    }
+  }
+
+  type(LATE);
+  const finished = await startLeave(session);
+  await act(async () => {
+    expect(await finished.finished).toBe(true);
+  });
+  expect(server.onClose).toHaveBeenCalledTimes(1);
+  expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+});
+
+test("a leave refused as too large, without a word about storage, names no full storage", async () => {
+  const { server, session, type } = await openLateEditor();
+  type(EARLIER);
+  const addToast = jest.spyOn(stellaToast, "add");
+  try {
+    server.finalizeFailures.push(
+      Response.json({ message: "Too large." }, { status: 413 }),
+    );
+    const refused = await startLeave(session);
+    await act(async () => {
+      expect(await refused.finished).toBe(false);
+    });
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(session().state.status).toBe("editing");
+    expect(server.autosaveStatuses).not.toContain("storageFull");
+    expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+      expect.objectContaining({
+        title: messages.folio.editSaveFailedTitle,
+        type: "error",
+      }),
+    ]);
+  } finally {
+    addToast.mockRestore();
+  }
 });
 
 test("each save of a leave names the acceptances whose text it holds", async () => {

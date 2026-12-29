@@ -157,7 +157,7 @@ import {
   type ReferenceNameLookup,
   ReferencePassageList,
 } from "@/components/ai-suggestions/review-position-row";
-import { RedlinePreview } from "@/components/ai-suggestions/review-redline-preview";
+import { ReviewRedlines } from "@/components/ai-suggestions/review-redline-preview";
 import {
   acceptedInDraftOf,
   getReviewFocusedId,
@@ -168,7 +168,6 @@ import type {
   ReviewSeverityKey,
   ReviewSuggestion,
 } from "@/components/ai-suggestions/review-store";
-import { summarizeOperation } from "@/components/ai-suggestions/review-suggestion-builder";
 import {
   isDealBreakingSeverity,
   isNegotiableVerdict,
@@ -3799,29 +3798,6 @@ const WhyDisclosure = ({
   );
 };
 
-const ReviewRedlines = ({
-  suggestion,
-  rejected,
-}: {
-  suggestion: ReviewSuggestion;
-  rejected: boolean;
-}) =>
-  (suggestion.reviewPreviews ?? [suggestion.preview]).map((preview, index) => {
-    const operation = suggestion.reviewBatch?.at(index);
-    return (
-      <RedlinePreview
-        key={operation?.id ?? suggestion.id}
-        preview={preview}
-        rejected={rejected}
-        srSummary={
-          operation === undefined
-            ? suggestion.summary
-            : summarizeOperation(operation)
-        }
-      />
-    );
-  });
-
 type ReviewCardActionsProps = {
   item: ReviewResultItem;
   suggestion: ReviewSuggestion | undefined;
@@ -4751,7 +4727,10 @@ const ChatSuggestionCard = ({
             size="sm"
             variant="ghost"
           >
-            {t("inspector.review.showInDocument")}
+            {status === "pending" &&
+            members.some((member) => member.previewRefused === true)
+              ? t("caseLaw.viewer.goToParagraph", { count: 1 })
+              : t("inspector.review.showInDocument")}
           </Button>
         </section>
       </div>
