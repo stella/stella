@@ -390,7 +390,7 @@ const storeCheckpointFile = async (
     return stored.value;
   }
   const { error } = stored;
-  if (isBufferIntentWorkspaceUnavailableError(error.cause)) {
+  if (isBufferIntentWorkspaceUnavailableError(error)) {
     return status(409, { message: "Workspace is not active" });
   }
   return error instanceof OrganizationFileUsageError
