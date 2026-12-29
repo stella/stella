@@ -1,0 +1,94 @@
+name: Desktop starts
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      pair:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Nothing from the signing job is available to these runners. A runner that
+# never reaches its first step gets one replacement. An app failure gets none.
+jobs:
+  first:
+    if: ${{ github.repository == 'stella/stella' && github.ref == 'refs/heads/main' && (inputs.platform == 'macos-15' || inputs.platform == 'windows-latest') }}
+    runs-on: ${{ inputs.platform }}
+    timeout-minutes: 18
+    continue-on-error: true
+    outputs: &receipts
+      started: ${{ steps.ready.outputs.started }}
+      passed: ${{ steps.complete.outputs.passed }}
+    steps: &start
+      - name: Record runner start
+        id: ready
+        run: echo "started=yes" >> "$GITHUB_OUTPUT"
+      - name: Checkout the workflow's desktop check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/desktop-starts
+            scripts/retry.sh
+          sparse-checkout-cone-mode: false
+      - name: Get the previous and candidate installers
+        timeout-minutes: 7
+        env:
+          DESKTOP_PAIR: ${{ inputs.pair }}
+        run: python3 scripts/desktop-starts/assets.py download
+      - name: Desktop starts on the previous version's data
+        timeout-minutes: 7
+        env:
+          DESKTOP_RUNNER: ${{ runner.environment }}
+          DESKTOP_PAIR: ${{ inputs.pair }}
+        run: python3 -u scripts/desktop-starts/check.py
+      - name: Record both starts
+        id: complete
+        run: echo "passed=yes" >> "$GITHUB_OUTPUT"
+
+  replacement:
+    needs: first
+    if: ${{ !cancelled() && needs.first.result != 'skipped' && needs.first.outputs.started != 'yes' }}
+    runs-on: ${{ inputs.platform }}
+    timeout-minutes: 18
+    outputs: *receipts
+    steps: *start
+
+  verdict:
+    needs: [first, replacement]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require a completed check
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          VERSION: ${{ fromJSON(inputs.pair).candidate.version }}
+          STARTED: ${{ needs.first.outputs.started }}
+          PASSED: ${{ needs.first.outputs.passed }}
+          RETRY_STARTED: ${{ needs.replacement.outputs.started }}
+          RETRY_PASSED: ${{ needs.replacement.outputs.passed }}
+        run: |
+          if [[ "$STARTED" == yes ]]; then
+            [[ "$PASSED" == yes ]] && exit 0
+            reason="desktop start check failed"
+          elif [[ "$RETRY_STARTED" == yes ]]; then
+            [[ "$RETRY_PASSED" == yes ]] && exit 0
+            reason="desktop start check failed on the replacement runner"
+          else
+            reason="no runner started the check"
+          fi
+          echo "::error title=Desktop starts::v$VERSION $PLATFORM: $reason. Continue with bash scripts/desktop-starts/recover.sh continue $GITHUB_RUN_ID"
+          exit 1

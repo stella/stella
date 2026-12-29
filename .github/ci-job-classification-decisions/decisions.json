@@ -391,6 +391,18 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/desktop-starts.yml/first": {
+    "kind": "support",
+    "qualifier": "Starts the previous and candidate signed apps on a disposable runner without publishing."
+  },
+  "candidate:.github/workflows/desktop-starts.yml/replacement": {
+    "kind": "support",
+    "qualifier": "Repeats the startup prerequisite only if the first runner never started."
+  },
+  "candidate:.github/workflows/desktop-starts.yml/verdict": {
+    "kind": "support",
+    "qualifier": "Requires both app starts before the platform can pass."
+  },
   "candidate:.github/workflows/disarm-auto-merge.yml/disarm": {
     "kind": "priority",
     "qualifier": "Disarms auto-merge on pull requests; holds contents write."
@@ -798,6 +810,22 @@
   "candidate:.github/workflows/release-desktop.yml/carry-forward": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-inputs": {
+    "kind": "support",
+    "qualifier": "Requires the original installers and a live receipt before either platform starts."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-mac": {
+    "kind": "support",
+    "qualifier": "Requires macOS startup on the previous version’s data before publication."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-pair": {
+    "kind": "support",
+    "qualifier": "Records public installer identities for the desktop startup checks."
+  },
+  "candidate:.github/workflows/release-desktop.yml/desktop-windows": {
+    "kind": "support",
+    "qualifier": "Requires Windows startup on the previous version’s data before publication."
   },
   "candidate:.github/workflows/release-desktop.yml/manifest": {
     "kind": "priority",

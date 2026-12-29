@@ -335,6 +335,26 @@ jobs:
             jq -er '[.[] | select(.title == "Core journeys") | .message] | first | gsub("[\r\n]+"; " ")')
           echo "detail=$detail" >> "$GITHUB_OUTPUT"
 
+      - name: Name stopped desktop starts
+        id: desktop
+        continue-on-error: true
+        timeout-minutes: 2
+        if: >-
+          github.event_name == 'workflow_run'
+          && github.event.workflow_run.path == '.github/workflows/release-desktop.yml'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          stopped=$(bash "$GH_RETRY_SCRIPT" api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" |
+            jq -r '[.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")
+              | .name | capture("^Desktop starts on (?<target>(macOS|Windows) v[0-9]+[.][0-9]+[.][0-9]+) / verdict$").target]
+              | unique | join(", ")')
+          if [[ -n "$stopped" ]]; then
+            echo "detail=Desktop starts failed on $stopped. Continue with bash scripts/desktop-starts/recover.sh continue $RUN_ID" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Find scheduled runs that never started
         id: schedules
         if: github.event_name == 'schedule'
@@ -362,7 +382,7 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           RUN_EVENT: ${{ github.event.workflow_run.event || github.event_name }}
-          DETAIL: ${{ steps.journeys.outputs.detail || steps.schedules.outputs.detail }}
+          DETAIL: ${{ steps.journeys.outputs.detail || steps.desktop.outputs.detail || steps.schedules.outputs.detail }}
         run: |
           if [ -z "$WEBHOOK_URL" ]; then
             echo "::error::scheduled-run alert webhook URL is not configured"

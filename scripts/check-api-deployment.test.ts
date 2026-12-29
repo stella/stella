@@ -1574,7 +1574,7 @@ describe("API deployment health receipt", () => {
     expect(desktopVerify).toContain("API_DEPLOYMENT_PROBE_PATH: ready");
     expect(desktopVerify).toContain("API_DEPLOYMENT_PROBE_PATH: version.json");
     expect(desktopManifest).toContain(
-      "needs: [resolve, build, verify-production]",
+      "needs: [resolve, build, verify-production, desktop-pair]",
     );
     expect(desktopManifest).toContain(
       "needs.verify-production.result == 'success'",

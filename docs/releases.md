@@ -351,6 +351,37 @@ release. Changing `packages/cli/package.json` on `main` does not publish the CLI
 manual publication is recovery-only and requires the stable release currently
 served by production.
 
+### Desktop starts before publication
+
+For a new stable desktop build, the release workflow records the IDs and
+SHA-256 digests of the previous and candidate assets. It starts the signed
+versions in order on fresh macOS and Windows runners. Both must show a
+window at the expected version. The second launch must reuse the sample
+account and public device key, data directory and existing log. This check
+covers startup only. It does not exercise document or clipboard recovery.
+
+A runner that never reaches its first step gets one replacement. A failed
+application check stops publication. The previous updater feed and GitHub
+Latest remain in place. The candidate installers are available on the
+versioned release. Web and API deployment proceeds independently.
+
+After a stop, inspect the failed platform job in the desktop release run.
+Use the numeric run ID from the Actions URL. Choose one command from a
+checkout of the workflow revision with GitHub CLI access to Actions.
+
+- To continue after addressing the cause, run
+  `bash scripts/desktop-starts/recover.sh continue RUN_ID`. This reruns
+  **Check desktop inputs** and its dependent jobs. Both platforms must pass
+  on the original assets and production must still serve the release.
+- To abandon this run, run
+  `bash scripts/desktop-starts/recover.sh drop RUN_ID`. This deletes its
+  check receipt. It leaves the signed assets and both public pointers alone.
+
+The receipt expires after 30 days. If it is missing, or an installer has
+changed, start a new release. These commands apply only before manifest
+publication. If GitHub runners are unavailable during an urgent release,
+the only way to change the check is a normal reviewed workflow pull request.
+
 ## Package Versions
 
 Package versions come from `.changeset/*.md`, and two flows apply them:
