@@ -24,6 +24,7 @@ import type {
   FeedbackReportContext,
   FeedbackReportInput,
 } from "@stll/api-contract/feedback";
+import { NON_BLANK_TEXT_CHECK } from "@stll/api-contract/non-blank-text";
 import { Temporal } from "@stll/time";
 
 import { feedbackIntakeGuards } from "@/api/handlers/feedback/intake-guards";
@@ -110,6 +111,7 @@ const reportProperties = {
   ),
   title: v.pipe(
     v.string(),
+    NON_BLANK_TEXT_CHECK,
     v.trim(),
     v.minLength(LIMITS.mcpNonEmptyMin),
     v.maxLength(FEEDBACK_LIMITS.title),
