@@ -95,7 +95,15 @@ const mount = async (
         path.endsWith(`/mcp/native-tools/${slug}`),
       );
       if (request.method === "PATCH" && tool) {
-        const body = await request.json();
+        const body: unknown = await request.json();
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("enabled" in body) ||
+          typeof body.enabled !== "boolean"
+        ) {
+          return new Response(null, { status: 400 });
+        }
         writes.push(body);
         if (held) {
           await held;
@@ -106,7 +114,7 @@ const mount = async (
             { status: 403 },
           );
         }
-        tool.enabled = body.enabled === true;
+        tool.enabled = body.enabled;
         return Response.json({ enabled: tool.enabled });
       }
       return Response.json(
@@ -265,8 +273,11 @@ test("a country with one active registry stays visible until the next visit", as
     extraTool("infosoud", "InfoSoud", ["CZ"]),
     extraTool("orsr", "ORSR", ["SK"]),
   ];
-  const visit = (enabled: boolean) =>
-    mount(false, "owner", others, undefined, { enabled, isRecommended: false });
+  const visit = async (enabled: boolean) =>
+    await mount(false, "owner", others, undefined, {
+      enabled,
+      isRecommended: false,
+    });
   await visit(true);
   const fold = await screen.findByRole("button", {
     name: "1 more in other countries",
