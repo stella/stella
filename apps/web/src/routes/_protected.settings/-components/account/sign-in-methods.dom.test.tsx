@@ -76,6 +76,7 @@ const mount = (
   clients.push(client);
   client.setQueryData(linkedAccountsOptions("user").queryKey, accounts);
   client.setQueryData(authCapabilitiesOptions.queryKey, {
+    requestFields: [],
     ...capabilities,
     social,
   });

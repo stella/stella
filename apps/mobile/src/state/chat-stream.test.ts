@@ -50,6 +50,7 @@ import {
   createSessionStore,
   type StoredSession,
 } from "@/connection/session";
+import { ALL_ANNOUNCED_FIELDS } from "@/test-support/request-fields";
 
 import { answerBlocks } from "./chat-answer";
 import type { AnswerBlock } from "./chat-answer";
@@ -1097,7 +1098,7 @@ describe("sending a message", () => {
       },
       runId: "run-1",
       signal: new AbortController().signal,
-      source: sourceFor(),
+      source: { ...sourceFor(), requestFields: ALL_ANNOUNCED_FIELDS },
       text: "Check the register",
       threadId: THREAD_ID,
     });
