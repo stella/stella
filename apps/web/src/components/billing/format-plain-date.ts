@@ -1,3 +1,5 @@
+import type { createFormatter } from "use-intl/core";
+
 import { parsePlainDate } from "@stll/time";
 
 // Billing dates (date worked, date incurred, invoice and due dates) are plain
@@ -7,6 +9,15 @@ import { parsePlainDate } from "@stll/time";
 /** A plain date (`YYYY-MM-DD`) as epoch milliseconds at UTC midnight. */
 export const plainDateEpoch = (date: string) =>
   parsePlainDate(date)?.toZonedDateTime("UTC").epochMilliseconds ?? 0;
+
+/** Keep the local date together inside a sentence, including the month name. */
+export const inlinePlainDate = (
+  format: ReturnType<typeof createFormatter>,
+  date: string,
+) =>
+  format
+    .dateTime(plainDateEpoch(date), { dateStyle: "long", timeZone: "UTC" })
+    .replaceAll(" ", "\u00a0");
 
 const SHORT_DATE = {
   day: "numeric",

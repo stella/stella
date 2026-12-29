@@ -602,6 +602,7 @@
       "rateResolved": "Tarif ermittelt",
       "rateSavedCheckEntry": "Satz gespeichert. Prüfen Sie den Zeiteintrag vor dem Speichern.",
       "rateTables": "Tariftabellen",
+      "rateUnavailable": "Der Stundensatz lässt sich gerade nicht speichern. Die Zeit wurde nicht erfasst.",
       "rates": "Tarife",
       "saveRateAndLogTime": "Satz speichern und Zeit erfassen",
       "saveRateAndUpdateTime": "Satz speichern und Zeit aktualisieren",

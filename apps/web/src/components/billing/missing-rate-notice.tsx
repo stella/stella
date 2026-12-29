@@ -34,7 +34,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
-import { plainDateEpoch } from "@/components/billing/format-plain-date";
+import { inlinePlainDate } from "@/components/billing/format-plain-date";
 import type { useTimeEntryRate } from "@/components/billing/use-time-entry-rate";
 import type { useBlockingSubmission } from "@/components/blocking-form";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
@@ -44,7 +44,7 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import type { RateCardReadGrant } from "@/lib/organization/permissions/permission-grant";
@@ -142,7 +142,7 @@ type Props = {
   write: (
     draft: DraftRate,
     create: () => Promise<unknown>,
-    failed: () => void,
+    failed: (error: unknown) => void,
   ) => Promise<void>;
   complete: boolean;
   editing?: boolean;
@@ -331,12 +331,9 @@ const Price = ({
   const locale = useFormattingLocale();
   const [currency, setCurrency] = useState(initialCurrency);
   const [amount, setAmount] = useState(EMPTY_LOCALE_INPUT_TEXT);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const id = useId();
-  const from = format.dateTime(plainDateEpoch(date), {
-    dateStyle: "long",
-    timeZone: "UTC",
-  });
+  const from = inlinePlainDate(format, date);
   const parsed =
     v.is(currencyCodeSchema, currency) && amount.trim()
       ? parseLocaleMinorUnits({ amount, locale, currency })
@@ -360,7 +357,17 @@ const Price = ({
     await form.write(
       draft,
       async () => await mutation.mutateAsync(draft),
-      () => setFailed(true),
+      (error) => {
+        if (tableId === null && APIError.is(error) && error.status === 404) {
+          setFailure(
+            error.code === "not_found"
+              ? t("errors.matterNotFound")
+              : t("billing.rates.rateUnavailable"),
+          );
+          return;
+        }
+        setFailure(t("common.somethingWentWrong"));
+      },
     );
   };
   return (
@@ -380,7 +387,7 @@ const Price = ({
             value={amount}
             autoFocus={rate.refused}
             onChange={(event) => {
-              setFailed(false);
+              setFailure(null);
               setAmount(localeInputText(event.currentTarget));
             }}
           />
@@ -393,7 +400,7 @@ const Price = ({
               value={currency || null}
               onValueChange={(value) => {
                 if (value) {
-                  setFailed(false);
+                  setFailure(null);
                   setCurrency(value);
                 }
               }}
@@ -417,16 +424,13 @@ const Price = ({
           ? t("billing.rates.inlineUntil", {
               name,
               from,
-              to: format.dateTime(plainDateEpoch(end), {
-                dateStyle: "long",
-                timeZone: "UTC",
-              }),
+              to: inlinePlainDate(format, end),
             })
           : t("billing.rates.inlineFrom", { name, from })}
       </p>
-      {failed && (
+      {failure && (
         <p role="alert" className="text-destructive text-sm">
-          {t("common.somethingWentWrong")}
+          {failure}
         </p>
       )}
       <div className="mt-3">
@@ -439,11 +443,13 @@ const Price = ({
             disabledReason={!complete ? reason : t("billing.rates.hourlyRate")}
             onClick={action(async () => await submit())}
           >
-            {t(
-              editing
-                ? "billing.rates.saveRateAndUpdateTime"
-                : "billing.rates.saveRateAndLogTime",
-            )}
+            {failure
+              ? t("common.tryAgain")
+              : t(
+                  editing
+                    ? "billing.rates.saveRateAndUpdateTime"
+                    : "billing.rates.saveRateAndLogTime",
+                )}
           </Button>
         </Footer>
       </div>
@@ -476,7 +482,7 @@ export const useTimeRateSave = ({
   const write = async (
     draft: DraftRate,
     create: () => Promise<unknown>,
-    failed: () => void,
+    failed: (error: unknown) => void,
   ) => {
     if (!complete || !allowed || rate.status !== "missing") {
       return;
@@ -487,7 +493,7 @@ export const useTimeRateSave = ({
       return;
     }
     if (result.isErr()) {
-      failed();
+      failed(result.error.cause);
       return;
     }
     const verified = await rate.verify(draft);

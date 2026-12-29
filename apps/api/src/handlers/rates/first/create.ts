@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -8,6 +8,10 @@ import { rateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { rateTableOwnerCondition } from "@/api/lib/billing/rate-table-owner";
 import { userIdSchema } from "@/api/lib/custom-schema";
+import {
+  lockWorkspaceLifecycle,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import { createRateTableBodyEntries, createRateTableInTx } from "../create";
@@ -15,7 +19,6 @@ import {
   createRateEntryBodySchema,
   createRateEntryInTx,
 } from "../entries/create";
-import { lockRateTableWorkspace } from "../rate-table-lock";
 
 const createFirstRate = createSafeHandler(
   {
@@ -48,7 +51,15 @@ const createFirstRate = createSafeHandler(
   async function* ({ safeDb, session, workspaceId, body, recordAuditEvent }) {
     const outcome = yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        await lockRateTableWorkspace(tx, workspaceId);
+        await lockWorkspaceLifecycle(tx, workspaceId);
+        const held = await withAggregateLock({
+          aggregate: "rateTableWorkspace",
+          id: { workspaceId },
+          tx,
+        });
+        if (held.status !== "locked") {
+          panic("Blocking rate-table lock was not acquired");
+        }
         const organizationId = session.activeOrganizationId;
         const owner = { scope: "matter", workspaceId } as const;
         const [existing] = await tx

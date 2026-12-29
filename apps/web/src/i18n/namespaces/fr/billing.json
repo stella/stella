@@ -602,6 +602,7 @@
       "rateResolved": "Tarif résolu",
       "rateSavedCheckEntry": "Tarif enregistré. Vérifiez la saisie du temps avant de l’enregistrer.",
       "rateTables": "Barèmes",
+      "rateUnavailable": "Impossible d’enregistrer le tarif pour le moment. Le temps n’a pas été enregistré.",
       "rates": "Tarifs",
       "saveRateAndLogTime": "Enregistrer le tarif et le temps",
       "saveRateAndUpdateTime": "Enregistrer le tarif et modifier le temps",

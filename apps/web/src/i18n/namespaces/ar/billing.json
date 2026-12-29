@@ -602,6 +602,7 @@
       "rateResolved": "السعر المُحدَّد",
       "rateSavedCheckEntry": "حُفظ السعر. راجع إدخال الوقت قبل حفظه.",
       "rateTables": "جداول الأسعار",
+      "rateUnavailable": "تعذّر حفظ السعر الآن. لم يُسجَّل الوقت.",
       "rates": "الأسعار",
       "saveRateAndLogTime": "حفظ السعر وتسجيل الوقت",
       "saveRateAndUpdateTime": "حفظ السعر وتحديث الوقت",

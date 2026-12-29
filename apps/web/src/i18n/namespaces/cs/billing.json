@@ -602,6 +602,7 @@
       "rateResolved": "Sazba určena",
       "rateSavedCheckEntry": "Sazba je uložená. Před uložením zkontrolujte záznam času.",
       "rateTables": "Tabulky sazeb",
+      "rateUnavailable": "Sazbu teď nelze uložit. Čas se nezapsal.",
       "rates": "Sazby",
       "saveRateAndLogTime": "Uložit sazbu a zaznamenat čas",
       "saveRateAndUpdateTime": "Uložit sazbu a upravit záznam",

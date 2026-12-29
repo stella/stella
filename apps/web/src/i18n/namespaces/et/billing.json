@@ -602,6 +602,7 @@
       "rateResolved": "Määr leitud",
       "rateSavedCheckEntry": "Määr on salvestatud. Kontrollige ajakirjet enne salvestamist.",
       "rateTables": "Määratabelid",
+      "rateUnavailable": "Praegu ei saa tunnihinda salvestada. Aega ei kantud sisse.",
       "rates": "Määrad",
       "saveRateAndLogTime": "Salvesta määr ja aeg",
       "saveRateAndUpdateTime": "Salvesta määr ja uuenda ajakirjet",

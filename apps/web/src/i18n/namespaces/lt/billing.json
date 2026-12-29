@@ -602,6 +602,7 @@
       "rateResolved": "Įkainis nustatytas",
       "rateSavedCheckEntry": "Tarifas išsaugotas. Prieš išsaugodami patikrinkite laiko įrašą.",
       "rateTables": "Įkainių lentelės",
+      "rateUnavailable": "Šiuo metu nepavyksta išsaugoti įkainio. Laikas neužregistruotas.",
       "rates": "Įkainiai",
       "saveRateAndLogTime": "Išsaugoti tarifą ir įrašyti laiką",
       "saveRateAndUpdateTime": "Išsaugoti tarifą ir atnaujinti laiką",

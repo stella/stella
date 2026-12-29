@@ -66,6 +66,7 @@ type ServeOptions = {
   beforeRate?: () => Promise<void>;
   savedRate?: number;
   first?: boolean;
+  firstRefusal?: "route" | "matter";
   later?: boolean;
   loadError?: boolean;
   role: Role;
@@ -86,6 +87,7 @@ const serve = ({
   beforeRate,
   savedRate = HOURLY_RATE,
   first = false,
+  firstRefusal,
   later = false,
   loadError = false,
   beforeAnswer = async () => undefined,
@@ -174,6 +176,18 @@ const serve = ({
       if (request.method === "PUT" && path.startsWith("/rates/")) {
         rateWrites.push(await request.json());
         await beforeRate?.();
+        if (
+          firstRefusal &&
+          rateWrites.length === 1 &&
+          path.endsWith("/first")
+        ) {
+          return Response.json(
+            firstRefusal === "route"
+              ? { message: "Not Found" }
+              : { code: "not_found", message: "Matter not found" },
+            { status: 404 },
+          );
+        }
         if (refuseRate) {
           return Response.json(
             { code: "forbidden", message: "Forbidden" },
@@ -479,6 +493,16 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     expect(rateReads).toEqual([]);
   });
 
+  const chooseEuro = async () => {
+    const field = screen.getByLabelText(messages.common.currency);
+    fireEvent.click(field);
+    const option = await screen.findByRole("option", { name: "EUR" });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+      fireEvent.click(option);
+    });
+    expect(field.textContent).toContain("EUR");
+  };
   const openRate = async () =>
     await screen.findByLabelText("Hourly rate (EUR)");
   test("the field is inline and cancel creates neither a rate nor time", async () => {
@@ -535,8 +559,7 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
     fireEvent.change(input, { target: { value: "100" } });
     await press(messages.billing.rates.saveRateAndLogTime);
     expect(rateWrites).toHaveLength(0);
-    fireEvent.click(currency);
-    fireEvent.click(await screen.findByRole("option", { name: "EUR" }));
+    await chooseEuro();
     await press(messages.billing.rates.saveRateAndLogTime);
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(rateWrites).toHaveLength(1);
@@ -547,6 +570,49 @@ describe.each(FORMS)("billable time in the $form form", (subject) => {
       name: messages.billing.rates.rates,
     });
   });
+  for (const { firstRefusal, expected } of [
+    { firstRefusal: "route", expected: messages.billing.rates.rateUnavailable },
+    { firstRefusal: "matter", expected: messages.errors.matterNotFound },
+  ] as const) {
+    test(`a missing ${firstRefusal} keeps the first rate and time entry intact`, async () => {
+      const { rateWrites, saves } = serve({
+        role: "owner",
+        matterHasRate: false,
+        first: true,
+        firstRefusal,
+      });
+      mount("owner").show();
+      const input = await screen.findByLabelText(
+        messages.billing.rates.hourlyRate,
+      );
+      fireEvent.change(input, { target: { value: "100" } });
+      await chooseEuro();
+      await press(messages.billing.rates.saveRateAndLogTime);
+      const missing = messages.errors.matterNotFound;
+      await screen.findByText(expected);
+      expect(screen.getByDisplayValue("100")).toBeTruthy();
+      expect(
+        screen.getByLabelText(messages.common.currency).textContent,
+      ).toContain("EUR");
+      expect(
+        screen.getByDisplayValue(
+          subject.form === "timer"
+            ? TIMER.description
+            : "Review lease schedule",
+        ),
+      ).toBeTruthy();
+      expect(rateWrites).toHaveLength(1);
+      expect(saves).toEqual([]);
+      if (firstRefusal === "route") {
+        expect(screen.queryByText(missing)).toBeNull();
+        await press(messages.common.tryAgain);
+        await waitFor(() => expect(saves).toHaveLength(1));
+        expect(rateWrites).toHaveLength(2);
+        expect(rateWrites[1]).toEqual(rateWrites[0]);
+        expect(saves[0]).toMatchObject({ billable: true });
+      }
+    });
+  }
   test("only the next general rate limits this period", async () => {
     const { rateWrites, saves } = serve({
       role: "owner",

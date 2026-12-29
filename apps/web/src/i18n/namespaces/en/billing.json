@@ -602,6 +602,7 @@
       "rateResolved": "Rate resolved",
       "rateSavedCheckEntry": "Rate saved. Check the time entry before saving it.",
       "rateTables": "Rate tables",
+      "rateUnavailable": "The rate can’t be saved right now. No time was logged.",
       "rates": "Rates",
       "saveRateAndLogTime": "Save rate and log time",
       "saveRateAndUpdateTime": "Save rate and update time",

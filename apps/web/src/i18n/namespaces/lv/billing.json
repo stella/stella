@@ -602,6 +602,7 @@
       "rateResolved": "Likme noteikta",
       "rateSavedCheckEntry": "Likme saglabāta. Pirms saglabāšanas pārbaudiet laika ierakstu.",
       "rateTables": "Likmju tabulas",
+      "rateUnavailable": "Pašlaik likmi nevar saglabāt. Laiks netika reģistrēts.",
       "rates": "Likmes",
       "saveRateAndLogTime": "Saglabāt likmi un reģistrēt laiku",
       "saveRateAndUpdateTime": "Saglabāt likmi un atjaunināt laiku",

@@ -602,6 +602,7 @@
       "rateResolved": "Tarifa resuelta",
       "rateSavedCheckEntry": "Tarifa guardada. Revise el registro de tiempo antes de guardarlo.",
       "rateTables": "Tablas de tarifas",
+      "rateUnavailable": "Ahora no se puede guardar la tarifa. No se ha registrado el tiempo.",
       "rates": "Tarifas",
       "saveRateAndLogTime": "Guardar tarifa y registrar tiempo",
       "saveRateAndUpdateTime": "Guardar tarifa y actualizar tiempo",

@@ -602,6 +602,7 @@
       "rateResolved": "Taxa resolvida",
       "rateSavedCheckEntry": "Taxa salva. Confira o registro de tempo antes de salvá-lo.",
       "rateTables": "Tabelas de taxas",
+      "rateUnavailable": "Não foi possível salvar a tarifa agora. O tempo não foi registrado.",
       "rates": "Valores",
       "saveRateAndLogTime": "Salvar taxa e registrar tempo",
       "saveRateAndUpdateTime": "Salvar taxa e atualizar tempo",

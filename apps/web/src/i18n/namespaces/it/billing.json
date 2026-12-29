@@ -602,6 +602,7 @@
       "rateResolved": "Tariffa applicata",
       "rateSavedCheckEntry": "Tariffa salvata. Controlla la voce di tempo prima di salvarla.",
       "rateTables": "Tabelle tariffe",
+      "rateUnavailable": "Al momento non è possibile salvare la tariffa. Il tempo non è stato registrato.",
       "rates": "Tariffe",
       "saveRateAndLogTime": "Salva tariffa e registra tempo",
       "saveRateAndUpdateTime": "Salva tariffa e aggiorna tempo",

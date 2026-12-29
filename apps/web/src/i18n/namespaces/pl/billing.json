@@ -602,6 +602,7 @@
       "rateResolved": "Stawka ustalona",
       "rateSavedCheckEntry": "Stawka zapisana. Sprawdź wpis czasu przed zapisaniem.",
       "rateTables": "Tabele stawek",
+      "rateUnavailable": "Nie można teraz zapisać stawki. Czas nie został zarejestrowany.",
       "rates": "Stawki",
       "saveRateAndLogTime": "Zapisz stawkę i zarejestruj czas",
       "saveRateAndUpdateTime": "Zapisz stawkę i zmień wpis czasu",

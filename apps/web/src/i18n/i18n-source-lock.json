@@ -1166,6 +1166,7 @@
   "billing.rates.rateResolved": "Rate resolved",
   "billing.rates.rateSavedCheckEntry": "Rate saved. Check the time entry before saving it.",
   "billing.rates.rateTables": "Rate tables",
+  "billing.rates.rateUnavailable": "The rate can’t be saved right now. No time was logged.",
   "billing.rates.rates": "Rates",
   "billing.rates.saveRateAndLogTime": "Save rate and log time",
   "billing.rates.saveRateAndUpdateTime": "Save rate and update time",

@@ -602,6 +602,7 @@
       "rateResolved": "Díjszabás meghatározva",
       "rateSavedCheckEntry": "A díjat mentettük. Mentés előtt ellenőrizze az időbejegyzést.",
       "rateTables": "Díjtáblázatok",
+      "rateUnavailable": "Az óradíj most nem menthető. Az időt nem rögzítettük.",
       "rates": "Díjszabások",
       "saveRateAndLogTime": "Díj mentése és idő rögzítése",
       "saveRateAndUpdateTime": "Díj mentése és idő módosítása",
