@@ -1449,9 +1449,11 @@ test.each([
     if (lost === 0) {
       await testing.waitFor(() => expect(queued).toHaveLength(queuedMessages));
     } else {
-      // The notice says why, and that the message may be there all the same.
-      await testing.screen.findByText(messages.errors.api.conflict);
-      testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
+      // The lost response leaves delivery uncertain even after a conflict.
+      await testing.screen.findByText(messages.chat.sendDraftUnknown);
+      expect(
+        testing.screen.queryByText(messages.errors.api.conflict),
+      ).toBeNull();
       // The composer holds the message again.
       await ui.findByText(words);
       expect(queued).toHaveLength(queuedMessages);
@@ -1484,8 +1486,10 @@ test("a message whose every answer is lost may have arrived, as its notice says"
     ui.getByRole("button", { name: messages.chat.sendPrompt }),
   );
 
-  await testing.screen.findByText(messages.chat.sendErrorConnectionFailed);
-  testing.screen.getByText(messages.chat.replyKept.messageUnconfirmed);
+  await testing.screen.findByText(messages.chat.sendDraftUnknown);
+  expect(
+    testing.screen.queryByText(messages.chat.sendErrorConnectionFailed),
+  ).toBeNull();
   await ui.findByText(words);
   await testing.act(async () => stellaToast.dismiss());
   expect(unexpected).toEqual([]);

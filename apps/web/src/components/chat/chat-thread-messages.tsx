@@ -65,6 +65,7 @@ import { chatElapsedReading } from "@stll/api-contract/chat-turn-duration";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { Temporal } from "@stll/time";
 import {
@@ -317,6 +318,7 @@ import {
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
+import { draftNoticeKey } from "@/features/chat/draft-notice";
 import {
   ChatAnswerAttribution,
   ChatMessageSender,
@@ -906,6 +908,16 @@ const areChatMessageNodePropsEqual = (
  */
 const ChatMessageNode = memo(ChatMessageNodeImpl, areChatMessageNodePropsEqual);
 
+// The page-wide Switch back notice owns this refusal. Keep the runtime
+// error so the thread can rejoin a live turn after the switch.
+const showThreadError = (error: Error | undefined): error is Error => {
+  if (!error || hasChatErrorCode(error, PAGE_MEMBER_CHANGED_CODE)) {
+    return false;
+  }
+  const draft = findDraftSendFailure(error);
+  return !draft || draftNoticeKey(draft.cause, draft.delivery) === undefined;
+};
+
 export const ChatThreadMessages = ({
   activeSkill,
   activitySession,
@@ -1203,7 +1215,7 @@ export const ChatThreadMessages = ({
             </ConsultDisclosureScope>
           );
         })}
-        {error && (
+        {showThreadError(error) && (
           <ChatErrorMessage
             error={error}
             isGenerating={generationActive}

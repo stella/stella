@@ -905,6 +905,9 @@
       "quotedText": "„{quote}“",
       "toolbarLabel": "Markierter Text"
     },
+    "sendDraftLimit": "Nicht gesendet. Ihr KI-Limit ist erreicht.",
+    "sendDraftRefused": "Nicht gesendet. Versuchen Sie es erneut.",
+    "sendDraftUnknown": "Noch keine Antwort. Ihre Nachricht ist noch hier.",
     "sendError": "Beim Senden Ihrer Nachricht ist ein Problem aufgetreten. Wenden Sie sich an den Support, wenn der Fehler weiterhin auftritt.",
     "sendErrorActiveFileNoText": "Die geöffnete Datei enthält keinen Text, den stella lesen kann. Schließen Sie sie oder öffnen Sie eine andere Datei.",
     "sendErrorActiveFileTooLarge": "Die geöffnete Datei ist für den Chat zu groß. Schließen Sie sie oder öffnen Sie eine kleinere Datei.",

@@ -376,6 +376,7 @@ const OpenChatThreadPage = ({
 
   const {
     activitySession,
+    draftNotice,
     error,
     messages,
     refreshAnswers,
@@ -1106,6 +1107,7 @@ const OpenChatThreadPage = ({
                   {writerOnly(
                     <ChatInputSurface
                       sendGate={sendGate}
+                      draftNotice={draftNotice}
                       anonymized={anonymized}
                       autoFocus
                       context={{ activeOrganizationId, threadRef }}

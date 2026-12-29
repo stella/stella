@@ -113,6 +113,7 @@ import type {
 } from "@/components/chat/user-message-edit.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type { DraftLetterhead } from "@/components/letterhead/draft-letterhead";
+import { draftNoticeKey } from "@/features/chat/draft-notice";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -1165,15 +1166,37 @@ export const useChatSession = ({
     [readThreadSend],
   );
 
+  // The follow-up read can clear the runtime error while this composer
+  // still holds the unsent draft. Keep its notice through that read.
+  const noticeThread = getChatThreadKey(threadRef);
+  const draftNotice = useChatDraftStore(
+    (state) => state.noticesByThreadKey[noticeThread],
+  );
   const notifySendRefused = useCallback(
-    (refused: Error, undelivered?: ChatUndelivered, openChat?: () => void) =>
+    (
+      refused: Error,
+      undelivered?: ChatUndelivered,
+      openChat?: () => void,
+      source: "composer" | "action" = "composer",
+    ) => {
+      if (undelivered !== undefined) {
+        const key = draftNoticeKey(refused, undelivered);
+        if (key === "page") {
+          return;
+        }
+        if (key && !openChat && source === "composer") {
+          useChatDraftStore.getState().setDraftNotice(noticeThread, key);
+          return;
+        }
+      }
       notifyChatNotSent({
         error: refused,
         openChat,
         refusalAction: sendRefusalAction,
         undelivered,
-      }),
-    [sendRefusalAction],
+      });
+    },
+    [sendRefusalAction, noticeThread],
   );
 
   // A new chat's first message was sent before the page existed (the landing
@@ -1399,11 +1422,12 @@ export const useChatSession = ({
    * Sends a message where the member sent it (`sendDestinationOf`): to the
    * question it answers, or into the thread as it is now.
    */
-  const sendMessage = useCallback(
+  const sendToDestination = useCallback(
     async (
       message: ChatUserMessageInput,
       destination: ChatSendDestination,
       options?: ChatSendMessageOptions,
+      source: "composer" | "action" = "composer",
     ): Promise<ChatSendOutcome> => {
       if (editPauseRef.current.sessions.size > 0) {
         stellaToast.info(t("chat.queue.waitForEdit"));
@@ -1568,7 +1592,12 @@ export const useChatSession = ({
       if (isQueueInsteadRefusal(acceptance)) {
         return await enqueueMessage(message, options);
       }
-      notifySendRefused(acceptance.error, acceptance.undelivered);
+      notifySendRefused(
+        acceptance.error,
+        acceptance.undelivered,
+        undefined,
+        source,
+      );
       return CHAT_SEND_KEPT;
     },
     [
@@ -1584,6 +1613,29 @@ export const useChatSession = ({
       timingSurface,
       withRequestSnapshots,
     ],
+  );
+
+  const sendMessage = useCallback<typeof sendToDestination>(
+    async (message, destination, options, source) => {
+      const prior =
+        useChatDraftStore.getState().noticesByThreadKey[noticeThread];
+      const result = await sendToDestination(
+        message,
+        destination,
+        options,
+        source,
+      );
+      if (
+        source !== "action" &&
+        result.kind === "sent" &&
+        prior &&
+        useChatDraftStore.getState().noticesByThreadKey[noticeThread] === prior
+      ) {
+        prior.dismiss();
+      }
+      return result;
+    },
+    [noticeThread, sendToDestination],
   );
 
   /**
@@ -1853,6 +1905,7 @@ export const useChatSession = ({
       },
       THREAD_MESSAGE,
       { body: { runTarget: permission.runTarget } },
+      "action",
     );
   }, [askToSend, sendMessage, t]);
 
@@ -2917,6 +2970,7 @@ export const useChatSession = ({
     clientStatus: status,
     reconnecting,
     refreshAnswers,
+    draftNotice,
     error,
     messages,
     hasSentMessages,
