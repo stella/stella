@@ -466,7 +466,7 @@ test("the original page keeps its text while the member signs back in through it
     await readSession();
     await save();
     expect(server.saved).toEqual([]);
-    switchBack();
+    await switchBack();
     await expectNoNotice();
     expect(server.open).toBe(SHOWN.id);
     server.needsCompany = true;
@@ -504,7 +504,7 @@ test("the other company's session cannot switch back, so the page names its orig
     await readSession();
     await save();
     await screen.findByText(CONTINUE);
-    switchBack();
+    await switchBack();
     await screen.findByText(
       texts.signInToSave.replaceAll("{organization}", () => SHOWN.name),
     );

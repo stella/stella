@@ -44,8 +44,6 @@ const { activeMemberOptions, roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { testPageHost } =
-  await import("@/lib/account/page-document.test-fixtures");
 const { installPageDocument, claimPageForSession } =
   await import("@/lib/account/page-document-install");
 const { installPageHeldNotice } =
