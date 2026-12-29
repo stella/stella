@@ -46,6 +46,7 @@ export const MatterPicker = ({
   selected: string | null;
 }) => {
   const t = useTranslations("tasks");
+  const tEmpty = useTranslations("palette");
   const ui = useUiColors();
   const [search, setSearch] = useState("");
   const result = use(matters);
@@ -78,6 +79,11 @@ export const MatterPicker = ({
         value={search}
         type="search"
       />
+      {search.trim() !== "" && filtered.length === 0 ? (
+        <Text variant="caption">
+          {tEmpty("noResults", { query: search.trim() })}
+        </Text>
+      ) : null}
       <Rows>
         {noneLabel === undefined ? null : (
           <PickerRow
