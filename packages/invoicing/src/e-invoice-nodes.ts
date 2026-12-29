@@ -1,6 +1,13 @@
 import type { EInvoice } from "@stll/api-contract/e-invoice";
 
-import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
+/** A classified invoice element, with direct text separate from its children. */
+export type InvoiceXmlNode = {
+  readonly localName: string;
+  readonly namespaceURI: string;
+  readonly attributes: ReadonlyMap<string, string>;
+  readonly children: readonly InvoiceXmlNode[];
+  readonly text: string;
+};
 
 /**
  * Readers for one invoice syntax's element tree. Elements are found by local
@@ -12,17 +19,17 @@ import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
 export const E_INVOICE_PREVIEW_MAX_LINES = 1000;
 
 export const childrenOf = (
-  node: DocumentXmlNode | undefined,
+  node: InvoiceXmlNode | undefined,
   name: string,
-): DocumentXmlNode[] =>
+): InvoiceXmlNode[] =>
   node === undefined
     ? []
     : node.children.filter(({ localName }) => localName === name);
 
 export const at = (
-  node: DocumentXmlNode | undefined,
+  node: InvoiceXmlNode | undefined,
   ...path: string[]
-): DocumentXmlNode | undefined => {
+): InvoiceXmlNode | undefined => {
   let current = node;
   for (const name of path) {
     current = current?.children.find(({ localName }) => localName === name);
@@ -34,7 +41,7 @@ export const at = (
 const E_INVOICE_MAX_VALUE_CHARS = 10_000;
 
 /** A stated value: the element's own text, trimmed, or null when empty. */
-export const textOf = (node: DocumentXmlNode | undefined): string | null => {
+export const textOf = (node: InvoiceXmlNode | undefined): string | null => {
   const text = node?.text
     .replace(/\s+/gu, " ")
     .trim()
@@ -43,12 +50,12 @@ export const textOf = (node: DocumentXmlNode | undefined): string | null => {
 };
 
 export const textAt = (
-  node: DocumentXmlNode | undefined,
+  node: InvoiceXmlNode | undefined,
   ...path: string[]
 ): string | null => textOf(at(node, ...path));
 
-export const attributeOf = (
-  node: DocumentXmlNode | undefined,
+export const invoiceAttribute = (
+  node: InvoiceXmlNode | undefined,
   name: string,
 ): string | null => node?.attributes.get(name)?.trim() || null;
 
@@ -66,12 +73,12 @@ export const addressLines = (...lines: (string | null)[]): string[] =>
 
 /** A stated quantity with its unit code ("100", "C62"). */
 export const statedQuantity = (
-  node: DocumentXmlNode | undefined,
+  node: InvoiceXmlNode | undefined,
 ): { quantity: string; unitCode: string | null } | null => {
   const quantity = textOf(node);
   return quantity === null
     ? null
-    : { quantity, unitCode: attributeOf(node, "unitCode") };
+    : { quantity, unitCode: invoiceAttribute(node, "unitCode") };
 };
 
 type Party = EInvoice["seller"];
@@ -153,11 +160,11 @@ export const statedValues = (values: (string | null)[]): string[] =>
 
 /** The first value of a list in which amounts may carry a currency each. */
 export const amountInCurrency = (
-  nodes: DocumentXmlNode[],
+  nodes: InvoiceXmlNode[],
   currency: string | null,
 ): string | null =>
   textOf(
-    nodes.find((node) => attributeOf(node, "currencyID") === currency) ??
+    nodes.find((node) => invoiceAttribute(node, "currencyID") === currency) ??
       nodes[0],
   );
 
