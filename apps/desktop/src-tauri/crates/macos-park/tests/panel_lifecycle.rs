@@ -169,6 +169,63 @@ fn input_event(
   event.expect("AppKit creates input events for an on-screen window")
 }
 
+/// What the page itself says about its text field: whether the document has
+/// the focus, and whether the field matches `:focus`. WebKit draws the caret
+/// exactly when both hold.
+#[cfg(target_os = "macos")]
+fn field_focus(
+  application: &NSApplication,
+  page: &objc2_web_kit::WKWebView,
+) -> Option<String> {
+  use objc2::runtime::AnyObject;
+  use objc2_foundation::{NSError, NSString};
+  use std::cell::RefCell;
+  use std::rc::Rc;
+
+  let answer = Rc::new(RefCell::new(None));
+  let answered = Rc::clone(&answer);
+  let completion =
+    block2::RcBlock::new(move |value: *mut AnyObject, _error: *mut NSError| {
+      // SAFETY: WebKit hands the block a valid object or null for the call.
+      let text = unsafe { value.as_ref() }
+        .and_then(|value| value.downcast_ref::<NSString>())
+        .map(NSString::to_string);
+      answered.replace(Some(text));
+    });
+  // SAFETY: called on the main thread with a live web view; the script only
+  // reads the inline test page.
+  unsafe {
+    page.evaluateJavaScript_completionHandler(
+      &NSString::from_str(
+        "(() => { const field = document.getElementById('field'); \
+         return field === null ? 'loading' : \
+         `${document.hasFocus()} ${field.matches(':focus')}`; })()",
+      ),
+      Some(&completion),
+    );
+  }
+  pump_until(application, || answer.borrow().is_some());
+  answer.take().flatten()
+}
+
+/// Whether the page comes to report `expected` for its text field.
+#[cfg(target_os = "macos")]
+fn field_reports(
+  application: &NSApplication,
+  page: &objc2_web_kit::WKWebView,
+  expected: &str,
+) -> bool {
+  const READS: usize = 40;
+
+  (0..READS).any(|_| {
+    if field_focus(application, page).as_deref() == Some(expected) {
+      return true;
+    }
+    pump_once(application);
+    false
+  })
+}
+
 #[cfg(target_os = "macos")]
 fn main() {
   use activation::{ActivationReturn, return_activation};
@@ -200,7 +257,8 @@ fn main() {
   autoreleasepool(|_| {
     let main_thread = MainThreadMarker::new().expect("AppKit requires the main thread");
     let application = NSApplication::sharedApplication(main_thread);
-    assert!(application.setActivationPolicy(NSApplicationActivationPolicy::Regular));
+    // As in production, where stella lives in the menu bar.
+    assert!(application.setActivationPolicy(NSApplicationActivationPolicy::Accessory));
     let own_process_id = NSRunningApplication::currentApplication().processIdentifier();
     // The app the user was in before stella's editor opened. Production
     // records it the same way, before activating. With no other app
@@ -523,6 +581,82 @@ fn main() {
     }
     editor.orderOut(None);
 
+    // A page loaded in a window that was never shown, as the prewarmed editor
+    // is: nothing has made it first responder, and its field took the DOM focus
+    // out of sight. Presenting the window hands the page the keyboard.
+    // SAFETY: initialized on the main thread and retained until after close;
+    // disabling release-on-close prevents AppKit consuming that ownership.
+    let prewarmed = unsafe {
+      let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+        NSWindow::alloc(main_thread),
+        frame,
+        NSWindowStyleMask::Titled | NSWindowStyleMask::Resizable,
+        NSBackingStoreType::Buffered,
+        false,
+      );
+      window.setReleasedWhenClosed(false);
+      window
+    };
+    let prewarmed_content = objc2_app_kit::NSView::initWithFrame(
+      objc2_app_kit::NSView::alloc(main_thread),
+      frame,
+    );
+    // SAFETY: the configuration and webview are initialized and retained on
+    // the main thread. The page is inline and loads nothing.
+    let page = unsafe {
+      let configuration = WKWebViewConfiguration::new(main_thread);
+      let page = WKWebView::initWithFrame_configuration(
+        WKWebView::alloc(main_thread),
+        frame,
+        &configuration,
+      );
+      page.loadHTMLString_baseURL(
+        &objc2_foundation::NSString::from_str(
+          "<div id=field contenteditable>clip</div>\
+           <script>document.getElementById('field').focus()</script>",
+        ),
+        None,
+      );
+      page
+    };
+    prewarmed_content.addSubview(&page);
+    prewarmed.setContentView(Some(&prewarmed_content));
+    let page_holds_keyboard = || {
+      prewarmed.firstResponder().is_some_and(|responder| {
+        std::ptr::eq::<objc2_app_kit::NSResponder>(&*responder, &***page)
+      })
+    };
+    assert!(
+      field_reports(&application, &page, "false false"),
+      "a page nobody can see must not report the focus"
+    );
+    assert!(!page_holds_keyboard());
+    activation::remember_editing_window(
+      main_thread,
+      &prewarmed,
+      activation::EditingWindow::ClipboardEditor,
+    );
+    // The first open and a reopen after the editor was hidden.
+    for _ in 0..2 {
+      hand_activation_to(&application, &previous_app);
+      let active = activated(&application, &prewarmed);
+      assert!(page_holds_keyboard());
+      if active {
+        assert!(
+          field_reports(&application, &page, "true true"),
+          "the presented editor must draw its caret"
+        );
+        // The window taking the keyboard back is what hides the caret.
+        assert!(prewarmed.makeFirstResponder(None));
+        assert!(field_reports(&application, &page, "false false"));
+        // Presenting again, stella being active already, repairs it.
+        assert!(activated(&application, &prewarmed));
+        assert!(page_holds_keyboard());
+        assert!(field_reports(&application, &page, "true true"));
+      }
+      prewarmed.orderOut(None);
+    }
+
     // A click or keystroke in an editing window while stella is inactive
     // requests activation inside that event's own dispatch: opening the
     // editor may have been declined, or something deactivated stella while
@@ -556,6 +690,22 @@ fn main() {
       activation::install_input_activation(),
       InputActivationMonitor::AlreadyInstalled
     );
+    if activated(&application, &prewarmed) {
+      // Input repairs it as well, before the keystroke is dispatched.
+      assert!(prewarmed.makeFirstResponder(None));
+      application.sendEvent(&input_event(
+        &prewarmed,
+        objc2_app_kit::NSEventType::KeyDown,
+      ));
+      assert_eq!(
+        activation::LAST_INPUT_ACTIVATION.get(),
+        Some(InputActivation::AlreadyActive)
+      );
+      assert!(page_holds_keyboard());
+    }
+    prewarmed.orderOut(None);
+    page.removeFromSuperview();
+    prewarmed.close();
     activation::remember_editing_window(
       main_thread,
       &editor,
