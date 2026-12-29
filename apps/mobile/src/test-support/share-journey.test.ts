@@ -20,17 +20,17 @@ const transportsFor = (
   importers: string[],
   { dev, platform, port }: Build,
 ): string => {
-  const { stderr, stdout } = spawnSync(
-    "node",
+  const { status, stderr, stdout } = spawnSync(
+    process.execPath,
     [
       "-e",
       `
       const path = require('node:path');
       const { resolver } = require('./metro.config.cjs');
-      const [real, dev, platform, ...importers] = process.argv.slice(1);
+      const { real, dev, platform, importers } = ${JSON.stringify({ real: REAL, dev, platform, importers })};
       const found = importers.map((importer) => {
         const { filePath } = resolver.resolveRequest({
-          dev: dev === 'true',
+          dev,
           originModulePath: path.resolve(importer),
           resolveRequest: () => ({ type: 'sourceFile', filePath: path.resolve(real) }),
         }, '@/state/chat-stream', platform);
@@ -38,18 +38,15 @@ const transportsFor = (
       });
       process.stdout.write(found.join(' '));
       `,
-      REAL,
-      String(dev),
-      platform,
-      ...importers,
     ],
     {
       cwd: APP_ROOT,
       encoding: "utf-8",
       env: { ...process.env, EXPO_PUBLIC_STELLA_DRAFT_PORT: port },
+      maxBuffer: 2 ** 20,
     },
   );
-  expect(stderr).toBe("");
+  expect(status, stderr).toBe(0);
   return stdout;
 };
 
