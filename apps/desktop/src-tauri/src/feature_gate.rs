@@ -150,6 +150,8 @@ enum Decision {
 struct GateState {
   phase: AccountPhase,
   generation: u64,
+  /// A refresh already under way at a refusal cannot confirm AI use.
+  ai_revision: u64,
   decision: Decision,
   /// The features last reported as on. A decision lapses with its credential
   /// without being installed, so changes are reported against what was
@@ -264,14 +266,17 @@ impl GateState {
 }
 
 #[derive(Default)]
-pub struct FeatureGates(RwLock<GateState>);
+pub struct FeatureGates(RwLock<GateState>, tokio::sync::Notify);
 
 impl FeatureGates {
   pub fn blocking(blocked: HashSet<DesktopFeature>) -> Self {
-    Self(RwLock::new(GateState {
-      blocked,
-      ..GateState::default()
-    }))
+    Self(
+      RwLock::new(GateState {
+        blocked,
+        ..GateState::default()
+      }),
+      tokio::sync::Notify::new(),
+    )
   }
 
   /// Whether the feature is on and, when it is off, why.
@@ -404,17 +409,69 @@ impl FeatureGates {
     }
   }
 
-  /// A decision can be installed only in the generation that requested it.
-  /// An unconfirmed account never replaces an answer: the last decision
-  /// stands while the server cannot be reached. Returns the features that
-  /// turned on or off.
+  /// A rejected, superseded read must not wake a dictation waiting for a fresh one.
+  pub(crate) fn next_decision(&self) -> impl Future<Output = ()> + '_ {
+    self.1.notified()
+  }
+
+  pub(crate) fn read_version(&self) -> Option<(u64, u64)> {
+    let state = self.0.read().ok()?;
+    Some((state.generation, state.ai_revision))
+  }
+
+  /// One read so a different account's role can never authorize a dictation.
+  pub(crate) fn dictation_ai(&self, binding: &(u64, String)) -> Option<AiUse> {
+    let state = self.0.read().ok()?;
+    let now = Utc::now();
+    (state.generation == binding.0
+      && state.namespace() == Some(&binding.1)
+      && state.access(DesktopFeature::Dictation, now) == FeatureAccess::Enabled)
+      .then(|| state.ai_use(now))
+  }
+
+  /// A forbidden response alone does not identify a role restriction.
+  /// Require an answer read after it, without invalidating the account.
+  pub(crate) fn question_ai(&self, binding: &(u64, String)) -> bool {
+    let Ok(mut state) = self.0.write() else {
+      return false;
+    };
+    if state.generation != binding.0 || state.namespace() != Some(&binding.1) {
+      return false;
+    }
+    let Decision::Read(AccountDecision::Answered { ai_use, .. }) = &mut state.decision
+    else {
+      return false;
+    };
+    if *ai_use == AiUse::Permitted {
+      *ai_use = AiUse::Unknown;
+    }
+    state.ai_revision = state.ai_revision.wrapping_add(1);
+    true
+  }
+
+  #[cfg(test)]
   pub fn install(
     &self,
     generation: u64,
     decision: AccountDecision,
   ) -> Option<Vec<DesktopFeature>> {
+    self.install_read((generation, self.read_version()?.1), decision)
+  }
+
+  /// A decision can be installed only in the generation that requested it.
+  /// An unconfirmed account never replaces an answer: the last decision
+  /// stands while the server cannot be reached. Returns the features that
+  /// turned on or off.
+  pub(crate) fn install_read(
+    &self,
+    (generation, revision): (u64, u64),
+    decision: AccountDecision,
+  ) -> Option<Vec<DesktopFeature>> {
     let mut state = self.0.write().ok()?;
-    if generation != state.generation || state.phase != AccountPhase::Ready {
+    if generation != state.generation
+      || revision != state.ai_revision
+      || state.phase != AccountPhase::Ready
+    {
       return None;
     }
     if matches!(decision, AccountDecision::Unconfirmed { .. })
@@ -443,6 +500,7 @@ impl FeatureGates {
       .collect();
     state.applied = enabled;
     drop(state);
+    self.1.notify_waiters();
     Some(changed)
   }
 
