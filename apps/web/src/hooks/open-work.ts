@@ -28,8 +28,12 @@ export type OpenWork =
       save: () => Promise<boolean>;
     }
   | { asks: "with-the-rest"; isUnsaved: () => boolean }
-  /** A save that runs a moment after the last change; `flush` starts it now. */
-  | { asks: "nothing"; flush: () => void };
+  /** Retry a previous failure once, then only flush new edits during the wait. */
+  | {
+      asks: "timed";
+      isUnsaved: () => boolean;
+      flush: (mode: "retry" | "pending") => void;
+    };
 
 let openWork: readonly OpenWork[] = [];
 
