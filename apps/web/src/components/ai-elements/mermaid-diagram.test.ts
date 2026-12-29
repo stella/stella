@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Window } from "happy-dom";
 import path from "node:path";
 import * as pele from "pele/lazy";

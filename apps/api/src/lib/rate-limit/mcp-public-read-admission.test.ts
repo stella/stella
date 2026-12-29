@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { setImmediate } from "node:timers/promises";
 
 import { assertProperty } from "@stll/property-testing";

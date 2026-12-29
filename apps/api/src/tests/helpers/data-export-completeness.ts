@@ -341,6 +341,8 @@ const seedClausesAndTemplates = async (state: FixtureState): Promise<void> => {
       organizationId,
       categoryId: clauseCategoryId,
       title: "Categorized clause",
+      bodyUpdatedBy: userId,
+      bodyUpdatedAt: new Date("2026-01-02T10:00:00Z"),
       body: [{ text: "Clause body" }],
       createdBy: userId,
       updatedBy: userId,
@@ -365,6 +367,16 @@ const seedClausesAndTemplates = async (state: FixtureState): Promise<void> => {
       body: [{ text: "Version body" }],
     })),
   );
+  await db.insert(clauseVersions).values({
+    id: createSafeId<"clauseVersion">(),
+    organizationId,
+    clauseId: clauseIds.at(0) ?? panic("Missing clause fixture ID"),
+    version: -1,
+    kind: "autosave",
+    body: [{ text: "Earlier working text" }],
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: new Date("2026-01-02T09:00:00Z"),
+  });
   await db.insert(clauseVariants).values(
     clauseIds.map((clauseId, index) => ({
       id:

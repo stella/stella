@@ -3,7 +3,7 @@ import type { TransactionSQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { getColumns, getTableName } from "drizzle-orm";
 import type { Column } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { metadataUrlAddresses } from "@stll/case-law-ingestion-core/metadata-urls";
 import {

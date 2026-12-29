@@ -16,7 +16,7 @@ import { useAppColors } from "@/theme";
  */
 const ThreadScreen = () => {
   const colors = useAppColors();
-  const t = useTranslations("chat");
+  const t = useTranslations("tabs");
   const { state } = useSession();
   const { commentId, dictated, fresh, matterId, shareId, threadId, title } =
     useLocalSearchParams<{
@@ -45,7 +45,7 @@ const ThreadScreen = () => {
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,
           headerTitleStyle: { color: colors.text },
-          title: title ?? t("threadTitle"),
+          title: title ?? t("chat"),
         }}
       />
       <KeyboardAvoidingPane>

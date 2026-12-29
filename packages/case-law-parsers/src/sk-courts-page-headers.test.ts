@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {

@@ -5,7 +5,7 @@ import * as v from "valibot";
 import { resultTx } from "@/api/db/safe-db";
 import { agentSkillComments } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import { loadSkillForCollaboration } from "@/api/lib/agent-skills/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -41,7 +41,15 @@ const config = {
 
 const updateSkillComment = createSafeRootHandler(
   config,
-  async function* ({ body, params, recordAuditEvent, safeDb, session, user }) {
+  async function* ({
+    memberRole,
+    body,
+    params,
+    recordAuditEvent,
+    safeDb,
+    session,
+    user,
+  }) {
     yield* Result.await(
       resultTx(safeDb, async (tx) => {
         const existing = await lockSkillComment(tx, {
@@ -49,7 +57,8 @@ const updateSkillComment = createSafeRootHandler(
           skillId: params.skillId,
           commentId: params.commentId,
         });
-        const skill = await loadVisibleSkill(tx, {
+        const skill = await loadSkillForCollaboration(tx, {
+          memberRole,
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });

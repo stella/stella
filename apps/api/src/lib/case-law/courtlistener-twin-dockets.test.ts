@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -379,8 +379,8 @@ const unlabelled = (text: string): string =>
 const NO_DOCKETS: ReadonlySet<string> = new Set(["1997", "Civil", "etc."]);
 
 describe("twinDocketOf", () => {
-  test("a string outside the grammar neither proves nor tells apart", () => {
-    assertProperty(
+  test("a string outside the grammar neither proves nor tells apart", async () => {
+    await assertProperty(
       "a string outside the grammar neither proves nor tells apart",
       fc.property(
         outside,
@@ -416,8 +416,8 @@ describe("twinDocketOf", () => {
     }
   });
 
-  test("two dockets inside the grammar say what their numbers and terms say", () => {
-    assertProperty(
+  test("two dockets inside the grammar say what their numbers and terms say", async () => {
+    await assertProperty(
       "two dockets inside the grammar say what their numbers and terms say",
       fc.property(inside, inside, (left, right) => {
         expectRelation(left.text, right.text, expectedOf(left, right));
@@ -426,7 +426,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("dockets joined in one string never say more than each of them alone", () => {
+  test("dockets joined in one string never say more than each of them alone", async () => {
     // Every class of part a docket string is made of, also without a label.
     const part = fc.oneof(
       inside.map(({ text }) => text.replace(/\.$/u, "")),
@@ -443,7 +443,7 @@ describe("twinDocketOf", () => {
         ...NO_DOCKETS,
       ),
     );
-    assertProperty(
+    await assertProperty(
       "dockets joined in one string never say more than each of them alone",
       fc.property(
         fc.array(part, { maxLength: 4, minLength: 2 }),
@@ -543,7 +543,7 @@ describe("twinDocketOf", () => {
     }
   });
 
-  test("one string without a docket label proves only by a number that tells a case", () => {
+  test("one string without a docket label proves only by a number that tells a case", async () => {
     expectRelations([
       ["2017 CA 0959", "2017 CA 0959", "proof"],
       ["DA 07-0549", "da 07-0549", "proof"],
@@ -583,7 +583,7 @@ describe("twinDocketOf", () => {
         .tuple(fc.nat({ max: 99 }), fc.constantFrom(...SPACED_CODES), number)
         .map(([first, code, main]) => `${first} ${code.toUpperCase()} ${main}`),
     );
-    assertProperty(
+    await assertProperty(
       "one string without a docket label proves only by a number that tells a case",
       fc.property(text, text, (one, other) => {
         expectRelation(one, `No. ${one}`, "proof");
@@ -594,7 +594,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a whole date is no docket, whatever labels it and joins it", () => {
+  test("a whole date is no docket, whatever labels it and joins it", async () => {
     const pad = fc.boolean();
     const day = fc.integer({ max: 31, min: 1 });
     const year = fc.oneof(
@@ -606,7 +606,7 @@ describe("twinDocketOf", () => {
       ...PLURAL_LABELS,
     );
     const dash = fc.constantFrom("-", "\u2013", "\u2014", "\u2212");
-    assertProperty(
+    await assertProperty(
       "a whole date is no docket, whatever labels it and joins it",
       fc.property(
         fc.tuple(label, dash, pad),
@@ -642,7 +642,7 @@ describe("twinDocketOf", () => {
     ]);
   });
 
-  test("the number of a companion proves nothing until a label names a case", () => {
+  test("the number of a companion proves nothing until a label names a case", async () => {
     const companion = fc.constantFrom(
       ...["Motion No. ", "County Court Case No. ", "Board File No. "],
       ...["Supreme Court No. ", "MOTION NO."],
@@ -658,7 +658,7 @@ describe("twinDocketOf", () => {
       .tuple(companion, count, fc.array(other, { maxLength: 4 }))
       .map(([label, first, others]) => `${label}${first}${others.join("")}`);
     const explicit = fc.constantFrom("Case No. ", "Docket ", "Index No. ");
-    assertProperty(
+    await assertProperty(
       "the number of a companion proves nothing until a label names a case",
       fc.property(companions, explicit, (printed, label) => {
         expectRelation(printed, printed, "open");
@@ -673,7 +673,7 @@ describe("twinDocketOf", () => {
     ]);
   });
 
-  test("a word or a code on no list leaves a docket unread, wherever it stands", () => {
+  test("a word or a code on no list leaves a docket unread, wherever it stands", async () => {
     const listed: ReadonlySet<string> = new Set([
       ...[...OPENING_CODES, ...INNER_CODES, ...CLOSING_CODES],
       ...[...FOLLOWING_CODES, ...SERIES_SPELLINGS.keys(), "and"],
@@ -707,7 +707,7 @@ describe("twinDocketOf", () => {
       (word, n) => `${word} 7, No. ${n}`,
       (word, n) => `Docket ${n}, ${word} No. 7`,
     );
-    assertProperty(
+    await assertProperty(
       "a word or a code on no list leaves a docket unread, wherever it stands",
       fc.property(
         place,
@@ -755,7 +755,7 @@ describe("twinDocketOf", () => {
     }
   });
 
-  test("no heading and no month of a year proves a docket, in any decision year", () => {
+  test("no heading and no month of a year proves a docket, in any decision year", async () => {
     const heading = fc.constantFrom(
       ...["Page", "Pages", "Calendar", "List", "Orders", "Order List", "Part"],
       ...["Panel", "Division", "Div.", "Book", "Volume", "Vol.", "Rule"],
@@ -799,7 +799,7 @@ describe("twinDocketOf", () => {
     );
     // Years around the printed one, so it stands on both sides of the cutoff.
     const decided = fc.oneof(fc.constant(null), year);
-    assertProperty(
+    await assertProperty(
       "no heading and no month of a year proves a docket, in any decision year",
       fc.property(text, decided, decided, (printed, one, other) => {
         const [left, right] = [
@@ -858,7 +858,7 @@ describe("twinDocketOf", () => {
     ]);
   });
 
-  test("a bare number that closes with _1 is the number alone", () => {
+  test("a bare number that closes with _1 is the number alone", async () => {
     expectRelations([
       ["21000_1", "No. 21000", "proof"],
       ["21000_1", "Nos. 20999, 21000", "proof"],
@@ -871,7 +871,7 @@ describe("twinDocketOf", () => {
       ["1951_1", "No. 1951", "open"],
       ["21000-21002_1", "Nos. 21000-21002", "open"],
     ]);
-    assertProperty(
+    await assertProperty(
       "a bare number that closes with _1 is the number alone",
       fc.property(printedNumber, (printed) => {
         const number = printNumber(printed);
@@ -885,7 +885,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a thousands comma or a check digit needs no label where it is the whole string", () => {
+  test("a thousands comma or a check digit needs no label where it is the whole string", async () => {
     expectRelations([
       ["28,821", "No. 28,821", "proof"],
       ["28,821", "28821", "proof"],
@@ -913,7 +913,7 @@ describe("twinDocketOf", () => {
       (one, digit) => `${one}-${digit}`,
     );
     const digit = fc.integer({ max: 9, min: 0 });
-    assertProperty(
+    await assertProperty(
       "a thousands comma or a check digit needs no label where it is the whole string",
       fc.property(
         print,
@@ -933,7 +933,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("beside a calendar number the docket number alone decides", () => {
+  test("beside a calendar number the docket number alone decides", async () => {
     expectRelations([
       ["30630", "No. 160, Docket 30630", "proof"],
       ["No. 30630", "No. 160, Docket No. 30630", "proof"],
@@ -962,7 +962,7 @@ describe("twinDocketOf", () => {
         )
         .map((groups) => groups.join("-")),
     );
-    assertProperty(
+    await assertProperty(
       "beside a calendar number the docket number alone decides",
       fc.property(
         fc.integer({ max: 1799, min: 1 }),
@@ -988,7 +988,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a label that names a series tells the dockets of two series apart", () => {
+  test("a label that names a series tells the dockets of two series apart", async () => {
     expectRelations([
       ["Civ. No. 3268.", "Civ. No. 3268", "proof"],
       ["Civ.No. 3268", "Civil No. 3268", "proof"],
@@ -1014,7 +1014,7 @@ describe("twinDocketOf", () => {
     ]);
     const civil = fc.constantFrom("Civ. ", "Civil ", "CIV.");
     const criminal = fc.constantFrom("Crim. ", "Criminal ", "Cr. ", "CRIM.");
-    assertProperty(
+    await assertProperty(
       "a label that names a series tells the dockets of two series apart",
       fc.property(civil, criminal, printedNumber, (one, other, printed) => {
         const docket = `No. ${printNumber(printed)}`;
@@ -1029,7 +1029,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a number, its district and its year name one appeal together", () => {
+  test("a number, its district and its year name one appeal together", async () => {
     expectRelations([
       ["605 EDA 2018", "605 EDA 2018", "proof"],
       ["1914 EDA 2018", "No. 1914 EDA 2018.", "proof"],
@@ -1058,7 +1058,7 @@ describe("twinDocketOf", () => {
         number: `${number}`,
         text: `${number} ${district.toUpperCase()} ${year}`,
       }));
-    assertProperty(
+    await assertProperty(
       "a number, its district and its year name one appeal together",
       fc.property(appeal, appeal, ({ number, text }, other) => {
         expectRelation(text, `No. ${text}`, "proof");
@@ -1073,7 +1073,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("the year of the decision tells the century of a short year", () => {
+  test("the year of the decision tells the century of a short year", async () => {
     for (const [left, right, decisionYear, relation] of [
       ["2006-1207", "06-1207", 2007, "proof"],
       ["1994-0063", "No. 94-63", 1995, "proof"],
@@ -1108,7 +1108,7 @@ describe("twinDocketOf", () => {
         relation === "differ",
       ]);
     }
-    assertProperty(
+    await assertProperty(
       "the year of the decision tells the century of a short year",
       fc.property(
         fc.integer({ max: 2026, min: 1850 }),
@@ -1130,8 +1130,8 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a bare number that closes with any other counter is unread", () => {
-    assertProperty(
+  test("a bare number that closes with any other counter is unread", async () => {
+    await assertProperty(
       "a bare number that closes with any other counter is unread",
       fc.property(
         printedNumber,
@@ -1234,7 +1234,7 @@ describe("twinDocketOf", () => {
     ]);
   });
 
-  test("a range proves by the two numbers it prints, and tells nothing apart", () => {
+  test("a range proves by the two numbers it prints, and tells nothing apart", async () => {
     expectRelations([
       ["Nos. 71-1110 to 71-1112", "71-1110", "proof"],
       ["95-9015 through 95-9019", "No. 95-9019", "proof"],
@@ -1260,7 +1260,7 @@ describe("twinDocketOf", () => {
       ["Nos. 12 to 14 to 16", "No. 12", "open"],
       ["No. 12 to 14", "No. 12", "open"],
     ]);
-    assertProperty(
+    await assertProperty(
       "a range proves by the two numbers it prints, and tells nothing apart",
       fc.property(
         fc.integer({ max: 99, min: 10 }),
@@ -1288,7 +1288,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("the code of an appeal may be left out, and no other code", () => {
+  test("the code of an appeal may be left out, and no other code", async () => {
     expectRelations([
       ["12-0468", "No. DA 12-0468", "proof"],
       ["DA 06-0052", "06-0052", "proof"],
@@ -1311,7 +1311,7 @@ describe("twinDocketOf", () => {
         fc.integer({ max: 1699, min: 1 }),
       )
       .map(([year, number]) => `${year}-${`${number}`.padStart(4, "0")}`);
-    assertProperty(
+    await assertProperty(
       "the code of an appeal may be left out, and no other code",
       fc.property(
         docket,
@@ -1346,7 +1346,7 @@ describe("twinDocketOf", () => {
     ]);
   });
 
-  test("one number in two printed terms is never proof", () => {
+  test("one number in two printed terms is never proof", async () => {
     const period = fc.constantFrom(
       "",
       "Spring ",
@@ -1361,7 +1361,7 @@ describe("twinDocketOf", () => {
       (docket, printed) => `${docket}, ${printed}`,
       (docket, printed) => `${printed}, ${docket}`,
     );
-    assertProperty(
+    await assertProperty(
       "one number in two printed terms is never proof",
       fc.property(
         fc.integer({ max: 99_999, min: 1 }),
@@ -1386,7 +1386,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a heading that many cases share proves none of them", () => {
+  test("a heading that many cases share proves none of them", async () => {
     const word = fc.constantFrom("COVID", "Order", "List", "Rule", "Term");
     // What a hyphen may join to a word or a month: "COVID-19", "10-2020".
     const short = fc.oneof(
@@ -1396,7 +1396,7 @@ describe("twinDocketOf", () => {
     const hyphenated = fc
       .tuple(fc.oneof(word, short), short)
       .map((both) => both.join("-"));
-    assertProperty(
+    await assertProperty(
       "a heading that many cases share proves none of them",
       fc.property(
         fc.array(word, { maxLength: 2 }),
@@ -1412,9 +1412,9 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("two printed centuries are two years, and a short year is either, in any place", () => {
+  test("two printed centuries are two years, and a short year is either, in any place", async () => {
     const year = fc.integer({ max: 99, min: 0 });
-    assertProperty(
+    await assertProperty(
       "two printed centuries are two years, and a short year is either, in any place",
       fc.property(
         year,
@@ -1438,12 +1438,12 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("two dockets that print a number merge on a proof alone", () => {
+  test("two dockets that print a number merge on a proof alone", async () => {
     const docket = fc.oneof(
       outside.map((text) => ({ read: null, text })),
       inside.map((read) => ({ read, text: read.text })),
     );
-    assertProperty(
+    await assertProperty(
       "two dockets that print a number merge on a proof alone",
       fc.property(docket, docket, (left, right) => {
         fc.pre(left.text.toLowerCase() !== right.text.toLowerCase());
@@ -1457,7 +1457,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("civil and criminal are the only words with several spellings", () => {
+  test("civil and criminal are the only words with several spellings", async () => {
     const civil = ["civ", "civil", "cv"];
     const criminal = ["crim", "criminal", "cr"];
     const word = fc.constantFrom(
@@ -1489,7 +1489,7 @@ describe("twinDocketOf", () => {
       );
       return isOneSeries ? "proof" : "differ";
     };
-    assertProperty(
+    await assertProperty(
       "civil and criminal are the only words with several spellings",
       fc.property(
         place,
@@ -1509,14 +1509,14 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a year after the decision is no term", () => {
+  test("a year after the decision is no term", async () => {
     const term = fc.constantFrom<(year: number, n: number) => string>(
       (year, n) => `No. ${n}, ${year}`,
       (year, n) => `No. ${n} ${year}`,
       (year, n) => `No. ${n}, Fall Term, ${year}`,
       (year, n) => `October Term ${year}, No. ${n}`,
     );
-    assertProperty(
+    await assertProperty(
       "a year after the decision is no term",
       fc.property(
         term,
@@ -1544,12 +1544,12 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a number is a year only up to the year after its decision", () => {
+  test("a number is a year only up to the year after its decision", async () => {
     const isProof = (text: string, decisionYear: number | null) => {
       const docket = twinDocketOf(text, decisionYear);
       return docketsProveOne(docket, docket);
     };
-    assertProperty(
+    await assertProperty(
       "a number is a year only up to the year after its decision",
       fc.property(
         fc.integer({ max: 2030, min: 1850 }),
@@ -1578,7 +1578,7 @@ describe("twinDocketOf", () => {
     }
   });
 
-  test("what stands beside a docket number forbids a merge where the copies print it unlike", () => {
+  test("what stands beside a docket number forbids a merge where the copies print it unlike", async () => {
     const number = fc.integer({ max: 99_999, min: 1 });
     // A calendar and a docket may trade places, a panel hide a division.
     const item = fc.oneof(
@@ -1592,7 +1592,7 @@ describe("twinDocketOf", () => {
     );
     const items = fc.array(item, { maxLength: 4 });
     const separator = fc.constantFrom(", ", " ");
-    assertProperty(
+    await assertProperty(
       "what stands beside a docket number forbids a merge where the copies print it unlike",
       fc.property(
         // Outside the grammar what may be a year tells no case.
@@ -1617,7 +1617,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a digit group has one reading, and proof, difference and refusal agree with it", () => {
+  test("a digit group has one reading, and proof, difference and refusal agree with it", async () => {
     const group = fc.oneof(
       fc.constantFrom("6", "06", "006", "0006", "1906", "2006", "02006"),
       fc.constantFrom("96", "096", "0096", "00096", "1896", "1996", "1796"),
@@ -1660,7 +1660,7 @@ describe("twinDocketOf", () => {
         ? "open"
         : "differ";
     };
-    assertProperty(
+    await assertProperty(
       "a digit group has one reading, and proof, difference and refusal agree with it",
       fc.property(
         place,
@@ -1708,7 +1708,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("letters tell two dockets apart only in one place of the number", () => {
+  test("letters tell two dockets apart only in one place of the number", async () => {
     // Codes that are listed for every place.
     const letters = fc.constantFrom("", "", "CV", "CR", "CA");
     const places = fc.tuple(letters, letters, letters);
@@ -1717,7 +1717,7 @@ describe("twinDocketOf", () => {
       n: number,
     ) =>
       `No. ${before && `${before}-`}96-${within && `${within}-`}${n}${after && `-${after}`}`;
-    assertProperty(
+    await assertProperty(
       "letters tell two dockets apart only in one place of the number",
       fc.property(
         places,
@@ -1827,7 +1827,7 @@ describe("twinDocketOf", () => {
     }
   });
 
-  test("a copy that prints no letter and no digit says nothing", () => {
+  test("a copy that prints no letter and no digit says nothing", async () => {
     const marks = fc
       .array(
         fc.constantFrom("-", "\u2014", ".", ",", "/", "#", "(", ")", " "),
@@ -1841,7 +1841,7 @@ describe("twinDocketOf", () => {
       inside.map(({ text }) => text),
       fc.constantFrom("None", "Div. A", "\u00BD"),
     );
-    assertProperty(
+    await assertProperty(
       "a copy that prints no letter and no digit says nothing",
       fc.property(marks, printed, (blank, text) => {
         expect([blank, twinDocketOf(blank)]).toEqual([blank, null]);
@@ -1853,7 +1853,7 @@ describe("twinDocketOf", () => {
     expect(docketsForbidMerge(null, twinDocketOf("No. 45"))).toBe(false);
   });
 
-  test("any docket text in both copies forbids a merge without a proof", () => {
+  test("any docket text in both copies forbids a merge without a proof", async () => {
     const word = fc.constantFrom(
       "Div. A",
       "Div. B",
@@ -1863,7 +1863,7 @@ describe("twinDocketOf", () => {
     );
     const words = fc.array(word, { maxLength: 3, minLength: 1 });
     const numbered = fc.integer({ max: 99_999, min: 1 }).map((n) => `No. ${n}`);
-    assertProperty(
+    await assertProperty(
       "any docket text in both copies forbids a merge without a proof",
       fc.property(
         words,
@@ -1880,7 +1880,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a string that begins with a label is never read in another form", () => {
+  test("a string that begins with a label is never read in another form", async () => {
     const singular = fc.constantFrom(
       ...["No", "No.", "NO", "Number", "Docket", "Dkt.", "Case", "Appeal"],
       ...["Docket No", "Docket No.", "Case No.", "DocketNo."],
@@ -1897,7 +1897,7 @@ describe("twinDocketOf", () => {
     const items = fc.array(item, { maxLength: 3, minLength: 1 });
     const separator = fc.constantFrom(", ", "; ", " and ", " & ", ", and ");
     const coresOf = (text: string) => twinDocketOf(text)?.reading?.cores.length;
-    assertProperty(
+    await assertProperty(
       "a string that begins with a label is never read in another form",
       fc.property(
         fc.oneof(
@@ -2004,7 +2004,7 @@ describe("twinDocketOf", () => {
     expect(areDocketCandidates(null, twinDocketOf("No. 12"))).toBe(true);
   });
 
-  test("zeros, case, dashes and a century never change which numbers are compared", () => {
+  test("zeros, case, dashes and a century never change which numbers are compared", async () => {
     // Numbers of any shape: "12P06", "1-88-1727", "2006-CF-0012-B".
     const part = fc.oneof(
       fc.integer({ max: 99, min: 1 }).map(String),
@@ -2013,7 +2013,7 @@ describe("twinDocketOf", () => {
       fc.constantFrom("a", "s", "cv", "crim"),
     );
     const zeros = fc.array(fc.nat({ max: 2 }), { maxLength: 5, minLength: 5 });
-    assertProperty(
+    await assertProperty(
       "zeros, case, dashes and a century never change which numbers are compared",
       fc.property(
         fc.array(part, { maxLength: 5, minLength: 1 }),
@@ -2069,13 +2069,13 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a string with digits joined by a hyphen never lacks a number", () => {
+  test("a string with digits joined by a hyphen never lacks a number", async () => {
     const run = fc.oneof(
       fc.integer({ max: 31, min: 1 }).map(String),
       fc.integer({ max: 12, min: 1 }).map((each) => `0${each}`.slice(-2)),
       fc.integer({ max: 2099, min: 1700 }).map(String),
     );
-    assertProperty(
+    await assertProperty(
       "a string with digits joined by a hyphen never lacks a number",
       fc.property(
         fc.array(run, { maxLength: 4, minLength: 2 }),
@@ -2093,8 +2093,8 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a docket is a candidate of every string that prints it whole", () => {
-    assertProperty(
+  test("a docket is a candidate of every string that prints it whole", async () => {
+    await assertProperty(
       "a docket is a candidate of every string that prints it whole",
       fc.property(
         fc.constantFrom(...Object.values(OUTSIDE)),
@@ -2114,7 +2114,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("a proven docket is a candidate that does not differ, and equal keys meet the same others", () => {
+  test("a proven docket is a candidate that does not differ, and equal keys meet the same others", async () => {
     const docket = fc.oneof(
       inside.map(({ text }) => text),
       outside,
@@ -2129,7 +2129,7 @@ describe("twinDocketOf", () => {
     );
     const decisionYear = fc.constantFrom(null, 1800, 1895, 1993, 2033);
     const years = fc.tuple(decisionYear, decisionYear, decisionYear);
-    assertProperty(
+    await assertProperty(
       "a proven docket is a candidate that does not differ, and equal keys meet the same others",
       fc.property(dockets, years, ([left, right, third], decided) => {
         const [one, two, other] = [
@@ -2161,7 +2161,7 @@ describe("twinDocketOf", () => {
     );
   });
 
-  test("the time for each character has a bound, whatever the string repeats", () => {
+  test("the time for each character has a bound, whatever the string repeats", async () => {
     const repeated = [
       ...["x", "a", "1", "0", "-", " ", ",", ".", "/", "(", ":", "\u00BD"],
       ...["-a", "a ", "1,", ",000", "no ", "nos. ", "and ", "-1", "1/", "db "],
@@ -2170,7 +2170,7 @@ describe("twinDocketOf", () => {
     const starts = ["", "No. ", "No. 123-", "Nos. 12, 13 "];
     const start = fc.constantFrom(...starts);
     const piece = fc.constantFrom(...repeated);
-    assertProperty(
+    await assertProperty(
       "the time for each character has a bound, whatever the string repeats",
       fc.property(
         start,

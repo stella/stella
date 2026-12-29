@@ -22,3 +22,6 @@ export const clampMemorySearch = (text: string): string => {
   }
   return clamped.slice(0, units).trim();
 };
+
+/** Maximum length of a manually entered memory across all scopes. */
+export const MEMORY_CONTENT_MAX_CHARS = 4000;

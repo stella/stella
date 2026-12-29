@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createServer } from "node:http";
 import type { RequestListener, ServerResponse } from "node:http";
 import { PassThrough } from "node:stream";

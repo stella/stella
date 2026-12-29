@@ -18,12 +18,9 @@ import {
   DownloadIcon,
   EllipsisIcon,
   FilterIcon,
-  HashIcon,
   LanguagesIcon,
   ListTreeIcon,
   PlayIcon,
-  SparklesIcon,
-  UserIcon,
   XIcon,
 } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
@@ -48,7 +45,6 @@ import {
   ViewToolbarSelectTrigger,
 } from "@stll/ui/view-toolbar";
 import { ViewToolbarChip, ViewToolbarChips } from "@stll/ui/view-toolbar-shell";
-import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
 import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
 import { FolderExpandToggle } from "@/components/file-tree/folder-expand-toggle";
@@ -56,9 +52,8 @@ import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-controls";
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
-import { getInternalPropertyId } from "@/components/workspaces/entity-utils";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
-import type { ColumnToggleGroup } from "@/components/workspaces/table/column-toggle";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { sessionFetch } from "@/lib/account/session-fetch";
@@ -81,7 +76,6 @@ import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { downloadFile } from "@/lib/utils";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
-import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
 import { workspaceOptions } from "@/lib/workspaces/queries";
 import {
   workspaceFilesOptions,
@@ -136,6 +130,8 @@ import {
   ViewToolbarDivider,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.pending";
 
+import { useMatterColumnToggleGroups } from "./matter-column-toggle-groups";
+
 const protectedRouteApi = getRouteApi("/_protected");
 
 type ViewToolbarProps = {
@@ -186,7 +182,12 @@ export const ViewToolbar = ({
   const allowAssigneeGrouping = admitsOnlyTaskKind(filters);
 
   const layoutType = view.layout.type;
+  const mayUpdate = usePermissions({ view: ["update"] });
+  const readOnlyFiles = layoutType === "filesystem" && !mayUpdate;
   const handleUpdate = (layout: ViewLayoutPatch) => {
+    if (readOnlyFiles) {
+      return;
+    }
     updateView.mutate({ viewId: view.id, layout });
   };
   const columnToggleGroups = useMatterColumnToggleGroups(properties);
@@ -225,37 +226,39 @@ export const ViewToolbar = ({
   return (
     <>
       {hasChips && (
-        <ViewToolbarChips>
-          {filterChips}
-          <SortChips
-            onUpdate={(updatedSorts) =>
-              handleUpdate({ type: layoutType, sorts: updatedSorts })
-            }
-            properties={properties}
-            sorts={sorts}
-          />
-          {groupLabel !== null && (
-            <ViewToolbarChip>
-              <span className={TOOLBAR_GROUP_CHIP_CLASS}>
-                <ListTreeIcon className="text-muted-foreground size-3.5" />
-                <span className="text-muted-foreground font-normal">
-                  {t("workspaces.views.groupBy")}
+        <fieldset className="contents" disabled={readOnlyFiles}>
+          <ViewToolbarChips>
+            {filterChips}
+            <SortChips
+              onUpdate={(updatedSorts) =>
+                handleUpdate({ type: layoutType, sorts: updatedSorts })
+              }
+              properties={properties}
+              sorts={sorts}
+            />
+            {groupLabel !== null && (
+              <ViewToolbarChip>
+                <span className={TOOLBAR_GROUP_CHIP_CLASS}>
+                  <ListTreeIcon className="text-muted-foreground size-3.5" />
+                  <span className="text-muted-foreground font-normal">
+                    {t("workspaces.views.groupBy")}
+                  </span>
+                  {groupLabel}
                 </span>
-                {groupLabel}
-              </span>
-              <Button
-                aria-label={`${t("common.remove")} ${t("workspaces.views.groupBy")} ${groupLabel}`}
-                onClick={() =>
-                  handleUpdate({ type: "table", groupByPropertyId: null })
-                }
-                size="icon-xs"
-                variant="ghost"
-              >
-                <XIcon />
-              </Button>
-            </ViewToolbarChip>
-          )}
-        </ViewToolbarChips>
+                <Button
+                  aria-label={`${t("common.remove")} ${t("workspaces.views.groupBy")} ${groupLabel}`}
+                  onClick={() =>
+                    handleUpdate({ type: "table", groupByPropertyId: null })
+                  }
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <XIcon />
+                </Button>
+              </ViewToolbarChip>
+            )}
+          </ViewToolbarChips>
+        </fieldset>
       )}
 
       <ViewToolbarChrome data-slot="workspace-view-toolbar">
@@ -281,14 +284,18 @@ export const ViewToolbar = ({
           />
         )}
 
-        {addFilter}
-        <ViewMenu
-          columnGroups={columnToggleGroups}
-          onUpdate={handleUpdate}
-          properties={properties}
-          view={view}
-          workspaceId={workspaceId}
-        />
+        {!readOnlyFiles && (
+          <>
+            {addFilter}
+            <ViewMenu
+              columnGroups={columnToggleGroups}
+              onUpdate={handleUpdate}
+              properties={properties}
+              view={view}
+              workspaceId={workspaceId}
+            />
+          </>
+        )}
 
         {view.layout.type === "kanban" && (
           <>
@@ -1114,78 +1121,6 @@ const FilesystemOrganizerAction = ({
       />
     </>
   );
-};
-
-const METADATA_COLUMNS = [
-  {
-    id: getInternalPropertyId("created-by"),
-    labelKey: "common.author",
-    icon: UserIcon,
-  },
-  {
-    id: getInternalPropertyId("updated-at"),
-    labelKey: "common.lastUpdated",
-    icon: ClockIcon,
-  },
-  {
-    id: getInternalPropertyId("version"),
-    labelKey: "common.version",
-    icon: HashIcon,
-  },
-] as const satisfies readonly {
-  id: string;
-  labelKey: TranslationKey;
-  icon: ComponentType<{ className?: string }>;
-}[];
-
-/**
- * A matter's toggleable columns: its metadata, the properties someone fills
- * in, and the ones AI answers.
- *
- * Verdict properties render as a badge inside their ASK column rather than a
- * column of their own, so they are omitted: toggling one would target a
- * column that does not exist. Their visibility follows the ASK column.
- */
-const useMatterColumnToggleGroups = (
-  properties: WorkspaceProperty[],
-): ColumnToggleGroup[] => {
-  const t = useTranslations();
-  const displayName = usePropertyDisplayName();
-  const propertyColumns = (tool: WorkspaceProperty["tool"]["type"]) =>
-    properties
-      .filter((property) => property.tool.type === tool)
-      .map((property) => ({
-        id: property.id,
-        name: displayName(property),
-        icon: <PropertyIcon type={property.content.type} />,
-      }));
-
-  return [
-    {
-      id: "metadata",
-      label: t("common.metadata"),
-      columns: METADATA_COLUMNS.map((meta) => ({
-        id: meta.id,
-        name: t(meta.labelKey),
-        icon: <meta.icon className="size-4" />,
-      })),
-    },
-    {
-      id: "properties",
-      label: t("common.properties"),
-      columns: propertyColumns("manual-input"),
-    },
-    {
-      id: "ai",
-      label: (
-        <>
-          <SparklesIcon className="me-1 inline size-3" />
-          {t("workspaces.views.aiGenerated")}
-        </>
-      ),
-      columns: propertyColumns("ai-model"),
-    },
-  ];
 };
 
 // -- Calendar controls --

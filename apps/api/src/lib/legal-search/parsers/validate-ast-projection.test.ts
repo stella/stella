@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { courtListenerValidationPolicy } from "@stll/case-law-parsers/courtlistener/validation-policy";
 import {
@@ -47,8 +47,8 @@ test("letter spacing is compared on the canonical plain text axis", () => {
   expect(result.ok).toBe(true);
 });
 
-test("canonical projection accepts letter spacing and detects lost letters", () => {
-  assertProperty(
+test("canonical projection accepts letter spacing and detects lost letters", async () => {
+  await assertProperty(
     "canonical projection accepts letter spacing and detects lost letters",
     fc.property(
       fc.array(fc.stringMatching(/^[a-z]{5,20}$/u), {
@@ -82,8 +82,8 @@ test("canonical projection accepts letter spacing and detects lost letters", () 
   );
 });
 
-test("canonical validation does not invent words across folded OCR lines", () => {
-  assertProperty(
+test("canonical validation does not invent words across folded OCR lines", async () => {
+  await assertProperty(
     "canonical validation does not invent words across folded OCR lines",
     fc.property(
       fc.uniqueArray(fc.stringMatching(/^[a-z]{5}$/u), {

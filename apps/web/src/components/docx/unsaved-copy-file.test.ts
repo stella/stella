@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -49,7 +49,7 @@ const textOf = async (file: File) =>
   );
 
 describe("the state of a document as JSON", () => {
-  test("gives every value back as it was", () => {
+  test("gives every value back as it was", async () => {
     const leaf = fc.oneof(
       fc.string(),
       fc.integer(),
@@ -74,7 +74,7 @@ describe("the state of a document as JSON", () => {
         }),
       ),
     }));
-    assertProperty(
+    await assertProperty(
       "gives every value back as it was",
       fc.property(value, (original) => {
         const stored = JSON.stringify(encodeState(original));

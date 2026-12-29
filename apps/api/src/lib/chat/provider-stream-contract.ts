@@ -32,11 +32,13 @@ import {
   spentOutputCeiling,
 } from "@/api/lib/chat/output-ceiling";
 import {
+  endsWithoutStopReason,
   recordedStopReasonOf,
   refuseTurnPausingRequest,
   unfinishedStopMessage,
   UNRECOGNIZED_STOP_REASON,
   withDecidedStopReasons,
+  withoutStopReasonMark,
 } from "@/api/lib/chat/provider-stop-reasons";
 import type { StopReasonSource } from "@/api/lib/chat/provider-stop-reasons";
 import { reasoningProvenanceForSignature } from "@/api/lib/chat/reasoning-provenance";
@@ -122,15 +124,23 @@ const isOutputCeilingStop = (chunk: RunErrorChunk): boolean =>
   isOutputCeilingStopReport(chunk);
 
 /**
- * The patched OpenRouter adapter's run error for a stream that ended with
- * no finish reason (`output-ceiling.test.ts` drives the real adapter to it).
- * Its error for an `error` finish shares the code, so the message tells the
- * two apart.
+ * The adapters' own run errors for a stream that ended with no finish
+ * reason (`missing-finish-reason.test.ts` drives every real adapter to its
+ * own). The OpenRouter adapter's error for an `error` finish shares the code,
+ * so the message tells the two apart.
  */
-const OPENROUTER_NO_FINISH_REPORT = {
-  code: "incomplete-stream",
-  message: "The provider stream ended before a finish reason.",
-} as const;
+const NO_FINISH_REPORTS = [
+  {
+    code: "incomplete-stream",
+    message:
+      "openrouter.chatStream ended before the provider sent a finish reason",
+  },
+  {
+    code: "incomplete-stream",
+    message: "Mistral stream ended before a finish reason",
+  },
+  { code: INCOMPLETE_STREAM_CODE, message: unfinishedStopMessage(null) },
+] as const;
 
 /**
  * Whether a run error says only that no stop reason arrived: the one failed
@@ -139,10 +149,9 @@ const OPENROUTER_NO_FINISH_REPORT = {
  * it spent.
  */
 const reportsNoStopReason = (chunk: RunErrorChunk): boolean =>
-  (chunk.code === OPENROUTER_NO_FINISH_REPORT.code &&
-    chunk.message === OPENROUTER_NO_FINISH_REPORT.message) ||
-  (chunk.code === INCOMPLETE_STREAM_CODE &&
-    chunk.message === unfinishedStopMessage(null));
+  NO_FINISH_REPORTS.some(
+    ({ code, message }) => chunk.code === code && chunk.message === message,
+  );
 
 type RunFinishReason = RunFinishedChunk["finishReason"];
 
@@ -152,14 +161,17 @@ type RunFinishReason = RunFinishedChunk["finishReason"];
  * answer ended, a tool call is a turn the engine continues, and a filtered
  * response is the provider's decision about the content, which spent usage
  * cannot overrule. Only a finish that says nothing about where the answer
- * ended (none reported, or a reason no table lists, which an answered step
- * also finishes as `stop`) is read as the ceiling that cut it.
+ * ended (none reported, or a reason no table lists, either of which may also
+ * finish as `stop`) is read as the ceiling that cut it.
  */
 const finishStandsAgainstCeiling = (chunk: RunFinishedChunk): boolean => {
   const reason: RunFinishReason = chunk.finishReason;
   switch (reason) {
     case "stop":
-      return recordedStopReasonOf(chunk) !== UNRECOGNIZED_STOP_REASON;
+      return (
+        !endsWithoutStopReason(chunk) &&
+        recordedStopReasonOf(chunk) !== UNRECOGNIZED_STOP_REASON
+      );
     case "tool_calls":
     case "length":
     case "content_filter":
@@ -172,6 +184,39 @@ const finishStandsAgainstCeiling = (chunk: RunFinishedChunk): boolean => {
       return panic(`Unhandled finish reason: ${String(reason)}`);
   }
 };
+
+/**
+ * `chunks` without a throw that follows its own `RUN_ERROR` (Mistral ends a
+ * failed stream with both): the event already said how the run ended, and
+ * the pass that reads it may be holding it.
+ *
+ * @yields Every chunk of `chunks`.
+ */
+async function* withoutThrowAfterRunError(
+  chunks: AsyncIterable<StreamChunk>,
+): AsyncIterable<StreamChunk> {
+  const iterator = chunks[Symbol.asyncIterator]();
+  let reported = false;
+  try {
+    while (!reported) {
+      const step = await iterator.next();
+      if (step.done === true) {
+        return;
+      }
+      yield step.value;
+      reported = step.value.type === EventType.RUN_ERROR;
+    }
+    for (;;) {
+      const step = await Result.tryPromise(async () => await iterator.next());
+      if (Result.isError(step) || step.value.done === true) {
+        return;
+      }
+      yield step.value.value;
+    }
+  } finally {
+    await iterator.return?.();
+  }
+}
 
 /**
  * A response cut off at the output ceiling, read as a `length` finish.
@@ -202,7 +247,7 @@ export const readOutputCeilingStopAsLength = async function* (
 ): AsyncIterable<StreamChunk> {
   let runIdentity: { runId: string; threadId: string } | undefined;
   let held: RunFinishedChunk | undefined;
-  for await (const chunk of chunks) {
+  for await (const chunk of withoutThrowAfterRunError(chunks)) {
     switch (chunk.type) {
       case EventType.RUN_STARTED: {
         runIdentity = { runId: chunk.runId, threadId: chunk.threadId };
@@ -235,14 +280,12 @@ export const readOutputCeilingStopAsLength = async function* (
       }
       case EventType.RUN_FINISHED: {
         if (held === undefined) {
-          if (
-            !finishStandsAgainstCeiling(chunk) &&
-            spentOutputCeiling(chunk, ceiling)
-          ) {
-            yield { ...chunk, finishReason: "length" };
-            continue;
-          }
-          break;
+          const finish = withoutStopReasonMark(chunk);
+          yield !finishStandsAgainstCeiling(chunk) &&
+          spentOutputCeiling(chunk, ceiling)
+            ? { ...finish, finishReason: "length" }
+            : finish;
+          continue;
         }
         if (held.usage === undefined && chunk.usage !== undefined) {
           held = { ...held, usage: chunk.usage };

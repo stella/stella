@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# fájl} other {# fájl}}",
       "matchingFileCount": "{count, plural, one {# egyező fájl} other {# egyező fájl}}",
       "moveToRoot": "Húzza ide a gyökérszintre helyezéshez",
-      "newSubfolder": "Új almappa"
+      "newSubfolder": "Új almappa",
+      "sharedColumns": "A módosításokat a nézet minden felhasználója látja.",
+      "standardColumns": "Alapértelmezett oszlopok használata"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1264,6 @@
         },
         "runCount": "{count, plural, one {# tevékenység} other {# tevékenység}}",
         "sources": {
-          "chat": "Csevegés",
           "mcp": "Csatlakoztatott eszköz"
         },
         "targetDeleted": "törölve",

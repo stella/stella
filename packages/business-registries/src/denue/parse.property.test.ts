@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -46,8 +46,8 @@ const establishment = fc
   )
   .map((raw) => raw satisfies DenueRawEstablishment);
 
-test("establishments preserve identities and finite coordinates across projections", () => {
-  assertProperty(
+test("establishments preserve identities and finite coordinates across projections", async () => {
+  await assertProperty(
     "establishments preserve identities and finite coordinates across projections",
     fc.property(establishment, (raw) => {
       const output = expectRegistryOutcome(() => parseEstablishment(raw));

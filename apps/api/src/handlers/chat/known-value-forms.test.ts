@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -40,6 +40,7 @@ const createBoundary = (): Extract<
   anonymizationScopeId: "workspace-A",
   excludedCanonicals: Promise.resolve([]),
   gazetteerEntries: Promise.resolve([]),
+  keeping: { type: "request" },
   historicalRedactionMap: new Map(),
   literalPlaceholderAliases: new Map(),
   organizationId: toSafeId<"organization">(
@@ -615,8 +616,8 @@ describe("the forms a thread keeps", () => {
     );
   });
 
-  test("stand beside every value found as it was written", () => {
-    assertProperty(
+  test("stand beside every value found as it was written", async () => {
+    await assertProperty(
       "stand beside every value found as it was written",
       fc.property(
         thread,

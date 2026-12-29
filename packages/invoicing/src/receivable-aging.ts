@@ -31,6 +31,10 @@ export const invoiceReceivableAging = <T extends OpenReceivable>(
   if (!totals) {
     return null;
   }
+  const dueToday: { items: T[]; amounts: MoneyTotals } = {
+    items: [],
+    amounts: new MoneyTotals(),
+  };
   const periodsWithTotals = periods.map(({ key, through }) => {
     const items: T[] = [];
     return { key, through, items, amounts: new MoneyTotals() };
@@ -44,10 +48,13 @@ export const invoiceReceivableAging = <T extends OpenReceivable>(
       return null;
     }
     const days = due.until(asOf, { largestUnit: "day" }).days;
-    if (days <= 0) {
+    if (days < 0) {
       continue;
     }
-    const period = periodsWithTotals.find(({ through }) => days <= through);
+    const period =
+      days === 0
+        ? dueToday
+        : periodsWithTotals.find(({ through }) => days <= through);
     if (!period) {
       return null;
     }
@@ -61,5 +68,9 @@ export const invoiceReceivableAging = <T extends OpenReceivable>(
       items,
       amounts: amounts.entries(),
     }));
-  return { ...totals, bands };
+  return {
+    ...totals,
+    dueToday: { items: dueToday.items, amounts: dueToday.amounts.entries() },
+    bands,
+  };
 };

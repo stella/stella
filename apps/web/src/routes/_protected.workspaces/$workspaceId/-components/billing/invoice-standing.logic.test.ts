@@ -10,6 +10,7 @@ const SENT = {
   documentType: "invoice",
   outstandingAmount: 100,
   refundLimit: null,
+  replacementIssue: null,
   settlement: { kind: "open" },
   status: "sent",
   totalAmount: 100,
@@ -90,6 +91,20 @@ describe("the step an invoice waits for", () => {
     expect(step({ ...SENT, status: "void" })).toBeNull();
   });
 
+  test.each([
+    ["ready", "finalize"],
+    ["issue_credit_note", null],
+    ["credit_the_rest", null],
+    ["correct_the_vat", null],
+  ] as const)("of a replacement that is %s is %p", (type, expected) => {
+    expect(
+      nextInvoiceStep({
+        ...may,
+        invoice: { ...SENT, status: "draft", replacementIssue: { type } },
+      }),
+    ).toBe(expected);
+  });
+
   test("is marking as sent where stella cannot email", () => {
     expect(
       nextInvoiceStep({
@@ -113,7 +128,8 @@ describe("whether an issued invoice can be taken back", () => {
     payments: [],
     creditNotes: { type: "complete", rows: [] },
     deductedBy: { type: "complete", rows: [] },
-    lines: [{ creditedLineId: null }],
+    creditNoteFinal: false,
+    creditNoteReplacement: null,
   } as const;
   const linked = (status: "draft" | "finalized" | "void") =>
     ({ type: "complete", rows: [{ status }] }) as const;
@@ -137,9 +153,15 @@ describe("whether an issued invoice can be taken back", () => {
       false,
     ],
     ["a void one deducting it", { ...FREE, deductedBy: linked("void") }, true],
+    ["work it made billable again", { ...FREE, creditNoteFinal: true }, false],
     [
-      "work it made billable again",
-      { ...FREE, lines: [{ creditedLineId: "line-1" }] },
+      "a replacement waiting for this credit",
+      { ...FREE, creditNoteReplacement: { type: "waiting" } },
+      true,
+    ],
+    [
+      "a replacement issued on this credit",
+      { ...FREE, creditNoteReplacement: { type: "issued" } },
       false,
     ],
     // Too many to list: the server decides.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   E_SBIRKA_ANCHORS,
@@ -388,12 +388,12 @@ describe("designator separators", () => {
     );
   });
 
-  test("every designator a profile's shapes allow reads back to itself", () => {
+  test("every designator a profile's shapes allow reads back to itself", async () => {
     const books = readableProfile({
       ...HUNGARIAN_STYLE,
       sectionNumberShapes: ["book-colon", "slash-capital", "superscript"],
     });
-    assertProperty(
+    await assertProperty(
       "every designator a profile's shapes allow reads back to itself",
       fc.property(
         fc.option(fc.integer({ min: 1, max: 9 }), { nil: undefined }),
@@ -509,12 +509,12 @@ describe("second review examples", () => {
     ).toContain("anchor: suffixSeparator must be a single mark");
   });
 
-  test("a printed citation resolves to the provision it was printed from", () => {
+  test("a printed citation resolves to the provision it was printed from", async () => {
     const books = readableProfile({
       ...HUNGARIAN_STYLE,
       sectionNumberShapes: ["book-colon", "slash-capital", "superscript"],
     });
-    assertProperty(
+    await assertProperty(
       "a printed citation resolves to the provision it was printed from",
       fc.property(
         fc.option(fc.integer({ min: 1, max: 9 }), { nil: undefined }),

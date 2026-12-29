@@ -120,8 +120,8 @@ describe("inline overflow invariants", () => {
     activeSeed: fc.nat(),
   });
 
-  test("every item is shown or listed once, and what shows fits", () => {
-    assertProperty(
+  test("every item is shown or listed once, and what shows fits", async () => {
+    await assertProperty(
       "every item is shown or listed once, and what shows fits",
       fc.property(
         row,

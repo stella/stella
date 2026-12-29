@@ -39,12 +39,16 @@ const group = {
   description: null,
 } satisfies OrganizationGroup;
 
-const renderGroups = (commands: GroupCommand[] | null, query = "") => {
+const renderGroups = (
+  commands: GroupCommand[] | null,
+  query = "",
+  groups: OrganizationGroup[] = [group],
+) => {
   const view = (rosterReady: boolean) => (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <TooltipProvider>
         <KnowhowGroups
-          groups={[group]}
+          groups={groups}
           rosterReady={rosterReady}
           members={members}
           searchField={{ current: null }}
@@ -202,4 +206,33 @@ test("a second click while a successful add refreshes the roster does not resend
   expect(commands).toEqual([
     { type: "addMember", groupId: group.id, userId: "karel" },
   ]);
+});
+
+test("an empty group directory opens creation directly from its heading", () => {
+  const section = renderGroups([], "", []);
+  expect(section.queryByRole("list")).toBeNull();
+  expect(
+    section.queryByText(messages.settings.organization.knowhowGroupsEmpty),
+  ).toBeNull();
+  fireEvent.click(
+    section.getByRole("button", { name: messages.inspector.groups.newGroup }),
+  );
+  expect(section.getByRole("textbox")).toBeTruthy();
+});
+
+test("there is no empty heading when groups are read-only and empty", () => {
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <KnowhowGroups
+        groups={[]}
+        rosterReady
+        members={members}
+        searchField={{ current: null }}
+        query=""
+        onClearSearch={() => undefined}
+        management={null}
+      />
+    </IntlProvider>,
+  );
+  expect(screen.queryByRole("heading")).toBeNull();
 });

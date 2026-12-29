@@ -19,15 +19,7 @@ export function UsageShell({
 }) {
   return (
     <>
-      <SettingsPageHeader
-        description={
-          <PendingText
-            barClassName="w-72 max-w-full"
-            id="settings.organization.usageDescription"
-          />
-        }
-        page="/settings/organization/usage"
-      />
+      <SettingsPageHeader page="/settings/organization/usage" />
       {children}
       <div className="space-y-6">{plans}</div>
     </>

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { QueryClient as Client } from "@tanstack/react-query";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CONTACT_TYPES } from "@stll/api-contract";

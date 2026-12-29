@@ -96,8 +96,13 @@ should recognise it without reading the name.
   coloured dot, a second wave or a new glyph in its place is a second
   language. A preview of stella is built from the parts stella is built from,
   such as `SidebarPreviewFrame`. An entry carries the icon of what it opens:
-  Matters shows `MatterIcon`, not a document. A thing keeps its word too: the
-  list of sections is "Contents" in a decision, a statute and a book. [review]
+  Matters shows `MatterIcon`, not a document.
+  **One thing, one word on every surface.** Different words must mean
+  different things. Before adding a noun, check the glossary and search
+  existing labels. The list of sections is "Contents" in a decision,
+  a statute and a book. [review]
+- **Use the page's own word.** Memory remembers. Its labels never call
+  what it remembers a note. [check: i18n:check]
 - **One glass on every surface.** `FlutedGlass` takes no artwork and no
   colour: a screen picks `calm` or `heavy`, and the dark theme shows the same
   blue rays. Where no component can draw it (a phone image, an
@@ -418,6 +423,14 @@ padding between them. Depth comes from layered semi-transparent `box-shadow`;
 backgrounds get a subtle `outline: 1px solid rgb(0 0 0 / 0.06)` edge.
 
 ## Interactions & Animations
+
+- **Reordering a list.** Use `ReorderList` and `ReorderHandle` from
+  `@stll/ui/reorder-handle`. Put six dots at the start of the row, before
+  any number. Drag by mouse or touch. A press opens Move up and Move down
+  for people who use a keyboard or prefer not to drag. Keep the active
+  row visible, announce its new position and hide the grip for a single
+  item. Do not draw separate arrow buttons.
+  [test: packages/ui/src/components/reorder-handle.dom.test.tsx]
 
 - **Right-click means the object's own actions.** An object the user
   can act on (a matter, document, message, row, card, sidebar item,

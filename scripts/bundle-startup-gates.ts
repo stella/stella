@@ -434,6 +434,11 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
     target: "packages/api-contract/src/index.ts",
     segment: "packages/api-contract/src/index.ts",
   },
+  // Every model and its capabilities: startup names a provider without them.
+  {
+    target: "@stll/ai-catalog",
+    segment: "packages/ai-catalog/src/",
+  },
   {
     target: "@stll/legal-ast",
     segment: "packages/legal-ast/src/",
@@ -444,6 +449,7 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
     segment: "packages/money/src/",
     leaves: [
       "packages/money/src/cents.ts",
+      "packages/money/src/display.ts",
       "packages/money/src/minor-unit-amount.ts",
     ],
   },

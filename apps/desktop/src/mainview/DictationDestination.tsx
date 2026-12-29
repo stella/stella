@@ -5,7 +5,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@stll/ui/badge";
-import { useMountEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
   Select,
   SelectItem,
@@ -66,10 +66,18 @@ export type CloudModelOffer = {
 };
 
 /** Reads the region's stella AI models once. */
-export const useCloudModels = (): CloudModelOffer => {
-  const [models, setModels] = useState<ModelsState>({ status: "loading" });
+export const useCloudModels = (grant: number | null = 0): CloudModelOffer => {
+  const [answer, setAnswer] = useState<{
+    grant: number;
+    value: ModelsState;
+  } | null>(null);
+  const models: ModelsState =
+    answer?.grant === grant ? answer.value : { status: "loading" };
 
-  useMountEffect(() => {
+  useExternalSyncEffect(() => {
+    if (grant === null) {
+      return undefined;
+    }
     let disposed = false;
     // A named function, not one invoked in place: an inline call is read as
     // running before the cleanup below can ever set `disposed`.
@@ -80,17 +88,19 @@ export const useCloudModels = (): CloudModelOffer => {
       if (disposed) {
         return;
       }
-      setModels(
-        Result.isOk(result) && isCloudModels(result.value)
-          ? { status: "loaded", models: result.value }
-          : { status: "failed" },
-      );
+      setAnswer({
+        grant,
+        value:
+          Result.isOk(result) && isCloudModels(result.value)
+            ? { status: "loaded", models: result.value }
+            : { status: "failed" },
+      });
     };
     void load();
     return () => {
       disposed = true;
     };
-  });
+  }, [grant]);
 
   const offered =
     models.status === "loaded" &&
@@ -181,36 +191,37 @@ export const needsDisclosure = ({ outsideRegion, retainsData }: CloudModel) =>
  *  the Transcription group. */
 export const DictationDestination = ({
   cloudModel,
-  cloudModelUnreadable = false,
+  chosen,
+  offer,
   destination,
   onDestinationChange,
   onModelChange,
 }: {
   cloudModel: string | null;
-  cloudModelUnreadable?: boolean | undefined;
+  chosen: CloudModel | null;
+  offer: CloudModelOffer;
   destination: DictationDestinationValue;
   onDestinationChange: (destination: DictationDestinationValue) => void;
   onModelChange: (modelId: string) => void;
 }) => {
   const t = useTranslations("dictation.destination");
-  const { offered, reason } = useCloudModels();
+  const { offered, reason } = offer;
   const label = (value: DictationDestinationValue) =>
     value === "local" ? t("local") : t("cloud");
-  const chosen =
-    destination === "cloud" && offered !== null
-      ? shownCloudModel(offered, cloudModel, cloudModelUnreadable)
-      : null;
   const destinationIds = settingsRowIds("dictation-destination");
   const modelIds = settingsRowIds("dictation-cloud-model");
+
+  const cloudDescription =
+    chosen === null || chosen.retainsData
+      ? t("audioLeaves")
+      : t("cloudDescription");
 
   return (
     <>
       <SettingsRow
         description={
           <>
-            {destination === "cloud"
-              ? t("cloudDescription")
-              : t("localDescription")}
+            {destination === "cloud" ? cloudDescription : t("localDescription")}
             {reason === null ? null : (
               <span className="mt-0.5 block" role="note">
                 {t(unavailableMessage(reason))}

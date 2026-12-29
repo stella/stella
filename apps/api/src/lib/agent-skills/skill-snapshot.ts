@@ -17,6 +17,7 @@ import {
   readSkillCopy,
   readSkillFolderFiles,
 } from "@/api/lib/agent-skills/skill-folder";
+import type { CallerSkillTier } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -46,6 +47,8 @@ const notFound = () =>
 export type Snapshot = {
   copyVersion: string;
   skill: typeof agentSkills.$inferSelect;
+  /** What the reader may do to the skill. */
+  tier: CallerSkillTier;
   /** SKILL.md is the skill's own row, so it has no resource id. */
   files: (FileSnapshot & {
     id?: SafeId<"agentSkillResource">;
@@ -81,7 +84,7 @@ export const readSkillSnapshot = async (
       await readSkillCopy(
         tx,
         { organizationId, skillId, state },
-        async ({ copyVersion, skill }) => {
+        async ({ copyVersion, skill, tier }) => {
           if (skill.scope === "private" && skill.userId !== userId) {
             return Result.err(notFound());
           }
@@ -102,6 +105,7 @@ export const readSkillSnapshot = async (
           return resources.map((files) => ({
             copyVersion,
             skill,
+            tier,
             files: [
               {
                 path: SKILL_FILE_NAME,

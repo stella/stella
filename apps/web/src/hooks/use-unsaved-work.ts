@@ -40,6 +40,7 @@ type UnsavedWorkSurface =
   | "document-docx-editor"
   | "file-upload"
   | "import-report"
+  | "knowledge-field"
   | "markdown-file"
   | "pdf-page-organizer"
   | "playbook-editor"
@@ -79,6 +80,7 @@ const HOLDS_TYPED_TEXT = {
   "document-docx-editor": false,
   "file-upload": false,
   "import-report": false,
+  "knowledge-field": true,
   "markdown-file": true,
   "pdf-page-organizer": false,
   "playbook-editor": true,
@@ -298,7 +300,7 @@ const shouldBlockFor = ({
  *  asked about here. */
 const asksOf = (
   options: UseUnsavedWorkOptions,
-): Exclude<OpenWork["asks"], "nothing"> | null => {
+): Exclude<OpenWork["asks"], "timed"> | null => {
   if (!isAskedBeforeSessionChange(options.surface)) {
     return null;
   }

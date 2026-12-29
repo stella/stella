@@ -578,7 +578,7 @@
             "when": "Zapněte, když text obsahuje osobní údaje a otázka nestojí na tom, kdo jsou strany. Nechte vypnuté, když jde právě o totožnost, třeba u kontroly střetu zájmů: zástupné hodnoty odeberou přesně to, na co se ptáte."
           },
           "attach": {
-            "body": "Nahraje soubor z tohoto zařízení do konverzace. Přečte se jen pro toto vlákno a nezaloží se do spisu.",
+            "body": "Nahraje soubor z tohoto zařízení do chatu. Soubor se přečte jen pro tento chat a neuloží se do spisu.",
             "title": "Připojit soubor",
             "when": "Hodí se pro jednorázový dokument, který nepotřebujete uchovat: návrh, jenž právě přišel e-mailem, sken nebo tabulku, kterou chcete jen shrnout."
           },
@@ -613,7 +613,7 @@
             "when": "Zapněte, když odpověď potřebuje živá data zvenčí. Ostatní nechte vypnuté: čím méně nástrojů je ve hře, tím užší a předvídatelnější odpověď."
           },
           "models": {
-            "body": "Přepne model jen pro tuto konverzaci. Ostatní vlákna si ponechají výchozí model nastavený pro váš pracovní prostor.",
+            "body": "Přepne model jen pro tento chat. Ostatní chaty si ponechají výchozí model nastavený pro váš pracovní prostor.",
             "title": "Který model"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Tlačítko Nahrát otevře výběr souborů; soubory můžete také přetáhnout do spisu. Z každého souboru se v tomto spisu stane dokument, který váš tým snadno najde a stella může použít při revizi.",
             "title": "Založit dokument do spisu",
-            "when": "Soubor sem nahrajte, pokud patří do spisu a má zůstat dostupný. Přímo do chatu jej přiložte jen tehdy, když slouží jako dočasný kontext pro jednu konverzaci."
+            "when": "Soubor sem nahrajte, pokud patří do spisu a má zůstat dostupný. Přímo do chatu jej přiložte jen tehdy, když slouží jako dočasný kontext pro jeden chat."
           }
         },
         "title": "Práce s dokumenty"
@@ -900,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Přidat osoby nebo skupiny",
+      "accessAdminHelp": "Spravuje přístup a může dovednost smazat.",
+      "accessAll": "Všechny dovednosti",
+      "accessAsIs": "Sdílet beze změn",
+      "accessChoose": "Vybrat dovednosti",
+      "accessEdit": "Úpravy",
+      "accessEditFirst": "Nejdřív upravit dovednost",
+      "accessEditHelp": "Upravuje, přijímá návrhy a publikuje.",
+      "accessHelp": "Platí nejvyšší úroveň, kterou člověk má. Čtení dovoluje dovednost používat a navrhovat změny, Úpravy dovolují ji měnit a zveřejňovat, Admin spravuje přístupy. Vlastníci a administrátoři organizace mají vždy úroveň Admin.",
+      "accessInherited": "Zděděno ze všech dovedností",
+      "accessNotChanged": "Přístup se nepodařilo změnit",
+      "accessOwners": "Vlastníci a správci organizace",
+      "accessPendingDraft": "Správci a editoři vidí také dřívější verze a nezveřejněný koncept.",
+      "accessThrough": "Přes {source}. Přímý přístup: {level}.",
+      "accessView": "Čtení",
+      "accessViewHelp": "Čte soubory a text, navrhuje změny.",
+      "accessWarning": "Správci a editoři vidí i dřívější verze a koncepty.",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostupná jen ve spisech jednoho klienta.",
       "availabilityClientHelp": "Použitelná jen ve spisech tohoto klienta. Později to nelze změnit.",
       "availabilityFixedHelp": "Nastaveno při vytvoření dovednosti. Nelze to změnit.",
-      "availabilityLabel": "Dostupné v",
+      "availabilityLabel": "Kde se používá",
       "availabilityMatter": "Jeden spis",
       "availabilityMatterBadgeHelp": "Dostupná jen v jednom spisu.",
       "availabilityMatterHelp": "Použitelná jen v tomto spisu. Později to nelze změnit.",
-      "availabilityOrganization": "Všichni klienti a všechny spisy",
       "availabilityTeamNeedsMatter": "Chcete-li dovednost sdílet s týmem, vyberte spis, pro který je určena. Později to nelze změnit.",
       "blindTests": {
         "addPoint": "Přidat bod",
@@ -1274,11 +1290,11 @@
       "newFolder": "Nová složka",
       "newSkill": "Nová dovednost",
       "overview": {
-        "audienceClient": "Mohou ji používat všichni, kdo mají přístup k některému spisu tohoto klienta",
-        "audienceMatter": "Mohou ji používat všichni, kdo mají přístup k jejímu spisu",
+        "audienceClient": "Lidé s přístupem k dovednosti i ke spisu tohoto klienta",
+        "audienceMatter": "Lidé s přístupem k dovednosti i ke spisu",
         "audienceNone": "Není zveřejněná, takže ji nikdo jiný nemůže používat",
         "audiencePrivate": "Můžete ji používat jen vy",
-        "audienceTeam": "Může ji používat celá kancelář",
+        "audienceTeam": "Kdo má přístup, zjistíte v nastavení",
         "byLine": "Porovnat řádek po řádku",
         "citationsAtBuild": "Citace byly zkontrolovány při vytvoření dovednosti",
         "citationsChanged": "Změněno od poslední kontroly",
@@ -1356,7 +1372,6 @@
       },
       "reviewFiles": "Zkontrolovat změny souborů",
       "scopePrivate": "Jen já",
-      "scopeTeam": "Všichni v týmu",
       "selectFiles": "Vybrat soubory",
       "selectSkillToImport": "Vyberte alespoň jednu dovednost.",
       "selectionLimit": "Najednou můžete vybrat nejvýše {count, plural, one {# dovednost} few {# dovednosti} many {# dovedností} other {# dovedností}}.",
@@ -1373,11 +1388,32 @@
         "switchOff": "Vypnout",
         "switchOn": "Zapnout",
         "who": "Kdo ji může používat",
-        "whoClient": "Kdo má přístup k některému spisu tohoto klienta",
-        "whoFixed": "Zatím to nelze změnit.",
-        "whoMatter": "Kdo má přístup k tomuto spisu",
         "whoPrivate": "Jen já",
         "whoTeam": "Celá kancelář"
+      },
+      "share": {
+        "alternativeText": "popisy obrázků pro čtečky obrazovky",
+        "asIsWarning": "Sdílí se celý soubor.",
+        "authors": "jméno autora",
+        "changes": "{count, plural, one {# sledovaná změna} few {# sledované změny} many {# sledované změny} other {# sledovaných změn}}",
+        "clean": "Bez komentářů a skrytého obsahu",
+        "clientNames": "stella v textu nehledá jména klientů.",
+        "comments": "{count, plural, one {# komentář} few {# komentáře} many {# komentáře} other {# komentářů}}",
+        "directChanged": "Přístup pro {name} se jinde změnil z „{before}“ na „{current}“. Vaše volba je „{choice}“.",
+        "embedded": "{count, plural, one {# vložený soubor} few {# vložené soubory} many {# vloženého souboru} other {# vložených souborů}}",
+        "failed": "Před sdílením znovu zkontrolujte dovednost a její soubory.",
+        "hidden": "skrytý text",
+        "keepChange": "Změnit na „{level}“",
+        "noDirect": "Bez přímého přístupu",
+        "notes": "{count, plural, one {# poznámka} few {# poznámky} many {# poznámky} other {# poznámek}}",
+        "parallelAccess": "Zde se mění jen přímý přístup. Přes {source} platí také úroveň „{level}“.",
+        "properties": "vlastnosti dokumentu",
+        "reviewAgain": "Něco se změnilo. Zkontrolujte soubory znovu.",
+        "reviewCount": "Nejdřív zkontrolujte {count, plural, one {# soubor} few {# soubory} many {# souboru} other {# souborů}}",
+        "reviewUpdated": "Kontrola se aktualizovala. Žádné soubory není třeba kontrolovat.",
+        "title": "Sdílet „{name}“",
+        "unchecked": "Soubor se nepodařilo zkontrolovat.",
+        "useCurrent": "Ponechat „{level}“"
       },
       "skippedFiles": "{count, plural, one {# soubor nebyl importován} few {# soubory nebyly importovány} other {# souborů nebylo importováno} many {# souboru nebylo importováno}}",
       "skippedReasonNotUtf8Text": "Není text v kódování UTF-8",
@@ -1661,7 +1697,7 @@
       "optionsLabel": "Možnosti",
       "outline": "Osnova",
       "pendingPane": {
-        "description": "Odpovězte na otázky v chatu. Jakmile schválíte první uložení, playbook se otevře zde a můžete ho upravovat vedle konverzace.",
+        "description": "Odpovězte na otázky v chatu. Jakmile schválíte první uložení, playbook se otevře zde a můžete ho upravovat vedle chatu.",
         "title": "Váš playbook se zobrazí zde"
       },
       "positionOfTotal": "Pozice {index} z {total}",
@@ -1804,6 +1840,7 @@
       "commandConflict": "Dovednost s tímto / příkazem už existuje",
       "commandHelp": "Napsáním v chatu spustíte tuto dovednost.",
       "commandLabel": "Příkaz v chatu (volitelné)",
+      "commandName": "Příkaz v chatu",
       "commandPlaceholder": "např. shrnout",
       "errors": {
         "commandInvalid": "Používejte pouze malá písmena, číslice, pomlčky a podtržítka"

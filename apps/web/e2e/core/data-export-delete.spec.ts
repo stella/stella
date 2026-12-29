@@ -116,6 +116,12 @@ test(
     // The activity log of the organization.
     await page.goto(ORGANIZATION_PAGE, { waitUntil: "commit" });
     await page
+      .getByRole("button", {
+        name: "Leave or delete the organization",
+        exact: true,
+      })
+      .click(ready);
+    await page
       .getByRole("button", { name: "Export activity log", exact: true })
       .click(ready);
     const activity = await downloadArchive(page, prepared.timeout);

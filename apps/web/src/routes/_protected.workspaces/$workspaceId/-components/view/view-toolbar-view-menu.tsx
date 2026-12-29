@@ -121,19 +121,21 @@ export const ViewMenu = ({
             properties={properties}
           />
         )}
-        <MenuSub>
-          <MenuSubTrigger>
-            <Columns3Icon />
-            <span className="flex-1">{t("common.columns")}</span>
-          </MenuSubTrigger>
-          <MenuSubPopup>
-            <ColumnToggleItems
-              groups={columnGroups}
-              hidden={hiddenProperties}
-              onChange={(next) => onUpdate({ type, hiddenProperties: next })}
-            />
-          </MenuSubPopup>
-        </MenuSub>
+        {type !== "filesystem" && (
+          <MenuSub>
+            <MenuSubTrigger>
+              <Columns3Icon />
+              <span className="flex-1">{t("common.columns")}</span>
+            </MenuSubTrigger>
+            <MenuSubPopup>
+              <ColumnToggleItems
+                groups={columnGroups}
+                hidden={hiddenProperties}
+                onChange={(next) => onUpdate({ type, hiddenProperties: next })}
+              />
+            </MenuSubPopup>
+          </MenuSub>
+        )}
         {isTableView(view) && (
           <div
             className={cn(phoneList && "max-md:portrait:pointer-coarse:hidden")}

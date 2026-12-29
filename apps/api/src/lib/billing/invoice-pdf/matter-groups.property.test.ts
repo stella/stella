@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -29,8 +29,8 @@ const line = fc
       }) satisfies RenderInvoicePdfOptions["invoice"]["lines"][number],
   );
 
-test("matter shares partition every invoice line and preserve invoice totals", () => {
-  assertProperty(
+test("matter shares partition every invoice line and preserve invoice totals", async () => {
+  await assertProperty(
     "matter shares partition every invoice line and preserve invoice totals",
     fc.property(fc.array(line, { maxLength: 50 }), (lines) => {
       const groups = groupInvoiceLinesByMatter(lines);

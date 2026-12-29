@@ -1,7 +1,7 @@
 /** Every act, decision and book here is invented. */
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createStatutePath } from "@stll/api-contract/statute-route";
 import { assertProperty } from "@stll/property-testing";

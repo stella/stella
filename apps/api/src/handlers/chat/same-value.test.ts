@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
 import { createReviewerBridge, executeFolioToolCall } from "@stll/folio-agents";
@@ -194,7 +194,7 @@ describe("a value", () => {
     ]);
   });
 
-  test("is found whichever other values are known", () => {
+  test("is found whichever other values are known", async () => {
     const words = ["von", "Hollensteiner", "Harbourline", "s.r.o.", "a", "12"];
     const written = [
       (word: string) => word,
@@ -211,7 +211,7 @@ describe("a value", () => {
       fc.constantFrom(...written),
     );
     const gap = fc.constantFrom(" ", "\u00A0", "  ", "\u200B");
-    assertProperty(
+    await assertProperty(
       "is found whichever other values are known",
       fc.property(
         fc.array(fc.tuple(word, gap), { maxLength: 6, minLength: 1 }),
@@ -247,10 +247,10 @@ describe("a value", () => {
     );
   });
 
-  test("is found whole, whichever values it shares its words with", () => {
+  test("is found whole, whichever values it shares its words with", async () => {
     const words = ["Harbourline", "Vrbický", "Ryšánek", "O'Connor", "s.r.o."];
     const part = fc.tuple(fc.nat({ max: 5 }), fc.integer({ max: 3, min: 1 }));
-    assertProperty(
+    await assertProperty(
       "is found whole, whichever values it shares its words with",
       fc.property(
         fc.array(fc.constantFrom(...words), { maxLength: 6, minLength: 2 }),
@@ -307,8 +307,8 @@ describe("a text", () => {
     }
   });
 
-  test("is read as a value is", () => {
-    assertProperty(
+  test("is read as a value is", async () => {
+    await assertProperty(
       "is read as a value is",
       fc.property(passage, (text) => {
         expect(inSmallLetters(readTextOf(text).text)).toBe(valueKey(text));
@@ -319,12 +319,12 @@ describe("a text", () => {
     );
   });
 
-  test("holds a value where it writes its key", () => {
+  test("holds a value where it writes its key", async () => {
     // A mark is found with the character it stands on.
     const opens = (read: string, key: string) =>
       read.startsWith(key) ||
       (/^\p{M}/u.test(key) && read.replace(/^./su, "").startsWith(key));
-    assertProperty(
+    await assertProperty(
       "holds a value where it writes its key",
       fc.property(
         passage,
@@ -348,11 +348,17 @@ describe("a text", () => {
           }
         },
       ),
+      {
+        examples: [
+          ["\u1112\u1161\u11AB\u2019\u0301", ["\u0301", ""]],
+          ["a\u00AD\u0301", ["a"]],
+        ],
+      },
     );
   });
 
-  test("holds every value written as it is", () => {
-    assertProperty(
+  test("holds every value written as it is", async () => {
+    await assertProperty(
       "holds every value written as it is",
       fc.property(passage, passage, passage, (before, value, after) => {
         fc.pre(/^[\p{L}\p{N}].*[\p{L}\p{N}]$/su.test(value));

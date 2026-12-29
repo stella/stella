@@ -1,7 +1,7 @@
 import { EventType, type StreamChunk } from "@tanstack/ai";
 import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -198,6 +198,7 @@ const codex =
       ...EXITED,
       pid: 1,
       request: unused,
+      requestWhile: unused,
       notify: unused,
       respond: (_id, answer) => {
         answers.push(answer);
@@ -1190,8 +1191,8 @@ describe("what a change does to its files", () => {
   const lineCount = (text: string) =>
     text.length - text.replaceAll("\n", "").length + 1;
 
-  test("a change shows every line or counts it, whatever else it changes", () => {
-    assertProperty(
+  test("a change shows every line or counts it, whatever else it changes", async () => {
+    await assertProperty(
       "a change shows every line or counts it, whatever else it changes",
       fc.property(
         fc.array(
@@ -1360,8 +1361,8 @@ const diskOf = ({ root, pathApi }: (typeof DISKS)[number]): Disk => ({
 });
 
 describe("a path", () => {
-  test("an approval path leads where its system walks it", () => {
-    assertProperty(
+  test("an approval path leads where its system walks it", async () => {
+    await assertProperty(
       "an approval path leads where its system walks it",
       fc.property(
         fc.constantFrom(...DISKS),
@@ -1500,6 +1501,7 @@ describe("a request for more access", () => {
       ...EXITED,
       pid: 1,
       request: unused,
+      requestWhile: unused,
       notify: unused,
       respond: (_id, answer) => {
         answers.push(answer);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { load } from "@stll/html";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -36,8 +36,8 @@ const blocksFor = (text: string): Block[] => [
   },
 ];
 
-test("validation normalization matches with and without a supplied document", () => {
-  assertProperty(
+test("validation normalization matches with and without a supplied document", async () => {
+  await assertProperty(
     "validation normalization matches with and without a supplied document",
     fc.property(
       fc.array(token, { minLength: 1, maxLength: 5 }),

@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BROWSER_SITE_NOTE_REFUSAL_CODE,

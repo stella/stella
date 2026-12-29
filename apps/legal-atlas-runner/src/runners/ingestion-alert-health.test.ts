@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CYCLE_OUTCOME,
@@ -263,8 +263,8 @@ describe("ingestion paging disposition", () => {
     });
   });
 
-  test("ingestion health sequences preserve capture, paging and latest-cause invariants", () => {
-    assertProperty(
+  test("ingestion health sequences preserve capture, paging and latest-cause invariants", async () => {
+    await assertProperty(
       "ingestion health sequences preserve capture, paging and latest-cause invariants",
       fc.property(
         fc.array(

@@ -1,0 +1,4 @@
+{
+  "add-column": "The new columns on clauses and clause_versions are nullable with no default. Adding them changes only the catalog, without a table rewrite. ACCESS EXCLUSIVE lasts until commit. The DDL transaction uses a 1s lock timeout and a 5s statement timeout.",
+  "add-foreign-key": "The two user references use NOT VALID to avoid scanning existing rows while holding SHARE ROW EXCLUSIVE on the referenced table. Writers can be blocked until commit. Lock acquisition is limited to 1s and each statement to 5s. The online repair validates both references separately."
+}

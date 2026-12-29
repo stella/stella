@@ -1,9 +1,3 @@
-/**
- * create --source cz-ns --file ids.txt --stop-after N [--apply]
- * restore --run UUID [--file ids.txt] [--apply]
- * stop --run UUID [--apply]: ends a paused or active run for good
- * run | report [--ids] | restore-check --run UUID
- */
 import { panic } from "better-result";
 import { parseArgs } from "node:util";
 
@@ -31,6 +25,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "../src/lib/case-law/maintenance-lane";
+import { replayDisabledFor } from "../src/lib/case-law/replay-policy";
 import { schedulerBackfillConfig } from "../src/lib/scheduler/backfill-config";
 
 registerPublisherRequestGate(offlineGate);
@@ -59,12 +54,33 @@ async function main() {
       "stop-after": { type: "string" },
       apply: { type: "boolean" },
       run: { type: "string" },
+      help: { type: "boolean" },
       ids: { type: "boolean" },
     },
   });
+  if (values.help) {
+    process.stdout
+      .write(`Checked reread requires background replay off for the source.
+create --source cz-ns --file ids.txt --stop-after N [--apply]
+run --run UUID [--apply]
+stop --run UUID [--apply]
+restore --run UUID [--file ids.txt] [--apply]
+report --run UUID [--ids]
+restore-check --run UUID
+Without --apply, changes are previewed only. Stop ends the run permanently.
+`);
+    return 0;
+  }
+  if (
+    (mode === "create" || mode === "run") &&
+    !replayDisabledFor(czNsAdapter.key)
+  ) {
+    output({ reason: "background_replay_enabled", source: czNsAdapter.key });
+    return 1;
+  }
   if (
     extra.length ||
-    (values.apply && !["create", "restore", "stop"].includes(mode ?? ""))
+    (values.apply && !["create", "restore", "stop", "run"].includes(mode ?? ""))
   ) {
     return 1;
   }
@@ -103,6 +119,7 @@ async function main() {
           { scopedDb, sourceId, corpus },
           {
             decisionIds,
+            progress: output,
             stopAfter,
             signal: stop.signal,
             apply: !!values.apply,
@@ -115,25 +132,25 @@ async function main() {
       values.run?.toLowerCase() ?? panic("Missing run"),
     );
     const sourceId = await sourceForList(scopedDb, runId);
+    // Only the maintenance handle can read the audit receipts.
+    const maintenance = rootDb.transaction;
     const ctx = { scopedDb, sourceId, corpus };
     switch (mode ?? "") {
       case "report": {
-        const report = await reportList(scopedDb, runId, !!values.ids);
+        const report = await reportList(maintenance, runId, !!values.ids);
         stop.signal.throwIfAborted();
         output(report);
         return 0;
       }
       case "stop":
-        output(
-          await stopList(
-            { scopedDb, maintenance: rootDb.transaction },
-            runId,
-            !!values.apply,
-          ),
-        );
+        output(await stopList({ maintenance }, runId, !!values.apply));
         return 0;
       case "restore-check":
-        for await (const row of restoreCheck(ctx, runId, stop.signal)) {
+        for await (const row of restoreCheck(
+          { ...ctx, scopedDb: maintenance },
+          runId,
+          stop.signal,
+        )) {
           stop.signal.throwIfAborted();
           output(row);
         }
@@ -141,6 +158,13 @@ async function main() {
         return 0;
       case "restore":
       case "run": {
+        if (mode === "run" && !values.apply) {
+          output({
+            runId,
+            ...(await reportList(maintenance, runId, true)),
+          });
+          return 0;
+        }
         const config = schedulerBackfillConfig();
         const read = createDatabaseLoadVerdictReader({
           db: rootDb,
@@ -150,7 +174,7 @@ async function main() {
         });
         const controls = {
           progress: output,
-          maintenance: rootDb.transaction,
+          maintenance,
           signal: stop.signal,
           clock: () => performance.now(),
           wait: async () => await sleepUntilAborted(5000, stop.signal),
@@ -173,7 +197,7 @@ async function main() {
         return 1;
     }
   };
-  if (mode !== "run" && !values.apply) {
+  if (!values.apply) {
     return await work(
       await openCaseLawReadOnlySession({ reads: "paged", signal: stop.signal }),
     );

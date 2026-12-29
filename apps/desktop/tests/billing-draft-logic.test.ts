@@ -535,8 +535,8 @@ const total = (list: readonly { start: string; end: string }[]) =>
 
 test(
   "range partitions conserve time, keep order and never overlap",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "range partitions conserve time, keep order and never overlap",
       fc.property(
         fc
@@ -782,8 +782,8 @@ const revertibleFields = fc.record({
 
 test(
   "Undo and Use original each change the card, and never both to the same result",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Undo and Use original each change the card, and never both to the same result",
       fc.property(
         revertibleFields,

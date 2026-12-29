@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldToAscii } from "@stll/text-normalize";
@@ -84,8 +84,8 @@ const valueOf = (
 ): string | null => (result.ok === true ? result.value : null);
 
 describe("values drawn from data", () => {
-  test("every value reads back through case, diacritic and punctuation noise", () => {
-    assertProperty(
+  test("every value reads back through case, diacritic and punctuation noise", async () => {
+    await assertProperty(
       "every value reads back through case, diacritic and punctuation noise",
       fc.property(vocabularyArb, fc.nat(), noiseArb, (entries, pick, noise) => {
         const entry = entries[pick % entries.length];
@@ -100,8 +100,8 @@ describe("values drawn from data", () => {
     );
   });
 
-  test("every alias reads as its entry's value through the same noise", () => {
-    assertProperty(
+  test("every alias reads as its entry's value through the same noise", async () => {
+    await assertProperty(
       "every alias reads as its entry's value through the same noise",
       fc.property(
         aliasedVocabularyArb,
@@ -120,8 +120,8 @@ describe("values drawn from data", () => {
     );
   });
 
-  test("a value with words added reads as it when no other entry fits inside", () => {
-    assertProperty(
+  test("a value with words added reads as it when no other entry fits inside", async () => {
+    await assertProperty(
       "a value with words added reads as it when no other entry fits inside",
       fc.property(
         vocabularyArb,
@@ -148,8 +148,8 @@ describe("values drawn from data", () => {
     );
   });
 
-  test("a placeholder is no value whatever the vocabulary holds", () => {
-    assertProperty(
+  test("a placeholder is no value whatever the vocabulary holds", async () => {
+    await assertProperty(
       "a placeholder is no value whatever the vocabulary holds",
       fc.property(
         vocabularyArb,

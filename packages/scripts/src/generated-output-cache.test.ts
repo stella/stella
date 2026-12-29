@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { utimesSync } from "node:fs";
+import { statSync, utimesSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -281,6 +281,124 @@ test("retains the current and most recently used successful identities", async (
     const third = await identityFor("third");
     expect(new Set(await readdir(cacheRoot))).toEqual(new Set([first, third]));
     expect(third).not.toBe(second);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const besideFixture = async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "generated-beside-"));
+  const at = (file: string) => path.join(root, file);
+  const record = "app/.cache/record.json";
+  const seen: { value: string | undefined; old: boolean }[] = [];
+  const text = async (file: string) =>
+    (await Bun.file(at(file)).exists())
+      ? await readFile(at(file), "utf-8")
+      : undefined;
+  const run = async () =>
+    withGeneratedOutputCache({
+      root,
+      name: "fixture",
+      environment: "test",
+      inputs: ["input.txt"],
+      outputs: ["generated/**/*.txt"],
+      record,
+      generateInto: async (outputRoot) => {
+        const value = (await text("input.txt")) ?? panic("Missing input");
+        // What another process reads while the new files are being made.
+        seen.push({
+          value: await text("generated/index.txt"),
+          old: await Bun.file(at("generated/parts/old.txt")).exists(),
+        });
+        const parts = path.join(outputRoot, "generated/parts");
+        await mkdir(parts, { recursive: true });
+        await writeFile(path.join(parts, "same.txt"), "same");
+        await writeFile(path.join(parts, `${value}.txt`), value);
+        await writeFile(path.join(outputRoot, "generated/index.txt"), value);
+      },
+    });
+  // What a restore by the task runner leaves: outputs and record, no store.
+  const forgetStore = async () =>
+    rm(at(".cache"), { recursive: true, force: true });
+  const inode = (file: string) => statSync(at(file)).ino;
+  await writeFile(at("input.txt"), "old");
+  await run();
+  return { at, forgetStore, inode, record, root, run, seen, text };
+};
+
+test("current outputs stay readable until new ones replace what differs", async () => {
+  const { at, forgetStore, inode, root, run, seen, text } =
+    await besideFixture();
+  try {
+    const same = inode("generated/parts/same.txt");
+    await writeFile(at("input.txt"), "new");
+    await forgetStore();
+    await run();
+    expect(seen).toEqual([
+      { value: undefined, old: false },
+      { value: "old", old: true },
+    ]);
+    expect(await text("generated/index.txt")).toBe("new");
+    expect((await readdir(at("generated/parts"))).toSorted()).toEqual([
+      "new.txt",
+      "same.txt",
+    ]);
+    expect(inode("generated/parts/same.txt")).toBe(same);
+    expect(await readdir(at(".cache/generated-output/fixture"))).toHaveLength(
+      1,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a restored record keeps its outputs without generating or writing", async () => {
+  const { forgetStore, inode, record, root, run, seen } = await besideFixture();
+  try {
+    const files = ["generated/index.txt", "generated/parts/old.txt", record];
+    const before = files.map(inode);
+    await forgetStore();
+    await run();
+    expect(seen).toHaveLength(1);
+    expect(files.map(inode)).toEqual(before);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a record never keeps outputs that differ from what it names", async () => {
+  const { at, forgetStore, record, root, run, seen, text } =
+    await besideFixture();
+  const good = (await text(record)) ?? panic("Missing record");
+  const changes: Record<string, () => Promise<void>> = {
+    "a changed output": async () =>
+      writeFile(at("generated/parts/same.txt"), "edited"),
+    "a missing output": async () => rm(at("generated/index.txt")),
+    "an extra output": async () =>
+      writeFile(at("generated/parts/extra.txt"), "extra"),
+    "a record of other inputs": async () =>
+      writeFile(
+        at(record),
+        JSON.stringify({ ...JSON.parse(good), identity: "f".repeat(64) }),
+      ),
+    "an unreadable record": async () => writeFile(at(record), "{"),
+    "no record": async () => rm(at(record)),
+  };
+  try {
+    for (const [name, change] of Object.entries(changes)) {
+      const runs = seen.length;
+      await forgetStore();
+      await change();
+      await run();
+      expect(seen.length, name).toBe(runs + 1);
+      expect(await text("generated/index.txt"), name).toBe("old");
+      expect(await text("generated/parts/same.txt"), name).toBe("same");
+      expect((await readdir(at("generated/parts"))).toSorted(), name).toEqual([
+        "old.txt",
+        "same.txt",
+      ]);
+      expect(await text(record), name).toBe(good);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

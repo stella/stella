@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -133,8 +133,8 @@ const candidate = fc.record({
   lastUsedAt: fc.nat(),
 });
 
-test("vocabulary always respects count and token budgets with unique stable terms", () => {
-  assertProperty(
+test("vocabulary always respects count and token budgets with unique stable terms", async () => {
+  await assertProperty(
     "vocabulary always respects count and token budgets with unique stable terms",
     fc.property(
       fc.array(candidate, { maxLength: 200 }),

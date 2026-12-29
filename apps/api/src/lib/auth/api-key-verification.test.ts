@@ -2,7 +2,7 @@ import { defaultKeyHasher } from "@better-auth/api-key";
 import { panic } from "better-result";
 import { afterEach, expect, mock, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 

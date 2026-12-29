@@ -242,3 +242,27 @@ test("reopening a linked plan protects every restored checkpoint, including a pa
   checkpointed({ uploadId: "reserved" });
   checkpointed({ partialId: "partial" });
 });
+
+test("linked IDs stay independent when multiple source matters join the same destination", async () => {
+  const plan = async (inputFingerprint: string) =>
+    (
+      await planLinkedRecords({
+        ...scope,
+        files: [],
+        report: ["one", "two"].map((sourceId) => ({
+          sourceId,
+          organizationId: "org",
+          status: "created",
+          reused: true,
+          workspaceId: "matter",
+          inputFingerprint,
+        })),
+        manifest: ["one", "two"].map((matterId) => ({ ...task, matterId })),
+      })
+    ).unwrap();
+  const first = await plan("a");
+  expect(first.steps).toHaveLength(2);
+  expect(first.steps[0]?.key).not.toBe(first.steps[1]?.key);
+  expect((await plan("a")).fingerprint).toBe(first.fingerprint);
+  expect((await plan("b")).fingerprint).not.toBe(first.fingerprint);
+});

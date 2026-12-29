@@ -80,7 +80,10 @@ const scenario = (audience: "organization" | "self") => {
         statements: counter.count,
         transactionRoundTrips: counter.transactions,
         responseBytes: Buffer.byteLength(JSON.stringify(response)),
-        rows: response.matters.length,
+        rows:
+          response.audience === "self"
+            ? response.purposes.length
+            : response.matters.length,
       };
     });
   };

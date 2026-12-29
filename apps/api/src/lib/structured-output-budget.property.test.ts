@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
 import type {
@@ -191,8 +191,8 @@ const TARGETS: readonly BudgetTarget[] = [
 ];
 
 describe("splitting a workflow batch for the provider's schema budget", () => {
-  test("every chunk fits its provider and the chunks partition the batch in order", () => {
-    assertProperty(
+  test("every chunk fits its provider and the chunks partition the batch in order", async () => {
+    await assertProperty(
       "every chunk fits its provider and the chunks partition the batch in order",
       fc.property(
         fc.constantFrom(...TARGETS),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -64,8 +64,8 @@ const fit = (sections: readonly Section[], maxChars: number): string =>
   });
 
 describe("a prompt fitted into a limit", () => {
-  test("fitted prompt parts keep to the limit", () => {
-    assertProperty(
+  test("fitted prompt parts keep to the limit", async () => {
+    await assertProperty(
       "fitted prompt parts keep to the limit",
       fc.property(
         fc.array(section, { maxLength: 8 }),
@@ -84,8 +84,8 @@ describe("a prompt fitted into a limit", () => {
     );
   });
 
-  test("fitted prompt parts are whole or true about what is left out", () => {
-    assertProperty(
+  test("fitted prompt parts are whole or true about what is left out", async () => {
+    await assertProperty(
       "fitted prompt parts are whole or true about what is left out",
       fc.property(
         fc.array(section, { maxLength: 8 }),

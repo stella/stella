@@ -8,7 +8,7 @@
 import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { asc, eq, getTableName, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import type { ReviewDecision } from "@stll/api-contract/review-decision";

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -139,8 +139,8 @@ describe("day calendar bounds", () => {
 });
 
 describe("day calendar grid", () => {
-  test("day calendar grid maps time to pixels and back", () => {
-    assertProperty(
+  test("day calendar grid maps time to pixels and back", async () => {
+    await assertProperty(
       "day calendar grid maps time to pixels and back",
       fc.property(
         gridArbitrary.chain((grid) =>
@@ -153,8 +153,8 @@ describe("day calendar grid", () => {
     );
   });
 
-  test("day calendar snapping is idempotent and stays inside the day", () => {
-    assertProperty(
+  test("day calendar snapping is idempotent and stays inside the day", async () => {
+    await assertProperty(
       "day calendar snapping is idempotent and stays inside the day",
       fc.property(
         gridArbitrary.chain((grid) =>
@@ -179,8 +179,8 @@ describe("day calendar grid", () => {
     );
   });
 
-  test("day calendar drag yields a clamped snapped range covering both ends", () => {
-    assertProperty(
+  test("day calendar drag yields a clamped snapped range covering both ends", async () => {
+    await assertProperty(
       "day calendar drag yields a clamped snapped range covering both ends",
       fc.property(
         gridArbitrary.chain((grid) =>
@@ -245,8 +245,8 @@ describe("day calendar grid", () => {
     }
   });
 
-  test("day calendar keyboard moves keep the duration and the day", () => {
-    assertProperty(
+  test("day calendar keyboard moves keep the duration and the day", async () => {
+    await assertProperty(
       "day calendar keyboard moves keep the duration and the day",
       fc.property(
         gridArbitrary.chain((grid) =>
@@ -334,8 +334,8 @@ const coveredMs = (ranges: readonly DayCalendarRange[]): number => {
 };
 
 describe("day calendar segment merging", () => {
-  test("day calendar merging conserves total duration and places every segment once", () => {
-    assertProperty(
+  test("day calendar merging conserves total duration and places every segment once", async () => {
+    await assertProperty(
       "day calendar merging conserves total duration and places every segment once",
       fc.property(
         segmentsArbitrary,
@@ -377,8 +377,8 @@ describe("day calendar segment merging", () => {
     );
   });
 
-  test("day calendar merged entries have unique ids", () => {
-    assertProperty(
+  test("day calendar merged entries have unique ids", async () => {
+    await assertProperty(
       "day calendar merged entries have unique ids",
       fc.property(
         segmentsArbitrary,
@@ -453,8 +453,8 @@ describe("day calendar segment merging", () => {
 });
 
 describe("day calendar overlap layout", () => {
-  test("day calendar overlapping blocks never share a lane", () => {
-    assertProperty(
+  test("day calendar overlapping blocks never share a lane", async () => {
+    await assertProperty(
       "day calendar overlapping blocks never share a lane",
       fc.property(
         fc.array(

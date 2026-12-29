@@ -35,9 +35,10 @@ import {
 } from "@/components/thread-comments";
 import { ThreadMatter } from "@/components/thread-matter";
 import { ThreadSteps } from "@/components/thread-steps";
+import { useChatFailureText } from "@/components/use-chat-failure-text";
 import { APP_VARIANT } from "@/env";
 import { FileCheckIcon, SaveIcon } from "@/icons.gen";
-import { CHAT_FAILURE_KEYS, chatFailureStepsKey } from "@/state/chat-failure";
+import { chatFailureStepsKey } from "@/state/chat-failure";
 import { deliveredFileAction } from "@/state/chat-file-save";
 import type { ChatFileDocument } from "@/state/chat-file-save";
 import type { ChatEntry, ShownFile } from "@/state/chat-messages";
@@ -141,6 +142,7 @@ export const ChatMessage = ({
       {entry.failure === undefined ? null : (
         <FailedAnswer
           failure={entry.failure}
+          provider={entry.failureProvider}
           limitResetsAt={entry.limitResetsAt}
           onRetry={onRetry}
         />
@@ -326,24 +328,31 @@ const FailedAnswer = ({
   failure,
   limitResetsAt,
   onRetry,
+  provider,
 }: {
   failure: AIErrorKind;
   limitResetsAt: string | undefined;
   onRetry: (() => void) | undefined;
+  provider: string | undefined;
 }) => {
   const t = useTranslations("chat");
+  const { reason, whereToChange } = useChatFailureText()({
+    failure,
+    provider,
+  });
   const steps = chatFailureStepsKey(failure);
   return (
     <View className="items-start gap-2">
       {limitResetsAt === undefined ? (
-        <Text variant="error">
-          {t(`failure.${CHAT_FAILURE_KEYS[failure]}`)}
-        </Text>
+        <Text variant="error">{reason}</Text>
       ) : (
         <LimitResetMessage resetsAt={limitResetsAt} />
       )}
       {steps === null ? null : (
         <Text variant="caption">{t(`localRun.${steps}`)}</Text>
+      )}
+      {whereToChange === null ? null : (
+        <Text variant="caption">{whereToChange}</Text>
       )}
       {onRetry === undefined ? null : (
         <Button onPress={onRetry} variant="outline">

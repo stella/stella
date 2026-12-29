@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -12,8 +12,8 @@ import {
   parseEuWorkIdentifier,
 } from "./eu-provision-citations";
 
-test("eu-publisher-identifier-normalization-is-a-suffix-preserving-fixed-point", () => {
-  assertProperty(
+test("eu-publisher-identifier-normalization-is-a-suffix-preserving-fixed-point", async () => {
+  await assertProperty(
     "eu-publisher-identifier-normalization-is-a-suffix-preserving-fixed-point",
     fc.property(
       fc.integer({ min: 1950, max: 2026 }),
@@ -167,8 +167,8 @@ test("unrecognized publishers and malformed identity suffixes are refused", () =
   }
 });
 
-test("eu-publisher-identities-reject-ambiguous-url-boundaries", () => {
-  assertProperty(
+test("eu-publisher-identities-reject-ambiguous-url-boundaries", async () => {
+  await assertProperty(
     "eu-publisher-identities-reject-ambiguous-url-boundaries",
     fc.property(
       fc.integer({ min: 1950, max: 2026 }),

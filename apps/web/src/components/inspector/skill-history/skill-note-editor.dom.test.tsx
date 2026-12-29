@@ -287,6 +287,7 @@ const showPage = ({ top = 100 }: { top?: number } = {}) => {
     const review = {
       actions: { drafting: null },
       authorName: () => "Ada",
+      canManage: true,
       canPropose: false,
       noteActions,
       notes,

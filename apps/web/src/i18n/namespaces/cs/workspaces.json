@@ -992,7 +992,9 @@
       "fileCount": "{count, plural, one {# soubor} few {# soubory} other {# souborů} many {# souboru}}",
       "matchingFileCount": "{count, plural, one {# odpovídající soubor} few {# odpovídající soubory} other {# odpovídajících souborů} many {# odpovídajícího souboru}}",
       "moveToRoot": "Přetáhněte sem pro přesun do kořenové úrovně",
-      "newSubfolder": "Nová podsložka"
+      "newSubfolder": "Nová podsložka",
+      "sharedColumns": "Změny uvidí všichni, kdo toto zobrazení používají.",
+      "standardColumns": "Použít standardní sloupce"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1264,6 @@
         },
         "runCount": "{count, plural, one {# aktivita} few {# aktivity} other {# aktivit} many {# aktivity}}",
         "sources": {
-          "chat": "Konverzace v chatu",
           "mcp": "Připojený nástroj"
         },
         "targetDeleted": "odstraněno",

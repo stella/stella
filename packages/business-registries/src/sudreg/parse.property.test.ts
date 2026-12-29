@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -43,8 +43,8 @@ const numericEntity = fc.oneof(
 
 test(
   "company pages preserve unrepresentable numeric entities and decode scalar values",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "company pages preserve unrepresentable numeric entities and decode scalar values",
       fc.property(numericEntity, (entity) => {
         const printed = `&#${entity.hexadecimal ? "x" : ""}${entity.digits};`;
@@ -73,8 +73,8 @@ test(
 
 test(
   "unknown named entities remain printed text",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "unknown named entities remain printed text",
       fc.property(
         fc.constantFrom("constructor", "tostring", "hasownproperty", "unknown"),
@@ -94,8 +94,8 @@ test(
 
 test(
   "HTML and address parsing always returns domain values or registry errors",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "HTML and address parsing always returns domain values or registry errors",
       fc.property(registryString, registryString, (html, id) => {
         const parsed = expectRegistryOutcome(() =>

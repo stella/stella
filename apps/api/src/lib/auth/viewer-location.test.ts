@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -159,8 +159,8 @@ describe("reading the headers CloudFront sends", () => {
     });
   });
 
-  test("never yields a place name with control characters or over 100 characters", () => {
-    assertProperty(
+  test("never yields a place name with control characters or over 100 characters", async () => {
+    await assertProperty(
       "never yields a place name with control characters or over 100 characters",
       fc.property(
         fc.string({ unit: "binary", maxLength: 160 }),
@@ -210,8 +210,8 @@ describe("viewer-sent location headers", () => {
     ).toEqual({ type: "unknown" });
   });
 
-  test("a viewer-sent cloudfront-viewer header in any case and position makes the location unknown", () => {
-    assertProperty(
+  test("a viewer-sent cloudfront-viewer header in any case and position makes the location unknown", async () => {
+    await assertProperty(
       "a viewer-sent cloudfront-viewer header in any case and position makes the location unknown",
       fc.property(
         fc.constantFrom(...VIEWER_HEADER_NAMES),

@@ -1,6 +1,6 @@
 import { Ajv } from "ajv";
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -312,9 +312,9 @@ describe("Valibot-backed MCP tool definitions", () => {
     },
   );
 
-  test("compacted output schemas accept exactly what the uncompacted projection accepts", () => {
+  test("compacted output schemas accept exactly what the uncompacted projection accepts", async () => {
     const validator = createWireSchemaValidator();
-    assertProperty(
+    await assertProperty(
       "compacted output schemas accept exactly what the uncompacted projection accepts",
       fc.property(
         outputSourceArbitrary.chain((source) => {

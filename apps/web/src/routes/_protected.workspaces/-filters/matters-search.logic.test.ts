@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
@@ -168,8 +168,8 @@ it("matches malformed matter fields by replacement scalar without matching emoji
   );
 });
 
-it("matter search filters keep exactly the records a field of which matches", () => {
-  assertProperty(
+it("matter search filters keep exactly the records a field of which matches", async () => {
+  await assertProperty(
     "matter search filters keep exactly the records a field of which matches",
     fc.property(
       fc.array(

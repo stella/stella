@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
 import { assertProperty } from "@stll/property-testing";

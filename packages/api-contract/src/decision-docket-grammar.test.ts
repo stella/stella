@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Arbitrary } from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
@@ -607,8 +607,8 @@ describe("declared decision docket grammars", () => {
 
   for (const grammar of Object.values(DECISION_DOCKET_GRAMMARS)) {
     describe(grammar.jurisdiction, () => {
-      test("format is a parse fixed point", () => {
-        assertProperty(
+      test("format is a parse fixed point", async () => {
+        await assertProperty(
           "format is a parse fixed point",
           fc.property(
             canonicalDocketArbitraries[grammar.jurisdiction],
@@ -735,8 +735,8 @@ describe("Slovak Constitutional Court dockets", () => {
     }
   });
 
-  test("every accepted spelling of one docket normalizes to one key", () => {
-    assertProperty(
+  test("every accepted spelling of one docket normalizes to one key", async () => {
+    await assertProperty(
       "every accepted spelling of one docket normalizes to one key",
       fc.property(
         fc.constantFrom("I", "II", "III", "IV", "PL"),
@@ -778,8 +778,8 @@ describe("stored dockets", () => {
 
   for (const grammar of Object.values(DECISION_DOCKET_GRAMMARS)) {
     describe(grammar.jurisdiction, () => {
-      test("docket with a trailing part marker trims to the docket", () => {
-        assertProperty(
+      test("docket with a trailing part marker trims to the docket", async () => {
+        await assertProperty(
           "docket with a trailing part marker trims to the docket",
           fc.property(
             canonicalDocketArbitraries[grammar.jurisdiction],

@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MATTER_VISIBILITIES } from "@stll/api-contract/matter-visibility";
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";

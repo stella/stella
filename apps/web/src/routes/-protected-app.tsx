@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useMatch } from "@tanstack/react-router";
+import { useMatch, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -60,7 +60,10 @@ import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-
 import { KeyboardShortcutsDialog } from "@/components/keyboard-shortcuts-dialog";
 import { NotificationBell } from "@/components/notification-bell";
 import { QuickEntry } from "@/components/quick-entry";
-import { AIAvailabilityProvider } from "@/components/require-ai-key";
+import {
+  AIAvailabilityProvider,
+  useMayChangeAISettings,
+} from "@/components/require-ai-key";
 import { SelfhostUpdateBanner } from "@/components/selfhost-update-banner";
 import { ShortcutEchoHud } from "@/components/shortcut-echo-hud";
 import {
@@ -87,6 +90,7 @@ import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActionsSlot } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
+import { setAISettingsWay } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -302,6 +306,7 @@ const ProtectedAppFrameInner = ({
             <AIAvailabilityProvider>
               <ChatEditorProvider>
                 <GlobalChatMentionRegistration />
+                <AISettingsWay />
                 <PlaybookPaneLeaveConfirmation />
                 <MarkdownDraftLeaveConfirmation />
                 <DragAndDropLiveRegion />
@@ -355,6 +360,26 @@ const ProtectedAppFrameInner = ({
 
 function GlobalChatMentionRegistration() {
   useGlobalChatMentionRegistration();
+
+  return null;
+}
+
+/** Gives notices, which show outside this frame, the way to the AI settings. */
+function AISettingsWay() {
+  const navigate = useNavigate();
+  const mayChangeSettings = useMayChangeAISettings();
+  useExternalSyncEffect(() => {
+    if (!mayChangeSettings) {
+      return undefined;
+    }
+    setAISettingsWay(() =>
+      detached(
+        navigate({ to: "/settings/organization/ai" }),
+        "protected-app.open-ai-settings",
+      ),
+    );
+    return () => setAISettingsWay(null);
+  }, [mayChangeSettings, navigate]);
 
   return null;
 }

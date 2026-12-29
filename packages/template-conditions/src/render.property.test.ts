@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -74,8 +74,8 @@ const writable = (
   );
 
 describe("rendering a marker the scanner reads back", () => {
-  test("a value marker round-trips through the classifier", () => {
-    assertProperty(
+  test("a value marker round-trips through the classifier", async () => {
+    await assertProperty(
       "a value marker round-trips through the classifier",
       fc.property(path, chain, (fieldPath, filters) => {
         fc.pre(writable(filters));
@@ -92,8 +92,8 @@ describe("rendering a marker the scanner reads back", () => {
     );
   });
 
-  test("a value marker is one scannable span in surrounding text", () => {
-    assertProperty(
+  test("a value marker is one scannable span in surrounding text", async () => {
+    await assertProperty(
       "a value marker is one scannable span in surrounding text",
       fc.property(path, chain, (fieldPath, filters) => {
         fc.pre(writable(filters));
@@ -112,9 +112,9 @@ describe("rendering a marker the scanner reads back", () => {
     );
   });
 
-  test("a loop opener round-trips with its placement prefix", () => {
+  test("a loop opener round-trips with its placement prefix", async () => {
     const prefixes: MarkerPrefix[] = ["none", "paragraph", "row"];
-    assertProperty(
+    await assertProperty(
       "a loop opener round-trips with its placement prefix",
       fc.property(
         fc.constantFrom("item", "row", "party"),
@@ -146,9 +146,9 @@ describe("rendering a marker the scanner reads back", () => {
     );
   });
 
-  test("a condition tag round-trips its boolean's chain with its placement prefix", () => {
+  test("a condition tag round-trips its boolean's chain with its placement prefix", async () => {
     const prefixes: MarkerPrefix[] = ["none", "paragraph", "row"];
-    assertProperty(
+    await assertProperty(
       "a condition tag round-trips its boolean's chain with its placement prefix",
       fc.property(
         fc.constantFrom("if" as const, "elif" as const),

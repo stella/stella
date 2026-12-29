@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import assert from "node:assert/strict";
 import * as v from "valibot";
 
@@ -1068,8 +1068,8 @@ test("compact model output still passes canonical bounds before proposals are ac
   expect(response.status).toBe(502);
 });
 
-test("billing reference mapping preserves every colliding text field", () => {
-  assertProperty(
+test("billing reference mapping preserves every colliding text field", async () => {
+  await assertProperty(
     "billing reference mapping preserves every colliding text field",
     fc.property(fc.string({ minLength: 1, maxLength: 20 }), (text) => {
       const classification = {
