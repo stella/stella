@@ -107,6 +107,7 @@ const OPAQUE_CREDENTIAL_COLUMNS = new Set([
   "sharepoint_oauth_state.state",
   "mcp_oauth_clients.registration_response",
   "business_registry_credentials.ciphertext",
+  "organization_tool_credentials.ciphertext",
   "request_idempotency_receipts.response_body",
 ]);
 

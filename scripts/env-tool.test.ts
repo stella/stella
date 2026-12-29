@@ -156,6 +156,15 @@ describe("generated environment examples", () => {
     }
   });
 
+  test("the Exa switch is internal configuration", () => {
+    expect(
+      ENV_CATALOG.find(({ name }) => name === "WEB_EXA_ENABLED"),
+    ).toMatchObject({
+      credentialKind: ENV_CREDENTIAL_KIND.notCredential,
+      exposure: ENV_EXPOSURE.internal,
+    });
+  });
+
   test("classifies every server picklist setting as internal", () => {
     const picklistEntries = ENV_CATALOG.filter(({ owner, schema }) => {
       const inner =

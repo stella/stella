@@ -10,7 +10,6 @@ import {
 import {
   createFileChatThread,
   loadResolvedThreadMessagePage,
-  loadWebSearchAvailable,
 } from "@/api/handlers/chat/file-thread-shared";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -18,6 +17,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
+import { loadWebResearchMode } from "@/api/lib/web-search/load-org-keys";
 
 const resolveFileThreadBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
@@ -60,10 +60,7 @@ const resolveFileThread = createSafeHandler(
     };
 
     const txResult = await safeDb(async (tx) => {
-      const webSearchAvailable = await loadWebSearchAvailable(
-        tx,
-        input.organizationId,
-      );
+      const webResearch = await loadWebResearchMode(tx, input.organizationId);
 
       // One indexed read both fences the unique mapping slot and resolves its
       // thread. The left join deliberately preserves a visible mapping whose
@@ -79,7 +76,7 @@ const resolveFileThread = createSafeHandler(
           userId: input.userId,
           organizationId: input.organizationId,
           orgAIConfig,
-          webSearchAvailable,
+          webResearch,
         });
 
         return {
@@ -119,7 +116,7 @@ const resolveFileThread = createSafeHandler(
         input,
         recordAuditEvent,
         orgAIConfig,
-        webSearchAvailable,
+        webResearch,
         requestedThreadId: body.threadId,
       });
     });
@@ -134,7 +131,7 @@ const resolveFileThread = createSafeHandler(
 
       const recovered = yield* Result.await(
         safeDb(async (tx) => {
-          const webSearchAvailable = await loadWebSearchAvailable(
+          const webResearch = await loadWebResearchMode(
             tx,
             input.organizationId,
           );
@@ -150,7 +147,7 @@ const resolveFileThread = createSafeHandler(
             userId: input.userId,
             organizationId: input.organizationId,
             orgAIConfig,
-            webSearchAvailable,
+            webResearch,
           });
 
           return { chatThreadId: mapping.thread.id, messagePage };

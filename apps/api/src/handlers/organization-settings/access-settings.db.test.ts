@@ -24,13 +24,21 @@ import {
   twoFactor,
   user,
 } from "@/api/db/auth-schema";
-import { auditLogs, organizationSettings } from "@/api/db/schema";
+import {
+  auditLogs,
+  organizationSettings,
+  organizationToolCredentials,
+} from "@/api/db/schema";
 import { env } from "@/api/env";
 import { organizationSettingsRoute } from "@/api/handlers/organization-settings/routes";
 import { getAiClientPolicyExemptClientIds } from "@/api/lib/auth/ai-client-connection";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
+import {
+  decryptContent,
+  encryptContent,
+  toolCredentialCipher,
+} from "@/api/lib/content-encryption";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -1124,6 +1132,113 @@ describe("what a change means for the people it reaches", () => {
     expect(await kept.json()).toMatchObject({
       code: "two_factor_setup_required",
     });
+  });
+
+  test("only administrators see service choices and key presence, without any key bytes", async () => {
+    const call = { method: "GET", path: "/tool-services" } as const;
+    expect((await send(associate, call)).status).toBe(403);
+    const response = await send(admin, call);
+    expect(response.status).toBe(200);
+    const settings = await response.json();
+    expect(settings).toMatchObject({
+      translate: {
+        selected: "deepl",
+        options: [
+          {
+            id: "deepl",
+            credential: "apiKey",
+            hasFirmKey: true,
+            sharedAvailable: false,
+            keylessAvailable: false,
+            region: null,
+            actions: [],
+          },
+        ],
+      },
+    });
+    const shown = JSON.stringify(settings);
+    expect(shown).not.toContain("dl-linden");
+    expect(shown).not.toContain("apiKeyMasked");
+    expect(shown).not.toContain("ciphertext");
+    expect(shown).not.toContain("exa");
+    expect(
+      (
+        await send(admin, {
+          method: "POST",
+          path: "/tool-services",
+          body: { job: "search", service: "exa" },
+        })
+      ).ok,
+    ).toBe(false);
+  });
+
+  test("service reads never publish firm keys to a response, log or audit", async () => {
+    const exaKey = "fake-exa";
+    const encrypted = await toolCredentialCipher(firm.id, "exa", "eu").encrypt(
+      exaKey,
+    );
+    await db.insert(organizationToolCredentials).values({
+      organizationId: firm.id,
+      supplier: "exa",
+      region: "eu",
+      ciphertext: encrypted.ciphertext,
+      iv: encrypted.iv,
+      updatedBy: admin.userId,
+    });
+    const output: string[] = [];
+    const stdout = process.stdout.write;
+    const stderr = process.stderr.write;
+    const record = (chunk: string | Uint8Array) => {
+      output.push(
+        typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk),
+      );
+      return true;
+    };
+    try {
+      await db
+        .update(organizationSettings)
+        .set({ searchService: "exa", readService: "exa" })
+        .where(eq(organizationSettings.organizationId, firm.id));
+      const { newAudits } = await observe();
+      process.stdout.write = record;
+      process.stderr.write = record;
+      for (const path of [
+        "/tool-services",
+        "/web-search-config",
+        "/deepl-config",
+        "/deepl",
+      ]) {
+        const answer = await send(admin, { method: "GET", path });
+        expect(answer.status).toBe(200);
+        output.push(await answer.text());
+      }
+      const denied = await send(associate, {
+        method: "GET",
+        path: "/tool-services",
+      });
+      expect(denied.status).toBe(403);
+      output.push(
+        await denied.text(),
+        JSON.stringify(await newAudits("firm")),
+        JSON.stringify(await newAudits("neighbour")),
+      );
+    } finally {
+      process.stdout.write = stdout;
+      process.stderr.write = stderr;
+      await db
+        .delete(organizationToolCredentials)
+        .where(eq(organizationToolCredentials.organizationId, firm.id));
+    }
+    const shown = output.join("\n");
+    for (const key of [
+      exaKey,
+      ...Object.values(FIRM_KEYS),
+      ...Object.values(NEIGHBOUR_KEYS),
+      encrypted.ciphertext.toString("base64"),
+      encrypted.ciphertext.toString("hex"),
+    ]) {
+      expect(shown.includes(key)).toBe(false);
+    }
   });
 
   test("a first key, its replacement and its deletion each take effect at once", async () => {
