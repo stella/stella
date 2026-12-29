@@ -118,7 +118,7 @@ describe("one running timer", () => {
 describe("timer refusal messages", () => {
   test("uses typed API error codes for actionable refusal messages", () => {
     for (const [code, expected] of [
-      ["narrative_required", "billing.globalTimer.narrativeRequired"],
+      ["narrative_required", "billing.quickEntry.narrativeRequired"],
       ["time_period_locked", "billing.globalTimer.periodLocked"],
       ["timer_matter_required", "billing.matterRequired"],
       ["timer_matter_inaccessible", "billing.globalTimer.matterInaccessible"],

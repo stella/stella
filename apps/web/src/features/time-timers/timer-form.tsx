@@ -15,13 +15,14 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { MissingRateNotice } from "@/components/billing/missing-rate-notice";
 import {
-  useMissingRateMessage,
+  useMissingRateFieldMessage,
   useTimeEntryRate,
 } from "@/components/billing/use-time-entry-rate";
 import type {
@@ -39,21 +40,22 @@ import {
 } from "@/components/workspaces/matter-combobox";
 import { useTimerMutation } from "@/features/time-timers/mutations";
 import { TimerError } from "@/features/time-timers/timer-error";
+import { TimerLeadTime } from "@/features/time-timers/timer-list";
 import {
   elapsedTimerSeconds,
-  formatTimerSeconds,
   type TimeTimer,
 } from "@/features/time-timers/timer.logic";
 import { useTimerStart } from "@/features/time-timers/use-timer-start";
-import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { schemaFormOptions } from "@/lib/schema";
+import { formatMinutes } from "@/lib/workspaces/format-duration";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 type TimerFormProps = {
   timer: TimeTimer | null;
   initialMatter: MatterOption | null;
+  onCancel: () => void;
   onDone: () => void;
 };
 
@@ -133,9 +135,13 @@ const StartRefusal = ({ refusal }: { refusal: string | null }) =>
     </p>
   );
 
-export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
+export const TimerForm = ({
+  timer,
+  initialMatter,
+  onCancel,
+  onDone,
+}: TimerFormProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   const user = useAuthenticatedUser();
   const id = useId();
   const [matter, setMatter] = useState(initialMatter);
@@ -165,7 +171,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
     // A timer is priced once it becomes an entry.
     billable: timer !== null && billable,
   });
-  const missingRateMessage = useMissingRateMessage();
+  const missingRateMessage = useMissingRateFieldMessage();
   const requiresNarrative =
     timer !== null && policy.data?.timeNarrativeRequired === true;
 
@@ -181,7 +187,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
           v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH),
           v.check(
             (value) => !requiresNarrative || value.trim().length > 0,
-            t("billing.globalTimer.narrativeRequired"),
+            t("billing.quickEntry.narrativeRequired"),
           ),
         ),
         matterId: v.pipe(
@@ -254,11 +260,6 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
           elapsedSeconds,
           policy.data?.timeMinimumUnitMinutes ?? 1,
         );
-  const formattedElapsed = formatTimerSeconds({
-    seconds: elapsedSeconds,
-    formatNumber: (value) =>
-      format.number(value, { minimumIntegerDigits: 2, useGrouping: false }),
-  });
 
   return (
     <Form
@@ -266,6 +267,14 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
       aria-busy={submission.pending}
       onSubmit={submission.submit}
     >
+      {timer !== null && (
+        <div className="flex items-baseline justify-between gap-4">
+          <Heading level={3} variant="section">
+            {t("common.logTime")}
+          </Heading>
+          <TimerLeadTime timer={timer} />
+        </div>
+      )}
       <BlockingFields pending={submission.pending}>
         <form.Field name="matterId">
           {(field) => (
@@ -329,7 +338,6 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
         {timer !== null && (
           <TimerConfirmSummary
             billable={billable}
-            formattedElapsed={formattedElapsed}
             id={id}
             matterId={matter?.id ?? null}
             missingRate={rate.status === "missing"}
@@ -364,7 +372,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
           <Button
             disabled={mutation.isPending}
             disabledReason={t("common.saving")}
-            onClick={onDone}
+            onClick={onCancel}
             type="button"
             variant="ghost"
           >
@@ -375,11 +383,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
             disabledReason={submitDisabledReason}
             type="submit"
           >
-            {t(
-              timer === null
-                ? "billing.startTimer"
-                : "billing.globalTimer.confirm",
-            )}
+            {t(timer === null ? "billing.startTimer" : "common.logTime")}
           </Button>
         </div>
       </BlockingFields>
@@ -389,7 +393,6 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
 
 type TimerConfirmSummaryProps = {
   id: string;
-  formattedElapsed: string;
   roundedMinutes: number;
   billable: boolean;
   matterId: string | null;
@@ -397,12 +400,11 @@ type TimerConfirmSummaryProps = {
   resolvedRate: { hourlyRate: number; currency: string } | null;
   rateFeedback: ReactNode;
   onBillableChange: (billable: boolean) => void;
-  onRetryRate: () => Promise<void>;
+  onRetryRate: (() => Promise<void>) | null;
 };
 
 const TimerConfirmSummary = ({
   id,
-  formattedElapsed,
   roundedMinutes,
   billable,
   matterId,
@@ -413,41 +415,38 @@ const TimerConfirmSummary = ({
   onRetryRate,
 }: TimerConfirmSummaryProps) => {
   const t = useTranslations();
-  const format = useFormatter();
 
   return (
-    <div className="border-border bg-muted/40 flex flex-col gap-2 rounded-md border p-2.5 text-xs">
-      <div className="flex items-center justify-between gap-2 tabular-nums">
-        <span className="text-muted-foreground">
-          {t("billing.globalTimer.durationSummary", {
-            elapsed: formattedElapsed,
-            billedMinutes: format.number(roundedMinutes),
-          })}
-        </span>
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            aria-describedby={missingRate ? `${id}-rate-error` : undefined}
+            aria-invalid={missingRate}
+            checked={billable}
+            id={`${id}-billable`}
+            onCheckedChange={onBillableChange}
+          />
+          <Label htmlFor={`${id}-billable`}>{t("billing.billable")}</Label>
+        </div>
         {billable && resolvedRate !== null && (
-          <span className="font-medium">
-            {formatCurrencyAmount(
-              resolvedRate.hourlyRate,
-              resolvedRate.currency,
-            )}
+          <span className="text-muted-foreground text-sm tabular-nums">
+            {[
+              t("billing.approval.billedTotal", {
+                duration: formatMinutes(roundedMinutes),
+              }),
+              `${formatCurrencyAmount(
+                resolvedRate.hourlyRate,
+                resolvedRate.currency,
+              )}${t("billing.rates.perHour")}`,
+            ].join(" · ")}
           </span>
         )}
-      </div>
-      <div className="flex items-center gap-2">
-        <Checkbox
-          aria-describedby={missingRate ? `${id}-rate-error` : undefined}
-          aria-invalid={missingRate}
-          checked={billable}
-          id={`${id}-billable`}
-          onCheckedChange={onBillableChange}
-        />
-        <Label htmlFor={`${id}-billable`}>{t("billing.billable")}</Label>
       </div>
       {missingRate && matterId !== null && (
         <MissingRateNotice
           id={`${id}-rate-error`}
           matterId={matterId}
-          onLogNonBillable={() => onBillableChange(false)}
           onRetry={onRetryRate}
           size="sm"
         />

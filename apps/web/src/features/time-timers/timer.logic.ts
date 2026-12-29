@@ -95,7 +95,7 @@ type TimerEntryRefusalCode = Extract<
 // `null` leaves a code to its general API message. Only the routes that end
 // another member's timer send those codes, and no screen here calls them.
 const TIMER_REFUSALS = {
-  narrative_required: "billing.globalTimer.narrativeRequired",
+  narrative_required: "billing.quickEntry.narrativeRequired",
   time_period_locked: "billing.globalTimer.periodLocked",
   timer_matter_required: "billing.matterRequired",
   timer_matter_inaccessible: "billing.globalTimer.matterInaccessible",

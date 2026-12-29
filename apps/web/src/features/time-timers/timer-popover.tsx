@@ -1,13 +1,17 @@
 import { useRef, useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
+import { PlusIcon } from "@stll/ui/icons";
+import type { MatterIdentity } from "@stll/ui/matter-icon";
 import { Popover, PopoverPanel, PopoverTitle } from "@stll/ui/popover";
-import { TruncatedText } from "@stll/ui/truncated-text";
+import { stellaToast } from "@stll/ui/toast";
+import { cn } from "@stll/ui/utils";
 
 import { BlockingSubmissionGroup } from "@/components/blocking-form";
 import { toMatterOption } from "@/components/workspaces/matter-combobox";
@@ -17,10 +21,15 @@ import {
   useTimerToggle,
 } from "@/features/time-timers/mutations";
 import { timeTimersOptions } from "@/features/time-timers/queries";
-import { TimerElapsed } from "@/features/time-timers/timer-elapsed";
 import { TimerError } from "@/features/time-timers/timer-error";
 import { TimerForm } from "@/features/time-timers/timer-form";
-import type { TimeTimer } from "@/features/time-timers/timer.logic";
+import {
+  LeadTimer,
+  type TimerActions,
+  TimerRow,
+  TimerSummary,
+} from "@/features/time-timers/timer-list";
+import { shownTimer, type TimeTimer } from "@/features/time-timers/timer.logic";
 import { useTimerStart } from "@/features/time-timers/use-timer-start";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
@@ -31,19 +40,8 @@ import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 type TimerPanelState =
   | { type: "list" }
   | { type: "start" }
-  | { type: "confirm"; timer: TimeTimer }
+  | { type: "log"; timer: TimeTimer }
   | { type: "discard"; timer: TimeTimer };
-
-const resolveInitialMatter = <T extends Parameters<typeof toMatterOption>[0]>(
-  matterById: Map<string, T>,
-  panel: TimerPanelState,
-) => {
-  if (panel.type !== "confirm" || panel.timer.matterId === null) {
-    return null;
-  }
-  const selectedMatter = matterById.get(panel.timer.matterId);
-  return selectedMatter ? toMatterOption(selectedMatter) : null;
-};
 
 type TimerPopoverProps = {
   /** What the panel shows first. */
@@ -78,6 +76,7 @@ export const TimerPopover = ({
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<TimerPanelState>({ type: "list" });
   const popup = useRef<HTMLDivElement>(null);
+  const mainAction = useRef<HTMLButtonElement>(null);
   const isLeftForPage = useRef(false);
 
   // Someone who closed the panel by going elsewhere on the page stays there.
@@ -118,11 +117,29 @@ export const TimerPopover = ({
         anchor={anchor}
         className="w-96 max-w-[calc(100vw-2rem)]"
         finalFocus={focusAfterClose}
+        // The first button discards; one press on opening must not lead there.
+        // `true` is the first field or button, as in the start form; a touch
+        // focuses the panel itself, which raises no keyboard.
+        initialFocus={(interaction) =>
+          interaction === "touch" ? popup.current : (mainAction.current ?? true)
+        }
         ref={popup}
         side={side}
       >
-        <PopoverTitle>{t("billing.globalTimer.title")}</PopoverTitle>
-        <TimerPanel editor={editor} onPanelChange={setPanel} panel={panel} />
+        {/* The timer leads the panel; its name is for assistive technology. */}
+        <PopoverTitle className="sr-only">
+          {t("billing.globalTimer.title")}
+        </PopoverTitle>
+        <TimerPanel
+          editor={editor}
+          mainAction={mainAction}
+          onClose={() => {
+            isLeftForPage.current = false;
+            setOpen(false);
+          }}
+          onPanelChange={setPanel}
+          panel={panel}
+        />
       </PopoverPanel>
     </Popover>
   );
@@ -130,12 +147,16 @@ export const TimerPopover = ({
 
 type TimerPanelProps = {
   editor: ReturnType<typeof useSingleFlight>;
+  mainAction: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
   onPanelChange: (panel: TimerPanelState) => void;
   panel: TimerPanelState;
 };
 
 const TimerPanel = ({
   editor,
+  mainAction,
+  onClose,
   onPanelChange: setPanel,
   panel,
 }: TimerPanelProps) => {
@@ -156,230 +177,266 @@ const TimerPanel = ({
   const start = useTimerStart();
   const canUpdate = usePermissions({ timeEntry: ["update"] });
   const canDelete = usePermissions({ timeEntry: ["delete"] });
-  const timerItems = timers.data?.pages.flatMap((page) => page.items);
+  const items = timers.data?.pages.flatMap((page) => page.items);
   const matterById = new Map(
     matters.data?.workspaces.map((matter): [string, typeof matter] => [
       matter.id,
       matter,
     ]),
   );
-  const initialMatter = resolveInitialMatter(matterById, panel);
+  const matterOf = (timer: TimeTimer) =>
+    timer.matterId === null ? undefined : matterById.get(timer.matterId);
 
-  return (
-    <>
-      {panel.type === "list" && (
+  /** Back to the timers, or out of the panel where `ended` was the last. */
+  const leaveStep = (ended?: TimeTimer) => {
+    const isAnyLeft =
+      items === undefined || items.some((timer) => timer.id !== ended?.id);
+    if (isAnyLeft) {
+      setPanel({ type: "list" });
+      return;
+    }
+    onClose();
+  };
+  const openStep = (step: TimerPanelState) => {
+    mutation.reset();
+    setPanel(step);
+  };
+
+  switch (panel.type) {
+    case "list":
+      return (
         <>
-          {timers.isPending && (
-            <p className="text-muted-foreground text-sm">
-              {t("common.loading")}
-            </p>
-          )}
-          {timers.error !== null && (
-            <div className="flex items-center gap-2">
-              <p className="text-destructive text-sm" role="alert">
-                {timers.error.message}
-              </p>
+          <TimerReadStatus matters={matters} timers={timers} />
+          <TimerList
+            actions={{
+              busyReason: commandPending ? t("common.saving") : null,
+              logDisabledReason: matters.isPending ? t("common.loading") : null,
+              onDiscard: canDelete
+                ? (timer) => openStep({ type: "discard", timer })
+                : undefined,
+              onLog:
+                canUpdate && start.type === "offered"
+                  ? (timer) => openStep({ type: "log", timer })
+                  : undefined,
+              onToggle: canUpdate ? (timer) => toggle(timer) : undefined,
+            }}
+            matterOf={matterOf}
+            error={mutation.error}
+            mainAction={mainAction}
+            timers={items ?? []}
+          >
+            {start.type === "offered" && (
               <Button
-                onClick={() => detached(timers.refetch(), "global-timer.retry")}
+                // The icon, not its box, stands on the text's edge.
+                className="-ms-2.5"
+                disabled={commandPending || start.refusal !== null}
+                disabledReason={start.refusal ?? t("common.saving")}
+                onClick={() => openStep({ type: "start" })}
                 variant="ghost"
               >
-                {t("common.retry")}
+                <PlusIcon />
+                {t("billing.startTimer")}
               </Button>
-            </div>
-          )}
-          {matters.error !== null && (
-            <p className="text-destructive text-sm" role="alert">
-              {matters.error.message}
-            </p>
-          )}
-          {timerItems?.map((timer) => {
-            const matter =
-              timer.matterId === null
-                ? undefined
-                : matterById.get(timer.matterId);
-            return (
-              <div className="flex flex-col gap-2 border-b pb-3" key={timer.id}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <BidiText className="text-sm">
-                      {timer.description || t("billing.narrativePlaceholder")}
-                    </BidiText>
-                    {matter && (
-                      <BidiText
-                        as="p"
-                        className="text-muted-foreground text-xs"
-                      >
-                        {matter.name}
-                      </BidiText>
-                    )}
-                  </div>
-                  <TimerElapsed
-                    className="shrink-0 text-sm tabular-nums"
-                    timer={timer}
-                  />
-                </div>
-                {(canUpdate || canDelete) && (
-                  <div className="flex flex-wrap gap-1">
-                    {canUpdate && (
-                      <Button
-                        className="min-h-11"
-                        disabled={commandPending}
-                        disabledReason={t("common.saving")}
-                        onClick={() => toggle(timer)}
-                        variant="ghost"
-                      >
-                        {t(
-                          timer.state === "running"
-                            ? "billing.globalTimer.pause"
-                            : "billing.globalTimer.resume",
-                        )}
-                      </Button>
-                    )}
-                    {start.type === "offered" && canUpdate && (
-                      <Button
-                        className="min-h-11"
-                        disabled={commandPending || matters.isPending}
-                        disabledReason={
-                          commandPending
-                            ? t("common.saving")
-                            : t("common.loading")
-                        }
-                        onClick={() => {
-                          mutation.reset();
-                          setPanel({ type: "confirm", timer });
-                        }}
-                        variant="outline"
-                      >
-                        {t("billing.globalTimer.confirm")}
-                      </Button>
-                    )}
-                    {canDelete && (
-                      <Button
-                        className="min-h-11"
-                        disabled={commandPending}
-                        disabledReason={t("common.saving")}
-                        onClick={() => {
-                          mutation.reset();
-                          setPanel({ type: "discard", timer });
-                        }}
-                        variant="ghost"
-                      >
-                        {t("billing.globalTimer.discard")}
-                      </Button>
-                    )}
-                  </div>
+            )}
+            {timers.hasNextPage && (
+              <Button
+                disabled={timers.isFetchingNextPage}
+                disabledReason={t("common.loading")}
+                onClick={() =>
+                  detached(timers.fetchNextPage(), "global-timer.load-more")
+                }
+                variant="ghost"
+              >
+                {t(
+                  timers.isFetchingNextPage
+                    ? "common.loading"
+                    : "common.loadMore",
                 )}
-              </div>
-            );
-          })}
-          {timers.hasNextPage && (
-            <Button
-              disabled={timers.isFetchingNextPage}
-              disabledReason={t("common.loading")}
-              onClick={() =>
-                detached(timers.fetchNextPage(), "global-timer.load-more")
-              }
-              variant="ghost"
-            >
-              {t(
-                timers.isFetchingNextPage
-                  ? "common.loading"
-                  : "common.loadMore",
-              )}
-            </Button>
-          )}
-          <TimerError error={mutation.error} />
-          {start.type === "offered" && (
-            <Button
-              disabled={commandPending || start.refusal !== null}
-              disabledReason={start.refusal ?? t("common.saving")}
-              onClick={() => setPanel({ type: "start" })}
-            >
-              {t("billing.startTimer")}
-            </Button>
-          )}
+              </Button>
+            )}
+          </TimerList>
         </>
-      )}
-      {panel.type === "discard" && (
+      );
+    case "discard":
+      return (
         <TimerDiscardConfirm
           error={mutation.error}
           isPending={commandPending}
-          matterName={
-            panel.timer.matterId
-              ? matterById.get(panel.timer.matterId)?.name
-              : undefined
-          }
+          matter={matterOf(panel.timer)}
           timer={panel.timer}
-          onCancel={() => setPanel({ type: "list" })}
+          onCancel={() => leaveStep()}
           onConfirm={() =>
             mutation.mutate(
               { type: "discard", id: panel.timer.id },
-              { onSuccess: () => setPanel({ type: "list" }) },
+              { onSuccess: () => leaveStep(panel.timer) },
             )
           }
         />
-      )}
-      {(panel.type === "start" || panel.type === "confirm") && (
+      );
+    case "start":
+      return (
         <BlockingSubmissionGroup owner={editor}>
           <TimerForm
-            key={panel.type === "confirm" ? panel.timer.id : "start"}
-            initialMatter={initialMatter}
-            timer={panel.type === "confirm" ? panel.timer : null}
+            initialMatter={null}
+            timer={null}
+            onCancel={() => leaveStep()}
             onDone={() => setPanel({ type: "list" })}
           />
         </BlockingSubmissionGroup>
+      );
+    case "log": {
+      const matter = matterOf(panel.timer);
+      return (
+        <BlockingSubmissionGroup owner={editor}>
+          <TimerForm
+            initialMatter={matter ? toMatterOption(matter) : null}
+            key={panel.timer.id}
+            timer={panel.timer}
+            onCancel={() => leaveStep()}
+            onDone={() => {
+              stellaToast.add({
+                type: "success",
+                title: t("billing.quickEntry.entrySaved"),
+              });
+              leaveStep(panel.timer);
+            }}
+          />
+        </BlockingSubmissionGroup>
+      );
+    }
+    default:
+      panel satisfies never;
+      return panic("Unknown timer panel");
+  }
+};
+
+type TimerReadStatusProps = {
+  timers: {
+    error: Error | null;
+    isPending: boolean;
+    refetch: () => Promise<unknown>;
+  };
+  matters: { error: Error | null };
+};
+
+/** Says that the timers are being read, or why they or the matters are not. */
+const TimerReadStatus = ({ timers, matters }: TimerReadStatusProps) => {
+  const t = useTranslations();
+  return (
+    <>
+      {timers.isPending && (
+        <p className="text-muted-foreground text-sm">{t("common.loading")}</p>
+      )}
+      {timers.error !== null && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-destructive text-sm" role="alert">
+            {timers.error.message}
+          </p>
+          <Button
+            className="-me-2.5"
+            onClick={() => detached(timers.refetch(), "global-timer.retry")}
+            variant="ghost"
+          >
+            {t("common.retry")}
+          </Button>
+        </div>
+      )}
+      {matters.error !== null && (
+        <p className="text-destructive text-sm" role="alert">
+          {matters.error.message}
+        </p>
       )}
     </>
   );
 };
 
-const TimerDiscardConfirm = ({
-  timer,
-  matterName,
+type TimerListProps = {
+  actions: TimerActions;
+  /** What the panel offers besides the timers, on its last line. */
+  children: ReactNode;
+  error: Error | null;
+  mainAction: RefObject<HTMLButtonElement | null>;
+  matterOf: (timer: TimeTimer) => MatterIdentity | undefined;
+  timers: TimeTimer[];
+};
+
+/** The timer the shell shows, in full, over the person's other timers. */
+const TimerList = ({
+  actions,
+  children,
   error,
-  isPending,
-  onCancel,
-  onConfirm,
-}: {
+  mainAction,
+  matterOf,
+  timers,
+}: TimerListProps) => {
+  const lead = shownTimer(timers);
+  const others = timers.filter((timer) => timer.id !== lead?.id);
+  return (
+    <div className="flex flex-col">
+      {lead !== undefined && (
+        <div className="flex flex-col gap-3 pb-4">
+          <LeadTimer
+            actions={actions}
+            mainAction={mainAction}
+            matter={matterOf(lead)}
+            timer={lead}
+          />
+          <TimerError error={error} />
+        </div>
+      )}
+      {others.length > 0 && (
+        <ul className="divide-y border-t">
+          {others.map((timer) => (
+            <TimerRow
+              actions={actions}
+              key={timer.id}
+              matter={matterOf(timer)}
+              timer={timer}
+            />
+          ))}
+        </ul>
+      )}
+      {/* The buttons bring their own height, so the edge below gives some up. */}
+      <div
+        className={cn(
+          "-mb-2 flex items-center justify-between gap-2 empty:hidden",
+          lead !== undefined && "border-t pt-2",
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
+type TimerDiscardConfirmProps = {
   timer: TimeTimer;
-  matterName: string | undefined;
+  matter: MatterIdentity | undefined;
   error: Error | null;
   isPending: boolean;
   onCancel: () => void;
   onConfirm: () => void;
-}) => {
+};
+
+const TimerDiscardConfirm = ({
+  timer,
+  matter,
+  error,
+  isPending,
+  onCancel,
+  onConfirm,
+}: TimerDiscardConfirmProps) => {
   const t = useTranslations();
-  const title =
-    matterName ?? (timer.description || t("billing.narrativePlaceholder"));
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <p className="text-sm font-medium">
+    <div className="flex flex-col gap-4">
+      <TimerSummary matter={matter} timer={timer} />
+      <div className="flex flex-col gap-1 border-t pt-4">
+        <Heading level={3} variant="label">
           {t("billing.globalTimer.discardConfirmTitle")}
-        </p>
-        <p className="text-muted-foreground text-xs text-pretty">
+        </Heading>
+        <p className="text-muted-foreground text-sm text-pretty">
           {t("billing.globalTimer.discardConfirmDescription")}
         </p>
-      </div>
-      <div className="border-border bg-muted/40 flex flex-col gap-1 rounded-md border p-2.5 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <TruncatedText className="font-medium">
-            <BidiText>{title}</BidiText>
-          </TruncatedText>
-          <TimerElapsed
-            className="shrink-0 font-mono tabular-nums"
-            timer={timer}
-          />
-        </div>
-        {timer.matterId !== null && timer.description && (
-          <TruncatedText
-            className="text-muted-foreground"
-            lines={2}
-            render={<p />}
-          >
-            <BidiText>{timer.description}</BidiText>
-          </TruncatedText>
-        )}
       </div>
       <TimerError error={error} />
       <div className="flex justify-end gap-2">

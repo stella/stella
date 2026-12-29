@@ -33,6 +33,7 @@ const { act, cleanup, fireEvent, render, waitFor, within } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { rootKeys } = await import("@/lib/account/auth-query-keys.logic");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
@@ -130,6 +131,10 @@ const mountTimer = (
     defaultOptions: { queries: { retry: false } },
   });
   queryClient.setQueryData(roleOptions.queryKey, role);
+  queryClient.setQueryData(rootKeys.activeMember, {
+    role,
+    billingAccess: false,
+  });
   queryClient.setQueryData(sessionOptions.queryKey, {
     ...MEMBER_SESSION,
     user: { ...MEMBER_SESSION.user, id: "member" },
@@ -200,7 +205,8 @@ test("a pending timer keeps its narrative through dismissal and refusal", async 
     expect(description.closest("fieldset")?.disabled).toBe(false);
   });
   fireEvent.click(view.getByRole("button", { name: messages.common.cancel }));
-  expect(view.queryByDisplayValue("Prepare hearing")).toBeNull();
+  // With no timer to go back to, the panel closes.
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
 });
 
 test("the sidebar timer does not re-render while no timer runs", async () => {
@@ -356,7 +362,7 @@ test("a confirmed timer whose reply is lost still appears once on the open times
     );
     await view.findByText(matter.name);
     const confirm = () =>
-      view.getByRole("button", { name: messages.billing.globalTimer.confirm });
+      view.getByRole("button", { name: messages.common.logTime });
     await act(async () => {
       fireEvent.click(confirm());
     });
@@ -373,9 +379,7 @@ test("a confirmed timer whose reply is lost still appears once on the open times
     };
     expect(writes).toEqual([prepare, submit]);
     fireEvent.click(confirm());
-    await within(view.getByRole("dialog")).findByRole("button", {
-      name: messages.billing.startTimer,
-    });
+    await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
     expect(writes).toEqual([prepare, submit, submit]);
     expect(view.queryByText(timer.description)).toBeNull();
     expect(view.queryByRole("alert")).toBeNull();
@@ -578,12 +582,8 @@ test.each([
     expect(view.queryByText(timer.description) === null).toBe(false);
     return;
   }
-  await within(view.getByRole("dialog")).findByRole("button", {
-    name: messages.billing.startTimer,
-  });
-  await waitFor(() =>
-    expect(view.queryByText(timer.description) === null).toBe(true),
-  );
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+  expect(view.queryByText(timer.description) === null).toBe(true);
   expect(view.queryByRole("alert")).toBeNull();
 });
 
@@ -846,12 +846,13 @@ const LEASE = {
 };
 
 /** Serves one paused timer until it is discarded, confirmed or `end`ed. */
-const serveOneTimer = () => {
+const serveOneTimer = (timer: Partial<TimeTimer> = {}) => {
   serveTimers([
     {
       ...timerAt("one", "paused", "2026-09-29T12:00:00Z"),
       matterId: LEASE.id,
       accumulatedSeconds: 1800,
+      ...timer,
     },
   ]);
   const fallback = globalThis.fetch;
@@ -904,8 +905,8 @@ const serveOneTimer = () => {
 
 type View = ReturnType<typeof mountTimer>["view"];
 
-/** Discards the only timer in the panel, then closes the panel by keyboard. */
-const discardAndClose = async (view: View) => {
+/** Discards the only timer in the panel, which closes with it. */
+const discardLast = async (view: View) => {
   const trigger = await view.findByRole("button", { name: title });
   trigger.focus();
   fireEvent.click(trigger);
@@ -914,12 +915,6 @@ const discardAndClose = async (view: View) => {
   fireEvent.click(await panel.findByRole("button", discard));
   await panel.findByText(messages.billing.globalTimer.discardConfirmTitle);
   await pressWhenEnabled(() => panel.getByRole("button", discard));
-  await panel.findByRole("button", { name: startTimer });
-  // The trigger is still there for the open panel.
-  expect(trigger.isConnected).toBe(true);
-  fireEvent.keyDown(document.activeElement ?? document.body, {
-    key: "Escape",
-  });
   await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
 };
 
@@ -927,10 +922,10 @@ const focusedLabel = () =>
   document.activeElement?.getAttribute("aria-label") ??
   document.activeElement?.textContent;
 
-test("closing the panel after the last timer returns to the play button", async () => {
+test("discarding the last timer closes the panel and returns to the play button", async () => {
   serveOneTimer();
   const { view } = mountTimer(() => undefined);
-  await discardAndClose(view);
+  await discardLast(view);
   await waitFor(() => expect(focusedLabel()).toBe(startTimer));
 });
 
@@ -939,7 +934,7 @@ test("in the rail, where the control goes, focus moves to the row's link", async
   const { view } = mountTimer(() => undefined, <TimesheetsRow />, {
     sidebarOpen: false,
   });
-  await discardAndClose(view);
+  await discardLast(view);
   await waitFor(() => expect(focusedLabel()).toBe(messages.billing.timesheets));
   expect(view.queryAllByRole("button")).toHaveLength(0);
 });
@@ -953,7 +948,7 @@ test("in the narrow header, where the chip goes, focus moves to its neighbour", 
       <TimerHeaderChip mode="chip" />
     </header>,
   );
-  await discardAndClose(view);
+  await discardLast(view);
   await waitFor(() =>
     expect(document.activeElement?.matches('[data-sidebar="trigger"]')).toBe(
       true,
@@ -1037,19 +1032,18 @@ const pressEscape = async (view: View) => {
   await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
 };
 
-test("closing the panel after confirming the last timer returns to the play button", async () => {
+test("logging the last timer closes the panel and returns to the play button", async () => {
   serveOneTimer();
   const { view } = mountTimer(() => undefined);
   fireEvent.click(await view.findByRole("button", { name: title }));
   const panel = within(await view.findByRole("dialog"));
   await panel.findByText(LEASE.name);
   const confirm = () =>
-    panel.getByRole("button", { name: messages.billing.globalTimer.confirm });
+    panel.getByRole("button", { name: messages.common.logTime });
   fireEvent.click(confirm());
   await panel.findByLabelText(messages.billing.narrative);
   await pressWhenEnabled(confirm);
-  await panel.findByRole("button", { name: startTimer });
-  await pressEscape(view);
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
   await waitFor(() => expect(focusedLabel()).toBe(startTimer));
 });
 
@@ -1185,4 +1179,92 @@ test("a press on empty space leaves no focus of its own, so it returns", async (
   });
   await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
   await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+});
+
+test("the panel leads with the running timer and keeps the others to a row", async () => {
+  const commands = serveTimers([
+    timerAt("older", "paused", "2026-09-29T12:00:00Z"),
+    timerAt("current", "running", RESUMED_AT),
+    timerAt("newer", "paused", "2026-09-29T13:00:00Z"),
+  ]);
+  const { view } = mountTimer(() => undefined);
+  fireEvent.click(await view.findByRole("button", { name: title }));
+  const dialog = await view.findByRole("dialog");
+  const panel = within(dialog);
+  await panel.findByText("current");
+  // One action in full, for the timer the panel is about.
+  expect(
+    panel.getAllByRole("button", { name: messages.common.logTime }),
+  ).toHaveLength(1);
+  // The main action ends the row; discarding stands apart at its start.
+  expect(
+    panel
+      .getAllByRole("button")
+      .slice(0, 3)
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+  ).toEqual([
+    messages.billing.globalTimer.discard,
+    pause,
+    messages.common.logTime,
+  ]);
+  await waitFor(() => expect(focusedLabel()).toBe(messages.common.logTime));
+  const rows = panel.getAllByRole("listitem");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    "older01:02:05",
+    "newer01:02:05",
+  ]);
+  const [older = panic("Expected a row")] = rows;
+  // The row's menu holds what the running timer shows as buttons.
+  fireEvent.click(
+    within(older).getByRole("button", { name: messages.common.actions }),
+  );
+  const items = await view.findAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    messages.common.logTime,
+    messages.billing.globalTimer.discard,
+  ]);
+  await act(async () => {
+    fireEvent.click(within(older).getByRole("button", { name: resume }));
+  });
+  await waitFor(() => expect(commands).toEqual(["resume older"]));
+});
+
+test("a member who cannot delete time logs another timer in one press", async () => {
+  serveTimers([
+    timerAt("current", "running", RESUMED_AT),
+    timerAt("other", "paused", "2026-09-29T13:00:00Z"),
+  ]);
+  const { view } = mountTimer(() => undefined, <TimesheetsRow />, {
+    role: "intern",
+  });
+  fireEvent.click(await view.findByRole("button", { name: title }));
+  const row = within(
+    await within(await view.findByRole("dialog")).findByRole("listitem"),
+  );
+  expect(
+    row.queryByRole("button", { name: messages.common.actions }),
+  ).toBeNull();
+  await pressWhenEnabled(() =>
+    row.getByRole("button", { name: messages.common.logTime }),
+  );
+  await view.findByLabelText(messages.billing.narrative);
+});
+
+test("the matter names a timer that has no description", async () => {
+  const { end } = serveOneTimer({ description: "" });
+  const { view, queryClient } = mountTimer(() => undefined);
+  fireEvent.click(await view.findByRole("button", { name: title }));
+  const panel = within(await view.findByRole("dialog"));
+  await panel.findByText(LEASE.name);
+  expect(
+    panel.queryByText(messages.billing.globalTimer.noDescription),
+  ).toBeNull();
+  // The timer ends elsewhere while its panel is open: starting is all there is.
+  end();
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  await waitFor(() => expect(panel.getAllByRole("button").length).toBe(1));
+  await pressWhenEnabled(() => panel.getByRole("button", { name: startTimer }));
+  await panel.findByLabelText(messages.billing.narrative);
 });

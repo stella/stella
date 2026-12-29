@@ -52,15 +52,18 @@ test(
     };
     const inPanel = (name: string) =>
       panel.getByRole("button", { name, exact: true });
-    // The innermost element that holds a timer's text and its buttons.
-    const timerRow = (description: string) =>
+    // The timer the panel leads with has its actions in full; another one is
+    // a row that keeps them in its menu.
+    const leadTimer = (description: string) =>
       panel
         .locator("div")
         .filter({ hasText: description })
         .filter({
-          has: page.getByRole("button", { name: "Confirm time", exact: true }),
+          has: page.getByRole("button", { name: "Log time", exact: true }),
         })
         .last();
+    const timerRow = (description: string) =>
+      panel.getByRole("listitem").filter({ hasText: description });
     const fillAndStart = async (matterName: string, description: string) => {
       await panel
         .getByRole("combobox", { name: "Matter", exact: true })
@@ -71,7 +74,7 @@ test(
         .fill(description);
       await inPanel("Start timer").click(ready);
       await expect(
-        timerRow(description).getByRole("button", {
+        leadTimer(description).getByRole("button", {
           name: "Pause",
           exact: true,
         }),
@@ -101,7 +104,7 @@ test(
     // The time runs on while the page is closed.
     await page.reload({ waitUntil: "commit" });
     await openTimers();
-    await expect(timerRow(DRAFTING)).toBeVisible(ready);
+    await expect(leadTimer(DRAFTING)).toBeVisible(ready);
     expect(await timerFor(lease.id)).toEqual(started);
 
     await start(deposit.name, CALL);
@@ -121,7 +124,7 @@ test(
       "the paused timer keeps the time worked",
     ).toBeLessThanOrEqual(1);
 
-    await timerRow(CALL)
+    await leadTimer(CALL)
       .getByRole("button", { name: "Discard timer", exact: true })
       .click(ready);
     await expect(
@@ -130,18 +133,18 @@ test(
       ),
     ).toBeVisible(ready);
     await inPanel("Discard timer").click(ready);
-    await expect(timerRow(DRAFTING)).toBeVisible(ready);
+    await expect(leadTimer(DRAFTING)).toBeVisible(ready);
     await expect(panel.getByText(CALL)).toHaveCount(0);
     expect(await timers()).toEqual([paused]);
 
-    await timerRow(DRAFTING)
+    await leadTimer(DRAFTING)
       .getByRole("button", { name: "Resume", exact: true })
       .click(ready);
     await expect(
-      timerRow(DRAFTING).getByRole("button", { name: "Pause", exact: true }),
+      leadTimer(DRAFTING).getByRole("button", { name: "Pause", exact: true }),
     ).toBeVisible(ready);
-    await timerRow(DRAFTING)
-      .getByRole("button", { name: "Confirm time", exact: true })
+    await leadTimer(DRAFTING)
+      .getByRole("button", { name: "Log time", exact: true })
       .click(ready);
     const narrative = panel.getByRole("textbox", {
       name: "Narrative",
@@ -149,9 +152,9 @@ test(
     });
     await expect(narrative).toHaveValue(DRAFTING, ready);
     await narrative.fill(CONFIRMED);
-    await inPanel("Confirm time").click(ready);
-    await expect(inPanel("Start timer")).toBeVisible(ready);
-    await expect(panel.getByText(CONFIRMED)).toHaveCount(0);
+    await inPanel("Log time").click(ready);
+    // The last timer takes the panel with it.
+    await expect(panel).toBeHidden(ready);
 
     expect(await timers()).toEqual([]);
     expect(await entriesOf(deposit.id)).toEqual([]);
