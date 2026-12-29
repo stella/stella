@@ -1036,6 +1036,11 @@ describe("a producing run's sender", () => {
           workspaceId: ids.wsA1,
         },
         {
+          id: ids.memberA1wsA2,
+          userId: ids.userA1,
+          workspaceId: ids.wsA2,
+        },
+        {
           id: ids.memberA2wsA2,
           userId: ids.userA2,
           workspaceId: ids.wsA2,
