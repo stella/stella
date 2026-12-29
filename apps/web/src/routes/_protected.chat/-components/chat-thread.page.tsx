@@ -1054,7 +1054,7 @@ const OpenChatThreadPage = ({
                     {messages.length > 0 && (
                       <div
                         aria-hidden="true"
-                        className="from-background pointer-events-none absolute inset-x-0 bottom-0 hidden h-5 bg-linear-to-t to-transparent group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:block"
+                        className="from-background pointer-events-none absolute inset-x-0 bottom-0 hidden h-4 bg-linear-to-t to-transparent group-has-[[role=log]>[data-overflow-y-end]]/chat-surface:block"
                         data-chat-bottom-fade=""
                       />
                     )}
