@@ -7,6 +7,7 @@ import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import type { LocalRunStepOutputView } from "@stll/api-contract/chat-local-run-step-content-view";
 import fixtures from "@stll/api-contract/chat-local-run-steps.fixtures";
 import { CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY } from "@stll/api-contract/chat-local-run-tool";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -14,6 +15,7 @@ import type {
   ChatUIMessage,
   PersistedChatMessage,
 } from "@/components/chat/chat-ui-tools";
+import { takeChatMessageRow } from "@/features/chat/chat-message-row-keys";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 
 GlobalRegistrator.register({ url: "https://app.example.test/chat/thread" });
@@ -73,9 +75,9 @@ const storedMessageSchema = v.custom<PersistedChatMessage>(
 );
 
 /** A stored turn of a local run, checked as the chat checks one it loads. */
-const turnOf = (parts: readonly object[]): ChatUIMessage => {
+const turnOf = (parts: readonly object[], id: string): ChatUIMessage => {
   const message = v.parse(storedMessageSchema, {
-    id: "message-1",
+    id,
     parts,
     role: "assistant",
   });
@@ -159,11 +161,17 @@ const removal = { command: "rm draft.md" };
 /** The thread the turn is in: a step's content is read by it. */
 const THREAD_ID = "thread-fixture";
 
+const newActivitySession = () => ({
+  reportedUnknownActivityTypes: new Set<string>(),
+});
+
 const turnTree = (
   queryClient: InstanceType<typeof QueryClient>,
   parts: readonly object[],
   isGenerating: boolean,
   showToolCalls = true,
+  id = "message-1",
+  activitySession = newActivitySession(),
 ) => (
   <ChatThreadTestRouter>
     <QueryClientProvider client={queryClient}>
@@ -177,11 +185,10 @@ const turnTree = (
                 <ChatEditorProvider>
                   <ChatThreadMessages
                     threadAnonymization={{ status: "unknown" }}
-                    activitySession={{
-                      reportedUnknownActivityTypes: new Set<string>(),
-                    }}
+                    activitySession={activitySession}
                     isGenerating={isGenerating}
-                    messages={[turnOf(parts)]}
+                    messages={[turnOf(parts, id)]}
+                    onAskUserEditAndRerun={() => undefined}
                     onAskUserSubmit={() => {}}
                     onCreateDocumentResolve={() => {}}
                     onOpenCreatedDocument={() => {}}
@@ -308,7 +315,7 @@ test("a subagent's steps show inside its group, and one waiting on the member sh
       input: removal,
       ...callMetadata(SUBAGENT),
       state: "approval-requested",
-      approval: { id: "approval_run_call-rm", needsApproval: true },
+      approval: { id: engineApprovalId("run_call-rm"), needsApproval: true },
     },
     image,
     connectorCall,
@@ -359,7 +366,10 @@ test("a finished subagent folds its steps behind its row, and opens on a click",
   queryClient.clear();
 });
 
-const agentSearch = (id: string, outcome: "allowed" | "denied" | "failed") => {
+const agentSearch = (
+  id: string,
+  outcome: "allowed" | "automatic" | "denied" | "failed",
+) => {
   const input = { query: id };
   return {
     type: "tool-call",
@@ -368,11 +378,11 @@ const agentSearch = (id: string, outcome: "allowed" | "denied" | "failed") => {
     input,
     arguments: JSON.stringify(input),
     approval: {
-      id: `request-${id}`,
-      needsApproval: true,
+      id: engineApprovalId(id),
+      needsApproval: outcome !== "automatic",
       approved: outcome !== "denied",
     },
-    ...(outcome === "allowed"
+    ...(outcome === "allowed" || outcome === "automatic"
       ? ({ state: "complete", output: { status: "completed" } } as const)
       : ({
           state: "error",
@@ -389,6 +399,7 @@ test("answered agent permissions share one count with the steps around them", as
     [
       { ...read, metadata: undefined },
       agentSearch("housing", "allowed"),
+      agentSearch("tenant", "automatic"),
       agentSearch("leases", "denied"),
       agentSearch("rent", "failed"),
       { ...image, metadata: undefined },
@@ -403,10 +414,19 @@ test("answered agent permissions share one count with the steps around them", as
     view.container.querySelector<HTMLButtonElement>(
       '[data-slot="chat-step-list"] button',
     ) ?? panic("missing steps");
-  expect(trigger.textContent).toBe("5 steps");
+  expect(trigger.textContent).toBe("6 steps");
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(trigger);
   expect(await view.findByText("housing")).toBeDefined();
+  expect(
+    view.getByRole("button", {
+      name: "Searching the web housing Done Allowed",
+    }),
+  ).toBeDefined();
+  expect(
+    view.getByRole("button", { name: "Searching the web tenant Done" }),
+  ).toBeDefined();
+  expect(view.getAllByText(messages.chat.approval.allowed)).toHaveLength(1);
   expect(view.getByText("leases")).toBeDefined();
   expect(view.getByText("rent")).toBeDefined();
   expect(view.getByText(messages.chat.approval.denied)).toBeDefined();
@@ -449,7 +469,13 @@ const uncertainWrite = (parentCallId: string | null, running = false) => ({
       ? { state: "input-complete" }
       : { state: "error", output: endedApprovedCallOutput("may-have-started") },
   }),
-  approval: { id: "approved", approved: true, needsApproval: true },
+  approval: {
+    id: engineApprovalId(
+      parentCallId ? "run_call-child-write" : "run_call-write",
+    ),
+    approved: true,
+    needsApproval: true,
+  },
 });
 
 test("stored uncertain writes open both levels and count only direct steps", async () => {
@@ -504,7 +530,7 @@ const splitRun = () => {
     state: "approval-requested",
     arguments: JSON.stringify(removal),
     input: removal,
-    approval: { id: "approval_run_call-rm", needsApproval: true },
+    approval: { id: engineApprovalId("run_call-rm"), needsApproval: true },
   };
   const failed = uncertainWrite(null);
   const answered = {
@@ -584,7 +610,7 @@ test("joining warning groups keeps only the dismissed warning folded", async () 
   const first = {
     ...failed,
     id: "run_call-first",
-    approval: { ...failed.approval, id: "approval-first" },
+    approval: { ...failed.approval, id: engineApprovalId("run_call-first") },
   };
   const { view, show, queryClient } = renderTurn([first, pending, failed], {
     showToolCalls: false,
@@ -989,5 +1015,78 @@ test("a stored turn groups by the link in each call's metadata, as the phone gro
   // A link only in a step's input names nothing: the step is on the turn.
   expect(inGroup.queryByText("ls drafts")).toBeNull();
   expect(view.getByText("ls drafts")).toBeDefined();
+  queryClient.clear();
+});
+
+test("an open group, its step and a half-typed answer survive both message ids", async () => {
+  const input = {
+    analysis: "The draft depends on the side.",
+    questions: [{ question: "Which side?", reason: "It decides the draft." }],
+  };
+  const parts = [
+    subagent(done),
+    read,
+    {
+      type: "tool-call",
+      name: "ask-user",
+      state: "complete",
+      id: "call-ask",
+      arguments: JSON.stringify(input),
+      input,
+      output: { answers: [{ answer: "Buyer", question: "Which side?" }] },
+    },
+  ];
+  const activitySession = newActivitySession();
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(
+    chatKeys.localRunStepOutput(keptKey(SUBAGENT)),
+    NOT_STORED,
+  );
+  const transcript = (id: string) =>
+    turnTree(queryClient, parts, false, false, id, activitySession);
+  const stored = "check-stored";
+  const again = "check-again";
+  const view = render(transcript(stored));
+  const toggle = (slot: string) =>
+    view.container.querySelector<HTMLButtonElement>(
+      `[data-slot="${slot}"] button[aria-expanded]`,
+    ) ?? panic("missing disclosure");
+  const group = toggle("chat-step-list");
+  await act(async () => {
+    fireEvent.click(group);
+  });
+  const nested = toggle("local-run-subagent");
+  await act(async () => {
+    fireEvent.click(nested);
+  });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Edit answers" }));
+  });
+  const field = view.getByPlaceholderText("Your answer");
+  fireEvent.change(field, { target: { value: "Sell" } });
+  takeChatMessageRow({
+    messageId: again,
+    replacedId: stored,
+    session: activitySession,
+  });
+  for (const message of [again, stored]) {
+    view.rerender(transcript(message));
+    expect(toggle("chat-step-list")).toBe(group);
+    expect(group.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle("local-run-subagent")).toBe(nested);
+    expect(nested.getAttribute("aria-expanded")).toBe("true");
+    expect(view.getByPlaceholderText("Your answer")).toHaveProperty(
+      "value",
+      "Sell",
+    );
+  }
+  // Identical call ids in an unrelated answer must not inherit these choices.
+  view.rerender(transcript("another-answer"));
+  expect(toggle("chat-step-list").getAttribute("aria-expanded")).toBe("false");
+  expect(view.queryByPlaceholderText("Your answer")).toBeNull();
+  fireEvent.click(toggle("chat-step-list"));
+  expect(toggle("local-run-subagent").getAttribute("aria-expanded")).toBe(
+    "false",
+  );
   queryClient.clear();
 });

@@ -189,14 +189,16 @@ for (const agent of ["codex", "claude-code"] as const) {
 
       // The request is declined in the transcript, as the member's own Deny
       // would decline it, and the message follows it in the same answer.
-      await expect(
-        transcript(page).getByRole("img", { name: "Denied" }),
-      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
       await expect(transcript(page)).toContainText(
         "Left the draft and checked the annex.",
         { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
       );
       await expectSteeredInAnswer(page);
+      await expect(
+        transcript(page)
+          .locator('[data-slot="chat-step-list"]')
+          .getByText("Denied", { exact: true }),
+      ).toBeVisible();
       await expect(
         transcript(page).getByRole("button", { name: "Allow once" }),
       ).toHaveCount(0);

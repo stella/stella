@@ -30,7 +30,12 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronRightIcon, CircleHelpIcon, GlobeIcon } from "@stll/ui/icons";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CircleHelpIcon,
+  GlobeIcon,
+} from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { StatusMark } from "@stll/ui/status-mark";
 import type { StatusMarkStatus } from "@stll/ui/status-mark";
@@ -41,6 +46,7 @@ import { CHAT_PENDING_TEXT_CLASS } from "@/components/chat/chat-pending-text";
 import {
   type ChatToolCallPart,
   type HarnessChatToolCallPart,
+  isApprovalPart,
   isRunningToolPart,
   LOCAL_RUN_TITLE_KEYS,
 } from "@/components/chat/chat-ui-tools";
@@ -615,6 +621,13 @@ const ToolCallCardComponent = ({
       : undefined;
   })();
   const decision = declined ? errorMessage : undefined;
+  const allowed =
+    part.state === "complete" &&
+    !hasError &&
+    localRunTool !== null &&
+    isApprovalPart(part) &&
+    part.approval.needsApproval &&
+    part.approval.approved === true;
   const status = (() => {
     if (hasError) {
       return "failed";
@@ -701,6 +714,7 @@ const ToolCallCardComponent = ({
         >
           <ToolCallHeaderLabel
             decision={decision ?? (hasError ? t("common.failed") : undefined)}
+            allowed={allowed ? t("chat.approval.allowed") : undefined}
             webSearch={name === "harness_web_search"}
             isLoading={isLoading}
             label={label}
@@ -823,6 +837,7 @@ const toolCallDetailsView = ({
 /** The header's label and decision. The colour is set here, since the
  *  header button paints none of its own and the row owns the hover tint. */
 const ToolCallHeaderLabel = ({
+  allowed,
   decision,
   webSearch,
   isLoading,
@@ -830,6 +845,7 @@ const ToolCallHeaderLabel = ({
   statusLabel,
   subtitle,
 }: {
+  allowed: string | undefined;
   decision: string | undefined;
   webSearch: boolean;
   isLoading: boolean;
@@ -858,6 +874,12 @@ const ToolCallHeaderLabel = ({
     </TruncatedText>
     {statusLabel !== undefined && (
       <span className="sr-only">{statusLabel}</span>
+    )}
+    {allowed && (
+      <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
+        <CheckIcon aria-hidden="true" className="size-3.5" />
+        {allowed}
+      </span>
     )}
     {decision && (
       <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">

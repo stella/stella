@@ -4111,7 +4111,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     return null;
   };
   return (
-    <StepDisclosures key={message.id} runs={runDisclosures}>
+    <StepDisclosures runs={runDisclosures}>
       <ContextNotice metadata={message.metadata} />
       <SkillLawNotices notices={message.metadata?.skillLawNotices} />
       {renderGroups.map((group) => {
@@ -4180,7 +4180,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
             }}
             // Keyed by its place (`runDisclosureIds`), so a run its intent
             // joins keeps its state.
-            key={`${message.id}-process-${String(
+            key={`process-${String(
               disclosureIds.find((id) => id.startsWith("at:")),
             )}`}
             liveStep={
