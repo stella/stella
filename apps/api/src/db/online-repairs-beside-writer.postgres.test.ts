@@ -51,6 +51,7 @@ import {
 } from "../../../../scripts/migration-rehearsal-writer-gap";
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { withGatedTestClients } from "../tests/gated-test-database";
+import { waitForBlockedPid } from "../tests/helpers/wait-for-blocked-pid";
 import { EARLIER_NOT_VALID_CONSTRAINTS } from "./earlier-not-valid-constraint-validation";
 import type { EarlierNotValidConstraintTable } from "./earlier-not-valid-constraint-validation";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
@@ -3781,6 +3782,84 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
       } finally {
         await builder.release();
         await observer.release();
+      }
+    });
+  });
+
+  test("a number repeated during the first scan of its index stops the build in the second, and the repair lets it be rebuilt", async () => {
+    const [index] = INVOICE_SELLER_NUMBER_UNIQUE_INDEXES;
+    await withScratch("invoice_number_index_scan", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await SEEDS["invoice-number-duplicates"].seed(owner);
+      await owner`DELETE FROM invoices WHERE id = ${ID}`;
+      const builder = await openClient().sql.reserve();
+      const earlier = await openClient().sql.reserve();
+      const issuer = await openClient().sql.reserve();
+      const pidOf = async (session: typeof builder) =>
+        (await session<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`).at(0)
+          ?.pid ?? panic("Expected a session's pid");
+      const waitingPid = await pidOf(builder);
+      const readIndex = async () =>
+        (
+          await owner<
+            { ready: boolean; valid: boolean }[]
+          >`SELECT indisready AS ready, indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass(${`public.${index.name}`})`
+        ).at(0);
+      try {
+        // The build waits for this writer before its first scan. The repeat is
+        // written meanwhile and committed only once that scan has passed it.
+        await earlier.unsafe("BEGIN");
+        await earlier.unsafe("LOCK TABLE invoices IN ROW EXCLUSIVE MODE");
+        const refused = rejectionOf(builder.unsafe(index.createSql));
+        await waitForBlockedPid(owner, {
+          waitingPid,
+          holdingPid: await pidOf(earlier),
+        });
+        await issuer.unsafe("BEGIN");
+        await issuer.unsafe(
+          `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z')`,
+        );
+        await earlier.unsafe("COMMIT");
+        await waitForBlockedPid(owner, {
+          waitingPid,
+          holdingPid: await pidOf(issuer),
+        });
+        await issuer.unsafe("COMMIT");
+        expect(getPgErrorCode(await refused)).toBe(PG_ERROR.UNIQUE_VIOLATION);
+        expect(await readIndex()).toEqual({ ready: true, valid: false });
+        // PostgreSQL applies a ready index to writes, valid or not.
+        expect(
+          getPgErrorCode(
+            await rejectionOf(
+              owner`UPDATE invoices SET invoice_number = 'Inv-1' WHERE id = ${ID}`,
+            ),
+          ),
+        ).toBe(PG_ERROR.UNIQUE_VIOLATION);
+
+        const connection = adapter(builder);
+        expect(
+          await INVOICE_NUMBER_DUPLICATE_REPAIR.repair(connection),
+        ).toEqual({ type: "complete" });
+        expect(
+          await ensureOnlineIndexValid({
+            connection,
+            index,
+            reserveObserver: async () => ({
+              ...adapter(earlier),
+              release: () => undefined,
+            }),
+            gate: HEALTHY_INDEX_GATE,
+          }),
+        ).toEqual({ type: "complete" });
+        expect(await readIndex()).toEqual({ ready: true, valid: true });
+        const marked = await owner<
+          { id: string }[]
+        >`SELECT id FROM invoices WHERE number_duplicate`;
+        expect(marked.map(({ id }) => id)).toEqual([ID]);
+      } finally {
+        await builder.release();
+        await earlier.release();
+        await issuer.release();
       }
     });
   });

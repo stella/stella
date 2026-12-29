@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import type { ReservedSQL, SQL } from "bun";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -356,17 +356,31 @@ if (!databaseUrl || !runPostgres) {
       );
 
     const [numberIndex] = INVOICE_SELLER_NUMBER_UNIQUE_INDEXES;
-    const dropNumberIndex = async () =>
+    let indexDropped = false;
+    const dropNumberIndex = async () => {
+      indexDropped = true;
       await withRepairSession(async ({ connection }) => {
         await connection.execute(
           `DROP INDEX IF EXISTS public.${numberIndex.name}`,
         );
       });
+    };
     /** Restores the index; the build fails if a repeat is left unmarked. */
-    const buildNumberIndex = async () =>
+    const buildNumberIndex = async () => {
       await withRepairSession(async ({ connection }) => {
         await connection.execute(numberIndex.createSql);
       });
+      indexDropped = false;
+    };
+    // A test that failed before its build leaves the index to the next one.
+    afterEach(async () => {
+      if (!indexDropped) {
+        return;
+      }
+      await dropNumberIndex();
+      await runRepair();
+      await buildNumberIndex();
+    });
 
     type CorrectedPair = {
       originalId: SafeId<"invoice">;
@@ -847,6 +861,8 @@ if (!databaseUrl || !runPostgres) {
     });
 
     test("one number typed in two matters is issued once, however close the two issues are", async () => {
+      // Until the index is built, only the check under the seller's lock holds.
+      await dropNumberIndex();
       const firm = await seedFirm();
       const { matter, secondMatter } = firm;
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -877,6 +893,7 @@ if (!databaseUrl || !runPostgres) {
           ).toMatchObject([refusal("invoice_number_taken")]);
         }
       });
+      await buildNumberIndex();
     });
 
     test("two credit notes of one invoice and its replacement are issued at once without a deadlock", async () => {
