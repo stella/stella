@@ -5,27 +5,43 @@ import path from "node:path";
 import { printError } from "@stll/errors";
 
 import { encodePlanFileList } from "../../../scripts/plan-output-codec";
-import { listApiTestPaths } from "./api-test-plan";
+import { readApiTestSourceIndex } from "./api-test-plan";
 import { measuredSoFar } from "./refresh-test-peak-rss";
-import { measuredTestRssTable, type TestRssTable } from "./test-batch-plan";
+import {
+  classifyTestBatch,
+  measuredTestRssTable,
+  TEST_BATCH_KIND,
+  type TestBatchKind,
+  type TestRssTable,
+} from "./test-batch-plan";
 
 class OutdatedTestRssError extends TaggedError("OutdatedTestRssError")<{
   message: string;
 }> {}
 
 /**
- * What one run measures. A file takes about three seconds, so these need 50 of
- * the 60 minutes after which the workflow stops the runner; its job has 75.
+ * What one run measures: 50 of the 60 minutes after which the workflow stops
+ * the runner; its job has 75.
  */
-const MAX_FILES_PER_RUN = 1000;
+const SECONDS_PER_RUN = 3000;
+
+/** The time to plan for one file, by the batch it runs in. */
+export const PLANNED_FILE_SECONDS = {
+  [TEST_BATCH_KIND.db]: 15,
+  [TEST_BATCH_KIND.heavyDb]: 15,
+  [TEST_BATCH_KIND.heavyLogic]: 15,
+  [TEST_BATCH_KIND.moduleMock]: 9,
+  [TEST_BATCH_KIND.regular]: 2,
+} as const satisfies Record<TestBatchKind, number>;
 
 type OutdatedTestRssFilesOptions = {
   files: readonly string[];
   table: Pick<TestRssTable, "runs" | "files">;
   /** The files that differ from the given commit, and since when. */
   changedSince: (commit: string) => ReadonlyMap<string, number>;
-  /** How many files the run takes; the others wait for the next one. */
-  limit?: number;
+  kindOf: (file: string) => TestBatchKind;
+  /** The planned time the run takes; the other files wait for the next one. */
+  seconds?: number;
 };
 
 /**
@@ -41,7 +57,8 @@ export const outdatedTestRssFiles = ({
   files,
   table,
   changedSince,
-  limit = MAX_FILES_PER_RUN,
+  kindOf,
+  seconds = SECONDS_PER_RUN,
 }: OutdatedTestRssFilesOptions) => {
   const changesByRun = new Map(
     Object.entries(table.runs).map(([runId, { commit }]) => [
@@ -71,9 +88,15 @@ export const outdatedTestRssFiles = ({
       .toSorted((left, right) => left.since - right.since)
       .map(({ file }) => file),
   ];
+  let planned = 0;
+  const firstWaiting = byUrgency.findIndex((file) => {
+    planned += PLANNED_FILE_SECONDS[kindOf(file)];
+    return planned > seconds;
+  });
+  const count = firstWaiting === -1 ? byUrgency.length : firstWaiting;
   return {
-    selected: byUrgency.slice(0, limit),
-    waiting: byUrgency.slice(limit),
+    selected: byUrgency.slice(0, count),
+    waiting: byUrgency.slice(count),
   };
 };
 
@@ -137,10 +160,16 @@ if (import.meta.main) {
       });
     }
     const apiRoot = path.resolve(import.meta.dir, "..");
+    const { testPaths, tests } = await readApiTestSourceIndex(apiRoot);
     const { selected, waiting } = outdatedTestRssFiles({
-      files: listApiTestPaths(apiRoot),
+      files: testPaths,
       table: measuredSoFar(measuredTestRssTable(), lastTable),
       changedSince: (commit) => filesChangedSince(apiRoot, commit),
+      kindOf: (file) =>
+        classifyTestBatch({
+          ...(tests[file] ?? panic(`No source was read for ${file}`)),
+          propertyOnly: false,
+        }),
     });
     // Step outputs of the API test memory workflow.
     console.log(`count=${selected.length}`);
