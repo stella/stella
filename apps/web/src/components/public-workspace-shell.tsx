@@ -24,7 +24,7 @@ import {
   UNTINTED_APP_SIDEBAR_SURFACE,
 } from "@/components/app-sidebar-surface";
 import { resolveFeedbackChannel } from "@/components/feedback-dialog.logic";
-import { FeedbackSidebarItem } from "@/components/feedback-sidebar-item";
+import { useSidebarFeedback } from "@/components/feedback-sidebar-item";
 import { MemberSidebarLoading } from "@/components/member-sidebar-loading";
 import {
   PUBLIC_RAIL_STATUS,
@@ -259,7 +259,9 @@ const PublicSidebar = ({
   });
   const sidebarLayout = useSidebarLayout();
   const isCollapsed = sidebarLayout === "rail";
-  const feedbackChannel = resolveFeedbackChannel(authStatus.status);
+  const feedback = useSidebarFeedback(
+    resolveFeedbackChannel(authStatus.status),
+  );
   const formatHotkey = useFormatHotkey();
   const searchHotkeyLabel = formatHotkey(HOTKEYS.SEARCH);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -300,8 +302,9 @@ const PublicSidebar = ({
 
   useHotkey(HOTKEYS.SEARCH, openSearch);
 
-  return (
+  const navigation = (
     <Sidebar
+      dialogOpen={feedback.open || searchOpen}
       {...appSidebarSurfaceProps(UNTINTED_APP_SIDEBAR_SURFACE)}
       aria-label={t("navigation.toggleSidebar")}
       collapsible="icon"
@@ -388,9 +391,7 @@ const PublicSidebar = ({
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          {feedbackChannel !== null && (
-            <FeedbackSidebarItem channel={feedbackChannel} />
-          )}
+          {feedback.item}
           {/* Signing in is also how an unreadable session recovers. */}
           {(authStatus.status === "anonymous" ||
             authStatus.status === "unavailable") && (
@@ -421,6 +422,12 @@ const PublicSidebar = ({
           )}
         </SidebarMenu>
       </SidebarFooter>
+    </Sidebar>
+  );
+  return (
+    <>
+      {navigation}
+      {feedback.dialog}
       {authStatus.isAuthenticated && (
         <Suspense fallback={null}>
           <SearchDialog
@@ -430,6 +437,6 @@ const PublicSidebar = ({
           />
         </Suspense>
       )}
-    </Sidebar>
+    </>
   );
 };

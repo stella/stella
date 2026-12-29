@@ -704,8 +704,15 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     return () => document.removeEventListener("keydown", handler);
   }, [showNavBadges, runNavTarget]);
 
-  return (
-    <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
+  const navigation = (
+    <Sidebar
+      {...appSidebarSurfaceProps(surface)}
+      collapsible="icon"
+      dialogOpen={
+        searchState === SEARCH_DIALOG_STATES.open ||
+        guideDrawerState === GUIDE_DRAWER_STATES.open
+      }
+    >
       <AppSidebarHeader />
 
       <SidebarContent>
@@ -892,32 +899,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
               <CircleHelpIcon className="relative size-4" />
               <span className="relative">{t("guides.help.buttonLabel")}</span>
             </SidebarMenuButton>
-            {guideDrawerState !== GUIDE_DRAWER_STATES.idle && (
-              <Suspense fallback={null}>
-                <GuideHelpDrawer
-                  onOpenChange={setGuideDrawerOpen}
-                  open={guideDrawerState === GUIDE_DRAWER_STATES.open}
-                  workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
-                  workspaceList={guideWorkspaceList}
-                />
-              </Suspense>
-            )}
           </SidebarMenuItem>
           <SidebarUserMenu user={user} />
         </SidebarMenu>
       </SidebarFooter>
-
-      {/* Retain the dialog after first opening so its close-completion actions run. */}
-      {searchState !== SEARCH_DIALOG_STATES.idle && (
-        <Suspense fallback={null}>
-          <SearchDialog
-            initialQuery={searchHandOff.query}
-            key={searchHandOff.id}
-            onOpenChange={setSearchOpen}
-            open={searchState === SEARCH_DIALOG_STATES.open}
-          />
-        </Suspense>
-      )}
 
       {pendingEntityDrop && (
         <CopyToMatterDialog
@@ -933,6 +918,32 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
         />
       )}
     </Sidebar>
+  );
+  return (
+    <>
+      {navigation}
+      {guideDrawerState !== GUIDE_DRAWER_STATES.idle && (
+        <Suspense fallback={null}>
+          <GuideHelpDrawer
+            onOpenChange={setGuideDrawerOpen}
+            open={guideDrawerState === GUIDE_DRAWER_STATES.open}
+            workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
+            workspaceList={guideWorkspaceList}
+          />
+        </Suspense>
+      )}
+      {/* Retain the dialog after first opening so its close-completion actions run. */}
+      {searchState !== SEARCH_DIALOG_STATES.idle && (
+        <Suspense fallback={null}>
+          <SearchDialog
+            initialQuery={searchHandOff.query}
+            key={searchHandOff.id}
+            onOpenChange={setSearchOpen}
+            open={searchState === SEARCH_DIALOG_STATES.open}
+          />
+        </Suspense>
+      )}
+    </>
   );
 };
 

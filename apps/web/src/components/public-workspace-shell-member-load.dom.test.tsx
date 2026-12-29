@@ -442,3 +442,78 @@ for (const audience of ["visitor", "member"]) {
     });
   }
 }
+
+test("feedback stays open when the menu closes and the phone turns", async () => {
+  const { DetachedWindowAPI } = await import("happy-dom");
+  if (
+    !("happyDOM" in window) ||
+    !(window.happyDOM instanceof DetachedWindowAPI)
+  ) {
+    throw new Error("The test needs a resizable window");
+  }
+  const browser = window.happyDOM;
+  const original = window.innerWidth;
+  const resize = (width: number) => act(() => browser.setViewport({ width }));
+  try {
+    resize(390);
+    client.setQueryData(sessionOptions.queryKey, null);
+    const page = await renderShell(
+      <KnowledgePublicFrame>
+        <main />
+      </KnowledgePublicFrame>,
+    );
+    const menu = { name: messages.navigation.sidebar };
+    const trigger = await page.findByRole("button", {
+      name: messages.navigation.toggleSidebar,
+    });
+    act(() => trigger.focus());
+    fireEvent.click(trigger);
+    await page.findByRole("dialog", menu);
+    const report = await page.findByRole("button", {
+      name: messages.feedback.trigger,
+    });
+    act(() => report.focus());
+    fireEvent.click(report);
+    const subject = messages.feedback.subject;
+    const value = "Please keep my paragraph";
+    fireEvent.change(await page.findByLabelText(subject), {
+      target: { value },
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-sidebar="sidebar"][data-mobile="true"]',
+        ) === null,
+      ).toBe(true),
+    );
+    expect(page.getByLabelText(subject)).toHaveProperty("value", value);
+    expect(page.getByRole("dialog").contains(document.activeElement)).toBe(
+      true,
+    );
+    resize(1280);
+    await waitFor(() =>
+      expect(page.queryByRole("dialog", menu) === null).toBe(true),
+    );
+    expect(page.queryByLabelText(subject)).toHaveProperty("value", value);
+    resize(390);
+    expect(page.queryByRole("dialog", menu) === null).toBe(true);
+    expect(page.getByLabelText(subject)).toHaveProperty("value", value);
+    const cancel = page.getByRole("button", { name: messages.common.cancel });
+    fireEvent.click(cancel);
+    await page.findByText(/Unsaved changes/u);
+    expect(page.getByLabelText(subject)).toHaveProperty("value", value);
+    fireEvent.click(cancel);
+    await waitFor(() =>
+      expect(page.queryByLabelText(subject) === null).toBe(true),
+    );
+    const replacement = await page.findByRole("button", {
+      name: messages.navigation.toggleSidebar,
+    });
+    expect(trigger.isConnected).toBe(false);
+    await waitFor(() =>
+      expect(document.activeElement === replacement).toBe(true),
+    );
+  } finally {
+    resize(original);
+  }
+});

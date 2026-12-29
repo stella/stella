@@ -110,6 +110,7 @@ const submitFeedbackReport = async ({
 };
 
 type FeedbackDialogProps = {
+  finalFocus?: () => HTMLElement | null;
   channel: FeedbackChannel;
   /** Set when the dialog is opened from the route error screen; travels with
    *  the report so support can join it to the captured exception. */
@@ -130,12 +131,13 @@ type FeedbackDialogProps = {
 export const FeedbackDialog = ({
   channel,
   errorReference,
+  finalFocus,
   onOpenChange,
   open,
   source,
 }: FeedbackDialogProps) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
-    <DialogPopup className="max-w-xl">
+    <DialogPopup className="max-w-xl" finalFocus={finalFocus}>
       <FeedbackReport
         channel={channel}
         errorReference={errorReference}

@@ -3,7 +3,7 @@ import type * as React from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useTranslations } from "use-intl";
 
-import { useHasMounted } from "@stll/ui/effects";
+import { useHasMounted, useLayoutSyncEffect } from "@stll/ui/effects";
 import {
   PanelTrigger,
   Sidebar as SidebarShell,
@@ -84,8 +84,19 @@ const SidebarToggleHotkey = () => {
   return null;
 };
 
-const Sidebar = (props: React.ComponentProps<typeof SidebarShell>) => {
+const Sidebar = ({
+  dialogOpen = false,
+  ...props
+}: React.ComponentProps<typeof SidebarShell> & { dialogOpen?: boolean }) => {
   const t = useTranslations();
+  const { setOpenMobile } = useSidebar();
+  // A dialog lives beside the responsive sheet so closing the menu or
+  // crossing the breakpoint cannot unmount its form.
+  useLayoutSyncEffect(() => {
+    if (dialogOpen) {
+      setOpenMobile(false);
+    }
+  }, [dialogOpen, setOpenMobile]);
 
   return (
     <SidebarShell
