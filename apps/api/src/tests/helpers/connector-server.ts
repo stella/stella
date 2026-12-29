@@ -13,7 +13,16 @@ type SafeFetch = ConnectorOutboundFetch["safeOutboundFetchStream"];
 export type SafeFetchAnswer = Awaited<ReturnType<SafeFetch>>;
 type SafeFetchRequest = Parameters<SafeFetch>[0];
 
+/** A tool the server offers, and what it answers a call with. */
+export type ConnectorServerTool = {
+  annotations?: { readOnlyHint?: boolean };
+  answer: (input: unknown) => unknown;
+  inputSchema: Record<string, unknown>;
+  name: string;
+};
+
 export type ConnectorServerOptions = {
+  tools?: readonly ConnectorServerTool[];
   protocol: "older" | "newer";
   sessionId?: string;
   /** The version the server settles on in the older handshake. */
@@ -40,6 +49,12 @@ export const connectorAnswer = (
 const requestSchema = v.object({
   id: v.optional(v.union([v.number(), v.string()])),
   method: v.string(),
+  params: v.optional(v.unknown()),
+});
+
+const callSchema = v.object({
+  arguments: v.optional(v.unknown()),
+  name: v.string(),
 });
 
 const sessionHeader = (sessionId: string | undefined) =>
@@ -52,6 +67,7 @@ export const createConnectorServer = ({
   protocolVersion = OLDER_PROTOCOL_VERSION,
   failingMethod,
   failingSessionId,
+  tools = [],
   endSession = async () => await Promise.resolve(connectorAnswer(200)),
 }: ConnectorServerOptions) => {
   const sessionEnds: SafeFetchRequest[] = [];
@@ -101,7 +117,26 @@ export const createConnectorServer = ({
           sessionHeader(sessionId),
         );
       case "tools/list":
-        return reply({ cacheScope: "private", tools: [], ttlMs: 0 });
+        return reply({
+          cacheScope: "private",
+          tools: tools.map(({ annotations, inputSchema, name }) => ({
+            ...(annotations === undefined ? {} : { annotations }),
+            description: name,
+            inputSchema,
+            name,
+          })),
+          ttlMs: 0,
+        });
+      case "tools/call": {
+        const call = v.parse(callSchema, message.params);
+        const tool =
+          tools.find(({ name }) => name === call.name) ??
+          panic(`The connector has no tool ${call.name}`);
+        const answer = tool.answer(call.arguments);
+        return reply({
+          content: [{ text: JSON.stringify(answer), type: "text" }],
+        });
+      }
       default:
         return panic(`Unexpected MCP request: ${message.method}`);
     }
