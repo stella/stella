@@ -246,6 +246,21 @@ describe("every pair of a language's own letters", () => {
   });
 });
 
+// Concentrate draws near the minimum number of tokens while still sampling
+// the full range. Longer inputs weigh many more words per decoding pair.
+const mostlyShort = <T>(
+  token: fc.Arbitrary<T>,
+  minLength: number,
+  maxLength: number,
+) =>
+  fc.oneof(
+    {
+      weight: 15,
+      arbitrary: fc.array(token, { minLength, maxLength: minLength + 1 }),
+    },
+    { weight: 1, arbitrary: fc.array(token, { minLength, maxLength }) },
+  );
+
 describe("typographic punctuation in otherwise ASCII text", () => {
   // The marks an English decision carries outside ASCII: apostrophes and
   // quotation marks, dashes, an ellipsis, signs.
@@ -264,43 +279,68 @@ describe("typographic punctuation in otherwise ASCII text", () => {
     "«",
     "»",
   ];
-  const text = fc
-    .array(
-      fc.tuple(
+  // Two marked tokens suffice. Exercise that boundary often, keeping the
+  // full range for longer passages and checking both maxima explicitly below.
+  const passage = (
+    token: fc.Arbitrary<string>,
+    minLength: number,
+    maxLength: number,
+  ) =>
+    mostlyShort(token, minLength, maxLength)
+      .filter(
+        (tokens) =>
+          tokens.filter((word) => /[^\p{ASCII}]/u.test(word)).length >= 2,
+      )
+      .map((tokens) => tokens.join(" "));
+  const text = passage(
+    fc
+      .tuple(
         fc.stringMatching(/^[A-Za-z]{1,9}$/u),
         fc.option(fc.constantFrom(...MARKS), { freq: 3 }),
-      ),
-      { minLength: 5, maxLength: 60 },
-    )
-    .map((marked) =>
-      marked.map(([word, mark]) => (mark === null ? word : `${word}${mark}`)),
-    )
-    .filter(
-      (marked) =>
-        marked.filter((word) => /[^\p{ASCII}]/u.test(word)).length >= 2,
-    )
-    .map((marked) => marked.join(" "));
+      )
+      .map(([word, mark]) => (mark === null ? word : `${word}${mark}`)),
+    5,
+    60,
+  );
   // Section signs standing apart and units against numbers or capitals,
   // with no lowercase word anywhere: statute references, measurements.
-  const signs = fc
-    .array(
-      fc.oneof(
-        fc.constantFrom("§", "§§"),
-        fc
-          .tuple(
-            fc.stringMatching(/^(?:\d{1,3}|[A-Z]{1,4})$/u),
-            fc.constantFrom("°C", "°F", "°", "²", "³", "‰"),
-          )
-          .map(([base, unit]) => `${base}${unit}`),
-        fc.stringMatching(/^(?:\d{1,3}|[A-Z]{1,6})$/u),
-      ),
-      { minLength: 2, maxLength: 40 },
-    )
-    .filter(
-      (tokens) =>
-        tokens.filter((token) => /[^\p{ASCII}]/u.test(token)).length >= 2,
-    )
-    .map((tokens) => tokens.join(" "));
+  const signs = passage(
+    fc.oneof(
+      fc.constantFrom("§", "§§"),
+      fc
+        .tuple(
+          fc.stringMatching(/^(?:\d{1,3}|[A-Z]{1,4})$/u),
+          fc.constantFrom("°C", "°F", "°", "²", "³", "‰"),
+        )
+        .map(([base, unit]) => `${base}${unit}`),
+      fc.stringMatching(/^(?:\d{1,3}|[A-Z]{1,6})$/u),
+    ),
+    2,
+    40,
+  );
+  const pairs = [
+    { actual: "utf-8", assumed: "windows-1252" },
+    { actual: "utf-8", assumed: "iso-8859-1" },
+  ] as const satisfies readonly DecodingPair[];
+  const expectReported = (written: string, pair: DecodingPair) => {
+    const misread = misdecode(written, pair);
+    expect(misread).not.toBeNull();
+    expect(misread).not.toBe(written);
+    expect(checkTextEncoding(misread ?? "", "en").status).toBe("suspect");
+  };
+
+  test("two marks at opposite ends of a full passage suffice", () => {
+    for (const written of [
+      `first’ ${"word ".repeat(58)}last’`,
+      `§ ${"ABC ".repeat(38)}20°C`,
+    ]) {
+      expect(checkTextEncoding(written, "en")).toEqual({ status: "clean" });
+      for (const pair of pairs) {
+        expectReported(written, pair);
+      }
+    }
+  });
+
   const TEXTS = [
     ["words with marks", text],
     ["signs and units without lowercase", signs],
@@ -323,21 +363,7 @@ describe("typographic punctuation in otherwise ASCII text", () => {
       test("written in UTF-8 and read as windows-1252 or Latin-1, is reported", async () => {
         await assertProperty(
           "written in UTF-8 and read as windows-1252 or Latin-1, is reported",
-          fc.property(
-            texts,
-            fc.constantFrom<DecodingPair>(
-              { actual: "utf-8", assumed: "windows-1252" },
-              { actual: "utf-8", assumed: "iso-8859-1" },
-            ),
-            (written, pair) => {
-              const misread = misdecode(written, pair);
-              expect(misread).not.toBeNull();
-              expect(misread).not.toBe(written);
-              expect(checkTextEncoding(misread ?? "", "en").status).toBe(
-                "suspect",
-              );
-            },
-          ),
+          fc.property(texts, fc.constantFrom(...pairs), expectReported),
           { numRuns: 300, seed: propertySeed() },
         );
       });
@@ -451,13 +477,22 @@ describe("a native capital before a mark", () => {
               after,
             )
             .map(([binder, lowercase]) => `${binder}${lowercase}`);
-          const token = fc.oneof(word, word, marked, quoted, bound);
+          // Include repeated bare sequences even in a short passage: two
+          // apparent signatures must still be clean in this language.
+          const token = fc.oneof(
+            word,
+            marked,
+            quoted,
+            bound,
+            fc.constantFrom(...sequences),
+          );
           return fc.record({
             tag: fc.constant(tag),
             first: token,
-            rest: fc.array(
+            rest: mostlyShort(
               fc.tuple(fc.constantFrom(" ", ...NONBREAKING_SPACES), token),
-              { minLength: 1, maxLength: 40 },
+              1,
+              40,
             ),
           });
         }),
