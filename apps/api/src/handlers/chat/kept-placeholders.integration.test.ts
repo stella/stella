@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
-import fc from "fast-check";
+import { asc, eq, inArray, sql } from "drizzle-orm";
+import * as fc from "fast-check";
 
 import {
   CHAT_SEND_MODE,
@@ -228,7 +228,7 @@ describe("a value of an anonymized thread", () => {
   test("a value replaced once is never sent as written by a later request", async () => {
     await assertProperty(
       "a value replaced once is never sent as written by a later request",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { maxLength: 14, minLength: 4 }),
         async (steps) => {
           const threadId = await seedThread();
@@ -467,12 +467,13 @@ describe("a thread that stored no placeholders yet", () => {
   const seedMessages = async (
     threadId: SafeId<"chatThread">,
     lists: unknown[],
+    textAt = (index: number) => `Bod ${index}`,
   ) => {
     const ids = lists.map(() => toSafeId<"chatMessage">(Bun.randomUUIDv7()));
     await fixture.testDb.insert(chatMessages).values(
       lists.map((_, index) => ({
         content: toPersistedChatMessageContentV3({
-          data: [{ type: "text", content: `Bod ${index}` }],
+          data: [{ type: "text", content: textAt(index) }],
         }),
         createdAt: new Date(Date.parse("2026-12-01T09:00:00.000Z") + index),
         id: ids[index] ?? panic("Missing id"),
@@ -537,6 +538,66 @@ describe("a thread that stored no placeholders yet", () => {
         [3, third],
       ]),
     );
+  });
+
+  test("keeps its numbers beside messages that list others", async () => {
+    const threadId = await seedThread();
+    const [first, second, third, fourth] = PEOPLE;
+    const { detect, recognise } = createDetector();
+    recognise(first, second);
+    expect(
+      await sendText(
+        await openRequest({ detect, threadId }),
+        `${first}, ${second}`,
+      ),
+    ).toBe("[PERSON_1], [PERSON_2]");
+    // One lists a stored number for another value, one a value not stored.
+    const texts = [`${third} a ${first}`, `${fourth} a ${second}`];
+    await seedMessages(
+      threadId,
+      [
+        [pair(2, third), pair(1, first)],
+        [pair(3, fourth), pair(2, second)],
+      ],
+      (index) => texts[index] ?? panic("Missing text"),
+    );
+    const messages = await fixture.testDb
+      .select({
+        content: chatMessages.content,
+        id: chatMessages.id,
+        role: chatMessages.role,
+      })
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, threadId))
+      .orderBy(asc(chatMessages.createdAt));
+    // From here only what is stored or listed is known.
+    recognise();
+    const sent = ["[PERSON_4] a [PERSON_1]", "[PERSON_3] a [PERSON_2]"];
+    const history = { messages, snapshot: EMPTY_CHAT_HISTORY_SNAPSHOT };
+    const boundary = await openRequest({ detect, history, threadId });
+    const later = async (opened: Anonymized) => {
+      for (const [index, text] of texts.entries()) {
+        // db-await-in-loop: one text after the other, as a chat sends them.
+        const prepared = await sendText(opened, text);
+        expect(prepared).toBe(sent[index] ?? panic("Missing text"));
+        expect(
+          deanonymizeFromBoundary({ boundary: opened, text: prepared }),
+        ).toBe(text);
+      }
+    };
+    await later(boundary);
+    expect(
+      (await storedOf(threadId))
+        .toSorted((a, b) => a.number - b.number)
+        .map(({ number, original }) => pair(number, original)),
+    ).toEqual([
+      pair(1, first),
+      pair(2, second),
+      pair(3, fourth),
+      pair(4, third),
+    ]);
+    // A request that loads none of those messages names them the same.
+    await later(await openRequest({ detect, history: WINDOW, threadId }));
   });
 
   test("gives a value listed under a label it cannot store a new number", async () => {

@@ -127,7 +127,7 @@ for (const stickyUserMessages of [false, true]) {
           bubble?.classList.contains("group-[.is-user]:text-[0.8125rem]/5"),
         ).toBe(density === "compact");
         const defaultScale = stickyUserMessages
-          ? "group-[.is-user]:text-xl/7"
+          ? "group-[.is-user]:text-xl/8"
           : "group-[.is-user]:text-base/6";
         expect(bubble?.classList.contains(defaultScale)).toBe(
           density === "default",
@@ -173,3 +173,44 @@ for (const stickyUserMessages of [false, true]) {
     });
   });
 }
+
+const { ConversationScrollProvider } =
+  await import("@/components/ai-elements/conversation");
+const { ChatTurnNavigator } =
+  await import("@/routes/_protected.chat/-components/chat-turn-navigator");
+
+test("the index follows distinct sent questions through streaming, retries and edits", () => {
+  const index = (items: ChatUIMessage[]) => (
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <ConversationScrollProvider>
+          <ChatTurnNavigator messages={items} />
+        </ConversationScrollProvider>
+      </FormattingProvider>
+    </IntlProvider>
+  );
+  const view = render(index([question]));
+  const links = () => view.container.querySelectorAll("[data-turn-link]");
+  expect(links()).toHaveLength(0);
+  const partial = {
+    ...answer,
+    parts: [{ type: "text", content: "I opened" }],
+  } satisfies ChatUIMessage;
+  const edited = {
+    ...question,
+    parts: [{ type: "text", content: "Open the notice." }],
+  } satisfies ChatUIMessage;
+  for (const items of [
+    [question, hiddenReasoning, partial],
+    [question, answer, { ...question }],
+    [question, answer, { ...partial, id: "retry" }],
+    [edited, partial],
+  ]) {
+    view.rerender(index(items));
+    expect(links()).toHaveLength(0);
+  }
+
+  // Sending the same words again deliberately creates another turn.
+  view.rerender(index([question, answer, { ...question, id: "second" }]));
+  expect(links()).toHaveLength(2);
+});

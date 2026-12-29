@@ -57,6 +57,7 @@ import type {
 } from "@/components/chat/user-message-edit.logic";
 import { DocumentIcon } from "@/components/document-icon";
 import { UnscannedContentMark } from "@/components/inspector/unscanned-content-notice";
+import { isChatThreadGone } from "@/features/chat/chat-thread-presence";
 import {
   type LocalFilesUndoMessage,
   localFilesUndoOptions,
@@ -143,7 +144,8 @@ export const useUserMessageEditActions = ({
 }): UserMessageEditActions => {
   const t = useTranslations();
   const format = useFormatter();
-  const { restoreMessageDraftIntoThread } = useChatEditorManager();
+  const { restoreMessageDraftIntoThread, returnMessageToThread } =
+    useChatEditorManager();
   const [sessions] = useState(() => createUserMessageEditSessions(createUuid));
   // Bumped when the server answered an edit: the thread then shown, once it
   // has rendered, decides whether that edit's message is still there.
@@ -179,6 +181,19 @@ export const useUserMessageEditActions = ({
   useExternalSyncEffect(() => {
     handOrphansOn(messages);
   }, [answeredEdits, handOrphansOn, messages]);
+  // The page gives way to the notice of a chat that is gone, which shows the
+  // thread's draft: what an open edit holds goes there.
+  const handAllOn = useLatestCallback(() => {
+    if (!isChatThreadGone(threadRef.threadId)) {
+      return;
+    }
+    for (const edit of sessions.takeAll()) {
+      returnMessageToThread(threadRef, userMessageEditHandoff(edit).composer);
+    }
+  });
+  // A layout effect of the page, so it runs before the forms under it end
+  // their sessions.
+  useMountLayoutEffect(() => handAllOn);
   const onStart = useLatestCallback(() => {
     startUserMessageEdit();
   });
@@ -1064,9 +1079,9 @@ export const useUserMessageEdit = ({
   return {
     editing: false,
     editor: (
-      // Bubbles leave space at the start. Full-width question headings
-      // reserve space for the pencil at the end instead.
-      <div className="absolute end-full bottom-0.5 me-1 opacity-0 transition-opacity group-hover:opacity-100 group-data-[heading=true]/sticky:end-0 group-data-[heading=true]/sticky:top-4 group-data-[heading=true]/sticky:bottom-auto group-data-[stuck=true]/sticky:hidden focus-within:opacity-100 pointer-coarse:opacity-100">
+      // Bubbles put the pencil outside their start edge. A heading reserves
+      // its width even before hover, so revealing it never reflows a word.
+      <span className="absolute end-full bottom-0.5 me-1 opacity-0 transition-opacity group-hover:opacity-100 group-data-[heading=true]/sticky:static group-data-[heading=true]/sticky:ms-1 group-data-[heading=true]/sticky:inline-flex group-data-[heading=true]/sticky:align-middle group-data-[stuck=true]/sticky:hidden focus-within:opacity-100 pointer-coarse:opacity-100">
         <Button
           aria-label={
             authorName === undefined
@@ -1087,7 +1102,7 @@ export const useUserMessageEdit = ({
         >
           <PencilIcon className="size-3.5" />
         </Button>
-      </div>
+      </span>
     ),
   };
 };

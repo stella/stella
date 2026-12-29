@@ -11,7 +11,10 @@ import {
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 
-import { buildChatSlashItems } from "@/components/chat-editor-slash-items";
+import {
+  buildChatSlashItems,
+  skillPagesInCatalog,
+} from "@/components/chat-editor-slash-items";
 import { CHAT_EDIT_APPLY_MODE } from "@/lib/chat-edit-mode";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -52,6 +55,7 @@ const answer = (
   blockedHere: Readonly<Record<string, readonly ChatSkillContextNeed[]>>,
 ) =>
   chatSkillMenuAvailability({
+    catalogIds: [WEB_SKILL, NOWHERE_SKILL, PLAIN_SKILL, EDIT_SKILL],
     unavailable: [{ skillId: NOWHERE_SKILL }],
     unavailableHere: Object.entries(blockedHere).map(([skillId, needs]) => ({
       needs,
@@ -89,8 +93,7 @@ const menuRows = (
   browserExtensionStoreUrl: string | null = null,
 ) =>
   buildChatSlashItems({
-    shortcuts: [],
-    skillPages: PAGES,
+    skillPages: skillPagesInCatalog(PAGES, availability?.catalogIds),
     unavailableSkillIds: availability?.hidden,
   }).map((item) => ({
     skillId: slashItemSkillId(item),
@@ -127,6 +130,7 @@ describe("the composer asks about the chat it is in", () => {
       editApplyMode: CHAT_EDIT_APPLY_MODE.manual,
       webSearch: false,
       workspaceId: toSafeId<"workspace">(MATTER_ID),
+      threadId: MATTER_THREAD.threadId,
     });
     expect(
       chatSkillAvailabilityQuery({
@@ -395,4 +399,34 @@ describe("chatCanUseBrowser", () => {
       })?.browserExtension,
     ).toBe(false);
   });
+});
+
+test("an excluded private skill yields its slug before the menu chooses a winner", () => {
+  const availability = chatSkillMenuAvailability({
+    catalogIds: [PLAIN_SKILL],
+    unavailable: [],
+    unavailableHere: [],
+  });
+  const shared = {
+    enabled: true,
+    name: "Review",
+    slug: "review",
+    description: "Review the lease.",
+  };
+  const pages = [
+    {
+      builtIn: [],
+      installed: [
+        { ...shared, scope: "private" as const, id: WEB_SKILL },
+        { ...shared, scope: "team" as const, id: PLAIN_SKILL },
+        { ...shared, scope: "team" as const, slug: "other", id: NOWHERE_SKILL },
+      ],
+    },
+  ];
+  expect(
+    buildChatSlashItems({
+      skillPages: skillPagesInCatalog(pages, availability?.catalogIds),
+      unavailableSkillIds: availability?.hidden,
+    }).map(slashItemSkillId),
+  ).toEqual([PLAIN_SKILL]);
 });

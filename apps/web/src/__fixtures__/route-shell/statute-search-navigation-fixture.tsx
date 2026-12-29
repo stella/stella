@@ -155,12 +155,15 @@ export const declareStatuteSearchNavigationCases = (
 
   test("statute list keeps search and filters after a server failure, then retries successfully", async () => {
     let listReads = 0;
+    // A public page loads once more after it mounts, so the server fails until
+    // the person retries, not only for the first read.
+    let fails = true;
     fixture.state.audience = "anonymous";
     fixture.state.response = (request) => {
       const pathname = new URL(request.url).pathname;
       if (pathname === "/v1/law/statutes") {
         listReads += 1;
-        if (listReads === 1) {
+        if (fails) {
           return Response.json(
             { message: "Corpus unavailable" },
             { status: 503 },
@@ -182,7 +185,11 @@ export const declareStatuteSearchNavigationCases = (
         );
         expect(button("Filters")).not.toBeNull();
         expect(button("Retry")).not.toBeNull();
+        expect(runtime.router.state.isLoading).toBe(false);
+        expect(runtime.queryClient.isFetching()).toBe(0);
       });
+      const failedReads = listReads;
+      fails = false;
       fixture.act(() => {
         button("Retry")?.click();
       });
@@ -191,7 +198,7 @@ export const declareStatuteSearchNavigationCases = (
         expect(searchInput()).not.toBeNull();
         expect(button("Filters")).not.toBeNull();
       });
-      expect(listReads).toBeGreaterThan(1);
+      expect(listReads).toBeGreaterThan(failedReads);
       expect(runtime.caughtErrors.length).toBeGreaterThan(0);
       expect(runtime.caughtErrors.every((error) => APIError.is(error) && error.status === 503)).toBe(true);
     } finally {

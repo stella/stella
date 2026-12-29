@@ -159,6 +159,7 @@ test("NSS publisher labels remain observable when their mapping is removed", asy
           adapterKey: czNssAdapter.key,
           recordCount: 1,
           unmappedFieldCount: 1,
+          unmappedFields: [removed],
           retainedRaw: true,
         },
       ],

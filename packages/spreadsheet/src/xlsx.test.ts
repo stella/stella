@@ -1,7 +1,7 @@
 import { materializeXlsxWorkbook } from "@silurus/ooxml/node";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as SSF from "ssf";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -206,7 +206,7 @@ describe("a workbook read back by another parser", () => {
       );
       await assertProperty(
         "any text comes back as the same text and never as a formula",
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.tuple(cellText, cellText), {
             minLength: 1,
             maxLength: 10,
@@ -346,7 +346,7 @@ describe("what one worksheet cannot hold", () => {
   test("a name made from any text is one the writer takes", async () => {
     await assertProperty(
       "a name made from any text is one the writer takes",
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(
           fc.string({ unit: "binary", maxLength: 60 }),
           fc.string({

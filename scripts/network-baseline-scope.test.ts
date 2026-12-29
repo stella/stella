@@ -1150,6 +1150,7 @@ describe("merge-base preparation integration", () => {
           NETWORK_BASELINE_PURPOSE: "comparison",
           REPOSITORY: "fixture/fixture",
           RUNNER_TEMP: directory,
+          EMPTY_LISTING_DELAY_SECONDS: "0",
           GITHUB_STEP_SUMMARY: summary,
         });
       expect(
@@ -1326,6 +1327,7 @@ esac
             GITHUB_EVENT_NAME: "push",
             REPOSITORY: "fixture/fixture",
             RUNNER_TEMP: directory,
+            EMPTY_LISTING_DELAY_SECONDS: "0",
             GITHUB_STEP_SUMMARY: summary,
             TEST_ARTIFACTS: '{"total_count":0,"artifacts":[]}',
             TEST_RUNS: '{"workflow_runs":[]}',
@@ -1553,6 +1555,7 @@ esac
           GITHUB_EVENT_NAME: "push",
           REPOSITORY: "fixture/fixture",
           RUNNER_TEMP: directory,
+          EMPTY_LISTING_DELAY_SECONDS: "0",
           GITHUB_STEP_SUMMARY: summary,
           TEST_ARTIFACTS: "fail",
         },
@@ -1630,13 +1633,23 @@ esac
       );
       checked(["git", "commit", "-am", "bootstrap edit"]);
       writeFileSync(path.join(directory, chatRoute), "export const x = 1;\n");
-      checked(["git", "commit", "-am", "route change"]);
+      // An hour inside the limit: a recording this old is still compared with.
+      const recordedAt = Number(
+        checked(["git", "show", "-s", "--format=%ct", recorded]),
+      );
+      const withinLimit = `@${recordedAt + 35 * 60 * 60} +0000`;
+      const routeChange = run(["git", "commit", "-qam", "route change"], {
+        GIT_AUTHOR_DATE: withinLimit,
+        GIT_COMMITTER_DATE: withinLimit,
+      });
+      expect(routeChange.exitCode, routeChange.stderr.toString()).toBe(0);
       const head = checked(["git", "rev-parse", "HEAD"]);
       const gh = path.join(directory, "bin/gh");
       writeFileSync(
         gh,
         `#!/usr/bin/env bash
 set -euo pipefail
+printf 'request\\n' >> "$TEST_REQUESTS"
 case "$*" in
   *status=*) echo "the API status filter is unreliable; select by conclusion" >&2; exit 1 ;;
   *actions/artifacts/*/zip*) cat "$TEST_ZIP" ;;
@@ -1651,8 +1664,23 @@ esac
       );
       chmodSync(gh, 0o755);
       const summary = path.join(directory, "summary");
-      const prepareRun = (source: string, purpose: string, base = head) => {
+      // The pauses between two reads of the list; every other sleep is real.
+      const sleep = path.join(directory, "bin/sleep");
+      writeFileSync(
+        sleep,
+        '#!/usr/bin/env bash\ncase "$1" in 5|15|30) ;; *) exec /bin/sleep "$@" ;; esac\n',
+      );
+      chmodSync(sleep, 0o755);
+      const requests = path.join(directory, "requests");
+      // `published` names the commits whose recording exists as an artifact.
+      const prepareRun = (
+        source: string,
+        purpose: string,
+        base = head,
+        published = [source],
+      ) => {
         writeFileSync(summary, "");
+        writeFileSync(requests, "");
         checked([
           "git",
           "checkout",
@@ -1674,17 +1702,17 @@ esac
             NETWORK_BASELINE_PURPOSE: purpose,
             REPOSITORY: "fixture/fixture",
             RUNNER_TEMP: directory,
+            EMPTY_LISTING_DELAY_SECONDS: "0",
             GITHUB_STEP_SUMMARY: summary,
+            TEST_REQUESTS: requests,
             TEST_ARTIFACTS: JSON.stringify({
-              total_count: 1,
-              artifacts: [
-                {
-                  id: 1,
-                  name: `network-baseline-main-${source}`,
-                  expired: false,
-                  workflow_run: { id: 2 },
-                },
-              ],
+              total_count: published.length,
+              artifacts: published.map((sha) => ({
+                id: 1,
+                name: `network-baseline-main-${sha}`,
+                expired: false,
+                workflow_run: { id: 2 },
+              })),
             }),
             TEST_RUNS: JSON.stringify({
               workflow_runs: [
@@ -1725,6 +1753,8 @@ esac
         };
       };
       const inherited = prepare(recorded, "comparison");
+      // Two artifact names, one page of runs, the run and its archive.
+      expect(read("requests").split("\n").filter(Boolean)).toHaveLength(5);
       expect(inherited.baseline).toEqual(publication);
       expect(inherited.changed).toEqual([chatRoute]);
       expect(inherited.context).toEqual(["/chat", "/chat target"]);
@@ -1784,6 +1814,24 @@ esac
         `recording stale since ${recorded}`,
       );
       expect(read("summary")).toContain(`recording stale since ${recorded}`);
+      // A newer recording exists, but the list of runs still shows the old one.
+      checked(["git", "switch", "-q", "-c", "latest"]);
+      writeFileSync(path.join(directory, "latest.txt"), "latest\n");
+      checked(["git", "add", "latest.txt"]);
+      const latestCommit = run(["git", "commit", "-qm", "latest"], {
+        GIT_AUTHOR_DATE: later,
+        GIT_COMMITTER_DATE: later,
+      });
+      expect(latestCommit.exitCode, latestCommit.stderr.toString()).toBe(0);
+      const newest = checked(["git", "rev-parse", "HEAD"]);
+      const unlisted = prepareRun(recorded, "comparison", newest, [
+        recorded,
+        late,
+      ]);
+      expect(unlisted.exitCode, unlisted.stderr.toString()).toBe(0);
+      expect(read("summary")).toContain(
+        `comparison exempts routes changed since ${late}`,
+      );
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -1,7 +1,11 @@
 import { panic } from "better-result";
 
+import type { OnlineRepair } from "./online-migration-connection";
 import * as entryModules from "./online-migration-entries.gen";
-import type { OnlineMigrationEntry } from "./online-migration-entry";
+import type {
+  OnlineMigrationEntry,
+  OnlineRepairEntryName,
+} from "./online-migration-entry";
 
 /** A drizzle migration folder name: its 14-digit stamp, then its name. */
 const MIGRATION_FOLDER = /^[0-9]{14}_[a-z0-9_-]+$/u;
@@ -90,4 +94,24 @@ const generatedEntries: Readonly<Record<string, OnlineMigrationEntry>> =
 
 export const ONLINE_MIGRATION_ENTRIES = orderOnlineMigrationEntries(
   Object.values(generatedEntries),
+);
+
+/** The single repair a repair entry declares. */
+const requiredRepairOf = (name: OnlineRepairEntryName): OnlineRepair => {
+  const entry = generatedEntries[name];
+  const [repair, ...others] = entry?.type === "repairs" ? entry.values : [];
+  return repair !== undefined && others.length === 0
+    ? repair
+    : panic(`Online migration entry ${name} must declare exactly one repair`);
+};
+
+/** The repair each index waits for, by index name. */
+export const REQUIRED_REPAIRS: ReadonlyMap<string, OnlineRepair> = new Map(
+  ONLINE_MIGRATION_ENTRIES.flatMap((entry) => {
+    if (entry.type !== "indexes" || entry.requiredRepair === undefined) {
+      return [];
+    }
+    const repair = requiredRepairOf(entry.requiredRepair);
+    return entry.values.map(({ name }) => [name, repair] as const);
+  }),
 );

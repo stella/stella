@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -63,8 +63,8 @@ const snapshots = fc
     ),
   );
 
-test("entity-transfer.snapshot-order-invariance", () => {
-  assertProperty(
+test("entity-transfer.snapshot-order-invariance", async () => {
+  await assertProperty(
     "entity-transfer.snapshot-order-invariance",
     fc.property(snapshots, (source) => {
       const reordered = structuredClone(source).toReversed();
@@ -80,8 +80,8 @@ test("entity-transfer.snapshot-order-invariance", () => {
   );
 });
 
-test("entity-transfer.carried-state-invariance", () => {
-  assertProperty(
+test("entity-transfer.carried-state-invariance", async () => {
+  await assertProperty(
     "entity-transfer.carried-state-invariance",
     fc.property(snapshots, (source) => {
       for (const entity of source) {

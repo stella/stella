@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
+
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -12,6 +14,7 @@ import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logi
 import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
 import { TimeZonePicker } from "@/lib/time-zone-picker";
+import { timeZoneCity } from "@/lib/time-zone-picker.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
@@ -74,23 +77,54 @@ export const OrganizationTimeZoneCard = () => {
       return panic("Unhandled organization settings query state");
   }
   const settings = view.items;
+  const title = t("settings.organization.timeZone.title");
+  const description = t("settings.organization.timeZone.detail");
   const selected = timeZonePickerValue(settings);
 
+  const automatic = settings.primaryJurisdictionTimeZone;
+  const needsZone = selected === FOLLOW_JURISDICTION && automatic === "UTC";
   return (
-    <OrganizationTimeZoneRow>
+    <OrganizationTimeZoneRow
+      hint={
+        needsZone ? (
+          <span className="inline-flex items-center gap-2">
+            <span
+              className="bg-warning size-1.5 shrink-0 rounded-full"
+              aria-hidden="true"
+            />
+            {t("settings.organization.timeZone.untilChosen")}
+          </span>
+        ) : undefined
+      }
+      title={
+        <DottedDetail title={title} detail={description}>
+          {title}
+        </DottedDetail>
+      }
+    >
       <TimeZonePicker
+        variant="row"
         id={selectId}
-        label={t("settings.organization.timeZone.title")}
+        label={title}
         disabled={!canEdit || mutation.isPending}
         jurisdictionCountries={settings.practiceJurisdictions.map(
           ({ countryCode }) => countryCode,
         )}
         follow={{
           value: FOLLOW_JURISDICTION,
-          zone: settings.primaryJurisdictionTimeZone,
-          label: t("settings.organization.timeZone.followingJurisdiction", {
-            timeZone: settings.primaryJurisdictionTimeZone.replace(/_/gu, " "),
-          }),
+          zone: automatic,
+          trigger: needsZone
+            ? t("settings.organization.timeZone.choose")
+            : undefined,
+          label:
+            automatic === "UTC"
+              ? t("settings.organization.timeZone.followJurisdiction")
+              : t("settings.organization.timeZone.followingJurisdiction", {
+                  timeZone: timeZoneCity(
+                    automatic,
+                    t("settings.organization.timeZone.prague"),
+                  ),
+                }),
         }}
         onValueChange={(next) => {
           if (next !== selected) {

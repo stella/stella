@@ -15,3 +15,21 @@ export const sectionAiMark = (label: string) => (
 export const ReaderSectionName = (
   props: Omit<ComponentProps<typeof AttributedName>, "mark">,
 ) => <AttributedName {...props} mark={sectionAiMark} />;
+
+/** The adjacent section name carries the meaning of this colour. */
+export const ReaderSectionDot = ({
+  color,
+  highlighted = false,
+}: {
+  color: string;
+  highlighted?: boolean;
+}) => (
+  <span
+    aria-hidden="true"
+    className="inline-block size-1.5 shrink-0 rounded-full"
+    style={{
+      backgroundColor: color,
+      ...(highlighted && { boxShadow: `0 0 0 2px ${color}` }),
+    }}
+  />
+);

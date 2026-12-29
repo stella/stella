@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
@@ -558,7 +558,7 @@ describe("decision citation window matches the plain-TypeScript oracle", () => {
     async () => {
       await assertProperty(
         "arbitrary works, versions, repeated and unresolved citations match the oracle across all pages",
-        fc.asyncProperty(
+        fc.property(
           fc.array(workSpecArb, { minLength: 2, maxLength: 5 }),
           fc.oneof(
             fc.array(edgeSpecArb(false), { minLength: 0, maxLength: 35 }),

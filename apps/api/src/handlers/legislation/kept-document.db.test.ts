@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -525,7 +525,7 @@ test(
   async () => {
     await assertProperty(
       "a version holds the last text read, whatever empty visits lie between",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.oneof(
             fc.record({

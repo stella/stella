@@ -8,7 +8,7 @@
 
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -200,8 +200,8 @@ const withRange = statement.chain((input) =>
     })),
 );
 
-test("a printed paragraph range resolves to its own text in whole-document coordinates", () => {
-  assertProperty(
+test("a printed paragraph range resolves to its own text in whole-document coordinates", async () => {
+  await assertProperty(
     "a printed paragraph range resolves to its own text in whole-document coordinates",
     fc.property(withRange, ({ input, from, to }) => {
       const { blocks, sectionStart, numberStart } = layOut(input);
@@ -238,8 +238,8 @@ test("a printed paragraph range resolves to its own text in whole-document coord
   );
 });
 
-test("a paragraph the statement does not print is refused, never widened", () => {
-  assertProperty(
+test("a paragraph the statement does not print is refused, never widened", async () => {
+  await assertProperty(
     "a paragraph the statement does not print is refused, never widened",
     fc.property(statement, fc.integer({ min: 1, max: 40 }), (input, beyond) => {
       const { blocks, count } = layOut(input);
@@ -258,8 +258,8 @@ test("a paragraph the statement does not print is refused, never widened", () =>
   );
 });
 
-test("a claim anywhere in a printed paragraph is numbered as that paragraph, and nowhere else", () => {
-  assertProperty(
+test("a claim anywhere in a printed paragraph is numbered as that paragraph, and nowhere else", async () => {
+  await assertProperty(
     "a claim anywhere in a printed paragraph is numbered as that paragraph, and nowhere else",
     fc.property(
       statement,

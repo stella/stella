@@ -2250,6 +2250,11 @@ describe("my week", () => {
 });
 
 describe("missing effective rate", () => {
+  const missingRateMessage = messages.billing.rates.clearBillableOrAdd.replace(
+    "{billable}",
+    () => messages.billing.billable,
+  );
+
   test.each([
     { role: "member", message: messages.billing.rates.askForRate },
     { role: "owner", message: messages.billing.rates.effectiveRateRequired },
@@ -2304,12 +2309,9 @@ describe("missing effective rate", () => {
       noRate: true,
     });
     const dialog = await openCreate();
-    await within(dialog).findByText(
-      messages.billing.rates.effectiveRateRequired,
-      {
-        selector: "p",
-      },
-    );
+    await within(dialog).findByText(missingRateMessage, {
+      selector: "p",
+    });
     const save = () =>
       within(dialog).getByRole("button", {
         name: messages.common.save,
@@ -2325,11 +2327,7 @@ describe("missing effective rate", () => {
         .getAttribute("href"),
     ).toContain("rates=manage");
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(save());
@@ -2370,20 +2368,13 @@ describe("missing effective rate", () => {
         await refusal.promise;
       });
     }
-    await within(dialog).findByText(
-      messages.billing.rates.effectiveRateRequired,
-      {
-        selector: "p",
-      },
-    );
+    await within(dialog).findByText(missingRateMessage, {
+      selector: "p",
+    });
     expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(1);
     expect(save().getAttribute("aria-disabled")).toBe("true");
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(save());
@@ -2413,12 +2404,9 @@ describe("missing effective rate", () => {
       fireEvent.click(edit);
     });
     const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText(
-      messages.billing.rates.effectiveRateRequired,
-      {
-        selector: "p",
-      },
-    );
+    await within(dialog).findByText(missingRateMessage, {
+      selector: "p",
+    });
     expect(
       within(dialog)
         .getByRole("button", { name: messages.common.save })
@@ -2426,11 +2414,7 @@ describe("missing effective rate", () => {
     ).toBe("true");
     expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(0);
     await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", {
-          name: messages.billing.rates.logNonBillable,
-        }),
-      );
+      fireEvent.click(billableBox(dialog));
     });
     await act(async () => {
       fireEvent.click(

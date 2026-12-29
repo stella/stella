@@ -25,6 +25,35 @@ describe("ComposerStatusRow", () => {
 });
 
 describe("ComposerFrame", () => {
+  test("a returned draft borrows the anonymized outline without changing its controls", () => {
+    const render = (draftNotice?: string) =>
+      renderToStaticMarkup(
+        <ComposerFrame
+          draftNotice={draftNotice}
+          empty={false}
+          ring="anonymized"
+          stature="compact"
+          text={<textarea dir="ltr" />}
+          trailing={
+            <button type="button" aria-pressed>
+              Privacy
+            </button>
+          }
+        />,
+      );
+    const kept = render("Draft kept");
+    expect(kept).toContain('role="status"');
+    expect(render()).not.toContain('role="status"');
+    expect(render()).toContain('aria-live="polite"');
+    expect(kept).toContain("--color-amber-600");
+    expect(kept).toContain('aria-pressed="true"');
+    expect(kept.indexOf("Draft kept")).toBeLessThan(
+      kept.indexOf("composer-frame"),
+    );
+    expect(render()).toContain("--color-info");
+    expect(render()).not.toContain("--color-amber-600");
+  });
+
   // The first paint is the layout the draft needs before anything is
   // measured: a compact composer is the bar, a large one already stacks its
   // text over the control row.

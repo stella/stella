@@ -10,12 +10,14 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { Heading } from "@stll/ui/heading";
+import type { LucideIcon } from "@stll/ui/icons";
 import { SettingsPanel } from "@stll/ui/settings";
 
 import { SettingsFoldLine } from "@/routes/_protected.settings/-components/settings-fold.pending";
 
 type SettingsFoldProps = {
   label: string;
+  icon?: LucideIcon | undefined;
   /** Read with the label while the fold is closed ("Custom"). */
   status?: ReactNode;
   defaultOpen?: boolean | undefined;
@@ -29,6 +31,7 @@ type SettingsFoldProps = {
 export const SettingsFold = ({
   children,
   defaultOpen = false,
+  icon: Icon,
   label,
   status,
   whenClosed = "keep",
@@ -38,17 +41,16 @@ export const SettingsFold = ({
   return (
     <SettingsPanel inset="flush">
       <Collapsible defaultOpen={initiallyOpen}>
-        <CollapsibleTrigger
-          render={
-            <Button
-              className="group/fold block w-full"
-              focusRing="inside"
-              variant="plain"
-            />
-          }
-        >
-          <SettingsFoldLine status={status}>{label}</SettingsFoldLine>
-        </CollapsibleTrigger>
+        <SettingsFoldTrigger label={label} status={status}>
+          {Icon ? (
+            <span className="inline-flex items-center gap-2">
+              <Icon aria-hidden="true" className="size-4" />
+              {label}
+            </span>
+          ) : (
+            label
+          )}
+        </SettingsFoldTrigger>
         <CollapsiblePanel hiddenUntilFound={whenClosed === "keep"}>
           <div className="px-4 pb-4">{children}</div>
         </CollapsiblePanel>
@@ -85,3 +87,23 @@ export const SettingsDetails = ({
     </SettingsFold>
   );
 };
+
+/** The same disclosure at the end of a surface or on its own. */
+export const SettingsFoldTrigger = ({
+  children,
+  label,
+  status,
+}: Pick<SettingsFoldProps, "label" | "status"> & { children?: ReactNode }) => (
+  <CollapsibleTrigger
+    data-settings-label={label}
+    render={
+      <Button
+        className="group/fold block w-full"
+        focusRing="inside"
+        variant="plain"
+      />
+    }
+  >
+    <SettingsFoldLine status={status}>{children ?? label}</SettingsFoldLine>
+  </CollapsibleTrigger>
+);

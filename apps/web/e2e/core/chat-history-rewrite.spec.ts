@@ -211,10 +211,26 @@ test(
   { tag: CORE_WORKFLOW.editMessage },
   async ({ page }) => {
     const opening = "Summarize the notice provisions.";
-    const original = "Which deadlines apply to the buyer?";
+    // Wrap a right-to-left question in the English interface.
+    const original =
+      "ما المواعيد النهائية التي تنطبق على المشتري بموجب هذا العقد وكيف تتغير إذا تأخر البائع في تسليم البضاعة؟";
     const later = "Who bears the delivery costs?";
     const edited = "Which deadlines apply to the seller?";
-    const thread = await converse(page, [opening, original, later]);
+    const thread = await converse(page, [opening]);
+    const links = page.locator("[data-turn-link]");
+    await expect(links).toHaveCount(0);
+    const first = page.getByRole("log").getByText(opening, { exact: true });
+    const start = await first.evaluate(
+      (node) => node.getBoundingClientRect().left,
+    );
+    await ask(page, original);
+    await expect(retryOf(page, original)).toBeVisible(ready);
+    await expect(links).toHaveCount(2);
+    expect(
+      await first.evaluate((node) => node.getBoundingClientRect().left),
+    ).toBeCloseTo(start, 0);
+    await ask(page, later);
+    await expect(retryOf(page, later)).toBeVisible(ready);
     const before = await expectSavedTextTurns(page.request, thread, [
       opening,
       original,
@@ -226,7 +242,30 @@ test(
       .locator("[data-chat-message-id]")
       .filter({ has: page.getByText(original, { exact: true }) });
     await message.hover();
-    await message.getByRole("button", { name: "Edit message" }).click(ready);
+    const pencil = message.getByRole("button", { name: "Edit message" });
+    const end = await message
+      .getByText(original, { exact: true })
+      .evaluate((node) => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        const lines = [...words.getClientRects()];
+        const last = lines.at(-1) ?? words.getBoundingClientRect();
+        return {
+          left: last.left,
+          middle: last.top + last.height / 2,
+          lines: lines.length,
+        };
+      });
+    const button = await pencil.evaluate((node) => {
+      const { bottom, right, top } = node.getBoundingClientRect();
+      return { bottom, right, top };
+    });
+    expect(end.lines).toBeGreaterThan(1);
+    expect(button.right).toBeLessThanOrEqual(end.left);
+    expect(end.left - button.right).toBeLessThanOrEqual(8);
+    expect(button.top).toBeLessThan(end.middle);
+    expect(button.bottom).toBeGreaterThan(end.middle);
+    await pencil.click(ready);
     const form = transcript.locator("[data-chat-message-edit]");
     const input = form.getByRole("textbox", { name: "Edited message" });
     await expect(input).toHaveText(original);

@@ -150,7 +150,7 @@ export const DocumentAiSourceBar = ({
     ...answerMarksOptions(workspaceId, justificationId),
     enabled: shouldGenerateBoxes,
   });
-  const isGeneratingBoxes = marksRequest.isFetching;
+  const isGeneratingBoxes = marksRequest.isLoading;
 
   // Reset expansion when the field changes. setIsAnswerExpanded also backs the
   // toggle button, so this is not pure derived state; a key-reset belongs in

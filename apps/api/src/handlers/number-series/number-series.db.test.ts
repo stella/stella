@@ -203,6 +203,7 @@ describe("number series allocation", () => {
       seriesId,
       number,
       availability: "available",
+      variesBySeller: false,
     });
     const issued = await allocateInOrg(ids.orgA, seriesId, issuedAt);
     expect(issued.unwrap().number).toBe(number);

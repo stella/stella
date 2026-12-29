@@ -39,6 +39,8 @@ export const TAGGED_FAILURE_REASON = {
   AliasPageTooLarge: "request_invalid",
   AnonymizedFieldBoundaryError: "tagged_failure",
   ApiAccessTokenError: "tagged_failure",
+  NativeAppRequestRefusedError: "tagged_failure",
+  NativeAppRouteClosedError: "tagged_failure",
   ApiKeyVerificationError: "tagged_failure",
   ApiProtocolFailure: "tagged_failure",
   AppServerRequestError: "tagged_failure",
@@ -451,6 +453,7 @@ export const TAGGED_FAILURE_REASON = {
   McpProbeError: "tagged_failure",
   McpProxyRegistrationError: "tagged_failure",
   McpRunChatUnavailable: "not_found",
+  McpRunEndedError: "not_found",
   McpSessionEndError: "upstream_unavailable",
   McpTokenVerificationError: "tagged_failure",
   MemoryWriteRefusedError: "tagged_failure",
@@ -821,6 +824,7 @@ export const TAGGED_FAILURE_REASON = {
   OwedWorkAbandonedError: "tagged_failure",
   OwedWorkUnreadableError: "tagged_failure",
   TokenRevocationError: "upstream_unavailable",
+  RequiredRepairBlockedError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

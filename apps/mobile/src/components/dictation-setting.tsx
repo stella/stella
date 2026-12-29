@@ -19,7 +19,7 @@ import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
 
 import { DictationLearnedSetting } from "@/components/dictation-learned-setting";
-import { PickerRow } from "@/components/picker-row";
+import { PickerCard, PickerRow } from "@/components/picker-row";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { CheckIcon } from "@/icons.gen";
 import { deviceAccountStore } from "@/native/account-store";
@@ -189,7 +189,7 @@ const ChoiceRows = <T extends string | null>({
 }) => {
   const ui = useUiColors();
   return (
-    <View className="border-border bg-card rounded-xl border px-3">
+    <PickerCard>
       {rows.map((row, index) => (
         <PickerRow
           accessibilityRole="radio"
@@ -214,7 +214,7 @@ const ChoiceRows = <T extends string | null>({
           ) : null}
         </PickerRow>
       ))}
-    </View>
+    </PickerCard>
   );
 };
 
@@ -325,7 +325,7 @@ const DictationChoices = ({
       </View>
       {preferences.enabled ? (
         <>
-          <View className="border-border bg-card rounded-xl border px-3">
+          <PickerCard>
             {rows.map((row, index) => (
               <PickerRow
                 accessibilityRole="radio"
@@ -350,7 +350,7 @@ const DictationChoices = ({
                 ) : null}
               </PickerRow>
             ))}
-          </View>
+          </PickerCard>
           <View className="px-1">
             <Text variant="caption">{modelNote}</Text>
           </View>

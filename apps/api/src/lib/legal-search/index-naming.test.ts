@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -63,7 +63,7 @@ test("case-law ids are per index group from the grouping generation on", () => {
   expect(corpusIndexId("case_law_v3", "ROU")).toBe("case_law_v3_rou");
 });
 
-test("a country outside the declaration never lands in a declared group", () => {
+test("a country outside the declaration never lands in a declared group", async () => {
   // The DB accepts any 2-8 letter code, so a code whose lowercase form is a
   // group name would share that group's index without being a member. Group
   // names are a member's own code or contain a separator no code holds, so
@@ -74,7 +74,7 @@ test("a country outside the declaration never lands in a declared group", () => 
     const selfNamed = members.some((member) => member.toLowerCase() === group);
     expect([group, selfNamed || group.includes("_")]).toEqual([group, true]);
   }
-  assertProperty(
+  await assertProperty(
     "a country outside the declaration never lands in a declared group",
     fc.property(fc.stringMatching(/^[A-Z]{2,8}$/u), (code) => {
       const indexId = corpusIndexId("case_law_v3", code);
@@ -100,12 +100,12 @@ test("a country outside the declaration never lands in a declared group", () => 
   );
 });
 
-test("the jurisdictions of an index are the inverse of its derivation", () => {
+test("the jurisdictions of an index are the inverse of its derivation", async () => {
   const generationPattern = new RegExp(
     `^[a-z][a-z0-9_]{0,${CORPUS_INDEX_GENERATION_MAX_LENGTH - 1}}$`,
     "u",
   );
-  assertProperty(
+  await assertProperty(
     "the jurisdictions of an index are the inverse of its derivation",
     fc.property(
       fc.oneof(
@@ -188,8 +188,8 @@ test("rejects generations outside the shared storage contract", () => {
   );
 });
 
-test("case-law generation order is canonical and total over its domain", () => {
-  assertProperty(
+test("case-law generation order is canonical and total over its domain", async () => {
+  await assertProperty(
     "case-law generation order is canonical and total over its domain",
     fc.property(fc.integer({ min: 1, max: 2_147_483_647 }), (order) => {
       const generation = `case_law_v${order}`;
@@ -210,12 +210,12 @@ test("case-law generation order is canonical and total over its domain", () => {
   }
 });
 
-test("generation extraction is the inverse of index construction", () => {
+test("generation extraction is the inverse of index construction", async () => {
   const generationPattern = new RegExp(
     `^[a-z][a-z0-9_]{0,${CORPUS_INDEX_GENERATION_MAX_LENGTH - 1}}$`,
     "u",
   );
-  assertProperty(
+  await assertProperty(
     "generation extraction is the inverse of index construction",
     fc.property(
       fc.stringMatching(generationPattern),

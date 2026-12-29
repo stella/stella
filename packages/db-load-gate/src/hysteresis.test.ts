@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -126,7 +126,7 @@ test("hysteresis follows full band crossings for every flapping sequence", async
   const signals = await Promise.all(
     Array.from({ length: 13 }, async (_, offset) => await read(64 + offset)),
   );
-  assertProperty(
+  await assertProperty(
     "hysteresis follows full band crossings for every flapping sequence",
     fc.property(
       fc.array(fc.integer({ min: 64, max: 76 }), {
@@ -434,8 +434,8 @@ test("heartbeat transitions are emitted once and unknown cannot hide them", asyn
   ).toBe(false);
 });
 
-test("changing clocks and signal ages preserve causal hysteresis and reset resume state", () => {
-  assertProperty(
+test("changing clocks and signal ages preserve causal hysteresis and reset resume state", async () => {
+  await assertProperty(
     "changing clocks and signal ages preserve causal hysteresis and reset resume state",
     fc.property(
       fc.array(

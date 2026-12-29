@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -44,8 +44,8 @@ test("transcription audio maximum fits a complete escaped provider request", () 
   ).toBeGreaterThan(MAX_TRANSCRIPTION_PROVIDER_BODY_BYTES);
 });
 
-test("transcription JSON size bound covers every UTF-16 spelling", () => {
-  assertProperty(
+test("transcription JSON size bound covers every UTF-16 spelling", async () => {
+  await assertProperty(
     "transcription JSON size bound covers every UTF-16 spelling",
     fc.property(
       fc.array(fc.integer({ min: 0, max: 0xff_ff }), {

@@ -11,29 +11,14 @@ import {
   countryFeatureOffered,
   DATA_BOX_COUNTRIES,
 } from "@/lib/organization/country-feature.logic";
-import { SettingsSectionPending } from "@/routes/_protected.settings/-components/settings-section.pending";
+import { SettingsFoldPending } from "@/routes/_protected.settings/-components/settings-fold.pending";
 
 /*
  * The organization's data boxes (`./data-boxes-card.tsx`): a row for each
- * box, then the row that adds one. While the boxes load, and in the General
- * page's pending phase, it is `OrganizationDataBoxesCardPending`: the add
- * row with its controls' faces (every member who reaches the page may edit
- * the boxes). The boxes themselves join above it once they are read.
+ * box, then the row that adds one. The page starts with a closed fold.
+ * If opened before the boxes arrive, it shows the add row's controls
+ * while it waits. Every member who reaches the page may edit the boxes.
  */
-
-/** The data boxes' section, in both phases. */
-export const OrganizationDataBoxesSectionFrame = ({
-  children,
-}: {
-  children: ReactNode;
-}) => (
-  <SettingsSectionPending
-    description="settings.organization.dataBoxes.description"
-    title="settings.organization.dataBoxes.title"
-  >
-    {children}
-  </SettingsSectionPending>
-);
 
 /** The row that adds a box, in both phases. */
 export const AddDataBoxRow = ({
@@ -87,8 +72,6 @@ export const OrganizationDataBoxesSectionPending = () => {
       records: "pending",
     });
   return offered ? (
-    <OrganizationDataBoxesSectionFrame>
-      <OrganizationDataBoxesCardPending />
-    </OrganizationDataBoxesSectionFrame>
+    <SettingsFoldPending label="settings.organization.dataBoxes.title" />
   ) : null;
 };

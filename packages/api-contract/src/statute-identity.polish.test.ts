@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -63,7 +63,7 @@ describe("the stored Work identifier", () => {
     expect(polishActWorkEli(act)).toBe(eli);
   });
 
-  test("every spelling of an act's address reads back to it", () => {
+  test("every spelling of an act's address reads back to it", async () => {
     const spellings = [
       polishActWorkEli,
       (act: PolishAct) => `${polishActWorkEli(act)}/`,
@@ -74,7 +74,7 @@ describe("the stored Work identifier", () => {
       ({ gazette, year, position }: PolishAct) =>
         ` ${gazette}/${String(year)}/${String(position)} `,
     ] as const;
-    assertProperty(
+    await assertProperty(
       "every spelling of an act's address reads back to it",
       fc.property(actArb, fc.constantFrom(...spellings), (act, spell) => {
         expect(readPolishActAddress(spell(act))).toEqual(act);
@@ -102,7 +102,7 @@ describe("the stored Work identifier", () => {
 });
 
 describe("gazette citations", () => {
-  test("every printed form of a position reads back to its act", () => {
+  test("every printed form of a position reads back to its act", async () => {
     const forms = [
       polishActCitation,
       ({ gazette, year, position }: PolishAct) =>
@@ -114,7 +114,7 @@ describe("gazette citations", () => {
       ({ gazette, year, position }: PolishAct) =>
         `${gazette === "DU" ? "Dz.U." : "M.P."}${String(year)}.16.${String(position)}`,
     ] as const;
-    assertProperty(
+    await assertProperty(
       "every printed form of a position reads back to its act",
       fc.property(actArb, fc.constantFrom(...forms), (act, print) => {
         expect(readPolishActs(`ustawa (${print(act)})`)).toEqual({
@@ -125,7 +125,7 @@ describe("gazette citations", () => {
     );
   });
 
-  test("a list names every position, whatever separates or closes it", () => {
+  test("a list names every position, whatever separates or closes it", async () => {
     const separators = [
       ", ",
       ",",
@@ -140,7 +140,7 @@ describe("gazette citations", () => {
     ] as const;
     const heads = ["Dz.U. z 2024 r. poz. ", "Dz. U. 2024 poz. ", "Dz.U.2024."];
     const closings = ["", ".", ",", ";", ")", ").", "?", ". Dalej", " ze zm."];
-    assertProperty(
+    await assertProperty(
       "a list names every position, whatever separates or closes it",
       fc.property(
         fc.constantFrom(...heads),
@@ -280,7 +280,7 @@ describe("gazette citations", () => {
     },
   );
 
-  test("every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”", () => {
+  test("every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”", async () => {
     const year = fc.integer({ min: 1918, max: 2100 });
     const outside = fc.oneof(
       fc.integer({ min: 1, max: 1917 }),
@@ -322,7 +322,7 @@ describe("gazette citations", () => {
           positions: [n],
         })),
     );
-    assertProperty(
+    await assertProperty(
       "every text keeps the acts named by main up to ambiguity and adds only numbers directly followed by “, poz.” or “, Nr”",
       fc.property(
         actArb,
@@ -576,8 +576,8 @@ describe("an act is selected only when all of the text is accounted for", () => 
       }),
     );
 
-  test("one well-formed reference selects its act", () => {
-    assertProperty(
+  test("one well-formed reference selects its act", async () => {
+    await assertProperty(
       "one well-formed reference selects its act",
       fc.property(
         referenceArb,
@@ -596,7 +596,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
     );
   });
 
-  test("a word beside a reference never leaves an act selected", () => {
+  test("a word beside a reference never leaves an act selected", async () => {
     // The neutral words, and the initials that name an act themselves.
     const READ_WORDS = new Set(
       "i oraz lub albo ustawa ustawy kc kpc kk kpk kp ksh kpa kro".split(" "),
@@ -623,7 +623,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
           .map((letters) => letters.join("")),
       )
       .filter((word) => !READ_WORDS.has(word));
-    assertProperty(
+    await assertProperty(
       "a word beside a reference never leaves an act selected",
       fc.property(
         referenceArb,
@@ -729,8 +729,8 @@ describe("an act is selected only when all of the text is accounted for", () => 
     ).toBe(path === null ? null : `https://eli.gov.pl/eli/${path}`);
   });
 
-  test("a dated title never hides a second act", () => {
-    assertProperty(
+  test("a dated title never hides a second act", async () => {
+    await assertProperty(
       "a dated title never hides a second act",
       fc.property(
         fc.constantFrom(
@@ -773,8 +773,8 @@ describe("an act is selected only when all of the text is accounted for", () => 
     );
   });
 
-  test("references to different acts never select one", () => {
-    assertProperty(
+  test("references to different acts never select one", async () => {
+    await assertProperty(
       "references to different acts never select one",
       fc.property(
         fc.uniqueArray(referenceArb, {
@@ -843,7 +843,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
 });
 
 describe("the article an entry names", () => {
-  test("a raised index never joins the number it is raised over", () => {
+  test("a raised index never joins the number it is raised over", async () => {
     const PRINTED = {
       1: "¹",
       2: "²",
@@ -853,7 +853,7 @@ describe("the article an entry names", () => {
       27: "²⁷",
       100: "¹⁰⁰",
     };
-    assertProperty(
+    await assertProperty(
       "a raised index never joins the number it is raised over",
       fc.property(
         fc.integer({ min: 1, max: 1999 }),

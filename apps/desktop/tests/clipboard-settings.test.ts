@@ -12,7 +12,6 @@ import {
   clipboardGroupsMoved,
   clipboardGroupStepIndex,
   isClipboardGroupDialogReady,
-  verticalDropPosition,
   withClipboardSettings,
 } from "../src/clipboard/clipboard-settings";
 import {
@@ -236,8 +235,8 @@ describe("group order", () => {
     }
   });
 
-  test("a drop index moves the group exactly where the native move puts it", () => {
-    assertProperty(
+  test("a drop index moves the group exactly where the native move puts it", async () => {
+    await assertProperty(
       "a drop index moves the group exactly where the native move puts it",
       fc.property(
         fc.uniqueArray(fc.string({ maxLength: 4, minLength: 1 }), {
@@ -308,13 +307,6 @@ describe("group order", () => {
     expect(ids(clipboardGroupsMoved(groups, "missing", 0))).toEqual(
       ids(groups),
     );
-  });
-
-  test("a vertical row reads its top edge as before and its bottom as after", () => {
-    expect(verticalDropPosition("top")).toBe("before");
-    expect(verticalDropPosition("bottom")).toBe("after");
-    expect(verticalDropPosition("left")).toBeNull();
-    expect(verticalDropPosition(null)).toBeNull();
   });
 });
 

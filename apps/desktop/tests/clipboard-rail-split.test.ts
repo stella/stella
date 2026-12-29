@@ -102,8 +102,8 @@ describe("a search inside a group", () => {
       ),
     );
 
-  test("holds every match once, the group's own before the divider", () => {
-    assertProperty(
+  test("holds every match once, the group's own before the divider", async () => {
+    await assertProperty(
       "holds every match once, the group's own before the divider",
       fc.property(
         generatedHistory,

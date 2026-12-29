@@ -27,7 +27,6 @@ import { AIConfigModelRow } from "@/components/ai-config-model-row";
 import {
   getModelOptionsForRole,
   getRolePickerRows,
-  isProviderValue,
   isSourceRoleSupported,
   providerRoleDefault,
 } from "@/components/ai-config-role-models.logic";
@@ -35,11 +34,12 @@ import type {
   ModelSelection,
   ProviderDefaultRoleModels,
   ProviderModelSource,
-  ProviderValue,
   RoleModelOverrides,
   RoleModelSelections,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
+import { isProviderValue } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { useProviderLabel } from "@/components/use-provider-label";
 

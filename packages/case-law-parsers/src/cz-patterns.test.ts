@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CZ_CLOSING_RE,
@@ -128,8 +128,8 @@ describe("CZ_JUDGE_TITLE_RE whole-word property", () => {
     "samosoudkyně",
   );
 
-  test("declined forms never match", () => {
-    assertProperty(
+  test("declined forms never match", async () => {
+    await assertProperty(
       "declined forms never match",
       fc.property(
         declinedArb,
@@ -148,8 +148,8 @@ describe("CZ_JUDGE_TITLE_RE whole-word property", () => {
     );
   });
 
-  test("nominative titles on a short line with a name match", () => {
-    assertProperty(
+  test("nominative titles on a short line with a name match", async () => {
+    await assertProperty(
       "nominative titles on a short line with a name match",
       fc.property(titleArb, nameArb, fc.boolean(), (title, name, nameFirst) => {
         expect(

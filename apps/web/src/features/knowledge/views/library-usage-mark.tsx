@@ -9,19 +9,27 @@ import { useFormatter } from "@/i18n/formatting-context";
 import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
 
 /** The sentence that says an item's use over the last 90 days (how often
+ *  and by how many people, never who). */
+export const useLibraryRecentUsageLabel = () => {
+  const t = useTranslations();
+  return (usage: Pick<LibraryUsage, "people" | "uses">) =>
+    usage.uses === 0
+      ? t("knowledge.library.usageNone")
+      : t("knowledge.library.usage", {
+          uses: usage.uses,
+          people: usage.people,
+        });
+};
+
+/** The sentence that says an item's use over the last 90 days (how often
  *  and by how many people, never who), then how often it was used in all
  *  and when last. */
 export const useLibraryUsageLabel = () => {
   const t = useTranslations();
   const format = useFormatter();
+  const recentLabel = useLibraryRecentUsageLabel();
   return (usage: LibraryUsage) => {
-    const recent =
-      usage.uses === 0
-        ? t("knowledge.library.usageNone")
-        : t("knowledge.library.usage", {
-            uses: usage.uses,
-            people: usage.people,
-          });
+    const recent = recentLabel(usage);
     const { allTime } = usage;
     if (allTime.uses === 0) {
       return recent;

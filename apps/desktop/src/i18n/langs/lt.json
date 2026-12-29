@@ -51,10 +51,15 @@
     "aiUseOriginal": "Naudoti originalą",
     "allActivity": "Visa veikla",
     "appNameOnlyApps": "Programos, kurių įrašomas tik pavadinimas",
+    "batchCheck": "Tikrinti darbo laiko apskaitoje",
+    "batchClosed": "Šių įrašų patikrinti nepavyko.",
     "batchCreated": "{count, plural, one {Sukurtas # juodraštis} few {Sukurti # juodraščiai} other {Sukurta # juodraščių}}",
+    "batchDismiss": "Pašalinti iš šio sąrašo",
+    "batchDismissDetails": "Iš šio kompiuterio bus pašalinta išsami informacija. Darbo laiko apskaitoje niekas nebus ištrinta.",
     "batchFailed": "Nepavyko sukurti juodraščių. Bandykite dar kartą.",
     "batchMissingRate": "Šiai bylai, asmeniui ir datai nenustatytas galiojantis įkainis. Pridėkite įkainį arba registruokite laiką kaip neapmokestinamą.",
     "batchMissingRateAskAdministrator": "Šiai bylai, asmeniui ir datai nenustatytas įkainis. Paprašykite administratoriaus jį nustatyti arba registruokite laiką kaip neapmokestinamą.",
+    "batchUnconfirmed": "Šie laiko įrašai dar nepatvirtinti.",
     "billingDraftsForgetPreference": "Pamiršti nuostatą",
     "billingDraftsGranted": "Rengia jūsų laiko įrašų aprašus.",
     "billingDraftsManaged": "Jūsų organizacija šiame kompiuteryje išjungė stella DI juodraščius.",
@@ -304,7 +309,6 @@
     "pendingRetry": "Bandyti dar kartą sukurti juodraščius",
     "previousDay": "Ankstesnė diena",
     "rangeBreakdown": "Kur šis laikas įrašytas",
-    "rangeDraftedLeftOut": "{duration}, neskaičiuojant laiko, jau įtraukto į juodraščius",
     "rangeEmpty": "Šiuo laikotarpiu nieko neįrašyta.",
     "rangeEndBeforeStart": "Nustatykite pabaigą vėlesnę nei pradžia.",
     "rangeMostlyUnmatched": "Didžioji šio laikotarpio dalis nepriklauso jokiai bylai, todėl byla iš anksto nepasirinkta.",
@@ -439,6 +443,7 @@
     "writeDescription": "Įveskite šio įrašo aprašymą."
   },
   "agentSubscriptions": {
+    "actions": "Veiksmai: {name}",
     "antigravity": {
       "checkAgain": "Patikrinti dar kartą",
       "checkFailed": "Nepavyko patikrinti prisijungimo. Po akimirkos patikrinkite dar kartą.",
@@ -492,6 +497,7 @@
     "finishingSignIn": "Baigiama prisijungti…",
     "install": {
       "activeStays": "Toliau naudojama versija {version}.",
+      "cancel": "Atšaukti diegimą",
       "downloading": "Atsisiunčiama {name} {version}: {percent} %",
       "failure": {
         "download": "Nepavyko atsisiųsti {name}. Patikrinkite interneto ryšį ir bandykite dar kartą.",
@@ -505,8 +511,7 @@
       "verifying": "Tikrinama {name} {version}"
     },
     "manageUsage": "Tvarkyti naudojimą",
-    "needsReconnect": "Jūsų ChatGPT ryšys nebegalioja. Prisijunkite iš naujo, kad galėtumėte toliau naudoti planą.",
-    "notSignedIn": "Neprisijungta",
+    "needsReconnect": "Sesija baigėsi. Prisijunkite iš naujo.",
     "notice": {
       "actionFailed": "Nepavyko. Bandykite dar kartą.",
       "pasteRejected": "Šis adresas nepriklauso dabartiniam prisijungimui. Nukopijuokite visą adresą iš atsidariusio naršyklės skirtuko.",
@@ -514,11 +519,10 @@
     },
     "pasteDescription": "Jei prisijungus naršyklė parodo klaidos puslapį, nukopijuokite jo adresą ir įklijuokite čia.",
     "pasteSubmit": "Baigti prisijungimą",
-    "sectionDescription": "Naudokite savo DI prenumeratas vietiniams „stella“ agentams. Naudojimas įskaičiuojamas į atitinkamą prenumeratą, atskirai nuo „stella“ prenumeratos.",
+    "sectionDescription": "Vietiniai agentai naudoja jūsų DI planus. Naudojimas įskaičiuojamas į atitinkamą planą, o ne į „stella“ prenumeratą.",
     "signIn": "Prisijungti",
     "signOut": "Atsijungti",
     "signedIn": "Prisijungta",
-    "signedInAs": "Prisijungta kaip {email}",
     "signingIn": "Baikite prisijungti naršyklėje.",
     "title": "DI prenumeratos",
     "useDifferentAccount": "Naudoti kitą paskyrą"
@@ -551,6 +555,7 @@
     "copySelection": "Kopijuoti",
     "create": "Kurti",
     "createGroup": "Nauja grupė",
+    "createGroupAction": "Sukurti grupę",
     "creatingGroup": "Kuriama grupė…",
     "deleteGroup": "Ištrinti grupę",
     "deleteGroupConfirmation": "Kas turi nutikti grupės „{groupName}“ iškarpoms?",
@@ -583,6 +588,8 @@
     "groupEmpty": "Ši grupė tuščia",
     "groupLimitReached": "Galite sukurti ne daugiau kaip {max} grupių.",
     "groupName": "Grupės pavadinimas",
+    "groupNameTaken": "Grupė tokiu pavadinimu jau yra.",
+    "groupNameTooLong": "Naudokite ne daugiau kaip {limit, number} simbolius.",
     "groups": "Grupės",
     "image": "Paveikslėlis",
     "imageCleanupPending": "Kai kurių ištrintų vaizdo duomenų pašalinti nepavyko. Valymas bus automatiškai pakartotas.",
@@ -603,7 +610,6 @@
     "keepEditing": "Tęsti redagavimą",
     "keyboardNavigate": "← → naršyti",
     "link": "Nuoroda",
-    "loadingAutostart": "Tikrinama, ar iškarpinė paleidžiama prisijungus…",
     "loadingClips": "Įkeliamos iškarpos…",
     "local": "Vietinė",
     "longClip": "{size}: įklijuojama visa; iš istorijos dingsta ne vėliau kaip praėjus parai po paskutinio kopijavimo, nebent turi pavadinimą ar grupę arba buvo palikta iš ištrintos grupės",
@@ -622,6 +628,7 @@
     "moveGroupEarlier": "Perkelti į kairę",
     "moveGroupLater": "Perkelti į dešinę",
     "moveToGroup": "Perkelti į grupę",
+    "newGroupName": "Naujos grupės pavadinimas",
     "newGroupOption": "Nauja grupė…",
     "noGroup": "Be grupės",
     "noGroupMatches": "Šioje grupėje atitikmenų nėra",
@@ -653,7 +660,6 @@
     },
     "plainText": "Paprastas tekstas",
     "plainTextPreview": "Paprasto teksto peržiūra",
-    "registryActiveTradeLicences": "Galiojantys veiklos leidimai",
     "registryAddCompanyFormat": "Pridėti įmonės rekvizitų šabloną",
     "registryAddRegistryFormat": "Pridėti registro rezultato šabloną",
     "registryClearDefaultFormat": "Išvalyti mano numatytąjį formatą",
@@ -677,7 +683,6 @@
     "registryFormatting": "Formatuojamas registro rezultatas…",
     "registryIdentifierSearchHint": "Įveskite {identifiers}.",
     "registryLoading": "Įkeliami prisijungimai prie registrų…",
-    "registryNoActiveTradeLicences": "ARES sistemoje nenurodyta jokių galiojančių veiklos leidimų.",
     "registryPreview": "Įmonių registro peržiūra",
     "registryPreviewAddress": "Registruotas adresas",
     "registryPreviewCompact": "Glaustas",
@@ -693,8 +698,6 @@
     "registrySearchPlaceholder": "Įmonės pavadinimas arba registracijos numeris",
     "registrySearching": "Ieškoma…",
     "registrySelect": "Pasirinkite registrą",
-    "registryTradeLicence": "Veiklos leidimas",
-    "registryTradeRegisterUnavailable": "Veiklos leidimų registro duomenys laikinai nepasiekiami.",
     "registryUnavailable": "Jūsų praktikos jurisdikcijose nėra įjungtų registrų.",
     "registryUseAsDefaultFormat": "Visada naudoti šį formatą",
     "removeSourceAppExclusion": "Vėl saugoti naujas iškarpas iš „<bdi>{source}</bdi>“",
@@ -706,7 +709,6 @@
     "retryImagePreview": "Iš naujo įkelti vaizdo peržiūrą",
     "save": "Išsaugoti",
     "saveAsNewClip": "Išsaugoti kaip naują iškarpą",
-    "savingAutostart": "Išsaugoma paleidimo prisijungus nuostata…",
     "savingChanges": "Išsaugomi pakeitimai…",
     "search": "Ieškoti iškarpinės istorijoje",
     "searchOptionExactPhrase": "Tiksli frazė",
@@ -717,7 +719,7 @@
     "searchOptionsReset": "Atkurti paieškos parinktis",
     "searchPlaceholder": "Ieškoti iškarpinės istorijoje",
     "selectionCount": "{count, plural, one {# pažymėta iškarpa} few {# pažymėtos iškarpos} other {# pažymėtų iškarpų}}",
-    "shorterRetentionConfirmation": "Už naują laikotarpį senesni elementai ištrinami dabar. Pavadinti, grupėje esantys ir iš ištrintos grupės palikti elementai lieka. Šio veiksmo atšaukti negalima.",
+    "shorterRetentionConfirmation": "Už naują laikotarpį senesni elementai ištrinami dabar. Išlieka iškarpos, kurias pavadinate, įtraukiate į grupę ar pasiliekate ištrindami grupę. Šio veiksmo atšaukti negalima.",
     "showInRecordings": "Rodyti įrašuose",
     "strikethrough": "Perbrauktas",
     "timeline": "Iškarpinės laiko juosta",
@@ -728,15 +730,13 @@
     "unsavedTitle": "Atmesti pakeitimus?",
     "welcomeCaptureDescription": "Bet kurioje programoje nukopijuotas tekstas ir paveikslėliai čia atsiranda automatiškai.",
     "welcomeCaptureDescriptionTextOnly": "Bet kurioje programoje nukopijuotas tekstas čia atsiranda automatiškai.",
-    "welcomeCaptureTitle": "Kopijuokite kaip įprastai.",
-    "welcomeDescription": "stella laiko nukopijuotą turinį po ranka ir netrukdo dirbti.",
+    "welcomeExample": "Pavyzdys",
     "welcomeHelp": "Kaip veikia iškarpinė",
-    "welcomeLocalDescription": "Iškarpinės istorija lieka šiame kompiuteryje.",
-    "welcomeLocalTitle": "Saugoma šiame įrenginyje.",
-    "welcomeShortcutDescription": "Paspauskite {shortcut}, kad peržiūrėtumėte istoriją ir pasirinktumėte iškarpą.",
-    "welcomeShortcutTitle": "Atidarykite bet kur.",
+    "welcomeHistory": "Mainų srities istorija",
+    "welcomePaused": "Klavišų derinys laikinai išjungtas",
     "welcomeStart": "Pradėti kopijuoti",
-    "welcomeTitle": "Susipažinkite su iškarpine"
+    "welcomeTitle": "Viskas, ką nukopijuojate, vienu klavišų deriniu",
+    "welcomeUnavailable": "Klavišų derinys nepasiekiamas"
   },
   "clipboardSettings": {
     "capture": "Išsaugoti naujas iškarpas",
@@ -745,13 +745,15 @@
     "excludedDescription": "Tai, ką nukopijuojate šiose programose, neišsaugoma.",
     "excludedEmpty": "Norėdami neįtraukti programos, iškarpinėje dešiniuoju pelės mygtuku spustelėkite vieną jos iškarpą ir pasirinkite nebesaugoti naujų iš jos iškarpų.",
     "groupActions": "Grupės „{groupName}“ veiksmai",
+    "groupPosition": "{name}, {position} iš {count}",
     "groupsDescription": "Vilkite grupę, kad pakeistumėte jos vietą iškarpinėje.",
     "groupsEmpty": "Sukurkite grupę ir iškarpinėje nuvilkite į ją iškarpas.",
     "history": "Istorija",
     "moveGroupDown": "Perkelti žemyn",
     "moveGroupUp": "Perkelti aukštyn",
     "recordingsDescription": "Leisti iškarpinę rodyti ekrano kopijose, įrašuose ir bendrinant ekraną.",
-    "retentionDescription": "Senesnės iškarpos ištrinamos. Grupėse esančios iškarpos išlieka."
+    "reorderGroup": "Perkelti grupę „{name}“",
+    "retentionDescription": "Senesnės iškarpos ištrinamos. Išlieka iškarpos, kurias pavadinate, įtraukiate į grupę ar pasiliekate ištrindami grupę."
   },
   "dialog": {
     "accountEmail": "Paskyra",
@@ -877,6 +879,7 @@
       "title": "Formatuoti teisės aktų nuorodas"
     },
     "cleanup": {
+      "appType": "Bendrinamas programos tipas, o ne pavadinimas.",
       "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "title": "Taisyti su DI",
@@ -897,12 +900,14 @@
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
     },
     "cleanupPlace": {
+      "appCloud": "Taisant tekstas siunčiamas į debesiją.",
+      "claudeAndCloud": "Tekstas siunčiamas „Claude Code“, kartais ir į debesiją.",
       "cloud": "Debesis",
       "cloudDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",
-      "computer": "Jūsų kompiuteris",
-      "computerDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per „Claude Code“ šiame kompiuteryje siunčiamas į jūsų paties „Claude“ paskyrą. Jei „Claude Code“ negalima naudoti arba tai trunka per ilgai, visa tai per stella siunčiama jūsų organizacijos DI teikėjui; stella to nesaugo.",
+      "computerDescription": "„Claude Code“ naudoja jūsų „Claude“ paskyrą. Jei per 1,5 sekundės neatsako arba praneša apie klaidą, „stella“ tekstą taip pat siunčia jūsų organizacijos DI paslaugų teikėjui. Tuomet tekstą gali gauti abi paslaugos. Siunčiamas tekstas be garso, kartu su jūsų žodžiais, nurodymais ir toliau bendrinamu kontekstu. „stella“ jo nesaugo.",
       "lastInCloud": "Paskutinis taisymas atliktas debesyje.",
-      "nowInCloud": "Kol kas taisoma debesyje.",
+      "modelCloud": "Su šiuo modeliu tekstas siunčiamas į debesiją.",
+      "nowInCloud": "Tekstas siunčiamas į debesiją.",
       "reason": {
         "answerRefused": "„Claude Code“ atsakymo nepavyko panaudoti.",
         "failed": "„Claude Code“ neatsakė.",
@@ -910,6 +915,7 @@
         "notOffered": "„Claude Code“ jūsų paskyrai nepasiekiamas.",
         "notPermitted": "Jūsų vaidmuo organizacijoje neapima DI, todėl padiktuotas tekstas įvedamas toks, koks buvo atpažintas.",
         "notReady": "„Claude Code“ nebuvo laiku parengtas.",
+        "serverUpdate": "Kad veiktų taisymas, reikia atnaujinti jūsų kontoros „stella“ serverį. Iki tol padiktuotas tekstas įvedamas toks, koks buvo atpažintas.",
         "slower": "Debesis atsakė pirmas.",
         "usageLimit": "Jūsų „Claude“ planas pasiekė naudojimo limitą."
       },
@@ -937,17 +943,19 @@
     "context": {
       "textBeforeCursor": {
         "description": "Iki {limit, number} simbolių iš dokumento, kuriame esate, kad diktuojamas tekstas derėtų prie to, ką rašote.",
+        "summary": "Iki {limit, number} simbolių.",
         "title": "Bendrinti tekstą prieš žymeklį"
       },
       "windowTitle": {
         "description": "Padeda atskirti sutartį nuo pastabos. Langų pavadinimuose gali būti klientų ar bylų pavadinimų.",
+        "summary": "Pavadinime gali būti kliento vardas ar bylos pavadinimas.",
         "title": "Bendrinti lango pavadinimą"
       }
     },
     "customWords": {
       "add": "Pridėti",
       "count": "{count, number} iš {limit, number}",
-      "description": "Pavyzdžiui, klientų vardai ar angliški terminai, kuriuos vartojate kalbėdami kita kalba. Jie saugomi šiame kompiuteryje šiai paskyrai ir siunčiami tik su jūsų diktavimu: pavertimui naudojant stella DI ir taisymui su DI. Kai verčia šio kompiuterio kalbos modelis, o taisymas su DI išjungtas, stella jų rašybą pataiso šiame kompiuteryje.",
+      "description": "Pavyzdžiui, klientų vardai ar angliški terminai, kuriuos vartojate kalbėdami kita kalba. Šie žodžiai saugomi šiame kompiuteryje šiai paskyrai. Diktuojant ir perrašant įrašus stella juos siunčia žodžių sąrašus palaikantiems stella DI kalbos modeliams, o taisant su DI – ir taisymo paslaugai. Kai verčia šio kompiuterio kalbos modelis, o taisymas su DI išjungtas, stella jų rašybą pataiso šiame kompiuteryje.",
       "duplicate": "Šis žodis jau yra sąraše.",
       "failed": "Sąrašo išsaugoti nepavyko. Bandykite dar kartą.",
       "full": "Sąraše telpa daugiausia {limit, number} žodžių. Norėdami pridėti kitą, vieną pašalinkite.",
@@ -963,6 +971,7 @@
         "title": "Klaidingi žodžio {word} užrašymai"
       },
       "remove": "Pašalinti {word}",
+      "summary": "DI gali gauti šiuos žodžius su diktantais ir įrašais.",
       "title": "Žodžiai ir vardai, kuriuos stella turi rašyti teisingai",
       "transfer": {
         "added": "Nauji žodžiai: {count, number}",
@@ -980,6 +989,7 @@
         "misheardLeftOut": "Praleisti klaidingi užrašymai: {count, number}",
         "mode": "Importavimo būdas",
         "notText": "Failas nėra nei tekstinis, nei CSV failas.",
+        "options": "Žodžių parinktys",
         "overLimit": "Viršija {limit, number} žodžių ribą, praleisti: {count, number}",
         "removed": "Pašalinami iš sąrašo: {count, number}",
         "repeated": "Kartojasi faile: {count, number}",
@@ -995,6 +1005,7 @@
     "description": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras naudojamoje programoje. Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
     "descriptionCloud": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras programoje, kurią naudojate. Kalbą paverčia tekstu stella DI, o stella jos nesaugo.",
     "destination": {
+      "audioLeaves": "Garsas siunčiamas iš šio kompiuterio.",
       "chooseModel": "Pasirinkite modelį",
       "cloud": "stella DI",
       "cloudDescription": "Garsas palieka šį kompiuterį: jis siunčiamas į stella, o per stella DI teikėją – pasirinkto modelio teikėjui, kad būtų paverstas tekstu. stella jo nesaugo.",
@@ -1007,6 +1018,7 @@
       "retainsData": "Saugo jūsų garsą",
       "retainsDataTitle": "{provider} saugo tai, ką diktuojate",
       "retainsDataWarning": "Šis modelis veikia paskyroje be nulinio duomenų saugojimo. {provider} pagal savo sąlygas, už stella kontrolės ribų, saugo visko, ką padiktuojate, garsą ir nuorašą. Nediktuokite juo konfidencialios informacijos ar klientų duomenų.",
+      "retentionSummary": "{provider} saugo garsą. Nesiųskite klientų duomenų.",
       "title": "Paversti naudojant",
       "unavailable": "Pavertimas naudojant stella DI šiuo metu nepasiekiamas. Bandykite vėliau.",
       "unavailableProvider": "Jūsų organizacijos DI paslaugų teikėjas nesiūlo kalbos pavertimo tekstu.",
@@ -1018,6 +1030,7 @@
     "downloading": "Atsisiunčiamas kalbos modelis: {percent} %",
     "failure": {
       "accessibility": "Leiskite prieigą prie pritaikymo neįgaliesiems funkcijų, kad „stella“ galėtų rašyti kitose programose.",
+      "aiNotPermitted": "Jūsų vaidmuo neleidžia diktuoti debesijoje.",
       "cloudTranscription": "stella DI nepavyko paversti šio diktavimo tekstu, o kalbos modelio šiame kompiuteryje nėra. Bandykite dar kartą arba ties „Paversti naudojant“ pasirinkite „Šį kompiuterį“ ir atsisiųskite modelį.",
       "focusChanged": "Perjungėte į kitą programą, kol tekstas dar nebuvo paruoštas, todėl nieko nebuvo įvesta. Bandykite dar kartą.",
       "focusUnconfirmed": "stella negalėjo patvirtinti, kuri programa yra aktyvi, todėl nieko nebuvo įvesta. Bandykite dar kartą.",
@@ -1026,6 +1039,7 @@
       "modelMissing": "Pirmiausia atsisiųskite kalbos modelį.",
       "nothingHeard": "„stella“ negirdėjo jokios kalbos. Patikrinkite įvesties įrenginį garso nustatymuose.",
       "passwordField": "Pasirinktas slaptažodžio laukas, todėl diktuotas tekstas nebuvo išsaugotas ar įvestas.",
+      "serverUpdate": "Kad galėtumėte diktuoti debesijoje, reikia atnaujinti jūsų kontoros „stella“ serverį.",
       "shortcutHeld": "Atleiskite sparčiųjų klavišų mygtukus, kad būtų galima įvesti tekstą. Nieko nebuvo įvesta; bandykite dar kartą.",
       "transcription": "Perrašyti nepavyko. Bandykite dar kartą."
     },
@@ -1055,13 +1069,16 @@
       "writtenAs": "Teisinga rašyba"
     },
     "groups": {
+      "basics": "Pagrindai",
       "cleanup": "Taisymas",
       "shortcut": "Spartusis klavišas",
       "thisComputer": "Šiame kompiuteryje",
-      "transcription": "Perrašymas"
+      "transcription": "Perrašymas",
+      "wordsAndFixes": "Žodžiai ir pataisymai"
     },
     "holdKey": {
       "description": "Kiti šį klavišą naudojantys spartieji klavišai veikia kaip anksčiau.",
+      "keyboardAction": "Klaviatūros nustatymuose klavišui {shortcut} pasirinkite „Do Nothing“.",
       "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
       "right": "Dešinysis {key}",
       "systemRespondsMac": "{shortcut} naudoja ir macOS, pavyzdžiui, jaustukams. Klaviatūros nustatymuose pasirinkite „Do Nothing“.",
@@ -1069,6 +1086,7 @@
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
     },
+    "holdToSpeak": "Laikykite <key>{shortcut}</key> ir kalbėkite.",
     "instructionPhrases": {
       "description": "Diktavimo pabaigoje pasakykite vieną iš šių frazių, o tada – kaip parašyti tekstą, pavyzdžiui, „oficialiau“. Taisymas jo laikosi tik tame diktavime. Nurodymas niekada neįrašomas, o išjungus taisymą jis praleidžiamas.",
       "phrases": "Frazės, kuriomis prasideda nurodymas",
@@ -1094,6 +1112,7 @@
     "learnFromEdits": {
       "description": "Išjungta, kol neįjungsite. Iki {seconds, number} sekundžių po diktavimo, kol jo laukas lieka aktyvus, stella dar kartą nuskaito tą lauką, kad matytų, kaip taisote padiktuotus žodžius. Slaptažodžio laukai ir programos stella langai niekada nenuskaitomi. Tai, kas nuskaityta, lieka šiame kompiuteryje ir paskui pamirštama; išsaugomi tik pataisyti žodžiai, kartu su kitais jūsų pataisymais.",
       "managed": "Jūsų organizacija išjungė mokymąsi iš jūsų pakeitimų.",
+      "summary": "Po diktavimo iki {seconds, number} sek. dar kartą skaito lauką.",
       "title": "Mokytis iš jūsų pakeitimų"
     },
     "learned": {
@@ -1188,7 +1207,8 @@
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",
       "locked": "Klausomasi nelaikant klavišo…",
-      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte."
+      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte.",
+      "tapHint": "Jei norite diktuoti nelaikydami klavišo, dukart paspauskite {key}"
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",
     "removeModel": "Pašalinti",
@@ -1220,6 +1240,7 @@
     "transcribeRecording": {
       "description": "Balso pastabą ar iki 4 valandų trukmės susitikimą paverčia tekstu.",
       "failed": "Nepavyko atidaryti lango. Bandykite dar kartą.",
+      "limit": "Iki keturių valandų.",
       "open": "Atidaryti",
       "title": "Įrašo transkribavimas"
     },
@@ -1336,24 +1357,30 @@
     "checkpointDelayedTitle": "Pakeitimai dar nesinchronizuoti",
     "diagnosticsCopiedBody": "Įklijuokite ją į savo palaikymo užklausą, kai reikės.",
     "diagnosticsCopiedTitle": "Diagnostika nukopijuota",
-    "editsSetAsideBody": "Neišsaugoti pakeitimai buvo atidėti. Iš naujo prisijunkite prie tos pačios paskyros, kad nustatymuose atidarytumėte atkūrimo aplanką.",
+    "documentRemovedTitle": "Dokumentas perkeltas arba nebepasiekiamas",
+    "earlierEditsKeptBody": "{fileName}: ankstesnė kopija su neišsaugotais pakeitimais gali būti dar atidaryta. Ją uždarę, rasite ją skiltyje „Nustatymai › Atidėti pakeitimai“ ir galėsite įkelti į stella kaip naują versiją.",
+    "earlierEditsKeptTitle": "Ankstesni pakeitimai išlaikyti",
+    "editingEndedTitle": "Redagavimas stella baigtas",
+    "editsSetAsideBody": "Neišsaugoti pakeitimai laikomi šiame kompiuteryje, skiltyje „Nustatymai › Atidėti pakeitimai“, paskyroje, su kuria juos atlikote. Jei dokumentas tebėra stella, atidarykite ten aplanką ir įkelkite kopiją kaip naują versiją.",
     "editsSetAsideTitle": "Pakeitimai atidėti",
     "finalizeDelayedPreserved": "Jūsų kopija šiame kompiuteryje išsaugota, o stella bandys dar kartą",
     "finalizeDelayedResumed": "stella netrukus bandys dar kartą",
     "finalizeDelayedTitle": "Galutinė versija dar neišsaugota",
     "openedBody": "{fileName} paruoštas redagavimui. {subtitle}",
+    "openedNewerVersion": "Jūsų išsaugoti pakeitimai pagrįsti versija {baseVersion}; dabartinė jau yra versija {currentVersion}",
     "openedRecovered": "Atkurta naujausia juodraščio versija",
     "openedResumed": "Redagavimas tęsiamas šiame įrenginyje",
     "openedSaveNormally": "Išsaugokite įprastai",
     "openedTitle": "Atidaryta stella desktop",
+    "permissionRevokedTitle": "Šio dokumento redaguoti nebegalite",
     "proxyBlockedBody": "Sistemos įgaliotojo serverio nustatymuose kai kuriems ryšiams nurodyti tik įgaliotieji serveriai, kurių stella negali naudoti. Pridėkite juose HTTP, HTTPS arba SOCKS įgaliotąjį serverį arba leiskite tiesioginį ryšį, arba kreipkitės į IT administratorių.",
     "proxyBlockedTitle": "Įgaliotojo serverio nustatymai blokuoja programą stella",
     "recoveryResetBody": "stella desktop nepavyko perskaityti atkūrimo duomenų, todėl jie atstatyti. Jei redagavote dokumentą, atverkite jį iš naujo iš stella.",
     "recoveryResetTitle": "Atkūrimo duomenys buvo atstatyti",
     "revisionCreatedBody": "{fileName} išsaugotas kaip versija {versionNumber}. Darbalaukio redagavimas baigtas",
     "revisionCreatedTitle": "Išsaugota nauja versija",
-    "sessionClosedSaved": "{fileName}: kopija saugoma Laikinose darbinėse kopijose",
-    "sessionClosedUnsaved": "{fileName}: turite neišsaugotų vietinių pakeitimų. Savo kopiją rasite Laikinose darbinėse kopijose.",
+    "sessionClosedSaved": "{fileName}: kopija laikoma šiame kompiuteryje, skiltyje „Nustatymai › Atidėti pakeitimai“.",
+    "sessionClosedUnsaved": "{fileName}: jūsų neišsaugoti pakeitimai yra skiltyje „Nustatymai › Atidėti pakeitimai“. Atidarykite ten aplanką ir įkelkite kopiją į stella kaip naują versiją.",
     "takenOverBody": "{fileName}: iš naujo atidarykite iš stella, kad susigrąžintumėte redagavimą",
     "takenOverLocalError": "Darbalaukio redagavimas perkeltas į kitą įrenginį. Ši vietinė kopija yra išsaugota.",
     "takenOverTitle": "Redagavimas perkeltas į kitą įrenginį"
@@ -1590,7 +1617,7 @@
     "reconnectHostDescription": "Ryšį su {host} reikia atnaujinti. Naršyklėje dar kartą patvirtinkite šį kompiuterį.",
     "reconnectNeeded": "Reikia prisijungti iš naujo",
     "reconnectToStella": "Vėl prisijungti prie stella web",
-    "recoveryBody": "Neišsaugoti pakeitimai čia saugomi jūsų paskyrai. Atidarykite aplanką, kad juos atkurtumėte.",
+    "recoveryBody": "Neišsaugoti pakeitimai čia saugomi jūsų paskyrai. Atidarykite aplanką ir įkelkite reikiamą kopiją į stella kaip naują dokumento versiją.",
     "recoveryError": "Nepavyko atidaryti atkūrimo aplanko. Bandykite dar kartą.",
     "recoveryFilePending": "Laukiama atidėjimo",
     "recoveryOpenFolder": "Atidaryti atkūrimo aplanką",
@@ -1730,7 +1757,7 @@
       "localMissing": "Norėdami transkribuoti šiame kompiuteryje, atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas.",
       "localMissingCloud": "Atsisiųskite kalbos modelį skiltyje Nustatymai, Diktavimas, arba transkribuokite naudodami stella DI.",
       "modelFailed": "Nepavyko nuskaityti stella DI modelio, todėl stella DI dabar negali transkribuoti. Bandykite dar kartą arba transkribuokite šiame kompiuteryje.",
-      "retainsData": "Atkreipkite dėmesį į {provider} duomenų tvarkymo sąlygas.",
+      "retainsData": "{provider} saugo įrašą ir transkripciją savo sąlygomis. stella to nekontroliuoja. Nesiųskite konfidencialios informacijos ar klientų duomenų.",
       "thisComputer": "Šį kompiuterį",
       "title": "Transkribuoti naudojant",
       "useLocal": "Pasirinkite šį kompiuterį įrašui transkribuoti."
@@ -1749,6 +1776,7 @@
       "cloud": "stella DI nepajėgė transkribuoti dalies įrašo. Iki šiol gautas tekstas išlieka; bandykite vėliau.",
       "load": "Šio lango nepavyko įkelti. Bandykite dar kartą.",
       "modelMissing": "Kalbos modelio šiame kompiuteryje nėra. Atsisiųskite jį skiltyje Nustatymai, Diktavimas.",
+      "recording": "Nepavyko transkribuoti įrašo. Išsaugokite jį prieš uždarydami šį langą.",
       "start": "Nepavyko pradėti transkribavimo. Bandykite dar kartą.",
       "thisComputer": "Šio kompiuterio kalbos modelis nepajėgė transkribuoti dalies įrašo. Iki šiol gautas tekstas išlieka.",
       "tooLong": "Įrašas ilgesnis nei 4 valandos. Iki šiol gautas tekstas išlieka.",
@@ -1841,8 +1869,13 @@
       "matter": "byla {name}",
       "minutes": "{minutes, number} min.",
       "noSpeech": "Šiame įraše kalbos nerasta.",
+      "recordingDelete": "Ištrinti šį įrašą?",
+      "recordingSaveFailed": "Nepavyko išsaugoti įrašo. Bandykite dar kartą.",
+      "recordingSaved": "Įrašas išsaugotas.",
+      "recordingUnsaved": "Dar neišsaugojote šio įrašo.",
       "saveAs": "Išsaugoti kaip",
       "saveFailed": "Nepavyko nukopijuoti ar išsaugoti transkripcijos. Bandykite dar kartą.",
+      "saveRecording": "Išsaugoti įrašą",
       "saveRecordingToMatter": "Išsaugoti įrašą ir tekstą byloje",
       "saveToMatter": "Išsaugoti tekstą byloje",
       "saveToMatterFailed": "Nepavyko išsaugoti transkripcijos byloje. Bandykite dar kartą.",

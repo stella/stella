@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -28,8 +28,8 @@ describe("restoreHungarianLetters", () => {
     }
   });
 
-  test("leaves every other character as it is, and is idempotent", () => {
-    assertProperty(
+  test("leaves every other character as it is, and is idempotent", async () => {
+    await assertProperty(
       "leaves every other character as it is, and is idempotent",
       fc.property(
         fc

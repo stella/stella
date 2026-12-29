@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -65,9 +65,9 @@ describe("the token a checkpoint hands out", () => {
     }
   });
 
-  test("text moved between neighbouring parts never gives the same token", () => {
+  test("text moved between neighbouring parts never gives the same token", async () => {
     const { sessionId } = request();
-    assertProperty(
+    await assertProperty(
       "text moved between neighbouring parts never gives the same token",
       fc.property(
         fc.string({ minLength: 2, maxLength: 40 }),

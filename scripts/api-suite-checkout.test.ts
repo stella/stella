@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
+import { WORKFLOW_ACTIONS_PATH } from "./workflow-actions";
 
 const workflowJobs = (source: string) =>
   v.parse(
@@ -88,8 +89,10 @@ const apiSuiteJobCheckouts = (
     if (!runsSuite) {
       return [];
     }
-    const checkouts = steps.filter((step) =>
-      isRepositoryCheckoutAction(step.uses),
+    const checkouts = steps.filter(
+      (step) =>
+        isRepositoryCheckoutAction(step.uses) &&
+        step.with?.["path"] !== WORKFLOW_ACTIONS_PATH,
     );
     return [
       {

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
 import { load } from "@stll/html";
@@ -107,8 +107,8 @@ const element = fc
 
 test(
   "valid markup stays byte for byte, whatever its quoted values hold",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "valid markup stays byte for byte, whatever its quoted values hold",
       fc.property(
         fc.array(element, { minLength: 1, maxLength: 6 }),

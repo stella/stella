@@ -283,7 +283,18 @@ const useClauseBodyTransport = ({
       return true;
     },
   );
-  return { write, recoverConflict };
+  const storeIfChanged = useLatestCallback(async (body: ClauseParagraph[]) => {
+    if (hasConflict()) {
+      return false;
+    }
+    const head = getPersisted();
+    if (bodyKey(head.body) === bodyKey(body)) {
+      acknowledged(head);
+      return true;
+    }
+    return await write(body);
+  });
+  return { write, storeIfChanged, recoverConflict };
 };
 
 const useClauseReconciliation = (
@@ -351,6 +362,16 @@ const useClauseReconciliation = (
   return { conflict, conflictRef, clearConflict, receive, take, choose, keep };
 };
 
+const notifyObserver = (
+  kind: keyof typeof ERROR_CAPTURE,
+  notify: () => void,
+) => {
+  const notified = Result.try(notify);
+  if (notified.isErr()) {
+    getAnalytics().captureError(notified.error.cause, ERROR_CAPTURE[kind]);
+  }
+};
+
 /** Head acknowledgements, version publication and review persistence share
  * one FIFO. External editor reseeds never count as local edits. */
 export const useClauseBodySave = ({
@@ -385,10 +406,7 @@ export const useClauseBodySave = ({
     receive(head, adopt),
   );
   const report = useLatestCallback((error: unknown) => {
-    const notified = Result.try(() => onError(error));
-    if (notified.isErr()) {
-      getAnalytics().captureError(notified.error.cause, ERROR_CAPTURE.report);
-    }
+    notifyObserver("report", () => onError(error));
   });
   const queue = useClauseBodyQueue({
     clauseId,
@@ -402,12 +420,9 @@ export const useClauseBodySave = ({
     const next = head.body;
     queue.acknowledge(next);
     review.acknowledge(next);
-    const notified = Result.try(() => onPersisted?.(next));
-    if (notified.isErr()) {
-      getAnalytics().captureError(notified.error.cause, ERROR_CAPTURE.ack);
-    }
+    notifyObserver("ack", () => onPersisted?.(next));
   };
-  const { write, recoverConflict } = useClauseBodyTransport({
+  const { write, storeIfChanged, recoverConflict } = useClauseBodyTransport({
     persist,
     readHead: readHead
       ? async () => queue.recovered(await readHead())
@@ -421,22 +436,28 @@ export const useClauseBodySave = ({
     reconcile,
     report,
   });
+  const storeBody = useLatestCallback(
+    async (captured: typeof live.current) =>
+      await enqueue(
+        async () =>
+          // A restore or a later edit may have replaced this body while waiting.
+          captured.revision !== live.current.revision ||
+          (await storeIfChanged(captured.body)),
+      ),
+  );
   const flush = useLatestCallback(async () => {
-    const captured = live.current.body;
-    return enqueue(async () => {
-      if (conflictRef.current.status === "choice") {
-        return false;
-      }
-      if (bodyKey(version.read().body) === bodyKey(captured)) {
-        acknowledged(version.read());
-        return true;
-      }
-      return write(captured);
-    }).then(
-      (saved) => saved && bodyKey(live.current.body) === bodyKey(captured),
+    const captured = live.current;
+    return (
+      (await storeBody(captured)) && live.current.revision === captured.revision
     );
   });
-  const debouncedSave = useTimedSave({ save: flush, waitMs: 1200 });
+  const debouncedSave = useTimedSave({
+    save: async () => await storeBody(live.current),
+    waitMs: 1200,
+    // Publication and conflict choices can cancel the timer and settle separately.
+    stillUnsaved: () =>
+      bodyKey(live.current.body) !== bodyKey(version.read().body),
+  });
   const change = (next: ClauseParagraph[]) => {
     if (bodyKey(next) === bodyKey(live.current.body)) {
       return;

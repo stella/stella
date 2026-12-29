@@ -9,13 +9,13 @@ import {
   emptyMessagePage,
   findFieldKeyedChatThread,
   loadResolvedThreadMessagePage,
-  loadWebSearchAvailable,
 } from "@/api/handlers/chat/file-thread-shared";
 import type { FileThreadMessagePage } from "@/api/handlers/chat/file-thread-shared";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { loadWebResearchMode } from "@/api/lib/web-search/load-org-keys";
 
 /**
  * Read-only file-thread lookup, issued on every document open.
@@ -81,10 +81,7 @@ const readFileThread = createSafeHandler(
 
     const result = yield* Result.await(
       safeDb(async (tx): Promise<ReadFileThreadResult> => {
-        const webSearchAvailable = await loadWebSearchAvailable(
-          tx,
-          input.organizationId,
-        );
+        const webResearch = await loadWebResearchMode(tx, input.organizationId);
 
         const mapping = await readFileChatThreadMapping(tx, input);
         const thread =
@@ -93,7 +90,7 @@ const readFileThread = createSafeHandler(
         if (!thread) {
           return {
             threadId: null,
-            ...emptyMessagePage(webSearchAvailable),
+            ...emptyMessagePage(webResearch !== "none"),
           };
         }
 
@@ -103,7 +100,7 @@ const readFileThread = createSafeHandler(
           userId: input.userId,
           organizationId: input.organizationId,
           orgAIConfig,
-          webSearchAvailable,
+          webResearch,
         });
 
         return { threadId: thread.id, ...messagePage };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -13,8 +13,8 @@ import { CHAT_TOOL_GRANT_SCOPES } from "./chat-tool-grants";
 import { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "./desktop-runner-answers";
 
 describe("the answers an approval's card offers", () => {
-  test("a run's approval offers only what the run takes, and a denial", () => {
-    assertProperty(
+  test("a run's approval offers only what the run takes, and a denial", async () => {
+    await assertProperty(
       "a run's approval offers only what the run takes, and a denial",
       fc.property(
         fc.subarray([...DESKTOP_RUNNER_APPROVAL_DECISIONS]),

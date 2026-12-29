@@ -16,7 +16,7 @@ import {
   jest,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
@@ -43,9 +43,15 @@ import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent } from "@/api/lib/content-encryption";
-import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
-import { assembleDocumentOcrResult } from "@/api/lib/document-processing-ocr-result";
+import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
+import {
+  DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+  DOCUMENT_OCR_PROCESSOR_VERSION,
+} from "@/api/lib/document-processing-contract";
+import {
+  assembleDocumentOcrResult,
+  DocumentOcrError,
+} from "@/api/lib/document-processing-ocr-result";
 import {
   createDocumentProcessingReconciliationPhases,
   createRepairPassMemo,
@@ -57,6 +63,7 @@ import {
 import type { DocumentProcessingReconciliationDependencies } from "@/api/lib/document-processing-queue";
 import { DocumentProcessingRunSettledError } from "@/api/lib/document-processing-queue-attempt";
 import { createFileKey, createOcrSearchablePdfKey } from "@/api/lib/file-key";
+import { persistNativeExtractionProjection } from "@/api/lib/search/process-extraction";
 import { indexEntityProjection } from "@/api/lib/search/projection-repair-queue";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -380,7 +387,171 @@ const lockDocument = async ({ entityId }: Scan) =>
     .set({ readOnly: true })
     .where(eq(entities.id, entityId));
 
+/** The text native extraction stored for the file before the run. */
+const seedNativeText = async (scan: Scan, text: string) => {
+  const { ciphertext, iv } = await encryptContent(organizationId, text);
+  await testDb.insert(extractedContent).values({
+    charCount: text.length,
+    ciphertext,
+    entityId: scan.entityId,
+    iv,
+    organizationId,
+    sourceEntityVersionId: scan.entityVersionId,
+    sourceFieldId: scan.fieldId,
+    sourceFileId: scan.content.id,
+    sourceSha256Hex: scan.content.sha256Hex,
+    workspaceId: scan.workspaceId,
+  });
+};
+
+/** Native extraction reads the file once more and stores what it found. */
+const readNativeAgain = async (scan: Scan, text: string) => {
+  const { ciphertext, iv } = await encryptContent(organizationId, text);
+  return await persistNativeExtractionProjection(
+    {
+      charCount: text.length,
+      ciphertext,
+      entityId: scan.entityId,
+      entityVersionId: scan.entityVersionId,
+      fieldId: scan.fieldId,
+      iv,
+      organizationId,
+      sourceFileId: scan.content.id,
+      sourceSha256Hex: scan.content.sha256Hex,
+      workspaceId: scan.workspaceId,
+    },
+    database,
+  );
+};
+
 describe("a scan the worker reads", () => {
+  test("keeps the text recognition returns for a scanned file", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "");
+
+    await deliver(scan);
+
+    expect(await readable(scan)).toEqual(EVERYTHING_READABLE);
+  });
+
+  test("keeps the native text of a file that has one", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "The text of the file.");
+
+    await deliver(scan);
+
+    expect(await readable(scan)).toMatchObject({
+      searchable: false,
+      searchablePdf: false,
+      text: "The text of the file.",
+    });
+  });
+
+  test("an empty native text read again leaves the recognized text", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "");
+    await deliver(scan);
+
+    expect(await readNativeAgain(scan, "")).toBe("preserved");
+    expect(await readable(scan)).toEqual(EVERYTHING_READABLE);
+
+    // A text of its own is the better one.
+    expect(await readNativeAgain(scan, "The text of the file.")).toBe(
+      "persisted",
+    );
+    expect(await readable(scan)).toMatchObject({
+      text: "The text of the file.",
+    });
+  });
+
+  test.each([{ id: Bun.randomUUIDv7() }, { sha256Hex: "b".repeat(64) }])(
+    "an empty native text of another file replaces the recognized text",
+    async (change) => {
+      const scan = await seedScan();
+      await deliver(scan);
+      await replaceFile(scan, change);
+
+      const next = { ...scan, content: { ...scan.content, ...change } };
+      expect(await readNativeAgain(next, "")).toBe("persisted");
+      expect(await readable(scan)).toMatchObject({ text: "" });
+    },
+  );
+
+  test("an empty native text replaces a recognized text whose field is gone", async () => {
+    const scan = await seedScan();
+    await deliver(scan);
+    await testDb
+      .update(extractedContent)
+      .set({ sourceFieldId: null })
+      .where(eq(extractedContent.entityId, scan.entityId));
+
+    expect(await readNativeAgain(scan, "")).toBe("persisted");
+    expect(await readable(scan)).toMatchObject({ text: "" });
+  });
+
+  test("a native run after the recognition changes nothing a member finds", async () => {
+    const scan = await seedScan();
+    await deliver(scan);
+    const nativeRunId = createSafeId<"documentProcessingRun">();
+    await testDb.insert(documentProcessingRuns).values({
+      id: nativeRunId,
+      organizationId,
+      workspaceId: scan.workspaceId,
+      entityId: scan.entityId,
+      entityVersionId: scan.entityVersionId,
+      fieldId: scan.fieldId,
+      kind: "native-extraction",
+      processorVersion: DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+      requestSource: "repair",
+      sourceFileId: scan.content.id,
+      sourceSha256Hex: scan.content.sha256Hex,
+    });
+
+    await deliver({ ...scan, runId: nativeRunId });
+
+    expect(await storedRun({ runId: nativeRunId })).toMatchObject({
+      status: "succeeded",
+    });
+    expect(await readable(scan)).toEqual(EVERYTHING_READABLE);
+    // The recognition is neither queued again nor joined by a second one.
+    const recognitions = await testDb
+      .select({
+        attemptCount: documentProcessingRuns.attemptCount,
+        id: documentProcessingRuns.id,
+        status: documentProcessingRuns.status,
+      })
+      .from(documentProcessingRuns)
+      .where(
+        and(
+          eq(documentProcessingRuns.entityId, scan.entityId),
+          eq(documentProcessingRuns.kind, "ocr"),
+        ),
+      );
+    expect(recognitions).toEqual([
+      { attemptCount: 1, id: scan.runId, status: "succeeded" },
+    ]);
+  });
+
+  test("a failed recognition leaves the native text", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "The text of the file.");
+
+    await rejectionOf(
+      deliver(scan, async () =>
+        Result.err(
+          new DocumentOcrError({
+            code: "request_failed",
+            message: "The recognizer is down",
+          }),
+        ),
+      ),
+    );
+
+    expect(await readable(scan)).toMatchObject({
+      text: "The text of the file.",
+    });
+  });
+
   test("becomes readable everywhere, once, however often it is delivered", async () => {
     const scan = await seedScan();
     const { reads, recognize } = recognizer();
@@ -455,7 +626,7 @@ describe("a document nobody may read any more", () => {
     state: string;
     change: (scan: Scan) => Promise<unknown>;
     /** The run afterwards; `undefined` when it went with its document. */
-    left: Partial<Run> | undefined;
+    left: ReturnType<typeof cancelled> | typeof waiting | undefined;
     run?: Partial<Run>;
   };
 

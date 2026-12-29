@@ -1,50 +1,89 @@
-import { panic } from "better-result";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { panic, Result } from "better-result";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
+import * as v from "valibot";
 
 import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
 
 import { member } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   desktopEditSessions as drafts,
-  entities,
   entityVersions,
-  fields,
   workspaces,
 } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import { paginationCursorSchema } from "@/api/lib/custom-schema";
+import {
+  createTimestampIdCursorCodec,
+  type TimestampIdCursor,
+} from "@/api/lib/db-pagination";
+import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import {
   recoveryDraftExpiresAt,
   retainedRecoveryDraft,
-} from "@/api/handlers/entities/recovery-drafts/retained";
-import type { SafeId } from "@/api/lib/branded-types";
-import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
-import { lockLiveVersionField } from "@/api/lib/files/live-version-field";
+} from "@/api/lib/entities/retained-drafts";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { createCursorPage } from "@/api/lib/pagination";
 import {
   type AuthorizedMemberRole,
   hasManagementPermission,
 } from "@/api/lib/permission-authorization";
+import { brandPersistedDesktopEditSessionId } from "@/api/lib/safe-id-boundaries";
 
+/** Whether the role recovers the drafts of others, not only its own. */
 export const canRecoverDrafts = (role: AuthorizedMemberRole) =>
   hasManagementPermission(role, {
     workspace: ["read"],
     organizationSettings: ["update"],
   });
 
-type DraftScope = {
+const DRAFTS_PAGE_SIZE = 50;
+
+const draftCursors = createTimestampIdCursorCodec({
+  column: drafts.closedAt,
+  brandId: brandPersistedDesktopEditSessionId,
+});
+
+type DraftCursor = TimestampIdCursor<SafeId<"desktopEditSession">>;
+
+/** Who asks, with what the request itself may do, and about which drafts. */
+export type DraftScope = {
   workspaceId: SafeId<"workspace">;
-  entityId: SafeId<"entity">;
+  /** One document's drafts; without it the matter's, deleted documents too. */
+  entityId?: SafeId<"entity">;
   userId: SafeId<"user">;
+  memberRole: AuthorizedMemberRole;
   organizationId: SafeId<"organization">;
-  sessionId?: SafeId<"desktopEditSession">;
 };
 
-// The grant and the list must agree even after a version is withdrawn or
-// a file property is removed. The delivery grant locks the current file first.
+type EligibleDraftsOptions = DraftScope &
+  (
+    | { sessionId: SafeId<"desktopEditSession">; after?: never }
+    | {
+        sessionId?: never;
+        /** The draft the page before ended with. */
+        after?: DraftCursor | undefined;
+      }
+  );
+
+/**
+ * The kept drafts this person may recover now: their own, and as an
+ * administrator everybody's. Both need access to the matter at this moment,
+ * held until the transaction ends, so the grant and the list agree. A list
+ * reads one draft beyond its page, which tells whether another page follows.
+ */
 export const eligibleDrafts = async (
   tx: Transaction,
-  { workspaceId, entityId, sessionId, userId, organizationId }: DraftScope,
-  grantFieldId?: SafeId<"field">,
+  {
+    workspaceId,
+    entityId,
+    sessionId,
+    userId,
+    memberRole,
+    organizationId,
+    after,
+  }: EligibleDraftsOptions,
 ) => {
   const access = await holdMemberAccessOnTx(tx, {
     organizationId,
@@ -54,17 +93,9 @@ export const eligibleDrafts = async (
   if (access.type !== "held" || !access.workspaceIds.includes(workspaceId)) {
     return [];
   }
-  if (
-    grantFieldId !== undefined &&
-    !(await lockLiveVersionField(tx, grantFieldId, workspaceId))
-  ) {
-    return [];
-  }
-  const base = alias(entityVersions, "draft_base");
   const rows = await tx
     .select({
       id: drafts.id,
-      fieldId: fields.id,
       fileName: drafts.fileName,
       fileType: drafts.fileType,
       fileId: drafts.checkpointFileId,
@@ -72,6 +103,9 @@ export const eligibleDrafts = async (
       sizeBytes: drafts.checkpointSizeBytes,
       checkpointedAt: drafts.checkpointUpdatedAt,
       closedAt: drafts.closedAt,
+      closedAtCursor: draftCursors.cursorValue.as("closed_at_cursor"),
+      /** Null once the document is deleted. */
+      startedFromVersion: entityVersions.versionNumber,
     })
     .from(drafts)
     .innerJoin(
@@ -83,57 +117,40 @@ export const eligibleDrafts = async (
     )
     .innerJoin(
       member,
-      and(
-        eq(member.organizationId, organizationId),
-        eq(member.userId, userId),
-        inArray(member.role, [...ORGANIZATION_MANAGEMENT_ROLES]),
-      ),
+      and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
     )
-    .innerJoin(
-      entities,
-      and(
-        eq(entities.id, drafts.entityId),
-        eq(entities.workspaceId, workspaceId),
-      ),
-    )
-    .innerJoin(
-      base,
-      and(
-        eq(base.id, drafts.baseVersionId),
-        eq(base.entityId, entities.id),
-        eq(base.workspaceId, workspaceId),
-        isNull(base.deletedAt),
-      ),
-    )
-    .innerJoin(
+    .leftJoin(
       entityVersions,
       and(
-        eq(entityVersions.id, entities.currentVersionId),
-        eq(entityVersions.entityId, entities.id),
+        eq(entityVersions.id, drafts.baseVersionId),
         eq(entityVersions.workspaceId, workspaceId),
-        isNull(entityVersions.deletedAt),
-      ),
-    )
-    .innerJoin(
-      fields,
-      and(
-        eq(fields.entityVersionId, entityVersions.id),
-        eq(fields.workspaceId, workspaceId),
-        eq(fields.propertyId, drafts.propertyId),
-        sql`${fields.content}->>'type' = 'file'`,
       ),
     )
     .where(
       and(
         eq(drafts.workspaceId, workspaceId),
-        eq(drafts.entityId, entityId),
+        entityId === undefined ? undefined : eq(drafts.entityId, entityId),
         sessionId === undefined ? undefined : eq(drafts.id, sessionId),
+        // Everybody's needs both: the request may, and the person is still an
+        // administrator now.
+        canRecoverDrafts(memberRole)
+          ? or(
+              eq(drafts.createdBy, userId),
+              inArray(member.role, [...ORGANIZATION_MANAGEMENT_ROLES]),
+            )
+          : eq(drafts.createdBy, userId),
         retainedRecoveryDraft(),
-        grantFieldId === undefined ? undefined : eq(fields.id, grantFieldId),
+        after === undefined
+          ? undefined
+          : draftCursors.keysetAfter({
+              cursor: after,
+              idColumn: drafts.id,
+              direction: "descending",
+            }),
       ),
     )
     .orderBy(desc(drafts.closedAt), desc(drafts.id))
-    .limit(sessionId === undefined ? 50 : 1);
+    .limit(sessionId === undefined ? DRAFTS_PAGE_SIZE + 1 : 1);
   return rows.map(({ checkpointedAt, closedAt, hash, sizeBytes, ...row }) => {
     if (!checkpointedAt || !closedAt || !hash || sizeBytes === null) {
       return panic("Incomplete recovery draft");
@@ -146,4 +163,62 @@ export const eligibleDrafts = async (
       expiresAt: recoveryDraftExpiresAt(closedAt).toISOString(),
     };
   });
+};
+
+type EligibleDraft = Awaited<ReturnType<typeof eligibleDrafts>>[number];
+
+/** What a list tells of a draft; where its file is stored stays inside. */
+const recoveryDraftView = ({
+  id,
+  fileName,
+  checkpointedAt,
+  sizeBytes,
+  expiresAt,
+  startedFromVersion,
+}: EligibleDraft) => ({
+  id,
+  fileName,
+  checkpointedAt,
+  sizeBytes,
+  expiresAt,
+  startedFromVersion,
+});
+
+export const draftsPageQuery = v.object({
+  cursor: v.optional(paginationCursorSchema()),
+});
+
+type DraftsPageOptions = {
+  safeDb: SafeDb;
+  scope: DraftScope;
+  cursor: string | undefined;
+};
+
+/** One page of a list, the draft closed last first. */
+export const readDraftsPage = async function* ({
+  safeDb,
+  scope,
+  cursor,
+}: DraftsPageOptions) {
+  const after = cursor === undefined ? undefined : draftCursors.decode(cursor);
+  if (after === null) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: "invalid_cursor",
+        message: "Invalid cursor",
+        hint: "List the drafts again without a cursor.",
+      }),
+    );
+  }
+  const rows = yield* Result.await(
+    safeDb(async (tx) => await eligibleDrafts(tx, { ...scope, after })),
+  );
+  const { items, nextCursor } = createCursorPage({
+    rows,
+    limit: DRAFTS_PAGE_SIZE,
+    cursorForItem: ({ closedAtCursor, id }) =>
+      draftCursors.encode(closedAtCursor, id),
+  });
+  return Result.ok({ drafts: items.map(recoveryDraftView), nextCursor });
 };

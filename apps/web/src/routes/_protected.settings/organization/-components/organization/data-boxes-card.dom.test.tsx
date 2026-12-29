@@ -20,6 +20,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -30,6 +31,8 @@ const { allCorrespondenceQueryRoot } =
   await import("@/lib/resource-query-roots.logic");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
+const { landOnSetting } =
+  await import("@/routes/_protected.settings/-components/settings-shell/setting-landing");
 const { OrganizationDataBoxesSection } = await import("./data-boxes-card");
 
 const USER = {
@@ -151,7 +154,9 @@ const mount = async ({
       <AuthenticatedUserProvider user={USER}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <PendingTextIntlScope formattingLocale="en">
-            <OrganizationDataBoxesSection />
+            <FormattingProvider locale="en" timeZone="UTC">
+              <OrganizationDataBoxesSection />
+            </FormattingProvider>
           </PendingTextIntlScope>
         </IntlProvider>
       </AuthenticatedUserProvider>
@@ -177,6 +182,7 @@ const mount = async ({
 
 test("data-box settings validate IDs and declare writes while refreshing correspondence", async () => {
   const { view, client, writes, reads } = await mount();
+  await openDataBoxes(view);
   expect(await view.findByText("abc1234")).toBeDefined();
   const input = view.getByLabelText(
     messages.contacts.communication.dataBoxPlaceholder,
@@ -228,6 +234,7 @@ test("data-box settings validate IDs and declare writes while refreshing corresp
 
 test("a data box added without an answer shows after one read, with its correspondence", async () => {
   const { view, client, writes, reads } = await mount({ loseReply: true });
+  await openDataBoxes(view);
   await view.findByText("abc1234");
   fireEvent.change(
     view.getByLabelText(messages.contacts.communication.dataBoxPlaceholder),
@@ -241,7 +248,31 @@ test("a data box added without an answer shows after one read, with its correspo
   expect(client.getQueryState(CORRESPONDENCE_KEY)?.isInvalidated).toBe(true);
 });
 
-const heading = { name: messages.settings.organization.dataBoxes.title };
+const section = { name: messages.settings.organization.dataBoxes.title };
+const openDataBoxes = async (
+  view: Awaited<ReturnType<typeof mount>>["view"],
+  count = 1,
+) => {
+  const name = count === 0 ? section.name : `${section.name} ${count}`;
+  const button = await view.findByRole("button", { name });
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  const stop = landOnSetting({
+    content: view.container,
+    titles: [section.name],
+  });
+  try {
+    expect(document.activeElement === button).toBe(true);
+  } finally {
+    stop();
+  }
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(button.getAttribute("aria-expanded")).toBe("true"),
+  );
+  expect(
+    view.getByText(messages.settings.organization.dataBoxes.description),
+  ).toBeDefined();
+};
 
 test("the section follows the saved countries: Czechia brings it, leaving Czechia takes it away", async () => {
   const { view, settled, saveCountries } = await mount({
@@ -251,7 +282,7 @@ test("the section follows the saved countries: Czechia brings it, leaving Czechi
   await settled();
   expect(view.container.textContent).toBe("");
   await saveCountries(["DE", "CZ"]);
-  expect(await view.findByRole("heading", heading)).toBeDefined();
+  await openDataBoxes(view, 0);
   expect(
     view.getByLabelText(messages.contacts.communication.dataBoxPlaceholder),
   ).toBeDefined();
@@ -267,7 +298,7 @@ test("an organization that has chosen no country and has no box gets no section"
 
 test("saved boxes stay in sight outside Czechia", async () => {
   const { view } = await mount({ countries: ["DE"] });
-  expect(await view.findByRole("heading", heading)).toBeDefined();
+  await openDataBoxes(view);
   expect(await view.findByText("abc1234")).toBeDefined();
 });
 
@@ -275,7 +306,7 @@ test.each([[["CZ"]], [["DE"]], [[]]] as const)(
   "boxes that cannot be read are reported, never taken for none (%p)",
   async (countries) => {
     const { view } = await mount({ countries, stored: "unreadable" });
-    expect(await view.findByRole("heading", heading)).toBeDefined();
+    expect(await view.findByRole("button", section)).toBeDefined();
     expect(
       await view.findByRole("button", { name: messages.common.retry }),
     ).toBeDefined();

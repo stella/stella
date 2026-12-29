@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -96,8 +96,8 @@ const entity = fc
 
 test(
   "entity and search agree on selected identity and normalized names",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "entity and search agree on selected identity and normalized names",
       fc.property(entity, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };
@@ -141,8 +141,8 @@ test(
 
 test(
   "address normalization preserves foreign postal spelling and country labels",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "address normalization preserves foreign postal spelling and country labels",
       fc.property(address, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };

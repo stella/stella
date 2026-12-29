@@ -32,6 +32,7 @@ describe("send lifecycle checkpoint indexing", () => {
     for (const turn of ["turn-a", "turn-b"]) {
       const db = createScopedDbMock({});
       const lifecycle = new ChatSendLifecycle({
+        senderRole: "member",
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: toSafeId<"organization">("organization_lifecycle"),
         mode: "raw",
@@ -185,6 +186,7 @@ describe("send lifecycle checkpoint indexing", () => {
       const indexedThreads: string[] = [];
       const threadId = toSafeId<"chatThread">("thread_lifecycle");
       const lifecycle = new ChatSendLifecycle({
+        senderRole: "member",
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: toSafeId<"organization">("organization_lifecycle"),
         mode: "raw",

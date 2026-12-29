@@ -16,6 +16,8 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 import type { VerdictTier } from "@/api/lib/workflow/verdict-tiers";
 
+import type { FixExpectation } from "./playbook-journey-checks";
+
 export const JOURNEY_CONTRACT = {
   long: "long",
   reference: "reference",
@@ -186,11 +188,17 @@ export const EXPECTED_TIERS: Readonly<
   },
 };
 
-/** Positions whose deviation must come with a proposed fix: they carry ideal
- *  language in the document's own language. */
-export const FIX_EXPECTED_POSITION_IDS: ReadonlySet<string> = new Set([
-  LIABILITY_ID,
-]);
+/**
+ * Positions whose deviation must come with a proposed fix: they carry ideal
+ * language in the document's own language. The long contract spreads the clause
+ * over two paragraphs, the reference contract states it in one.
+ */
+export const EXPECTED_FIXES: Readonly<
+  Record<JourneyContract, Readonly<Record<string, FixExpectation>>>
+> = {
+  long: { [LIABILITY_ID]: "one-cited" },
+  reference: { [LIABILITY_ID]: "always" },
+};
 
 /**
  * The reference contract repeats the precedent's clauses word for word, so a

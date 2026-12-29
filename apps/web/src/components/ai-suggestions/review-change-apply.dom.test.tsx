@@ -125,6 +125,7 @@ for (const mode of [
       applyReviewChange({
         editor: editor(),
         members: [finding],
+        isStanding: false,
         mode,
         author: "Reviewer",
       }),

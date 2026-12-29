@@ -6,7 +6,6 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
-import { lifecycleIs } from "@/api/db/literal-comparison";
 import { allOf } from "@/api/db/predicates";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
@@ -24,6 +23,10 @@ import {
   expiredDocxDraft,
   liveDesktopEditSessionPredicates,
 } from "@/api/lib/desktop-edit-session-predicates";
+import {
+  finalizedReply,
+  noChangesReply,
+} from "@/api/lib/entities/desktop-edit-responses";
 import {
   createOpaqueToken,
   hashOpaqueToken,
@@ -59,6 +62,8 @@ type DesktopEditSessionAuthorizationResult =
     }
   | {
       status: "missing";
+      /** A session goes only with its document: moved, deleted, or its matter. */
+      reason: "document-removed" | "ended";
     }
   | {
       status: "token-expired";
@@ -269,6 +274,61 @@ export const DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE =
 export const DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE =
   "Desktop editing moved to another device. This local copy is preserved.";
 
+/**
+ * The edit is over and no retry can change that. The app sets its local copy
+ * aside on this code alone, so an answer that may still change never carries it.
+ */
+export const DESKTOP_EDIT_SESSION_ENDED_CODE = "desktop_edit_session_ended";
+
+/** The 404 body of a desktop edit; the app reads the code to say why it ended. */
+export const missingDesktopEditSessionBody = ({
+  reason,
+}: Extract<DesktopEditSessionAuthorizationResult, { status: "missing" }>) =>
+  reason === "document-removed"
+    ? {
+        code: "desktop_edit_session_document_removed",
+        message: "The document was moved or is no longer available.",
+      }
+    : {
+        code: DESKTOP_EDIT_SESSION_ENDED_CODE,
+        message: "Desktop edit session not found.",
+      };
+
+/** Why an edit that was live a moment ago is not, once its lock is reached. */
+export const readLapsedDesktopEditSession = async (
+  tx: Pick<Transaction, "select">,
+  sessionId: SafeId<"desktopEditSession">,
+): Promise<
+  Extract<
+    DesktopEditSessionAuthorizationResult,
+    { status: "missing" | "permission-revoked" | "token-expired" }
+  >
+> => {
+  const session = await readSessionWithCreatorAccess(tx, sessionId);
+  // A kept draft outlives its document, and then names none.
+  if (!session || session.entityId === null) {
+    return { status: "missing", reason: "document-removed" };
+  }
+  return session.status === "open"
+    ? { status: "token-expired" }
+    : readEndedDesktopEditSession(session);
+};
+
+type CreatorAccess = Parameters<typeof canWriteWorkspaceEntities>[0];
+
+/**
+ * An edit that ended without being finished may have left text on the
+ * computer. Whoever can no longer write in the matter cannot upload it there.
+ */
+const readEndedDesktopEditSession = (
+  session: CreatorAccess & {
+    status: typeof desktopEditSessions.$inferSelect.status;
+  },
+) =>
+  session.status === "finalized" || canWriteWorkspaceEntities(session)
+    ? ({ status: "missing", reason: "ended" } as const)
+    : ({ status: "permission-revoked" } as const);
+
 type AuthorizeDesktopEditSessionOptions = {
   sessionId: SafeId<"desktopEditSession">;
   sessionToken: string;
@@ -383,10 +443,18 @@ const authorizeSession = async (
     .limit(1);
 
   const session = rows.at(0);
-  if (!session || session.sessionStatus !== "open") {
-    return {
-      status: "missing",
-    };
+  // A kept draft outlives its document, and then names none.
+  if (!session || session.entityId === null) {
+    return { status: "missing", reason: "document-removed" };
+  }
+  if (session.sessionStatus !== "open") {
+    return authority.type === "client" && holdsSessionToken(session, authority)
+      ? readEndedDesktopEditSession({
+          organizationRole: session.organizationRole,
+          reachesMatter: session.reachesMatter,
+          status: session.sessionStatus,
+        })
+      : { status: "missing", reason: "ended" };
   }
 
   if (!holdsSessionToken(session, authority)) {
@@ -434,15 +502,7 @@ const authorizeSession = async (
 };
 
 type FinishedDesktopEditSession =
-  | {
-      outcome: "finalized";
-      entityId: SafeId<"entity">;
-      fieldId: SafeId<"field">;
-      fileType: DesktopEditFileType;
-      versionId: SafeId<"entityVersion">;
-      versionNumber: number;
-    }
-  | { outcome: "no_changes" };
+  ReturnType<typeof finalizedReply> | ReturnType<typeof noChangesReply>;
 
 type ReadFinishedSessionOptions = AuthorizeDesktopEditSessionOptions & {
   now: Date;
@@ -498,6 +558,7 @@ export const readFinishedDesktopEditSession = async ({
   ).at(0);
   if (
     !session ||
+    session.entityId === null ||
     (session.sessionStatus !== "finalized" &&
       session.sessionStatus !== "cancelled") ||
     session.closedAt === null ||
@@ -550,20 +611,19 @@ export const readFinishedDesktopEditSession = async ({
   }
 
   if (session.sessionStatus === "finalized") {
-    return {
+    return finalizedReply({
       entityId: session.entityId,
       fieldId: stored.fieldId,
       fileType: session.fileType,
-      outcome: "finalized",
       versionId,
       versionNumber: stored.versionNumber,
-    };
+    });
   }
   const nothingUnpublished =
     session.checkpointSha256Hex === null ||
     (stored.content.type === "file" &&
       stored.content.sha256Hex === session.checkpointSha256Hex);
-  return nothingUnpublished ? { outcome: "no_changes" } : null;
+  return nothingUnpublished ? noChangesReply() : null;
 };
 
 /**
@@ -575,8 +635,18 @@ export const canSessionCreatorStillEdit = async (
   tx: Pick<Transaction, "select">,
   sessionId: SafeId<"desktopEditSession">,
 ) => {
+  const session = await readSessionWithCreatorAccess(tx, sessionId);
+  return session?.status === "open" && canWriteWorkspaceEntities(session);
+};
+
+const readSessionWithCreatorAccess = async (
+  tx: Pick<Transaction, "select">,
+  sessionId: SafeId<"desktopEditSession">,
+) => {
   const sessions = await tx
     .select({
+      entityId: desktopEditSessions.entityId,
+      status: desktopEditSessions.status,
       organizationRole: member.role,
       reachesMatter: memberReachesMatterSql(
         {
@@ -595,16 +665,9 @@ export const canSessionCreatorStillEdit = async (
         eq(member.organizationId, workspaces.organizationId),
       ),
     )
-    .where(
-      and(
-        eq(desktopEditSessions.id, sessionId),
-        lifecycleIs(desktopEditSessions.status, "open"),
-      ),
-    )
+    .where(eq(desktopEditSessions.id, sessionId))
     .limit(1);
-
-  const session = sessions.at(0);
-  return session !== undefined && canWriteWorkspaceEntities(session);
+  return sessions.at(0);
 };
 
 type CanMemberStillEditOptions = {
@@ -691,11 +754,17 @@ export const readDesktopEditSessionEventState = async (
   };
 };
 
+type EditSession = typeof desktopEditSessions.$inferSelect;
+
+/** A browser has no copy of its own: the saved draft is the only one. */
+export const isBrowserDraft = ({
+  fileType,
+  onExpiry,
+}: Pick<EditSession, "fileType" | "onExpiry">) =>
+  onExpiry === "finalize" && fileType === "docx";
+
 type VersionConflictOptions = {
-  session: Pick<
-    typeof desktopEditSessions.$inferSelect,
-    "fileType" | "onExpiry" | "baseVersionId"
-  >;
+  session: Pick<EditSession, "fileType" | "onExpiry" | "baseVersionId">;
   currentVersionId: SafeId<"entityVersion"> | null;
   /** What the document's shared edits hold against a new version. */
   sharedEdit: FolioCollabRoomsOnReplace["type"];
@@ -704,9 +773,8 @@ type VersionConflictOptions = {
 
 /**
  * A draft diverges when the document has a newer version, or when a shared
- * edit holds text that a version of the draft would leave behind. A browser
- * has no local copy. Only a second, explicit request can retire a divergent
- * draft.
+ * edit holds text that a version of the draft would leave behind. Only a
+ * second, explicit request can retire a divergent browser draft.
  */
 export const resolveEditVersionConflict = ({
   session,
@@ -716,8 +784,7 @@ export const resolveEditVersionConflict = ({
 }: VersionConflictOptions) => {
   const diverged =
     session.baseVersionId !== currentVersionId || sharedEdit !== "replaceable";
-  const browser =
-    session.onExpiry === "finalize" && session.fileType === "docx";
+  const browser = isBrowserDraft(session);
   if (onConflict === "discard") {
     return diverged && browser ? "discard" : "stale";
   }

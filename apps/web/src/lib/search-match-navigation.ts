@@ -3,6 +3,7 @@ import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 export const MAX_SEARCH_PREVIEW_MATCHES = 200;
 
 export type SearchMatchSummary = {
+  page?: { number: number; count: number };
   count: number;
   truncated: boolean;
 };

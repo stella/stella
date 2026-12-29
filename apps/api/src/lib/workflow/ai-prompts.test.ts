@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -340,8 +340,8 @@ describe("encodeDocxBlockLine", () => {
     ),
   });
 
-  test("any block is one line and gives back its id and text", () => {
-    assertProperty(
+  test("any block is one line and gives back its id and text", async () => {
+    await assertProperty(
       "any block is one line and gives back its id and text",
       fc.property(anyText, anyText, (id, text) => {
         const line = encodeDocxBlockLine({

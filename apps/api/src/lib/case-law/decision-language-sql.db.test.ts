@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { caseLawLanguageVersionRank } from "@stll/api-contract/case-law-reading-languages";
 import { assertProperty } from "@stll/property-testing";
@@ -52,7 +52,7 @@ const rankInSql = async (
 test("case-law-reading-languages.sql-rank-parity", async () => {
   await assertProperty(
     "case-law-reading-languages.sql-rank-parity",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(
         "cs",
         "de",

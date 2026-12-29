@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -19,8 +19,8 @@ const whitespaceArb = fc
   .map((chars) => chars.join(""));
 
 describe("placeholders on optional filters", () => {
-  test("every placeholder word is absent in any case and spacing", () => {
-    assertProperty(
+  test("every placeholder word is absent in any case and spacing", async () => {
+    await assertProperty(
       "every placeholder word is absent in any case and spacing",
       fc.property(
         fc.constantFrom(...ABSENT_PLACEHOLDERS),
@@ -36,8 +36,8 @@ describe("placeholders on optional filters", () => {
     );
   });
 
-  test("a blank string is absent", () => {
-    assertProperty(
+  test("a blank string is absent", async () => {
+    await assertProperty(
       "a blank string is absent",
       fc.property(whitespaceArb, (blank) => {
         expect(isAbsentPlaceholder(blank)).toBe(true);
@@ -46,8 +46,8 @@ describe("placeholders on optional filters", () => {
     );
   });
 
-  test("a word outside the set is a value, not a placeholder", () => {
-    assertProperty(
+  test("a word outside the set is a value, not a placeholder", async () => {
+    await assertProperty(
       "a word outside the set is a value, not a placeholder",
       fc.property(fc.stringMatching(/^[a-zA-Z0-9]{5,20}$/u), (word) => {
         fc.pre(

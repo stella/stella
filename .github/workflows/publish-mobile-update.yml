@@ -1,5 +1,5 @@
 name: Publish Mobile Update
-run-name: Publish Mobile Update ${{ inputs.variant }} ${{ inputs.platform }}
+run-name: Publish Mobile Update ${{ inputs.variant == 'preview' && inputs.preview_sha && format('{0} preview', inputs.preview_sha) || inputs.variant }} ${{ inputs.platform }}
 
 defaults:
   run:
@@ -20,6 +20,9 @@ defaults:
 on:
   workflow_dispatch:
     inputs:
+      preview_sha:
+        description: "Preview commit selected by the planner (leave empty for main)"
+        type: string
       variant:
         description: "Which builds to update"
         required: true
@@ -41,7 +44,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: publish-mobile-update-${{ inputs.variant }}
+  group: ${{ inputs.variant == 'preview' && 'mobile-preview' || 'publish-mobile-update-production' }}
   cancel-in-progress: false
 
 jobs:
@@ -54,6 +57,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
       id-token: write # OIDC for the downloads bucket, as release-desktop
     env:
       APP_VARIANT: ${{ inputs.variant }}
@@ -62,6 +66,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Bun
@@ -69,6 +74,13 @@ jobs:
         with:
           bun-version-file: "package.json"
           no-cache: true
+
+      - name: Check out the compatible preview
+        if: inputs.variant == 'preview'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_SHA: ${{ inputs.preview_sha }}
+        run: bun scripts/mobile-preview.ts checkout "$PREVIEW_SHA" "$PLATFORM_INPUT"
 
       # The signing key reaches only the signing step, never the install. A
       # cold install, as every release job: a signed update restores no cache
@@ -151,6 +163,16 @@ jobs:
           if [[ "$BUCKET" =~ [0-9]{12} ]]; then
             echo "::add-mask::${BASH_REMATCH[0]}"
           fi
+
+      - name: Confirm the preview before upload
+        timeout-minutes: 5
+        if: inputs.variant == 'preview'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_SHA: ${{ inputs.preview_sha }}
+        run: |
+          bash "$RUNNER_TEMP/preview/scripts/retry.sh" git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          bun "$RUNNER_TEMP/preview/scripts/mobile-preview.ts" upload "$PREVIEW_SHA" "$PLATFORM_INPUT"
 
       - name: Upload the updates, pointers last
         env:

@@ -2,13 +2,16 @@ import { useTranslations } from "use-intl";
 
 import type { OrganizationRoleName } from "@stll/auth-model";
 import { isOrganizationManagementRole } from "@stll/permissions";
+import { settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
 import type { useUpdateMemberAiClientAccess } from "@/lib/organization/ai-client-access";
 
 type MemberAiClientAccessCellProps = {
   memberId: string;
-  memberName: string;
+  rowId: string;
+  label: string;
+  disconnects: boolean;
   mutation: ReturnType<typeof useUpdateMemberAiClientAccess>;
   role: OrganizationRoleName;
   /** The members an owner or admin allowed; read only by them. */
@@ -22,7 +25,9 @@ type MemberAiClientAccessCellProps = {
  */
 export const MemberAiClientAccessCell = ({
   memberId,
-  memberName,
+  rowId,
+  label,
+  disconnects,
   mutation,
   role,
   allowedMemberIds,
@@ -43,7 +48,10 @@ export const MemberAiClientAccessCell = ({
 
   return (
     <Switch
-      aria-label={t("organization.members.aiClientAccess", { memberName })}
+      aria-label={label}
+      aria-describedby={
+        disconnects ? settingsRowIds(rowId).description : undefined
+      }
       checked={allowedMemberIds.has(memberId)}
       disabled={mutation.isPending}
       disabledReason={t("common.saving")}

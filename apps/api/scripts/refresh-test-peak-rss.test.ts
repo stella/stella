@@ -21,6 +21,7 @@ import {
 } from "./refresh-test-peak-rss";
 import {
   readTestRssTable,
+  TEST_BATCH_KIND,
   type TestRssShard,
   type TestRssTable,
   testRssTableMeasuredAt,
@@ -798,6 +799,7 @@ test("a run that proposes nothing leaves its rows for the next one", async () =>
                   [SECOND, 1],
                 ],
           ),
+        kindOf: () => TEST_BATCH_KIND.regular,
       }).selected;
     const committed = tableOf(EARLIER_RUNS, EARLIER_SOURCE, {
       [FIRST]: 130,

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -90,8 +90,8 @@ describe("claim text normalisation", () => {
 });
 
 describe("claim matching (properties)", () => {
-  test("INVARIANT: every claim finds itself after the claims are reordered and moved", () => {
-    assertProperty(
+  test("INVARIANT: every claim finds itself after the claims are reordered and moved", async () => {
+    await assertProperty(
       "INVARIANT: every claim finds itself after the claims are reordered and moved",
       fc.property(
         distinctClaims.chain((claims) =>
@@ -111,8 +111,8 @@ describe("claim matching (properties)", () => {
     );
   });
 
-  test("INVARIANT: a claim with one word changed is found in its own block", () => {
-    assertProperty(
+  test("INVARIANT: a claim with one word changed is found in its own block", async () => {
+    await assertProperty(
       "INVARIANT: a claim with one word changed is found in its own block",
       fc.property(
         distinctClaims.chain((claims) =>
@@ -153,8 +153,8 @@ describe("claim matching (properties)", () => {
     );
   });
 
-  test("INVARIANT: words found twice in the new run match neither copy", () => {
-    assertProperty(
+  test("INVARIANT: words found twice in the new run match neither copy", async () => {
+    await assertProperty(
       "INVARIANT: words found twice in the new run match neither copy",
       fc.property(
         distinctClaims.chain((claims) =>
@@ -203,8 +203,8 @@ describe("claim matching (properties)", () => {
         })),
       );
 
-  test("INVARIANT: matching is total, one-to-one and only pairs what it may", () => {
-    assertProperty(
+  test("INVARIANT: matching is total, one-to-one and only pairs what it may", async () => {
+    await assertProperty(
       "INVARIANT: matching is total, one-to-one and only pairs what it may",
       fc.property(
         crowdedClaims("old"),

@@ -6,7 +6,9 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
@@ -355,6 +357,59 @@ test("the definition paths list the guard's whole import closure", () => {
   ).toEqual([]);
 });
 
+// timeout: exercises seven real ratchet checks in a disposable Git clone.
+test("the local base cache follows the measuring checkout and never replaces a head scan", async () => {
+  await withClone(async (root) => {
+    const home = path.join(path.dirname(root), "cache");
+    const directory = path.join(home, "stella/ratchet-base");
+    const check = async (ci = false) =>
+      run(root, [process.execPath, "scripts/ratchet.ts", "--check"], {
+        CI: ci ? "true" : undefined,
+        GITHUB_ACTIONS: undefined,
+        XDG_CACHE_HOME: home,
+      });
+    const files = () => readdirSync(directory).toSorted();
+    const cold = await check();
+    expect(cold.code, cold.output).toBe(0);
+    const entry = files()[0] ?? "";
+    expect(files()).toHaveLength(1);
+    const file = path.join(directory, entry);
+    const original = readFileSync(file, "utf-8");
+    const verdict = (text: string) =>
+      text.split("\n").filter((line) => !line.startsWith("ratchet timing:"));
+    utimesSync(file, 1, 1);
+    const warm = await check();
+    expect(statSync(file).mtimeMs).toBe(1000);
+    expect(warm.code, warm.output).toBe(0);
+    expect(verdict(warm.output)).toEqual(verdict(cold.output));
+    expect(files()).toEqual([entry]);
+
+    writeFileSync(file, `${original}damage`);
+    expect((await check(true)).code).toBe(0);
+    expect(readFileSync(file, "utf-8")).toBe(`${original}damage`);
+    expect((await check()).code).toBe(0);
+    expect(readFileSync(file, "utf-8")).toBe(original);
+
+    write({ root, relative: FIRST, contents: casts(3) });
+    const rejected = await check();
+    expect(rejected.code, rejected.output).toBe(1);
+    expect(rejected.output).toContain("as-casts: 6 -> 7");
+    expect(files()).toEqual([entry]);
+
+    const rule = path.join(root, "scripts/lint-suppressions.ts");
+    writeFileSync(rule, `${readFileSync(rule, "utf-8")}\n// updated rule\n`);
+    expect((await check()).code).toBe(1);
+    expect(files()).toHaveLength(2);
+    write({
+      root,
+      relative: "packages/example/package.json",
+      contents: '{"private":true}',
+    });
+    expect((await check()).code).toBe(1);
+    expect(files()).toHaveLength(3);
+  });
+}, 30_000);
+
 test.concurrent(
   "a metric increase fails even with a forged committed budget",
   async () => {
@@ -380,7 +435,7 @@ test.concurrent(
       const script = path.join(root, "scripts/ratchet.ts");
       const original = readFileSync(script, "utf-8");
       const mutant = original.replaceAll(
-        "const baseline = scanMergeBase({ ref: base, previous: head });",
+        "const baseline = readBase(base, head);",
         "const baseline = scanAll(REPO_ROOT);",
       );
       expect(mutant).not.toBe(original);

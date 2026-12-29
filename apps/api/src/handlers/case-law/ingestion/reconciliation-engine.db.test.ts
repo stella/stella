@@ -13,7 +13,7 @@ import {
 } from "bun:test";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { plSnAdapter } from "@stll/case-law-adapters/pl-sn";
@@ -1171,7 +1171,7 @@ test.each([-1, 1])(
       },
     };
     const until = new Date(NOW.getTime() + 15 * MINUTE_IN_MS);
-    expect(await rejectionOf(runAt(NOW))).toBeInstanceOf(Error);
+    expect(await rejectionOf(runAt(NOW))).toBe(refusal);
     const [source] = await db
       .select({ config: caseLawSources.config })
       .from(caseLawSources)
@@ -1802,16 +1802,17 @@ test("a failed recovery restamps the slice and the same checkpoint cannot retry 
   await seedWholeSourceFailure(sourceId);
   const before = await checkedAtBySlice(sourceId, ["all"]);
   await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
+  const failure = new Error("listing failed again");
   const failingWalk: SourceReconciliation = {
     ...recoveryReconciliation,
     listSlicePage: async (options) => {
       listed.push(options);
-      return await Promise.reject(new Error("listing failed again"));
+      return await Promise.reject(failure);
     },
   };
   expect(
     await rejectionOf(runUnitWith({ sourceId, reconciliation: failingWalk })),
-  ).toBeInstanceOf(Error);
+  ).toBe(failure);
   const after = await checkedAtBySlice(sourceId, ["all"]);
   expect(after.get("all")?.getTime()).toBeGreaterThan(
     before.get("all")?.getTime() ?? 0,
@@ -6447,7 +6448,7 @@ test(
   async () => {
     await assertProperty(
       "a listed identity is held or accounted for before the source goes idle",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom("held", "available", "unavailable", "refused"),
           {
@@ -7047,7 +7048,9 @@ test("a turn cut short between two ledger writes leaves no date unrecorded below
         FOR EACH ROW WHEN (NEW.slice = '${day(-TIP_WINDOW_DAYS)}')
         EXECUTE FUNCTION refuse_owed_slice()`),
     );
-    expect(await rejectionOf(run())).toBeInstanceOf(Error);
+    expect(await rejectionOf(run())).toMatchObject({
+      cause: { message: "refused" },
+    });
   } finally {
     await db.execute(sql.raw("DROP FUNCTION refuse_owed_slice CASCADE"));
   }
@@ -7586,7 +7589,7 @@ test(
   async () => {
     await assertProperty(
       "owed rows survive a crash between any two batches and at the settlement: nothing twice, nothing lost",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 40 }),
         fc.integer({ min: 1, max: 3 }),
         fc.integer({ min: 1, max: 12 }),
@@ -9215,7 +9218,7 @@ test(
     };
     await assertProperty(
       "over two workers' random hold, lapse, resume, sweep and restart sequences no walk outlives its maximum age, none expires while held, and no expired walk resumes",
-      fc.asyncProperty(holdSequence, async (steps) => {
+      fc.property(holdSequence, async (steps) => {
         const sourceId = await seedSource();
         await settleAllButNewestTip(sourceId);
         // Sixty rows, ten a turn: a walk spans several turns, so a resume
@@ -10008,7 +10011,7 @@ test(
   async () => {
     await assertProperty(
       "publisher holds silence every request and leave reachable listed items within a bounded drain",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.array(fc.constantFrom("ok", "missing", "once", "always", "slow"), {
             minLength: 1,
@@ -10441,8 +10444,8 @@ test("a publisher declining both details and listings stays held after every ref
     const requests = builds.length + listed.length;
     // db-await-in-loop: each refusal must fence the following lease
     const result = await run().catch((error: unknown) => error);
-    if (outcome === refusal) {
-      expect(result).toBe(refusal);
+    if (outcome instanceof AdapterFetchError) {
+      expect(result).toBe(outcome);
     } else {
       expect(result).toMatchObject(outcome);
     }
@@ -10742,7 +10745,7 @@ test(
   async () => {
     await assertProperty(
       "each owed candidate takes its turn, no request falls inside a hold and no owed work is lost",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 3 }),
         // Listed items per day, from the oldest tip upward: days past the
         // clock enter the window as it moves.

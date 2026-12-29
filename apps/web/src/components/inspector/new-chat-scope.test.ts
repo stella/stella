@@ -164,7 +164,6 @@ const SCOPED_BY_WHAT_THEY_OPEN: Record<string, string> = {
     "a decision's own conversation, no matter",
   "components/document-passage-chat.ts":
     "a legal document's or a book's own conversation, no matter",
-  "components/inbox/signal-actions.ts": "the signal's own matter",
   "components/legal-reader/annotations/reader-annotation-target.ts":
     "a decision's own conversation, no matter",
   "components/public-law-ask.ts": "a legal document's conversation, no matter",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -53,8 +53,8 @@ const letters = (text: string): string =>
     .join("");
 
 describe("properties", () => {
-  test("no letter of the dictation is lost or added", () => {
-    assertProperty(
+  test("no letter of the dictation is lost or added", async () => {
+    await assertProperty(
       "no letter of the dictation is lost or added",
       fc.property(
         passage,
@@ -74,8 +74,8 @@ describe("properties", () => {
     );
   });
 
-  test("only spaces are taken back, and only the ones before the text", () => {
-    assertProperty(
+  test("only spaces are taken back, and only the ones before the text", async () => {
+    await assertProperty(
       "only spaces are taken back, and only the ones before the text",
       fc.property(
         passage,
@@ -97,8 +97,8 @@ describe("properties", () => {
     );
   });
 
-  test("joining what a join typed again changes nothing", () => {
-    assertProperty(
+  test("joining what a join typed again changes nothing", async () => {
+    await assertProperty(
       "joining what a join typed again changes nothing",
       fc.property(
         passage,
@@ -126,12 +126,12 @@ describe("properties", () => {
     );
   });
 
-  test("after a sentence's end the next word starts with a capital", () => {
+  test("after a sentence's end the next word starts with a capital", async () => {
     const lowercase = fc.constantFrom("smlouva", "dílo", "čtvrtek", "zítra");
     const ended = fc
       .tuple(passage, fc.constantFrom(".", "!", "?", "…", "؟"), gap)
       .map((parts) => parts.join(""));
-    assertProperty(
+    await assertProperty(
       "after a sentence's end the next word starts with a capital",
       fc.property(
         ended,

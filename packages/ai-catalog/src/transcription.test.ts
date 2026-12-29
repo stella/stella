@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -20,8 +20,8 @@ type RegionalAvailability =
     }
   | { status: "unavailable" | "unknown" };
 
-test("transcription lookup accepts exactly the catalog model identifiers", () => {
-  assertProperty(
+test("transcription lookup accepts exactly the catalog model identifiers", async () => {
+  await assertProperty(
     "transcription lookup accepts exactly the catalog model identifiers",
     fc.property(
       fc.oneof(

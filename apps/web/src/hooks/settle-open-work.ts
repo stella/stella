@@ -35,12 +35,6 @@ import { OpenWorkQuestion } from "@/routes/-open-work-question";
 /** How long the page may take to mount the question. */
 const QUESTION_MOUNT_WAIT_MS = 2000;
 
-type AskedWork = Exclude<OpenWork, { asks: "nothing" }>;
-
-/** Whether the one question may have to ask about the work. */
-const isAskedForHere = (work: OpenWork): work is AskedWork =>
-  work.asks !== "nothing";
-
 const captureFailure = (error: unknown, step: "ask" | "save") => {
   getAnalytics().captureError(error, {
     fingerprintKey: `settle-open-work:${step}`,
@@ -167,10 +161,10 @@ const saveOpenWork = async (
     : { isAllSaved: !saved.value.includes(false) };
 };
 
-const flushTimedSaves = () => {
+const flushTimedSaves = (mode: "retry" | "pending") => {
   for (const work of openWorkNow()) {
-    if (work.asks === "nothing") {
-      work.flush();
+    if (work.asks === "timed") {
+      work.flush(mode);
     }
   }
 };
@@ -181,7 +175,7 @@ const flushTimedSaves = () => {
 const waitForPageWork = async (
   change: SessionChangeKind,
 ): Promise<{ isUnfinished: () => boolean } | "stay"> => {
-  flushTimedSaves();
+  flushTimedSaves("retry");
   const [work] = pageWorkUnderWay();
   if (work === undefined) {
     return { isUnfinished: () => false };
@@ -204,7 +198,7 @@ const waitForPageWork = async (
         }
         const isTimedOut = pageWorkUnderWay().size > 0;
         // The person can type until the view of the wait covers the page.
-        flushTimedSaves();
+        flushTimedSaves("pending");
         const underWay = pageWorkUnderWay();
         // An upload goes on for as long as it has something to send.
         isGoingOn = isTimedOut ? underWay.has("upload") : underWay.size > 0;
@@ -243,9 +237,7 @@ const askOpenWork = async (change: SessionChangeKind): Promise<LeaveAnswer> => {
   const isUnfinished = () => !saved.isAllSaved || pageWork.isUnfinished();
   const isAtRisk = () =>
     isUnfinished() ||
-    openWorkNow().some(
-      (work) => isAskedForHere(work) && !left.has(work) && work.isUnsaved(),
-    );
+    openWorkNow().some((work) => !left.has(work) && work.isUnsaved());
   return isAtRisk()
     ? await askAboutTheRest({
         risk: isUnfinished() ? "unfinished-work" : "unsaved-changes",

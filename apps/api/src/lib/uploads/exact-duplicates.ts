@@ -16,6 +16,8 @@ type FindExactDuplicatesOptions = {
   sha256Hexes: readonly string[];
   /** A document left out of the search: one the caller is creating. */
   exceptEntityId?: SafeId<"entity"> | undefined;
+  /** Only the documents directly in this folder. */
+  folderId?: SafeId<"entity"> | undefined;
 };
 
 const fileSha256Hex = sql<string>`(${fields.content}->>'sha256Hex')`;
@@ -30,6 +32,7 @@ export const findExactDuplicates = async ({
   workspaceId,
   sha256Hexes,
   exceptEntityId,
+  folderId,
 }: FindExactDuplicatesOptions): Promise<ExactDuplicate[]> => {
   if (sha256Hexes.length === 0) {
     return [];
@@ -53,6 +56,7 @@ export const findExactDuplicates = async ({
         exceptEntityId === undefined
           ? undefined
           : ne(entities.id, exceptEntityId),
+        folderId === undefined ? undefined : eq(entities.parentId, folderId),
       ),
     )
     .where(

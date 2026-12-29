@@ -82,6 +82,8 @@
     "scripts/check-discarded-git-status.ts",
     "scripts/check-docker-host-mounts.test.ts",
     "scripts/check-docker-host-mounts.ts",
+    "scripts/check-generated-test-dependencies.test.ts",
+    "scripts/check-generated-test-dependencies.ts",
     "scripts/check-gh-retry.test.ts",
     "scripts/check-gh-retry.ts",
     "scripts/check-grant-release-order.test.ts",

@@ -32,6 +32,7 @@ use tauri::{AppHandle, Manager};
 use crate::{
   account::AccountRequest,
   dictation::{self, Failure},
+  dictation_ai::{Binding, Permission},
   dictation_audio::{MODEL_SAMPLE_RATE, samples_in},
   dictation_cleanup::{self, dictation_account},
   dictation_models::{self, ListRead, Looked},
@@ -168,6 +169,32 @@ impl Destination {
       Self::Cloud | Self::Local => Self::Local,
     }
   }
+}
+
+/// Decide before opening the microphone. Only ordinary dictation has
+/// an automatic fallback to an installed model. Transcribe uses exactly
+/// the model the speaker confirmed in its window.
+pub(crate) async fn before_capture(
+  gates: &FeatureGates,
+  binding: Option<&Binding>,
+  local_fallback: bool,
+) -> Result<Destination, Failure> {
+  if let Some(binding) = binding
+    && let Some(permission) = Permission::obtain(gates, binding).await
+    && permission.for_audio().allows(&binding.1)
+  {
+    return Ok(Destination::Cloud);
+  }
+  if local_fallback {
+    return Ok(Destination::Local);
+  }
+  Err(
+    match binding.and_then(|owner| gates.dictation_ai(owner, false)) {
+      Some(crate::feature_gate::AiUse::ServerUpdate) => Failure::ServerUpdate,
+      Some(crate::feature_gate::AiUse::Withheld) => Failure::AiNotPermitted,
+      _ => Failure::CloudTranscription,
+    },
+  )
 }
 
 /// One attempt at turning the audio into text.
@@ -444,11 +471,10 @@ struct ChunkRequest<'a> {
   timeout: Duration,
 }
 
-async fn send_chunk(
-  account: &AccountRequest,
+fn chunk_form(
   wav: Vec<u8>,
-  chunk: ChunkRequest<'_>,
-) -> Result<String, String> {
+  chunk: &ChunkRequest<'_>,
+) -> Result<reqwest::multipart::Form, String> {
   let file = reqwest::multipart::Part::bytes(wav)
     .file_name("dictation.wav")
     .mime_str("audio/wav")
@@ -472,6 +498,38 @@ async fn send_chunk(
   if let Some(piece_id) = chunk.piece_id {
     form = form.text("pieceId", piece_id.to_string());
   }
+  Ok(form)
+}
+
+async fn send_chunk(
+  permission: Permission<'_>,
+  account: &AccountRequest,
+  wav: Vec<u8>,
+  chunk: ChunkRequest<'_>,
+) -> Result<String, String> {
+  let permission = permission.for_audio();
+  if !permission.allows(&account.local_data_namespace()) {
+    return Err(UNAVAILABLE.to_string());
+  }
+  let form = chunk_form(wav, &chunk)?;
+  let response = permission
+    .send_ai(
+      account,
+      &client(chunk.timeout)?,
+      &contract().transcribe_path,
+      |request| request.multipart(form),
+      request_cause_logged(FAILURE),
+    )
+    .await?;
+  chunk_text(response).await
+}
+
+async fn send_recording_chunk(
+  account: &AccountRequest,
+  wav: Vec<u8>,
+  chunk: ChunkRequest<'_>,
+) -> Result<String, String> {
+  let form = chunk_form(wav, &chunk)?;
   let response = crate::http_client::device_proof_request(
     client(chunk.timeout)?
       .post(format!(
@@ -487,6 +545,10 @@ async fn send_chunk(
   .send()
   .await
   .map_err(request_cause_logged(FAILURE))?;
+  chunk_text(response).await
+}
+
+async fn chunk_text(response: reqwest::Response) -> Result<String, String> {
   let body = read_chunk_answer(response).await?;
   // A serde error is never logged with its message: it can quote the text.
   serde_json::from_slice::<Transcript>(&body)
@@ -643,6 +705,7 @@ async fn spend<T>(
 /// gives, if that is another one.
 pub struct CloudSession {
   app: AppHandle,
+  binding: Option<Binding>,
   stored_model: Option<String>,
   /// The stored model could not be read at the press, so `stored_model`
   /// says nothing about the speaker's choice: this dictation sends nothing
@@ -683,6 +746,7 @@ pub struct ModelClass {
 impl CloudSession {
   pub fn new(
     app: AppHandle,
+    binding: Option<Binding>,
     stored_model: Option<String>,
     language: Option<&'static str>,
     vocabulary: Vec<String>,
@@ -690,6 +754,7 @@ impl CloudSession {
     let stored_model_unreadable = dictation::cloud_model_unreadable(&app);
     Self {
       app,
+      binding,
       stored_model,
       stored_model_unreadable,
       language,
@@ -824,6 +889,7 @@ impl CloudSession {
     let words = &self.vocabulary;
     let stored = self.stored_model.as_deref();
     let refused_model = model.borrow().clone();
+    let binding = self.binding.as_ref().ok_or(UNAVAILABLE)?;
     let text = upload(
       pieces,
       DEADLINE,
@@ -835,7 +901,7 @@ impl CloudSession {
           &may_read_again,
           &replacement,
           |piece, model| async move {
-            send_piece(app, piece, &model, language, words).await
+            send_piece(app, binding, piece, &model, language, words).await
           },
           || replacing(app, stored, &refused_model),
         )
@@ -944,16 +1010,22 @@ where
   send(piece, next).await
 }
 
-/// One chunk of a dictation, for the dictation account as it is now.
+/// One chunk of a dictation, bound to the account that started it.
 async fn send_piece(
   app: &AppHandle,
+  binding: &Binding,
   piece: Vec<u8>,
   model: &ChosenModel,
   language: Option<&str>,
   words: &[String],
 ) -> Result<String, String> {
+  let gates = app.try_state::<FeatureGates>().ok_or(UNAVAILABLE)?;
+  let permission = Permission::obtain(&gates, binding)
+    .await
+    .ok_or(UNAVAILABLE)?;
   let account = cloud_account(app).await?;
   let text = send_chunk(
+    permission,
     &account,
     piece,
     ChunkRequest {
@@ -1079,15 +1151,54 @@ const MAX_SAVED_REPLY_BYTES: usize = 64 * 1024;
 /// it reads the whole file, up to the largest matter document.
 const AUDIO_FINALIZE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+/// Capture the window binding before preparing any documents. Each signed
+/// request checks it again under the request lease. The presigned stream
+/// checks between reads without holding that lease for a long upload.
+#[derive(Clone)]
+pub(crate) struct TranscriptFiling {
+  pub app: AppHandle,
+  owner: (u64, String),
+  revision: u64,
+}
+
+fn filing_link_active(started: u64, current: u64, reconnect: bool) -> bool {
+  started == current && !reconnect
+}
+
+impl TranscriptFiling {
+  pub fn begin(app: &AppHandle) -> Result<Self, String> {
+    Ok(Self {
+      app: app.clone(),
+      revision: crate::account::link_revision(),
+      owner: crate::transcribe_history::filing_binding(app)?,
+    })
+  }
+
+  fn binding(&self) -> Option<(u64, String)> {
+    if !filing_link_active(
+      self.revision,
+      crate::account::link_revision(),
+      crate::account::reconnect_needed(),
+    ) {
+      return None;
+    }
+    crate::transcribe_history::filing_binding(&self.app).ok()
+  }
+
+  pub fn current(&self) -> bool {
+    self.binding().as_ref() == Some(&self.owner)
+  }
+}
+
 /// Saves a transcribed recording to a matter for the dictation account,
 /// whose lease is held until the reply has been read. Returns the reply.
 pub(crate) async fn save_transcript(
-  app: &AppHandle,
+  filing: &TranscriptFiling,
   body: &impl Serialize,
   failure: &'static str,
 ) -> Result<Vec<u8>, String> {
   post_for_account(
-    app,
+    filing,
     transcripts_path(),
     body,
     Duration::from_secs(60),
@@ -1099,12 +1210,12 @@ pub(crate) async fn save_transcript(
 /// Finalizes the recording uploaded into a transcript's folder, for the
 /// dictation account. Returns the reply.
 pub(crate) async fn finalize_transcript_audio(
-  app: &AppHandle,
+  filing: &TranscriptFiling,
   body: &impl Serialize,
   failure: &'static str,
 ) -> Result<Vec<u8>, String> {
   post_for_account(
-    app,
+    filing,
     &contract().transcript_audio_path,
     body,
     AUDIO_FINALIZE_TIMEOUT,
@@ -1114,19 +1225,20 @@ pub(crate) async fn finalize_transcript_audio(
 }
 
 async fn post_for_account(
-  app: &AppHandle,
+  filing: &TranscriptFiling,
   path: &str,
   body: &impl Serialize,
   timeout: Duration,
   failure: &'static str,
 ) -> Result<Vec<u8>, String> {
-  let account = dictation_account(app).await?;
+  let account = dictation_account(&filing.app).await?;
+  let current = filing.binding().ok_or(failure)?;
   let client = DesktopHttpClient::new(HttpClientOptions {
     redirect: reqwest::redirect::Policy::none(),
     timeout: Some(timeout),
   })
   .map_err(request_cause_logged(failure))?;
-  let response = save_request(&account, &client, path, body)?
+  let response = save_request(&filing.owner, &current, &account, &client, path, body)?
     .send()
     .await
     .map_err(request_cause_logged(failure))?;
@@ -1145,11 +1257,16 @@ async fn post_for_account(
 }
 
 fn save_request(
+  owner: &(u64, String),
+  current: &(u64, String),
   account: &AccountRequest,
   client: &DesktopHttpClient,
   path: &str,
   body: &impl Serialize,
 ) -> Result<crate::http_client::DeviceProofRequest, String> {
+  if owner != current || account.local_data_namespace() != owner.1 {
+    return Err("the transcript account changed".to_owned());
+  }
   crate::http_client::device_proof_request(
     client
       .post(format!("{}{}", account.api_base_url, path))
@@ -1182,7 +1299,7 @@ pub(crate) async fn transcribe_recording_piece(
   }
   let timeout = upload_budget(piece.timeout, waited.elapsed());
   let words = crate::dictation_words::stored_for(&piece.model.account);
-  let text = send_chunk(
+  let text = send_recording_chunk(
     &account,
     wav,
     ChunkRequest {
@@ -1346,6 +1463,68 @@ mod tests {
       .collect()
   }
 
+  #[test]
+  fn reconnect_allows_a_new_press_without_restarting_an_old_upload() {
+    assert!(filing_link_active(5, 5, false));
+    assert!(!filing_link_active(5, 5, true));
+    assert!(!filing_link_active(5, 6, false));
+    assert!(filing_link_active(6, 6, false));
+  }
+
+  #[tokio::test]
+  async fn transcript_filing_checks_the_original_account_before_each_signed_request() {
+    fn linked(server: &str, user: &str, org: &str) -> crate::account::LinkedAccount {
+      serde_json::from_value(serde_json::json!({
+        "apiBaseUrl":server, "webOrigin":"https://example.test",
+        "account":{"email":"sample@example.test","verifiedAt":"2026-01-01T00:00:00Z"},
+        "identity":{"userId":user,"organizationId":org},
+        "credential":{"key":"sample","expiresAt":"2099-01-01T00:00:00Z"}
+      }))
+      .unwrap()
+    }
+    let server = "https://first.example.test";
+    let original = (7, linked(server, "one", "firm").local_data_namespace());
+    let client = DesktopHttpClient::new(HttpClientOptions::default()).unwrap();
+    // Model the lease obtained after hashing or uploading. No requests are sent.
+    for (generation, account, allowed) in [
+      (7, linked(server, "one", "firm"), true),
+      (8, linked(server, "two", "firm"), false),
+      (8, linked(server, "one", "other"), false),
+      (
+        8,
+        linked("https://other.example.test", "one", "firm"),
+        false,
+      ),
+      (9, linked(server, "one", "firm"), false),
+    ] {
+      let lease = AccountRequest::fixture(account).await;
+      let current = (generation, lease.local_data_namespace());
+      assert_eq!(current == original, allowed);
+      for path in [transcripts_path(), &contract().transcript_audio_path] {
+        let request = save_request(
+          &original,
+          &current,
+          &lease,
+          &client,
+          path,
+          &serde_json::json!({}),
+        );
+        assert_eq!(request.is_ok(), allowed);
+        // The account lease may already differ while a previous decision
+        // is still installed. Check it independently of the generation.
+        let stale = save_request(
+          &original,
+          &original,
+          &lease,
+          &client,
+          path,
+          &serde_json::json!({}),
+        );
+        assert_eq!(stale.is_ok(), lease.local_data_namespace() == original.1);
+      }
+    }
+  }
+
   fn models_fixture(default: Option<&str>) -> CloudModels {
     CloudModels {
       models: [
@@ -1364,6 +1543,58 @@ mod tests {
       default_model_id: default.map(ToString::to_string),
       unavailable: None,
     }
+  }
+
+  #[tokio::test]
+  async fn a_cloud_capture_needs_permission_before_the_microphone_opens() {
+    use crate::{dictation_ai::tests::install, feature_gate::AiUse};
+    let gates = FeatureGates::default();
+    let binding = install(&gates, "a", AiUse::Withheld);
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), false).await,
+      Err(Failure::AiNotPermitted)
+    ));
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), true).await,
+      Ok(Destination::Local)
+    ));
+    let binding = install(&gates, "a", AiUse::ServerUpdate);
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), false).await,
+      Err(Failure::ServerUpdate)
+    ));
+    assert!(matches!(
+      before_capture(&gates, None, false).await,
+      Err(Failure::CloudTranscription)
+    ));
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), true).await,
+      Ok(Destination::Local)
+    ));
+    // A role grant does not make up for the cloud feature being off.
+    let binding = install(&gates, "a", AiUse::Permitted);
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), false).await,
+      Err(Failure::CloudTranscription)
+    ));
+    let mut granted = crate::dictation_ai::tests::decision("a", AiUse::Permitted);
+    let crate::feature_gate::AccountDecision::Answered { enabled, .. } = &mut granted
+    else {
+      unreachable!()
+    };
+    enabled.insert(DesktopFeature::DictationCloud);
+    gates.install(binding.0, granted).unwrap();
+    assert!(matches!(
+      before_capture(&gates, Some(&binding), false).await,
+      Ok(Destination::Cloud)
+    ));
+    let first = Permission::obtain(&gates, &binding).await.unwrap();
+    assert!(first.for_audio().allows("a"));
+    let _still_permitted = install(&gates, "a", AiUse::Permitted);
+    assert!(!first.for_audio().allows("a"));
+    let _next = install(&gates, "a", AiUse::Withheld);
+    assert!(!first.allows("a"));
+    assert!(Permission::obtain(&gates, &binding).await.is_none());
   }
 
   #[test]

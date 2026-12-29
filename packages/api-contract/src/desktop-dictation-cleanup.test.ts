@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -77,12 +77,12 @@ test("the native contract file matches the typed cleanup contract", () => {
   ).toBe(DICTATION_RECORDING_CLEANUP_PATH);
 });
 
-test("a longer dictation never gets less time, and the API always ends before its client", () => {
+test("a longer dictation never gets less time, and the API always ends before its client", async () => {
   const { baseMs, maxMs } = DESKTOP_DICTATION_CLEANUP_TIME_LIMIT;
   const length = fc.nat({
     max: DESKTOP_DICTATION_CLEANUP_LIMITS.transcriptLength,
   });
-  assertProperty(
+  await assertProperty(
     "a longer dictation never gets less time, and the API always ends before its client",
     fc.property(length, length, (dictated, more) => {
       const transcript = "a".repeat(dictated);

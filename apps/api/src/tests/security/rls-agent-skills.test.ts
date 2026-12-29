@@ -151,12 +151,14 @@ const readPolicies = async (policyNames: readonly string[]) =>
   await testDb.execute<{
     name: string;
     command: string;
+    permissive: boolean;
     using: string | null;
     withCheck: string | null;
   }>(sql`
     SELECT
       polname AS name,
       polcmd AS command,
+      polpermissive AS permissive,
       pg_catalog.pg_get_expr(polqual, polrelid) AS using,
       pg_catalog.pg_get_expr(polwithcheck, polrelid) AS "withCheck"
     FROM pg_catalog.pg_policy
@@ -171,6 +173,7 @@ describe("agent skill policy migrations", () => {
   test("the write policy migrations leave the policies as the schema declares them", async () => {
     const policyNames = [
       "agent_skill_insert",
+      "agent_skill_private_membership",
       "agent_skill_update",
       "agent_skill_delete",
       "agent_skill_resource_insert",
@@ -180,6 +183,21 @@ describe("agent skill policy migrations", () => {
     const fromSchema = await readPolicies(policyNames);
     await applyMigration("20260925230000_agent_skill_write_policies");
     await applyMigration("20261016100500_agent_skill_binding");
+    await testDb.execute(sql`
+      DROP POLICY skill_grant_insert ON agent_skill_grants;
+    `);
+    await testDb.execute(sql`
+      DROP POLICY skill_grant_update ON agent_skill_grants;
+    `);
+    await testDb.execute(sql`
+      DROP POLICY skill_grant_delete ON agent_skill_grants;
+    `);
+    // The test starts from the current schema. Recreate this policy from
+    // the migration as well, including its restrictive mode.
+    await testDb.execute(sql`
+      DROP POLICY agent_skill_private_membership ON agent_skills;
+    `);
+    await applyMigration("20261228154041_skill_access");
     const migrated = await readPolicies(policyNames);
 
     expect(fromSchema.rows).toHaveLength(policyNames.length);
@@ -530,13 +548,17 @@ describe("agent skill write RLS", () => {
     expect(error).toBeNull();
   });
 
-  test("an author may not move a private skill into team scope", async () => {
-    const skillId = await insertSkill({
+  test("an author may not move an unpublished private skill into team scope", async () => {
+    const row = skillRow({
       organizationId: ids.orgA,
       scope: "private",
       slug: `promote-${Bun.randomUUIDv7()}`,
       userId: ids.userA1,
     });
+    const skillId = row.id;
+    await testDb
+      .insert(agentSkills)
+      .values({ ...row, publication: "unpublished", enabled: false });
 
     const error = await tryCatch(async () =>
       scopedQuery(

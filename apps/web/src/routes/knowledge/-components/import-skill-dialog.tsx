@@ -496,7 +496,10 @@ const ImportSkillDialogBody = ({
                 }}
                 value={scope}
               >
-                <SelectTrigger className="w-44" id="import-skill-scope">
+                <SelectTrigger
+                  className="w-fit min-w-44"
+                  id="import-skill-scope"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -504,7 +507,7 @@ const ImportSkillDialogBody = ({
                     {t("knowledge.skills.form.scopePrivate")}
                   </SelectItem>
                   <SelectItem value="team">
-                    {t("knowledge.skills.form.scopeTeam")}
+                    {t("knowledge.agentSkills.settingsPage.whoTeam")}
                   </SelectItem>
                 </SelectPopup>
               </Select>
