@@ -838,7 +838,7 @@ export const AnonymizationFacet = ({
 
   // Auto-detected entities to surface in the "Detected" section.
   // Skip canonicals that already live in the workspace catalog —
-  // those render above under "Matching workspace terms" so the
+  // those render above under the matter's list heading so the
   // user doesn't see the same name twice. Excluded canonicals
   // disappear from the live match snapshot (they're filtered out
   // before Folio sees them), so re-merge them from the
