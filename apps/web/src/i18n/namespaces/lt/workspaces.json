@@ -1264,7 +1264,6 @@
         },
         "runCount": "{count, plural, one {# veikla} few {# veiklos} other {# veiklų} many {# veiklų}}",
         "sources": {
-          "chat": "Pokalbis",
           "mcp": "Prijungtas įrankis"
         },
         "targetDeleted": "ištrinta",

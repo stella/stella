@@ -578,7 +578,7 @@
             "when": "Įjunkite, kai tekste yra asmens duomenų, o klausimas nepriklauso nuo to, kas yra šalys. Palikite išjungtą, kai svarbiausia būtent tapatybė, pavyzdžiui, tikrinant interesų konfliktą: vietaženkliai pašalina būtent tai, ko klausiate."
           },
           "attach": {
-            "body": "Įkelia failą iš šio įrenginio į pokalbį. Jis perskaitomas tik šioje gijoje ir į bylą neįsegamas.",
+            "body": "Įkelia failą iš šio įrenginio į pokalbį. Jis perskaitomas tik šiame pokalbyje ir į bylą neįsegamas.",
             "title": "Prisegti failą",
             "when": "Tinka vienkartiniam dokumentui, kurio nereikia saugoti: ką tik el. paštu gautam projektui, skenuotai kopijai ar skaičiuoklei, kurios tenorite santraukos."
           },
@@ -613,7 +613,7 @@
             "when": "Įjunkite, kai atsakymui reikia gyvų duomenų iš už darbo srities ribų. Kitus palikite išjungtus: kuo mažiau įrankių žaidime, tuo siauresnis ir nuspėjamesnis atsakymas."
           },
           "models": {
-            "body": "Pakeičia modelį tik šiame pokalbyje. Visos kitos gijos lieka su jūsų darbo srities numatytuoju modeliu.",
+            "body": "Pakeičia modelį tik šiame pokalbyje. Visi kiti pokalbiai lieka su jūsų darbo srities numatytuoju modeliu.",
             "title": "Kuris modelis"
           },
           "plusMenu": {

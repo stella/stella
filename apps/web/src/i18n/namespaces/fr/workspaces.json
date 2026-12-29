@@ -1264,7 +1264,6 @@
         },
         "runCount": "{count, plural, one {# activité} other {# activités} many {# activités}}",
         "sources": {
-          "chat": "Conversation IA",
           "mcp": "Outil connecté"
         },
         "targetDeleted": "supprimé",

@@ -251,7 +251,7 @@
       "defaultModelOption": "Domyślny",
       "defaultRationale": {
         "browse": "Do pracy na stronach internetowych w przeglądarce.",
-        "chat": "Do rozmów i codziennych pytań.",
+        "chat": "Do czatów i codziennych pytań.",
         "fast": "Do krótkich, rutynowych zadań.",
         "pdf": "Do czytania i analizowania dokumentów PDF.",
         "reasoning": "Do złożonych zadań wymagających starannego rozumowania."
@@ -350,9 +350,9 @@
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} znaków",
-      "description": "Te instrukcje obowiązują we wszystkich rozmowach z AI w Twojej organizacji i mają pierwszeństwo przed osobistymi preferencjami. Zmiany obowiązują od następnej wiadomości. Używaj ich do określania zasad zgodności z przepisami, przetwarzania danych i formatowania.",
+      "description": "Te instrukcje obowiązują we wszystkich czatach z AI w Twojej organizacji i mają pierwszeństwo przed osobistymi preferencjami. Zmiany obowiązują od następnej wiadomości. Używaj ich do określania zasad zgodności z przepisami, przetwarzania danych i formatowania.",
       "placeholder": "Na przykład: Zawsze podawaj dokładny przepis. Nie umieszczaj nazwisk klientów w projektach pism.",
-      "summary": "Obowiązują we wszystkich rozmowach z AI i mają pierwszeństwo przed osobistymi preferencjami.",
+      "summary": "Obowiązują we wszystkich czatach z AI i mają pierwszeństwo przed osobistymi preferencjami.",
       "title": "Instrukcje organizacji",
       "tooLong": "Instrukcje mogą zawierać maksymalnie {maxLength} znaków."
     },
@@ -893,12 +893,12 @@
         "case_law_research_column": "kolumna analizy orzecznictwa",
         "chat_browser_site_grant": "zgoda czatu na witrynę",
         "chat_browser_site_note": "notatka badawcza czatu o witrynie",
-        "chat_file": "plik w rozmowie",
+        "chat_file": "plik na czacie",
         "chat_local_folder_approval": "zgoda na folder lokalny",
-        "chat_message": "wiadomość w rozmowie",
-        "chat_thread": "rozmowa",
-        "chat_tool_execution": "wykonanie narzędzia w rozmowie",
-        "chat_tool_grant": "uprawnienie narzędzia w rozmowie",
+        "chat_message": "wiadomość na czacie",
+        "chat_thread": "czat z AI",
+        "chat_tool_execution": "wykonanie narzędzia na czacie",
+        "chat_tool_grant": "uprawnienie narzędzia na czacie",
         "clause": "klauzula",
         "clause_category": "kategoria klauzul",
         "clause_template_link": "powiązanie klauzuli z szablonem",
@@ -977,9 +977,9 @@
         "agentSkillUpdate": "Zmieniono umiejętność",
         "auditLogAccess": "Otwarto rejestr aktywności",
         "auditLogDownload": "Pobrano rejestr aktywności",
-        "chatThreadCreate": "Utworzono rozmowę",
-        "chatThreadDelete": "Usunięto rozmowę",
-        "chatThreadUpdate": "Zmieniono rozmowę",
+        "chatThreadCreate": "Utworzono czat",
+        "chatThreadDelete": "Usunięto czat",
+        "chatThreadUpdate": "Zmieniono czat",
         "clauseCreate": "Utworzono klauzulę",
         "clauseCreateNamed": "Utworzono klauzulę <item>{name}</item>",
         "clauseDelete": "Usunięto klauzulę",
@@ -1182,7 +1182,7 @@
       "logoInvalid": "Wybierz obraz PNG, JPEG lub WebP o rozmiarze do 5 MB.",
       "matterNumbering": "Numeracja spraw",
       "memoryExtraction": {
-        "description": "Gdy włączone, stella w tle analizuje podsumowane wątki czatów i proponuje wpisy do pamięci, które musi zatwierdzić człowiek, zanim wpłyną na asystenta. Działa to na własnym kluczu dostawcy AI Twojego zespołu, więc pozostaw wyłączone, chyba że chcesz, aby to działające w tle użycie AI było rozliczane na Twój klucz.",
+        "description": "Gdy włączone, stella w tle analizuje podsumowania czatów i proponuje wpisy do pamięci, które musi zatwierdzić człowiek, zanim wpłyną na asystenta. Działa to na własnym kluczu dostawcy AI Twojego zespołu, więc pozostaw wyłączone, chyba że chcesz, aby to działające w tle użycie AI było rozliczane na Twój klucz.",
         "summary": "Proponuje wpisy do pamięci na podstawie wcześniejszych czatów, a zatwierdza je człowiek. Rozliczane na Twój własny klucz dostawcy.",
         "title": "Wyodrębnianie pamięci"
       },
@@ -1198,7 +1198,7 @@
       "practiceJurisdictionsDescription": "Główny jest podany jako pierwszy.",
       "privacyAndDetails": "Prywatność i szczegóły",
       "promptCaching": {
-        "description": "Techniczna nazwa to cache'owanie promptów. Po włączeniu stella dodaje znaczniki cache, dzięki czemu powtarzające się zapytania AI dotyczące tego samego dokumentu lub wątku kosztują ~10× mniej i kończą się szybciej. Cache'owane prompty pozostają u dostawcy AI do 5 minut i są ograniczone do Twojej organizacji. Po wyłączeniu stella przestaje wysyłać znaczniki cache, ale dostawcy mogą nadal cache'ować oportunistycznie; tylko umowa Zero Data Retention z dostawcą całkowicie wyłącza cache'owanie po stronie serwera.",
+        "description": "Techniczna nazwa to cache'owanie promptów. Po włączeniu stella dodaje znaczniki cache, dzięki czemu powtarzające się zapytania AI dotyczące tego samego dokumentu lub czatu kosztują ~10× mniej i kończą się szybciej. Cache'owane prompty pozostają u dostawcy AI do 5 minut i są ograniczone do Twojej organizacji. Po wyłączeniu stella przestaje wysyłać znaczniki cache, ale dostawcy mogą nadal cache'ować oportunistycznie; tylko umowa Zero Data Retention z dostawcą całkowicie wyłącza cache'owanie po stronie serwera.",
         "summary": "Powtarzane pytania o jeden dokument kosztują mniej i kończą się szybciej. Dostawca AI przechowuje kontekst do 5 minut.",
         "title": "Ponownie używaj ostatniego kontekstu"
       },

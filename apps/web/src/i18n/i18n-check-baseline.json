@@ -366,6 +366,9 @@
       "pt-BR",
       "sk"
     ],
+    "billing.invoiceComposer.aiNote.chat": [
+      "it"
+    ],
     "billing.total": [
       "es",
       "fr",
@@ -392,9 +395,6 @@
     ],
     "catalogue.setup.account": [
       "it"
-    ],
-    "chat.contextMeter.conversation": [
-      "fr"
     ],
     "chat.contextMeter.tools": [
       "de"
@@ -569,6 +569,10 @@
     "common.versionLabel": [
       "de",
       "fr"
+    ],
+    "consent.summaryChat": [
+      "es",
+      "pt-BR"
     ],
     "contacts.communication.emailPlaceholder": [
       "ar",

@@ -578,7 +578,7 @@
             "when": "Zapnite, keď text obsahuje osobné údaje a otázka nestojí na tom, kto sú strany. Nechajte vypnuté, keď ide práve o totožnosť, napríklad pri kontrole konfliktu záujmov: zástupné hodnoty odoberú presne to, na čo sa pýtate."
           },
           "attach": {
-            "body": "Nahrá súbor z tohto zariadenia do konverzácie. Prečíta sa len pre toto vlákno a nezaloží sa do spisu.",
+            "body": "Nahrá súbor z tohto zariadenia do chatu. Súbor sa prečíta len pre tento chat a neuloží sa do spisu.",
             "title": "Priložiť súbor",
             "when": "Hodí sa pre jednorazový dokument, ktorý nepotrebujete uchovať: návrh, ktorý práve prišiel e-mailom, sken alebo tabuľku, ktorú chcete len zhrnúť."
           },
@@ -613,7 +613,7 @@
             "when": "Zapnite, keď odpoveď potrebuje živé dáta zvonku. Ostatné nechajte vypnuté: čím menej nástrojov je v hre, tým užšia a predvídateľnejšia odpoveď."
           },
           "models": {
-            "body": "Prepne model len pre túto konverzáciu. Ostatné vlákna si ponechajú predvolený model nastavený pre váš pracovný priestor.",
+            "body": "Prepne model len pre tento chat. Ostatné chaty si ponechajú predvolený model nastavený pre váš pracovný priestor.",
             "title": "Ktorý model"
           },
           "plusMenu": {
@@ -638,7 +638,7 @@
           "upload": {
             "body": "Možnosť Nahrať otvorí výber súborov; súbory môžete tiež presunúť myšou do spisu. Každý súbor sa stane dokumentom v tomto spise, takže ho váš tím môže nájsť a stella ho môže použiť pri revízii.",
             "title": "Zaradiť dokument do spisu",
-            "when": "Súbor nahrajte sem, keď patrí do spisu a má zostať k dispozícii. Priamo v chate ho priložte iba vtedy, keď slúži ako dočasný kontext pre jednu konverzáciu."
+            "when": "Súbor nahrajte sem, keď patrí do spisu a má zostať k dispozícii. Priamo v chate ho priložte iba vtedy, keď slúži ako dočasný kontext pre jeden chat."
           }
         },
         "title": "Práca s dokumentmi"
@@ -1697,7 +1697,7 @@
       "optionsLabel": "Možnosti",
       "outline": "Osnova",
       "pendingPane": {
-        "description": "Odpovedzte na otázky v chate. Keď schválite prvé uloženie, playbook sa otvorí tu a môžete ho upravovať popri konverzácii.",
+        "description": "Odpovedzte na otázky v chate. Keď schválite prvé uloženie, playbook sa otvorí tu a môžete ho upravovať popri chate.",
         "title": "Váš playbook sa zobrazí tu"
       },
       "positionOfTotal": "Pozícia {index} z {total}",

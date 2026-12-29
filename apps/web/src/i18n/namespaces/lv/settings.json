@@ -251,7 +251,7 @@
       "defaultModelOption": "Noklusējums",
       "defaultRationale": {
         "browse": "Darbam ar tīmekļa vietnēm pārlūkprogrammā.",
-        "chat": "Sarunām un ikdienas jautājumiem.",
+        "chat": "Tērzēšanām un ikdienas jautājumiem.",
         "fast": "Īsiem, ikdienišķiem uzdevumiem.",
         "pdf": "PDF dokumentu lasīšanai un analīzei.",
         "reasoning": "Sarežģītiem uzdevumiem, kam nepieciešama rūpīga spriešana."
@@ -350,9 +350,9 @@
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} rakstzīmes",
-      "description": "Šie norādījumi attiecas uz visām sarunām ar AI jūsu organizācijā un ir prioritāri pār personīgajām preferencēm. Izmaiņas stājas spēkā no nākamā ziņojuma. Izmantojiet tos atbilstības prasībām, datu apstrādei un formatēšanas standartiem.",
+      "description": "Šie norādījumi attiecas uz visām tērzēšanām ar AI jūsu organizācijā un ir prioritāri pār personīgajām preferencēm. Izmaiņas stājas spēkā no nākamā ziņojuma. Izmantojiet tos atbilstības prasībām, datu apstrādei un formatēšanas standartiem.",
       "placeholder": "Piemēram: Vienmēr norādi precīzu normu. Projektos neiekļauj klientu vārdus.",
-      "summary": "Attiecas uz visām sarunām ar AI un ir prioritāri pār personīgajām preferencēm.",
+      "summary": "Attiecas uz visām tērzēšanām ar AI un ir prioritāri pār personīgajām preferencēm.",
       "title": "Organizācijas norādījumi",
       "tooLong": "Norādījumos drīkst būt ne vairāk kā {maxLength} rakstzīmes."
     },
@@ -893,12 +893,12 @@
         "case_law_research_column": "judikatūras izpētes kolonna",
         "chat_browser_site_grant": "tērzēšanas vietnes atļauja",
         "chat_browser_site_note": "tērzēšanas vietnes izpētes piezīme",
-        "chat_file": "sarunas fails",
+        "chat_file": "tērzēšanas fails",
         "chat_local_folder_approval": "lokālās mapes atļauja",
-        "chat_message": "sarunas ziņojums",
-        "chat_thread": "sarunas pavediens",
-        "chat_tool_execution": "sarunas rīka izpilde",
-        "chat_tool_grant": "sarunas rīka atļauja",
+        "chat_message": "tērzēšanas ziņojums",
+        "chat_thread": "AI tērzēšana",
+        "chat_tool_execution": "tērzēšanas rīka izpilde",
+        "chat_tool_grant": "tērzēšanas rīka atļauja",
         "clause": "klauzula",
         "clause_category": "klauzulu kategorija",
         "clause_template_link": "klauzulas saite ar veidni",
@@ -977,9 +977,9 @@
         "agentSkillUpdate": "Mainīta prasme",
         "auditLogAccess": "Atvērts darbību žurnāls",
         "auditLogDownload": "Lejupielādēts darbību žurnāls",
-        "chatThreadCreate": "Izveidots sarunas pavediens",
-        "chatThreadDelete": "Dzēsts sarunas pavediens",
-        "chatThreadUpdate": "Mainīts sarunas pavediens",
+        "chatThreadCreate": "Izveidota tērzēšana",
+        "chatThreadDelete": "Dzēsta tērzēšana",
+        "chatThreadUpdate": "Mainīta tērzēšana",
         "clauseCreate": "Izveidota klauzula",
         "clauseCreateNamed": "Izveidota klauzula <item>{name}</item>",
         "clauseDelete": "Dzēsta klauzula",
@@ -1182,7 +1182,7 @@
       "logoInvalid": "Izvēlieties PNG, JPEG vai WebP attēlu, kas nepārsniedz 5 MB.",
       "matterNumbering": "Lietu numerācija",
       "memoryExtraction": {
-        "description": "Kad ieslēgts, stella fonā pārskata apkopotos tērzēšanas pavedienus un ierosina atmiņas ierakstus, kas cilvēkam jāapstiprina, pirms tie ietekmē asistentu. Tas darbojas ar jūsu organizācijas paša AI pakalpojumu sniedzēja atslēgu, tāpēc atstājiet to izslēgtu, ja vien nevēlaties, lai šis fonā notiekošais AI lietojums tiktu attiecināts uz jūsu atslēgu.",
+        "description": "Kad ieslēgts, stella fonā pārskata tērzēšanas kopsavilkumus un ierosina atmiņas ierakstus, kas cilvēkam jāapstiprina, pirms tie ietekmē asistentu. Tas darbojas ar jūsu organizācijas paša AI pakalpojumu sniedzēja atslēgu, tāpēc atstājiet to izslēgtu, ja vien nevēlaties, lai šis fonā notiekošais AI lietojums tiktu attiecināts uz jūsu atslēgu.",
         "summary": "No iepriekšējām tērzēšanām ierosina atmiņas ierakstus, ko apstiprina cilvēks. Izmaksas tiek attiecinātas uz jūsu pašu pakalpojumu sniedzēja atslēgu.",
         "title": "Atmiņas iegūšana"
       },
@@ -1198,7 +1198,7 @@
       "practiceJurisdictionsDescription": "Galvenā norādīta pirmā.",
       "privacyAndDetails": "Privātums un informācija",
       "promptCaching": {
-        "description": "Tehniskais nosaukums ir uzvedņu kešošana. Ja ieslēgts, stella pievieno kešatmiņas iezīmes, lai atkārtoti AI pieprasījumi par to pašu dokumentu vai sarunu izmaksātu ~10× lētāk un beigtos ātrāk. Kešotie pieprasījumi paliek pie AI pakalpojumu sniedzēja līdz 5 minūtēm un ir ierobežoti uz jūsu organizāciju. Izslēdzot stella vairs nesūta kešatmiņas iezīmes, taču pakalpojumu sniedzēji joprojām var kešot oportūnistiski; tikai Zero Data Retention līgums ar pakalpojumu sniedzēju pilnībā izslēdz servera puses kešošanu.",
+        "description": "Tehniskais nosaukums ir uzvedņu kešošana. Ja ieslēgts, stella pievieno kešatmiņas iezīmes, lai atkārtoti AI pieprasījumi par to pašu dokumentu vai tērzēšanu izmaksātu ~10× lētāk un beigtos ātrāk. Kešotie pieprasījumi paliek pie AI pakalpojumu sniedzēja līdz 5 minūtēm un ir ierobežoti uz jūsu organizāciju. Izslēdzot stella vairs nesūta kešatmiņas iezīmes, taču pakalpojumu sniedzēji joprojām var kešot oportūnistiski; tikai Zero Data Retention līgums ar pakalpojumu sniedzēju pilnībā izslēdz servera puses kešošanu.",
         "summary": "Atkārtoti jautājumi par vienu dokumentu maksā mazāk un tiek atbildēti ātrāk. AI pakalpojumu sniedzējs glabā kontekstu līdz 5 minūtēm.",
         "title": "Atkārtoti izmantot neseno kontekstu"
       },

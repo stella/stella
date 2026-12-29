@@ -1264,7 +1264,6 @@
         },
         "runCount": "{count, plural, one {# tevékenység} other {# tevékenység}}",
         "sources": {
-          "chat": "Csevegés",
           "mcp": "Csatlakoztatott eszköz"
         },
         "targetDeleted": "törölve",

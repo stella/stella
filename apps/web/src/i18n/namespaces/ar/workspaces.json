@@ -1264,7 +1264,6 @@
         },
         "runCount": "{count, plural, zero {لا أنشطة} one {نشاط واحد} two {نشاطان} few {# أنشطة} many {# نشاطًا} other {# نشاط}}",
         "sources": {
-          "chat": "دردشة",
           "mcp": "أداة متصلة"
         },
         "targetDeleted": "محذوف",

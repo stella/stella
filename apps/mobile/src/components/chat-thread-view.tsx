@@ -294,15 +294,18 @@ const LoadedThread = ({
   source: AccessTokenSource;
   threadId: string;
 }) => {
-  const t = useTranslations("chat");
+  const t = useTranslations();
   const { loadedAt, result } = use(load);
 
   if (Result.isError(result)) {
     // The session provider is already returning to sign-in.
     return result.error._tag === "SignedOutError" ? null : (
       <View style={styles.padded}>
-        <EmptyCard description={t("threadLoadFailed")} title={t("threadTitle")}>
-          <RetryButton label={t("retry")} onPress={onReload} />
+        <EmptyCard
+          description={t("chat.threadLoadFailed")}
+          title={t("tabs.chat")}
+        >
+          <RetryButton label={t("chat.retry")} onPress={onReload} />
         </EmptyCard>
       </View>
     );
