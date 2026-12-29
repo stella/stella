@@ -175,12 +175,19 @@ const delayedUpload = (
       return await response.promise;
     })
     .mockImplementationOnce(async () => retry ?? { type: "saved" });
+  const member = { returned: () => {} };
   // No draft is open while the document loads.
   const opened: { draft: DocxDraft | null } = { draft: DRAFT };
   const hook = renderHook(
     (draft: DocxDraft | null) =>
       useDocxCheckpointAutosave({
         editorRef,
+        watchMember: (onReturn) => {
+          member.returned = onReturn;
+          return () => {
+            member.returned = () => {};
+          };
+        },
         hasSessionChangesRef: { current: false },
         isCollaborativeEditing: false,
         isUnlocked: true,
@@ -196,6 +203,7 @@ const delayedUpload = (
   act(() => hook.result.current.handleChange());
   return {
     ...hook,
+    member,
     editorRef,
     response,
     started,
@@ -204,6 +212,54 @@ const delayedUpload = (
     setAutosaveStatus,
   };
 };
+
+test("signing back in while the editor is absent allows its next save", async () => {
+  const { APIError } = await import("@/lib/errors/api");
+  const {
+    result,
+    response,
+    member,
+    editorRef,
+    saveCheckpoint,
+    setAutosaveStatus,
+  } = delayedUpload();
+  response.resolve({
+    type: "refused",
+    error: new APIError({ status: 401, message: "Sign in again." }),
+  });
+  await act(async () => await result.current.flushPendingChanges());
+  const editor = editorRef.current;
+  editorRef.current = null;
+  await act(async () => member.returned());
+  expect(saveCheckpoint).toHaveBeenCalledTimes(1);
+  editorRef.current = editor;
+  await act(async () => await result.current.flushPendingChanges());
+  expect(saveCheckpoint).toHaveBeenCalledTimes(2);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
+});
+
+test("a taken-over checkpoint keeps the finished file and waits for confirmation", async () => {
+  const confirm = Promise.withResolvers<UnwrittenText>();
+  const keep = mock(async () => await confirm.promise);
+  const { result, response, setAutosaveStatus, save } = delayedUpload(
+    undefined,
+    keep,
+  );
+  response.resolve({ type: "recover", recover: async () => false });
+  let saving = Promise.resolve();
+  act(() => {
+    saving = result.current.flushPendingChanges();
+  });
+  await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+  expect(keep).toHaveBeenCalledWith(await save.mock.results[0]?.value);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("syncing");
+  await act(async () => {
+    confirm.resolve({ type: "kept", end: null });
+    await saving;
+  });
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+  expect(setAutosaveStatus).not.toHaveBeenCalledWith("synced");
+});
 
 test.each([true, false])(
   "a reconnect before failure retries once (retry succeeds: %s)",

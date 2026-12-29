@@ -308,6 +308,7 @@ test("only a saved answer stores the edits of the copy it is for", async () => {
   const owner = {
     generation: 1,
     retryAfter: null,
+    waitingForSignIn: false,
     failures: 0,
     askedWaitMs: null,
   };

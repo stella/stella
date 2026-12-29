@@ -7,16 +7,18 @@
 
 import { useRef, useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
+import { useTranslations } from "use-intl";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { PageMember } from "@stll/api-contract/page-member";
 import {
   checkpointNeverStored,
   mayHaveReachedServer,
 } from "@stll/api-contract/request-delivery";
 import { fetchWithTimeout } from "@stll/fetch";
-import { useMountEffect } from "@stll/ui/effects";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
@@ -24,11 +26,20 @@ import { settleReviewSessionWrites } from "@/components/ai-suggestions/review-se
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getTranslator } from "@/i18n/translator";
+import {
+  isDocumentEnding,
+  isPageHeld,
+  memberOfSession,
+  readPageMember,
+} from "@/lib/account/page-document";
 import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { sessionOptions } from "@/lib/auth-query-options";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
+import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { selectStableArrayBuffer } from "@/lib/files/array-buffer-utils";
@@ -59,6 +70,8 @@ import type { CopiedEditor } from "./unsaved-copy-file";
 import { createUnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import type { HeldUnsavedCopy, UnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import {
+  documentSaveAccess,
+  notifyReturningOwner,
   resolveCheckpointFailure,
   resolveEditSessionFailure,
   resolveTakenOverSession,
@@ -106,6 +119,7 @@ type Upload = {
 type SessionCredentials = { sessionId: string; sessionToken: string };
 /** The session this editor writes to, and the draft it shows. */
 type OpenSession = SessionCredentials & {
+  member: PageMember;
   copies: UnsavedCopyKeeper;
   draft: DocxDraft;
   fileName: string;
@@ -172,14 +186,12 @@ const finishSession = async (
 
 /** A finish names one session and is answered again, so a lost reply is asked for once more. */
 const finishSessionReliably = async (
-  ...request: Parameters<typeof finishSession>
+  send: () => Promise<Awaited<ReturnType<typeof finishSession>> | null>,
 ) => {
-  const first = await Result.tryPromise(
-    async () => await finishSession(...request),
-  );
+  const first = await Result.tryPromise(async () => await send());
   return Result.isError(first) ||
-    (first.value.error && mayHaveReachedServer(first.value.error.status))
-    ? await finishSession(...request)
+    (first.value?.error && mayHaveReachedServer(first.value.error.status))
+    ? await send()
     : first.value;
 };
 
@@ -191,6 +203,73 @@ const finishDetachedSession = async (session: SessionCredentials) => {
       scope: { type: "handler", handlerId: "releaseEditSession:failure" },
     });
   }
+};
+
+/** Ownership lasts as long as the open document, including when its session
+ * query has no observers. Eviction cannot grant or revoke a write. */
+const useDocumentOwner = () => {
+  const t = useTranslations();
+  const { id, activeOrganizationId } = useAuthenticatedUser();
+  const client = useQueryClient();
+  const [member] = useState<PageMember>(
+    () =>
+      readPageMember() ?? { userId: id, organizationId: activeOrganizationId },
+  );
+  const lastKnown = useRef(member);
+  const readMember = () => {
+    const current = client.getQueryData(sessionOptions.queryKey);
+    return current ? memberOfSession(current) : lastKnown.current;
+  };
+  const membership = useLatestCallback((owner: PageMember) => ({
+    owner,
+    active: { userId: id, organizationId: activeOrganizationId },
+    known: readMember(),
+    page: readPageMember(),
+    ending: isDocumentEnding(),
+    held: isPageHeld(),
+  }));
+  const stillOwns = useLatestCallback(
+    ({ member: owner }: Pick<OpenSession, "member">, explain?: boolean) => {
+      const access = documentSaveAccess(membership(owner));
+      if (access === "held" && explain === true) {
+        stellaToast.add({
+          type: "warning",
+          title: t("folio.ownerChangedTitle"),
+          description: t("folio.ownerChangedDescription"),
+        });
+      }
+      return access === "allowed";
+    },
+  );
+  const listener = useRef<(() => void) | null>(null);
+  useMountEffect(() => {
+    const sessionHash = hashKey(sessionOptions.queryKey);
+    lastKnown.current = readMember();
+    return client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        event.query.queryHash === sessionHash
+      ) {
+        // A successful session read can also mean nobody is signed in.
+        const current = client.getQueryData(sessionOptions.queryKey);
+        if (!current) {
+          return;
+        }
+        lastKnown.current = memberOfSession(current);
+        notifyReturningOwner(membership(member), listener.current);
+      }
+    });
+  });
+  const watchMember = useLatestCallback((onReturn: () => void) => {
+    listener.current = onReturn;
+    return () => {
+      if (listener.current === onReturn) {
+        listener.current = null;
+      }
+    };
+  });
+  return { member, stillOwns, watchMember };
 };
 
 export const useEditSession = ({
@@ -220,6 +299,12 @@ export const useEditSession = ({
   const [copyInHand, setCopyInHand] = useState<HeldUnsavedCopy["id"] | null>(
     null,
   );
+  const [confirmedCopy, setConfirmedCopy] = useState<{
+    revision: number;
+    retryable: boolean;
+    asked: boolean;
+    leave: () => boolean;
+  } | null>(null);
   const pendingDecision = useRef<((discard: boolean) => void) | null>(null);
   const pendingWrites = useRef(0);
   const finishing = useRef(false);
@@ -243,8 +328,10 @@ export const useEditSession = ({
       "use-edit-session.refetch-suggestions",
     );
 
+  const { member, stillOwns, watchMember } = useDocumentOwner();
+
   const open = async (force?: boolean) => {
-    if (localOnly.current) {
+    if (localOnly.current || !stillOwns({ member }, true)) {
       return false;
     }
     setState({ status: "opening" });
@@ -286,7 +373,7 @@ export const useEditSession = ({
     unanswered.current = null;
     finishing.current = false;
     const releaseEmptySession = async () => {
-      if (!resumedFromCheckpoint) {
+      if (!resumedFromCheckpoint && stillOwns({ member })) {
         await finishDetachedSession({ sessionId, sessionToken });
       }
     };
@@ -332,13 +419,30 @@ export const useEditSession = ({
       held,
     });
     const copies = createUnsavedCopyKeeper({
+      mayWrite: () => {
+        const current = sessionRef.current;
+        return (
+          isMounted() &&
+          current !== null &&
+          current.draft === draft &&
+          stillOwns(current)
+        );
+      },
       sessionId,
       workspaceId,
       entityId,
       propertyId,
       fileName,
     });
-    sessionRef.current = { copies, draft, fileName, sessionId, sessionToken };
+    sessionRef.current = {
+      member,
+      copies,
+      draft,
+      fileName,
+      sessionId,
+      sessionToken,
+    };
+    setConfirmedCopy(null);
     setCopyInHand(copies.id);
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
     if (hasReleasedRows) {
@@ -387,6 +491,7 @@ export const useEditSession = ({
   };
 
   const showKeptCopies = () => {
+    setConfirmedCopy(null);
     setCopyInHand(null);
     detached(
       queryClient.invalidateQueries({
@@ -410,29 +515,69 @@ export const useEditSession = ({
 
   const keepUnwritten = async (
     editor: CopiedEditor | null,
+    buffer?: ArrayBuffer,
   ): Promise<UnwrittenText> => {
     const session = sessionRef.current;
-    if (editor === null || session === null) {
+    if (editor === null || session === null || !stillOwns(session)) {
       return {
         type: "onScreen",
         error: new UnkeptTextError({ message: "No open session to keep" }),
       };
     }
-    const kept = await session.copies.keep(editor);
+    const revision = record.revision();
+    const shown = () => editor.getEditorRef()?.getState()?.doc;
+    const original = shown();
+    const kept = await session.copies.keep(editor, buffer);
     switch (kept.type) {
-      case "kept":
+      case "kept": {
+        const retryable = localOnly.current === null;
+        // The editor can change before onChange. The choice only applies
+        // to the document and session that supplied this confirmed copy.
+        const leave = () => {
+          if (
+            !isMounted() ||
+            sessionRef.current?.draft !== session.draft ||
+            !stillOwns(session) ||
+            record.revision() !== revision ||
+            !original ||
+            shown() !== original ||
+            session.copies.held()?.revision !== kept.revision
+          ) {
+            return false;
+          }
+          giveUpSession();
+          return true;
+        };
+        const ask = () =>
+          setConfirmedCopy((current) =>
+            current?.leave === leave ? { ...current, asked: true } : current,
+          );
+        setConfirmedCopy({
+          revision: kept.revision,
+          retryable,
+          leave,
+          asked: false,
+        });
         detached(
-          queryClient.invalidateQueries({
-            queryKey: entitiesKeys.detail(workspaceId, entityId),
-            exact: true,
-          }),
+          Promise.all([
+            queryClient.invalidateQueries({
+              queryKey: entitiesKeys.detail(workspaceId, entityId),
+              exact: true,
+            }),
+            queryClient.invalidateQueries({
+              queryKey: unsavedCopiesKeys.all({ workspaceId, entityId }),
+            }),
+          ]),
           "use-edit-session.kept-copy",
         );
-        return {
-          type: "kept",
-          end: localOnly.current === null ? null : giveUpSession,
-        };
+        const end = hasDraft.current || unanswered.current ? { ask } : null;
+        return { type: "kept", end: retryable ? end : giveUpSession };
+      }
       case "refused": {
+        if (kept.error.status === 401) {
+          notifySessionExpired(kept.error);
+          return { type: "onScreen", error: kept.error };
+        }
         const { download } = kept.copy;
         if (kept.copy.format === "editor-state") {
           reportActionFailure("docx-editor");
@@ -521,6 +666,14 @@ export const useEditSession = ({
   };
 
   const sendCheckpoint = async (upload: Upload, session: OpenSession) => {
+    if (!stillOwns(session)) {
+      return {
+        type: "unreachable",
+        error: new UnkeptTextError({
+          message: "Waiting for the original session",
+        }),
+      } as const;
+    }
     const { draft } = session;
     noteDraftSent(draft, upload.suggestions);
     // A request that never gets an answer still has a cause to report.
@@ -560,13 +713,17 @@ export const useEditSession = ({
       if (unanswered.current === null) {
         dropDraftCopy(draft, upload.suggestions);
       }
-      return resolveCheckpointFailure(
-        toAPIError(response.error),
-        response.headers,
-      );
+      const error = toAPIError(response.error);
+      const failure = resolveCheckpointFailure(error, response.headers);
+      if (failure.type === "refused" && status === 401) {
+        notifySessionExpired(error);
+      }
+      return failure;
     }
 
     unanswered.current = null;
+    // A replay can write the previous checkpoint before the newest one fails.
+    hasDraft.current = true;
     const sessionToken = response.data.rotatedSessionToken;
     setState((current) =>
       current.status === "editing" && current.draft === draft
@@ -626,8 +783,8 @@ export const useEditSession = ({
     if (outcome.type !== "stored") {
       return outcome;
     }
+    setConfirmedCopy(null);
     latestDraft.current = docxBuffer;
-    hasDraft.current = true;
     return { type: "saved" };
   };
 
@@ -667,6 +824,7 @@ export const useEditSession = ({
       if (
         event.persisted ||
         !session ||
+        !stillOwns(session) ||
         finishing.current ||
         record.holdsUnsavedWork() ||
         pendingWrites.current > 0
@@ -701,6 +859,7 @@ export const useEditSession = ({
       // The server owns interrupted checkpoints, including an upload in flight.
       if (
         !session ||
+        !stillOwns(session) ||
         hasDraft.current ||
         finishing.current ||
         pendingWrites.current > 0 ||
@@ -744,21 +903,28 @@ export const useEditSession = ({
   };
 
   const finishWithConflictDecision = async (session: OpenSession) => {
-    const response = await finishSessionReliably(session);
+    const send = async (decision?: "discard") =>
+      sessionRef.current?.draft === session.draft && stillOwns(session, true)
+        ? await finishSession(session, decision)
+        : null;
+    const response = await finishSessionReliably(send);
     if (
-      !response.error ||
+      !response?.error ||
       toAPIError(response.error).code !== DIVERGED_DRAFT ||
       !latestDraft.current ||
       !isMounted()
     ) {
       return response;
     }
+    if (!stillOwns(session, true)) {
+      return null;
+    }
     const discard = await confirmDraftDiscard(
       new File([latestDraft.current], session.fileName, {
         type: DOCX_MIME_TYPE,
       }),
     );
-    return discard ? await finishSession(session, "discard") : null;
+    return discard ? await send("discard") : null;
   };
 
   const finalizeSession = async () => {
@@ -895,12 +1061,18 @@ export const useEditSession = ({
     record,
     /** Keep the text of a document the editor could not write. */
     keepUnwritten,
+    watchMember,
     /** The kept copy whose text this session already shows, if it has one. */
     copyInHand,
+    confirmedCopy,
     /** Upload these bytes; `record` learns what that means for the document. */
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
     finalize,
+    explainBlockedSave: () => {
+      const session = sessionRef.current;
+      return session !== null && !stillOwns(session, true);
+    },
     /** Leave a session the server ended, once the server has all of its text. */
     releaseEnded,
     /** Return to preview after a recoverable open/download failure. */
