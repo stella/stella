@@ -121,8 +121,9 @@ test(
     const chatsOn = (where: typeof page) =>
       where
         .getByRole("main")
-        .getByRole("listitem")
-        .locator('a[href^="/chat/"]');
+        .locator(
+          'a[href^="/chat/"]:not([href="/chat/history"], [href="/chat/new"])',
+        );
     for (const where of [elsewhere, page]) {
       await where.goto("/chat/history", { waitUntil: "commit" });
       await expect(chatsOn(where)).toContainText([COPY, ORIGINAL], ready);
