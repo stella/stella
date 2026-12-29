@@ -1141,7 +1141,7 @@ jobs:
         uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with: &workflow_actions_source
           ref: ${{ github.workflow_sha }}
-          path: .workflow-actions
+          path: .git/workflow-actions
           persist-credentials: false
           first-attempt-timeout-seconds: "50"
           second-attempt-timeout-seconds: "50"
@@ -1156,7 +1156,7 @@ jobs:
         id: planner-deps
         if: *planner_install_if
         continue-on-error: true
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
           log-file: "${{ runner.temp }}/bun-install/planner.log"
@@ -1865,7 +1865,7 @@ jobs:
           bun-version-file: package.json
       - name: Install generated source dependencies
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -1998,7 +1998,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: ${{ !cancelled() }}
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
           log-file: "${{ runner.temp }}/bun-install/ci-quick-checks.log"
@@ -2202,7 +2202,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/agent-engine...","--filter","stella"]'
@@ -2434,7 +2434,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -2834,7 +2834,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -3182,7 +3182,7 @@ jobs:
       - name: Install dependencies
         id: install
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (steps.standalone_lockfiles.outcome == 'success' || steps.static_receipts.outputs.reuse_standalone_lockfiles == 'true') && (!(github.event_name != 'workflow_dispatch' && needs.ci-plan.outputs.lockfile_ages_required == 'true') || steps.lockfile_ages.outcome == 'success') }}
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -3370,7 +3370,7 @@ jobs:
 
       - name: Install dependencies
         if: needs.ci-plan.outputs.package_checks_required == 'true'
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -3645,7 +3645,7 @@ jobs:
       - *setup_bun_from_manifest
 
       - name: Install API script dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/api"]'
@@ -3884,7 +3884,7 @@ jobs:
 
       - name: Install dependencies
         if: *browser_tests_required
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -4111,7 +4111,7 @@ jobs:
           use-relative-cache-path: "true"
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -4311,7 +4311,7 @@ jobs:
       - *code_quality_turbo_cache
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -4672,7 +4672,7 @@ jobs:
         run: docker logout ghcr.io
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -5050,7 +5050,7 @@ jobs:
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -5179,7 +5179,7 @@ jobs:
 
       - &ci_install_frozen_no_scripts
         name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -5303,7 +5303,7 @@ jobs:
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
@@ -5498,7 +5498,7 @@ jobs:
 
       - name: Start the phone bundles in the app's engine
         timeout-minutes: 20
-        uses: ./.workflow-actions/.github/actions/mobile-bundle-start
+        uses: ./.git/workflow-actions/.github/actions/mobile-bundle-start
         with:
           dist: apps/mobile/dist
 
@@ -5549,7 +5549,7 @@ jobs:
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/landing...","--filter","@stll/cli...","--filter","stella"]'
@@ -5844,7 +5844,7 @@ jobs:
           bun-version-file: package.json
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
           installer-budget-ms: "90000"
@@ -6320,7 +6320,7 @@ jobs:
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/landing...","--filter","@stll/cli...","--filter","stella"]'
         env:
@@ -6467,7 +6467,7 @@ jobs:
       - *setup_bun_package_json
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/playwright-tools","--filter","!stella"]'
@@ -6725,7 +6725,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
-          path: .workflow-actions
+          path: .git/workflow-actions
           persist-credentials: false
           sparse-checkout: |
             .github/actions
@@ -6741,7 +6741,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
-          path: .workflow-actions
+          path: .git/workflow-actions
           persist-credentials: false
           sparse-checkout: |
             .github/actions
@@ -6756,7 +6756,7 @@ jobs:
           bun-version-file: package.json
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: ${{ matrix.target == 'x86_64-pc-windows-msvc' && 'save' || 'restore' }}
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts...","--filter","@stll/desktop...","--filter","!stella"]'
@@ -6920,7 +6920,7 @@ jobs:
       - *setup_bun_package_json
 
       - name: Install scripts workspace dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts","--filter","@stll/agent-engine..."]'
@@ -6965,7 +6965,7 @@ jobs:
       - *setup_bun_from_manifest
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scan-engine","--filter","stella"]'
@@ -7221,7 +7221,7 @@ jobs:
 
       - name: Install desktop transport smoke dependencies
         if: matrix.os == 'macos'
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/api"]'

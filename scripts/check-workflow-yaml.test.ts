@@ -135,11 +135,11 @@ test("workflow action lint rewrites are one-to-one and preserve workflow semanti
   const source = `jobs:
   check:
     steps:
-      - uses: ./.workflow-actions/.github/actions/ci-install # shared action
+      - uses: ./.git/workflow-actions/.github/actions/ci-install # shared action
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
-      - uses: './.workflow-actions/.github/actions/ci-install'
-      - run: echo './.workflow-actions/.github/actions/ci-install'
+      - uses: './.git/workflow-actions/.github/actions/ci-install'
+      - run: echo './.git/workflow-actions/.github/actions/ci-install'
 `;
   const normalized = actionlintWorkflowSource({
     source,
@@ -148,11 +148,11 @@ test("workflow action lint rewrites are one-to-one and preserve workflow semanti
   });
   expect(normalized).toBe(
     source
-      .replace("uses: ./.workflow-actions/", "uses: ./")
-      .replace("uses: './.workflow-actions/", "uses: './"),
+      .replace("uses: ./.git/workflow-actions/", "uses: ./")
+      .replace("uses: './.git/workflow-actions/", "uses: './"),
   );
   expect(normalized).toContain(
-    "run: echo './.workflow-actions/.github/actions/ci-install'",
+    "run: echo './.git/workflow-actions/.github/actions/ci-install'",
   );
 });
 
@@ -160,14 +160,14 @@ test("workflow action normalization preserves shared step aliases and repeated r
   const source = `jobs:
   first:
     steps: &shared
-      - uses: ./.workflow-actions/.github/actions/ci-install
+      - uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile"]'
   second:
     steps: *shared
   third:
     steps:
-      - uses: ./.workflow-actions/.github/actions/ci-install
+      - uses: ./.git/workflow-actions/.github/actions/ci-install
 `;
   const normalized = actionlintWorkflowSource({
     source,
@@ -175,10 +175,10 @@ test("workflow action normalization preserves shared step aliases and repeated r
     file: "fixture.yml",
   });
   expect(normalized).toBe(
-    source.replaceAll("uses: ./.workflow-actions/", "uses: ./"),
+    source.replaceAll("uses: ./.git/workflow-actions/", "uses: ./"),
   );
   const expected = Bun.YAML.parse(
-    source.replaceAll("uses: ./.workflow-actions/", "uses: ./"),
+    source.replaceAll("uses: ./.git/workflow-actions/", "uses: ./"),
   );
   expect(Bun.YAML.parse(normalized)).toEqual(expected);
 });
@@ -187,9 +187,9 @@ test("workflow action normalization never rewrites text inside a script body", (
   const source = `jobs:
   check:
     steps:
-      - uses: ./.workflow-actions/.github/actions/ci-install
+      - uses: ./.git/workflow-actions/.github/actions/ci-install
       - run: |
-          uses: ./.workflow-actions/.github/actions/ci-install
+          uses: ./.git/workflow-actions/.github/actions/ci-install
 `;
   expect(() =>
     actionlintWorkflowSource({ source, root: ROOT, file: "fixture.yml" }),
@@ -203,7 +203,7 @@ test("workflow action normalization preserves scalar spelling, indentation and l
         "jobs:",
         "  check:",
         "    steps:",
-        `      - uses: ${quote}./.workflow-actions/.github/actions/ci-install${quote} # shared`,
+        `      - uses: ${quote}./.git/workflow-actions/.github/actions/ci-install${quote} # shared`,
         "      - name: padding",
         `        run: echo ${" ".repeat(10_000)}safe`,
         "",
@@ -212,7 +212,7 @@ test("workflow action normalization preserves scalar spelling, indentation and l
         actionlintWorkflowSource({ source, root: ROOT, file: "fixture.yml" }),
       ).toBe(
         source.replace(
-          "./.workflow-actions/.github/actions/ci-install",
+          "./.git/workflow-actions/.github/actions/ci-install",
           "./.github/actions/ci-install",
         ),
       );
@@ -222,7 +222,7 @@ test("workflow action normalization preserves scalar spelling, indentation and l
 
 test("missing workflow action targets fail both the workflow guard and lint normalization", () => {
   const source =
-    "jobs:\n  check:\n    steps:\n      - uses: ./.workflow-actions/.github/actions/absent-target\n";
+    "jobs:\n  check:\n    steps:\n      - uses: ./.git/workflow-actions/.github/actions/absent-target\n";
   expect(() =>
     validateLocalActionReferences({
       value: Bun.YAML.parse(source),
@@ -241,12 +241,12 @@ test("missing workflow action targets fail both the workflow guard and lint norm
 
 test("workflow action normalization rejects ambiguous source rewrites and escaping targets", () => {
   const flow =
-    "jobs: {check: {steps: [{uses: './.workflow-actions/.github/actions/ci-install'}]}}";
+    "jobs: {check: {steps: [{uses: './.git/workflow-actions/.github/actions/ci-install'}]}}";
   expect(() =>
     actionlintWorkflowSource({ source: flow, root: ROOT, file: "fixture.yml" }),
   ).toThrow("normalization must be one-to-one");
   const escaping =
-    "jobs:\n  check:\n    steps:\n      - uses: ./.workflow-actions/../outside\n";
+    "jobs:\n  check:\n    steps:\n      - uses: ./.git/workflow-actions/../outside\n";
   expect(() =>
     actionlintWorkflowSource({
       source: escaping,
@@ -642,11 +642,13 @@ describe("shared actions run from the workflow's own commit", () => {
     uses: CHECKOUT,
     with: {
       ref: `\${{ github.workflow_sha }}`,
-      path: ".workflow-actions",
+      path: ".git/workflow-actions",
       "persist-credentials": false,
     },
   };
-  const install = { uses: "./.workflow-actions/.github/actions/ci-install" };
+  const install = {
+    uses: "./.git/workflow-actions/.github/actions/ci-install",
+  };
   const check = (...steps: Record<string, unknown>[]) =>
     validateWorkflowActionRevision({ jobs: { build: { steps } } }, file);
 
@@ -668,7 +670,7 @@ describe("shared actions run from the workflow's own commit", () => {
 
   test("an action of the whole-repository download is rejected", () => {
     expect(() => check({ uses: "$/.github/actions/docker-login" })).toThrow(
-      "use ./.workflow-actions/.github/actions/docker-login",
+      "use ./.git/workflow-actions/.github/actions/docker-login",
     );
     expect(() =>
       validateWorkflowActionRevision(
@@ -696,7 +698,7 @@ describe("shared actions run from the workflow's own commit", () => {
     ]) {
       expect(() =>
         check({ ...revision, with: { ...revision.with, ...change } }, install),
-      ).toThrow("must check .workflow-actions out at");
+      ).toThrow("must check .git/workflow-actions out at");
     }
   });
 
@@ -779,7 +781,7 @@ describe("shared actions run from the workflow's own commit", () => {
         for (const step of flattened) {
           const inputs = v.safeParse(
             v.object({
-              path: v.literal(".workflow-actions"),
+              path: v.literal(".git/workflow-actions"),
               "sparse-checkout": v.string(),
             }),
             step["with"],

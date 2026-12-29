@@ -184,7 +184,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
-          path: .workflow-actions
+          path: .git/workflow-actions
           persist-credentials: false
           sparse-checkout: |
             .github/actions
@@ -198,7 +198,7 @@ jobs:
           bun-version-file: package.json
       - name: Measure scoped install
         id: install
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           cache-write: ${{ matrix.global-store == '1' && 'save' || 'restore' }}
           flags: '["--frozen-lockfile","--ignore-scripts","--filter","@stll/scripts...","--filter","@stll/desktop...","--filter","!stella"]'
@@ -246,7 +246,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
-          path: .workflow-actions
+          path: .git/workflow-actions
           persist-credentials: false
           sparse-checkout: |
             .github/actions
@@ -260,13 +260,13 @@ jobs:
           bun-version-file: package.json
       - name: Measure scoped install
         id: install
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
       - name: Register isolated cache save measurement
         if: inputs.check == 'store-cache-save-benchmark'
         continue-on-error: true
-        uses: ./.workflow-actions/.github/actions/ci-store-save
+        uses: ./.git/workflow-actions/.github/actions/ci-store-save
         with:
           key: install-store-measurement-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.BUN_INSTALL_CACHE_DIR }}

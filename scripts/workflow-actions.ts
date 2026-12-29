@@ -1,10 +1,12 @@
 /**
  * Where a job checks out the shared actions from the workflow's own commit. A
  * pinned run tests another commit, and `$/` would download the whole
- * repository before the first step. This module imports nothing, so guards
- * that run before an install can load it.
+ * repository before the first step. Inside `.git`, no formatter, file list or
+ * image build of the tested commit reads the folder, whatever that commit
+ * ignores. This module imports nothing, so guards that run before an install
+ * can load it.
  */
-export const WORKFLOW_ACTIONS_PATH = ".workflow-actions";
+export const WORKFLOW_ACTIONS_PATH = ".git/workflow-actions";
 
 /** The folders CI fills from the workflow's own commit. */
 export const WORKFLOW_REVISION_PATHS: readonly unknown[] = [

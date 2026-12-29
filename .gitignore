@@ -42,9 +42,6 @@ apps/landing/public/media/changelog/
 .tanstack
 dist-ssr
 
-# Shared actions a CI job checks out beside the tested source
-.workflow-actions
-
 # Turbo
 .turbo
 .cache

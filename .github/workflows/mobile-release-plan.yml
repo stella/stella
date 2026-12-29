@@ -188,7 +188,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
-          path: .workflow-actions
+          path: .git/workflow-actions
           persist-credentials: false
           sparse-checkout: |
             .github/actions
@@ -203,7 +203,7 @@ jobs:
           bun-version-file: "package.json"
 
       - name: Install dependencies
-        uses: ./.workflow-actions/.github/actions/ci-install
+        uses: ./.git/workflow-actions/.github/actions/ci-install
         with:
           flags: '["--frozen-lockfile","--ignore-scripts"]'
 
@@ -216,7 +216,7 @@ jobs:
 
       - name: Start them in the app's engine
         timeout-minutes: 20
-        uses: ./.workflow-actions/.github/actions/mobile-bundle-start
+        uses: ./.git/workflow-actions/.github/actions/mobile-bundle-start
         with:
           dist: ${{ runner.temp }}/dist
 

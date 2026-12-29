@@ -434,7 +434,7 @@ export const validateWorkflowActionRevision = (
       }
       const directory = checkoutDirectory(step);
       if (directory === "") {
-        // A checkout of the workspace root deletes the folder.
+        // A checkout of the workspace root can replace the folder.
         available = [];
       }
       if (directory === WORKFLOW_ACTIONS_PATH) {

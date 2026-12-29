@@ -166,7 +166,7 @@ runs:
     - name: Save newly sealed install store
       if: ${{ github.ref == 'refs/heads/main' && inputs.cache-write == 'save' && steps.install-time.outcome == 'success' && steps.compression.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
       continue-on-error: true
-      uses: ./.workflow-actions/.github/actions/ci-store-save
+      uses: ./.git/workflow-actions/.github/actions/ci-store-save
       with:
         path: ${{ steps.identity.outputs.store }}
         key: ${{ steps.identity.outputs.key }}
