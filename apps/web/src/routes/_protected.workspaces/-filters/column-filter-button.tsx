@@ -21,13 +21,11 @@ import { useConfigStore } from "@/stores/config-store";
 
 type ColumnFilterButtonProps = {
   columnId: FilterableColumnId;
-
   workspaces: readonly Workspace[];
 };
 
 export const ColumnFilterButton = ({
   columnId,
-
   workspaces,
 }: ColumnFilterButtonProps) => {
   const t = useTranslations();
@@ -106,7 +104,6 @@ export const ColumnFilterFields = ({
 
   return (
     <>
-      {" "}
       {columnId === "client" && (
         <ClientFilterPopover
           onChange={(v) => setOrClear("client", v)}

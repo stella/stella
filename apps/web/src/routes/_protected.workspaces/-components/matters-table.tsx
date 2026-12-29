@@ -486,7 +486,7 @@ const MattersTableGroup = ({
             columns={columns}
             grouped
             header={columns.map(({ id }) => (
-              <TableHead key={id}>
+              <TableHead className={cn(matterHeadClass(id))} key={id}>
                 {id === "name" ? t("common.matter") : columnLabels[id]}
               </TableHead>
             ))}

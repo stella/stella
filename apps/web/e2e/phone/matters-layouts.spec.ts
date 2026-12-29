@@ -329,6 +329,34 @@ const expectBadgeOnScreen = async (
   ).toEqual({ start: 0, end: 0 });
 };
 
+/**
+ * Screen readers match a cell to the head at the same position, so every row
+ * holds as many shown cells as its table holds shown heads.
+ */
+const expectHeadsMatchCells = async (page: Page) => {
+  const tables = await page.locator("main table").evaluateAll((elements) =>
+    elements.map((table) => {
+      const shown = (selector: string, root: Element) =>
+        [...root.querySelectorAll(selector)].filter(
+          (cell) => getComputedStyle(cell).display !== "none",
+        ).length;
+      return {
+        heads: shown("thead th", table),
+        rows: [...table.querySelectorAll("tbody tr")].map((row) =>
+          shown("td", row),
+        ),
+      };
+    }),
+  );
+  expect(tables, "no grouped table is shown").not.toEqual([]);
+  for (const { heads, rows } of tables) {
+    expect(rows, "a grouped table shows no matters").not.toEqual([]);
+    expect(rows, "a row's cells do not match the table's heads").toEqual(
+      rows.map(() => heads),
+    );
+  }
+};
+
 const chooseGrouping = async (page: Page, option: string) => {
   await page
     .getByRole("button", { name: /^(?:No grouping|By client)$/u })
@@ -439,5 +467,6 @@ test.describe("the matters never scroll sideways on a phone", () => {
 
     await chooseGrouping(page, "By client");
     await expectNoSidewaysScroll(page, "table grouped by client");
+    await expectHeadsMatchCells(page);
   });
 });

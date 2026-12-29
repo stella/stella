@@ -151,8 +151,14 @@ export const matterCellClass = (id: MattersTableColumnId) => {
 /** A head's class: the trigger after its label shows while the head is hovered. */
 // End alignment puts the sort arrow first. Move the trailing filter
 // before it too, so it never offsets the label from the values below.
+// A head leaves with its column's cells: a grouped table keeps its heads for
+// screen readers, which match each cell to the head at the same position.
 export const matterHeadClass = (id: MattersTableColumnId) =>
-  cn("group/header", id === "lastActivityAt" && "[&>span]:flex-row-reverse");
+  cn(
+    "group/header",
+    id === "lastActivityAt" && "[&>span]:flex-row-reverse",
+    id !== "name" && id !== "lastActivityAt" && "@max-3xl/matters-page:hidden",
+  );
 
 /**
  * The column filter's place after a filterable head's label, which the
