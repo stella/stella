@@ -70,8 +70,8 @@ test("each repeated hour takes its own space", () => {
   ).toEqual({ left: 3 / 25, width: 1 / 25 });
 });
 
-test("moves preserve duration and resizes preserve the opposite edge", () => {
-  assertProperty(
+test("moves preserve duration and resizes preserve the opposite edge", async () => {
+  await assertProperty(
     "moves preserve duration and resizes preserve the opposite edge",
     fc.property(
       fc.integer({ min: 0, max: day.endMs - 1 }).chain((startMs) =>
