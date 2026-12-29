@@ -552,10 +552,19 @@ const turnAppTools = (
   };
 };
 
+type ShowVisualToolsOptions = Parameters<typeof createShowVisualTools>[0];
+
 export type GetChatToolsProps = {
   organizationAIInstructions?: string | undefined;
-  /** Only the owning chat turn can issue and store displayed visual resources. */
-  visualTools?: Parameters<typeof createShowVisualTools>[0] | undefined;
+  /**
+   * Only the owning chat turn can issue and store displayed visual resources.
+   * The tool set names the handle their store writes through.
+   */
+  visualTools?:
+    | (Omit<ShowVisualToolsOptions, "store"> & {
+        createStore: (safeDb: SafeDb) => ShowVisualToolsOptions["store"];
+      })
+    | undefined;
   /**
    * The owning turn's origin, which mints the parts `show_app` shows. Only a
    * turn that stores its own answer offers the tool.
@@ -2018,7 +2027,11 @@ const buildChatTools = (props: BuildChatToolsProps): ChatToolMap => {
   const visualTools =
     props.visualTools === undefined
       ? {}
-      : createShowVisualTools(props.visualTools);
+      : createShowVisualTools({
+          origin: props.visualTools.origin,
+          preview: props.visualTools.preview,
+          store: props.visualTools.createStore(safeDb),
+        });
   const registered = joinChatTools({
     policyKinds,
     builtIn: mergeChatTools(

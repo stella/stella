@@ -12,7 +12,11 @@ import {
 import { and, eq } from "drizzle-orm";
 
 import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
+import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 import {
   FolioDocxReviewer,
@@ -26,6 +30,7 @@ import {
   entities,
   entityVersions,
   fields,
+  userFiles,
   workspaceMembers,
 } from "@/api/db/schema";
 import {
@@ -42,9 +47,21 @@ import { REVIEW_FOLDER_CONSISTENCY_TOOL_NAME } from "@/api/handlers/chat/tools/f
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { UPDATE_ENTITY_FIELDS_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import {
+  FEATURE_REGISTRY,
+  GENERATED_VIEWS_FEATURE_ID,
+} from "@/api/lib/feature-access/registry";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { VisualPreviewError } from "@/api/lib/visual-preview";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { chatSkillToolContext } from "@/api/tests/helpers/chat-skill-tool-context";
@@ -147,7 +164,10 @@ const turnTools = (overrides: Partial<TurnTools> = {}) => {
       tools[name]?.execute ?? panic(`The turn offers no ${name} to run`);
     return await Result.tryPromise({
       try: async (): Promise<unknown> =>
-        await execute(input, { emitCustomEvent: () => undefined }),
+        await execute(input, {
+          emitCustomEvent: () => undefined,
+          toolCallId: Bun.randomUUIDv7(),
+        }),
       catch: (error: unknown) => error,
     });
   };
@@ -294,6 +314,97 @@ describe("a turn whose sender leaves the matter between two tool calls", () => {
       error: { message: "The folder was not found in the authorized matter." },
       status: "error",
     });
+  });
+
+  test("stores no further view in its chat", async () => {
+    const threadId = createSafeId<"chatThread">();
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      title: "Views",
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+    });
+    const { run } = turnTools({
+      featureAccessSnapshot: createFeatureAccessSnapshot({
+        decisions: new Map([
+          [
+            GENERATED_VIEWS_FEATURE_ID,
+            decideFeatureAccess({
+              deploymentEnabled: true,
+              featureId: GENERATED_VIEWS_FEATURE_ID,
+              grants: {},
+              membership: true,
+              organizationId: ids.orgA,
+              registry: FEATURE_REGISTRY,
+              user: { email: "member@example.test", emailVerified: true },
+              userId: ids.userA1,
+            }),
+          ],
+        ]),
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+      }),
+      threadId,
+      visualTools: {
+        // The row a stored view leaves in the chat, without its bytes.
+        createStore: (safeDb) => async (visual) => {
+          const fileId = createSafeId<"userFile">();
+          const stored = await safeDb(async (tx) => {
+            await tx.insert(userFiles).values({
+              fileName: visual.title,
+              id: fileId,
+              mimeType: PLAIN_TEXT_MIME_TYPE,
+              s3Key: createUserFileKey({
+                fileId,
+                mimeType: PLAIN_TEXT_MIME_TYPE,
+                organizationId: ids.orgA,
+              }),
+              sha256Hex: "0".repeat(64),
+              sizeBytes: 1,
+              threadId,
+              userId: ids.userA1,
+            });
+          });
+          return stored
+            .map(() => ({ document: visual.html, fileId }))
+            .mapError(
+              (cause) =>
+                new ChatToolError({
+                  cause,
+                  kind: "server-defect",
+                  message: "The view was not stored.",
+                }),
+            );
+        },
+        origin: createVisualResourceOrigin(),
+        preview: async () =>
+          Result.err(
+            new VisualPreviewError({
+              code: "unavailable",
+              message: "No preview here.",
+            }),
+          ),
+      },
+    });
+    const show = async (title: string) =>
+      await run(VISUAL_PREVIEW_TOOL_NAME, {
+        data: {},
+        html: "<p>Figures</p><script>stella.ready();</script>",
+        title,
+      });
+    answerOf(await show("Shown as a member"));
+
+    await endMembership();
+    const refused = await show("Shown afterwards");
+
+    expect(refused.isErr()).toBe(true);
+    expect(
+      await testDb
+        .select({ fileName: userFiles.fileName })
+        .from(userFiles)
+        .where(eq(userFiles.threadId, threadId)),
+    ).toEqual([{ fileName: "Shown as a member" }]);
   });
 
   test("changes no further field value in it", async () => {
