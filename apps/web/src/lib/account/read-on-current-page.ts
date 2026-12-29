@@ -36,5 +36,5 @@ export const readOnCurrentPage = async <T>(
 // A retry after departure would replace a real failure with cancellation.
 export const retryOnCurrentPage = (
   failureCount: number,
-  error: unknown,
+  error: Error,
 ): boolean => !isDocumentEnding() && shouldRetryAPIRequest(failureCount, error);
