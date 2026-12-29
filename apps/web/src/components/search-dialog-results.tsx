@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -7,10 +6,12 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isEntityKind } from "@stll/api-contract";
-import { BidiText } from "@stll/ui/bidi-text";
+import { findSearchMatchRanges } from "@stll/text-normalize";
+import { BidiText, stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { CommandItem } from "@stll/ui/command";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
+import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
   HistoryIcon,
@@ -22,17 +23,13 @@ import { Loader } from "@stll/ui/loader";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { MenuSection } from "@stll/ui/menu-section";
 import { TaskName } from "@stll/ui/task-name";
-import { SEARCH_HIT_DESCENDANT_MARK_CLASS } from "@stll/ui/text-mark";
+import { SEARCH_HIT_DESCENDANT_MARK_CLASS, TextMark } from "@stll/ui/text-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { DocumentIcon } from "@/components/document-icon";
-import {
-  compactMeta,
-  KIND_TRANSLATION_KEYS,
-} from "@/components/search-dialog.shared";
+import { KIND_TRANSLATION_KEYS } from "@/components/search-dialog.shared";
 import Tooltip from "@/components/tooltip";
-import { UserIdentity } from "@/components/user-avatar";
 import {
   DocumentExtractionStatus,
   readDocumentProcessingStatus,
@@ -41,7 +38,6 @@ import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { fileHasThumbnail } from "@/components/workspaces/entity-utils";
 import type { ResolvedCommandAction } from "@/features/command-palette/hooks/use-command-actions";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
-import { useFormatter } from "@/i18n/formatting-context";
 import type { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import type { ActionDescriptor } from "@/lib/organization/feature-access/action-capabilities.logic";
@@ -74,7 +70,6 @@ type SearchSummaryItemProps = {
     SearchAISummaryParams
   >;
   isOpeningChat: boolean;
-  onClick: () => void;
   onOpenChat: () => void;
   onCitationClick: (citationId: string) => void;
 };
@@ -117,65 +112,61 @@ export const CommandActionItem = ({
   );
 };
 
+export const SearchSummaryAction = ({
+  visible,
+  hideMatterChrome,
+  summarizeMutation,
+  onClick,
+}: Pick<SearchSummaryItemProps, "summarizeMutation"> & {
+  visible: boolean;
+  hideMatterChrome: boolean;
+  onClick: () => void;
+}) => {
+  const t = useTranslations();
+  if (!visible || hideMatterChrome || summarizeMutation.isSuccess) {
+    return null;
+  }
+  const { isPending, isError } = summarizeMutation;
+  return (
+    <CapabilityAction
+      action={{ capability: "ai", actionKind: "search.summarize" }}
+      surface="control"
+    >
+      {(capabilityProps) => (
+        <Button
+          size="sm"
+          variant={isError ? "destructive-outline" : "ghost"}
+          disabled={isPending}
+          disabledReason={t("search.summaryLoading")}
+          title={isError ? t("search.summaryRetry") : t("search.summaryPrompt")}
+          onClick={onClick}
+          {...capabilityProps}
+        >
+          {isPending ? (
+            <Loader className="size-3.5" size="sm" variant="decorative" />
+          ) : (
+            <AiActionIcon className="size-3.5" />
+          )}
+          <TruncatedText>
+            {isError ? t("search.summaryError") : t("search.summaryAction")}
+          </TruncatedText>
+        </Button>
+      )}
+    </CapabilityAction>
+  );
+};
+
 export const SearchSummaryItem = ({
   isOpeningChat,
   summarizeMutation,
-  onClick,
   onOpenChat,
   onCitationClick,
 }: SearchSummaryItemProps) => {
   const t = useTranslations();
-  const { isPending, isError, isSuccess, data } = summarizeMutation;
-
-  if (!isSuccess) {
-    let title = t("search.summaryAction");
-    let body = t("search.summaryPrompt");
-    if (isPending) {
-      title = t("search.summaryLoading");
-    } else if (isError) {
-      title = t("search.summaryError");
-      body = t("search.summaryRetry");
-    }
-
-    return (
-      <CapabilityAction
-        action={{ capability: "ai", actionKind: "search.summarize" }}
-        surface="control"
-      >
-        {(capabilityProps) => (
-          <Button
-            layout="wrap"
-            className="mb-2 w-full gap-3 rounded-md px-2.5 py-2.5"
-            disabled={isPending}
-            disabledReason={t("search.summaryLoading")}
-            onClick={onClick}
-            variant={isError ? "destructive-outline" : "outline"}
-            {...capabilityProps}
-          >
-            <span className="bg-background text-foreground mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md border">
-              {isPending ? (
-                <Loader className="size-3.5" size="sm" variant="decorative" />
-              ) : (
-                <AiActionIcon className="size-3.5" />
-              )}
-            </span>
-            <span className="min-w-0 flex-1">
-              <TruncatedText className="text-sm font-medium">
-                {title}
-              </TruncatedText>
-              <TruncatedText
-                className="text-muted-foreground text-xs font-normal"
-                lines={2}
-              >
-                {body}
-              </TruncatedText>
-            </span>
-          </Button>
-        )}
-      </CapabilityAction>
-    );
+  if (!summarizeMutation.isSuccess) {
+    return null;
   }
-
+  const { data } = summarizeMutation;
   return (
     <div
       className="border-border bg-background mb-2 w-full rounded-md border px-2.5 py-2.5 text-start shadow-xs"
@@ -287,37 +278,33 @@ const SummaryBody = ({
 };
 
 type SearchRecentsProps = {
+  onClear: () => void;
   recentSearches: RecentSearch[];
   recentFiles: RecentFileWithIdentity[];
   onSearchClick: (recent: RecentSearch) => void;
   onFileClick: (file: RecentFileWithIdentity) => void;
-  onFilePreview: (file: RecentFileWithIdentity) => void;
-  previewedFileId: string | null;
 };
 
 export const SearchRecents = ({
+  onClear,
   recentSearches,
   recentFiles,
   onSearchClick,
   onFileClick,
-  onFilePreview,
-  previewedFileId,
 }: SearchRecentsProps) => {
   const t = useTranslations();
-  const hasRecents = recentSearches.length > 0 || recentFiles.length > 0;
-  if (!hasRecents) {
-    return (
-      <div className="flex h-full items-center justify-center px-4 py-8">
-        <p className="text-muted-foreground text-sm">
-          {t("search.emptyState")}
-        </p>
-      </div>
-    );
-  }
   return (
     <>
       {recentSearches.length > 0 && (
-        <MenuSection title={t("search.recentSearches")}>
+        <section className="space-y-0.5 px-4 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <Heading level={3} tone="muted" variant="note">
+              {t("search.recentSearches")}
+            </Heading>
+            <Button size="xs" variant="muted" onClick={onClear}>
+              {t("search.clearRecent")}
+            </Button>
+          </div>
           {recentSearches.map((recent) => (
             <Button
               data-search-empty-row=""
@@ -330,29 +317,23 @@ export const SearchRecents = ({
               <TruncatedText>{recent.query}</TruncatedText>
             </Button>
           ))}
-        </MenuSection>
+        </section>
       )}
       {recentFiles.length > 0 && (
-        <MenuSection title={t("search.recentlyOpenedFiles")}>
+        <MenuSection title={t("search.recentDocuments")}>
           {recentFiles.map((file) => (
             <Button
-              aria-current={
-                previewedFileId === file.entityId ? "true" : undefined
-              }
-              data-previewing={previewedFileId === file.entityId}
               data-search-empty-row=""
               key={file.entityId}
-              onFocus={() => onFilePreview(file)}
               onClick={() => {
                 onFileClick(file);
               }}
-              onPointerEnter={() => onFilePreview(file)}
               size="row"
-              variant={
-                previewedFileId === file.entityId ? "secondary" : "ghost"
-              }
+              variant="ghost"
             >
-              <RecentFileIcon file={file} />
+              <span className="flex size-5 shrink-0 items-center justify-center">
+                <RecentFileIcon file={file} />
+              </span>
               <span className="min-w-0 flex-1">
                 <TruncatedText render={<BidiText as="span" />}>
                   {file.title}
@@ -372,10 +353,38 @@ export const SearchRecents = ({
   );
 };
 
+const ResultName = ({
+  name: storedName,
+  query,
+}: {
+  name: string;
+  query: string;
+}) => {
+  const name = stripDirectionalControls(storedName);
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (const range of findSearchMatchRanges(name, query.trim())) {
+    parts.push(
+      name.slice(start, range.start),
+      <TextMark key={range.start} variant="fill" tone="warning" weight="medium">
+        {name.slice(range.start, range.end)}
+      </TextMark>,
+    );
+    start = range.end;
+  }
+  return (
+    <BidiText>
+      {parts}
+      {name.slice(start)}
+    </BidiText>
+  );
+};
+
 type SearchResultItemProps = {
+  query: string;
   hit: GlobalSearchHit;
   index: number;
-  resultNumber: number;
+  selected: boolean;
   onClick: (
     hit: GlobalSearchHit,
     options?: { locationModifier?: boolean },
@@ -383,84 +392,50 @@ type SearchResultItemProps = {
 };
 
 export const SearchResultItem = ({
+  query,
   hit,
   index,
-  resultNumber,
+  selected,
   onClick,
 }: SearchResultItemProps) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const formatted = format.dateTime(new Date(hit.updatedAt), {
-    month: "short",
-    year: "numeric",
-  });
-  let editorMeta: { image: string | null; name: string } | null = null;
-  if (hit.type === "document" && hit.lastEditedByName) {
-    editorMeta = {
-      image: hit.lastEditedByImage,
-      name: hit.lastEditedByName,
-    };
-  }
-  let meta: readonly string[];
-  if (hit.type === "contact") {
-    meta = [t(KIND_TRANSLATION_KEYS[hit.type])];
-  } else if (hit.type === "case-law") {
-    meta = [];
-  } else if (hit.type === "matter" || hit.type === "chat") {
-    meta = compactMeta([hit.workspaceName, formatted]);
-  } else {
-    meta = compactMeta([
-      hit.workspaceName,
-      formatted,
-      hit.type === "document" ? null : hit.lastEditedByName,
-    ]);
-  }
+  const matter =
+    "workspaceName" in hit && hit.type !== "matter" ? hit.workspaceName : null;
+  const subtitle = matter || t(KIND_TRANSLATION_KEYS[hit.type]);
   return (
     <CommandItem
-      className="h-auto w-full items-start justify-start gap-3 px-2 py-2 text-start whitespace-normal sm:h-auto"
+      className={cn(
+        "h-auto w-full items-start justify-start gap-2 border border-transparent px-2 py-2 text-start whitespace-normal sm:h-auto",
+        selected && "bg-accent",
+      )}
       index={index}
       onClick={(event) =>
-        onClick(hit, { locationModifier: event.metaKey || event.ctrlKey })
+        onClick(hit, {
+          locationModifier: event.metaKey || event.ctrlKey,
+        })
       }
       value={hit}
     >
-      <SearchHitIcon hit={hit} />
+      <span className="flex size-5 shrink-0 items-center justify-center">
+        <SearchHitIcon hit={hit} />
+      </span>
       <div className="min-w-0 flex-1">
-        <TruncatedText className="text-sm font-medium" render={<p />}>
+        <TruncatedText
+          className="w-fit text-sm leading-5 font-medium"
+          render={<p />}
+        >
           {hit.type === "task" ? (
             <TaskName name={hit.title} />
           ) : (
-            <BidiText>{hit.title || hit.id}</BidiText>
+            <ResultName name={hit.title || hit.id} query={query} />
           )}
         </TruncatedText>
-        {(meta.length > 0 || editorMeta) && (
-          <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
-            {meta.length > 0 ? (
-              <TruncatedText>
-                {meta.map((part, position) => (
-                  <Fragment key={part}>
-                    {position > 0 ? " · " : null}
-                    <BidiText>{part}</BidiText>
-                  </Fragment>
-                ))}
-              </TruncatedText>
-            ) : null}
-            {editorMeta ? (
-              <>
-                {meta.length > 0 ? <span className="shrink-0">·</span> : null}
-                <UserIdentity
-                  as="span"
-                  avatarClassName="size-4 shrink-0 text-[0.5rem]"
-                  avatarFallbackClassName="text-[0.5rem]"
-                  className="gap-1.5"
-                  image={editorMeta.image}
-                  name={editorMeta.name}
-                  nameClassName="text-xs font-normal"
-                />
-              </>
-            ) : null}
-          </div>
-        )}
+        <TruncatedText
+          className="text-muted-foreground w-fit text-xs leading-4"
+          render={<p />}
+        >
+          <BidiText>{subtitle}</BidiText>
+        </TruncatedText>
         {hit.headline && (
           <TruncatedText
             dangerouslySetInnerHTML={{
@@ -468,11 +443,11 @@ export const SearchResultItem = ({
               __html: hit.headline,
             }}
             hint={false}
-            lines={2}
+            lines={1}
             render={
               <p
                 className={cn(
-                  "text-muted-foreground mt-0.5 text-xs font-normal",
+                  "text-muted-foreground mt-0.5 w-fit text-xs font-normal",
                   SEARCH_HIT_DESCENDANT_MARK_CLASS,
                 )}
               />
@@ -485,9 +460,6 @@ export const SearchResultItem = ({
           processingStatus={readDocumentProcessingStatus(hit)}
         />
       ) : null}
-      <span className="text-muted-foreground mt-0.5 shrink-0 px-1 text-xs tabular-nums">
-        {resultNumber}
-      </span>
     </CommandItem>
   );
 };
@@ -558,13 +530,20 @@ const NON_ENTITY_KIND_ICONS = {
 export const SearchHitIcon = ({ hit }: { hit: GlobalSearchHit }) => {
   switch (hit.type) {
     case "document":
+      return (
+        <DocumentIcon
+          className="size-4 shrink-0"
+          mimeType={hit.mimeType}
+          fileName={hit.title}
+        />
+      );
     case "folder":
     case "task":
     case "message":
     case "link":
       return (
         <EntityKindIcon
-          className="text-muted-foreground mt-0.5 size-4 shrink-0"
+          className="text-muted-foreground size-4 shrink-0"
           kind={hit.type}
           mimeType={hit.mimeType}
         />
@@ -572,7 +551,7 @@ export const SearchHitIcon = ({ hit }: { hit: GlobalSearchHit }) => {
     case "matter":
       return (
         <MatterIcon
-          className="mt-0.5 size-4 shrink-0"
+          className="size-4 shrink-0"
           matter={{ id: hit.workspaceId, color: hit.color, name: hit.title }}
         />
       );
@@ -589,7 +568,7 @@ export const SearchHitIcon = ({ hit }: { hit: GlobalSearchHit }) => {
     case "contact":
     case "chat": {
       const Icon = NON_ENTITY_KIND_ICONS[hit.type];
-      return <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" />;
+      return <Icon className="text-muted-foreground size-4 shrink-0" />;
     }
     default: {
       hit satisfies never;

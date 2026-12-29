@@ -243,11 +243,14 @@ const chatServer = (items: readonly unknown[]) => {
 const button = async (name: string) =>
   await screen.findByRole("button", { name });
 
-/** Puts words in the open box as its editor would hold them typed. */
-const fill = async (content: CommentContent) => {
-  const box = await screen.findByRole("textbox", {
+const firstBox = async () =>
+  await screen.findByRole("textbox", {
     name: messages.folio.comments.addPlaceholder,
   });
+
+/** Puts words in a box as its editor would hold them typed. */
+const fill = async (content: CommentContent, into?: HTMLElement) => {
+  const box = into ?? (await firstBox());
   await act(async () => {
     if (!("editor" in box) || !(box.editor instanceof Editor)) {
       throw new TypeError("The box has no editor");
@@ -278,6 +281,7 @@ test("a comment stands at its message, and says nothing where there is none", as
   expect(
     document.querySelectorAll("[data-chat-message-comments] li"),
   ).toHaveLength(1);
+  expect((await button(messages.folio.comment)).textContent).toBe("1");
   cleanup();
   show(chatServer([]).answer);
   await button(messages.folio.comment);
@@ -323,6 +327,23 @@ test("naming someone without the chat says what sharing shows before one press s
     body: { ...NAMES_EVA, shareWith: ["eva"] },
     key: expect.any(String),
   });
+});
+
+test("the reply box stands below a comment from the start and empties once sent", async () => {
+  const server = chatServer([stored]);
+  show(server.answer);
+  const reply = async () =>
+    await screen.findByRole("textbox", {
+      name: messages.folio.comments.reply,
+    });
+  await fill({ body: "Please look", mentions: [] }, await reply());
+  const box = await reply();
+  expect(box.textContent).toBe("Please look");
+  await act(async () => {
+    fireEvent.keyDown(box, { key: "Enter" });
+  });
+  await waitFor(() => expect(server.writes).toHaveLength(1));
+  await waitFor(() => expect(box.textContent).toBe(""));
 });
 
 test("a comment that names no one new shares nothing", async () => {

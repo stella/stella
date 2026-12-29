@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
   Select,
   SelectItem,
@@ -10,12 +11,14 @@ import {
 } from "@stll/ui/select";
 import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 
+import { DictationDetail } from "./DictationDetail";
+
 /** Mirrors `CleanupPlace` in `dictation_local_cleanup.rs`, each with its
  *  label, in the order the menu lists them. */
 const PLACE_LABELS = {
-  automatic: "cleanupModel.automatic",
-  computer: "cleanupPlace.computer",
-  cloud: "cleanupPlace.cloud",
+  automatic: "dictation.cleanupModel.automatic",
+  computer: "agentSubscriptions.claudeCode.title",
+  cloud: "dictation.cleanupPlace.cloud",
 } as const;
 
 type DictationCleanupPlaceValue = keyof typeof PLACE_LABELS;
@@ -35,6 +38,7 @@ const REASONS = {
   notOffered: "standing",
   notPermitted: "standing",
   notReady: "past",
+  serverUpdate: "standing",
   slower: "past",
   usageLimit: "standing",
 } as const;
@@ -77,7 +81,8 @@ export const offersCleanupPlace = ({
   cleanupPlace,
 }: DictationCleanupPlaceState): boolean =>
   (cleanupComputerMiss !== "notOffered" &&
-    cleanupComputerMiss !== "notPermitted") ||
+    cleanupComputerMiss !== "notPermitted" &&
+    cleanupComputerMiss !== "serverUpdate") ||
   cleanupPlace === "computer";
 
 /** Whether the text may go to the speaker's own Claude account: the choice as
@@ -118,7 +123,7 @@ const fallbackNote = ({
   if (cleanupPlace !== "computer") {
     return null;
   }
-  if (now === "notPermitted") {
+  if (now === "notPermitted" || now === "serverUpdate") {
     return { reason: now, when: "nowhere" };
   }
   if (now !== null && REASONS[now] === "standing") {
@@ -128,51 +133,115 @@ const fallbackNote = ({
     last === null ||
     last === "notConnected" ||
     last === "notOffered" ||
-    last === "notPermitted"
+    last === "notPermitted" ||
+    last === "serverUpdate"
   ) {
     return null;
   }
   return { reason: last, when: "lastInCloud" };
 };
 
-/**
- * Where cleanup runs. The line under the title says where the text goes for
- * the choice as it stands, and below it, with this computer chosen, why
- * cleanup runs in the cloud instead.
- */
+/** The next request follows the current choice, never the last fallback. */
+export const cleanupRoute = (state: DictationCleanupRoute) => {
+  if (
+    state.cleanupComputerMiss === "notPermitted" ||
+    state.cleanupComputerMiss === "serverUpdate"
+  ) {
+    return state.cleanupComputerMiss;
+  }
+  return state.cleanupComputerMiss === null && usesComputer(state)
+    ? "claudeAndCloud"
+    : "nowInCloud";
+};
+
+export const CleanupNotice = ({
+  route,
+}: {
+  route: ReturnType<typeof cleanupRoute> | "modelCloud" | "appCloud";
+}) => {
+  const t = useTranslations("dictation.cleanupPlace");
+  if (route === "notPermitted" || route === "serverUpdate") {
+    return (
+      <span className="text-muted-foreground block text-xs" role="note">
+        {t(`reason.${route}`)}
+      </span>
+    );
+  }
+  return (
+    <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
+      <span
+        aria-hidden="true"
+        className="bg-warning size-1.5 shrink-0 rounded-full"
+      />
+      <DottedDetail
+        detail={
+          route === "claudeAndCloud"
+            ? t("computerDescription")
+            : t("cloudDescription")
+        }
+        title={t("title")}
+      >
+        {t(route)}
+      </DottedDetail>
+    </div>
+  );
+};
+
 export const DictationCleanupPlaceRow = ({
   disabled,
+  modelExplainsRoute,
   onChange,
   state,
 }: {
   disabled: boolean;
+  modelExplainsRoute: boolean;
   onChange: (place: DictationCleanupPlaceValue) => void;
   state: DictationCleanupPlaceState;
 }) => {
   const t = useTranslations("dictation");
+  const translate = useTranslations();
+  const label = (value: DictationCleanupPlaceValue) =>
+    translate(PLACE_LABELS[value]);
   const ids = settingsRowIds("dictation-cleanup-place");
   const note = fallbackNote(state);
+  const route = cleanupRoute(state);
+  const blocked = route === "notPermitted" || route === "serverUpdate";
+  const descriptionId = blocked ? "dictation-place-notice" : ids.description;
+  const showRoute = !disabled && !modelExplainsRoute && !blocked;
+  const detail =
+    route === "claudeAndCloud"
+      ? t("cleanupPlace.computerDescription")
+      : t("cleanupPlace.cloudDescription");
   return (
     <SettingsRow
       depth="nested"
-      description={
-        <>
-          {usesComputer(state)
-            ? t("cleanupPlace.computerDescription")
-            : t("cleanupPlace.cloudDescription")}
-          {note !== null && (
-            <span className="mt-1 block" role="note">
-              {note.when === "nowhere"
-                ? null
-                : `${t(`cleanupPlace.${note.when}`)} `}
-              {t(`cleanupPlace.reason.${note.reason}`)}
-            </span>
-          )}
-        </>
+      footer={
+        (showRoute || note !== null) && (
+          <div className="flex flex-col gap-1" id="dictation-place-notice">
+            {showRoute && <CleanupNotice route={route} />}
+            {note !== null && (
+              <span className="text-muted-foreground block text-xs" role="note">
+                {note.when === "lastInCloud" &&
+                  `${t("cleanupPlace.lastInCloud")} `}
+                {t(`cleanupPlace.reason.${note.reason}`)}
+              </span>
+            )}
+          </div>
+        )
       }
       disabled={disabled}
       id="dictation-cleanup-place"
-      title={t("cleanupPlace.title")}
+      title={
+        blocked ? (
+          t("cleanupPlace.title")
+        ) : (
+          <DictationDetail
+            title={t("cleanupPlace.title")}
+            detail={detail}
+            descriptionId={ids.description}
+          />
+        )
+      }
     >
       <Select
         disabled={disabled}
@@ -184,20 +253,22 @@ export const DictationCleanupPlaceRow = ({
         value={state.cleanupPlace}
       >
         <SelectTrigger
-          aria-describedby={ids.description}
+          aria-describedby={
+            blocked || note === null
+              ? descriptionId
+              : `${descriptionId} dictation-place-notice`
+          }
           aria-labelledby={ids.label}
           className="w-44"
         >
           <SelectValue>
-            {(value: unknown) =>
-              isPlace(value) ? t(PLACE_LABELS[value]) : null
-            }
+            {(value: unknown) => (isPlace(value) ? label(value) : null)}
           </SelectValue>
         </SelectTrigger>
         <SelectPopup>
           {PLACES.map((value) => (
             <SelectItem key={value} value={value}>
-              {t(PLACE_LABELS[value])}
+              {label(value)}
             </SelectItem>
           ))}
         </SelectPopup>

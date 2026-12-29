@@ -193,7 +193,7 @@ const renderShell = (queryClient: InstanceType<typeof QueryClient>) =>
             FormattingProvider,
             { locale: "en-GB", timeZone: "UTC" },
             React.createElement(OfferProbe),
-            React.createElement(GlobalTimer),
+            React.createElement(GlobalTimer, { mode: "reporting" }),
             React.createElement(BetaFeaturesSection),
           ),
         )}

@@ -40,7 +40,7 @@ import {
   DocumentWriteRefusedError,
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
-import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import { createEntityFromBufferWithId } from "@/api/lib/entities/create-from-buffer";
 import { HandlerError, unreachable } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import {
@@ -54,6 +54,7 @@ import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename
 import { reservePresignedUpload } from "@/api/lib/uploads/reserve-presigned-upload";
 
 import { createTranscriptFolder } from "./transcript-folder";
+import { savedTranscriptIds } from "./transcript-ids";
 
 /** The transcript a desktop files: the matter, a title (the recording's
  *  name) and its paragraphs. A desktop that names the documents in
@@ -162,7 +163,6 @@ const fitsMatterDocument = (audio: NonNullable<TranscriptBody["audio"]>) =>
  *  folder, or why it is left out. The documents are filed either way. */
 const audioOutcome = async (
   input: ReserveAudioInput,
-  reserveAudio: typeof reserveAudioUpload,
 ): Promise<DesktopDictationTranscriptAudioOutcome> => {
   if (!fitsMatterDocument(input.audio)) {
     return {
@@ -170,7 +170,7 @@ const audioOutcome = async (
       maxBytes: MAX_DESKTOP_DICTATION_TRANSCRIPT_AUDIO_BYTES,
     };
   }
-  const reserved = await reserveAudio(input);
+  const reserved = await reserveAudioUpload(input);
   if (Result.isError(reserved)) {
     // The documents are filed; the desktop shows the recording as not
     // saved, and the cause is recorded here.
@@ -199,21 +199,18 @@ const audioOutcome = async (
  * the cleaned-up text as a second Word document when it has one, and gets
  * a presigned upload for the recording it declared, which it finalizes at
  * the audio route. The member must see the matter and may create
- * documents in it; the text is the member's own, sent once and stored
- * only as the documents.
+ * documents in it; the text is the member's own and stored only as the
+ * documents. Saving the same text again files only what is missing and
+ * names the folder and documents as they are called now.
  */
 export const createDesktopDictationTranscriptEndpoint = ({
   authorizeAccount = authorizeDesktopAccount,
   readMatter = readDesktopTranscriptMatter,
-  createEntity = createEntityFromBuffer,
-  createFolder = createTranscriptFolder,
-  reserveAudio = reserveAudioUpload,
+  createEntity = createEntityFromBufferWithId,
 }: {
   authorizeAccount?: typeof authorizeDesktopAccount;
   readMatter?: typeof readDesktopTranscriptMatter;
-  createEntity?: typeof createEntityFromBuffer;
-  createFolder?: typeof createTranscriptFolder;
-  reserveAudio?: typeof reserveAudioUpload;
+  createEntity?: typeof createEntityFromBufferWithId;
 } = {}) =>
   createSafeBoundedPublicHandler(
     {
@@ -266,12 +263,21 @@ export const createDesktopDictationTranscriptEndpoint = ({
         request,
         server: null,
       });
+      const { cleaned: cleanedText, folder, paragraphs, title } = body;
+      const ids = savedTranscriptIds({
+        organizationId: account.organizationId,
+        userId: account.userId,
+        workspaceId,
+        content: { cleaned: cleanedText, folder, paragraphs, title },
+      });
       const fileDocument = async ({
         buffer,
+        entityId,
         name,
         parentId,
       }: {
         buffer: ArrayBuffer;
+        entityId: SafeId<"entity">;
         name: string;
         parentId: SafeId<"entity"> | null;
       }) =>
@@ -284,6 +290,7 @@ export const createDesktopDictationTranscriptEndpoint = ({
           userId: account.userId,
           recordAuditEvent,
           buffer,
+          entityId,
           fileName: sanitizeFilenamePreservingExtension(`${name}.docx`),
           mimeType: DOCX_MIME_TYPE,
           encryption: serverBuiltFileEncryption(),
@@ -291,12 +298,12 @@ export const createDesktopDictationTranscriptEndpoint = ({
         }).then((result) => Result.mapError(result, toHandlerError));
 
       const transcript = yield* Result.await(renderedTranscript(body));
-      const { folder } = body;
       if (folder === undefined) {
         const created = yield* Result.await(
           fileDocument({
             buffer: transcript,
-            name: body.title,
+            entityId: ids.transcript,
+            name: title,
             parentId: null,
           }),
         );
@@ -308,12 +315,12 @@ export const createDesktopDictationTranscriptEndpoint = ({
       // Every document is laid out before the folder exists, so a text
       // that cannot be rendered leaves nothing behind.
       const cleaned =
-        body.cleaned === undefined
+        cleanedText === undefined
           ? null
           : yield* Result.await(
               cleanedTranscriptDocx({
-                markdown: body.cleaned.markdown,
-                instructions: body.cleaned.instructions,
+                markdown: cleanedText.markdown,
+                instructions: cleanedText.instructions,
                 instructionsLabel: folder.instructionsLabel,
               }).then((result) =>
                 Result.mapError(
@@ -325,11 +332,12 @@ export const createDesktopDictationTranscriptEndpoint = ({
               ),
             );
       const created = yield* Result.await(
-        createFolder({
+        createTranscriptFolder({
           scopedDb: account.scopedDb,
           workspaceId,
           userId: account.userId,
-          title: body.title,
+          folderId: ids.folder,
+          title,
           // The folder and the transcript, then the cleaned-up text and a
           // recording that will be uploaded; one left out takes no place.
           entityCount:
@@ -342,10 +350,11 @@ export const createDesktopDictationTranscriptEndpoint = ({
         }),
       );
       // A transcript that cannot be filed fails the save and leaves only
-      // the empty folder, so a retry files it once, in a new folder.
+      // the empty folder, which a retry of the same text then fills.
       const filedTranscript = yield* Result.await(
         fileDocument({
           buffer: transcript,
+          entityId: ids.transcript,
           name: folder.transcriptName,
           parentId: created.folderId,
         }),
@@ -357,14 +366,13 @@ export const createDesktopDictationTranscriptEndpoint = ({
         [];
       if (cleaned !== null) {
         // Once the transcript is filed the save succeeds: the reply says
-        // what the folder holds and what was left out, so the desktop
-        // never files the transcript twice by retrying the whole save.
-        // A create that rejects instead of answering is left out the
-        // same way as one that refuses.
+        // what the folder holds and what was left out. A create that rejects
+        // instead of answering is left out the same way as one that refuses.
         const attempted = await Result.tryPromise({
           try: async () =>
             await fileDocument({
               buffer: cleaned,
+              entityId: ids.cleaned,
               name: folder.cleanedName,
               parentId: created.folderId,
             }),
@@ -390,15 +398,12 @@ export const createDesktopDictationTranscriptEndpoint = ({
       const audio =
         body.audio === undefined
           ? undefined
-          : await audioOutcome(
-              {
-                account,
-                matterId: workspaceId,
-                folderId: created.folderId,
-                audio: body.audio,
-              },
-              reserveAudio,
-            );
+          : await audioOutcome({
+              account,
+              matterId: workspaceId,
+              folderId: created.folderId,
+              audio: body.audio,
+            });
       return Result.ok({
         fileName: filedTranscript.fileName,
         folderName: created.folderName,

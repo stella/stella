@@ -105,6 +105,7 @@ import type {
   ProviderWireReplay,
   ReplayedRequest,
 } from "@/api/tests/helpers/provider-wire-replay";
+import { withFreeStoredContentEgress } from "@/api/tests/helpers/stored-content-egress";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   applicationRoleDatabase,
@@ -204,6 +205,7 @@ const boundaryOf = (run: TaskRun) =>
     organizationId: ids.orgA,
     scopedDb: scopedDbOf(),
     sendMode: run.sendMode,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
 
@@ -489,7 +491,7 @@ const TASK_REQUESTS = {
         threadId: await seedThread(),
         triggerTokens: 1,
         userId: ids.userA1,
-        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
+        withStoredContentEgress: withFreeStoredContentEgress,
       });
     },
   },

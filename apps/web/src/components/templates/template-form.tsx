@@ -900,6 +900,7 @@ const FieldRenderer = ({
           locale={locale}
           onChange={(v) => onChange(field.path, v ?? "")}
           value={typeof value === "string" ? value : ""}
+          yearlessDate="nearest"
           variant="field"
         />
         <DateQuickChips

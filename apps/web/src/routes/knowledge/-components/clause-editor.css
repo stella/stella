@@ -1,9 +1,19 @@
 .clause-editor .tiptap {
   outline: none;
-  min-height: 120px;
-  padding: 0.5rem;
-  font-size: 0.875rem;
-  line-height: 1.5;
+  min-height: 11.5rem;
+  padding: 1rem;
+  font-size: 1rem;
+  line-height: 1.625;
+}
+
+@media (min-width: 40rem) {
+  .clause-editor .tiptap {
+    min-height: 13rem;
+  }
+}
+
+.clause-editor .tiptap > :first-child {
+  margin-block-start: 0;
 }
 
 .clause-editor .tiptap p {

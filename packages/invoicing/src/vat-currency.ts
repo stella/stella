@@ -1,9 +1,12 @@
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { cents, type CentsAmount } from "@stll/money";
+import { cents, type CentsAmount, currencyMinorUnitDigits } from "@stll/money";
 
-import type { InvoiceCountry } from "./profiles/country-profiles";
+import {
+  INVOICE_COUNTRY_PROFILES,
+  type InvoiceCountry,
+} from "./profiles/country-profiles";
 import type { VatBreakdownLine } from "./types";
 
 export type VatRateCountry = Extract<InvoiceCountry, "CZ" | "SK" | "PL">;
@@ -131,15 +134,12 @@ export const normalizeVatExchangeRate = (input: {
 
 const convertMinor = (
   amount: number,
-  rate: Decimal,
-  basis: (typeof VAT_RATE_QUOTE_BASIS)[VatRateSource],
+  ratio: { numerator: bigint; denominator: bigint },
 ): CentsAmount => {
-  // One exact division, rounded once: amount x rate, or amount / rate when the
-  // source quotes the foreign currency per home unit.
-  const exact =
-    basis === "home_per_foreign"
-      ? divideHalfUp(BigInt(amount) * rate.coefficient, powerOfTen(rate.scale))
-      : divideHalfUp(BigInt(amount) * powerOfTen(rate.scale), rate.coefficient);
+  const exact = divideHalfUp(
+    BigInt(amount) * ratio.numerator,
+    ratio.denominator,
+  );
   // The shared integer parser owns the bigint-to-number step and its range.
   const minor = parseIntegerToken(exact.toString());
   if (minor.isErr()) {
@@ -150,17 +150,28 @@ const convertMinor = (
 
 export const homeCurrencyVat = (input: {
   country: VatRateCountry;
+  /** Currency of the invoice lines and their VAT amounts. */
+  currency: string;
   rate: string;
   source: VatRateSource;
   vatBreakdown: readonly VatBreakdownLine[];
 }) => {
   const rate = decimal(input.rate);
-  const basis = VAT_RATE_QUOTE_BASIS[input.source];
+  // Quotes compare major units. Include both minor-unit scales before
+  // rounding once per bucket, even for an inverse quote.
+  const homeCurrency = INVOICE_COUNTRY_PROFILES[input.country].vatCurrency;
+  const home = powerOfTen(currencyMinorUnitDigits(homeCurrency));
+  const foreign = powerOfTen(currencyMinorUnitDigits(input.currency));
+  const scale = powerOfTen(rate.scale);
+  const ratio =
+    VAT_RATE_QUOTE_BASIS[input.source] === "home_per_foreign"
+      ? { numerator: rate.coefficient * home, denominator: scale * foreign }
+      : { numerator: scale * home, denominator: rate.coefficient * foreign };
   const byRate = input.vatBreakdown.map((bucket) => ({
     vatRateBps: bucket.vatRateBps,
     vatTreatment: bucket.vatTreatment,
     // PL ustawa o VAT art. 106e ust. 11: PLN tax is rounded half-up to one grosz.
-    vatAmountMinor: convertMinor(bucket.vatAmountMinor, rate, basis),
+    vatAmountMinor: convertMinor(bucket.vatAmountMinor, ratio),
   }));
   return {
     byRate,

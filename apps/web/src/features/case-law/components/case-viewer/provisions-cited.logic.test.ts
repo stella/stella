@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -188,9 +188,9 @@ describe("groupProvisionsByWork", () => {
   });
 });
 
-test("provision grouping preserves temporal identities and per-mention evidence under permutation", () => {
+test("provision grouping preserves temporal identities and per-mention evidence under permutation", async () => {
   const positions = [0, 1, 2, 3];
-  assertProperty(
+  await assertProperty(
     "provision grouping preserves temporal identities and per-mention evidence under permutation",
     fc.property(
       fc.shuffledSubarray(positions, {

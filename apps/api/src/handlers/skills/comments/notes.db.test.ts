@@ -8,6 +8,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillComments,
   agentSkillDrafts,
+  agentSkillGrants,
   agentSkillProposals,
   agentSkills,
 } from "@/api/db/schema";
@@ -16,7 +17,10 @@ import { registerMockAI } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import {
@@ -38,6 +42,8 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createCreateProposalFromComments } from "../proposals/from-comments/create";
+import getSkillRevision from "../revisions/get";
+import listSkillRevisions from "../revisions/list";
 import updateSkill from "../update";
 import createSkillComment from "./create";
 import listSkillComments from "./list";
@@ -75,6 +81,14 @@ const seedTeamSkill = async () => {
     organizationId: ids.orgA,
     scope: "team",
     userId: ids.userAdmin,
+  });
+  await testDb.insert(agentSkillGrants).values({
+    organizationId: ids.orgA,
+    skillId,
+    granteeType: "user",
+    granteeUserId: ids.userA2,
+    tier: "edit",
+    createdBy: ids.userAdmin,
   });
   created.push(skillId);
   return skillId;
@@ -114,7 +128,6 @@ const writeNote = async (
   body: string,
 ) => {
   const start = PUBLISHED.indexOf(passage);
-  // A colleague who may read the skill, not change it.
   const result = await createSkillComment.handler(
     asPerson<Parameters<typeof createSkillComment.handler>[0]>({
       body: {
@@ -141,7 +154,171 @@ const writeNote = async (
   return note.id;
 };
 
-test("a colleague without edit rights writes and settles notes, another organization sees none", async () => {
+type ProposeFromNotesOptions = {
+  commentIds?: SafeId<"agentSkillComment">[];
+  proposeOnly?: boolean;
+  /** Collects what the model is asked. */
+  prompts: string[];
+  revised: string;
+  role: Parameters<typeof sessionMemberRole>[0];
+  skillId: SafeId<"agentSkill">;
+  userId: SafeId<"user">;
+};
+
+const proposeFromNotes = async ({
+  commentIds,
+  proposeOnly,
+  prompts,
+  revised,
+  role,
+  skillId,
+  userId,
+}: ProposeFromNotesOptions) => {
+  const handler = createCreateProposalFromComments((safeDb) => ({
+    ...customerCompletionDeps(safeDb),
+    generateObject: async ({ outputSchema, prompt = "" }) => {
+      prompts.push(prompt);
+      return await Promise.resolve(
+        v.parse(outputSchema, { markdown: revised, summary: "Names it." }),
+      );
+    },
+  }));
+  return await handler.handler(
+    createTestHandlerContext<Parameters<typeof handler.handler>[0]>({
+      audit: auditRecorderDouble(),
+      body: commentIds ? { commentIds } : {},
+      memberRole: proposeOnly
+        ? authorizedMemberRole({
+            role,
+            credential: {
+              type: "attenuated",
+              permissions: { agentSkill: ["propose"] },
+            },
+          })
+        : sessionMemberRole(role),
+      modelAdmission: admitFixtureModelDispatch({
+        userId,
+        organizationId: ids.orgA,
+        actionKind: "skills.propose-from-comments",
+        modelTier: MANAGED_MODEL_TIER.standard,
+      }),
+      params: { skillId },
+      safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, userId)),
+      scopedDb: driverScopedDb(createScopedDb(testDb, [], ids.orgA, userId)),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: userId },
+    }),
+  );
+};
+
+test.each(["owner", "member"] as const)(
+  "a propose-only credential cannot use open comments (%s)",
+  async (role) => {
+    const skillId = await seedTeamSkill();
+    await writeNote(skillId, "lease", "Which lease?");
+    const prompts: string[] = [];
+    const result = await proposeFromNotes({
+      proposeOnly: true,
+      prompts,
+      role,
+      userId: role === "owner" ? ids.userAdmin : ids.userA2,
+      skillId,
+      revised: "Check the signed lease.",
+    });
+    expect({
+      code: handlerFailure(result)?.code,
+      prompts: prompts.length,
+    }).toEqual({ code: 403, prompts: 0 });
+    expect(
+      await testDb.$count(
+        agentSkillProposals,
+        eq(agentSkillProposals.skillId, skillId),
+      ),
+    ).toBe(0);
+  },
+);
+
+test("a reader cannot open the notes or history of a published skill", async () => {
+  const skillId = await seedTeamSkill();
+  await writeNote(skillId, "lease", "Ask about the lease.");
+  const reader = {
+    userId: ids.userA1,
+    organizationId: ids.orgA,
+    role: "member",
+  } as const;
+  const revisionId = await latestTestSkillRevisionId(testDb, skillId);
+  const responses = [
+    await listNotes(skillId, reader),
+    await listSkillRevisions.handler(
+      asPerson<Parameters<typeof listSkillRevisions.handler>[0]>({
+        ...reader,
+        params: { skillId },
+      }),
+    ),
+    await getSkillRevision.handler(
+      asPerson<Parameters<typeof getSkillRevision.handler>[0]>({
+        ...reader,
+        params: { skillId, revisionId },
+      }),
+    ),
+    await createSkillComment.handler(
+      asPerson<Parameters<typeof createSkillComment.handler>[0]>({
+        ...reader,
+        params: { skillId },
+        body: { revisionId, body: "Which term?", rangeStart: 10, rangeEnd: 15 },
+      }),
+    ),
+  ];
+  expect(responses.map((response) => handlerFailure(response)?.code)).toEqual([
+    403, 403, 403, 403,
+  ]);
+});
+
+test("a colleague who edits the skill proposes from its notes, and one who lost access reaches none of them", async () => {
+  const skillId = await seedTeamSkill();
+  const note = await writeNote(skillId, "lease", "Which lease?");
+  const colleague = { role: "member", userId: ids.userA2 } as const;
+  const prompts: string[] = [];
+  const propose = async () =>
+    await proposeFromNotes({
+      ...colleague,
+      commentIds: [note],
+      prompts,
+      revised: "Check the signed lease.",
+      skillId,
+    });
+  expect(handlerFailure(await propose())).toBeNull();
+  expect(prompts).toHaveLength(1);
+
+  await testDb
+    .delete(agentSkillGrants)
+    .where(eq(agentSkillGrants.skillId, skillId));
+
+  const refused = [
+    await listNotes(skillId, { ...colleague, organizationId: ids.orgA }),
+    await updateSkillComment.handler(
+      asPerson<Parameters<typeof updateSkillComment.handler>[0]>({
+        ...colleague,
+        body: { resolved: true },
+        params: { skillId, commentId: note },
+      }),
+    ),
+    await propose(),
+  ];
+  expect(refused.map((result) => handlerFailure(result)?.code)).toEqual([
+    404, 404, 404,
+  ]);
+  // Nothing of the skill reached the model.
+  expect(prompts).toHaveLength(1);
+  expect(
+    await testDb
+      .select({ resolvedAt: agentSkillComments.resolvedAt })
+      .from(agentSkillComments)
+      .where(eq(agentSkillComments.id, note)),
+  ).toEqual([{ resolvedAt: null }]);
+});
+
+test("a colleague with edit rights writes and settles notes, another organization sees none", async () => {
   const skillId = await seedTeamSkill();
   await writeNote(skillId, "lease", "Which lease?");
   const settled = await writeNote(skillId, "rent", "Say what rent covers.");
@@ -244,37 +421,14 @@ test("a proposal takes up notes of every revision and leaves the draft and the p
 
   const prompts: string[] = [];
   const revised = "Check the lease the client signed.";
-  const proposeFromNotes = createCreateProposalFromComments((safeDb) => ({
-    ...customerCompletionDeps(safeDb),
-    generateObject: async ({ outputSchema, prompt = "" }) => {
-      prompts.push(prompt);
-      return await Promise.resolve(
-        v.parse(outputSchema, { markdown: revised, summary: "Names it." }),
-      );
-    },
-  }));
-  const result = await proposeFromNotes.handler(
-    createTestHandlerContext<Parameters<typeof proposeFromNotes.handler>[0]>({
-      audit: auditRecorderDouble(),
-      body: { commentIds: [older, newer] },
-      memberRole: sessionMemberRole("owner"),
-      modelAdmission: admitFixtureModelDispatch({
-        userId: ids.userAdmin,
-        organizationId: ids.orgA,
-        actionKind: "skills.propose-from-comments",
-        modelTier: MANAGED_MODEL_TIER.standard,
-      }),
-      params: { skillId },
-      safeDb: asTestRaw<SafeDb>(
-        createSafeDb(testDb, [], ids.orgA, ids.userAdmin),
-      ),
-      scopedDb: driverScopedDb(
-        createScopedDb(testDb, [], ids.orgA, ids.userAdmin),
-      ),
-      session: { activeOrganizationId: ids.orgA },
-      user: { id: ids.userAdmin },
-    }),
-  );
+  const result = await proposeFromNotes({
+    commentIds: [older, newer],
+    prompts,
+    revised,
+    role: "owner",
+    skillId,
+    userId: ids.userAdmin,
+  });
 
   expect(handlerFailure(result)).toBeNull();
   expect(prompts).toHaveLength(1);

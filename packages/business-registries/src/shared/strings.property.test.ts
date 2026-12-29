@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -13,8 +13,8 @@ import { registryValue } from "./tests/test-helpers.js";
 describe("optional registry strings", () => {
   test(
     "normalization preserves nonempty text and reaches a fixed point",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "normalization preserves nonempty text and reaches a fixed point",
         fc.property(registryValue, (value) => {
           const normalized = trimToNull(value);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -34,8 +34,8 @@ describe("array partitioning", () => {
   });
 });
 
-test("chunk preserves every item and bounds every batch", () => {
-  assertProperty(
+test("chunk preserves every item and bounds every batch", async () => {
+  await assertProperty(
     "chunk preserves every item and bounds every batch",
     fc.property(
       fc.array(fc.oneof(fc.integer(), fc.constant(undefined)), {

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -113,9 +113,9 @@ const boundaryExamples = jurisdictions.flatMap((jurisdiction) => {
 
 const GENERATED_CASE_COUNT = 100;
 
-test("adjusted deadlines explain every skipped day and stop at the first working day", () => {
+test("adjusted deadlines explain every skipped day and stop at the first working day", async () => {
   const calendar = createHolidayCalendar();
-  assertProperty(
+  await assertProperty(
     "adjusted deadlines explain every skipped day and stop at the first working day",
     fc.property(
       deadlineCaseArbitrary,
@@ -180,8 +180,8 @@ test("adjusted deadlines explain every skipped day and stop at the first working
   );
 });
 
-test("non-working calendars terminate at the bounded adjustment limit", () => {
-  assertProperty(
+test("non-working calendars terminate at the bounded adjustment limit", async () => {
+  await assertProperty(
     "non-working calendars terminate at the bounded adjustment limit",
     fc.property(
       triggerArbitrary,

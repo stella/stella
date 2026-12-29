@@ -15,7 +15,6 @@ import {
 } from "@stll/api-contract";
 import type { ChatSourceScope } from "@stll/api-contract";
 import { readMessageHtml } from "@stll/chat/html-to-markdown";
-import { load } from "@stll/html";
 
 import type { ChatMention, ChatMentionHref } from "@/api/lib/chat/references";
 import { createHtmlSanitizer } from "@/api/lib/markdown/sanitize-html";
@@ -165,7 +164,7 @@ const replaceMentionsWithAnchors = (
   mentions: ChatMention[];
   sourceScopes: ChatSourceScope[];
 } => {
-  const $ = load(html, undefined, false);
+  const $ = sanitizeHtml.tree(html);
   const mentions: ChatMention[] = [];
   const sourceScopes: ChatSourceScope[] = [];
 
@@ -282,12 +281,11 @@ export const normalizeChatMessageHtml = (
     return { mentions: [], sourceScopes: [], text: chatMessageMarkdown("") };
   }
 
-  const sanitizedHtml = sanitizeHtml(html);
   const {
     html: parsedHtml,
     mentions,
     sourceScopes,
-  } = replaceMentionsWithAnchors(sanitizedHtml, accessibleWorkspaceIds);
+  } = replaceMentionsWithAnchors(html, accessibleWorkspaceIds);
   const text = chatMessageMarkdown(readMessageHtml(parsedHtml));
 
   return {

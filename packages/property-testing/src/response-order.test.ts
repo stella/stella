@@ -1,8 +1,12 @@
 import { Panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
-import { assertProperty, propertyConfig } from "@stll/property-testing";
+import {
+  assertProperty,
+  propertyConfig,
+  runDetails,
+} from "@stll/property-testing";
 
 import { PropertyTestConfigError } from "./property-test-config-error";
 import { responseOrderProperty } from "./response-order";
@@ -61,7 +65,7 @@ const showsNewest =
 
 describe("response-order property", () => {
   test("finds a reply that lands after a newer one and overwrites it", async () => {
-    const details = await fc.check(
+    const details = await runDetails(
       responseOrderProperty({
         scenario: requests,
         run: showsNewest(lastArrivalStore),
@@ -84,7 +88,7 @@ describe("response-order property", () => {
   });
 
   test("rejects a scenario that never has two replies in flight", async () => {
-    const details = await fc.check(
+    const details = await runDetails(
       responseOrderProperty({
         scenario: fc.integer(),
         run: async (order, value) => {
@@ -106,7 +110,7 @@ describe("response-order property", () => {
   });
 
   test("rejects a scenario that asserts before releasing every reply", async () => {
-    const details = await fc.check(
+    const details = await runDetails(
       responseOrderProperty({
         scenario: requests,
         run: async (order, values) => {
@@ -131,7 +135,7 @@ describe("response-order property", () => {
     const delivery = Promise.withResolvers<undefined>();
     let response: Promise<void> | undefined;
     try {
-      const details = await fc.check(
+      const details = await runDetails(
         responseOrderProperty({
           scenario: fc.constant(null),
           run: async (order) => {

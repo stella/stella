@@ -51,10 +51,14 @@ const pick = (choice: HTMLElement) => {
   fireEvent.click(choice, { button: 0, detail: 1 });
 };
 
-test("each style stands above an invented source cited in it", async () => {
+test("each style stands above a source cited in it", async () => {
   show({ organization: "oscola", practiceJurisdictions: CZECH });
   for (const style of RELEASED_CITATION_STYLE_IDS) {
-    expect((await option(style)).textContent).toContain("Fiktivní smlouva");
+    expect((await option(style)).textContent).toContain(
+      style === "cz"
+        ? "§ 2913 odst. 1 zákona č. 89/2012 Sb., občanský zákoník"
+        : "Fiktivní smlouva",
+    );
   }
   expect(screen.getAllByRole("option")).toHaveLength(
     RELEASED_CITATION_STYLE_IDS.length,

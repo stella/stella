@@ -24,6 +24,7 @@ import {
   INVOICE_DETAIL_RELATIONS,
   INVOICE_DOCUMENT_COLUMNS,
   INVOICE_SELLER_COLUMNS,
+  PAYMENT_EVIDENCE_RELATION,
 } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceDocumentLines } from "@/api/lib/billing/invoice-lines";
 import {
@@ -113,6 +114,7 @@ const UTBMS_EXPENSE_CODE = new Map<string, string>([
 
 const EXPORT_RELATIONS = {
   ...INVOICE_DETAIL_RELATIONS,
+  payments: PAYMENT_EVIDENCE_RELATION,
   timeEntries: {
     ...INVOICE_DETAIL_RELATIONS.timeEntries,
     columns: {
@@ -195,7 +197,7 @@ export const loadInvoiceExport = async (
       RAW: (table) => {
         if ("workspaceId" in scope) {
           return invoiceIds === undefined
-            ? invoiceTouchesMatter(table, scope.workspaceId)
+            ? invoiceTouchesMatter(table, scope)
             : invoiceInMatter(table, scope.workspaceId);
         }
         const { first, last, basis } = scope.period;

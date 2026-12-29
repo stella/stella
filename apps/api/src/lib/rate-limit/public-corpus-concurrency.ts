@@ -80,6 +80,8 @@ export const publicCorpusConcurrencyLimit = ({
       ? policyLimits.totalConcurrency
       : policyLimits.classes[routeClass].concurrency;
   const admission = createPublicCorpusAdmission({
+    onRefusal: (refusal) =>
+      logger.warn("api.public_corpus.admission_refused", refusal),
     capacityOf,
     totalCapacity: policyLimits.totalConcurrency,
     maxWaiters: MAX_ADMISSION_WAITERS,
@@ -107,11 +109,6 @@ export const publicCorpusConcurrencyLimit = ({
     });
     if (release === null) {
       observe({ class: routeClass, outcome: "refused" });
-      logger.warn("api.public_corpus.admission_refused", {
-        class: routeClass,
-        capacity: capacityOf(routeClass),
-        totalCapacity: policyLimits.totalConcurrency,
-      });
       ctx.set.headers["Retry-After"] = "1";
       return toResponse(
         observedStatus(

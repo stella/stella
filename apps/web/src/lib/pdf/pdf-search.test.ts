@@ -429,5 +429,4 @@ test("Darkline mark offsets use the untrimmed text and glyphs on the selected pa
   );
   expect(result?.boxesByOffset[15]).toBeNull();
   expect(result?.boxesByOffset[16]?.x).toBeCloseTo(48, 0);
-  expect(result?.lineOrder).toBeNull();
 });

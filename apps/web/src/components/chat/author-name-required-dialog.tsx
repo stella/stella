@@ -94,13 +94,13 @@ export const AuthorNameRequiredDialog = ({
             {t("chat.tool.suggestChangesAuthorNameDialogTitle")}
           </DialogTitle>
           <DialogDescription>
-            {t("chat.tool.suggestChangesAuthorNameDialogDescription")}
+            {t("settings.account.preferredNameDescription")}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <Field>
             <FieldLabel htmlFor="author-name-required-input">
-              {t("settings.account.preferredName")}
+              {t("settings.account.nameInWord")}
             </FieldLabel>
             <Input
               autoFocus

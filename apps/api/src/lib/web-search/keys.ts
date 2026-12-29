@@ -11,13 +11,6 @@ import { validateTavilyKey } from "@/api/lib/web-search/tavily";
 export const WEB_SEARCH_KEY_KINDS = ["search", "fetch"] as const;
 export type WebSearchKeyKind = (typeof WEB_SEARCH_KEY_KINDS)[number];
 
-const MASK_VISIBLE_CHARS = 8;
-const MASK_FILL = "*".repeat(16);
-
-/** Mask a key for safe display: first 8 chars, then a fixed fill. */
-export const maskWebSearchKey = (key: string): string =>
-  `${key.slice(0, MASK_VISIBLE_CHARS)}${MASK_FILL}`;
-
 /** The audit-log `field` name for each key kind. */
 export const webSearchKeyAuditField = (kind: WebSearchKeyKind): string =>
   kind === "search" ? "webSearchApiKey" : "urlFetchApiKey";

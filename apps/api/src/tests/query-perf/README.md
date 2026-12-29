@@ -23,8 +23,12 @@ Tenant and corpus profiles run in fresh databases cloned from the migrated
 template; each fixture database is dropped after its clients close. The
 corpus is seeded once per run into a kept database (`corpus-template.ts`),
 and each corpus test measures its own clone of it, dropped after the suite. The
-coverage profile uses an isolated schema with a single connection and drops
-it before closing the connection.
+coverage profile grows the indexed decision corpus in one database clone.
+Each size uses a fresh measurement connection and rebuilds counts and pending
+deltas from scratch. The freshness check reads the public population queue,
+so the queue seed and its cleanup also stay in the clone.
+The schema tables use explicit `VACUUM (ANALYZE)` after seeding, with
+autovacuum off for their short lifetime.
 
 - Tenant profiles (`small`, `growth`, `seed.ts`): document search as `stella`
   under row security, with 3,000 and 100,000 documents and 200 matches in
@@ -132,10 +136,11 @@ whose every date precedes its docket filing year. Court facets cover the large
 sources; a fourth source has twenty decisions and no cached facets, exercising
 the exact fallback at both sizes. Every statement the reader issues is captured
 and measured with `EXPLAIN (ANALYZE, BUFFERS)` under the refresh's 30-second
-statement timeout. Combined reads must fit 256 pages and remain constant at
-both sizes. Court rows must sum to the published totals, valid sources retain
-their date endpoints, and rejected dates produce null bounds. The production
-online coverage indexes are installed from their owning DDL exports.
+statement timeout. Combined reads must fit the
+`statement.caseLaw.coverageSources` page budget and remain constant at both
+sizes. Court rows must sum to the published totals, valid sources retain their
+date endpoints, and rejected dates produce null bounds. The production online
+coverage indexes are installed from their owning DDL exports.
 
 A budget marked `overBudget` documents a statement that is over its budget
 while a change is in progress; the suite then requires it to stay over, so the

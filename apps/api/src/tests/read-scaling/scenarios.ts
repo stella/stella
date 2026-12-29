@@ -31,6 +31,7 @@ import {
 import readBillingDraftConfiguration from "@/api/handlers/organization-settings/billing-drafts/get";
 import getDesigns from "@/api/handlers/organization-settings/document-designs/get";
 import getLetterhead from "@/api/handlers/organization-settings/letterhead/get";
+import readToolServices from "@/api/handlers/organization-settings/read-tool-services";
 import readOrganizationSsoHandler from "@/api/handlers/organization-settings/sso/get";
 import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
 import readOrganizationTwoFactorHandler from "@/api/handlers/organization-settings/two-factor/get";
@@ -40,6 +41,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import { listOrganizationScimTokens } from "@/api/lib/auth/scim-management";
 import { createSafeId } from "@/api/lib/branded-types";
+import { encryptContent } from "@/api/lib/content-encryption";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { readOrganizationAiClientSettings } from "@/api/lib/db/ai-client-policy";
 import type { AiClientPolicyDb } from "@/api/lib/db/ai-client-policy";
@@ -472,6 +474,62 @@ export const readScalingScenarios = [
           rows: 1,
         };
       });
+    },
+  },
+  {
+    name: "organization tool services",
+    expectedRows: 1,
+    definition: readToolServices,
+    measure: async (fixture: ReadFixture) => {
+      await seedOrganizationMembers(fixture);
+      const id = createSafeId<"organizationSettings">();
+      const organizationId = fixture.organizationId;
+      const { ciphertext, iv } = await encryptContent(
+        organizationId,
+        "scaling fixture",
+      );
+      await fixture.db.insert(organizationSettings).values({
+        id,
+        organizationId,
+        translateService: "deepl",
+        deeplApiKeyEncrypted: ciphertext,
+        deeplApiKeyIv: iv,
+      });
+      try {
+        return await runWithMeasuredQueryCounter(async (counter) => {
+          const route =
+            "/v1/organization-settings/tool-services" satisfies ApiRoutePath;
+          const response = await readToolServices.handler(
+            asTestRaw<Parameters<typeof readToolServices.handler>[0]>({
+              safeDb: fixture.safeDb,
+              user: { id: fixture.userId },
+              session: { activeOrganizationId: organizationId },
+              memberRole: sessionMemberRole("owner"),
+              request: new Request(`https://example.test${route}`),
+              route,
+            }),
+          );
+          if (
+            response instanceof HttpStatusResponse ||
+            !response.translate.options.some((option) => option.hasFirmKey) ||
+            !response.translate.available
+          ) {
+            return panic(
+              "Tool settings must reflect the organization's saved translation key",
+            );
+          }
+          return {
+            statements: counter.count,
+            transactionRoundTrips: counter.transactions,
+            responseBytes: Buffer.byteLength(JSON.stringify(response)),
+            rows: 1,
+          };
+        });
+      } finally {
+        await fixture.db
+          .delete(organizationSettings)
+          .where(eq(organizationSettings.id, id));
+      }
     },
   },
   {

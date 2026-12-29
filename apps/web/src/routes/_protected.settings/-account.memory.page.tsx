@@ -1,11 +1,11 @@
-import { MemoryPageShell } from "@/routes/_protected.settings/-account.memory.pending";
 import { MemoryInAnswersRow } from "@/routes/_protected.settings/-components/account/memory/memory-in-answers-row";
 import { MemoryPanel } from "@/routes/_protected.settings/-components/account/memory/memory-panel";
 
-/** The memory page: its shell (`MemoryPageShell`) with the live panel. */
+import { MemoryPageShell } from "./-account.memory.pending";
+
 export function MemoryPage() {
   return (
-    <MemoryPageShell preference={<MemoryInAnswersRow />}>
+    <MemoryPageShell header={<MemoryInAnswersRow />}>
       <MemoryPanel />
     </MemoryPageShell>
   );

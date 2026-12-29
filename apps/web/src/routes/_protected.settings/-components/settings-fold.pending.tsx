@@ -8,7 +8,7 @@ import type { PendingTextKey } from "@/components/pending-text";
 
 /*
  * The closed fold that ends a section's surface (`SettingsFold`), beside its
- * pending phase: its name and a chevron on one quiet row.
+ * pending phase: its name and a chevron on one settings row.
  */
 
 /** The fold's row: its name, an optional status, the chevron. */
@@ -19,8 +19,10 @@ export const SettingsFoldLine = ({
   children: ReactNode;
   status?: ReactNode;
 }) => (
-  <span className="text-muted-foreground hover:text-foreground flex min-h-11 items-center gap-2 px-4 py-2 text-sm">
-    <span className="min-w-0 flex-1">{children}</span>
+  <span className="text-muted-foreground flex min-h-14 items-center gap-2 px-4 py-2.5 text-start text-sm">
+    <span className="text-foreground min-w-0 flex-1 font-medium">
+      {children}
+    </span>
     {status}
     <ChevronDownIcon
       aria-hidden="true"

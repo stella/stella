@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { NO_ANNOUNCED_FIELDS } from "@/test-support/request-fields";
+
 import { unlockPins } from "./pin-sync";
 
 const session = {
@@ -39,6 +41,7 @@ test("only an active owner can open selected groups, and the request never carri
         invalidate: () => {
           active = false;
         },
+        requestFields: NO_ANNOUNCED_FIELDS,
       },
       fetch: async (url, init) => {
         calls.push([url, init?.method, init?.body]);

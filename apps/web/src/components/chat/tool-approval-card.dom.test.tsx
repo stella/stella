@@ -497,6 +497,64 @@ const renderDocxEditApproval = (
   return { queryClient, view };
 };
 
+test("a Word suggestion asks for the same author name as Profile", async () => {
+  const queryClient = new QueryClient();
+  const input: ProposedDocxInput = {
+    documentVersion: "v1",
+    operations: [
+      { type: "replaceBlock", blockId: "707C9911", text: "Updated text." },
+    ],
+  };
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ChatApprovalContext value={testChatApprovalContextValue}>
+          <ToolApprovalCard
+            isAwaitingUser={false}
+            isTurnActive={false}
+            asked={null}
+            part={{
+              arguments: JSON.stringify(input),
+              approval: {
+                approved: true,
+                id: engineApprovalId("word-author"),
+                needsApproval: true,
+              },
+              id: "word-author",
+              input,
+              name: "suggest_changes",
+              state: "complete",
+              type: "tool-call",
+              output: {
+                success: false,
+                code: "author_name_required",
+                message: "Author required",
+                retryable: true,
+              },
+            }}
+          />
+        </ChatApprovalContext>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  expect(view.getByText(messages.chat.enterAuthorName)).toBeDefined();
+  await act(async () =>
+    view
+      .getByRole("button", {
+        name: messages.chat.tool.suggestChangesSetNameAction,
+      })
+      .click(),
+  );
+  const field = await view.findByRole("textbox", {
+    name: messages.settings.account.nameInWord,
+  });
+  expect(field.getAttribute("maxlength")).toBe("120");
+  expect(
+    view.getByText(messages.settings.account.preferredNameDescription),
+  ).toBeDefined();
+  queryClient.clear();
+});
+
 test("a document edit approval is worded in the reader's language", () => {
   const { queryClient, view } = renderDocxEditApproval("cs", {
     documentVersion: "v1",
@@ -934,7 +992,7 @@ test("says that the agent decides what it remembers, under its own name for it",
 test("a memory's card names its text, kind, place and what it replaces", () => {
   const content = "Prefers short memos.\nWith a conclusion first.";
   const replaces = "00000000-0000-4000-8000-0000000000b1";
-  const { kinds, tabs } = messages.memory;
+  const { kinds } = messages.memory;
   const { noMatter, onlyYou } = messages.chat.approval.memory;
   const own = renderRunAsk({
     tool: { name: "remember", input: { content } },
@@ -955,18 +1013,18 @@ test("a memory's card names its text, kind, place and what it replaces", () => {
   }).view;
   expect(matters.getByText(kinds.decision)).toBeTruthy();
   expect(matters.getByText("Lease review")).toBeTruthy();
-  expect(matters.queryByText(tabs.matter)).toBeNull();
+  expect(matters.queryByText(messages.common.matter)).toBeNull();
   expect(
     matters.getByText(messages.chat.approval.memory.replaces),
   ).toBeTruthy();
   expect(matters.getByText(replaces)).toBeTruthy();
   cleanup();
   const unread = renderRunAsk({ matter: { id, name: null }, tool }).view;
-  expect(unread.getByText(tabs.matter)).toBeTruthy();
+  expect(unread.getByText(messages.common.matter)).toBeTruthy();
   cleanup();
   const matterless = renderRunAsk({ tool }).view;
   expect(matterless.getByText(noMatter)).toBeTruthy();
-  expect(matterless.queryByText(tabs.matter)).toBeNull();
+  expect(matterless.queryByText(messages.common.matter)).toBeNull();
 });
 
 test("a memory's card offers no answer that outlasts the one call", () => {
@@ -1257,7 +1315,7 @@ test("what an answer allows beyond the action is listed under that answer", () =
   ).toBe("Everything in the folder/elsewhere");
   expect(
     view.getByRole("list", {
-      name: "Allowing this in the conversation also allows, without asking again:",
+      name: "Allowing this in the chat also allows, without asking again:",
     }).textContent,
   ).toBe(
     "Every action matching the ruleBash(git push:*)Every use of the toolWebSearch",

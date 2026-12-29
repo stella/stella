@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -13,7 +13,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
-import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
+import { Label } from "@stll/ui/label";
 import {
   Select,
   SelectItem,
@@ -27,7 +27,6 @@ import { AIConfigModelRow } from "@/components/ai-config-model-row";
 import {
   getModelOptionsForRole,
   getRolePickerRows,
-  isProviderValue,
   isSourceRoleSupported,
   providerRoleDefault,
 } from "@/components/ai-config-role-models.logic";
@@ -35,11 +34,12 @@ import type {
   ModelSelection,
   ProviderDefaultRoleModels,
   ProviderModelSource,
-  ProviderValue,
   RoleModelOverrides,
   RoleModelSelections,
   RoleValue,
 } from "@/components/ai-config-role-models.logic";
+import { isProviderValue } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { useProviderLabel } from "@/components/use-provider-label";
 
@@ -70,17 +70,23 @@ export const AIConfigRoleModelPicker = ({
   const t = useTranslations("organization");
   const translate = useTranslations();
   const providerLabel = useProviderLabel();
+  const descriptionId = useId();
   const rows =
     roleModels === null ? [] : getRolePickerRows({ providers, roleModels });
 
   return (
-    <Field>
-      <div className="flex flex-col gap-1">
-        <FieldLabel>{t("aiConfig.modelsPanel")}</FieldLabel>
-        {!compact && (
-          <FieldDescription>{t("aiConfig.modelsDescription")}</FieldDescription>
-        )}
-      </div>
+    <fieldset
+      aria-describedby={compact ? undefined : descriptionId}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <Label className="mb-1" render={<legend />}>
+        {t("aiConfig.modelsPanel")}
+      </Label>
+      {!compact && (
+        <p className="text-muted-foreground text-xs" id={descriptionId}>
+          {t("aiConfig.modelsDescription")}
+        </p>
+      )}
 
       <div className="w-full overflow-hidden rounded-md border">
         {rows.map((row) => {
@@ -276,7 +282,7 @@ export const AIConfigRoleModelPicker = ({
         })}
         {children}
       </div>
-    </Field>
+    </fieldset>
   );
 };
 

@@ -41,6 +41,10 @@ import type { ChatTurnOutcome, PersistableChatMessage } from "./types";
 // request answers, the turn ends as `owner-lost` as before.
 
 const HOUR_MS = 60 * 60 * 1000;
+const SENDER = {
+  organizationId: toSafeId<"organization">("org_handover"),
+  role: "member",
+} as const;
 const HAND_OVER = {
   type: "hand-over",
   budgetMs: CHAT_TURN_HAND_OVER_BUDGET_MS,
@@ -66,6 +70,7 @@ const startTurn = ({
     mode: "raw",
     ownership,
     owner: {
+      sender: SENDER,
       flushSearchRepairs: async () => {},
       execution: { id: TURN_ID, executionId: Bun.randomUUIDv7() },
       owningAssistantMessage: undefined,
@@ -270,6 +275,7 @@ describe("ChatTurnRun.settleHandOver", () => {
       mode: "raw",
       ownership,
       owner: {
+        sender: SENDER,
         flushSearchRepairs: async () => {},
         execution: { id: TURN_ID, executionId: Bun.randomUUIDv7() },
         owningAssistantMessage: undefined,

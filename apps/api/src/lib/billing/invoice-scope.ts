@@ -11,13 +11,29 @@ type InvoiceScopeColumns = {
   organizationId: SQLWrapper;
 };
 
-/** RLS authorizes the complete invoice; this additionally binds the matter URL. */
-// sql-perf-allow: index invoices_ws_status_idx and invoice_lines_invoice_position_idx bound the matter invoice lookup.
-export const invoiceTouchesMatter = (
+// sql-perf-allow: bounded by the organization or the caller's invoice IDs; invoice_lines_invoice_position_idx serves the line lookup.
+const billsMatter = (
   table: InvoiceScopeColumns,
   workspaceId: SafeId<"workspace">,
 ) =>
   sql`(${outerColumnReference(table.workspaceId)} = ${workspaceId} OR EXISTS (SELECT 1 FROM public.invoice_lines scope_line WHERE scope_line.invoice_id = ${outerColumnReference(table.id)} AND scope_line.workspace_id = ${workspaceId}))`;
+
+type MatterInvoicesScope = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * The invoices of a matter, for reading many of them. RLS authorizes the
+ * complete invoice; this additionally binds the matter URL. The organization
+ * excludes nothing RLS would show: it lets an index find the organization's
+ * invoices before their access is checked one by one.
+ */
+export const invoiceTouchesMatter = (
+  table: InvoiceScopeColumns,
+  { organizationId, workspaceId }: MatterInvoicesScope,
+) =>
+  sql`(${outerColumnReference(table.organizationId)} = ${organizationId} AND ${billsMatter(table, workspaceId)})`;
 
 /**
  * A client invoice stays addressable through any matter of its client after
@@ -29,7 +45,7 @@ export const invoiceInMatter = (
   table: InvoiceScopeColumns,
   workspaceId: SafeId<"workspace">,
 ) =>
-  sql`(${invoiceTouchesMatter(table, workspaceId)} OR (${outerColumnReference(table.workspaceId)} IS NULL AND EXISTS (SELECT 1 FROM public.workspaces invoice_matter WHERE invoice_matter.id = ${workspaceId} AND invoice_matter.organization_id = ${outerColumnReference(table.organizationId)} AND invoice_matter.client_id = ${outerColumnReference(table.clientId)})))`;
+  sql`(${billsMatter(table, workspaceId)} OR (${outerColumnReference(table.workspaceId)} IS NULL AND EXISTS (SELECT 1 FROM public.workspaces invoice_matter WHERE invoice_matter.id = ${workspaceId} AND invoice_matter.organization_id = ${outerColumnReference(table.organizationId)} AND invoice_matter.client_id = ${outerColumnReference(table.clientId)})))`;
 
 /**
  * Tool matter scope covers this invoice and every matter of its linked

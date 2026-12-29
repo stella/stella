@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import type { FirstPageNumber } from "@stll/case-law-adapters/pagination";
@@ -920,8 +920,8 @@ describe("an offset names the same items whatever the publisher numbers from", (
 });
 
 describe("offset cursor codec", () => {
-  test("INVARIANT: every encoded safe offset decodes exactly", () => {
-    assertProperty(
+  test("INVARIANT: every encoded safe offset decodes exactly", async () => {
+    await assertProperty(
       "INVARIANT: every encoded safe offset decodes exactly",
       fc.property(
         fc.maxSafeInteger().filter((offset) => offset >= 0),
@@ -939,8 +939,8 @@ describe("offset cursor codec", () => {
     );
   });
 
-  test("INVARIANT: suffixing a canonical cursor with non-digits is rejected", () => {
-    assertProperty(
+  test("INVARIANT: suffixing a canonical cursor with non-digits is rejected", async () => {
+    await assertProperty(
       "INVARIANT: suffixing a canonical cursor with non-digits is rejected",
       fc.property(
         fc.maxSafeInteger().filter((offset) => offset >= 0),

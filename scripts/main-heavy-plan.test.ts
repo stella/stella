@@ -786,6 +786,38 @@ test("the reusable result gate allows skipped thin checks in heavy mode", () => 
   }
 }, 30_000);
 
+// A condition can read earlier outcomes in its own job, never a later step.
+const producerOutcomes = (
+  producerSteps: readonly v.InferOutput<typeof stepSchema>[],
+  plannedContext: ReturnType<typeof context>,
+) => {
+  const steps: Record<string, { outcome: "success" | "skipped" }> = {};
+  for (const step of producerSteps) {
+    if (step.id === undefined) {
+      continue;
+    }
+    const runs = selected(step.if ?? "true", { ...plannedContext, steps });
+    steps[step.id] = { outcome: runs ? "success" : "skipped" };
+  }
+  return steps;
+};
+
+test("a folded producer sees earlier step outcomes and rejects unknown ones", () => {
+  const plannedContext = context("push", true, heavyPlan);
+  const checkout = { id: "checkout" };
+  const retry = {
+    id: "checkout-retry",
+    if: `\${{ !cancelled() && steps.checkout.outcome != 'success' }}`,
+  };
+  expect(producerOutcomes([checkout, retry], plannedContext)).toEqual({
+    checkout: { outcome: "success" },
+    "checkout-retry": { outcome: "skipped" },
+  });
+  expect(() => producerOutcomes([retry, checkout], plannedContext)).toThrow(
+    `Unresolved heavy-plan expression: ${retry.if}`,
+  );
+});
+
 test("heavy scope selection plans full suites with runnable folded producers even on an empty main diff", () => {
   const scope = workflow.jobs["ci-plan"]?.steps?.find(
     ({ name }) => name === "Check changed file scope",
@@ -833,22 +865,7 @@ test("heavy scope selection plans full suites with runnable folded producers eve
         expect(selected(producer.if, plannedContext), `${event}/${job}`).toBe(
           true,
         );
-        const steps = Object.fromEntries(
-          (producer.steps ?? []).flatMap((step) =>
-            step.id === undefined
-              ? []
-              : [
-                  [
-                    step.id,
-                    {
-                      outcome: selected(step.if ?? "true", plannedContext)
-                        ? "success"
-                        : "skipped",
-                    },
-                  ],
-                ],
-          ),
-        );
+        const steps = producerOutcomes(producer.steps ?? [], plannedContext);
         for (const [suite, suiteScope] of Object.entries(suites)) {
           expect(outputs[suiteScope], `${event}/${suite}`).toBe("true");
           const expression = producer.outputs[suite];

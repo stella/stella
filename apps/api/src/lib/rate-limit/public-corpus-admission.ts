@@ -14,7 +14,21 @@ type AdmissionRequest = {
   signal: AbortSignal;
 };
 
+export type AdmissionRefusal = {
+  class: AdmissionClass;
+  reason:
+    "aborted" | "deadline" | "no_wait" | "queue_full" | "class_queue_full";
+  blockedBy: "client" | "class" | "total" | "none";
+  classActive: number;
+  totalActive: number;
+  classWaiting: number;
+  totalWaiting: number;
+  capacity: number;
+  totalCapacity: number;
+};
+
 type PublicCorpusAdmissionOptions = {
+  onRefusal: (refusal: AdmissionRefusal) => void;
   capacityOf: (routeClass: AdmissionClass) => number;
   totalCapacity: number;
   /** Waiters beyond this are refused at once, so a burst cannot pile up. */
@@ -41,6 +55,7 @@ type Waiter = {
  * slot per class, never all of them, while others wait.
  */
 export const createPublicCorpusAdmission = ({
+  onRefusal,
   capacityOf,
   totalCapacity,
   maxWaiters,
@@ -54,10 +69,30 @@ export const createPublicCorpusAdmission = ({
   const clientKey = (routeClass: AdmissionClass, client: string) =>
     `${routeClass}\u0000${client}`;
 
-  const hasRoom = (routeClass: AdmissionClass, client: string) =>
-    (classActive.get(routeClass) ?? 0) < capacityOf(routeClass) &&
-    totalActive < totalCapacity &&
-    (clientActive.get(clientKey(routeClass, client)) ?? 0) === 0;
+  // Report the narrowest binding limit. The counts also show simultaneous
+  // class and total saturation without retaining a client identifier.
+  const blocker = (
+    routeClass: AdmissionClass,
+    client: string,
+  ): AdmissionRefusal["blockedBy"] => {
+    if (clientActive.has(clientKey(routeClass, client))) {
+      return "client";
+    }
+    if ((classActive.get(routeClass) ?? 0) >= capacityOf(routeClass)) {
+      return "class";
+    }
+    return totalActive >= totalCapacity ? "total" : "none";
+  };
+
+  const waitingFor = (routeClass: AdmissionClass) => {
+    let count = 0;
+    for (const waiter of waiters) {
+      if (waiter.routeClass === routeClass) {
+        count += 1;
+      }
+    }
+    return count;
+  };
 
   const adjust = (routeClass: AdmissionClass, client: string, by: number) => {
     const key = clientKey(routeClass, client);
@@ -90,7 +125,10 @@ export const createPublicCorpusAdmission = ({
     let index = 0;
     while (index < waiters.length) {
       const waiter = waiters[index];
-      if (waiter !== undefined && hasRoom(waiter.routeClass, waiter.client)) {
+      if (
+        waiter !== undefined &&
+        blocker(waiter.routeClass, waiter.client) === "none"
+      ) {
         waiters.splice(index, 1);
         waiter.admit(grant(waiter.routeClass, waiter.client));
       } else {
@@ -105,38 +143,56 @@ export const createPublicCorpusAdmission = ({
     waitMs,
     signal,
   }: AdmissionRequest): Promise<AdmissionLease | null> => {
-    if (signal.aborted) {
+    // Sample before another release changes the active counts. Waiting
+    // counts exclude the refused request, even when it was queued.
+    const refuse = (reason: AdmissionRefusal["reason"]) => {
+      onRefusal({
+        class: routeClass,
+        reason,
+        blockedBy: blocker(routeClass, client),
+        classActive: classActive.get(routeClass) ?? 0,
+        totalActive,
+        classWaiting: waitingFor(routeClass),
+        totalWaiting: waiters.length,
+        capacity: capacityOf(routeClass),
+        totalCapacity,
+      });
       return null;
+    };
+    if (signal.aborted) {
+      return refuse("aborted");
     }
-    if (hasRoom(routeClass, client)) {
+    if (blocker(routeClass, client) === "none") {
       return grant(routeClass, client);
     }
-    if (
-      waitMs <= 0 ||
-      waiters.length >= maxWaiters ||
-      waiters.filter((waiter) => waiter.routeClass === routeClass).length >=
-        classMaxWaitersOf(routeClass)
-    ) {
-      return null;
+    if (waitMs <= 0) {
+      return refuse("no_wait");
+    }
+    if (waiters.length >= maxWaiters) {
+      return refuse("queue_full");
+    }
+    if (waitingFor(routeClass) >= classMaxWaitersOf(routeClass)) {
+      return refuse("class_queue_full");
     }
     const { promise, resolve } = Promise.withResolvers<AdmissionLease | null>();
     const waiter: Waiter = { routeClass, client, admit: resolve };
-    const refuse = () => {
+    const leaveQueue = (reason: "deadline" | "aborted") => {
       const index = waiters.indexOf(waiter);
       if (index !== -1) {
         waiters.splice(index, 1);
+        resolve(refuse(reason));
       }
-      resolve(null);
     };
-    const timer = setTimeout(refuse, waitMs);
-    signal.addEventListener("abort", refuse, { once: true });
+    const abort = () => leaveQueue("aborted");
+    const timer = setTimeout(() => leaveQueue("deadline"), waitMs);
+    signal.addEventListener("abort", abort, { once: true });
     waiters.push(waiter);
     // Whichever way the wait ends, the other trigger must not fire later.
     try {
       return await promise;
     } finally {
       clearTimeout(timer);
-      signal.removeEventListener("abort", refuse);
+      signal.removeEventListener("abort", abort);
     }
   };
 

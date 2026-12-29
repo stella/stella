@@ -4,7 +4,9 @@ import { INVOICE_STATUSES } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 
 import {
+  invoiceOverpaymentTotals,
   invoicePaymentBreakdown,
+  invoicePaymentDays,
   invoicePaymentState,
   invoiceReceivableTotals,
   type InvoiceSettlement,
@@ -218,6 +220,31 @@ describe("how an issued invoice stands", () => {
   });
 });
 
+test("overpayments count only backed excess and refuse unsafe currency totals", () => {
+  const high = Number.MAX_SAFE_INTEGER;
+  const euro = { currency: "EUR", paidAmount: high, refundAmount: high };
+  const last = { currency: "EUR", paidAmount: 20, refundAmount: 1 };
+  expect(invoiceOverpaymentTotals([])).toEqual([]);
+  expect(
+    invoiceOverpaymentTotals([euro, { ...last, currency: "USD" }]),
+  ).toEqual([
+    { currency: "EUR", amountCents: cents(high) },
+    { currency: "USD", amountCents: cents(1) },
+  ]);
+  for (const invalid of [
+    [euro, last],
+    [last, euro],
+    [{ ...last, currency: "" }],
+    [{ ...last, paidAmount: high + 1 }],
+    [{ ...last, paidAmount: 0 }],
+    [{ ...last, refundAmount: 1.5 }],
+    [{ ...last, refundAmount: 0 }],
+    [{ ...last, refundAmount: -1 }],
+  ]) {
+    expect(invoiceOverpaymentTotals(invalid)).toBeNull();
+  }
+});
+
 test("receivables refuse invalid amounts and protect each currency at the safe integer limit", () => {
   const today = "2026-12-10";
   const high = {
@@ -271,5 +298,26 @@ test("payment method totals reject duplicate rows and unsafe gross amounts even 
   }
   for (const amount of [0, 0.1, max + 1, -max - 1]) {
     expect(invoicePaymentBreakdown([{ ...receipt, amount }])).toBeNull();
+  }
+});
+
+test("a second day cannot hide a duplicate or an overflowing monthly amount", () => {
+  const card = {
+    id: "p1",
+    method: "card",
+    amount: Number.MAX_SAFE_INTEGER,
+    paidOn: "2026-03-01",
+  } as const;
+  const next = { ...card, paidOn: "2026-03-02", amount: 1 };
+  expect(invoicePaymentDays([card, next])).toBeNull();
+  expect(invoicePaymentDays([card, { ...next, id: "p2" }])).toBeNull();
+  expect(invoicePaymentDays([{ ...card, amount: 1 }, next])).toBeNull();
+  for (const paidOn of [
+    "2026-02-29",
+    "2026-01-03T00:00:00Z",
+    "0000-01-03",
+    "",
+  ]) {
+    expect(invoicePaymentDays([{ ...card, paidOn }])).toBeNull();
   }
 });

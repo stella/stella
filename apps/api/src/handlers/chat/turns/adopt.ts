@@ -59,6 +59,7 @@ import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { roleForDisplay } from "@/api/lib/permission-authorization";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { flushChatThreadSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 
@@ -509,6 +510,7 @@ const adoptChatTurn = async ({
       owningAssistantMessage: checkpoint,
       recordAuditEvent: caller.recordAuditEvent,
       safeDb: caller.safeDb,
+      sender: { organizationId, role: roleForDisplay(caller.memberRole) },
       threadId,
       userId,
       workspaceId: adopted.workspaceId,

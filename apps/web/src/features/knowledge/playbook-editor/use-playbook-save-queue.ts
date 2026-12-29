@@ -74,7 +74,10 @@ export const usePlaybookSaveQueue = ({
     initialUnacknowledgedDrafts.map((draft) => ({ draft })),
   );
 
-  const queueSave = async (savedDraft: PlaybookDraft) => {
+  const queueSave = async (
+    savedDraft: PlaybookDraft,
+    shownRevision?: string,
+  ) => {
     const submission = { draft: savedDraft };
     setSubmissions((current) => [...current, submission]);
     setPendingSaveCount((count) => count + 1);
@@ -83,9 +86,10 @@ export const usePlaybookSaveQueue = ({
     const request = (async (): Promise<SaveOutcome> => {
       const before = previous === null ? null : await previous;
       const expectedUpdatedAt =
-        before?.type === "saved" && before.updatedAt !== null
+        shownRevision ??
+        (before?.type === "saved" && before.updatedAt !== null
           ? before.updatedAt
-          : tokenAtCall;
+          : tokenAtCall);
       const result = await Result.tryPromise({
         try: async () => await sendSave({ savedDraft, expectedUpdatedAt }),
         catch: (error) => error,

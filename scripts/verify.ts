@@ -31,6 +31,7 @@ import {
   planShellFormat,
   readCiShfmtVersion,
   readLocalShfmtVersion,
+  readRepositoryCheckGap,
   runFastPreflightSteps,
   uncheckedFamilies,
 } from "./verify-fast";
@@ -895,23 +896,23 @@ if (import.meta.main) {
         ...planFastPreflightSteps(diff.changedFiles, diff.base, diff.context),
         ...shellFormat.steps,
       ];
+      const gaps = [
+        ...shellFormat.gaps,
+        ...(steps.length === 0 ? [] : [readRepositoryCheckGap(repo, steps)]),
+      ];
       const unchecked = uncheckedFamilies(
         queryAffectedFamilies(diff.changedFiles),
         steps,
       );
       if (options.mode === "list") {
-        for (const line of formatFastPreflightPlan(
-          steps,
-          unchecked,
-          shellFormat.gaps,
-        )) {
+        for (const line of formatFastPreflightPlan(steps, unchecked, gaps)) {
           console.log(line);
         }
       } else {
         process.exitCode = await runFastPreflightSteps({
           steps,
           unchecked,
-          gaps: shellFormat.gaps,
+          gaps,
           run: createFastPreflightRunner(repo),
           concurrency: options.concurrency ?? defaultVerifyConcurrency(),
         });

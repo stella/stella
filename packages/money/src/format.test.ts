@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { cents } from "./cents";
+import { currencyMinorUnitDigits, formatMoneyCents } from "./display";
 import {
-  currencyMinorUnitDigits,
   formatLocaleDecimalInput,
   formatLocaleMinorUnitsInput,
-  formatMoneyCents,
   type LocaleAmountParseError,
   parseLocaleDecimal,
   parseLocaleMinorUnits,

@@ -241,6 +241,16 @@ const emptyProviderStream = async function* () {
   // The contract probes only need the adapter to issue its SDK request.
 };
 
+/** One empty answer, finished: the Mistral adapter throws on a stream that
+ *  ends without a finish reason. */
+const finishedMistralStream = async function* () {
+  yield {
+    id: "completion-1",
+    model: "mistral-large-latest",
+    choices: [{ index: 0, delta: { content: "" }, finish_reason: "stop" }],
+  };
+};
+
 const consumeProviderStream = async (
   stream: AsyncIterable<unknown>,
 ): Promise<void> => {
@@ -630,7 +640,7 @@ const providerRequestProbes: ProviderRequestProbe[] = [
       let request: unknown;
       Reflect.set(adapter, "fetchRawMistralStream", (payload: unknown) => {
         request = payload;
-        return emptyProviderStream();
+        return finishedMistralStream();
       });
       await consumeProviderStream(
         adapter.chatStream({
@@ -2176,7 +2186,7 @@ describe("chat tool schemas", () => {
     let request: unknown;
     Reflect.set(adapter, "fetchRawMistralStream", (payload: unknown) => {
       request = payload;
-      return emptyProviderStream();
+      return finishedMistralStream();
     });
     const inputSchema = {
       type: "object",

@@ -337,8 +337,8 @@
       "behaviour": "Stop reloads the thread from what the server stored, so a tool call the stopped turn left running does not keep the page busy.",
       "status": "active",
       "file": "../web/src/features/chat/chat-runtime.ts",
-      "search": "      setSnapshot({ turnAbandoned: true });\n      reloadThread();",
-      "replace": "      setSnapshot({ turnAbandoned: true });",
+      "search": "    if (turnWasActive) {\n      setSnapshot({ turnAbandoned: true });\n      reloadThread();",
+      "replace": "    if (turnWasActive) {\n      setSnapshot({ turnAbandoned: true });",
       "scenario": {
         "file": "../web/src/components/chat/recorded-conversations.dom.test.tsx",
         "test": "stop-mid-stream shows what the server stored, live and in a second tab"
@@ -879,7 +879,7 @@
       "behaviour": "A stream that ends without the provider stating why it stopped reads as unfinished, not as a finished answer.",
       "status": "active",
       "file": "src/lib/chat/provider-stop-reasons.ts",
-      "search": "    return \"unfinished\";",
+      "search": "    return WITHOUT_STOP_REASON[provider];",
       "replace": "    return \"ended\";",
       "scenario": {
         "file": "src/lib/chat/provider-stop-reasons.test.ts",

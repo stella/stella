@@ -72,7 +72,9 @@ mod windows_hold_key;
 #[cfg(target_os = "windows")]
 pub use hold_key_edges::EscapeClaim;
 #[cfg(target_os = "windows")]
-pub use windows_hold_key::{HoldKeyListener, HoldKeyUnsupported, listen_for_hold_key};
+pub use windows_hold_key::{
+  HoldKeyListener, HoldKeyUnsupported, listen_for_hold_key, mouse_pressed,
+};
 
 #[cfg(target_os = "macos")]
 mod idle_sleep;
@@ -158,7 +160,7 @@ pub use system_permissions::{
 #[cfg(target_os = "macos")]
 mod input_count;
 #[cfg(target_os = "macos")]
-pub use input_count::{InputCount, input_count};
+pub use input_count::{InputCount, input_count, pointer_count};
 
 #[cfg(target_os = "macos")]
 mod text_input;

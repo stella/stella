@@ -1620,6 +1620,7 @@ const DetailsStep = ({
                   }
                 }}
                 value={invoiceDate}
+                yearlessDate="latest"
                 variant="field"
               />
             </div>

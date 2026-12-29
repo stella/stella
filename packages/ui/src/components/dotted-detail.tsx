@@ -69,7 +69,7 @@ export const DottedDetail = ({
   <Popover>
     <PopoverTrigger
       className={cn(
-        "text-foreground-strong-muted hover:text-foreground focus-visible:text-foreground data-popup-open:text-foreground relative max-w-full cursor-pointer text-start tracking-[inherit] [font:inherit]",
+        "relative max-w-full cursor-pointer text-start tracking-[inherit] text-inherit [font:inherit]",
         DOTTED_DETAIL_RULE_CLASS,
         TOUCH_TARGET_CLASS,
       )}
@@ -84,7 +84,7 @@ export const DottedDetail = ({
     <PopoverPanel
       align="start"
       className="w-80 max-w-(--available-width)"
-      contentClassName="gap-1 text-start select-text"
+      contentClassName="gap-1 text-start wrap-anywhere select-text"
       data-slot={`${slot}-card`}
       padding="md"
       sideOffset={6}

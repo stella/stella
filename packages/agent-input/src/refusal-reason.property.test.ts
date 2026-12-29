@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { COUNTRY_ALPHA3_BY_CODE, COUNTRY_CODES } from "@stll/country-codes";
 import { assertProperty } from "@stll/property-testing";
@@ -44,8 +44,8 @@ const separatorFree = (value: string): string =>
   value.toLowerCase().replaceAll(/[\s_.-]+/gu, "");
 
 describe("closed values read across word separators", () => {
-  test("an allowed value rewritten in another separator convention reads as that value", () => {
-    assertProperty(
+  test("an allowed value rewritten in another separator convention reads as that value", async () => {
+    await assertProperty(
       "an allowed value rewritten in another separator convention reads as that value",
       fc.property(
         fc.uniqueArray(identifierArb, { minLength: 1, maxLength: 5 }),
@@ -72,8 +72,8 @@ describe("closed values read across word separators", () => {
     );
   });
 
-  test("two allowed values that differ only by separators ask instead of picking one", () => {
-    assertProperty(
+  test("two allowed values that differ only by separators ask instead of picking one", async () => {
+    await assertProperty(
       "two allowed values that differ only by separators ask instead of picking one",
       fc.property(
         fc.array(wordArb, { minLength: 2, maxLength: 4 }),
@@ -95,12 +95,14 @@ const regionArb = fc.constantFrom(...COUNTRY_CODES);
 const languageSubtagArb = fc.oneof(
   fc.stringMatching(/^[a-z]{2}$/u),
   fc.constantFrom("cs", "sk", "de", "en", "fr", "nl", "nb", "no", "sv", "pt"),
+  // Ukrainian: `uk` is only a spelling of the United Kingdom, whose code is GB.
+  fc.constant("uk"),
   fc.constantFrom("in", "iw", "ji", "mo", "und", "alb", "bih", "geo", "cze"),
 );
 
 describe("one country, however a model spells it", () => {
-  test("a region's code and a one-item list read as the same country", () => {
-    assertProperty(
+  test("a region's code and a one-item list read as the same country", async () => {
+    await assertProperty(
       "a region's code and a one-item list read as the same country",
       fc.property(regionArb, (region) => {
         const expected = COUNTRY_ALPHA3_BY_CODE[region];
@@ -121,8 +123,8 @@ describe("one country, however a model spells it", () => {
     );
   });
 
-  test("a language tag reads as its region only where CLDR has the two agree", () => {
-    assertProperty(
+  test("a language tag reads as its region only where CLDR has the two agree", async () => {
+    await assertProperty(
       "a language tag reads as its region only where CLDR has the two agree",
       fc.property(
         languageSubtagArb,
@@ -148,8 +150,12 @@ describe("one country, however a model spells it", () => {
             named.ok &&
             home.language === language &&
             named.value.alpha2 === home.region;
+          const code = language.toUpperCase();
+          const isCountryCode =
+            named.ok &&
+            (named.value.alpha2 === code || named.value.alpha3 === code);
           const namesAnother =
-            named.ok && named.value.alpha3 !== expected && !isHomeTag;
+            isCountryCode && named.value.alpha3 !== expected && !isHomeTag;
           if (canonical && agrees && !namesAnother) {
             expect(read).toMatchObject({
               ok: true,
@@ -164,8 +170,15 @@ describe("one country, however a model spells it", () => {
     );
   });
 
-  test("no input containing a negation word reads as a country", () => {
-    assertProperty(
+  test("the tag of Ukrainian in Ukraine reads as Ukraine", () => {
+    expect(normalizeCountry("uk-UA")).toMatchObject({
+      ok: true,
+      value: { alpha3: "UKR" },
+    });
+  });
+
+  test("no input containing a negation word reads as a country", async () => {
+    await assertProperty(
       "no input containing a negation word reads as a country",
       fc.property(
         fc.constantFrom(...COUNTRY_NEGATION_WORDS),
@@ -204,8 +217,8 @@ describe("one country, however a model spells it", () => {
     expect(negated).toEqual([]);
   });
 
-  test("two different countries in one input ask with both named", () => {
-    assertProperty(
+  test("two different countries in one input ask with both named", async () => {
+    await assertProperty(
       "two different countries in one input ask with both named",
       fc.property(
         regionArb,
@@ -259,9 +272,9 @@ const placeholderArb = fc
   );
 
 describe("a placeholder in a closed property", () => {
-  test("a placeholder reads as left out only where the property declares that absence means no filter", () => {
+  test("a placeholder reads as left out only where the property declares that absence means no filter", async () => {
     const CURSOR_KEYWORD = "x-test-cursor";
-    assertProperty(
+    await assertProperty(
       "a placeholder reads as left out only where the property declares that absence means no filter",
       fc.property(
         fc.record({
@@ -389,8 +402,8 @@ describe("a placeholder in a closed property", () => {
     }
   });
 
-  test("a placeholder in a no-filter property of a read is left out, and asked about where required", () => {
-    assertProperty(
+  test("a placeholder in a no-filter property of a read is left out, and asked about where required", async () => {
+    await assertProperty(
       "a placeholder in a no-filter property of a read is left out, and asked about where required",
       fc.property(
         fc.constantFrom(...Object.keys(OPTIONAL_KINDS)),
@@ -430,8 +443,8 @@ describe("a placeholder in a closed property", () => {
     );
   });
 
-  test("every issue a schema walk reports carries a closed reason", () => {
-    assertProperty(
+  test("every issue a schema walk reports carries a closed reason", async () => {
+    await assertProperty(
       "every issue a schema walk reports carries a closed reason",
       fc.property(
         fc.dictionary(

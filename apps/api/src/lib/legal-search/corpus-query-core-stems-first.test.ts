@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { stemSlovakUpstream } from "@stll/legal-morphology/slovak";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
@@ -80,8 +80,8 @@ test("corpus-query-core-stems-first/exact Slovak queries retain primary and fait
 
 test(
   "corpus-query-core-stems-first/budget-and-typed-surface-preserved",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "corpus-query-core-stems-first/budget-and-typed-surface-preserved",
       fc.property(
         fc.array(
@@ -150,8 +150,8 @@ test(
 
 test(
   "corpus-query-core-stems-first/off and missing-legacy-fields stay byte-identical",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "corpus-query-core-stems-first/off and missing-legacy-fields stay byte-identical",
       fc.property(
         fc.array(

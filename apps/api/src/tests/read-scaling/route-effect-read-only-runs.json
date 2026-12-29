@@ -29,6 +29,8 @@
   "GET /v1/skill-builds/threads/:threadId",
   "GET /v1/skills/:skillId/draft",
   "GET /v1/skills/:skillId/draft/files/:fileId",
+  "GET /v1/skills/:skillId/share",
+  "GET /v1/skills/access/list",
   "GET /v1/workspaces",
   "GET /v1/workspaces/:workspaceId/events",
   "POST /v1/case/decisions/quotes/verify",

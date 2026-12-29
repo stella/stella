@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -53,8 +53,8 @@ const passageText = fc
   );
 
 describe("pdf-passage source citation hrefs", () => {
-  test("chat source citation: pdf-passage href round-trips its quote", () => {
-    assertProperty(
+  test("chat source citation: pdf-passage href round-trips its quote", async () => {
+    await assertProperty(
       "chat source citation: pdf-passage href round-trips its quote",
       fc.property(passageText, (text) => {
         const target = { ...identity, type: "pdf-passage" as const, text };

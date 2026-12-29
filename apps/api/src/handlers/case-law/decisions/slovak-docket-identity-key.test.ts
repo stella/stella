@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import { assertProperty } from "@stll/property-testing";
@@ -31,8 +31,8 @@ const constitutionalSpelling = fc.record({
  * (`plus 5/98` is prose), while ingestion, reading case numbers rather than
  * reader input, also folds a glued `IIÚS 5/98`.
  */
-test("a Slovak Constitutional Court docket keys as ingestion stores it", () => {
-  assertProperty(
+test("a Slovak Constitutional Court docket keys as ingestion stores it", async () => {
+  await assertProperty(
     "a Slovak Constitutional Court docket keys as ingestion stores it",
     fc.property(
       constitutionalSpelling,
@@ -61,8 +61,8 @@ test("a Slovak Constitutional Court docket keys as ingestion stores it", () => {
  * stored spelling must be the lookup's key, or the row is unreachable by its
  * own docket.
  */
-test("a Slovak Constitutional Court docket stored in any accepted spelling is found by its formatted query", () => {
-  assertProperty(
+test("a Slovak Constitutional Court docket stored in any accepted spelling is found by its formatted query", async () => {
+  await assertProperty(
     "a Slovak Constitutional Court docket stored in any accepted spelling is found by its formatted query",
     fc.property(
       constitutionalSpelling,

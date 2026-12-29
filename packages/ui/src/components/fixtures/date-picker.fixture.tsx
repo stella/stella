@@ -66,6 +66,7 @@ const DatePickerFixture = () => {
         <FieldLabel id="field-label">Date</FieldLabel>
         <DatePickerPopover
           id="field"
+          yearlessDate="next"
           labelledBy="field-label"
           editable
           variant="field"
@@ -78,6 +79,7 @@ const DatePickerFixture = () => {
         <FieldLabel id="empty-field-label">Until</FieldLabel>
         <DatePickerPopover
           id="empty-field"
+          yearlessDate={formDate ? { onOrAfter: formDate } : "nearest"}
           labelledBy="empty-field-label"
           editable
           variant="field"
@@ -124,6 +126,19 @@ const DatePickerFixture = () => {
         onChange={noop}
         size="touch"
         value="2026-03-05"
+      />
+      <DateRangeFilter
+        editable
+        variant="field"
+        locale="en-US"
+        yearlessDate="nearest"
+        getToday={() => "2026-01-10"}
+        from="2026-09-01"
+        fromLabel="Period start"
+        to={null}
+        toLabel="Period end"
+        onFromChange={noop}
+        onToChange={noop}
       />
     </main>
   );

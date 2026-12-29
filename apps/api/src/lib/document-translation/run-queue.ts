@@ -50,7 +50,6 @@ import { BullMqWorker, createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { requeueDeterministicJob } from "@/api/lib/bullmq-requeue";
 import type { RequeueableQueue } from "@/api/lib/bullmq-requeue";
-import { decryptContent } from "@/api/lib/content-encryption";
 import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
@@ -77,6 +76,7 @@ import type {
   DocumentTranslationRunStatus,
 } from "@/api/lib/document-translation/contract";
 import { mapDeepLCommentTranslations } from "@/api/lib/document-translation/deepl-comments";
+import { readDeepLCredential } from "@/api/lib/document-translation/deepl-credential";
 import {
   applyDocxCommentPolicy,
   type DocxCommentTranslationUnit,
@@ -539,15 +539,10 @@ const loadDeepLApiKey = async (
   if (Result.isError(settings)) {
     return Result.err("provider_unavailable");
   }
-  const ciphertext = settings.value?.deeplApiKeyEncrypted;
-  const iv = settings.value?.deeplApiKeyIv;
-  if (!ciphertext || !iv) {
-    return Result.err("provider_unavailable");
-  }
-  const decrypted = await Result.tryPromise({
-    try: async () => await decryptContent(actor.organizationId, ciphertext, iv),
-    catch: (cause) => cause,
-  });
+  const decrypted = await readDeepLCredential(
+    actor.organizationId,
+    settings.value,
+  );
   if (Result.isError(decrypted)) {
     captureError(
       decrypted.error,
@@ -558,7 +553,9 @@ const loadDeepLApiKey = async (
     );
     return Result.err("provider_unavailable");
   }
-  return Result.ok(decrypted.value);
+  return decrypted.value === null
+    ? Result.err("provider_unavailable")
+    : Result.ok(decrypted.value);
 };
 
 const translateCommentsWithAI = async (

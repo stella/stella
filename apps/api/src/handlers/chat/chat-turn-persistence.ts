@@ -254,14 +254,23 @@ export class ChatTurnStopRequestedError extends TaggedError(
 }> {}
 
 /**
+ * How an execution lost its turn: another execution or the reaper settled it
+ * first, and that outcome stands (`settled-elsewhere`); or the chat was
+ * deleted with the turn, or is no longer the sender's to write, and there is
+ * nothing to store the turn in (`chat-gone`).
+ */
+export type ChatTurnLoss = "chat-gone" | "settled-elsewhere";
+
+/**
  * A settlement transaction's err when its execution no longer owns its
- * turn: another execution or the reaper settled it first, so the transaction
- * rolls back and that outcome stands. It is how the ownership fence refuses a
- * stale owner, never a defect of the owner that meets it.
+ * turn, for the reason `loss` names; the transaction rolls back. It is how
+ * the ownership fence refuses a stale owner, never a defect of the owner that
+ * meets it.
  */
 export class ChatTurnNotOwnedError extends TaggedError(
   "ChatTurnNotOwnedError",
 )<{
+  loss: ChatTurnLoss;
   message: string;
 }> {}
 

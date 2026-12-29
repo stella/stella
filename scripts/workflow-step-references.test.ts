@@ -9,8 +9,9 @@ import { flattenWorkflowSteps } from "./workflow-steps";
 // reference must name a step declared in the same job or composite action.
 
 const ROOT = path.resolve(import.meta.dir, "..");
-// The step context only: `needs.steps.outputs` names a job called "steps".
-const STEP_REFERENCE = /(?<![\w.-])steps\.([A-Za-z_][\w-]*)\./gu;
+// The step context only: `needs.steps.outputs` names a job called "steps". An
+// id takes any character here, so a malformed one is a missing step too.
+const STEP_REFERENCE = /(?<![\w.-])steps\.([^\s.*'"()[\]]+)\./gu;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -107,6 +108,25 @@ describe("workflow step references", () => {
     };
     expect(danglingStepReferences("deploy.yml", workflow)).toEqual([
       "deploy.yml: job promote: steps.current names no step in this scope",
+    ]);
+  });
+
+  test("reports a malformed step id", () => {
+    const workflow = {
+      jobs: {
+        build: {
+          steps: [
+            { id: "shared-actions", run: "true" },
+            {
+              if: `\${{ steps.shared/actions.outcome != 'success' }}`,
+              run: "true",
+            },
+          ],
+        },
+      },
+    };
+    expect(danglingStepReferences("ci.yml", workflow)).toEqual([
+      "ci.yml: job build: steps.shared/actions names no step in this scope",
     ]);
   });
 

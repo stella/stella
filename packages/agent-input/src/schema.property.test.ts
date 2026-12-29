@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -58,8 +58,8 @@ const inputArb = fc.record({
 });
 
 describe("schema normalization", () => {
-  test("normalized nested inputs are fixed points", () => {
-    assertProperty(
+  test("normalized nested inputs are fixed points", async () => {
+    await assertProperty(
       "normalized nested inputs are fixed points",
       fc.property(inputArb, (value) => {
         const first = normalizeAgentInput({ schema, value });
@@ -75,8 +75,8 @@ describe("schema normalization", () => {
     );
   });
 
-  test("integer fields accept whole numbers and their string spellings", () => {
-    assertProperty(
+  test("integer fields accept whole numbers and their string spellings", async () => {
+    await assertProperty(
       "integer fields accept whole numbers and their string spellings",
       fc.property(fc.integer(), (value) => {
         for (const spelling of [value, String(value)]) {
@@ -92,8 +92,8 @@ describe("schema normalization", () => {
     );
   });
 
-  test("integer fields reject fractional numbers", () => {
-    assertProperty(
+  test("integer fields reject fractional numbers", async () => {
+    await assertProperty(
       "integer fields reject fractional numbers",
       fc.property(
         fc.double({ min: -1_000_000, max: 1_000_000, noNaN: true }),
@@ -135,8 +135,8 @@ describe("the declared list of strings", () => {
   };
   const stringsArb = fc.array(fc.string(), { maxLength: 8 });
 
-  test("a string or a list reads the same declared and undeclared", () => {
-    assertProperty(
+  test("a string or a list reads the same declared and undeclared", async () => {
+    await assertProperty(
       "a string or a list reads the same declared and undeclared",
       fc.property(
         fc.oneof(
@@ -154,8 +154,8 @@ describe("the declared list of strings", () => {
     );
   });
 
-  test("a declared list refuses what is neither a string nor a list", () => {
-    assertProperty(
+  test("a declared list refuses what is neither a string nor a list", async () => {
+    await assertProperty(
       "a declared list refuses what is neither a string nor a list",
       fc.property(fc.jsonValue(), (value) => {
         fc.pre(typeof value !== "string" && !Array.isArray(value));

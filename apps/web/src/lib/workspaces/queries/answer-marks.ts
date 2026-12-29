@@ -1,6 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
+import {
+  askAgainOnce,
+  keepAnswerOnRefusal,
+} from "@/lib/ai-execution/background-read";
+import type { AskAgain } from "@/lib/ai-execution/background-read";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -24,11 +29,14 @@ export const answerMarksKeys = {
     ["answer-marks-refresh", workspaceId, justificationId] as const,
 };
 
+type AnswerMarksAsked = AskAgain & { type: "none" | "stored" | "failed" };
+
 /**
  * Asks for the marks of one answer. A model works them out, so every place
  * that wants them shares this read, and it is sent once in a session: its
- * outcome is kept, a failure included, and never goes stale. An answer that
- * is worked out again is a new answer with an id of its own.
+ * outcome is kept, a failure included, and never goes stale. Only a request
+ * the server was too busy to take is sent once more. An answer that is worked
+ * out again is a new answer with an id of its own.
  */
 export const answerMarksOptions = (
   workspaceId: string,
@@ -37,7 +45,7 @@ export const answerMarksOptions = (
   resourceQueryOptions(
     queryOptions({
       queryKey: answerMarksKeys.request(workspaceId, justificationId),
-      queryFn: finishPaidRead(async ({ client }) => {
+      queryFn: finishPaidRead(async ({ client }): Promise<AnswerMarksAsked> => {
         if (justificationId === undefined) {
           return panic("answer marks were requested without an answer");
         }
@@ -79,11 +87,18 @@ export const answerMarksOptions = (
             fingerprintKey: "answerMarksOptions:failure",
             scope: { type: "handler", handlerId: "answerMarksOptions:failure" },
           });
-          return { type: "failed" } as const;
+          return keepAnswerOnRefusal({
+            error: requested.error,
+            held: client.getQueryState(
+              answerMarksOptions(workspaceId, justificationId).queryKey,
+            ),
+            empty: { type: "failed" },
+          });
         }
         return requested.value;
       }),
       retry: false,
+      refetchInterval: askAgainOnce,
       staleTime: "static",
       gcTime: Infinity,
     }),

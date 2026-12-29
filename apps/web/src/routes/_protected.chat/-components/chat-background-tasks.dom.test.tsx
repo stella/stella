@@ -83,12 +83,12 @@ afterAll(async () => {
 });
 
 /** The chat's count line as the page renders it, between turns or not. */
-const renderCount = (generationActive: boolean) => {
+const renderCount = (generationActive: boolean, stored = true) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(queryClient);
-  return render(
+  const page = (isStored: boolean) => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <AuthenticatedUserProvider
@@ -105,13 +105,29 @@ const renderCount = (generationActive: boolean) => {
         >
           <ChatBackgroundTasks
             generationActive={generationActive}
+            stored={isStored}
             threadId={THREAD_ID}
           />
         </AuthenticatedUserProvider>
       </IntlProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page(stored));
+  return { ...view, markStored: () => view.rerender(page(true)) };
 };
+
+test("the count is read once the server stores the chat", async () => {
+  server.count = 2;
+  const view = renderCount(false, false);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(server.reads).toBe(0);
+
+  view.markStored();
+  expect(await screen.findByText("2 background tasks running")).toBeTruthy();
+  expect(server.reads).toBe(1);
+});
 
 test("a chat shows what its agent left running on a computer, whatever the chat runs on now", async () => {
   server.count = 2;

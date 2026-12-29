@@ -43,7 +43,10 @@ const CONTEXT = {
 type NativeRead = { type: "open" } | { message: string; type: "failed" };
 
 /** Renders the editor over a native side whose reads follow `native.read`. */
-const renderEditor = async (native: { read: NativeRead }) => {
+const renderEditor = async (
+  native: { read: NativeRead },
+  reactStrictMode = false,
+) => {
   const reports: unknown[] = [];
   mockIPC(
     async (command, payload) => {
@@ -65,12 +68,55 @@ const renderEditor = async (native: { read: NativeRead }) => {
     <DesktopIntlProvider language="en" messages={defaultMessages}>
       <ClipboardEditorWindow />
     </DesktopIntlProvider>,
+    { reactStrictMode },
   );
   await act(async () => {
     await Promise.resolve();
   });
   return { ...view, reports };
 };
+
+test("opening from a focused launcher button gives the clip text the keyboard", async () => {
+  const launcher = render(<button type="button">Open clip</button>);
+  const button = launcher.getByRole("button");
+  button.focus();
+  expect(document.activeElement === button).toBe(true);
+
+  const view = await renderEditor({ read: { type: "open" } });
+  const body = await view.findByRole("textbox", {
+    name: defaultMessages.clipboard.clipText,
+  });
+  expect(document.activeElement === body).toBe(true);
+});
+
+test("reattaching the clip body leaves the caret in the chosen name field", async () => {
+  // Choose Name between the first focus and Strict Mode replaying the ref.
+  const visits: string[] = [];
+  const chooseName = ({ target }: FocusEvent) => {
+    if (!(target instanceof HTMLElement)) {
+      return;
+    }
+    if (Object.hasOwn(target.dataset, "clipboardEditorName")) {
+      visits.push("name");
+    } else if (target.getAttribute("contenteditable") === "true") {
+      visits.push("body");
+      if (visits.length === 1) {
+        document
+          .querySelector<HTMLInputElement>("[data-clipboard-editor-name]")
+          ?.focus();
+      }
+    }
+  };
+  document.addEventListener("focusin", chooseName);
+  try {
+    const view = await renderEditor({ read: { type: "open" } }, true);
+    const name = await view.findByDisplayValue(CONTEXT.item.name);
+    expect(visits).toEqual(["body", "name"]);
+    expect(document.activeElement === name).toBe(true);
+  } finally {
+    document.removeEventListener("focusin", chooseName);
+  }
+});
 
 const loadError = defaultMessages.clipboard.errorReadHistory;
 

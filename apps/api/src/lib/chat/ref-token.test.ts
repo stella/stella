@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
@@ -139,8 +139,8 @@ describe("the ref context of an answer several runs wrote", () => {
           workspaceScope,
         };
 
-  test("a continued answer names each matter its runs read once", () => {
-    assertProperty(
+  test("a continued answer names each matter its runs read once", async () => {
+    await assertProperty(
       "a continued answer names each matter its runs read once",
       fc.property(read, fc.array(run, { maxLength: 5 }), (first, later) => {
         let ofParts = contextOf(0, first);

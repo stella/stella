@@ -1,4 +1,4 @@
-import { currencyMinorUnitDigits, toMajorUnits } from "@stll/money";
+import { toMajorUnitsText } from "@stll/money";
 
 /**
  * A stored amount as the plain decimal string an export file carries.
@@ -12,7 +12,4 @@ import { currencyMinorUnitDigits, toMajorUnits } from "@stll/money";
 export const exportAmountText = (
   amountCents: number,
   currency: string,
-): string =>
-  toMajorUnits({ amountCents, currency }).toFixed(
-    currencyMinorUnitDigits(currency),
-  );
+): string => toMajorUnitsText({ amountCents, currency });

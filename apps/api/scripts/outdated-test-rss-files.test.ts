@@ -12,7 +12,9 @@ import path from "node:path";
 import {
   filesChangedSince,
   outdatedTestRssFiles,
+  PLANNED_FILE_SECONDS,
 } from "./outdated-test-rss-files";
+import { TEST_BATCH_KIND } from "./test-batch-plan";
 
 const row = (runId: string) => ({
   peakMb: 42,
@@ -54,6 +56,7 @@ test("a file is outdated without a row or when it changed since its own run", ()
         },
       },
       changedSince: (commit) => changes.get(commit) ?? new Map(),
+      kindOf: () => TEST_BATCH_KIND.regular,
     }),
   ).toEqual({
     selected: ["src/new.test.ts", "src/early.test.ts"],
@@ -88,11 +91,36 @@ test("a run with too many files takes those without a row, then the longest chan
             ]
           : [[d, 20]],
       ),
+    kindOf: () => TEST_BATCH_KIND.regular,
   };
-  expect(outdatedTestRssFiles({ ...options, limit: 3 })).toEqual({
+  expect(
+    outdatedTestRssFiles({
+      ...options,
+      seconds: 3 * PLANNED_FILE_SECONDS.regular,
+    }),
+  ).toEqual({
     selected: [c, e, b],
     waiting: [d, a],
   });
+});
+
+test("a run takes fewer files when they need a database", () => {
+  const files = Array.from({ length: 900 }, (_, i) => `src/${i}.test.ts`);
+  const options = {
+    files,
+    table: { runs: {}, files: {} },
+    changedSince: () => new Map<string, number>(),
+  };
+  const { db, regular } = TEST_BATCH_KIND;
+  expect(
+    outdatedTestRssFiles({ ...options, kindOf: () => regular }).waiting,
+  ).toEqual([]);
+  const { selected, waiting } = outdatedTestRssFiles({
+    ...options,
+    kindOf: () => db,
+  });
+  expect(selected).toEqual(files.slice(0, 200));
+  expect(waiting).toEqual(files.slice(200));
 });
 
 test("changes since a commit are read from the whole history after it", () => {

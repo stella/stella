@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
@@ -157,8 +157,8 @@ test("a search hit preserves each language version's reference type", () => {
   expect(response.hits.at(0)?.languageAlternates).toMatchObject(references);
 });
 
-test("case-law search envelopes bound Unicode and every nested collection", () => {
-  assertProperty(
+test("case-law search envelopes bound Unicode and every nested collection", async () => {
+  await assertProperty(
     "case-law search envelopes bound Unicode and every nested collection",
     fc.property(
       fc.array(

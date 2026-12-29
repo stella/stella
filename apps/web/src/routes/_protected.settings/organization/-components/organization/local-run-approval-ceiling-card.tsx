@@ -5,6 +5,7 @@ import {
   CHAT_LOCAL_RUN_APPROVAL_CEILINGS,
   type ChatLocalRunApprovalCeiling,
 } from "@stll/api-contract/chat-run-target";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import {
   Select,
   SelectItem,
@@ -125,12 +126,20 @@ export const LocalRunApprovalCeilingCard = ({
     },
   });
 
+  const detail = t("settings.organization.localRuns.description");
   return (
     <SettingsRow
       control="fill"
       description={t(LOCAL_RUN_PERMISSION_KEYS[selected].description)}
       id={LOCAL_RUN_CEILING_ROW_ID}
-      title={t("settings.organization.localRuns.title")}
+      title={
+        <DottedDetail
+          title={t("settings.organization.localRuns.title")}
+          detail={detail}
+        >
+          {t("settings.organization.localRuns.title")}
+        </DottedDetail>
+      }
     >
       <Select
         disabled={!canEdit || mutation.isPending}

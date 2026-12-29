@@ -2734,7 +2734,7 @@ export const EN_SEED_CONTENT = {
       firstCriticalCitation,
       secondCriticalCitation,
     }) =>
-      `Here is the exposure by counterparty. ${share} of the contract value in the data room (${consentValue} of ${totalValue}) sits with the ${countWord(consentCount)} counterparties that need consent or termination review, led by the ${countWord(criticalCount)} Critical agreements: ${firstCriticalCitation} and ${secondCriticalCitation}.`,
+      `${share} of the contract value in the data room (${consentValue} of ${totalValue}) sits with the ${countWord(consentCount)} counterparties that need consent or termination review, led by the ${countWord(criticalCount)} Critical agreements: ${firstCriticalCitation} and ${secondCriticalCitation}.`,
     thirdAnswerFollowUp: ({ confirmNames, consentCount }) =>
       `Next: confirm the consent position with ${confirmNames}, then draft the consent requests for the ${countWord(consentCount)} counterparties under review.`,
     recap: ({ consentNames, confirmNames }) =>

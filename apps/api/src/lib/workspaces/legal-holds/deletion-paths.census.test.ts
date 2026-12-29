@@ -177,6 +177,7 @@ const CHAT_OWNED_BY_TYPE = {
   chatSubagentRuns: true,
   chatThreadCompactions: true,
   chatThreadNames: true,
+  chatThreadPlaceholders: true,
   chatThreadReaderStates: true,
   chatThreadSearchDocuments: true,
   chatThreadSearchPreviewPassages: true,

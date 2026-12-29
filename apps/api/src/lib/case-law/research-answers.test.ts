@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { CASE_LAW_RESEARCH_ANSWER_TYPES } from "@stll/api-contract";
@@ -25,8 +25,8 @@ const passage = fc.record({
 });
 
 describe("selecting passages within a budget", () => {
-  test("stays within budget, keeps order, and cites each anchor once", () => {
-    assertProperty(
+  test("stays within budget, keeps order, and cites each anchor once", async () => {
+    await assertProperty(
       "stays within budget, keeps order, and cites each anchor once",
       fc.property(
         fc.array(passage, { maxLength: 40 }),
@@ -269,8 +269,8 @@ const CONTENT_BY_KIND = {
 >;
 
 describe("a decision that does not state the answer", () => {
-  test("is not_stated for every kind, with the run's reasoning kept", () => {
-    assertProperty(
+  test("is not_stated for every kind, with the run's reasoning kept", async () => {
+    await assertProperty(
       "is not_stated for every kind, with the run's reasoning kept",
       fc.property(
         fc.constantFrom(...CASE_LAW_RESEARCH_ANSWER_TYPES),
@@ -348,7 +348,7 @@ describe("parsing the model's answers", () => {
     expect(parsed.outcome.rationale.length).toBeLessThanOrEqual(600);
   });
 
-  test("every question ends answered, not stated or failed, whatever the model returns", () => {
+  test("every question ends answered, not stated or failed, whatever the model returns", async () => {
     const scenario = fc
       .uniqueArray(fc.uuid(), { minLength: 1, maxLength: 6 })
       .chain((columnIds) =>
@@ -368,7 +368,7 @@ describe("parsing the model's answers", () => {
         ),
       );
 
-    assertProperty(
+    await assertProperty(
       "every question ends answered, not stated or failed, whatever the model returns",
       fc.property(scenario, ([columnIds, output]) => {
         const asked = columnIds.map((columnId) => question(columnId, yesNo));

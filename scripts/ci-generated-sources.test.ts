@@ -848,7 +848,7 @@ test("API boot entry points prepare capability runtime sources before starting",
     );
   }
   expect(api.scripts["generate:runtime"]).toBe(
-    "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime",
+    'bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && ([ -n "$TURBO_HASH" ] || bun --cwd=../web run generate:catalogs)',
   );
   // These start through the one script that also generates the CLI runtime.
   for (const command of ["test", "test:property", "lint", "lint:fix"]) {
