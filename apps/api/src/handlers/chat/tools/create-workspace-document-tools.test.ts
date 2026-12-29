@@ -1,85 +1,62 @@
-import { Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { panic, Result } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
+import { and, eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { compileLegalSourceDraftToDocx } from "@stll/docx-authoring/legal-source";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { validateLetterhead } from "@stll/docx-authoring/letterhead";
 import { readDocxZip } from "@stll/docx-core/zip";
 import { docxToMarkdown } from "@stll/folio-core/server";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/node";
 
 import {
-  bufferObjectCleanupIntents,
-  documentCounters,
+  auditLogs,
   entities,
-  entityVersions,
   fields,
-  pendingUploads,
-  searchProjectionRepairQueue,
+  organizationSettings,
+  workspaces,
 } from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import {
   CREATE_MATTER_DOCUMENT_TOOL_NAME,
   createCreateWorkspaceDocumentTools,
 } from "@/api/handlers/chat/tools/create-workspace-document-tools";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createAuditRecorder } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/create-from-buffer";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
+import { createFileKey } from "@/api/lib/files/utils";
 import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
+import { requestNativeExtractionRun } from "@/api/lib/search/process-extraction";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-access";
-import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
-  createScopedDbMock,
-  createSelectQueryMock,
-} from "@/api/tests/scoped-db-mock";
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-beforeEach(() => {
-  enqueueImageThumbnailOrMarkFailedMock.mockClear();
-  enqueuePdfDerivativeOrMarkFailedMock.mockClear();
-  processExtractionMock.mockClear();
-});
-
-const processExtractionMock = mock(async () => {});
-const enqueueImageThumbnailOrMarkFailedMock = mock(async () => {});
-const enqueuePdfDerivativeOrMarkFailedMock = mock(async () => {});
-
-const createEntityDependencies = {
-  broadcastWorkspaceResourceUpdated: () => undefined,
-  enqueueImageThumbnailOrMarkFailed: enqueueImageThumbnailOrMarkFailedMock,
-  enqueuePdfDerivativeOrMarkFailed: enqueuePdfDerivativeOrMarkFailedMock,
-  processExtraction: processExtractionMock,
-  enqueueEntitySearchRepairs,
-  flushEntitySearchRepairs: async () => ({ failed: 0, repaired: 0 }),
-  requestNativeExtractionRun: mock(async () => null),
-} satisfies CreateEntityFromBufferDependencies;
-
-const createEntityForTest: typeof createEntityFromBuffer = async (input) =>
-  await createEntityFromBuffer({
-    ...input,
-    dependencies: createEntityDependencies,
-  });
-
-const organizationId = toSafeId<"organization">(
-  "00000000-0000-0000-0000-000000000001",
-);
-const workspaceId = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000002",
-);
-const userId = toSafeId<"user">("00000000-0000-0000-0000-000000000003");
-const access = memberDocumentWriteAccess({ type: "create", workspaceId });
-const propertyId = toSafeId<"property">("00000000-0000-0000-0000-000000000004");
-
-const bucket = envBase.S3_BUCKET;
-let fake: FakeS3;
-
-const markdown = `# Title Heading
+const MARKDOWN = `# Title Heading
 
 Some **bold** paragraph text.
 
@@ -87,332 +64,279 @@ Some **bold** paragraph text.
 
 - one
 - two
-
-1. first
-2. second
 `;
 
-describe("createCreateWorkspaceDocumentTools", () => {
-  beforeEach(() => {
-    fake = startFakeS3();
-  });
+let database: TestDatabase;
+let ids: TestIds;
+let fake: FakeS3;
+/** The documents whose text the creation asked to have read. */
+let readingStarted: string[] = [];
 
-  afterEach(() => {
-    fake.stop();
-  });
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
 
-  const buildTx = () => {
-    let insertedFileName: string | undefined;
-    const tx = {
-      query: {
-        properties: {
-          findMany: async () => [
-            { id: propertyId, content: { type: "file" as const } },
-          ],
-        },
-        workspaces: {
-          findFirst: async () => ({ reference: null }),
-        },
-      },
-      execute: async () => [{ id: workspaceId }],
-      $count: async () => 0,
-      select: (selection: Record<string, unknown>) =>
-        "sourceId" in selection
-          ? {
-              from: () => ({
-                innerJoin: () => ({
-                  where: async () => [{ organizationId, sourceId: "entity" }],
-                }),
-              }),
-            }
-          : createSelectQueryMock([{ status: "active" }]),
-      insert: (table: unknown) => ({
-        select: (query: Promise<unknown>) => ({
-          onConflictDoUpdate: async () => {
-            if (table !== searchProjectionRepairQueue) {
-              throw new TypeError("Unexpected insert-select target");
-            }
-            await query;
-          },
-        }),
-        values: (values: { id?: string; name?: string }) => {
-          if (table === documentCounters) {
-            return {
-              onConflictDoUpdate: () => ({
-                returning: async () => [{ lastValue: 1 }],
-              }),
-            };
-          }
-          if (table === pendingUploads) {
-            return { returning: async () => [{ id: values.id }] };
-          }
-          if (table === entities) {
-            insertedFileName = values.name;
-          }
-          if (table === entityVersions) {
-            return entityVersionInsertResult(values);
-          }
-          if (table === entities || table === fields) {
-            return undefined;
-          }
-          return undefined;
-        },
-      }),
-      update: (table: unknown) => ({
-        set: () => ({
-          where: () =>
-            table === pendingUploads
-              ? { returning: async () => [{ id: "intent_1" }] }
-              : undefined,
-        }),
-      }),
-      delete: (table: unknown) => ({
-        where: async () => {
-          if (table !== bufferObjectCleanupIntents) {
-            throw new TypeError("Unexpected delete target");
-          }
-          return [];
-        },
-      }),
-    };
-    return { tx, getInsertedFileName: () => insertedFileName };
-  };
-
-  test("registers a single server-executed create_matter_document tool", () => {
-    const { tx } = buildTx();
-    const { scopedDb } = createScopedDbMock(tx, { siblingRows: [] });
-    const tools = createCreateWorkspaceDocumentTools({
-      scopedDb,
-      organizationId,
-      userId,
-      access,
-      recordAuditEvent: async () => undefined,
-      refRegistry: createChatRefRegistry(),
-      createEntityFromBuffer: createEntityForTest,
-    });
-
-    expect(Object.keys(tools)).toEqual([CREATE_MATTER_DOCUMENT_TOOL_NAME]);
-    const tool = tools[CREATE_MATTER_DOCUMENT_TOOL_NAME];
-    expect(tool.needsApproval).toBeUndefined();
-    expect(tool.execute).toBeDefined();
-  });
-
-  test("creates the entity from the rendered DOCX and returns a ref-mediated mention", async () => {
-    const { tx, getInsertedFileName } = buildTx();
-    const { scopedDb } = createScopedDbMock(tx, { siblingRows: [] });
-    const recordedAuditEvents: unknown[] = [];
-    const tools = createCreateWorkspaceDocumentTools({
-      scopedDb,
-      organizationId,
-      userId,
-      access,
-      recordAuditEvent: async (_tx, event) => {
-        recordedAuditEvents.push(event);
-      },
-      refRegistry: createChatRefRegistry(),
-      createEntityFromBuffer: createEntityForTest,
-    });
-    const execute = tools[CREATE_MATTER_DOCUMENT_TOOL_NAME].execute;
-    if (!execute) {
-      throw new Error("create_matter_document must be server-executed");
-    }
-
-    const result = await execute(
-      { title: "Loan Agreement", markdown },
-      asTestRaw<Parameters<typeof execute>[1]>({}),
-    );
-
-    expect(getInsertedFileName()).toBe("Loan Agreement.docx");
-    // Exactly one object landed, tenant-scoped and typed as a DOCX, and it is
-    // the rendered document rather than an empty placeholder.
-    expect(fake.requests.map(({ method }) => method)).toEqual(["PUT"]);
-    const [storedKey = "", stored] = [...fake.objects.entries()].at(0) ?? [];
-    expect(storedKey).toStartWith(
-      `${bucket}/${organizationId}/${workspaceId}/`,
-    );
-    expect(storedKey).toEndWith(".docx");
-    expect(stored?.contentType).toBe(DOCX_MIME_TYPE);
-    expect(await docxToMarkdown(stored?.bytes ?? new Uint8Array())).toContain(
-      "# Title Heading",
-    );
-    expect(recordedAuditEvents).toHaveLength(1);
-    expect(result).toEqual({
-      success: true,
-      fileName: "Loan Agreement.docx",
-      entityRef: "ent_1",
-      matterRef: "mat_1",
-      href: "#stella-entity-ref=ent_1",
-      mention: "[Loan Agreement.docx](#stella-entity-ref=ent_1)",
-    });
-  });
-
-  test.each([
-    { label: "off", applyLetterhead: false },
-    { label: "on by default", applyLetterhead: undefined },
-  ])(
-    "stores the requested matter document with letterhead $label",
-    async ({ applyLetterhead }) => {
-      const draft = await compileLegalSourceDraftToDocx(
-        "# Private letterhead source",
-      );
-      if (draft.status !== "ok") {
-        expect.unreachable("Expected a legal draft");
-      }
-      const docx = (
-        await validateLetterhead(new Uint8Array(draft.buffer))
-      ).unwrap();
-      const { tx } = buildTx();
-      const { scopedDb } = createScopedDbMock(tx, {
-        siblingRows: [],
-        letterhead: { docx, revision: "a" },
-      });
-      const tools = createCreateWorkspaceDocumentTools({
-        scopedDb,
-        organizationId,
-        userId,
-        access,
-        recordAuditEvent: async () => {},
-        refRegistry: createChatRefRegistry(),
-        createEntityFromBuffer: createEntityForTest,
-      });
-      const execute = tools[CREATE_MATTER_DOCUMENT_TOOL_NAME].execute;
-      if (!execute) {
-        expect.unreachable("Expected a server tool");
-      }
-      await execute(
-        {
-          title: "Loan Agreement",
-          markdown,
-          ...(applyLetterhead === false ? { applyLetterhead } : {}),
-        },
-        asTestRaw<Parameters<typeof execute>[1]>({}),
-      );
-      expect(fake.objects.size).toBe(1);
-      const stored = [...fake.objects.values()].at(0);
-      if (!stored) {
-        expect.unreachable("Expected a saved file");
-      }
-      const zip = await readDocxZip(stored.bytes);
-      const content = await zip.entry("word/document.xml")?.text();
-      expect(content).toContain("Title Heading");
-      expect(content).not.toContain("Private letterhead source");
-      expect(content?.includes("footerReference")).toBe(
-        applyLetterhead !== false,
-      );
-    },
-  );
-
-  for (const committed of [false, true]) {
-    test(`starts extraction ${committed ? "once after commit" : "never after rollback"}`, async () => {
-      const { tx } = buildTx();
-      const { scopedDb } = createScopedDbMock(tx, { siblingRows: [] });
-      const tools = createCreateWorkspaceDocumentTools({
-        scopedDb,
-        organizationId,
-        userId,
-        access,
-        recordAuditEvent: async () => {},
-        refRegistry: createChatRefRegistry(),
-        createEntityFromBuffer: createEntityForTest,
-      });
-      const execute = tools[CREATE_MATTER_DOCUMENT_TOOL_NAME].execute;
-      if (!execute) {
-        expect.unreachable("Expected a server tool");
-      }
-      await withDeferredCommitEffects(
-        async () => {
-          await execute(
-            { title: "Draft", markdown },
-            asTestRaw<Parameters<typeof execute>[1]>({}),
-          );
-          expect(processExtractionMock).not.toHaveBeenCalled();
-        },
-        () => committed,
-      );
-      expect(processExtractionMock).toHaveBeenCalledTimes(committed ? 1 : 0);
-    });
-  }
-
-  test("raises a chat tool error when the matter has no file property", async () => {
-    const tx = {
-      query: { properties: { findMany: async () => [] } },
-      $count: async () => 0,
-    };
-    const { scopedDb } = createScopedDbMock(tx, { siblingRows: [] });
-    const tools = createCreateWorkspaceDocumentTools({
-      scopedDb,
-      organizationId,
-      userId,
-      access,
-      recordAuditEvent: async () => undefined,
-      refRegistry: createChatRefRegistry(),
-      createEntityFromBuffer: createEntityForTest,
-    });
-    const execute = tools[CREATE_MATTER_DOCUMENT_TOOL_NAME].execute;
-    if (!execute) {
-      throw new Error("create_matter_document must be server-executed");
-    }
-
-    // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
-    // type-aware lint; capture the rejection explicitly instead.
-    const rejection = await Promise.allSettled([
-      Promise.resolve(
-        execute(
-          { title: "Loan Agreement", markdown },
-          asTestRaw<Parameters<typeof execute>[1]>({}),
-        ),
-      ),
-    ]).then(([settlement]): unknown =>
-      settlement.status === "fulfilled" ? null : settlement.reason,
-    );
-    expect(rejection).toBeInstanceOf(Error);
-    expect(rejection instanceof Error ? rejection.message : "").toMatch(
-      /missing a file property/iu,
-    );
-  });
-  test.each([
-    { reason: "capacity_exceeded", kind: "limit" },
-    { reason: "key_conflict", kind: "limit" },
-    { reason: "reservation_busy", kind: "limit" },
-    { reason: "storage_unavailable", kind: "server-defect" },
-  ] as const)(
-    "surfaces $reason as a recoverable $kind tool failure",
-    async ({ reason, kind }) => {
-      const { scopedDb } = createScopedDbMock({});
-      const failure = new OrganizationFileUsageError({
-        reason,
-        message: "File storage unavailable.",
-      });
-      const tools = createCreateWorkspaceDocumentTools({
-        scopedDb,
-        organizationId,
-        userId,
-        access,
-        recordAuditEvent: async () => undefined,
-        refRegistry: createChatRefRegistry(),
-        createEntityFromBuffer: async () => Result.err(failure),
-      });
-      const execute = tools[CREATE_MATTER_DOCUMENT_TOOL_NAME].execute;
-      expect(execute).toBeDefined();
-      if (!execute) {
-        return;
-      }
-      const rejection = await rejectionOf(
-        Promise.resolve(
-          execute(
-            { title: "Loan Agreement", markdown },
-            asTestRaw<Parameters<typeof execute>[1]>({}),
-          ),
-        ),
-      );
-      expect(rejection).toBeInstanceOf(ChatToolError);
-      expect(rejection).toEqual(
-        expect.objectContaining({
-          kind,
-          message: failure.message,
-          cause: failure,
-        }),
-      );
-    },
-  );
+afterAll(async () => {
+  await releaseTestDb();
 });
+
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  fake = startFakeS3();
+  readingStarted = [];
+});
+
+afterEach(() => {
+  fake.stop();
+});
+
+const dependencies: CreateEntityFromBufferDependencies = {
+  broadcastWorkspaceResourceUpdated: () => undefined,
+  enqueueEntitySearchRepairs,
+  enqueueImageThumbnailOrMarkFailed: async () => await Promise.resolve(),
+  enqueuePdfDerivativeOrMarkFailed: async () => await Promise.resolve(),
+  flushEntitySearchRepairs: async () =>
+    await Promise.resolve({ failed: 0, repaired: 0 }),
+  processExtraction: async (entityId) => {
+    readingStarted.push(entityId);
+    await Promise.resolve();
+  },
+  requestNativeExtractionRun,
+};
+
+type CreateDocumentOptions = {
+  applyLetterhead?: boolean;
+  createEntity?: typeof createEntityFromBuffer;
+  workspaceId?: SafeId<"workspace">;
+};
+
+const createDocument = async ({
+  applyLetterhead,
+  createEntity = async (input) =>
+    await createEntityFromBuffer({ ...input, dependencies }),
+  workspaceId = ids.wsA1,
+}: CreateDocumentOptions = {}) => {
+  const tools = createCreateWorkspaceDocumentTools({
+    scopedDb: driverScopedDb(
+      createScopedDb(database, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+    ),
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    access: memberDocumentWriteAccess({ type: "create", workspaceId }),
+    recordAuditEvent: createAuditRecorder({
+      organizationId: ids.orgA,
+      request: new Request("https://example.test/chat"),
+      server: null,
+      userId: ids.userA1,
+      workspaceId,
+    }),
+    refRegistry: createChatRefRegistry(),
+    createEntityFromBuffer: createEntity,
+  });
+  const execute =
+    tools[CREATE_MATTER_DOCUMENT_TOOL_NAME].execute ??
+    panic("The tool must run on the server");
+  return await execute(
+    {
+      title: "Loan Agreement",
+      markdown: MARKDOWN,
+      ...(applyLetterhead === undefined ? {} : { applyLetterhead }),
+    },
+    asTestRaw<Parameters<typeof execute>[1]>({}),
+  );
+};
+
+/** The created document as the matter and the file storage hold it. */
+const storedDocument = async () => {
+  const row =
+    (
+      await database
+        .select({
+          content: fields.content,
+          createdBy: entities.createdBy,
+          entityId: entities.id,
+          name: entities.name,
+          parentId: entities.parentId,
+        })
+        .from(entities)
+        .innerJoin(
+          fields,
+          eq(fields.entityVersionId, entities.currentVersionId),
+        )
+        .where(
+          and(
+            eq(entities.workspaceId, ids.wsA1),
+            eq(entities.name, "Loan Agreement.docx"),
+          ),
+        )
+    ).at(0) ?? panic("The matter holds no such document");
+  const { content, ...document } = row;
+  if (content.type !== "file") {
+    return panic("The document holds no file");
+  }
+  const key = createFileKey({
+    fileId: content.id,
+    mimeType: content.mimeType,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+  });
+  const object =
+    fake.objects.get(`${envBase.S3_BUCKET}/${key}`) ??
+    panic("The document's file is not stored");
+  return { ...document, content, object };
+};
+
+test("the approved document is stored in the matter, readable and in its history", async () => {
+  const answer = await createDocument();
+
+  const { content, object, ...document } = await storedDocument();
+  expect(document).toEqual({
+    createdBy: ids.userA1,
+    entityId: document.entityId,
+    name: "Loan Agreement.docx",
+    parentId: null,
+  });
+  expect(content).toMatchObject({
+    encrypted: false,
+    fileName: "Loan Agreement.docx",
+    mimeType: DOCX_MIME_TYPE,
+    sha256Hex: sha256Hex(object.bytes),
+    sizeBytes: object.bytes.byteLength,
+  });
+  expect(object.contentType).toBe(DOCX_MIME_TYPE);
+  expect(await docxToMarkdown(object.bytes)).toContain("# Title Heading");
+  expect(fake.objects.size).toBe(1);
+  expect(
+    await database
+      .select({ userId: auditLogs.userId, workspaceId: auditLogs.workspaceId })
+      .from(auditLogs)
+      .where(eq(auditLogs.resourceId, document.entityId)),
+  ).toEqual([{ userId: ids.userA1, workspaceId: ids.wsA1 }]);
+  expect(answer).toEqual({
+    success: true,
+    fileName: "Loan Agreement.docx",
+    entityRef: "ent_1",
+    matterRef: "mat_1",
+    href: "#stella-entity-ref=ent_1",
+    mention: "[Loan Agreement.docx](#stella-entity-ref=ent_1)",
+  });
+});
+
+test.each([
+  { label: "without it when asked to", applyLetterhead: false },
+  { label: "with it by default", applyLetterhead: undefined },
+])(
+  "a firm's letterhead: the document is stored $label",
+  async ({ applyLetterhead }) => {
+    const letterhead = (
+      await validateLetterhead(await letterheadTemplate("Cedar Dock Partners"))
+    ).unwrap();
+    await database
+      .update(organizationSettings)
+      .set({
+        letterheadDocx: Buffer.from(letterhead),
+        letterheadRevision: "first",
+      })
+      .where(eq(organizationSettings.organizationId, ids.orgA));
+
+    await createDocument(
+      applyLetterhead === undefined ? {} : { applyLetterhead },
+    );
+
+    const { object } = await storedDocument();
+    const zip = await readDocxZip(object.bytes);
+    const body = await zip.entry("word/document.xml")?.text();
+    expect(body).toContain("Title Heading");
+    expect(body?.includes("headerReference")).toBe(applyLetterhead !== false);
+  },
+);
+
+test.each([
+  { outcome: "committed", readings: 1 },
+  { outcome: "rolled back", readings: 0 },
+])(
+  "reading the text starts $readings times when the work around it is $outcome",
+  async ({ outcome, readings }) => {
+    await withDeferredCommitEffects(
+      async () => {
+        await createDocument();
+        expect(readingStarted).toEqual([]);
+      },
+      () => outcome === "committed",
+    );
+
+    const { entityId } = await storedDocument();
+    expect(readingStarted).toEqual(
+      Array.from({ length: readings }, () => entityId),
+    );
+  },
+);
+
+test("a matter archived while its document is stored receives nothing and is named as the reason", async () => {
+  const put = fake.holdNext({ method: "PUT", keyIncludes: ids.wsA1 });
+  const { changes, result } = await changedRows(database, {
+    act: async () => {
+      const refusal = rejectionOf(createDocument());
+      await put.reached;
+      await database
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.archived })
+        .where(eq(workspaces.id, ids.wsA1));
+      put.release();
+      return await refusal;
+    },
+    neighbors: [ids.wsA2],
+  });
+
+  expect(result).toBeInstanceOf(ChatToolError);
+  expect(result).toMatchObject({ kind: "unavailable" });
+  // Beside the archiving, only the settled claim on the removed file.
+  expect(Object.keys(changes)).toEqual(["pending_uploads", "workspaces"]);
+  expect(fake.objects.size).toBe(0);
+  expect(readingStarted).toEqual([]);
+});
+
+test("a matter without a file column is named as the reason and receives nothing", async () => {
+  const { changes, result } = await changedRows(database, {
+    act: async () =>
+      await rejectionOf(createDocument({ workspaceId: ids.wsA2 })),
+  });
+
+  expect(result).toBeInstanceOf(ChatToolError);
+  expect(result).toMatchObject({
+    message:
+      "This matter is missing a file property, so the document could not be created.",
+  });
+  expect(changes).toEqual({});
+  expect(fake.requests).toEqual([]);
+});
+
+test.each([
+  { reason: "capacity_exceeded", kind: "limit" },
+  { reason: "key_conflict", kind: "limit" },
+  { reason: "reservation_busy", kind: "limit" },
+  { reason: "storage_unavailable", kind: "server-defect" },
+] as const)(
+  "surfaces $reason as a recoverable $kind tool failure",
+  async ({ reason, kind }) => {
+    const failure = new OrganizationFileUsageError({
+      reason,
+      message: "File storage unavailable.",
+    });
+
+    const rejection = await rejectionOf(
+      createDocument({
+        createEntity: async () => await Promise.resolve(Result.err(failure)),
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(ChatToolError);
+    expect(rejection).toMatchObject({
+      kind,
+      message: failure.message,
+      cause: failure,
+    });
+  },
+);
