@@ -8,6 +8,7 @@ import { Form } from "@stll/ui/form";
 import { ChoiceCard, ChoiceGroup } from "@stll/ui/setup-choice";
 import { SetupHeading } from "@stll/ui/setup-frame";
 import { SetupFooter } from "@stll/ui/setup-screen";
+import { Text } from "@stll/ui/text";
 import { cn } from "@stll/ui/utils";
 
 import { isProviderRoleSupported } from "@/components/ai-config-role-models.logic";
@@ -24,7 +25,9 @@ import { KEY_ROW_PROVIDER_KEYS } from "@/components/ai-providers.logic";
 import type { ProviderValue } from "@/components/ai-providers.logic";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
+import { toAPIError } from "@/lib/errors/api";
 import { providerSetupErrorCode } from "@/lib/errors/provider-setup-guidance";
+import { describeUserError } from "@/lib/errors/user-toast";
 import {
   fingerprintProviderDraft,
   isProviderDraftStarted,
@@ -95,9 +98,12 @@ export const AIStep = ({
       return error.status === PROVIDER_UNREACHABLE_STATUS
         ? { status: "valid", savedKey }
         : {
-            status: "invalid",
+            status: "unchecked",
             savedKey,
-            refusal: { provider: checked.provider, code: null, message: null },
+            message: describeUserError(
+              toAPIError(error),
+              t("errors.actionFailed"),
+            ),
           };
     }
     return data.valid
@@ -142,7 +148,9 @@ export const AIStep = ({
       }
       setCheck(answer);
       if (answer.status !== "valid") {
-        onRefused(draft);
+        if (answer.status === "invalid") {
+          onRefused(draft);
+        }
         return;
       }
       if (now.choice !== "key") {
@@ -247,6 +255,11 @@ export const AIStep = ({
                       })}
                       {...check.refusal}
                     />
+                  ) : null}
+                  {check.status === "unchecked" && check.message !== null ? (
+                    <Text role="alert" variant="error">
+                      {check.message}
+                    </Text>
                   ) : null}
                 </div>
               }

@@ -885,6 +885,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
+  rate_limited: STATUS_ERROR_KEYS.rateLimited,
   signal_deadline_date_fixed: "errors.apiCodes.signalDeadlineDateFixed",
   signal_due_date_not_applicable: "errors.apiCodes.signalDueDateNotApplicable",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:

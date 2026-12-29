@@ -23,6 +23,14 @@ export type KeyCheck =
       status: "invalid";
       savedKey: string;
       refusal: ProviderRefusal;
+    }
+  | {
+      /** The check itself was refused, which says nothing about the key: the
+       *  person may ask again. */
+      status: "unchecked";
+      savedKey: string;
+      /** Null where a notice of its own already says it. */
+      message: string | null;
     };
 
 /** Whether anything was typed that is worth keeping, or worth a check. */
