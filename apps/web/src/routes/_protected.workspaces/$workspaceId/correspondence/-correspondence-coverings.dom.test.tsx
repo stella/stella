@@ -183,6 +183,7 @@ test("a closed row reads nothing; opening it reads that message alone", async ()
   fireEvent.click(row("Jana Weber"));
 
   expect(await screen.findByText(/It should end in 2029\./u)).toBeDefined();
+  expect(screen.getByText("jana@firm.example")).toBeDefined();
   expect(reads).toEqual([WITH_TEXT]);
 });
 
@@ -215,12 +216,17 @@ test("a message that cannot be read says so in its row and is read again on requ
   expect(reads).toEqual([WITH_TEXT, WITH_TEXT]);
 });
 
-test("more messages than one read carries are counted", async () => {
+test("only more messages than one read carries are counted", async () => {
+  await show(COVERINGS);
+  expect(screen.queryByText(/^Showing/u)).toBeNull();
+  cleanup();
+
   await show({ ...COVERINGS, total: 25 });
   expect(screen.getByText("Showing 2 of 25")).toBeDefined();
 });
 
 test("an original sent alone has no such part", async () => {
   await show({ total: 0, items: [] });
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(document.body.textContent).toBe("");
+  expect(document.querySelector("section")).toBeNull();
 });

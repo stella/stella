@@ -168,7 +168,9 @@ test("a message names once each person who sent something with it", async () => 
   const [covered, alone] = screen
     .getAllByRole("link")
     .map((row) => row.textContent);
-  expect(covered).toContain("Forwarded by Jana Weber and Paul Lindner");
+  expect(covered).toContain(
+    "Forwarded by \u2068Jana Weber\u2069 and \u2068Paul Lindner\u2069",
+  );
   expect(alone).not.toContain("Forwarded by");
 });
 

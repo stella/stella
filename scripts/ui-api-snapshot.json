@@ -475,6 +475,7 @@
       "isKanbanGroupingRenderable",
       "isStructuredInputType",
       "isTextOverflowing",
+      "isolateText",
       "kbdPlatformOf",
       "layoutResourceCalendarEntries",
       "nextCalendarDate",
@@ -592,6 +593,7 @@
     "./bidi-text": [
       "BidiText",
       "UserText",
+      "isolateText",
       "stripDirectionalControls",
       "withoutDirectionalControls"
     ],
@@ -744,6 +746,7 @@
     "./components/bidi-text": [
       "BidiText",
       "UserText",
+      "isolateText",
       "stripDirectionalControls",
       "withoutDirectionalControls"
     ],

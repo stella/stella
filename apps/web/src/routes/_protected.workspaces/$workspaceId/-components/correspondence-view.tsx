@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import type { CorrespondenceListResponse } from "@stll/api-contract/correspondence";
 import { Badge } from "@stll/ui/badge";
+import { isolateText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { Heading } from "@stll/ui/heading";
@@ -464,10 +465,11 @@ const SentWith = ({
   return (
     <ListItemDescription>
       {t.rich("correspondence.forwardedBy", {
-        address: (chunks) => <bdi>{chunks}</bdi>,
+        // Each name on its own, so the list keeps the page's direction.
+        address: (chunks) => chunks,
         sender: format.list(
           uniqueCorrespondenceAddresses(coverings.map(({ from }) => from)).map(
-            ({ address, name }) => name || address,
+            ({ address, name }) => isolateText(name || address),
           ),
           NAME_LIST,
         ),

@@ -56,7 +56,13 @@ requestTest(
                 limit: 50,
                 nextCursor: null,
               }
-            : { record: { id: "silent" }, filers: [], attachments: [] },
+            : {
+                record: pathname.endsWith("/stated")
+                  ? { id: "stated", coverings: stated }
+                  : { id: "silent" },
+                filers: [],
+                attachments: [],
+              },
         );
       },
       { preconnect: originalFetch.preconnect },
@@ -66,14 +72,20 @@ requestTest(
     const list = await queryClient.fetchInfiniteQuery(
       correspondenceInfiniteOptions("matter-a", 50),
     );
-    const message = await queryClient.fetchQuery(
-      correspondenceByIdOptions("matter-a", "silent"),
+    const [silentMessage, statedMessage] = await Promise.all(
+      ["silent", "stated"].map(
+        async (id) =>
+          await queryClient.fetchQuery(
+            correspondenceByIdOptions("matter-a", id),
+          ),
+      ),
     );
 
     expect(
       list.pages.at(0)?.items.map(({ coverings }) => coverings.total),
     ).toEqual([0, 25]);
-    expect(message.record.coverings).toEqual({ total: 0, items: [] });
+    expect(silentMessage?.record.coverings).toEqual({ total: 0, items: [] });
+    expect(statedMessage?.record.coverings).toEqual(stated);
   },
 );
 

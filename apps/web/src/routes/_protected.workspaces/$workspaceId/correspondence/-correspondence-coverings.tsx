@@ -114,6 +114,11 @@ const Covering = ({
       {/* Mounted only while open, so a closed row reads nothing. */}
       <CollapsiblePanel hiddenUntilFound={false}>
         <div className="flex flex-col gap-4 pb-4">
+          {from.name && (
+            <p className="text-muted-foreground text-sm wrap-anywhere">
+              <bdi dir="ltr">{from.address}</bdi>
+            </p>
+          )}
           <CoveringMessage correspondenceId={id} workspaceId={workspaceId} />
         </div>
       </CollapsiblePanel>
