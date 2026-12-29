@@ -15,7 +15,10 @@ import type {
   NotificationChannelSet,
   NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
-import { listedNotificationKinds } from "@stll/api-contract/notifications";
+import {
+  listedNotificationKinds,
+  NOTIFICATION_KIND,
+} from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { GridRow, RowsGrid, RowsSection } from "@stll/ui/rows";
 import type { RowsGridColumn } from "@stll/ui/rows";
@@ -90,7 +93,12 @@ const KindRow = ({
       checked={NOTIFICATION_CHANNELS.map((channel) =>
         pending?.channel === channel ? pending.enabled : channels[channel],
       )}
-      description={t(NOTIFICATION_KIND_LABELS[kind].description)}
+      description={
+        kind === NOTIFICATION_KIND.TASK_ASSIGNED ||
+        kind === NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON
+          ? undefined
+          : t(NOTIFICATION_KIND_LABELS[kind].description)
+      }
       onChange={(column, enabled) => {
         const channel =
           NOTIFICATION_CHANNELS[column] ??
