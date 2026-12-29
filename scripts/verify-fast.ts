@@ -335,6 +335,12 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
     ],
   },
   {
+    id: "api-test-timeouts",
+    name: "API test timeout guard",
+    reads: /^apps\/api\/.+\.test\.ts$|^scripts\/api-test-timeout-guard\.ts$/u,
+    command: ["bun", "scripts/api-test-timeout-guard.ts"],
+  },
+  {
     id: "ci-gate-coverage",
     name: "Gated tests run in a workflow",
     reads: new RegExp(
