@@ -52,7 +52,8 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
-const { organizationListOptions } = await import("@/lib/organization/queries");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 const { claimPage, setPageHost } = await import("@/lib/account/page-document");
 const { registerOpenWork, setLeavePhase } = await import("@/hooks/open-work");
 

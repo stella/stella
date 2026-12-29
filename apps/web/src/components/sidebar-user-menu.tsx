@@ -75,7 +75,7 @@ import {
   getOrganizationCreationOwner,
   organizationCreationView,
 } from "@/lib/organization/creation-state";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";

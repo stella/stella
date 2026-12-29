@@ -37,7 +37,8 @@ const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
-const { organizationListOptions } = await import("@/lib/organization/queries");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 
 afterEach(cleanup);
 afterAll(async () => {

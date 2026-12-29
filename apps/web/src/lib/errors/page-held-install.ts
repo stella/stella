@@ -11,7 +11,7 @@ import {
   showPageHeldNotice,
 } from "@/lib/errors/page-held";
 import type { HeldBesideOther } from "@/lib/errors/page-held-ways-on";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 
 const captureHeldFailure = (error: unknown, step: "continue" | "offer") => {
   getAnalytics().captureError(error, {

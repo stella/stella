@@ -72,8 +72,8 @@ import {
   getSignedOauthQuery,
   hasOauthPrompt,
 } from "@/lib/oauth-provider";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { organizationLogoSrc } from "@/lib/organization/logo";
-import { organizationListOptions } from "@/lib/organization/queries";
 import { getOrganizationSchema } from "@/lib/organization/utils";
 import { queryView } from "@/lib/query-view.logic";
 import {

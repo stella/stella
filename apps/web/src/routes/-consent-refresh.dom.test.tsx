@@ -23,7 +23,8 @@ const { MEMBER_SESSION } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { getOauthHashFragment } = await import("@/lib/oauth-provider");
-const { organizationListOptions } = await import("@/lib/organization/queries");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 const { STALE_TIME } = await import("@/lib/consts");
 const { Route } = await import("./consent");
 

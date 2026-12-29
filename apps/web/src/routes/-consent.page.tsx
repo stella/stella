@@ -52,7 +52,7 @@ import {
   oauthConsentInfoSchema,
 } from "@/lib/oauth-provider";
 import type { OAuthConsentInfo } from "@/lib/oauth-provider";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";

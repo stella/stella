@@ -189,7 +189,8 @@ const { installPageHeldNotice } =
   await import("@/lib/errors/page-held-install");
 const { installSessionExpiredNotice } =
   await import("@/lib/errors/session-expired-install");
-const { organizationListOptions } = await import("@/lib/organization/queries");
+const { organizationListOptions } =
+  await import("@/lib/organization/list-options");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { installSessionCacheGuard } = await import("@/lib/session-cache-guard");
 

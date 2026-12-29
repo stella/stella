@@ -23,7 +23,7 @@ import {
   openAnotherSignIn,
 } from "@/lib/errors/session-expired";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 
 /** A held page whose person has another organization open. */
 export type HeldBesideOther = Exclude<

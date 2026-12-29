@@ -81,8 +81,8 @@ import {
 } from "@/lib/notifications/notification-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { ownerGrant } from "@/lib/organization/permissions/permission-grant.test-fixtures";
-import { organizationListOptions } from "@/lib/organization/queries";
 import {
   searchAggregationsOptions,
   searchFacetOptions,
@@ -1404,7 +1404,7 @@ const AUTH_CLIENT_READS: Record<string, PerUserRead> = {
     kind: "keyed",
     calls: ["authClient.organization.list"],
     files: [
-      "lib/organization/queries.ts",
+      "lib/organization/list-request.ts",
       // Signs in and picks an organization; nothing is cached.
       "routes/auth/-components/dev-quick-start-button.tsx",
       // Read in the invitation's route loader; nothing is cached.

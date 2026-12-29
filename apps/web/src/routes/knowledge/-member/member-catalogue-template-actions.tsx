@@ -25,7 +25,7 @@ import {
   TEMPLATE_INTENT_TITLE_KEYS,
   type TemplateIntent,
 } from "@/lib/knowledge/catalogue-intent";
-import { organizationListOptions } from "@/lib/organization/queries";
+import { organizationListOptions } from "@/lib/organization/list-options";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { UseTemplateDialog } from "@/routes/knowledge/-components/use-template-dialog";
