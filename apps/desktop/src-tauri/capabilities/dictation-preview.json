@@ -13,6 +13,7 @@
     "allow-dictation-preview-get-snapshot",
     "allow-dictation-preview-control",
     "allow-dictation-get-microphones",
+    "allow-dictation-preview-regions",
     "allow-dictation-preview-menu",
     "allow-dictation-preview-switch",
     "allow-dictation-preview-drag"

@@ -193,21 +193,15 @@ fn configure_transient_overlay(ns_window: &NSWindow) {
 }
 
 /// Window-local points stay in one coordinate system across display scales.
-pub fn pointer_outside<R: Runtime>(window: &WebviewWindow<R>) -> bool {
-  let Some((_, panel)) = ns_window(window) else {
-    return false;
-  };
+pub fn panel_pointer<R: Runtime>(window: &WebviewWindow<R>) -> Option<(f64, f64)> {
+  let (_, panel) = ns_window(window)?;
   let point = panel.mouseLocationOutsideOfEventStream();
-  let size = panel.frame().size;
-  point.x < 0.0 || point.y < 0.0 || point.x >= size.width || point.y >= size.height
+  Some((point.x, panel.frame().size.height - point.y))
 }
 
 /// A preview never takes key status, even on a click. If AppKit cannot
 /// guarantee non-activation, keep it display-only.
-pub fn present_dictation_panel<R: Runtime>(
-  window: &WebviewWindow<R>,
-  interactive: bool,
-) -> bool {
+pub fn present_dictation_panel<R: Runtime>(window: &WebviewWindow<R>) -> bool {
   let Some((_, ns_window)) = ns_window(window) else {
     return false;
   };
@@ -219,10 +213,10 @@ pub fn present_dictation_panel<R: Runtime>(
   if !accepts {
     configure_transient_overlay(ns_window);
   }
-  ns_window.setIgnoresMouseEvents(!interactive || !accepts);
+  ns_window.setIgnoresMouseEvents(true);
   ns_window.setLevel(NSStatusWindowLevel);
   ns_window.orderFrontRegardless();
-  !interactive || accepts
+  accepts
 }
 
 /// Prepares a disposable overlay without the persistent clipboard panel's

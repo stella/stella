@@ -140,6 +140,9 @@ struct TapHint {
 pub struct Preview {
   snapshot: PreviewSnapshot,
   menu_pointer: u64,
+  regions: Vec<PanelRegion>,
+  dragging: bool,
+  presentation: u64,
   switching: bool,
   floating_position: Option<FloatingPosition>,
   /// Reserved on the gesture thread, before the engine discards the audio.
@@ -201,6 +204,34 @@ impl Preview {
 
   fn expire_hint(&mut self, id: DictationId) -> bool {
     self.hint.is_some_and(|hint| hint.id == id) && self.dismiss_hint()
+  }
+
+  fn transition(
+    &mut self,
+    change: impl FnOnce(&mut Self) -> bool,
+  ) -> (bool, bool, bool) {
+    let menu_open = self.snapshot.menu_open;
+    let before = self.ready().then(|| self.interactive());
+    let changed = change(self);
+    let after = self.ready().then(|| self.interactive());
+    if after != Some(true) || menu_open != self.snapshot.menu_open {
+      self.regions.clear();
+      self.dragging = false;
+    }
+    (
+      changed,
+      after.is_some() && (before.is_none() || menu_open != self.snapshot.menu_open),
+      before != after,
+    )
+  }
+
+  fn start_session(&mut self, id: DictationId, floating: bool) -> bool {
+    self.start();
+    self.snapshot.floating = floating;
+    self.snapshot.id = Some(id);
+    self.snapshot.icon = None;
+    self.floating_position = None;
+    true
   }
 
   /// The status-icon preview waits for text. The floating meter starts immediately.
@@ -496,17 +527,8 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) -> bool {
   let Some(state) = app.try_state::<PreviewState>() else {
     return false;
   };
-  let (changed, opening, presentation_changed) = state.update(|preview| {
-    let menu_open = preview.snapshot.menu_open;
-    let before = preview.ready().then(|| preview.interactive());
-    let changed = change(preview);
-    let after = preview.ready().then(|| preview.interactive());
-    (
-      changed,
-      after.is_some() && (before.is_none() || menu_open != preview.snapshot.menu_open),
-      before != after,
-    )
-  });
+  let (changed, opening, presentation_changed) =
+    state.update(|preview| preview.transition(change));
   if !changed {
     return false;
   }
@@ -627,15 +649,8 @@ pub fn start(
   id: DictationId,
 ) {
   let floating = dictation::floating(app);
-  app.state::<PreviewState>().update(|preview| {
-    preview.start();
-    preview.snapshot.floating = floating;
-    preview.snapshot.id = Some(id);
-    preview.snapshot.icon = None;
-    preview.floating_position = None;
-  });
+  apply(app, |preview| preview.start_session(id, floating));
   if !floating {
-    follow(app);
     return;
   }
   // Creating a webview and decoding an icon must never delay audio capture.
@@ -835,30 +850,106 @@ pub fn dictation_preview_menu(app: AppHandle, id: DictationId, open: bool) {
   apply(&app, |preview| preview.menu(id, open, pointer));
 }
 
-/// The menu cannot use blur because the panel never receives key focus.
-/// React handles presses inside the webview. Only read the cursor location
-/// on a new button press while the menu is open.
-pub fn check_menu(app: &AppHandle) {
-  let outside_candidate = app.state::<PreviewState>().update(|preview| {
-    if !preview.snapshot.menu_open {
-      return None;
+#[derive(Debug, serde::Deserialize)]
+pub struct PanelRegion {
+  x: f64,
+  y: f64,
+  width: f64,
+  height: f64,
+  radius: f64,
+}
+
+impl PanelRegion {
+  fn contains(&self, (x, y): (f64, f64)) -> bool {
+    if self.width <= 0. || self.height <= 0. {
+      return false;
     }
-    let now = pointer_now();
-    if now == preview.menu_pointer {
-      return None;
-    }
-    #[cfg(target_os = "macos")]
-    {
-      preview.menu_pointer = now;
-    }
-    preview.snapshot.id
-  });
-  if let Some(id) = outside_candidate
-    && let Some(window) = app.get_webview_window(PREVIEW_WINDOW_LABEL)
-    && crate::window_placement::pointer_outside(&window)
-  {
-    apply(app, |preview| preview.menu(id, false, 0));
+    let r = self
+      .radius
+      .max(0.)
+      .min(self.width / 2.)
+      .min(self.height / 2.);
+    let dx = ((x - self.x - self.width / 2.).abs() - (self.width / 2. - r)).max(0.);
+    let dy = ((y - self.y - self.height / 2.).abs() - (self.height / 2. - r)).max(0.);
+    dx * dx + dy * dy <= r * r
   }
+}
+
+#[tauri::command]
+pub fn dictation_preview_regions(
+  state: State<'_, PreviewState>,
+  id: DictationId,
+  regions: Vec<PanelRegion>,
+  dragging: bool,
+) {
+  state.update(|preview| {
+    if preview.snapshot.id == Some(id) && preview.interactive() && regions.len() <= 2 {
+      preview.regions = regions;
+      preview.dragging =
+        dragging && preview.hands_free() && !preview.snapshot.menu_open;
+    }
+  });
+}
+
+impl Preview {
+  fn pointer_target(&self, point: Option<(f64, f64)>) -> bool {
+    self.dragging
+      || point.is_some_and(|p| self.regions.iter().any(|region| region.contains(p)))
+  }
+}
+
+// An ignored webview receives no pointer-enter events. Sample the global
+// cursor only while interactive, with at most one main-thread task queued.
+fn track_pointer(window: tauri::WebviewWindow, presentation: u64, accepting: bool) {
+  let app = window.app_handle().clone();
+  tauri::async_runtime::spawn(async move {
+    tokio::time::sleep(Duration::from_millis(8)).await;
+    crate::logging::best_effort(
+      app.run_on_main_thread(move || {
+        let app = window.app_handle();
+        let point = crate::window_placement::panel_pointer(&window);
+        let result = app.state::<PreviewState>().update(|preview| {
+          if presentation != preview.presentation
+            || !preview.ready()
+            || !preview.interactive()
+          {
+            return None;
+          }
+          let hit = preview.pointer_target(point);
+          let mut close = None;
+          if preview.snapshot.menu_open {
+            let now = pointer_now();
+            if now != preview.menu_pointer {
+              #[cfg(target_os = "macos")]
+              {
+                preview.menu_pointer = now;
+              }
+              if !hit {
+                close = preview.snapshot.id;
+              }
+            }
+          }
+          Some((hit, close))
+        });
+        let Some((hit, close)) = result else { return };
+        if let Some(id) = close {
+          apply(app, |preview| preview.menu(id, false, 0));
+        }
+        let mut current = accepting;
+        if hit != accepting && window.set_ignore_cursor_events(!hit).is_ok() {
+          current = hit;
+          if !hit {
+            crate::logging::best_effort(
+              app.emit_to(PREVIEW_WINDOW_LABEL, "dictation-preview-pointer-left", ()),
+              "preview pointer exit was not announced",
+            );
+          }
+        }
+        track_pointer(window, presentation, current);
+      }),
+      "preview cursor tracking stopped",
+    );
+  });
 }
 
 #[tauri::command]
@@ -1113,11 +1204,15 @@ fn follow(app: &AppHandle) {
   };
   let panel = app.clone();
   let bring_in_line = move || {
-    let (visible, interactive) = panel
-      .state::<PreviewState>()
-      .update(|preview| (preview.ready(), preview.interactive()));
+    let (visible, interactive, presentation) =
+      panel.state::<PreviewState>().update(|preview| {
+        preview.presentation = preview.presentation.wrapping_add(1);
+        (preview.ready(), preview.interactive(), preview.presentation)
+      });
     if visible {
-      present(&window, interactive);
+      if present(&window) && interactive {
+        track_pointer(window, presentation, false);
+      }
     } else {
       #[cfg(target_os = "windows")]
       if let Ok(hwnd) = window.hwnd() {
@@ -1135,29 +1230,34 @@ fn follow(app: &AppHandle) {
   }
 }
 
-/// Orders the panel in front without making it key or activating stella.
+/// Keep the entire surface transparent to input until the native
+/// nonactivation policy is installed and the cursor hits a visible control.
 #[cfg(target_os = "macos")]
-fn present(window: &tauri::WebviewWindow, interactive: bool) {
-  if !stella_desktop_macos::present_dictation_panel(window, interactive) {
-    tracing::warn!("dictation preview could not be presented as requested");
-  }
+fn present(window: &tauri::WebviewWindow) -> bool {
+  stella_desktop_macos::present_dictation_panel(window)
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+fn present_ignoring(
+  ignore: impl FnOnce() -> bool,
+  show: impl FnOnce() -> bool,
+) -> bool {
+  ignore() && show()
 }
 
 #[cfg(not(target_os = "macos"))]
-fn present(window: &tauri::WebviewWindow, interactive: bool) {
-  if window.set_ignore_cursor_events(!interactive).is_err() {
-    tracing::warn!("dictation preview could not update pointer handling");
-    return;
-  }
-  #[cfg(target_os = "windows")]
-  if !window
-    .hwnd()
-    .is_ok_and(|hwnd| stella_desktop_macos::present_dictation_panel(hwnd.0 as isize))
-  {
-    tracing::warn!("dictation preview could not be shown without activation");
-  }
-  #[cfg(not(target_os = "windows"))]
-  crate::logging::best_effort(window.show(), "dictation preview could not be shown");
+fn present(window: &tauri::WebviewWindow) -> bool {
+  present_ignoring(
+    || window.set_ignore_cursor_events(true).is_ok(),
+    || {
+      #[cfg(target_os = "windows")]
+      return window.hwnd().is_ok_and(|hwnd| {
+        stella_desktop_macos::present_dictation_panel(hwnd.0 as isize)
+      });
+      #[cfg(not(target_os = "windows"))]
+      window.show().is_ok()
+    },
+  )
 }
 
 #[cfg(test)]
@@ -1212,6 +1312,73 @@ mod tests {
       assert!(!preview.snapshot.menu_open);
       assert!(!preview.interactive());
     }
+  }
+
+  #[test]
+  fn floating_start_retires_the_hint_before_capture_can_fail() {
+    let mut preview = Preview::default();
+    preview.snapshot.floating = true;
+    preview.snapshot.stage = Stage::TapHint;
+    preview.floating_position = Some(FloatingPosition {
+      area: area(0., 0., 800., 600.),
+      origin: LogicalPosition::new(0., 0.),
+      file: String::new(),
+    });
+    assert!(preview.ready());
+    let (_, _, follow) =
+      preview.transition(|p| p.start_session(DictationId::for_tests(9), true));
+    assert!(follow && !preview.ready());
+    let (_, _, follow) = preview.transition(Preview::end);
+    assert!(!follow && !preview.ready());
+  }
+
+  #[test]
+  fn failed_presentation_never_enables_clicks() {
+    let mut ignoring = false;
+    assert!(!present_ignoring(
+      || {
+        ignoring = true;
+        true
+      },
+      || false
+    ));
+    assert!(ignoring);
+    assert!(!present_ignoring(|| false, || panic!("must stay hidden")));
+  }
+
+  #[test]
+  fn transparent_margins_and_rounded_corners_pass_through_until_drag_capture() {
+    let mut preview = Preview::default();
+    preview.regions.push(PanelRegion {
+      x: 130.,
+      y: 224.,
+      width: 120.,
+      height: 44.,
+      radius: 22.,
+    });
+    preview.regions.push(PanelRegion {
+      x: 40.,
+      y: 26.,
+      width: 300.,
+      height: 190.,
+      radius: 16.,
+    });
+    for p in [
+      (0., 0.),
+      (131., 225.),
+      (41., 27.),
+      (190., 220.),
+      (300., 240.),
+    ] {
+      assert!(!preview.pointer_target(Some(p)));
+    }
+    for p in [(190., 245.), (190., 120.), (131., 246.)] {
+      assert!(preview.pointer_target(Some(p)));
+    }
+    preview.dragging = true;
+    assert!(preview.pointer_target(Some((-10., 0.))));
+    preview.dragging = false;
+    assert!(!preview.pointer_target(Some((-10., 0.))));
   }
 
   #[test]

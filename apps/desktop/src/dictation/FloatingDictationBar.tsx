@@ -1,12 +1,18 @@
 import { useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { PointerEvent, RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import {
+  useExternalSyncEffect,
+  useLatestCallback,
+  useLayoutSyncEffect,
+} from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { AppWindowIcon, CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 
 import { ClipboardSourceIcon } from "../clipboard/ClipboardSourceIcon";
 import { microphoneChoice } from "../mainview/dictation-microphone";
@@ -20,7 +26,21 @@ import "./floating-dictation.css";
 
 type Action = "pause" | "resume" | "discard" | "finish";
 
+const roundedRegion = (node: HTMLElement) => {
+  const { x, y, width, height } = node.getBoundingClientRect();
+  const radius = Number.parseFloat(getComputedStyle(node).borderTopLeftRadius);
+  return { x, y, width, height, radius };
+};
+
+export type PreviewRegions = {
+  id: number;
+  regions: ReturnType<typeof roundedRegion>[];
+  dragging: boolean;
+};
+
 type FloatingDictationBarProps = {
+  listenForPointerExit: (handler: () => void) => () => void;
+  onRegions: (measurement: PreviewRegions) => void;
   snapshot: PreviewSnapshot;
   microphones: {
     read: () => Promise<unknown>;
@@ -40,6 +60,8 @@ type FloatingDictationBarProps = {
 export const FloatingDictationBar = ({
   snapshot,
   wave,
+  onRegions,
+  listenForPointerExit,
   control,
   drag,
   microphones,
@@ -51,10 +73,67 @@ export const FloatingDictationBar = ({
   const interactive = stage === "locked" && id !== null;
   const listening = stage === "listening" || stage === "locked";
   const warning = noSoundDevice !== null && !paused && id !== null && listening;
+  // Once the native window ignores clicks, the webview may never receive
+  // pointerleave. Suppress stale CSS hover until the pointer comes back.
+  const [outside, setOutside] = useState(false);
+  useExternalSyncEffect(
+    () => listenForPointerExit(() => setOutside(true)),
+    [listenForPointerExit],
+  );
+
+  const capsule = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const acceptsPointer = interactive || warning;
+  const reportRegions = useLatestCallback(() => {
+    if (id === null || !capsule.current) {
+      return;
+    }
+    const regions = [roundedRegion(capsule.current)];
+    if (menu.current) {
+      regions.push(roundedRegion(menu.current));
+    }
+    onRegions({ id, regions, dragging: previous.current !== null });
+  });
+
+  // Hover changes the capsule width without a React render. The viewport
+  // can also move both surfaces without changing either one's dimensions.
+  useLayoutSyncEffect(() => {
+    if (!acceptsPointer || !capsule.current) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(reportRegions);
+    observer.observe(capsule.current);
+    if (menuOpen && menu.current) {
+      observer.observe(menu.current);
+    }
+    window.addEventListener("resize", reportRegions);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", reportRegions);
+    };
+  }, [acceptsPointer, menuOpen, reportRegions]);
+
+  const beginDrag = useLatestCallback((event: PointerEvent<HTMLElement>) => {
+    if (
+      !interactive ||
+      menuOpen ||
+      !event.isPrimary ||
+      event.button !== 0 ||
+      (event.target instanceof Element && event.target.closest("button"))
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    previous.current = { x: event.screenX, y: event.screenY };
+    reportRegions();
+  });
+
   return (
     <>
       {menuOpen && warning ? (
         <MicrophoneMenu
+          menu={menu}
           id={id}
           activeChoice={snapshot.activeChoice}
           microphones={microphones}
@@ -64,26 +143,18 @@ export const FloatingDictationBar = ({
       )}
       {stage === "tapHint" ? null : (
         <section
+          ref={capsule}
           aria-label={t("dictation.preview.label")}
           data-slot="dictation-capsule"
-          data-interactive={interactive || warning}
+          data-interactive={acceptsPointer}
+          data-outside={outside}
+          onPointerEnter={() => setOutside(false)}
           data-draggable={interactive && !menuOpen}
-          onPointerDown={(event) => {
-            if (
-              !interactive ||
-              menuOpen ||
-              !event.isPrimary ||
-              event.button !== 0 ||
-              (event.target instanceof Element &&
-                event.target.closest("button"))
-            ) {
-              return;
-            }
-            event.preventDefault();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            previous.current = { x: event.screenX, y: event.screenY };
-          }}
+          onPointerDown={containedEventHandler(beginDrag)}
           onPointerMove={({ currentTarget, pointerId, screenX, screenY }) => {
+            if (outside) {
+              setOutside(false);
+            }
             if (
               !interactive ||
               !currentTarget.hasPointerCapture(pointerId) ||
@@ -102,6 +173,7 @@ export const FloatingDictationBar = ({
           onLostPointerCapture={() => {
             if (interactive && previous.current) {
               previous.current = null;
+              reportRegions();
               drag({ id, dx: 0, dy: 0, end: true });
             }
           }}
@@ -193,11 +265,13 @@ export const FloatingDictationBar = ({
 };
 
 const MicrophoneMenu = ({
+  menu,
   id,
   activeChoice,
   microphones,
 }: Pick<FloatingDictationBarProps, "microphones"> & {
   id: number;
+  menu: RefObject<HTMLDivElement | null>;
   activeChoice: string | null;
 }) => {
   const t = useTranslations("dictation");
@@ -209,6 +283,7 @@ const MicrophoneMenu = ({
   });
   return (
     <div
+      ref={menu}
       data-slot="microphone-menu"
       role="group"
       id="microphone-menu"

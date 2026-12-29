@@ -108,6 +108,7 @@ const openPanel = async (
       dictation_preview_switch: () => null,
       dictation_preview_control: () => null,
       dictation_preview_drag: () => null,
+      dictation_preview_regions: () => null,
       dictation_preview_get_snapshot: () => {
         const next: unknown = Reflect.get(globalThis, data.global);
         return next ?? data.initial;
@@ -506,7 +507,8 @@ test("only hands-free hover exposes controls, and a double click sends one disca
       .filter(
         ({ command }) =>
           command.startsWith("dictation_preview_") &&
-          command !== "dictation_preview_get_snapshot",
+          command !== "dictation_preview_get_snapshot" &&
+          command !== "dictation_preview_regions",
       )
       .map(({ args }) => args),
   ).toEqual(
@@ -518,6 +520,46 @@ test("only hands-free hover exposes controls, and a double click sends one disca
   expect(
     await page.evaluate(() => document.activeElement === document.body),
   ).toBe(true);
+});
+
+const latestRegions = async (page: Page) =>
+  (await tauriInvocations(page)).findLast(
+    ({ command }) => command === "dictation_preview_regions",
+  )?.args;
+
+test("native hit regions follow hover and contract on a native exit without pointerleave", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", {
+    ...floating,
+    text: "A noninteractive transcript",
+  });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  const rest = await bar.boundingBox();
+  const expectCapsule = async () => {
+    const bounds = await bar.boundingBox();
+    await expect
+      .poll(async () => await latestRegions(page))
+      .toEqual({
+        id: floating.id,
+        dragging: false,
+        regions: [{ ...bounds, radius: 22 }],
+      });
+  };
+  await expectCapsule();
+  await bar.hover();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  expect(await bar.boundingBox()).not.toEqual(rest);
+  await expectCapsule();
+  await emitTauriEvent(page, "dictation-preview-pointer-left");
+  await expect(bar.getByRole("button")).toHaveCount(0);
+  expect(await bar.boundingBox()).toEqual(rest);
+  await expectCapsule();
+  await page.mouse.move(1, 1);
+  await bar.hover();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  await expectCapsule();
 });
 
 test("dragging from the waveform reports screen deltas and releases capture in RTL", async ({
@@ -533,8 +575,14 @@ test("dragging from the waveform reports screen deltas and releases capture in R
   }
   await page.mouse.move(wave.x + 3, wave.y + 3);
   await page.mouse.down();
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({ dragging: true });
   await page.mouse.move(wave.x + 15, wave.y - 8);
   await page.mouse.up();
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({ dragging: false });
   await expect
     .poll(async () =>
       (await tauriInvocations(page))
@@ -652,12 +700,27 @@ test("pressing outside the RTL microphone menu closes it without changing the in
   const menu = page.locator('[data-slot="microphone-menu"]');
   await expect(menu).toHaveCSS("direction", "rtl");
   await expect(menu.getByRole("button")).toHaveCount(INPUTS.devices.length + 1);
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  const capsule = { ...(await bar.boundingBox()), radius: 22 };
+  const dropdown = { ...(await menu.boundingBox()), radius: 16 };
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toEqual({
+      id: silentHold.id,
+      dragging: false,
+      regions: [capsule, dropdown],
+    });
   await page.mouse.click(1, 1);
   await expect
     .poll(async () => await microphoneActions(page))
     .toEqual([{ id: silentHold.id, open: false }]);
   await answer(page, silentHold);
   await expect(menu).toHaveCount(0);
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({
+      regions: [capsule],
+    });
   await answer(page, { ...silentHold, menuOpen: true });
   await expect(menu).toBeVisible();
   await answer(page, HIDDEN);
