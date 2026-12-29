@@ -69,6 +69,10 @@ export const CORRECTNESS_GUARDS: Readonly<Record<string, string>> = {
 const checkoutAttempts: Readonly<Record<string, StepGate>> = {
   Checkout: { class: "advisory", owner: "ci" },
 };
+const nativeCheckoutAttempts: Readonly<Record<string, StepGate>> = {
+  ...checkoutAttempts,
+  "Checkout workflow actions": { class: "advisory", owner: "ci" },
+};
 
 export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-plan": {
@@ -277,7 +281,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "desktop-windows-dry-run": {
     class: "correctness",
     steps: {
-      ...checkoutAttempts,
+      ...nativeCheckoutAttempts,
       "Resolve Windows build toolchain": { class: "advisory", owner: "ci" },
       "Look up successful queue dry-run receipt": {
         class: "advisory",
@@ -289,10 +293,10 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
       },
     },
   },
-  "windows-scripts": { class: "correctness", steps: checkoutAttempts },
+  "windows-scripts": { class: "correctness", steps: nativeCheckoutAttempts },
   "scan-engine-wasm-drift": { class: "correctness", steps: checkoutAttempts },
-  "desktop-rust-tests": { class: "correctness", steps: checkoutAttempts },
-  "desktop-rust-lint": { class: "correctness", steps: checkoutAttempts },
+  "desktop-rust-tests": { class: "correctness", steps: nativeCheckoutAttempts },
+  "desktop-rust-lint": { class: "correctness", steps: nativeCheckoutAttempts },
   "dependency-audit": { class: "correctness" },
   "dependency-review": { class: "correctness" },
   "dependency-malware": { class: "correctness", steps: checkoutAttempts },

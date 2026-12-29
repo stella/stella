@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { repositoryActionPath } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 // A step deadline shorter than retry.sh's own envelope silently removes the
@@ -225,7 +226,7 @@ const shellInvocations = ({
   });
 };
 
-const LOCAL_ACTION = /^[.$]\/(\.github\/actions\/[\w-]+)$/u;
+const LOCAL_ACTION = /^\.\/(\.github\/actions\/[\w-]+)$/u;
 const actionFile = (action: string) =>
   ["action.yml", "action.yaml"]
     .map((name) => `${action}/${name}`)
@@ -236,7 +237,9 @@ const actionFile = (action: string) =>
  * composite action, under that inner step's settings alone.
  */
 const stepInvocations = ({ step, env }: BoundedStep): Invocation[] => {
-  const action = LOCAL_ACTION.exec(step.uses ?? "")?.at(1);
+  const action = LOCAL_ACTION.exec(repositoryActionPath(step.uses ?? ""))?.at(
+    1,
+  );
   const file = action === undefined ? undefined : actionFile(action);
   if (file === undefined) {
     return shellInvocations({

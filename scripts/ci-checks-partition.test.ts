@@ -36,6 +36,7 @@ import {
 import { stepConditionCovers } from "./github-expression";
 import { customLintTestCommand } from "./run-custom-lint-tests";
 import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
+import { CI_INSTALL_ACTION, WORKFLOW_ACTIONS_PREFIX } from "./workflow-actions";
 import { jobCachePolicy } from "./workflow-cache-policy.ts";
 import { flattenWorkflowSteps, isWorkflowBarrier } from "./workflow-steps";
 
@@ -428,7 +429,13 @@ const withCurrentPoolSteps = (workflow: unknown): unknown => {
   return parsed;
 };
 const baseWorkflow: unknown = withCurrentPoolSteps(
-  Bun.YAML.parse(git(["show", `${mergeBase}:${workflowPath}`])),
+  Bun.YAML.parse(
+    // A merge base may still name the shared actions `$/`.
+    git(["show", `${mergeBase}:${workflowPath}`]).replaceAll(
+      "uses: $/",
+      () => `uses: ${WORKFLOW_ACTIONS_PREFIX}`,
+    ),
+  ),
 );
 const baseJobs = v.parse(workflowSchema, baseWorkflow).jobs;
 const removedChecks = v.parse(
@@ -463,10 +470,12 @@ const setupPrerequisites = new Set([
   "Prepare environment",
 ]);
 // Generation and hydration are preparation; their complete consumer and
-// provenance contract is owned by ci-generated-sources.test.ts. The blob
+// provenance contract is owned by ci-generated-sources.test.ts. The shared
+// actions' checkout is owned by check-workflow-yaml.ts. The blob
 // prefetch completes the checkout; check-ci-network-steps.ts owns its placement.
 const preparationSteps = new Set([
   "Fetch comparison blobs",
+  "Checkout workflow actions",
   "Generate web sources",
   "Generate web route tree",
   "Generate web compiler sources",
@@ -677,10 +686,7 @@ const withSharedPartialCloneCheckout = (step: Step): Step => {
   };
 };
 const ownedInstallFlags = '["--frozen-lockfile","--ignore-scripts"]';
-const scopedInstallActions = new Set([
-  "./.github/actions/ci-install",
-  "$/.github/actions/ci-install",
-]);
+const scopedInstallActions = new Set([CI_INSTALL_ACTION]);
 const derivedInstallTimeout = (job: Record<string, unknown>) => {
   const runners = Array.isArray(job["runs-on"])
     ? job["runs-on"].join(" ")
@@ -3431,7 +3437,7 @@ test("setup migration preserves runtime inputs and protected install policy", ()
   };
   const install = {
     name: "Install dependencies",
-    uses: "$/.github/actions/ci-install",
+    uses: CI_INSTALL_ACTION,
     with: { flags: ownedInstallFlags },
   };
   const job = { steps: [setup, install] };
