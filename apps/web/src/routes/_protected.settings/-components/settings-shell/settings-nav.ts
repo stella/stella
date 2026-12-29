@@ -292,6 +292,30 @@ type FindSettingsOptions = {
   translate: (key: FindableLabelKey | SettingsWordKey) => string;
 };
 
+const WORD_BREAK = /[^\p{L}\p{N}]+/u;
+
+/** Arabic joins conjunctions, prepositions and the article to the noun.
+ * With ل + ال, the written prefix is لل. */
+const matchesWord = (word: string, term: string): boolean => {
+  if (word === term) {
+    return true;
+  }
+  if (!/^\p{Script=Arabic}{2,}$/u.test(term)) {
+    return false;
+  }
+  if (word.endsWith(term)) {
+    return /^[وف]?(?:[بكل]?(?:ال)?|لل)$/u.test(word.slice(0, -term.length));
+  }
+  return term.startsWith("ال") && word.replace(/^[وف]?لل/u, "ال") === term;
+};
+
+const singleWord = (query: string) => {
+  const [first, second] = foldSearchMatchText(query.toWellFormed())
+    .split(WORD_BREAK)
+    .filter(Boolean);
+  return second === undefined ? first : undefined;
+};
+
 /** Every page and setting the member can open that is called or looked for by
  *  what was typed, the best match first; a page comes before a setting that
  *  matches as well. What the menu has no row for (the keyboard shortcuts, and
@@ -300,33 +324,60 @@ export const findSettings = ({
   groups,
   query,
   translate,
-}: FindSettingsOptions): SettingsAnswer[] =>
-  rankBySearchQuery({
-    items: [...settingsFindable(groups), SHORTCUTS, ...settingsElsewhere()],
+}: FindSettingsOptions): SettingsAnswer[] => {
+  const term = singleWord(query);
+  const items = [
+    ...settingsFindable(groups),
+    SHORTCUTS,
+    ...settingsElsewhere(),
+  ].map(({ answer, labelKey, names = [], words = [] }) => {
+    const title = translate(labelKey);
+    const name = foldSearchMatchText(title);
+    const parts = name.split(WORD_BREAK);
+    const literal = term !== undefined && parts.includes(term);
+    const whole =
+      literal ||
+      (term !== undefined && parts.some((word) => matchesWord(word, term)));
+    return {
+      answer,
+      title,
+      aliases: [...words.map((word) => translate(word)), ...names],
+      whole,
+      literal,
+      // Keep “faktura” (invoice) out of “Čas a fakturace”.
+      requireWhole:
+        labelKey === "common.timeBilling" &&
+        term !== undefined &&
+        !name.startsWith(term),
+    };
+  });
+  // Once a title says “Chat”, a partial alias like “ChatGPT” isn't a reason
+  // to include another row. Complete names and multi-word searches still work.
+  const titleMatch = items.some(({ whole }) => whole);
+  return rankBySearchQuery({
+    items,
     query,
     matching: "word-forms",
-    fields: ({ labelKey, names = [], words = [] }) => {
-      const title = translate(labelKey);
-      // The combined preview shares a word with the billing settings.
-      // Find it by its name or a complete word, not a fragment of the
-      // second word (e.g. Czech “faktura”, an invoice).
-      if (labelKey === "common.timeBilling") {
-        const name = foldSearchMatchText(title);
-        const [term, second] = foldSearchMatchText(query.toWellFormed())
-          .split(/[^\p{L}\p{N}]+/u)
-          .filter(Boolean);
-        if (
-          term !== undefined &&
-          second === undefined &&
-          !name.startsWith(term) &&
-          !name.split(/[^\p{L}\p{N}]+/u).includes(term)
-        ) {
-          return [];
-        }
+    fields: ({ title, aliases, whole, literal, requireWhole }) => {
+      if (requireWhole && !whole) {
+        return [];
       }
-      return [title, ...words.map((word) => translate(word)), ...names];
+      if (!titleMatch || term === undefined) {
+        return [title, ...aliases];
+      }
+      if (literal) {
+        return [title];
+      }
+      // Include the detached spelling too, e.g. الذكاء in للذكاء.
+      return whole ||
+        aliases.some((alias) => matchesWord(foldSearchMatchText(alias), term))
+        ? [title, term]
+        : [title];
     },
-  }).map(({ answer, labelKey }) => ({
-    ...answer,
-    label: translate(labelKey),
-  }));
+  })
+    .toSorted((a, b) => Number(b.whole) - Number(a.whole))
+    .map(({ answer, title }) => ({
+      ...answer,
+      label: title,
+    }));
+};

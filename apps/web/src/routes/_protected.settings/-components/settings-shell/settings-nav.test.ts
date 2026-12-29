@@ -278,6 +278,30 @@ describe("the settings search", () => {
     }
   });
 
+  test("a word in a title wins over fragments of other search names", () => {
+    const labels = (query: string) => search(query).map(({ label }) => label);
+    const providers = en.organization.aiConfig.providersPanel;
+    expect(labels("Chat")).toContain(en.settings.account.documentsAndChat);
+    expect(labels("Chat")).not.toContain(providers);
+    expect(labels("ChatGPT")).toContain(providers);
+    expect(labels("ChatG")).toContain(providers);
+
+    const services = en.settings.organization.aiPage.services;
+    const translate = translator(en);
+    const serviceLabels = (query: string) =>
+      findSettings({
+        groups: settingsNavGroups(ALL_OPEN),
+        query,
+        translate: (key) =>
+          key === "workspaces.overview.activity.targets.translation"
+            ? "Translate documents"
+            : translate(key),
+      }).map(({ label }) => label);
+    expect(serviceLabels("Documents")).not.toContain(services);
+    expect(serviceLabels("Translate documents")).toContain(services);
+    expect(serviceLabels("Translate")).toContain(services);
+  });
+
   test("finds a setting by a word of it, inside its page", () => {
     expect(search("VAT").at(0)).toMatchObject({
       label: en.billing.vatRates.title,
@@ -501,6 +525,54 @@ describe("the settings search", () => {
       }
     }
   });
+  test("Arabic settings words remain searchable without attached particles", async () => {
+    const messages = await messagesOf("ar");
+    const missed: string[] = [];
+    for (const { id, label } of search("", { messages })) {
+      for (const word of label.match(/\p{Script=Arabic}+/gu) ?? []) {
+        const noun = /^[وف]?(?:[بك]?ال|لل)(.{2,})$/u.exec(word)?.[1];
+        if (noun === undefined) {
+          continue;
+        }
+        for (const term of [noun, `ال${noun}`]) {
+          if (!search(term, { messages }).some((answer) => answer.id === id)) {
+            missed.push(`${term} -> ${label}`);
+          }
+        }
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+
+  test("the billing preview accepts a whole Arabic word after a particle", async () => {
+    const messages = await messagesOf("ar");
+    const translate = translator(messages);
+    const id = "/settings/account/profile common.timeBilling";
+    const billing = "الفوترة";
+    expect(search(billing, { messages }).map((answer) => answer.id)).toContain(
+      id,
+    );
+    for (const prefix of ["و", "ف", "ب", "ل", "ك", "ال", "وبال", "فلل"]) {
+      const answers = findSettings({
+        groups: settingsNavGroups(ALL_OPEN),
+        query: "فوترة",
+        translate: (key) =>
+          key === "common.timeBilling"
+            ? `الوقت ${prefix}فوترة`
+            : translate(key),
+      });
+      expect(answers.map((answer) => answer.id)).toContain(id);
+    }
+    for (const [query, catalog] of [
+      ["فوتر", messages],
+      ["faktura", cs],
+    ] as const) {
+      expect(
+        search(query, { messages: catalog }).map((answer) => answer.id),
+      ).not.toContain(id);
+    }
+  });
+
   test("only offered previews appear in Profile search, including compound names", () => {
     const id = "/settings/account/profile common.timeBilling";
     for (const query of ["time billing", "time-billing", "time&billing"]) {
