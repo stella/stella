@@ -43,7 +43,16 @@ const REPEATABLE_MARKS = new Set([",", ";", ":", " "]);
 
 /** A separator belongs between two details, never before the first or after the last. */
 const LEADING_SEPARATORS_RE = /^[\s,;:]+/u;
-const TRAILING_SEPARATORS_RE = /[\s,;:]+$/u;
+const SEPARATOR_RE = /[\s,;:]/u;
+
+/** Scanned from the end: a pattern anchored there retries at every separator. */
+const withoutSeparatorsAtEnd = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && SEPARATOR_RE.test(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
 
 /**
  * The marks `text` opens on that the citation before it already carries: an
@@ -67,7 +76,7 @@ const withoutTrailingSeparators = (
 ): CitationRun[] => {
   const kept = [...runs];
   for (let last = kept.pop(); last !== undefined; last = kept.pop()) {
-    const text = last.text.replace(TRAILING_SEPARATORS_RE, "");
+    const text = withoutSeparatorsAtEnd(last.text);
     if (text !== "") {
       return [...kept, { style: last.style, text }];
     }
