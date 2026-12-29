@@ -15,7 +15,7 @@ import { isPathInside } from "@stll/portable-path";
 
 import { repoRelativePath } from "../packages/portable-path/src/index";
 import { lexShell } from "./install-free-ci";
-import { CI_INSTALL_ACTION } from "./workflow-actions";
+import { CI_INSTALL_ACTION, repositoryActionPath } from "./workflow-actions";
 import { flattenWorkflowSteps, workflowJobSteps } from "./workflow-steps";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -308,7 +308,7 @@ const scopedInstallCoverageProblems = (source: unknown) => {
       }
       if (
         typeof uses === "string" &&
-        /^(?:\$|\.)\/\.github\/actions\//u.test(uses)
+        repositoryActionPath(uses).startsWith("./.github/actions/")
       ) {
         const action = v.parse(
           v.object({
@@ -329,7 +329,10 @@ const scopedInstallCoverageProblems = (source: unknown) => {
             ]),
           }),
           Bun.YAML.parse(
-            readFileSync(path.join(root, uses.slice(2), "action.yml"), "utf-8"),
+            readFileSync(
+              path.join(root, repositoryActionPath(uses), "action.yml"),
+              "utf-8",
+            ),
           ),
         );
         const inputs = v.parse(

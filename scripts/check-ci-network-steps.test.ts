@@ -6,6 +6,7 @@ import { compareCodeUnit } from "@stll/collation";
 import {
   artifactDownloadBudgetMs,
   evaluate,
+  localAction,
   networkViolations,
   parseAllowlist,
   scanShell,
@@ -23,6 +24,7 @@ import {
 } from "./ci-service-images";
 import { longestShardBudgetMinutes } from "./e2e-shard-deadline";
 import { E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 
 const WORKFLOW = ".github/workflows/fixture.yml";
 
@@ -56,6 +58,10 @@ const check = (files: Files, allowlist: readonly string[] = []) => {
     allowlist,
   );
 };
+
+test("a shared action is read from its place in the repository", () => {
+  expect(localAction(CI_INSTALL_ACTION)).toBe(".github/actions/ci-install");
+});
 
 describe("run step fetches", () => {
   test("a workflow cannot use a direct partial-clone checkout", () => {

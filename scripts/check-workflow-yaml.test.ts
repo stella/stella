@@ -739,7 +739,34 @@ describe("shared actions run from the workflow's own commit", () => {
         visit(path.join(directory, target ?? ""));
       }
     };
-    for (const name of WORKFLOW_REVISION_ACTIONS) {
+    const jobSteps: { where: string; steps: Record<string, unknown>[] }[] = [];
+    for (const name of new Bun.Glob("*.yml").scanSync(
+      path.join(ROOT, ".github/workflows"),
+    )) {
+      const { jobs } = v.parse(
+        v.object({
+          jobs: v.record(
+            v.string(),
+            v.object({ steps: v.optional(v.array(v.unknown()), []) }),
+          ),
+        }),
+        await parseWorkflowYaml(path.join(ROOT, ".github/workflows", name)),
+      );
+      for (const [job, { steps }] of Object.entries(jobs)) {
+        jobSteps.push({
+          where: `${name}: ${job}`,
+          steps: flattenWorkflowSteps(steps),
+        });
+      }
+    }
+    const sharedActions = (steps: Record<string, unknown>[]) =>
+      steps.flatMap(({ uses }) =>
+        typeof uses === "string" && uses.startsWith(WORKFLOW_ACTIONS_PREFIX)
+          ? [path.basename(uses)]
+          : [],
+      );
+    const used = jobSteps.flatMap(({ steps }) => sharedActions(steps));
+    for (const name of new Set([...WORKFLOW_REVISION_ACTIONS, ...used])) {
       const directory = `.github/actions/${name}`;
       const action = `${directory}/action.yml`;
       visit(action);
@@ -754,54 +781,33 @@ describe("shared actions run from the workflow's own commit", () => {
     expect(needed).toContain("packages/sha256/src/node.ts");
 
     let checkouts = 0;
-    for (const name of new Bun.Glob("*.yml").scanSync(
-      path.join(ROOT, ".github/workflows"),
-    )) {
-      const { jobs } = v.parse(
-        v.object({
-          jobs: v.record(
-            v.string(),
-            v.object({ steps: v.optional(v.array(v.unknown()), []) }),
-          ),
-        }),
-        await parseWorkflowYaml(path.join(ROOT, ".github/workflows", name)),
-      );
-      for (const [job, { steps }] of Object.entries(jobs)) {
-        const flattened = flattenWorkflowSteps(steps);
-        if (
-          !flattened.some(({ uses }) =>
-            WORKFLOW_REVISION_ACTIONS.some(
-              (action) =>
-                uses === `${WORKFLOW_ACTIONS_PREFIX}.github/actions/${action}`,
-            ),
-          )
-        ) {
+    for (const { where, steps } of jobSteps) {
+      if (sharedActions(steps).length === 0) {
+        continue;
+      }
+      for (const step of steps) {
+        const inputs = v.safeParse(
+          v.object({
+            path: v.literal(".git/workflow-actions"),
+            "sparse-checkout": v.string(),
+          }),
+          step["with"],
+        );
+        if (!inputs.success) {
           continue;
         }
-        for (const step of flattened) {
-          const inputs = v.safeParse(
-            v.object({
-              path: v.literal(".git/workflow-actions"),
-              "sparse-checkout": v.string(),
-            }),
-            step["with"],
-          );
-          if (!inputs.success) {
-            continue;
-          }
-          checkouts += 1;
-          const patterns = inputs.output["sparse-checkout"].trim().split("\n");
-          expect(
-            [...needed].filter(
-              (source) =>
-                !patterns.some(
-                  (pattern) =>
-                    source === pattern || source.startsWith(`${pattern}/`),
-                ),
-            ),
-            `${name}: ${job}`,
-          ).toEqual([]);
-        }
+        checkouts += 1;
+        const patterns = inputs.output["sparse-checkout"].trim().split("\n");
+        expect(
+          [...needed].filter(
+            (source) =>
+              !patterns.some(
+                (pattern) =>
+                  source === pattern || source.startsWith(`${pattern}/`),
+              ),
+          ),
+          where,
+        ).toEqual([]);
       }
     }
     expect(checkouts).toBeGreaterThan(0);

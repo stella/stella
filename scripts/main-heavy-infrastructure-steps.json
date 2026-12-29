@@ -1286,20 +1286,26 @@
       "Cancel merge group after failure in this job",
       "Check desktop workspace formatting",
       "Checkout",
+      "Checkout workflow actions",
       "Clippy",
       "Fetch Rust dependencies",
       "Install the Vulkan SDK",
       "Restore Rust dependencies and build artifacts",
       "Retry checkout",
+      "Retry checkout of workflow actions",
       "Setup Rust"
     ],
     "steps": [
       "Checkout",
+      "Checkout workflow actions",
       "Post Checkout",
+      "Post Checkout workflow actions",
       "Post Restore Rust dependencies and build artifacts",
       "Post Retry checkout",
+      "Post Retry checkout of workflow actions",
       "Restore Rust dependencies and build artifacts",
-      "Retry checkout"
+      "Retry checkout",
+      "Retry checkout of workflow actions"
     ]
   },
   "dependency-audit": {

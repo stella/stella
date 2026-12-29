@@ -6776,7 +6776,7 @@ jobs:
 
       - name: Setup Rust
         timeout-minutes: 8
-        uses: $/.github/actions/setup-rust
+        uses: ./.git/workflow-actions/.github/actions/setup-rust
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.target }}
@@ -6977,7 +6977,7 @@ jobs:
 
       - name: Setup Rust
         timeout-minutes: 8
-        uses: $/.github/actions/setup-rust
+        uses: ./.git/workflow-actions/.github/actions/setup-rust
         with:
           toolchain: 1.100.1
           targets: wasm32-unknown-unknown
@@ -7123,7 +7123,7 @@ jobs:
       - &desktop_rust_toolchain
         name: Setup Rust
         timeout-minutes: 8
-        uses: $/.github/actions/setup-rust
+        uses: ./.git/workflow-actions/.github/actions/setup-rust
         with:
           toolchain: 1.100.1
           targets: ${{ matrix.target }}
@@ -7303,6 +7303,8 @@ jobs:
     steps:
       - *native_checkout
       - *native_checkout_retry
+      - *native_workflow_actions
+      - *native_workflow_actions_retry
       - *desktop_rust_toolchain
       - *desktop_rust_cache
       - *desktop_rust_fetch
