@@ -132,7 +132,7 @@ test("a fresh decision reader succeeds on its first chat question", async ({
   expect(sends).toBe(1);
 });
 
-test("a fresh reader shows connection guidance when its first chat request cannot connect", async ({
+test("a fresh reader keeps an unconfirmed first question beside its delivery notice", async ({
   page,
   browserErrors,
 }) => {
@@ -141,7 +141,6 @@ test("a fresh reader shows connection guidance when its first chat request canno
       /Chat connection failed|ChatRequestError|StreamReadError|Failed to fetch|connection_failed/u,
     );
   }
-  browserErrors.expectCaptured(/\[action-failure\] chat-send\b/u);
   browserErrors.expectCaptured(/Failed to load resource:.*ERR_FAILED/u);
   await page.route("**/v1/chat/threads/*/messages*", async (route) => {
     await respond(
@@ -162,11 +161,12 @@ test("a fresh reader shows connection guidance when its first chat request canno
   const composer = await openFreshReader(page);
   await composer.getByRole("textbox").fill(QUESTION);
   await composer.getByRole("button", { name: "Send message" }).click();
-  // Not sent: the question is back in the composer, not in the thread, and
-  // the notice says why.
-  await expect(
-    page.getByText(messages.chat.sendErrorConnectionFailed),
-  ).toBeVisible();
+  // Losing the connection does not prove whether the server accepted the turn.
+  const notice = page
+    .getByRole("status")
+    .filter({ hasText: messages.chat.sendDraftUnknown });
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveText(messages.chat.sendDraftUnknown);
   await expect(composer.getByRole("textbox")).toContainText(QUESTION);
   await expect(
     page.locator('[data-slot="docked-chat-thread"]'),
@@ -174,8 +174,7 @@ test("a fresh reader shows connection guidance when its first chat request canno
   await expect(
     page.getByText(messages.chat.sendError, { exact: true }),
   ).toHaveCount(0);
-  // A send that never reached the server is asked again under its command
-  // id, and the guidance shows once the last attempt fails too.
+  // All transport attempts reuse the original command id.
   expect(commandIds).toHaveLength(1 + CHAT_COMMAND_MAX_RETRIES);
   expect(new Set(commandIds).size).toBe(1);
   expect(commandIds[0]).toMatch(/^[0-9a-f-]{36}$/u);

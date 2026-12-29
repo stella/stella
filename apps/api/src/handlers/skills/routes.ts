@@ -1,3 +1,6 @@
+import listSkillAccess from "@/api/handlers/skills/access/list";
+import removeSkillAccess from "@/api/handlers/skills/access/remove";
+import updateSkillAccess from "@/api/handlers/skills/access/update";
 import listSkillCommands from "@/api/handlers/skills/commands/list";
 import createSkillComment from "@/api/handlers/skills/comments/create";
 import deleteSkillComment from "@/api/handlers/skills/comments/delete";
@@ -19,6 +22,7 @@ import getSkill from "@/api/handlers/skills/get";
 import importSkillsFromUrls from "@/api/handlers/skills/import";
 import listSkills from "@/api/handlers/skills/list";
 import getSkillMonitor from "@/api/handlers/skills/monitor/get";
+import previewShare from "@/api/handlers/skills/preview-share";
 import updateSkillProposalBase from "@/api/handlers/skills/proposals/base/update";
 import createSkillProposal from "@/api/handlers/skills/proposals/create";
 import deleteSkillProposal from "@/api/handlers/skills/proposals/delete";
@@ -40,6 +44,7 @@ import updateSkillResource from "@/api/handlers/skills/resources/update";
 import uploadSkillResource from "@/api/handlers/skills/resources/upload";
 import getSkillRevision from "@/api/handlers/skills/revisions/get";
 import listSkillRevisions from "@/api/handlers/skills/revisions/list";
+import shareSkill from "@/api/handlers/skills/share";
 import { skillSourceBudget } from "@/api/handlers/skills/source-rate-limit";
 import updateSkill from "@/api/handlers/skills/update";
 import uploadSkill from "@/api/handlers/skills/upload";
@@ -58,8 +63,12 @@ export const skillsRoute = mount(
     ),
     routes({
       "/": { GET: listSkills, POST: createSkill },
+      "/access/list": { GET: listSkillAccess },
+      "/access/set": { POST: updateSkillAccess },
+      "/access/remove": { POST: removeSkillAccess },
       "/commands": { GET: listSkillCommands },
       "/:skillId": { GET: getSkill, PATCH: updateSkill, DELETE: deleteSkill },
+      "/:skillId/share": { GET: previewShare, POST: shareSkill },
       "/:skillId/publish": { POST: publishSkill },
       "/:skillId/draft": { GET: reviewSkillDraft, DELETE: discardSkillDraft },
       "/:skillId/draft/files/:fileId": { GET: getSkillDraftFile },

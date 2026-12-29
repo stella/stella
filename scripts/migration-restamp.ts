@@ -6,8 +6,10 @@ import path from "node:path";
 
 import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
 import {
+  dateToMigrationStamp,
   findFutureMigrationStamps,
   findMigrationTimestampViolations,
+  hasValidNewMigrationStamp,
   latestAllowedMigrationStamp,
   MIGRATION_RESTAMP_COMMAND,
   MIGRATION_STAMP_FUTURE_TOLERANCE_MS,
@@ -51,8 +53,15 @@ const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
 const stampToDate = migrationStampToDate;
 
-const dateToStamp = (date: Date) =>
-  date.toISOString().replace(/[-:T]/gu, "").slice(0, 14);
+const requireValidNewStamps = (directories: readonly string[]) => {
+  for (const directory of directories) {
+    if (!hasValidNewMigrationStamp(directory)) {
+      throw new MigrationRestampScopeError(
+        `Expected a valid 14-digit UTC migration timestamp: ${directory}`,
+      );
+    }
+  }
+};
 
 const migrationNamePattern = (name: string) =>
   new RegExp(
@@ -119,6 +128,7 @@ export const verifyRestampedMigrations = ({
   expectedAddedDirectories: readonly string[];
 }) => {
   const snapshot = readMigrationBaseSnapshot({ baseRef, cwd });
+  requireValidNewStamps(snapshot.changes.addedDirectories);
   const actual = snapshot.changes.addedDirectories.toSorted();
   const expected = expectedAddedDirectories.toSorted();
   if (
@@ -237,6 +247,7 @@ export const restampMigrations = ({
   now: Date;
 }) => {
   const snapshot = readMigrationBaseSnapshot({ baseRef, cwd });
+  requireValidNewStamps(snapshot.changes.addedDirectories);
   const stale = findMigrationTimestampViolations({
     addedDirectories: snapshot.changes.addedDirectories,
     baseDirectories: snapshot.baseDirectories,
@@ -307,8 +318,8 @@ export const restampMigrations = ({
     return {
       directory,
       oldName,
-      newName: `${dateToStamp(target)}_${oldName.slice(15)}`,
-      movedDirectory: `${path.posix.dirname(directory)}/${dateToStamp(target)}_${oldName.slice(15)}`,
+      newName: `${dateToMigrationStamp(target)}_${oldName.slice(15)}`,
+      movedDirectory: `${path.posix.dirname(directory)}/${dateToMigrationStamp(target)}_${oldName.slice(15)}`,
       sql: readFileSync(path.join(cwd, directory, "migration.sql")),
     };
   });
@@ -406,6 +417,7 @@ export const checkMigrationStamps = ({
   now: Date;
 }) => {
   const snapshot = readMigrationBaseSnapshot({ baseRef, cwd });
+  requireValidNewStamps(snapshot.changes.addedDirectories);
   const stale = findMigrationTimestampViolations({
     addedDirectories: snapshot.changes.addedDirectories,
     baseDirectories: snapshot.baseDirectories,

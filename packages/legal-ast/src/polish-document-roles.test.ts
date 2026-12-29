@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -407,8 +407,8 @@ describe("a Polish signature by title and name", () => {
     "stwierdził,",
   );
 
-  test("a title and a name and nothing else sign", () => {
-    assertProperty(
+  test("a title and a name and nothing else sign", async () => {
+    await assertProperty(
       "a title and a name and nothing else sign",
       fc.property(fc.constantFrom(...TITLES), name, (title, words) =>
         isPlSignatureLine(`${title} ${words.join(" ")}`),
@@ -416,8 +416,8 @@ describe("a Polish signature by title and name", () => {
     );
   });
 
-  test("a title and a name running on into a sentence sign nothing", () => {
-    assertProperty(
+  test("a title and a name running on into a sentence sign nothing", async () => {
+    await assertProperty(
       "a title and a name running on into a sentence sign nothing",
       fc.property(
         fc.constantFrom(...TITLES),

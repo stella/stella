@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -1895,7 +1895,7 @@ test(
     };
     await assertProperty(
       "any sequence of writes interleaved with refreshes ends equal to a full recount",
-      fc.asyncProperty(
+      fc.property(
         fc.array(operation, { minLength: 1, maxLength: 12 }),
         async (steps) => {
           for (const step of steps) {

@@ -73,7 +73,7 @@ describe("commit effects", () => {
         () => true,
       ),
     );
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toMatchObject({ message: "rolled back" });
     expect(ran).toEqual([]);
   });
 

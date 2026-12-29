@@ -11,6 +11,7 @@ import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 
 import { isKeyMode } from "../shared/hold-key";
 import type { KeyMode, LockGestures } from "../shared/hold-key";
+import { DictationDetail } from "./DictationDetail";
 
 /** Whether a press of the key twice, or held with Space, keeps a dictation
  *  going without holding the key. */
@@ -33,13 +34,17 @@ export const DictationKeyModeRow = ({
   const label = (value: KeyMode) => t(`choices.${value}`);
   return (
     <SettingsRow
-      description={
-        lockGestures === "doubleTapOrSpace"
-          ? t("descriptionSpace", { shortcut })
-          : t("description", { shortcut })
+      title={
+        <DictationDetail
+          title={t("title")}
+          detail={
+            lockGestures === "doubleTapOrSpace"
+              ? t("descriptionSpace", { shortcut })
+              : t("description", { shortcut })
+          }
+        />
       }
       id="dictation-key-mode"
-      title={t("title")}
     >
       <Select
         onValueChange={(value) => {

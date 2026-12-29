@@ -467,9 +467,14 @@ enum SaveProgress {
   Finishing,
 }
 
-fn report(app: &AppHandle, progress: &SaveProgress) {
+fn report(filing: &dictation_cloud::TranscriptFiling, progress: &SaveProgress) {
+  if !filing.current() {
+    return;
+  }
   crate::logging::best_effort(
-    app.emit_to(TRANSCRIBE_WINDOW_LABEL, PROGRESS_EVENT, progress),
+    filing
+      .app
+      .emit_to(TRANSCRIBE_WINDOW_LABEL, PROGRESS_EVENT, progress),
     "save progress was not announced",
   );
 }
@@ -498,12 +503,18 @@ fn audio_mime_type(extension: Option<&str>) -> &'static str {
 }
 
 /// The file's size and SHA-256, read in pieces.
-fn file_sha256(path: &Path) -> std::io::Result<(u64, String)> {
+fn file_sha256(
+  path: &Path,
+  current: impl Fn() -> bool,
+) -> std::io::Result<(u64, String)> {
   let mut file = std::fs::File::open(path)?;
   let mut hasher = Sha256::new();
   let mut buffer = vec![0_u8; READ_CHUNK_BYTES];
   let mut size = 0_u64;
   loop {
+    if !current() {
+      return Err(std::io::ErrorKind::Interrupted.into());
+    }
     let read = file.read(&mut buffer)?;
     if read == 0 {
       break;
@@ -521,14 +532,18 @@ enum AudioPlan {
 
 /// Declares the recording when it fits a matter document; the checksum is
 /// read only then.
-fn plan_audio(path: &Path, max_bytes: u64) -> Result<AudioPlan, String> {
+fn plan_audio(
+  path: &Path,
+  max_bytes: u64,
+  current: impl Fn() -> bool,
+) -> Result<AudioPlan, String> {
   let declared_size = std::fs::metadata(path)
     .map_err(|error| format!("the recording could not be read: {error}"))?
     .len();
   if declared_size > max_bytes {
     return Ok(AudioPlan::TooLarge(max_bytes));
   }
-  let (size, sha256_hex) = file_sha256(path)
+  let (size, sha256_hex) = file_sha256(path, current)
     .map_err(|error| format!("the recording could not be read: {error}"))?;
   if size == 0 {
     return Err("the recording is empty".to_string());
@@ -567,24 +582,31 @@ pub(crate) async fn put_file(
   path: &Path,
   size: u64,
   progress: Arc<dyn Fn(u64) + Send + Sync>,
+  current: impl Fn() -> bool + Send + Sync + 'static,
 ) -> Result<(), String> {
   let url = upload_url(url)?;
   let file = tokio::fs::File::open(path)
     .await
     .map_err(|error| format!("the recording could not be read: {error}"))?;
+  if !current() {
+    return Err(AUDIO_FAILURE.to_owned());
+  }
   // Never more than was declared: the URL is signed for that length.
   let body = stream::try_unfold(
-    (file.take(size), 0_u64, progress),
-    |(mut file, sent, progress)| async move {
+    (file.take(size), 0_u64, progress, current),
+    |(mut file, sent, progress, current)| async move {
       let mut buffer = vec![0_u8; READ_CHUNK_BYTES];
       let read = file.read(&mut buffer).await?;
       if read == 0 {
         return Ok::<_, std::io::Error>(None);
       }
+      if !current() {
+        return Err(std::io::ErrorKind::Interrupted.into());
+      }
       buffer.truncate(read);
       let sent = sent + u64::try_from(read).unwrap_or(u64::MAX);
       progress(sent);
-      Ok(Some((buffer, (file, sent, progress))))
+      Ok(Some((buffer, (file, sent, progress, current))))
     },
   );
   let mut request = client.put(url).body(reqwest::Body::wrap_stream(body));
@@ -603,14 +625,17 @@ pub(crate) async fn put_file(
 }
 
 /// Reports upload progress at most once per percent.
-fn upload_progress(app: &AppHandle, total: u64) -> Arc<dyn Fn(u64) + Send + Sync> {
-  let app = app.clone();
+fn upload_progress(
+  filing: &dictation_cloud::TranscriptFiling,
+  total: u64,
+) -> Arc<dyn Fn(u64) + Send + Sync> {
+  let filing = filing.clone();
   let last = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
   Arc::new(move |sent| {
     let percent = sent.saturating_mul(100) / total.max(1);
     if last.swap(percent, std::sync::atomic::Ordering::Relaxed) != percent {
       report(
-        &app,
+        &filing,
         &SaveProgress::Uploading {
           sent_bytes: sent,
           total_bytes: total,
@@ -622,7 +647,7 @@ fn upload_progress(app: &AppHandle, total: u64) -> Arc<dyn Fn(u64) + Send + Sync
 
 /// Uploads the recording the API reserved and has it filed in the folder.
 async fn upload_audio(
-  app: &AppHandle,
+  filing: &dictation_cloud::TranscriptFiling,
   matter_id: &str,
   path: &Path,
   size: u64,
@@ -635,18 +660,20 @@ async fn upload_audio(
     timeout: Some(UPLOAD_TIMEOUT),
   })
   .map_err(crate::logging::request_cause_logged(AUDIO_FAILURE))?;
+  let stream_owner = filing.clone();
   put_file(
     &client,
     url,
     headers,
     path,
     size,
-    upload_progress(app, size),
+    upload_progress(filing, size),
+    move || stream_owner.current(),
   )
   .await?;
-  report(app, &SaveProgress::Finishing);
+  report(filing, &SaveProgress::Finishing);
   let reply = dictation_cloud::finalize_transcript_audio(
-    app,
+    filing,
     &AudioFinalizeBody {
       matter_id,
       upload_id,
@@ -673,6 +700,7 @@ pub async fn transcribe_save_to_matter_folder(
 ) -> Result<SavedFolder, String> {
   require_window(&window)?;
   require_available(&app)?;
+  let filing = dictation_cloud::TranscriptFiling::begin(&app)?;
   valid_folder_request(&request)?;
   let recording: Option<PathBuf> = if request.include_audio {
     chosen_recording(&app)
@@ -681,12 +709,15 @@ pub async fn transcribe_save_to_matter_folder(
   };
   let plan = match recording.clone() {
     Some(path) => {
-      report(&app, &SaveProgress::Preparing);
+      report(&filing, &SaveProgress::Preparing);
       let max_bytes = dictation_cloud::max_transcript_audio_bytes();
+      let owner = filing.clone();
       Some(
-        tauri::async_runtime::spawn_blocking(move || plan_audio(&path, max_bytes))
-          .await
-          .map_err(|error| format!("the recording could not be read: {error}"))?,
+        tauri::async_runtime::spawn_blocking(move || {
+          plan_audio(&path, max_bytes, || owner.current())
+        })
+        .await
+        .map_err(|error| format!("the recording could not be read: {error}"))?,
       )
     }
     None => None,
@@ -707,9 +738,12 @@ pub async fn transcribe_save_to_matter_folder(
     None => (None, SavedAudio::NotIncluded),
   };
   let declared_size = declaration.as_ref().map(|declared| declared.size);
-  report(&app, &SaveProgress::Documents);
+  if !filing.current() {
+    return Err(SAVE_FAILURE.to_string());
+  }
+  report(&filing, &SaveProgress::Documents);
   let reply = dictation_cloud::save_transcript(
-    &app,
+    &filing,
     &folder_body(&request, declaration),
     SAVE_FAILURE,
   )
@@ -727,7 +761,7 @@ pub async fn transcribe_save_to_matter_folder(
       Some(size),
     ) => {
       audio = match upload_audio(
-        &app,
+        &filing,
         &request.matter_id,
         &path,
         size,
@@ -996,7 +1030,8 @@ mod tests {
     crate::local_store::create_private_dir(&directory).unwrap();
     let path = directory.join("Diktát.m4a");
     crate::local_store::write_private_atomic(&path, b"abc").unwrap();
-    let Ok(AudioPlan::Declared(declared)) = plan_audio(&path, 10) else {
+    assert!(plan_audio(&path, 10, || false).is_err());
+    let Ok(AudioPlan::Declared(declared)) = plan_audio(&path, 10, || true) else {
       panic!("a small recording is declared");
     };
     assert_eq!(
@@ -1009,7 +1044,10 @@ mod tests {
           .to_string(),
       }
     );
-    assert!(matches!(plan_audio(&path, 2), Ok(AudioPlan::TooLarge(2))));
+    assert!(matches!(
+      plan_audio(&path, 2, || true),
+      Ok(AudioPlan::TooLarge(2))
+    ));
     assert_eq!(audio_mime_type(Some("dss")), "application/octet-stream");
     std::fs::remove_dir_all(directory).unwrap();
   }
@@ -1066,6 +1104,26 @@ mod tests {
       })
     };
     let client = DesktopHttpClient::new(HttpClientOptions::default()).unwrap();
+    // A switch after the first piece stops the stream before the next one.
+    let first = Arc::new(AtomicU64::new(0));
+    let observed = Arc::clone(&first);
+    let valid = Arc::clone(&first);
+    assert!(
+      put_file(
+        &client,
+        &format!("http://{address}/upload"),
+        &headers,
+        &path,
+        size,
+        Arc::new(move |sent| observed.store(sent, std::sync::atomic::Ordering::SeqCst)),
+        move || valid.load(std::sync::atomic::Ordering::SeqCst) == 0,
+      )
+      .await
+      .is_err()
+    );
+    let sent = first.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(sent > 0 && sent < size);
+    assert!(received.lock().unwrap().is_none());
     put_file(
       &client,
       &format!("http://{address}/upload"),
@@ -1073,6 +1131,7 @@ mod tests {
       &path,
       size,
       progress,
+      || true,
     )
     .await
     .unwrap();

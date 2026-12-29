@@ -17,6 +17,7 @@ import {
 import type { ChatUndelivered } from "@stll/api-contract/chat-command";
 import { createChatCommandLedger } from "@stll/api-contract/chat-command-ledger";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 
 import {
   createAccessTokenSource,
@@ -452,6 +453,7 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
       // What the last try left unread it has given up by now.
       h.command.refusalsHeard = h.command.refused;
       const run = sendChatMessage({
+        expectedThread: CHAT_THREAD_EXPECTATION.new,
         anonymized: false,
         commands,
         fetch: fakeFetch,

@@ -10,6 +10,7 @@
     "./csv": "./src/csv.ts",
     "./import-rows": "./src/import-rows.ts",
     "./limits": "./src/limits.ts",
+    "./ordered-columns": "./src/ordered-columns.ts",
     "./read-xlsx": "./src/read-xlsx.ts",
     "./table": "./src/table.ts",
     "./xlsx": "./src/xlsx.ts",

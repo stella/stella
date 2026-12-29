@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -27,8 +27,8 @@ describe("legal text spans", () => {
     ]);
   });
 
-  test("returns ordered, non-overlapping offsets inside UTF-16 text", () => {
-    assertProperty(
+  test("returns ordered, non-overlapping offsets inside UTF-16 text", async () => {
+    await assertProperty(
       "returns ordered, non-overlapping offsets inside UTF-16 text",
       fc.property(
         legalText,

@@ -1,163 +1,25 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { useSearch } from "@tanstack/react-router";
 
 import { InputFace } from "@stll/ui/control-face";
 import { SearchIcon } from "@stll/ui/icons";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
-import { Skeleton } from "@stll/ui/skeleton";
-import {
-  SortableHeadFace,
-  Table,
-  TableBody,
-  TableCellFace,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableSkeletonRows,
-} from "@stll/ui/table-shell";
-import { cn } from "@stll/ui/utils";
+import { InlineSkeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 
 import { InviteMemberTriggerFace } from "@/components/organization/invite-member-trigger.pending";
-import { PendingText } from "@/components/pending-text";
+import { PendingText, PendingTextBar } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 import { PendingInvitations } from "@/routes/_protected.settings/organization/-components/members-invitations.pending";
 
+import { SettingsFoldLine } from "./-components/settings-fold.pending";
+
 export type SortKey = "name" | "role" | "joined";
 export type Sort = { key: SortKey; dir: "asc" | "desc" };
 
-type MemberColumnLabel =
-  | "common.user"
-  | "common.role"
-  | "organization.members.billingAccess"
-  | "organization.members.aiClients"
-  | "organization.members.joined";
-
-type MemberColumn = {
-  id: string;
-  className?: string;
-} & (
-  | {
-      sortKey: SortKey;
-      label: MemberColumnLabel;
-      labelWidth: string;
-    }
-  | {
-      sortKey?: undefined;
-      label: MemberColumnLabel;
-      labelWidth: string;
-    }
-  | { sortKey?: undefined; label?: undefined; labelWidth?: undefined }
-);
-
-const MEMBER_COLUMNS = [
-  { id: "user", sortKey: "name", label: "common.user", labelWidth: "w-10" },
-  { id: "role", sortKey: "role", label: "common.role", labelWidth: "w-10" },
-  {
-    id: "billing",
-    label: "organization.members.billingAccess",
-    labelWidth: "w-24",
-    className: "hidden sm:table-cell",
-  },
-  {
-    id: "aiClients",
-    label: "organization.members.aiClients",
-    labelWidth: "w-20",
-    className: "hidden md:table-cell",
-  },
-  {
-    id: "joined",
-    sortKey: "joined",
-    label: "organization.members.joined",
-    labelWidth: "w-14",
-    className: "hidden sm:table-cell",
-  },
-  { id: "actions", className: "w-12" },
-] as const satisfies readonly MemberColumn[];
-
-type MemberColumnId = (typeof MEMBER_COLUMNS)[number]["id"];
-
 export const INITIAL_MEMBERS_SORT: Sort = { key: "name", dir: "asc" };
-
-export const MemberRowCells = ({
-  cells,
-}: {
-  cells: Record<MemberColumnId, ReactNode>;
-}) => (
-  <>
-    {MEMBER_COLUMNS.map((column) => (
-      <TableCellFace
-        align={column.id === "actions" ? "end" : "start"}
-        className={cn("className" in column && column.className)}
-        key={column.id}
-        numeric={column.id === "joined"}
-        tone={column.id === "joined" ? "muted" : undefined}
-      >
-        {cells[column.id]}
-      </TableCellFace>
-    ))}
-  </>
-);
-
-/** Spanned by the row that replaces members when none match. */
-export const MEMBER_COLUMN_COUNT = MEMBER_COLUMNS.length;
-
-type MembersSortFaceOptions = {
-  className: string | undefined;
-  label: ReactNode;
-  sortKey: SortKey;
-};
-
-const MembersTableHeader = ({
-  billingHeaderHelp,
-  renderSortableHead,
-}: {
-  billingHeaderHelp?: ReactNode;
-  renderSortableHead?:
-    ((options: MembersSortFaceOptions) => ReactElement) | undefined;
-}) => (
-  <TableHeader>
-    <TableRow>
-      {MEMBER_COLUMNS.map((column) => {
-        const className = cn("className" in column && column.className);
-        if (!("label" in column)) {
-          return <TableHead className={className} key={column.id} />;
-        }
-        const text = (
-          <PendingText id={column.label} barClassName={column.labelWidth} />
-        );
-        if (!("sortKey" in column)) {
-          return (
-            <TableHead className={className} key={column.id}>
-              <span className="inline-flex items-center gap-1">
-                {text}
-                {column.id === "billing" ? billingHeaderHelp : null}
-              </span>
-            </TableHead>
-          );
-        }
-        const { id, sortKey } = column;
-        return renderSortableHead === undefined ? (
-          <SortableHeadFace
-            className={className}
-            key={id}
-            sortDirection={
-              sortKey === INITIAL_MEMBERS_SORT.key
-                ? INITIAL_MEMBERS_SORT.dir
-                : null
-            }
-          >
-            {text}
-          </SortableHeadFace>
-        ) : (
-          renderSortableHead({ className, label: text, sortKey })
-        );
-      })}
-    </TableRow>
-  </TableHeader>
-);
 
 /** Shared frame and controls of the members toolbar. */
 export const MembersToolbarFace = ({
@@ -167,82 +29,70 @@ export const MembersToolbarFace = ({
   search: ReactNode;
   invite: ReactNode;
 }) => (
-  <div className="border-border/60 flex items-center justify-between gap-3 border-b px-3 py-2.5">
-    <div className="flex max-w-sm min-w-0 flex-1">{search}</div>
+  <div className="flex items-center justify-between gap-2">
+    <div className="flex min-w-0 flex-1">{search}</div>
     {invite}
   </div>
 );
 
-/** The active members table and invitations share this frame in either phase. */
 export const MembersShell = ({
   aiClientPolicy,
   groups,
-  billingHeaderHelp,
-  busy,
   toolbar,
-  renderSortableHead,
+  count,
+  sort,
   children,
   invitations,
+  busy,
 }: {
-  /** Who may connect AI assistants; shown to owners and admins once read. */
   aiClientPolicy?: ReactNode;
   groups?: ReactNode;
-  billingHeaderHelp?: ReactNode;
-  busy?: boolean;
   toolbar: ReactNode;
-  renderSortableHead?:
-    ((options: MembersSortFaceOptions) => ReactElement) | undefined;
+  count?: string;
+  sort?: ReactNode;
   children: ReactNode;
   invitations: ReactNode;
+  busy?: boolean;
 }) => (
   <>
-    <SettingsPageHeader layout="table" page="/settings/organization/members" />
-    <SettingsSection>
-      <SettingsPanel inset="flush">
-        {toolbar}
-        <Table aria-busy={renderSortableHead === undefined || undefined}>
-          <MembersTableHeader
-            billingHeaderHelp={billingHeaderHelp}
-            renderSortableHead={renderSortableHead}
-          />
-          <TableBody aria-busy={busy}>{children}</TableBody>
-        </Table>
-      </SettingsPanel>
+    <SettingsPageHeader page="/settings/organization/members" />
+    {toolbar}
+    <SettingsSection
+      data-slot="member-directory"
+      aria-busy={busy}
+      title={count ?? <PendingTextBar className="w-24" />}
+      action={sort}
+    >
+      {children}
     </SettingsSection>
-    {groups}
     {aiClientPolicy}
+    {groups}
     {invitations}
   </>
 );
 
-const MEMBER_PLACEHOLDERS = {
-  user: (
-    <div className="flex items-center gap-2">
-      <Skeleton className="size-8 shrink-0 rounded-full" />
-      <div className="flex flex-col">
-        <div className="flex h-5 items-center">
-          <Skeleton className="h-4 w-32" />
-        </div>
-        <div className="flex h-4 items-center">
-          <Skeleton className="h-3 w-40" />
-        </div>
-      </div>
-    </div>
-  ),
-  role: <Skeleton className="h-8 w-36 max-sm:w-28" />,
-  billing: <Skeleton className="h-4.5 w-7.5 rounded-full" />,
-  // Empty until an organization lets only allowed members connect them.
-  aiClients: null,
-  joined: <Skeleton className="h-4 w-24" />,
-  actions: null,
-} satisfies Record<MemberColumnId, ReactNode>;
-
-const MEMBER_SKELETON_COLUMNS = MEMBER_COLUMNS.map((column) => ({
-  id: column.id,
-  className: "className" in column ? column.className : undefined,
-  placeholder: MEMBER_PLACEHOLDERS[column.id],
-}));
-const MEMBERS_SKELETON_ROW_COUNT = 8;
+const MemberPlaceholder = () => (
+  <SettingsPanel inset="flush">
+    <SettingsFoldLine status={<InlineSkeleton className="h-4 w-14" />}>
+      <span className="flex items-center gap-2">
+        <span className="inline-flex size-8 shrink-0 overflow-hidden rounded-full">
+          <InlineSkeleton className="size-full" />
+        </span>
+        <span className="flex flex-col">
+          <span className="flex h-5 items-center">
+            <InlineSkeleton className="h-4 w-32" />
+          </span>
+          <span className="flex h-4 items-center">
+            <InlineSkeleton className="h-3 w-40" />
+          </span>
+        </span>
+      </span>
+    </SettingsFoldLine>
+  </SettingsPanel>
+);
+const placeholders = SKELETON_ROW_KEYS.slice(0, 8).map((key) => (
+  <MemberPlaceholder key={key} />
+));
 
 export const MembersPending = framePendingView(() => {
   const q = useSearch({
@@ -252,6 +102,7 @@ export const MembersPending = framePendingView(() => {
   return (
     <SettingsPagePending area="organization">
       <MembersShell
+        sort={<InlineSkeleton className="block size-8 sm:size-7" />}
         busy
         invitations={<PendingInvitations />}
         toolbar={
@@ -259,16 +110,15 @@ export const MembersPending = framePendingView(() => {
             invite={<InviteMemberTriggerFace />}
             search={
               <InputFace icon={<SearchIcon />}>
-                {q ?? <PendingText id="common.search" barClassName="w-14" />}
+                {q ?? (
+                  <PendingText id="common.searchMembers" barClassName="w-14" />
+                )}
               </InputFace>
             }
           />
         }
       >
-        <TableSkeletonRows
-          columns={MEMBER_SKELETON_COLUMNS}
-          count={MEMBERS_SKELETON_ROW_COUNT}
-        />
+        {placeholders}
       </MembersShell>
     </SettingsPagePending>
   );

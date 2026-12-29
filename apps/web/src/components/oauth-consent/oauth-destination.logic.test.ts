@@ -43,6 +43,18 @@ describe("OAuth destination classification", () => {
     ).toBe("hosted");
   });
 
+  test("a scheme of its own belongs to an installed app, and only alone", () => {
+    const hosted = info(["app.example"]);
+    for (const uri of ["myapp://callback/done", "com.example.app:/done"]) {
+      expect(classifyOAuthDestination(hosted, uri)).toBe("app");
+    }
+    const registered = info(["myapp://callback", "com.example.app:"]);
+    expect(classifyOAuthDestination(registered, null)).toBe("app");
+    expect(
+      classifyOAuthDestination(info(["myapp://callback", "app.example"]), null),
+    ).toBe("hosted");
+  });
+
   test.each([
     "http://localhost:3000/callback",
     "http://127.0.0.1:5000/callback",

@@ -74,7 +74,9 @@ export const calculateDocumentTotals = ({
     const sign = documentType === "credit_note" ? -1 : 1;
     const lineVat =
       line.vatTreatment === "domestic_vat"
-        ? calculateVatAmount(line.netAmountMinor, line.vatRateBps)
+        ? centsFromBigInt(
+            lineVatMinor(BigInt(line.netAmountMinor), line.vatRateBps),
+          )
         : cents(0);
     const signedNet = cents(sign * line.netAmountMinor || 0);
     const signedVat = cents(sign * lineVat || 0);
@@ -229,12 +231,12 @@ export const createSingleLineDocument = ({
 export const centsFromBigInt = (value: bigint): CentsAmount =>
   cents(Number(value));
 
-const calculateVatAmount = (
-  netAmountMinor: CentsAmount,
-  vatRateBps: number,
-): CentsAmount =>
-  centsFromBigInt(
-    (BigInt(netAmountMinor) * BigInt(vatRateBps) +
-      BASIS_POINTS_DENOMINATOR / 2n) /
-      BASIS_POINTS_DENOMINATOR,
-  );
+/** Round once on the magnitude, so a credit unit reverses the original
+ * even at exactly half a minor unit. */
+export const lineVatMinor = (netMinor: bigint, vatRateBps: number): bigint => {
+  const magnitude = netMinor < 0n ? -netMinor : netMinor;
+  const tax =
+    (magnitude * BigInt(vatRateBps) + BASIS_POINTS_DENOMINATOR / 2n) /
+    BASIS_POINTS_DENOMINATOR;
+  return netMinor < 0n ? -tax : tax;
+};

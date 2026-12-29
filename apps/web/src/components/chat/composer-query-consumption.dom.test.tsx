@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -145,7 +145,12 @@ test("the context menu reports its navigation read failure instead of no matters
     />,
   );
   await waitFor(() => expect(ui.getByRole("alert")).toBeDefined());
-  expect(ui.getByRole("button", { name: messages.common.retry })).toBeDefined();
+  expect(ui.getByRole("alert").textContent).toContain(
+    messages.chat.composerMenu.mattersLoadFailed,
+  );
+  expect(
+    ui.getByRole("button", { name: messages.common.tryAgain }),
+  ).toBeDefined();
   expect(ui.queryByText(messages.chat.composerMenu.noMatters)).toBeNull();
   client.clear();
 });
@@ -168,6 +173,83 @@ test("the skills menu reports its catalog read failure instead of no skills", as
   expect(ui.queryByText(messages.chat.composerMenu.noSkills)).toBeNull();
   client.clear();
 });
+
+for (const eligiblePage of [1, 2]) {
+  test(`an empty skill search loads only through eligible page ${eligiblePage}`, async () => {
+    const client = createClient();
+    const cursors: (string | null)[] = [];
+    const second = Promise.withResolvers<null>();
+    const eligible = {
+      id: "lease",
+      slug: "lease",
+      name: "Review lease",
+      description: "Review the lease terms.",
+      scope: "team",
+      enabled: true,
+      origin: "authored",
+      command: null,
+    };
+    const elsewhere = {
+      ...eligible,
+      id: "elsewhere",
+      slug: "elsewhere",
+      name: "Another matter",
+      boundWorkspaceId: "other",
+    };
+    const transport = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(new Request(input, init).url);
+          if (url.pathname.endsWith("/chat/skill-availability")) {
+            return Response.json({
+              catalogIds: [eligible.id],
+              unavailable: [],
+              unavailableHere: [],
+            });
+          }
+          const cursor = url.searchParams.get("cursor");
+          cursors.push(cursor);
+          if (cursor !== null) {
+            await second.promise;
+          }
+          return Response.json({
+            builtIn: [],
+            installed: [
+              cursor === null && eligiblePage === 2 ? elsewhere : eligible,
+            ],
+            canManageTeam: false,
+            limit: 100,
+            nextCursor: cursor === null ? "next" : null,
+          });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    try {
+      const ui = mount(
+        client,
+        <ComposerSkillsMenu
+          enabled
+          host={host}
+          skills={{ activeOrganizationId: organizationId, editor: null }}
+        />,
+      );
+      if (eligiblePage === 2) {
+        await waitFor(() => expect(cursors).toEqual([null, "next"]));
+        expect(ui.getByText(messages.common.loading)).toBeDefined();
+        expect(ui.queryByText(messages.chat.composerMenu.noSkills)).toBeNull();
+        second.resolve(null);
+      }
+      expect(await ui.findByText(eligible.name)).toBeDefined();
+      expect(ui.queryByText(elsewhere.name)).toBeNull();
+      expect(cursors).toEqual(eligiblePage === 1 ? [null] : [null, "next"]);
+    } finally {
+      second.resolve(null);
+      transport.mockRestore();
+      client.clear();
+    }
+  });
+}
 
 for (const { failedSource, failedQueryKey } of [
   {
@@ -396,6 +478,68 @@ const RegisteredMentionSources = ({
     />
   );
 };
+
+test("retrying matters keeps a case law result and the search in place", async () => {
+  const client = createClient();
+  const { queryKey } = workspacesNavigationOptions({
+    organizationId,
+    userId: user.id,
+  });
+  const page = { items: [], workspaces: [], features: { timeBilling: false } };
+  client.setQueryData(queryKey, page);
+  markFailed(client, queryKey);
+  const decision = {
+    category: "decision",
+    kind: "decision",
+    label: "Contract interpretation",
+    mimeType: null,
+    resource: resourceRef({
+      type: RESOURCE_TYPE.CASE_LAW_DECISION,
+      id: toSafeId<"caseLawDecision">("contract-decision"),
+    }),
+  } satisfies ChatMentionOption;
+  const paths: string[] = [];
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        paths.push(new URL(new Request(input, init).url).pathname);
+        return Response.json(page);
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  try {
+    const ui = mount(
+      client,
+      <RegisteredMentionSources
+        sources={[
+          {
+            id: "case-law",
+            labelKey: "common.caseLaw",
+            getItems: () => [decision],
+          },
+        ]}
+      />,
+    );
+    const search = await ui.findByPlaceholderText(
+      messages.chat.composerMenu.searchMatters,
+    );
+    fireEvent.change(search, { target: { value: "contract" } });
+    await ui.findByText(decision.label);
+    expect(ui.queryByText(messages.common.noResults)).toBeNull();
+    fireEvent.click(ui.getByRole("button", { name: messages.common.tryAgain }));
+    await waitFor(() => {
+      expect(client.getQueryState(queryKey)?.status).toBe("success");
+      expect(ui.queryByRole("alert") === null).toBe(true);
+    });
+    expect(paths).toEqual(["/v1/workspaces/navigation"]);
+    expect(ui.getByDisplayValue("contract")).toBe(search);
+    expect(ui.getByText(decision.label)).toBeDefined();
+  } finally {
+    transport.mockRestore();
+    client.clear();
+  }
+});
 
 for (const { failingRead, failure, withHealthy = true } of [
   { failingRead: "getItems", failure: new Error("Local source unavailable") },

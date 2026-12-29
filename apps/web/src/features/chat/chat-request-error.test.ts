@@ -14,6 +14,12 @@ import { CHAT_TRANSPORT_ERROR_KEYS, toAPIError } from "@/lib/errors/api";
 const refusedWith = (code: string) =>
   new Error(JSON.stringify({ code, message: "refused" }));
 
+/** After these the member is not offered to send without anonymization. */
+const NO_RAW_SEND: ReadonlySet<string> = new Set([
+  CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
+  CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached,
+]);
+
 describe("a send refused at the anonymized boundary", () => {
   test("says the agent on the member's computer is why, for a turn there", () => {
     expect(
@@ -55,7 +61,7 @@ describe("a send refused at the anonymized boundary", () => {
           CHAT_TRANSPORT_ERROR_KEYS[code],
         );
         expect(offersSendWithoutAnonymization(error)).toBe(
-          code !== CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
+          !NO_RAW_SEND.has(code),
         );
       });
     }

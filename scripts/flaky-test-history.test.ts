@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -251,9 +251,9 @@ describe("flake evidence", () => {
     expect(jobFamily("ci-tests (api-1)")).toBe("ci-tests");
   });
 
-  test("a test is proposed only from commits it failed and later passed on", () => {
+  test("a test is proposed only from commits it failed and later passed on", async () => {
     const commit = fc.integer({ min: 1, max: 9 });
-    assertProperty(
+    await assertProperty(
       "a test is proposed only from commits it failed and later passed on",
       fc.property(
         fc.uniqueArray(commit),
@@ -959,6 +959,42 @@ describe("evidence collection", () => {
         "Incomplete workflow run listing for ci.yml on 2026-10-10",
       );
     }
+  });
+
+  test("lists only runs created before the scan started", async () => {
+    const ends: string[] = [];
+    const gh: Gh = async (args) => {
+      const url = args.at(-1) ?? "";
+      const end = /created=[^&]*\.\.([^&]+)/u.exec(url)?.[1];
+      if (end === undefined) {
+        return Result.ok(artifacts([]));
+      }
+      ends.push(end);
+      // A run that starts while the pages of a still open window are read
+      // moves the last run of one page to the next.
+      const isOpen = Date.parse(end) >= NOW.getTime();
+      const run = {
+        id: 1,
+        head_sha: "abc",
+        conclusion: "success",
+        head_repository: { full_name: "stella/stella" },
+        run_started_at: at(1),
+      };
+      return Result.ok(
+        JSON.stringify([
+          { total_count: 1, workflow_runs: [run] },
+          { total_count: 2, workflow_runs: isOpen ? [run] : [] },
+        ]),
+      );
+    };
+    const collected = await collectEvidence({
+      gh,
+      repository: "stella/stella",
+      now: NOW,
+      workdir: tmpdir(),
+    });
+    expect(collected.isOk()).toBe(true);
+    expect(ends).toContain("2026-10-17T11:59:00Z");
   });
 
   test.each([1001, 2, 1000, 1002])(

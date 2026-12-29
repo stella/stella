@@ -330,10 +330,22 @@ export const InvoicePaymentsSection = ({
                   amount: payment.amount,
                 })
               : null;
-          const details = [
-            format.dateTime(plainDateEpoch(payment.paidOn), MEDIUM_DATE),
-            t(`billing.invoices.payments.methods.${payment.method}`),
-          ].join(" · ");
+          const details = (
+            <>
+              {payment.evidence === "settlement" && (
+                <>{t("billing.invoices.payments.legacySettlement")} · </>
+              )}
+              {payment.evidence === "recorded"
+                ? [
+                    format.dateTime(
+                      plainDateEpoch(payment.paidOn),
+                      MEDIUM_DATE,
+                    ),
+                    t(`billing.invoices.payments.methods.${payment.method}`),
+                  ].join(" · ")
+                : t("billing.invoices.payments.unverified")}
+            </>
+          );
           return (
             <li
               className={cn(
@@ -873,6 +885,7 @@ const RecordPaymentForm = ({
                       }
                     }}
                     value={field.state.value ?? sentDay ?? today}
+                    yearlessDate="latest"
                     variant="field"
                   />
                   <FieldError />

@@ -89,8 +89,8 @@ describe("bounded audio duration", () => {
     });
   }
 
-  test("generated WAV duration remains exact for every bounded millisecond", () => {
-    assertProperty(
+  test("generated WAV duration remains exact for every bounded millisecond", async () => {
+    await assertProperty(
       "generated WAV duration remains exact for every bounded millisecond",
       fc.property(fc.integer({ min: 1, max: MAXIMUM + 1000 }), (duration) => {
         const result = readAdmissibleAudioDuration(
@@ -109,8 +109,8 @@ describe("bounded audio duration", () => {
     );
   });
 
-  test("arbitrary bounded containers return a typed result without out-of-bounds reads", () => {
-    assertProperty(
+  test("arbitrary bounded containers return a typed result without out-of-bounds reads", async () => {
+    await assertProperty(
       "arbitrary bounded containers return a typed result without out-of-bounds reads",
       fc.property(fc.uint8Array({ minLength: 0, maxLength: 1024 }), (bytes) => {
         for (const { format } of formats) {
@@ -259,8 +259,8 @@ describe("M4A duration structure", () => {
     ).toBe(4096);
   });
 
-  test("splitting sample timing runs preserves duration and sample count", () => {
-    assertProperty(
+  test("splitting sample timing runs preserves duration and sample count", async () => {
+    await assertProperty(
       "splitting sample timing runs preserves duration and sample count",
       fc.property(
         fc.integer({ min: 1, max: 64 }),
@@ -287,8 +287,8 @@ describe("M4A duration structure", () => {
     );
   });
 
-  test("sample timing and headers jointly bound accepted M4A duration", () => {
-    assertProperty(
+  test("sample timing and headers jointly bound accepted M4A duration", async () => {
+    await assertProperty(
       "sample timing and headers jointly bound accepted M4A duration",
       fc.property(
         fc.tuple(
@@ -547,8 +547,8 @@ describe("M4A duration structure", () => {
     }
   });
 
-  test("M4A duration cannot hide a longer track behind a shorter movie", () => {
-    assertProperty(
+  test("M4A duration cannot hide a longer track behind a shorter movie", async () => {
+    await assertProperty(
       "M4A duration cannot hide a longer track behind a shorter movie",
       fc.property(
         fc.tuple(
@@ -686,8 +686,8 @@ describe("M4A duration structure", () => {
     );
   });
 
-  test("arbitrary box size declarations stay inside their parent", () => {
-    assertProperty(
+  test("arbitrary box size declarations stay inside their parent", async () => {
+    await assertProperty(
       "arbitrary box size declarations stay inside their parent",
       fc.property(fc.integer({ min: 8, max: 0xff_ff_ff_ff }), (size) => {
         const movie = makeM4aDurationBox({ type: "mvhd", durationMs: 1234 });

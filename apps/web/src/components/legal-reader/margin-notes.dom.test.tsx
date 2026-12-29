@@ -380,6 +380,17 @@ describe("a note whose heading a model wrote", () => {
     );
   };
 
+  test("pairs the section name with a decorative dot in its category colour", () => {
+    const view = draw(() => <MarginNotes items={[card]} placement="inline" />);
+    const note = view.container.querySelector('[data-margin-note="card"]');
+    expect(note?.querySelector("[data-note-heading]")?.textContent).toContain(
+      "Facts",
+    );
+    const dot = note?.querySelector<HTMLElement>('span[aria-hidden="true"]');
+    expect(dot?.style.backgroundColor).toBe("var(--option-violet)");
+    expect(dot?.classList.contains("rounded-full")).toBe(true);
+  });
+
   test("carries the shared mark in the text's own flow", () => {
     const view = draw(() => <MarginNotes items={[card]} placement="inline" />);
     const buttons = [...view.container.querySelectorAll("button")];

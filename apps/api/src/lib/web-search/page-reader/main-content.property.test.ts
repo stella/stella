@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -149,8 +149,8 @@ const extractedWords = (markdown: string): string[] =>
     .replace(/^\s*\d+\.\s/gmu, "")
     .match(WORD) ?? [];
 
-test("extraction never returns text that is not in the input document", () => {
-  assertProperty(
+test("extraction never returns text that is not in the input document", async () => {
+  await assertProperty(
     "extraction never returns text that is not in the input document",
     fc.property(page, (generated) => {
       const html = render(generated, true);
@@ -164,8 +164,8 @@ test("extraction never returns text that is not in the input document", () => {
   );
 });
 
-test("extraction is deterministic", () => {
-  assertProperty(
+test("extraction is deterministic", async () => {
+  await assertProperty(
     "extraction is deterministic",
     fc.property(page, (generated) => {
       const html = render(generated, true);
@@ -174,8 +174,8 @@ test("extraction is deterministic", () => {
   );
 });
 
-test("removing boilerplate blocks never changes the extracted text", () => {
-  assertProperty(
+test("removing boilerplate blocks never changes the extracted text", async () => {
+  await assertProperty(
     "removing boilerplate blocks never changes the extracted text",
     fc.property(page, (generated) => {
       const withFurniture = render(generated, true);

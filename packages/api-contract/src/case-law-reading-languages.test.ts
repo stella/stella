@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -163,7 +163,7 @@ describe("the version that stands for each decision", () => {
     // keep theirs.
     await assertProperty(
       "case-law-reading-languages.versions-first-permutes",
-      fc.asyncProperty(
+      fc.property(
         fc
           .array(
             fc.record({

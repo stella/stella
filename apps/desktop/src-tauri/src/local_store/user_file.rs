@@ -104,6 +104,27 @@ const STEPS: Steps = Steps {
 };
 
 fn write_with(path: &Path, bytes: &[u8], steps: Steps) -> io::Result<()> {
+  publish(path, steps, |file| (steps.write)(file, bytes), None)
+}
+
+pub(crate) type PublishGuard<'a> =
+  dyn Fn(&dyn Fn() -> io::Result<()>) -> io::Result<()> + 'a;
+
+/// Stream a large file through the same save protocol without holding it in memory.
+pub(crate) fn stream_user_picked_atomic(
+  destination: &PickedSavePath,
+  write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+  guard: &PublishGuard<'_>,
+) -> io::Result<()> {
+  publish(&destination.0, STEPS, write, Some(guard))
+}
+
+fn publish(
+  path: &Path,
+  steps: Steps,
+  write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+  guard: Option<&PublishGuard<'_>>,
+) -> io::Result<()> {
   let directory = path
     .parent()
     .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
@@ -113,17 +134,26 @@ fn write_with(path: &Path, bytes: &[u8], steps: Steps) -> io::Result<()> {
   ));
   let mut file = match (steps.create_new)(&temporary) {
     Ok(file) => file,
-    Err(refused) if refused.kind() == io::ErrorKind::PermissionDenied => {
-      return create_in_place(path, bytes, steps, refused);
+    // A guarded save cannot expose bytes under the final name until the
+    // owner has been checked again. Leave the source available for retry.
+    Err(refused)
+      if guard.is_none() && refused.kind() == io::ErrorKind::PermissionDenied =>
+    {
+      return create_in_place(path, write, steps, refused);
     }
     Err(error) => return Err(logged("create")(error)),
   };
-  let written = (steps.write)(&mut file, bytes)
+  let written = write(&mut file)
     .map_err(logged("write"))
     .and_then(|()| sync_file(&file));
   drop(file);
-  let replaced =
-    written.and_then(|()| (steps.replace)(&temporary, path).map_err(logged("replace")));
+  let replaced = written.and_then(|()| {
+    let replace = || (steps.replace)(&temporary, path).map_err(logged("replace"));
+    match guard {
+      Some(authorize) => authorize(&replace),
+      None => replace(),
+    }
+  });
   if let Err(error) = replaced {
     remove_unfinished(&temporary);
     return Err(error);
@@ -137,7 +167,7 @@ fn write_with(path: &Path, bytes: &[u8], steps: Steps) -> io::Result<()> {
 /// existing file is never truncated, so a failed write cannot destroy it.
 fn create_in_place(
   path: &Path,
-  bytes: &[u8],
+  write: impl FnOnce(&mut fs::File) -> io::Result<()>,
   steps: Steps,
   refused: io::Error,
 ) -> io::Result<()> {
@@ -149,7 +179,7 @@ fn create_in_place(
     }
     Err(error) => return Err(logged("create in place")(error)),
   };
-  let written = (steps.write)(&mut file, bytes)
+  let written = write(&mut file)
     .map_err(logged("write in place"))
     .and_then(|()| sync_file(&file));
   drop(file);
@@ -191,7 +221,7 @@ fn logged(step: &'static str) -> impl FnOnce(io::Error) -> io::Error {
   }
 }
 
-fn sync_file(file: &fs::File) -> io::Result<()> {
+pub(crate) fn sync_file(file: &fs::File) -> io::Result<()> {
   file
     .sync_all()
     .or_else(|full| plain_sync(file, full))

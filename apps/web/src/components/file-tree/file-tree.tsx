@@ -47,7 +47,7 @@ const TreeGuideLines = ({ depth }: { depth: number }) => {
               "absolute top-0 bottom-0 w-px",
             )}
             key={left}
-            style={{ left }}
+            style={{ insetInlineStart: left }}
           />
         );
       })}
@@ -83,7 +83,7 @@ export const FileTreeNameCell = ({
       "relative flex h-full min-w-0 flex-1 items-center gap-1.5 self-stretch",
       className,
     )}
-    style={{ paddingLeft: `${depth * FILE_TREE_INDENT_PX}px` }}
+    style={{ paddingInlineStart: `${depth * FILE_TREE_INDENT_PX}px` }}
   >
     <TreeGuideLines depth={depth} />
     {isFolder ? (

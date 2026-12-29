@@ -29,7 +29,7 @@ const {
 } = await import("@tanstack/react-router");
 const { attachRouterServerSsrUtils, bindSsrResponseToRequest } =
   await import("@tanstack/react-router/ssr/server");
-const { hydrate } = await import("@tanstack/router-core/ssr/client");
+const { hydrate } = await import("@tanstack/react-router/ssr/client");
 const { renderSsrResponse } = await import("./ssr-renderer");
 const { defaultPresentationPrefs } =
   await import("@/lib/account/presentation-prefs/preferences");

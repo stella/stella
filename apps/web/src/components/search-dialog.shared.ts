@@ -20,7 +20,7 @@ export const SEARCH_PREVIEW_CONTENT_CLASS_NAME = cn(
   SEARCH_HIT_DESCENDANT_MARK_CLASS,
 );
 export const SEARCH_PREVIEW_COLUMN_CLASS_NAME =
-  "hidden min-h-0 w-[var(--search-preview-w,min(44%,32rem))] min-w-72 shrink-0 flex-col overflow-hidden border-s md:flex";
+  "hidden min-h-0 w-[min(var(--search-preview-w,60%),calc(100%-20rem))] min-w-72 shrink-0 flex-col overflow-hidden border-s md:flex";
 
 export const KIND_TRANSLATION_KEYS = {
   matter: "search.kinds.matter",
@@ -62,22 +62,6 @@ export const isAvailableSearchKind = (
   type: GlobalSearchResultType,
   includePublicLaw: boolean,
 ): boolean => type !== "case-law" || includePublicLaw;
-
-/**
- * The non-empty, distinct parts of a result's metadata line. Each part renders
- * in its own isolate, so a name's direction never carries into the date or
- * the editor beside it.
- */
-export const compactMeta = (
-  parts: readonly (string | null | undefined)[],
-): readonly string[] => [
-  ...new Set(
-    parts.flatMap((part) => {
-      const trimmed = part?.trim();
-      return trimmed ? [trimmed] : [];
-    }),
-  ),
-];
 
 const MIME_TYPE_LABELS: ReadonlyMap<string, string> = new Map([
   ["application/msword", "DOC"],

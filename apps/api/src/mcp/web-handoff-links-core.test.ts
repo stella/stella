@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -160,8 +160,8 @@ describe("MCP web handoff result links", () => {
       appUrl: `${base}/chat?tab=recent#note&sh=sh1_example`,
     });
   });
-  test("structured handoff links preserve path query and citation fragment bytes", () => {
-    assertProperty(
+  test("structured handoff links preserve path query and citation fragment bytes", async () => {
+    await assertProperty(
       "structured handoff links preserve path query and citation fragment bytes",
       fc.property(
         fc.string(),

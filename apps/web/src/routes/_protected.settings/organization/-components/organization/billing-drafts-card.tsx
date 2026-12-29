@@ -45,9 +45,9 @@ import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
 import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 
+import { AIFirmRule, useRuleValue } from "./ai-firm-rule";
 import {
   BILLING_DRAFTS_ROW_ID,
-  BillingDraftsCardFrame,
   BillingDraftsControlsPending,
   BillingDraftsSwitchFrame,
 } from "./billing-drafts-card.pending";
@@ -254,6 +254,25 @@ const OpenSkillsLink = () => {
   );
 };
 
+const hasResultsOrFilter = (
+  count: number | undefined,
+  search: string,
+  cursor: string | undefined,
+) => (count ?? 0) > 0 || search.length > 0 || cursor !== undefined;
+
+const useDraftStatus = (
+  config: ReturnType<typeof useBillingDraftsQueries>["config"],
+) => {
+  const t = useTranslations();
+  const ruleValue = useRuleValue();
+  if (config.isError) {
+    return t("common.unavailable");
+  }
+  return config.data
+    ? ruleValue(config.data.mode === "enabled")
+    : t("common.loading");
+};
+
 export const BillingDraftsCard = () => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
@@ -314,46 +333,57 @@ export const BillingDraftsCard = () => {
     errorToast: { title: t("errors.actionFailed") },
   });
   // The search stays while it narrows the list, so it can be cleared.
-  const hasFilesToSearch =
-    (files.data?.items.length ?? 0) > 0 ||
-    search.length > 0 ||
-    cursor !== undefined;
+  const hasFilesToSearch = hasResultsOrFilter(
+    files.data?.items.length,
+    search,
+    cursor,
+  );
+  const status = useDraftStatus(config);
   const card = (controls: ReactNode) => (
-    <BillingDraftsCardFrame
-      action={hasFilesToSearch ? <OpenSkillsLink /> : undefined}
+    <AIFirmRule
+      title={t("settings.organization.billingDrafts.title")}
+      detail={t("settings.organization.billingDrafts.description")}
+      status={status}
     >
-      {controls}
-      {editing && editor.data && (
-        <BillingKnowledgeEditor
-          key={editingRevision}
-          canEdit={canEdit}
-          initial={editor.data}
-          file={editing}
-          onClose={() => setEditing(null)}
-          onUnsaved={(isUnsaved) =>
-            setUnsavedRevision(isUnsaved ? editingRevision : null)
-          }
-          onSaved={() => {
-            detached(
-              queryClient.invalidateQueries({
-                queryKey: knowledgeKeys.skills.all(activeOrganizationId),
-              }),
-              "billing-drafts-card.invalidate-skill",
-            );
-            setSavedSkillId(editing.skillId);
-            setEditing(null);
-          }}
-        />
-      )}
-      {savedSkillId !== null && !editing && (
-        <BillingSkillPublishOffer
-          hasUnsavedText={false}
-          key={savedSkillId}
-          onClose={() => setSavedSkillId(null)}
-          skillId={savedSkillId}
-        />
-      )}
-    </BillingDraftsCardFrame>
+      <ul>
+        {hasFilesToSearch && (
+          <SettingsPanel>
+            <OpenSkillsLink />
+          </SettingsPanel>
+        )}
+        {controls}
+        {editing && editor.data && (
+          <BillingKnowledgeEditor
+            key={editingRevision}
+            canEdit={canEdit}
+            initial={editor.data}
+            file={editing}
+            onClose={() => setEditing(null)}
+            onUnsaved={(isUnsaved) =>
+              setUnsavedRevision(isUnsaved ? editingRevision : null)
+            }
+            onSaved={() => {
+              detached(
+                queryClient.invalidateQueries({
+                  queryKey: knowledgeKeys.skills.all(activeOrganizationId),
+                }),
+                "billing-drafts-card.invalidate-skill",
+              );
+              setSavedSkillId(editing.skillId);
+              setEditing(null);
+            }}
+          />
+        )}
+        {savedSkillId !== null && !editing && (
+          <BillingSkillPublishOffer
+            hasUnsavedText={false}
+            key={savedSkillId}
+            onClose={() => setSavedSkillId(null)}
+            skillId={savedSkillId}
+          />
+        )}
+      </ul>
+    </AIFirmRule>
   );
   if (config.isError) {
     return card(<SettingsFeedbackRow view={queryView(config)} />);

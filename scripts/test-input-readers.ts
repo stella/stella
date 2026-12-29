@@ -334,6 +334,34 @@ const rootInputs = (
     ?.filter((entry) => entry.startsWith(TURBO_ROOT_INPUT_PREFIX))
     .map((entry) => entry.slice(TURBO_ROOT_INPUT_PREFIX.length));
 
+export type TurboTask = {
+  readonly dependsOn: readonly string[];
+  readonly outputs: readonly string[];
+};
+
+/** What each task waits for and writes. */
+export const readTurboTasks = (
+  root: string,
+): Readonly<Record<string, TurboTask>> =>
+  Object.fromEntries(
+    Object.entries(readTasks(root)).flatMap(([task, definition]) =>
+      isRecord(definition)
+        ? [
+            [
+              task,
+              {
+                dependsOn:
+                  stringList(`${task}.dependsOn`, definition["dependsOn"]) ??
+                  [],
+                outputs:
+                  stringList(`${task}.outputs`, definition["outputs"]) ?? [],
+              },
+            ],
+          ]
+        : [],
+    ),
+  );
+
 /** The root inputs of each package's own `test` task. */
 export const readTestInputs = (
   root: string,

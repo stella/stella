@@ -92,6 +92,7 @@ type ExportNumberCell = {
   value: number;
   displayValue: string;
   currency: string | null;
+  fractionDigits?: number;
   style: ExportCellStyle;
   comment?: string;
 };
@@ -441,12 +442,23 @@ const CURRENCY_FORMAT_LABELS = new Map<string, string>(
 const excelNumberFormatLiteral = (value: string): string =>
   value.replaceAll('"', '""');
 
-const currencyFormatCode = (currency: string): string => {
+const numberFormatCode = ({
+  currency,
+  fractionDigits = 0,
+}: ExportNumberCell): string => {
+  const decimals =
+    fractionDigits === 0
+      ? ""
+      : `.${(currency ? "0" : "#").repeat(fractionDigits)}`;
+  const format = INTEGER_FORMAT_CODE + decimals;
+  if (!currency) {
+    return format;
+  }
   const normalizedCurrency = currency.toUpperCase();
   const label =
     CURRENCY_FORMAT_LABELS.get(normalizedCurrency) ?? normalizedCurrency;
 
-  return `"${excelNumberFormatLiteral(label)}"#,##0`;
+  return `"${excelNumberFormatLiteral(label)}"${format}`;
 };
 
 const toSpreadsheetCell = (cell: ExportCell): SpreadsheetCell => {
@@ -466,9 +478,7 @@ const toSpreadsheetCell = (cell: ExportCell): SpreadsheetCell => {
       type: "number",
       value: cell.value,
       text: cell.displayValue,
-      numberFormat: cell.currency
-        ? currencyFormatCode(cell.currency)
-        : INTEGER_FORMAT_CODE,
+      numberFormat: numberFormatCode(cell),
       ...presentation,
     };
   }

@@ -13,7 +13,6 @@ import { useTranslations } from "use-intl";
 
 import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
-import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { PlusIcon } from "@stll/ui/icons";
 import { ListSurface } from "@stll/ui/list-shell";
@@ -26,7 +25,6 @@ import {
 } from "@stll/ui/select";
 import { TableRow } from "@stll/ui/table";
 
-import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
   MEDIUM_DATE,
   plainDateEpoch,
@@ -43,7 +41,6 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { useDayReading } from "@/lib/organization/day-reading";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
 import { queryView } from "@/lib/query-view.logic";
@@ -56,9 +53,11 @@ import { AdvanceInvoiceDialog } from "@/routes/_protected.workspaces/$workspaceI
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { isPartiallyPaid } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
 import { InvoiceStatusText } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { useInvoiceDay } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/use-invoice-day";
 import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
 import { BillingListFooter } from "./-components/billing/billing-page.pending";
+import { InvoiceShare } from "./-components/billing/invoice-share";
 import { OutstandingLead } from "./-components/billing/matter-outstanding";
 import { isOverdue } from "./-components/billing/matter-outstanding.logic";
 import {
@@ -282,17 +281,20 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
       documentType: null,
     }),
   );
-  const { today } = useDayReading(Temporal.Now.timeZoneId());
+  const { day, today } = useInvoiceDay();
   const view = queryView(everyInvoice);
   useQueryViewError(view, "InvoicesBody:query");
-  if (everyInvoice.data === undefined) {
+  if (
+    view.type !== "items" ||
+    (view.refetchError !== undefined && !everyInvoice.isFetchNextPageError)
+  ) {
     return view.type === "pending" ? (
       <InvoicesBodySkeleton />
     ) : (
       <QueryViewFeedback view={view} />
     );
   }
-  const { data, hasNextPage } = everyInvoice;
+  const { items: data } = view;
   const invoices = data.pages.flatMap((page) => page.items);
 
   if (invoices.length === 0) {
@@ -326,11 +328,15 @@ const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
 
   return (
     <>
-      <OutstandingLead
-        invoices={invoices}
-        complete={!hasNextPage}
-        today={today}
-      />
+      {today !== null ? (
+        <OutstandingLead
+          invoices={invoices}
+          complete={!everyInvoice.hasNextPage}
+          today={today}
+        />
+      ) : (
+        <QueryViewFeedback view={day} />
+      )}
       <InvoicesList {...list} today={today} />
     </>
   );
@@ -342,7 +348,9 @@ const InvoicesList = ({
   workspaceId,
   documentType,
   today,
-}: Omit<InvoicesBodyProps, "createDisabledReason"> & { today: string }) => {
+}: Omit<InvoicesBodyProps, "createDisabledReason"> & {
+  today: string | null;
+}) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const format = useFormatter();
@@ -403,8 +411,7 @@ const InvoicesList = ({
     invoiceDate: (invoice) => plainDate(invoice.invoiceDate),
     dueDate: (invoice) =>
       invoice.dueDate === null ? null : plainDate(invoice.dueDate),
-    totalAmount: (invoice) =>
-      formatCurrencyAmount(invoice.matterShare, invoice.currency),
+    totalAmount: (invoice) => <InvoiceShare invoice={invoice} />,
   };
   const listed = useInfiniteQuery(
     invoicesInfiniteOptions(grant, {
@@ -415,7 +422,10 @@ const InvoicesList = ({
   );
   const view = queryView(listed);
   useQueryViewError(view, "InvoicesList:query");
-  if (listed.data === undefined) {
+  if (
+    view.type !== "items" ||
+    (view.refetchError !== undefined && !listed.isFetchNextPageError)
+  ) {
     return view.type === "pending" ? (
       <ListSurface>
         <InvoicesTableSkeleton />
@@ -424,7 +434,8 @@ const InvoicesList = ({
       <QueryViewFeedback view={view} />
     );
   }
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = listed;
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = listed;
+  const { items: data } = view;
   const invoices = data.pages.flatMap((page) => page.items);
 
   if (invoices.length === 0) {

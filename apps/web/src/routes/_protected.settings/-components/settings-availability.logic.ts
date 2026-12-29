@@ -34,3 +34,15 @@ export const hasSsoProvider = ({
   providers,
 }: Pick<OrganizationSsoSettingsResponse, "providers">): boolean =>
   providers.length > 0;
+
+/** The group and the page describe the same provider and requirement. */
+export const ssoStatusKey = (
+  settings: Pick<OrganizationSsoSettingsResponse, "providers" | "requirement">,
+) => {
+  if (!hasSsoProvider(settings)) {
+    return "settings.menu.notSetUp";
+  }
+  return settings.requirement === "required"
+    ? "settings.menu.requiredForEveryone"
+    : "internalLibrary.optionalPlaceholder";
+};

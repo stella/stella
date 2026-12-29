@@ -707,3 +707,66 @@ describe("what the scanner read", () => {
     expect(result.exitCode).toBe(0);
   });
 });
+
+// The rule lives in the repository's config, so only the real scanner can say
+// what it matches. Hosts without the tool skip these cases.
+describe.skipIf(REAL_GITLEAKS === null)("service URL passwords", () => {
+  const CONFIG = fileURLToPath(new URL("../.gitleaks.toml", import.meta.url));
+  const REMOTE_HOST = "db.abc123.eu-central-1.rds.amazonaws.com:5432/app";
+
+  const reports = (url: string) => {
+    const result = Bun.spawnSync(
+      [
+        REAL_GITLEAKS ?? "gitleaks",
+        "stdin",
+        "--config",
+        CONFIG,
+        "--enable-rule",
+        "stella-service-uri-password",
+        "--no-banner",
+        "--exit-code=9",
+      ],
+      { stdin: Buffer.from(`url: "${url}"\n`), stderr: "pipe" },
+    );
+    if (result.exitCode !== 0 && result.exitCode !== 9) {
+      throw new Error(result.stderr.toString());
+    }
+    return result.exitCode === 9;
+  };
+
+  test.each([
+    ["postgres", "owner:kT9vQ2xLr7Wm", REMOTE_HOST],
+    ["postgresql", "owner:kT9vQ2xLr7Wm", REMOTE_HOST],
+    ["rediss", "default:kT9vQ2xLr7Wm", "cache.stll.app:6380"],
+    ["redis", ":kT9vQ2xLr7Wm", "10.0.4.12:6379"],
+    ["mysql", "owner:kT9vQ2xLr7Wm", "db.stll.app/app"],
+    ["mongodb+srv", "owner:kT9vQ2xLr7Wm", "db.stll.app/app"],
+    ["amqps", "owner:kT9vQ2xLr7Wm", "[2001:db8::1]:5671"],
+    ["postgresql+psycopg2", "owner:kT9vQ2xLr7Wm", REMOTE_HOST],
+    // A leading symbol, raw or percent-encoded, does not make a placeholder.
+    ["postgres", "owner:%21kT9vQ2xLr7Wm", REMOTE_HOST],
+    ["postgres", "owner:%24kT9vQ2xLr7Wm", REMOTE_HOST],
+    ["postgres", "owner:{kT9vQ2xLr7Wm", REMOTE_HOST],
+    // A default password is only harmless on a local service.
+    ["postgres", "postgres:postgres", REMOTE_HOST],
+    ["postgres", "owner:kT9vQ2xLr7Wm", "localhost:5432/app"],
+    // Only the host decides, not text later in the URL.
+    ["postgres", "owner:kT9vQ2xLr7Wm", `${REMOTE_HOST}?from=a@localhost`],
+    ["postgres", "owner:kT9vQ2xLr7Wm", "db.example.com.stll.app/app"],
+  ])("reports %s with %s at %s", (scheme, credentials, host) => {
+    expect(reports(`${scheme}://${credentials}@${host}`)).toBe(true);
+  });
+
+  test.each([
+    ["postgres", "stella:stella", "127.0.0.1:5432/stella"],
+    ["postgres", "postgres:postgres", "postgres:5432/stella"],
+    ["postgres", "owner:$DB_PASSWORD", REMOTE_HOST],
+    ["postgres", "owner:<password>", REMOTE_HOST],
+    ["postgres", "owner:changeme", REMOTE_HOST],
+    ["postgres", "owner:kT9vQ2xLr7Wm", "db.example.internal:5432/app"],
+    ["rediss", "user:kT9vQ2xLr7Wm", "redis.example.test:6380"],
+    ["postgres", "owner", REMOTE_HOST],
+  ])("ignores %s with %s at %s", (scheme, credentials, host) => {
+    expect(reports(`${scheme}://${credentials}@${host}`)).toBe(false);
+  });
+});

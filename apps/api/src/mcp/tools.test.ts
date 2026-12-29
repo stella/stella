@@ -17277,7 +17277,12 @@ describe("OpenAI-compatible MCP tools", () => {
             where: () => ({
               returning: async () =>
                 table === entities
-                  ? [{ id: "00000000-0000-4000-8000-00000007a001" }]
+                  ? [
+                      {
+                        id: "00000000-0000-4000-8000-00000007a001",
+                        updatedAt: new Date(1),
+                      },
+                    ]
                   : [{ entityId: "00000000-0000-4000-8000-00000007a001" }],
             }),
           };

@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -543,7 +543,7 @@ test(
     const outcomes = { written: 0, named: 0, unnamed: 0 };
     await assertProperty(
       "every input record ends either written or left out, in a part the loader admits",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.array(
             fc.oneof(

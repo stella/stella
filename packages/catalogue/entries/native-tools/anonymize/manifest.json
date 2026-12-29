@@ -3,7 +3,7 @@
   "kind": "native-tool",
   "slug": "anonymize",
   "displayName": "Anonymise",
-  "description": "Hides client names, account numbers and addresses before anything goes to an AI provider, and puts them back for you.",
+  "description": "Replaces names, account numbers and addresses before anything goes to an AI provider, and puts them back for you. Check your text before you send it: accuracy is not 100%.",
   "author": "stella",
   "authorUrl": "https://github.com/stella",
   "license": "Apache-2.0",

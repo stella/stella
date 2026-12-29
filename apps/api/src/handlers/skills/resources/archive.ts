@@ -9,7 +9,10 @@ import {
   withSkillOriginals,
   writeSkillArchive,
 } from "@/api/lib/agent-skills/skill-export";
-import { skillStateQuery } from "@/api/lib/agent-skills/skill-folder";
+import {
+  skillReadOptions,
+  skillStateQuery,
+} from "@/api/lib/agent-skills/skill-folder";
 import {
   ACCOUNT_ACCESS,
   createSafeRootHandler,
@@ -74,6 +77,7 @@ export const createResourceArchive = (readObject = readStoredSkillOriginal) =>
   createSafeRootHandler(
     config,
     async function* ({
+      memberRole,
       params: { skillId },
       body,
       query,
@@ -91,7 +95,7 @@ export const createResourceArchive = (readObject = readStoredSkillOriginal) =>
               skillId,
               userId: user.id,
               selection: body,
-              state: query.state,
+              ...skillReadOptions(memberRole, query.state),
             }),
         ),
       );

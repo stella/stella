@@ -7,6 +7,7 @@ import {
 } from "./billing";
 import { ENTITY_NAME_MAX_LENGTH } from "./entity-options";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
+import { NON_BLANK_TEXT_CHECK } from "./non-blank-text";
 
 /**
  * Shared Valibot domain schemas for bounded string, numeric, date, and array
@@ -119,6 +120,7 @@ export const workflowReasonInputSchema = v.pipe(
 /** Tool callers normalize surrounding whitespace before validation. */
 export const workflowReasonSchema = v.pipe(
   v.string(),
+  NON_BLANK_TEXT_CHECK,
   v.trim(),
   v.minLength(1),
   v.maxLength(WORKFLOW_REASON_MAX_LENGTH),

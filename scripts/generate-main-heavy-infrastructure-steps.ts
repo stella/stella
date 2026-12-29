@@ -16,6 +16,7 @@ const EXTERNAL_INFRASTRUCTURE_ACTIONS = new Set([
   // The shared checkout retries a transient clone before it fails.
   "stella/.github/actions/partial-clone-checkout",
   "oven-sh/setup-bun",
+  "stella/.github/actions/setup-bun-cached",
   "actions/setup-node",
   "actions/cache/restore",
   "actions/cache/save",

@@ -213,6 +213,26 @@ const RECORDS: [Record; 9] = [
         Leaves::Never,
       ),
       field(
+        "pendingBatch.open.idempotencyKey",
+        "The key that keeps a confirmed batch from being created twice.",
+        Leaves::AsConfirmedTimeEntries,
+      ),
+      field(
+        "pendingBatch.open.entries",
+        "The time entries the member confirmed and the server has not acknowledged yet: matter, date, duration, description, billable status and any billing codes.",
+        Leaves::AsConfirmedTimeEntries,
+      ),
+      field(
+        "pendingBatch.open.ranges",
+        "The stretches each pending entry covers.",
+        Leaves::Never,
+      ),
+      field(
+        "pendingBatch.closed",
+        "Batches that could not be checked. Removing a batch from the list clears its entry details, keeping only the random key and time ranges until the day is deleted.",
+        Leaves::Never,
+      ),
+      field(
         "scrubVersion",
         "Which credential and account number checks the day's titles and documents passed, so a day kept before a newer check is scrubbed again.",
         Leaves::Never,

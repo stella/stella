@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
@@ -61,8 +61,8 @@ test("explicit returned records separate content from exclusions", () => {
 
 const REHYDRATION_STATES = ["eligible", "excluded", "drift"] as const;
 
-test("canonical disposition accounting preserves eligible rows and counts unique candidates", () => {
-  assertProperty(
+test("canonical disposition accounting preserves eligible rows and counts unique candidates", async () => {
+  await assertProperty(
     "canonical disposition accounting preserves eligible rows and counts unique candidates",
     fc.property(
       fc.array(fc.constantFrom(...REHYDRATION_STATES), { maxLength: 40 }),

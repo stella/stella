@@ -56,6 +56,7 @@ import { dataExportReadScalingScenarios } from "./data-exports";
 import { decisionAnchorRedirectsScalingScenario } from "./decision-anchor-redirects";
 import { decisionFilterValidationScalingScenario } from "./decision-filter-validation";
 import { decisionSummaryScalingScenario } from "./decision-summary";
+import { desktopBatchUndoScalingScenario } from "./desktop-batch-undo";
 import { desktopCalendarEventsScalingScenario } from "./desktop-calendar-events";
 import { desktopDayEntriesScalingScenario } from "./desktop-day-entries";
 import { desktopRunnerUpgradeScalingScenario } from "./desktop-runner-upgrade";
@@ -105,6 +106,7 @@ import { mobileUpdateScalingScenario } from "./mobile-updates";
 import { myLawSuggestionsScalingScenario } from "./my-law-suggestions";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
 import { notificationsScalingScenario } from "./notifications";
+import { numberSeriesPreviewScalingScenario } from "./number-series-preview";
 import { organizationAuditExportScalingScenario } from "./organization-audit-export";
 import { organizationCreateScalingScenario } from "./organization-create";
 import { organizationGroupScalingScenarios } from "./organization-groups";
@@ -115,6 +117,8 @@ import { pinSyncScalingScenario } from "./pin-sync";
 import { rateCardScalingScenarios } from "./rate-cards";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
 import {
+  matterRecoveryDraftDownloadScalingScenario,
+  matterRecoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
   recoveryDraftListScalingScenario,
 } from "./recovery-drafts";
@@ -137,6 +141,7 @@ import { sharepointWriteRunScalingScenario } from "./sharepoint-write-runs";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
+import { skillAccessScalingScenarios } from "./skill-access";
 import {
   skillBlindTestDetailScalingScenario,
   skillBlindTestListScalingScenario,
@@ -199,12 +204,14 @@ const measuredApiScenarios = [
   skillCitationReviewScalingScenario,
   skillCitationDecisionScalingScenario,
   ...dataExportReadScalingScenarios,
+  ...skillAccessScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
   skillProposalBaseScenario,
   ...skillPublicationScalingScenarios,
   organizationCreateScalingScenario,
   ...organizationGroupScalingScenarios,
+  numberSeriesPreviewScalingScenario,
   matterVocabularyScalingScenario,
   verifyQuoteApiScalingScenario,
   citationCheckApiScalingScenario,
@@ -268,6 +275,8 @@ const measuredApiScenarios = [
   ...recordingTranscriptionsScalingScenarios,
   recoveryDraftListScalingScenario,
   recoveryDraftDownloadScalingScenario,
+  matterRecoveryDraftListScalingScenario,
+  matterRecoveryDraftDownloadScalingScenario,
   unsavedCopyListScalingScenario,
   unsavedCopyDownloadScalingScenario,
   unsavedCopyKeepScalingScenario,
@@ -307,6 +316,7 @@ const measuredApiScenarios = [
   sharepointMatterReadersScalingScenario,
   sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,
+  desktopBatchUndoScalingScenario,
   memoryGetScalingScenario,
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,

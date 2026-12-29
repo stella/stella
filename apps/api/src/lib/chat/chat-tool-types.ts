@@ -18,11 +18,15 @@ import type { ToolSchemaInput } from "@/api/lib/tanstack-ai-schema";
  * Heterogeneous chat-tool boundary. Keep each concrete tool's literal schemas
  * at its definition site; use TanStack's broad union only when tools enter a
  * dynamic registry, provider projection, or MCP collection.
+ *
+ * Never a tool the provider runs itself: what a chat's tools answer reaches
+ * the model as tool results, the one form a request prepares.
  */
 export type ChatTool = Omit<
   AnyTool,
   "inputSchema" | "name" | "outputSchema"
 > & {
+  "~toolKind"?: never;
   approvalSchema?: ApprovalSchemaConfig | undefined;
   inputSchema?: ToolSchemaInput | undefined;
   name: string;

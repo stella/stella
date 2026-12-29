@@ -1,16 +1,13 @@
 import { TaggedError } from "better-result";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ReplaySourceKey } from "@/api/lib/case-law/replay-policy";
 import {
   getPgDriverErrorCode,
   getPgErrorCode,
   pgCancellation,
 } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
-
-import type { ReplaySourceKey } from "./replay-enrolment";
-
-export const MAX_REPLAY_ROW_READMISSIONS = 3;
 
 export const REPLAY_PREVIEW_FAILURE = {
   RETRY_EXHAUSTED: "preview-retry-exhausted",

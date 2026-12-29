@@ -1,5 +1,15 @@
 # @stll/agent-input
 
+## 0.9.0
+
+### Minor Changes
+
+- [#13060](https://github.com/stella/stella/pull/13060) [`347d716`](https://github.com/stella/stella/commit/347d71630554b45e97832255d36fd016c2b6a857) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read a value against its JSON Schema place by place: `propertyAt` says whether a property is named by the schema or only admitted by it, and `itemsAt` gives the schemas of one item of a list. Properties named beside an `allOf` count as named.
+
+### Patch Changes
+
+- [#13172](https://github.com/stella/stella/pull/13172) [`2b57aee`](https://github.com/stella/stella/commit/2b57aee52ffe372f1e5238515e404cfe18966831) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The note that a value was read in another spelling is given for long values too, and shows the part where the two spellings differ.
+
 ## 0.8.1
 
 ### Patch Changes

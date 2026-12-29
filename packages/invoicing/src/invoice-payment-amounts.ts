@@ -7,6 +7,7 @@ import {
   type InvoiceStatus,
 } from "@stll/api-contract/billing";
 import { cents, type CentsAmount, MoneyTotals } from "@stll/money";
+import { parsePlainDate } from "@stll/time";
 
 import type { InvoiceDocumentType } from "./types";
 
@@ -153,6 +154,28 @@ export const invoicePaymentState = (
     : { status: "not_payable" };
 };
 
+export type InvoicePaymentSource = {
+  origin: "recorded" | "legacy";
+  method: InvoicePaymentMethod;
+  paidOn: string;
+};
+
+/** A repaired settlement establishes the balance alone. */
+export const invoicePaymentEvidence = ({
+  origin,
+  method,
+  paidOn,
+}: InvoicePaymentSource) =>
+  origin === "recorded"
+    ? { kind: "recorded" as const, method, paidOn }
+    : { kind: "settlement" as const };
+
+/** Receipts increase cash. Payments on credit notes are refunds. */
+export const signedInvoicePayment = (
+  documentType: InvoiceDocumentType,
+  amount: number,
+) => (documentType === "credit_note" ? 0 - amount : amount);
+
 /** The sum of the non-voided payments among an invoice's loaded payments. */
 export const paidAmountOf = (
   payments: readonly { amount: number; voidedAt: Date | null }[],
@@ -182,48 +205,82 @@ export type OpenReceivable = {
   outstandingAmount: number;
 };
 
+const positiveCurrencyTotals = <T extends { currency: string }>(
+  balances: readonly T[],
+  amountOf: (balance: T) => number,
+) => {
+  const totals = new MoneyTotals();
+  // MoneyTotals requires safe sums. Only inspect the running currency
+  // balance for sets large enough to overflow.
+  const limit = Math.floor(
+    Number.MAX_SAFE_INTEGER / Math.max(1, balances.length),
+  );
+  const checkRunning = balances.some((row) => amountOf(row) > limit);
+  for (const row of balances) {
+    const { currency } = row;
+    const amount = amountOf(row);
+    if (!currency || !Number.isSafeInteger(amount) || amount <= 0) {
+      return null;
+    }
+    if (checkRunning) {
+      for (const current of totals.entries()) {
+        if (
+          current.currency === currency &&
+          amount > Number.MAX_SAFE_INTEGER - current.amountCents
+        ) {
+          return null;
+        }
+      }
+    }
+    totals.add(currency, cents(amount));
+  }
+  return totals.entries();
+};
+
+/** Remaining excess on the originals, after recorded refunds. The caller
+ * attributes each original once. Never add credit notes or offset debts. */
+export const invoiceOverpaymentTotals = (
+  balances: readonly {
+    currency: string;
+    paidAmount: number;
+    refundAmount: number;
+  }[],
+) => {
+  if (
+    balances.some(
+      ({ paidAmount, refundAmount }) =>
+        !Number.isSafeInteger(paidAmount) || refundAmount > paidAmount,
+    )
+  ) {
+    return null;
+  }
+  return positiveCurrencyTotals(balances, (row) => row.refundAmount);
+};
+
 /** Sum open client balances after attribution and credits. The caller
  * determines which documents are owed. Refunds cannot offset receivables. */
 export const invoiceReceivableTotals = (
   balances: readonly OpenReceivable[],
   today: string,
 ) => {
-  const outstanding = new MoneyTotals();
+  const amounts = positiveCurrencyTotals(
+    balances,
+    (row) => row.outstandingAmount,
+  );
+  if (!amounts) {
+    return null;
+  }
+  // Overdue entries are a subset of the checked positive totals.
   const overdue = new MoneyTotals();
   let overdueCount = 0;
-  // MoneyTotals requires safe sums. Only inspect the running currency
-  // balance for sets large enough to overflow. Overdue is a subset.
-  const limit = Math.floor(
-    Number.MAX_SAFE_INTEGER / Math.max(1, balances.length),
-  );
-  const checkRunning = balances.some((row) => row.outstandingAmount > limit);
   for (const { currency, dueDate, outstandingAmount } of balances) {
-    if (
-      !currency ||
-      !Number.isSafeInteger(outstandingAmount) ||
-      outstandingAmount <= 0
-    ) {
-      return null;
-    }
-    if (checkRunning) {
-      for (const current of outstanding.entries()) {
-        if (
-          current.currency === currency &&
-          outstandingAmount > Number.MAX_SAFE_INTEGER - current.amountCents
-        ) {
-          return null;
-        }
-      }
-    }
-    const amount = cents(outstandingAmount);
-    outstanding.add(currency, amount);
     if (invoicePastDue({ dueDate, today })) {
-      overdue.add(currency, amount);
+      overdue.add(currency, cents(outstandingAmount));
       overdueCount += 1;
     }
   }
   return {
-    amounts: outstanding.entries(),
+    amounts,
     overdueAmounts: overdue.entries(),
     overdueCount,
   };
@@ -485,4 +542,30 @@ export const invoicePaymentBreakdown = (payments: readonly SignedPayment[]) => {
       (row) => row.received > 0 || row.refunded > 0,
     ),
   };
+};
+
+/** Reconcile the complete set before grouping. A payment must have one
+ * identity across all days, including when a single day would fit but the
+ * total would not. Use the recorded calendar day, never the invoice date. */
+export const invoicePaymentDays = (
+  payments: readonly (SignedPayment & { paidOn: string })[],
+) => {
+  const totals = invoicePaymentBreakdown(payments);
+  if (!totals) {
+    return null;
+  }
+  const days = [];
+  for (const [paidOn, rows] of Map.groupBy(payments, (row) => row.paidOn)) {
+    const date = parsePlainDate(paidOn);
+    if (!date || date.year < 1) {
+      return null;
+    }
+    const daily = invoicePaymentBreakdown(rows);
+    if (!daily) {
+      return null;
+    }
+    days.push({ paidOn, ...daily });
+  }
+  days.sort((a, b) => a.paidOn.localeCompare(b.paidOn));
+  return { ...totals, days };
 };

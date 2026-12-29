@@ -146,6 +146,10 @@ stay uncommitted until a capability requires maintained native source.
 
 ## TestFlight
 
+Before a build goes to testers, start the `Mobile share journey` workflow by
+hand on `main` and read its result. It signs in on a simulator, shares text
+from Safari and relaunches the app. No pull request starts it.
+
 The `Release Mobile iOS` workflow builds `preview` or `production` on a hosted
 macOS runner from `main` and uploads it to TestFlight, numbering each build
 with its run number and stamping the native fingerprint

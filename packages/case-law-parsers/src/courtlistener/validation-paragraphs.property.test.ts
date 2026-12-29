@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { courtListenerValidationPolicy } from "@stll/case-law-parsers/courtlistener/validation-policy";
 import {
@@ -57,8 +57,8 @@ const verdict = (result: ValidationResult) => ({
 
 test(
   "validation paragraphs hold the text of the markup built from them",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "validation paragraphs hold the text of the markup built from them",
       fc.property(source, (rows) => {
         const paragraphs = rows.map(([text]) => text);
@@ -81,8 +81,8 @@ test(
 
 test(
   "validation over paragraphs matches validation over their markup",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "validation over paragraphs matches validation over their markup",
       fc.property(source, (rows) => {
         const paragraphs = rows.map(([text]) => text);

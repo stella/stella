@@ -23,6 +23,10 @@ const CALCULATOR_PROVISION_ROLES = [
   "rate",
   "payment-allocation",
   "transitional",
+  "fee",
+  "credit",
+  "expenses",
+  "tax",
 ] as const;
 
 export type CalculatorProvisionRole =

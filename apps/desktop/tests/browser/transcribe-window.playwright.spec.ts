@@ -27,7 +27,12 @@ const MATTER = {
 
 type Variant = {
   localReady?: boolean;
-  model?: { id: string; displayName: string; provider: string | null };
+  model?: {
+    id: string;
+    displayName: string;
+    provider: string | null;
+    retainsData?: boolean;
+  };
   /** Snapshot reads fail until the spec lets them answer. */
   snapshotFails?: boolean;
   /** The stella AI model cannot be read. */
@@ -182,6 +187,7 @@ const open = async (
       let starts = 0;
       let liveStarts = 0;
       let cleanups = 0;
+      let recordingSaves = 0;
       const held: (() => void)[] = [];
       // Releasing also lets every later request answer at once: a test may
       // release before the held request has reached this stand-in.
@@ -217,8 +223,8 @@ const open = async (
             throw new Error("The model list is not readable");
           }
           return {
-            ...model,
             retainsData: false,
+            ...model,
             ticket: (modelReads += 1),
           };
         },
@@ -329,6 +335,13 @@ const open = async (
         transcribe_search_matters: () => [matter],
         transcribe_copy_text: () => null,
         transcribe_copy_rich: () => null,
+        transcribe_save_recording: () => {
+          recordingSaves += 1;
+          if (recordingSaves === 2) {
+            throw new Error("could not write");
+          }
+          return recordingSaves > 2;
+        },
         transcribe_save_text: () => true,
         // Files the folder as native code does: progress first, then what
         // became of each document and of the recording.
@@ -1803,6 +1816,44 @@ test("switching cleanup style in the Cleaned up pane re-runs cleanup with the se
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
+for (const provider of ["ElevenLabs", null]) {
+  test(`a recording provider that keeps audio shows only the warning (${provider ?? "model name"})`, async ({
+    page,
+  }) => {
+    await open(page, "light", {
+      model: {
+        id: "elevenlabs-direct/scribe-v3",
+        displayName: "Scribe v3",
+        provider,
+        retainsData: true,
+      },
+    });
+    const warning = page.getByRole("alert");
+    const name = provider ?? "Scribe v3";
+    const summary = en.dictation.destination.retentionSummary.replace(
+      "{provider}",
+      () => name,
+    );
+    const trigger = warning.getByRole("button", { name: summary });
+    await expect(trigger).toBeVisible();
+    await trigger.press("Enter");
+    await expect(
+      page.getByText(
+        en.transcribe.destination.retainsData.replace("{provider}", () => name),
+      ),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText(/stella does not store/u)).toHaveCount(0);
+    await page
+      .getByRole("button", { name: en.transcribe.destination.thisComputer })
+      .click();
+    await expect(warning).toHaveCount(0);
+    await expect(
+      page.getByText(en.transcribe.destination.localDescription),
+    ).toBeVisible();
+  });
+}
+
 test("a routed model names its maker when local transcription needs a download", async ({
   page,
 }) => {
@@ -1847,4 +1898,164 @@ test("without a company name the cloud model is described only when selected", a
   await expect(
     page.getByRole("paragraph").filter({ hasText: t.localMissingCloud }),
   ).toBeVisible();
+});
+
+test("blank live speech offers a manual save and asks before closing", async ({
+  page,
+}) => {
+  await open(page, "light");
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "done",
+    job: 1,
+    durationMs: 5000,
+    recording: true,
+  });
+  const button = page.getByRole("button", {
+    name: en.transcribe.result.saveRecording,
+    exact: true,
+  });
+  await expect(button).toBeVisible();
+  await emitTauriEvent(page, "transcribe-close-requested");
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(en.transcribe.result.recordingUnsaved);
+  await dialog
+    .getByRole("button", { name: en.transcribe.history.cancel })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  expect(await callCount(page, "transcribe_save_recording")).toBe(0);
+  await button.click();
+  expect(await lastCall(page, "transcribe_save_recording")).toEqual({ job: 1 });
+});
+
+test("silence ends a live recording without a save or delete question", async ({
+  page,
+}) => {
+  await open(page, "light");
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "done",
+    job: 1,
+    durationMs: 5000,
+    recording: false,
+  });
+  await expect(
+    page
+      .getByRole("region", { name: en.transcribe.result.transcriptTitle })
+      .getByRole("paragraph")
+      .filter({ hasText: en.transcribe.result.noSpeech }),
+  ).toBeVisible();
+  await newTranscription(page).click();
+  await expect(
+    page.getByRole("button", { name: en.transcribe.drop.record }),
+  ).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(await callCount(page, "transcribe_save_recording")).toBe(0);
+});
+
+test("a failed live transcription offers its recording once and keeps it through cancellation and a write error", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "failed",
+    job: 1,
+    failure: "cloud",
+    recording: true,
+  });
+  const button = page.getByRole("button", {
+    name: en.transcribe.result.saveRecording,
+    exact: true,
+  });
+  expect(await lastCall(page, "transcribe_save_recording")).toEqual({ job: 1 });
+  await expect(page.getByRole("status")).toHaveText(
+    en.transcribe.failure.recording,
+  );
+  await expect(
+    page.getByText(en.transcribe.result.transcriptTitle, { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(en.transcribe.result.recordingSaveFailed),
+  ).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  expect(await callCount(page, "transcribe_save_recording")).toBe(1);
+  const clearsAtStart = await callCount(page, "transcribe_clear_file");
+  const dialog = page.getByRole("alertdialog");
+  await newTranscription(page).click();
+  await expect(dialog).toContainText(en.transcribe.result.recordingDelete);
+  await dialog
+    .getByRole("button", { name: en.transcribe.history.cancel })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect(dialog).toContainText(en.transcribe.result.recordingUnsaved);
+  await dialog
+    .getByRole("button", { name: en.transcribe.history.cancel })
+    .click();
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "confirming", "stay"]);
+  expect(await callCount(page, "transcribe_clear_file")).toBe(clearsAtStart);
+  await button.click();
+  await expect(
+    page.getByText(en.transcribe.result.recordingSaveFailed),
+  ).toBeVisible();
+  await button.click();
+  await expect(button).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText(
+    en.transcribe.result.recordingSaved,
+  );
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "confirming", "stay", "writing", "close"]);
+  await newTranscription(page).click();
+  await expect(
+    page.getByRole("button", { name: en.transcribe.drop.record }),
+  ).toBeVisible();
+  expect(await callCount(page, "transcribe_save_recording")).toBe(3);
+  expect(await callCount(page, "transcribe_save_to_matter_folder")).toBe(0);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("an unsaved recording needs an explicit Delete to close", async ({
+  page,
+}) => {
+  await open(page, "light");
+  await page.getByRole("button", { name: en.transcribe.drop.record }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "failed",
+    job: 1,
+    failure: "local",
+    recording: true,
+  });
+  await lastCall(page, "transcribe_save_recording");
+  await emitTauriEvent(page, "transcribe-live-requested");
+  const dialog = page.getByRole("alertdialog");
+  await dialog
+    .getByRole("button", { name: en.transcribe.history.cancel })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  expect(await callCount(page, "transcribe_start_live")).toBe(1);
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await dialog
+    .getByRole("button", { name: en.transcribe.history.delete, exact: true })
+    .click();
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "confirming", "close"]);
 });

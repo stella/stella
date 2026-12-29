@@ -230,6 +230,10 @@ export const NO_NATIVE_UI_REGISTRY = {
   "day-calendar.logic": notComponent(
     "day calendar layout and snapping helpers",
   ),
+  "decision-bar": owned(
+    "decision-bar-owns-choices/decision-bar-owns-choices",
+    "the decision rule groups choices in one shared bar",
+  ),
   "destructive-action-confirmation": owned(
     "eslint/no-alert",
     "the browser's confirm() dialog is reported there",
@@ -418,6 +422,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "narrative-prose-component/require-prose",
     "narrative paragraphs outside Prose are reported there",
   ),
+  "reorder-handle": noNative("a drag handle with keyboard and menu moves"),
   "review-author-avatar": owned(
     AVATAR_RULE,
     "author avatars render through the avatar owner",
@@ -802,6 +807,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "date-range-filter": webOnly("the app has no date-range filters"),
   "day-calendar": webOnly("the web's day grid; the app has no calendar view"),
+  "decision-bar": renderer("DecisionBar from @stll/ui/decision-bar", []),
   "destructive-action-confirmation": webOnly(
     "a phone confirms through the platform's own alert",
   ),
@@ -928,6 +934,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   prose: webOnly(
     "a web prose stylesheet; the app sets paragraphs with Text roles",
   ),
+  "reorder-handle": webOnly(
+    "the handle uses DOM pointer capture and a row anchor",
+  ),
   "resource-calendar": webOnly(
     "the web's resource grid; the app has no calendar view",
   ),
@@ -983,7 +992,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   "stella-mark": renderer("StellaMark from @stll/ui/stella-mark", []),
   "stella-wordmark": renderer(
-    "StellaWordmarkLatin from @stll/ui/stella-wordmark",
+    "StellaWordmark from @stll/ui/stella-wordmark",
     [],
   ),
   steps: webOnly("the app has no step flows"),

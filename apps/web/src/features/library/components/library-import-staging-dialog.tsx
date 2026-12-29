@@ -270,6 +270,7 @@ const StagingMetadataFields = ({
             labelledBy={lawAsOfLabelId}
             onChange={onLawAsOfChange}
             value={lawAsOf}
+            yearlessDate="latest"
             variant="field"
           />
         </div>

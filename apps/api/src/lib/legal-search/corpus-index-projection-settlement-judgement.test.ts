@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
@@ -210,8 +210,8 @@ const isImmatureAt = (
   maturity.type === "immature" &&
   Temporal.Instant.compare(maturity.maturesAt, now) > 0;
 
-test("settlement judgement is total and settles or re-deletes only on complete evidence", () => {
-  assertProperty(
+test("settlement judgement is total and settles or re-deletes only on complete evidence", async () => {
+  await assertProperty(
     "settlement judgement is total and settles or re-deletes only on complete evidence",
     fc.property(
       judgementInputArb,

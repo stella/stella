@@ -9,7 +9,7 @@
     "mobile-fingerprint-check.yml/fingerprint-macos": "pr-fast",
     "mobile-fingerprint-check.yml/label": "pr-fast",
     "mobile-fingerprint-check.yml/release-build": "pr-fast",
-    "mobile-share-journey.yml/share": "pr-fast",
+    "mobile-share-journey.yml/share": "dispatch-only",
     "railway-smoke.yml/smoke": "main",
     "autofix.yml/regenerate-requested-files": "main",
     "autofix.yml/dependabot-docker-autofix": "pr-fast",
@@ -92,6 +92,13 @@
     "agent-sandbox-canary.yml/real-model-mcp-canary": "main",
     "release-desktop.yml/resolve": "main",
     "release-desktop.yml/build": "main",
+    "desktop-starts.yml/first": "main",
+    "desktop-starts.yml/replacement": "main",
+    "desktop-starts.yml/verdict": "main",
+    "release-desktop.yml/desktop-pair": "main",
+    "release-desktop.yml/desktop-inputs": "main",
+    "release-desktop.yml/desktop-mac": "main",
+    "release-desktop.yml/desktop-windows": "main",
     "release-desktop.yml/verify-production": "main",
     "release-desktop.yml/manifest": "main",
     "release-desktop.yml/promote-latest": "main",
@@ -99,6 +106,7 @@
     "release-desktop.yml/release-complete": "main",
     "release-mobile-ios.yml/testflight": "main",
     "publish-mobile-update.yml/publish": "main",
+    "mobile-preview-promotion.yml/replan": "main",
     "mobile-release-plan.yml/builds": "main",
     "mobile-release-plan.yml/plan": "main",
     "mobile-release-plan.yml/bundle-start": "main",
@@ -186,6 +194,7 @@
     "railway-template-source.yml/drift": "main",
     "disarm-auto-merge.yml/disarm": "pr-fast",
     "bot-refresh-auto-merge.yml/arm": "pr-fast",
+    "failed-queue-entry.yml/remove": "main",
     "autofix-generated-conflicts.yml/dispatch": "main",
     "migration-restamp-armed.yml/dispatch": "pr-fast",
     "generated-conflicts-resolve.yml/resolve": "main",
@@ -291,7 +300,7 @@
     },
     "mobile-release-plan.yml": {
       "role": "analysis",
-      "cancelInProgress": true
+      "cancelInProgress": false
     },
     "typecheck-base.yml": {
       "role": "analysis",

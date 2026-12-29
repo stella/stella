@@ -80,10 +80,30 @@ test.each(completionCases)(
     const completion = decisionTextCompletionOf(current);
     expect(
       checkDecisionTextCompletion(
-        prepared.textEligibilityFingerprint,
-        completion,
+        { ...prepared, textShown: true },
+        { ...completion, textShown: true },
       ),
     ).toEqual(expected);
+  },
+);
+
+test.each(completionCases)(
+  "a hidden snapshot takes precedence over $state",
+  ({ current }) => {
+    const prepared = decisionTextCompletionOf(preparedInput);
+    const completion = decisionTextCompletionOf(current);
+    for (const [before, after] of [
+      [false, false],
+      [false, true],
+      [true, false],
+    ] as const) {
+      expect(
+        checkDecisionTextCompletion(
+          { ...prepared, textShown: before },
+          { ...completion, textShown: after },
+        ),
+      ).toEqual({ type: "incomplete", reason: "not_served" });
+    }
   },
 );
 
@@ -99,7 +119,7 @@ test("completion reads require the admitted countries at every boundary", () => 
 test("a disappeared completion snapshot cannot return prepared text", () => {
   const prepared = decisionTextCompletionOf(preparedInput);
   expect(
-    checkDecisionTextCompletion(prepared.textEligibilityFingerprint, undefined),
+    checkDecisionTextCompletion({ ...prepared, textShown: true }, undefined),
   ).toEqual({
     type: "incomplete",
     reason: "not_served",

@@ -9,6 +9,8 @@
 @source "../../packages/ui/src/components/composer-tokens.ts";
 @source "../../packages/ui/src/components/*.shared.ts";
 @source "../../packages/ui/src/components/*.native.tsx";
+@source "../../packages/ui/src/components/*.native-classes.ts";
+@source "../../packages/ui/src/inspector/layout-tokens.ts";
 /* Shared body-selection source consumed by the mobile reader. */
 @source "../../packages/decision-reader/src/reader-text-pieces.logic.ts";
 /* The one module the app takes from @stll/chat; it draws nothing. */

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 
 import { GLOBAL_SEARCH_CHAT_COVERAGE } from "@stll/api-contract/search";
 import type { GlobalSearchChatCoverage } from "@stll/api-contract/search";
@@ -17,7 +17,6 @@ import {
 import { TS_HEADLINE_CONFIG } from "./highlight";
 import { globalSearchCursorSql } from "./pagination";
 import type { GlobalSearchCursor, SearchRankingTier } from "./pagination";
-import { buildSearchTsQuery } from "./query";
 import { searchTitleTierSql } from "./search-ranking";
 
 export type ChatSearchCandidateRow = Record<string, unknown> & {
@@ -92,6 +91,8 @@ type ProjectChatCandidatesOptions = {
   database: Pick<Transaction, "execute">;
   rows: ChatSearchCandidateRow[];
   query: string;
+  /** The parsed typed text; null when nothing was typed. */
+  tsQuery: SQL | null;
   cursor: GlobalSearchCursor | null;
   limit: number;
 };
@@ -101,6 +102,7 @@ export const projectChatSearchCandidates = async ({
   database,
   rows: candidates,
   query,
+  tsQuery,
   cursor,
   limit,
 }: ProjectChatCandidatesOptions) => {
@@ -158,7 +160,6 @@ export const projectChatSearchCandidates = async ({
       updated_at: row["updated_at"],
     };
   });
-  const tsQuery = buildSearchTsQuery(query);
   const ranked = await database.execute<{
     id: string;
     score: number;
@@ -172,10 +173,10 @@ export const projectChatSearchCandidates = async ({
     ), ranked AS (
     SELECT id,
       ${searchTitleTierSql(sql`title`, query)} AS tier,
-      ${query.trim() === "" ? sql`extract(epoch from updated_at)::float8 * 1000` : sql`ts_rank(tsv, ${tsQuery})::float8`} AS score,
-      ${query.trim() === "" ? sql`NULL::text` : sql`ts_headline('public.stella_unaccent'::regconfig, left(array_to_string(ARRAY(SELECT value FROM jsonb_array_elements_text(segments) WITH ORDINALITY AS segment(value, ordinal) ORDER BY ordinal LIMIT ${LIMITS.searchChatCandidateSourceMessagesMax + 1}), ' '), ${LIMITS.searchHeadlineDocumentMaxChars}), ${tsQuery}, ${TS_HEADLINE_CONFIG})`} AS headline
+      ${tsQuery === null ? sql`extract(epoch from updated_at)::float8 * 1000` : sql`ts_rank(tsv, ${tsQuery})::float8`} AS score,
+      ${tsQuery === null ? sql`NULL::text` : sql`ts_headline('public.stella_unaccent'::regconfig, left(array_to_string(ARRAY(SELECT value FROM jsonb_array_elements_text(segments) WITH ORDINALITY AS segment(value, ordinal) ORDER BY ordinal LIMIT ${LIMITS.searchChatCandidateSourceMessagesMax + 1}), ' '), ${LIMITS.searchHeadlineDocumentMaxChars}), ${tsQuery}, ${TS_HEADLINE_CONFIG})`} AS headline
     FROM source
-    WHERE ${query.trim() === "" ? sql`true` : sql`tsv @@ ${tsQuery}`}
+    WHERE ${tsQuery === null ? sql`true` : sql`tsv @@ ${tsQuery}`}
     )
     SELECT id, tier, score, headline FROM ranked
     WHERE TRUE

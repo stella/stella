@@ -126,7 +126,7 @@ const VALID_ANSWER = {
 
 /** How the faked provider answers one run. */
 type ProviderAnswer =
-  "cut-off" | "valid" | "never" | "refused" | "rate-limited";
+  "cut-off" | "valid" | "never" | "refused" | "rate-limited" | "unpaid";
 
 /** The retry delay the rate-limited answer names: far past the wait cap. */
 const RATE_LIMIT_DELAY_MS = 41_400_000;
@@ -134,7 +134,7 @@ const RATE_LIMIT_DELAY_MS = 41_400_000;
 const PROVIDER_RUN = { runId: "run-1", threadId: "thread-1" } as const;
 
 const answerChunks = async function* (
-  answer: Exclude<ProviderAnswer, "refused" | "rate-limited">,
+  answer: Exclude<ProviderAnswer, "refused" | "rate-limited" | "unpaid">,
   signal: AbortSignal | undefined,
 ): AsyncIterable<StreamChunk> {
   yield { type: EventType.RUN_STARTED, ...PROVIDER_RUN };
@@ -230,6 +230,16 @@ const fakeGoogle = (answers: ProviderAnswer[]) => {
               message:
                 "API not enabled for opaque-fixture-credential and sk-fixture-key",
             },
+          },
+        });
+      }
+      if (answer === "unpaid") {
+        throw createProviderCallError({
+          model,
+          status: 402,
+          evidence: {
+            status: 402,
+            error: { code: 402, message: "Add credits to continue." },
           },
         });
       }
@@ -536,6 +546,29 @@ describe("a failed analysis run", () => {
     });
     expect(switched.starts).toBe(1);
   });
+
+  test.each([
+    { answer: "unpaid", settingsFailure: "provider_billing" },
+    { answer: "rate-limited", settingsFailure: undefined },
+  ] as const)(
+    "a poll after $answer says whether the AI settings fix it: $settingsFailure",
+    async ({ answer, settingsFailure }) => {
+      const decisionId = await insertDecision();
+      await read({ decisionId, model: fakeGoogle([answer]).model });
+      const { response } = await read({
+        decisionId,
+        model: fakeGoogle([]).model,
+      });
+      expect(response).toMatchObject({
+        status: "error",
+        code: "provider_refused",
+        key: { source: "organization", provider: "google" },
+      });
+      expect(
+        "settingsFailure" in response ? response.settingsFailure : undefined,
+      ).toBe(settingsFailure);
+    },
+  );
 
   test("an answer cut off on the organization's own key is recorded, told, and not run again by polling", async () => {
     const decisionId = await insertDecision();

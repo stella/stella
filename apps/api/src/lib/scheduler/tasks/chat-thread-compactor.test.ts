@@ -24,6 +24,7 @@ const OUTCOMES = [
     type: "owner-access-lost",
   },
   { reason: OWNER_ACCESS_LOST_REASON.THREAD, type: "owner-access-lost" },
+  { type: "gave-way" },
 ] as const satisfies readonly ChatCompactorOutcome[];
 
 describe("compaction outcome settlement", () => {
@@ -71,16 +72,15 @@ describe("compaction outcome settlement", () => {
     );
   });
 
-  test("no outcome retries without a backoff", () => {
+  test("no failed outcome retries without a backoff", () => {
     // The property that keeps a deterministically failing thread from being
-    // re-claimed every tick: the only settlement that comes due immediately is
-    // one that made progress.
-    for (const outcome of OUTCOMES) {
-      const settlement = settlementForOutcome(outcome);
-      if (settlement === CHAT_COMPACTION_SETTLEMENT.REQUEUED) {
-        expect(outcome.type).toBe("advanced");
-      }
-    }
+    // re-claimed every tick: what comes due immediately either made progress
+    // or was stopped for a waiter, which the thread did not cause.
+    const requeued = OUTCOMES.filter(
+      (outcome) =>
+        settlementForOutcome(outcome) === CHAT_COMPACTION_SETTLEMENT.REQUEUED,
+    ).map(({ type }) => type);
+    expect(requeued).toEqual(["advanced", "gave-way"]);
   });
 
   test("every outcome is mapped", () => {

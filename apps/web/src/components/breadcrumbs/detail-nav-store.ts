@@ -6,7 +6,12 @@ import { create } from "zustand";
 // breadcrumb reads it to render "<List> › <name>" and to navigate back.
 // Used by view-state machines that aren't real $id routes (templates, clauses).
 
-export type OpenDetail = { id: string; name: string; exit: () => void };
+export type OpenDetail = {
+  id: string;
+  name: string;
+  exit: () => void;
+  exitAttributes?: Readonly<Partial<Record<`data-${string}`, string>>>;
+};
 
 export type DetailNavState = {
   open: OpenDetail | null;

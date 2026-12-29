@@ -1,0 +1,70 @@
+diff --git a/dist/cjs/router.cjs b/dist/cjs/router.cjs
+index 1f4aa95cdd7fe4e0ef09e2b023d09452b6fb7287..d7da596c8935237854e4ca8ecc07537fc547bc36 100644
+--- a/dist/cjs/router.cjs
++++ b/dist/cjs/router.cjs
+@@ -742,7 +742,7 @@ var RouterCore = class {
+ 					_strictSearch: strictMatchSearch,
+ 					searchError
+ 				};
+-				if (opts?._controller) match.context = {};
++				if (opts?._controller) match.context = { ...this.options.context };
+ 			} else {
+ 				const status = routeNeedsLoad(route) ? "pending" : "success";
+ 				match = {
+@@ -761,7 +761,7 @@ var RouterCore = class {
+ 					isFetching: false,
+ 					error: void 0,
+ 					paramsError,
+-					context: {},
++					context: opts?._controller ? { ...this.options.context } : {},
+ 					abortController: opts?._controller ?? new AbortController(),
+ 					cause,
+ 					loaderDeps: previousMatch ? require_utils.replaceEqualDeep(previousMatch.loaderDeps, loaderDeps) : loaderDeps,
+diff --git a/dist/esm/router.js b/dist/esm/router.js
+index 044180586625e708c9d45b25d879701972e4bbdb..ac1ee6bf1cb7ae1b0633952a50ce39a97181c3de 100644
+--- a/dist/esm/router.js
++++ b/dist/esm/router.js
+@@ -742,7 +742,7 @@ var RouterCore = class {
+ 					_strictSearch: strictMatchSearch,
+ 					searchError
+ 				};
+-				if (opts?._controller) match.context = {};
++				if (opts?._controller) match.context = { ...this.options.context };
+ 			} else {
+ 				const status = routeNeedsLoad(route) ? "pending" : "success";
+ 				match = {
+@@ -761,7 +761,7 @@ var RouterCore = class {
+ 					isFetching: false,
+ 					error: void 0,
+ 					paramsError,
+-					context: {},
++					context: opts?._controller ? { ...this.options.context } : {},
+ 					abortController: opts?._controller ?? new AbortController(),
+ 					cause,
+ 					loaderDeps: previousMatch ? replaceEqualDeep(previousMatch.loaderDeps, loaderDeps) : loaderDeps,
+diff --git a/src/router.ts b/src/router.ts
+index 74a030a766f921d49cf1f9eba05ff05fb4917c64..e109219a1ce11589abf31fbddc40d16012f53399 100644
+--- a/src/router.ts
++++ b/src/router.ts
+@@ -1754,8 +1754,10 @@ export class RouterCore<
+           _strictSearch: strictMatchSearch,
+           searchError,
+         }
++        // A lane can be presented before contextualize runs (a redirect after
++        // hydration), so its matches start from the router context it extends.
+         if (opts?._controller) {
+-          match.context = {}
++          match.context = { ...this.options.context }
+         }
+       } else {
+         const status = routeNeedsLoad(route) ? 'pending' : 'success'
+@@ -1776,7 +1778,8 @@ export class RouterCore<
+           isFetching: false,
+           error: undefined,
+           paramsError,
+-          context: {},
++          // The same start for a match this lane creates.
++          context: opts?._controller ? { ...this.options.context } : {},
+           abortController: opts?._controller ?? new AbortController(),
+           cause,
+           loaderDeps: previousMatch

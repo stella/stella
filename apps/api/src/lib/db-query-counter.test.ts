@@ -220,6 +220,39 @@ describe("db query counter logger", () => {
     }
   });
 
+  // Drizzle builds the finders of every table anew for each transaction.
+  test("a transaction instruments only the tables it reads", async () => {
+    const findMany = () => new LoggedQuery();
+    const matters = { findMany };
+    const contacts = { findMany };
+    const database = instrumentQueryOrigins({
+      transaction: async (
+        run: (tx: {
+          query: { matters: typeof matters; contacts: typeof contacts };
+        }) => Promise<void>,
+      ) => {
+        await run({ query: { matters, contacts } });
+      },
+    });
+
+    await runWithMeasuredQueryCounter(async (counter) => {
+      await database.transaction(async (tx) => {
+        expect(matters.findMany).toBe(findMany);
+        expect(tx.query.matters).toBe(matters);
+        const first = tx.query.matters.findMany();
+        const second = tx.query.matters.findMany();
+        for (const query of [first, second]) {
+          await query;
+        }
+      });
+      // Told apart by where they were built: both run on one line.
+      expect(counter.count).toBe(2);
+      expect(counter.fingerprints.size).toBe(2);
+    });
+    expect(matters.findMany).not.toBe(findMany);
+    expect(contacts.findMany).toBe(findMany);
+  });
+
   test("pooled lazy queries retain their constructors across sequential awaits", async () => {
     const database = instrumentQueryOrigins({
       select: () => new LoggedQuery(),

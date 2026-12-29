@@ -266,9 +266,7 @@ test("a named letterhead is read back by a member and can only be removed when n
   owner.clear();
   const member = await mount("member");
   await screen.findByText(name);
-  expect(
-    screen.queryByRole("button", { name: messages.common.actions }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: `Remove ${name}` })).toBeNull();
   expect(
     screen.queryByRole("button", { name: compose.addLetterhead }),
   ).toBeNull();
@@ -276,10 +274,7 @@ test("a named letterhead is read back by a member and can only be removed when n
   member.clear();
   const management = await mount("owner");
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.actions }),
-  );
-  fireEvent.click(
-    await screen.findByRole("menuitem", { name: messages.common.remove }),
+    await screen.findByRole("button", { name: `Remove ${name}` }),
   );
   const confirm = within(await screen.findByRole("alertdialog"));
   fireEvent.change(confirm.getByRole("textbox"), { target: { value: name } });
@@ -386,10 +381,7 @@ test("a letterhead can be removed while the saved designs could not be read agai
   await act(async () => await client.refetchQueries());
   await screen.findByText(name);
   fireEvent.click(
-    await screen.findByRole("button", { name: messages.common.actions }),
-  );
-  fireEvent.click(
-    await screen.findByRole("menuitem", { name: messages.common.remove }),
+    await screen.findByRole("button", { name: `Remove ${name}` }),
   );
   const question = within(await screen.findByRole("alertdialog"));
   expect(

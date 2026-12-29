@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "تم رفض المرفق",
         "authenticationFailed": "فشلت مصادقة التسليم",
+        "checkUnavailable": "تعذّر التحقق منها حتى الآن",
         "malformedMessage": "تعذّرت قراءة الرسالة",
         "messageTooLarge": "الرسالة كبيرة جدًا",
         "revokedAddress": "تم إلغاء عنوان البريد الإلكتروني",
         "unauthorizedSender": "المرسل غير مخوّل",
         "unknownRecipient": "مستلم غير معروف"
-      },
-      "title": "الرسائل المرفوضة"
+      }
     },
     "emptyDescription": "تُحفظ هنا الرسائل المرسلة إلى هذا الملف مع مرفقاتها، فلا يضطر أحد إلى البحث في صندوق بريد.",
     "filers": "مقدمو المراسلات",
@@ -245,7 +245,11 @@
     "noLabel": "بلا تسمية",
     "peopleInDocument": "{count, plural, zero {لا أحد في المستند} one {شخص واحد في المستند} two {شخصان في المستند} few {# أشخاص في المستند} many {# شخصًا في المستند} other {# شخص في المستند}}",
     "recoveryDraftExpiry": "نزّل نسخة قبل {expiresAt}.",
+    "recoveryDraftKeptUntil": "متاحة حتى {keptUntil}",
+    "recoveryDraftSavedAt": "حُفظت في {savedAt}",
+    "recoveryDraftStartedFrom": "بدأت من الإصدار {version, number}",
     "recoveryDrafts": "المسودات المحفوظة",
+    "recoveryDraftsEmpty": "لا توجد مسودات محفوظة لك في هذا الملف القانوني.",
     "recoveryDraftsFailed": "تعذّر تحميل المسودات المحفوظة.",
     "redlinePreview": "التغييرات المتعقَّبة",
     "removeLabel": "إزالة التسمية",
@@ -268,9 +272,6 @@
     "wordsRemoved": "كلمات محذوفة"
   },
   "inbox": {
-    "ask": "اسأل عن هذا",
-    "askPrompt": "أخبرني المزيد عن هذا العنصر في صندوق الوارد وما الذي يجب أن أفعله بعد ذلك.\n\n{title}\n{summary}",
-    "assignTo": "إسناد إلى",
     "confidence": "ثقة {percent}",
     "dismissReason": "السبب (اختياري)",
     "evidence": {
@@ -281,7 +282,6 @@
       "dueAt": "الاستحقاق",
       "findings": "النتائج",
       "hearingType": "نوع الجلسة",
-      "noAttachments": "لا مرفقات",
       "previous": "سابقاً",
       "quote": "المقطع المقتبس",
       "title": "الأدلة",
@@ -302,6 +302,7 @@
       "source": "مصدر خارجي"
     },
     "personal": {
+      "answeredElsewhere": "لم يعد هذا العنصر بانتظارك. ربما تعامل معه شخص آخر.",
       "asks": "طلب من {name}",
       "bringBack": "إعادة",
       "empty": "لا شيء يتطلب انتباهك الآن.",
@@ -312,7 +313,6 @@
       "newHearing": "إشعار جديد بجلسة",
       "nextDays": "الأيام السبعة المقبلة",
       "noDate": "بلا تاريخ",
-      "openTask": "فتح المهمة",
       "optionalDate": "تاريخ الاستحقاق (اختياري)",
       "passOn": "إحالة",
       "passedBy": "أحاله إليك {name}",
@@ -337,9 +337,6 @@
       "notice": "تنبيه",
       "warning": "تحذير"
     },
-    "snooze": "تأجيل",
-    "snoozeNextWeek": "حتى الأسبوع القادم",
-    "snoozeTomorrow": "حتى الغد",
     "snoozedUntil": "مؤجل حتى {date}",
     "suggestion": {
       "assign": "إسناد"
@@ -591,7 +588,9 @@
     "hardDeadline": "الموعد النهائي الملزم",
     "hardDeadlineOverdue": "تجاوز الموعد النهائي الملزم",
     "linkEntity": "ربط عنصر",
+    "linkFailed": "تعذر ربط العنصر",
     "linkedEntities": "العناصر المرتبطة",
+    "links": "الروابط",
     "markDone": "وضع علامة مكتمل",
     "myTasksTitle": "مهامي",
     "myWorkTitle": "عملي",
@@ -992,7 +991,9 @@
       "fileCount": "{count, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}",
       "matchingFileCount": "{count, plural, zero {لا ملفات مطابقة} one {ملف واحد مطابق} two {ملفان مطابقان} few {# ملفات مطابقة} many {# ملفًا مطابقًا} other {# ملف مطابق}}",
       "moveToRoot": "أفلِت هنا للنقل إلى المستوى الجذر",
-      "newSubfolder": "مجلد فرعي جديد"
+      "newSubfolder": "مجلد فرعي جديد",
+      "sharedColumns": "يرى كل من يستخدم طريقة العرض هذه التغييرات.",
+      "standardColumns": "استخدام الأعمدة القياسية"
     },
     "filters": {
       "chips": {
@@ -1262,7 +1263,6 @@
         },
         "runCount": "{count, plural, zero {لا أنشطة} one {نشاط واحد} two {نشاطان} few {# أنشطة} many {# نشاطًا} other {# نشاط}}",
         "sources": {
-          "chat": "دردشة",
           "mcp": "أداة متصلة"
         },
         "targetDeleted": "محذوف",
@@ -1742,6 +1742,10 @@
         "startDate": "تاريخ البدء",
         "week": "الأسبوع"
       },
+      "unknownFilter": "عامل تصفية أو مجموعة غير معروفة",
+      "unknownFilterDetail": "يتم تخطي عوامل التصفية غير المعروفة ومجموعاتها بالكامل. تؤدي الإزالة إلى حذفها جميعًا.",
+      "unknownFilterNotApplied": "لم يُطبَّق عامل تصفية واحد أو مجموعة بأكملها.",
+      "unknownFiltersNotApplied": "لم تُطبَّق بعض عوامل التصفية أو مجموعات بأكملها.",
       "useTemplate": "استخدام الإعداد المسبق…",
       "view": "العرض",
       "viewSettings": "إعدادات العرض",

@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
+  captureDraft,
+  closeDocxDraft,
+  noteDraftRevert,
+  noteDraftSaved,
   readDraftSuggestions,
   useDocxDraftStore,
 } from "@/components/docx/docx-draft-suggestions";
@@ -234,6 +238,58 @@ describe("replaying resolutions made before the rows were persisted", () => {
       { id: "heading", appliedMode: "direct" },
       { id: "body", appliedMode: "direct" },
     ]);
+  });
+
+  test("a late failure leaves the acceptance that a newer version recorded", async () => {
+    const first = openTestDraft({ entityId: REPLAYED_DOCUMENT });
+    const firstApply = first.apply(acceptedDirectly("heading"));
+    const row = {
+      ...acceptedDeletion("heading", null),
+      draftApply: firstApply,
+    };
+    const harness = replayHarness({
+      rows: [row],
+      resolveResults: { heading: "failed" },
+      meanwhile: () => {
+        captureDraft(first.draft).noteStored();
+        // Another editor replaces the first, where it is accepted once more.
+        const second = openTestDraft({ entityId: REPLAYED_DOCUMENT });
+        const draftApply = second.apply(acceptedDirectly("heading"));
+        useReviewStore
+          .getState()
+          .appendSuggestions(REPLAYED_DOCUMENT, [{ ...row, draftApply }]);
+        const copy = captureDraft(second.draft);
+        noteDraftSaved(second.draft, copy.suggestions, new Set());
+        copy.noteStored();
+        closeDocxDraft(second.draft, "finalized");
+        closeDocxDraft(first.draft, "finalized");
+      },
+    });
+
+    await harness.replay();
+
+    expect(harness.statusOf("heading")).toBe("accepted");
+  });
+
+  test("a late failure of an undone acceptance leaves the rejection that followed", async () => {
+    const { apply } = openTestDraft({ entityId: REPLAYED_DOCUMENT });
+    const draftApply = apply(acceptedDirectly("heading"));
+    const harness = replayHarness({
+      rows: [{ ...acceptedDeletion("heading", null), draftApply }],
+      resolveResults: { heading: "failed" },
+      meanwhile: () => {
+        noteDraftRevert([draftApply]);
+        useReviewStore
+          .getState()
+          .updateSuggestion(REPLAYED_DOCUMENT, "heading", {
+            status: "rejected",
+          });
+      },
+    });
+
+    await harness.replay();
+
+    expect(harness.statusOf("heading")).toBe("rejected");
   });
 
   test("a refused member has its place before the others are opened again", async () => {

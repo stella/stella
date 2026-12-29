@@ -133,6 +133,26 @@ export const citationStyleExample = ({
       ? null
       : { citation: punctuateCitation(cited), language: example.language };
   }
+  if (style === "cz") {
+    const act = formatCitation({
+      type: "statute",
+      source: {
+        country: "CZE",
+        title: "občanský zákoník",
+        number: "89/2012 Sb.",
+        kind: "act",
+        eli: "",
+        gazette: null,
+        asOf: null,
+      },
+      pinpoint: { type: "provision", label: "§ 2913 odst. 1" },
+      form: { type: "footnote", note: { type: "first" } },
+      style,
+    });
+    return act.type === "no-form"
+      ? null
+      : { citation: punctuateCitation(act.citation.runs), language: "cs" };
+  }
   const result = formatCitation({
     type: "literature",
     source: EXAMPLE,

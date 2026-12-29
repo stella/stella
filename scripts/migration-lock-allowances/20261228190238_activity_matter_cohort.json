@@ -1,0 +1,4 @@
+{
+  "add-column": "The nullable column on usage_events has no default or backfill. ACCESS EXCLUSIVE covers catalog changes only and lasts until commit. Each lock wait is limited to 1s and each statement to 5s.",
+  "create-trigger": "Registering the trigger on usage_events scans no rows and requires SHARE ROW EXCLUSIVE while the transaction already holds ACCESS EXCLUSIVE. Each lock wait is limited to 1s and each statement to 5s."
+}

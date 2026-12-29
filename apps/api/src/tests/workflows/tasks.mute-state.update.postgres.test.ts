@@ -104,6 +104,7 @@ testPostgresWriteWorkflow(
                   safeDb: safeDbFromScoped(async (run) => await run(tx)),
                   organizationId,
                   workspaceId,
+                  deletedByUserId: userId,
                   recordAuditEvent: audit,
                   body: { entityIds: [taskId] },
                 }),

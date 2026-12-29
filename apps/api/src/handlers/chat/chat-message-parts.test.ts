@@ -6,7 +6,7 @@ import {
 } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_RICH_PART_LIMITS,
@@ -423,8 +423,8 @@ describe("persisted chat message parts", () => {
     );
   });
 
-  test("stores a result that orders its output's keys another way as the output alone", () => {
-    assertProperty(
+  test("stores a result that orders its output's keys another way as the output alone", async () => {
+    await assertProperty(
       "stores a result that orders its output's keys another way as the output alone",
       fc.property(
         fc.oneof(toolFields, fc.array(toolFields), fc.jsonValue()),
@@ -449,8 +449,8 @@ describe("persisted chat message parts", () => {
     );
   });
 
-  test("keeps any other text of a result letter for letter", () => {
-    assertProperty(
+  test("keeps any other text of a result letter for letter", async () => {
+    await assertProperty(
       "keeps any other text of a result letter for letter",
       fc.property(
         toolFields.map((fields) => ({ ...fields, hits: 1, status: "found" })),
@@ -748,7 +748,13 @@ describe("persisted chat message parts", () => {
             name !== FOLIO_AGENT_TOOL_NAMES.readSelection &&
             name !== FOLIO_AGENT_TOOL_NAMES.scrollToBlock,
         )
-        .map((name) => ({ name, executor: "client" }) as const),
+        .map(
+          (name) =>
+            ({
+              name,
+              executor: "client",
+            }) as const,
+        ),
       ...(
         [
           ASK_USER_TOOL_NAME,
@@ -756,7 +762,13 @@ describe("persisted chat message parts", () => {
           REQUEST_SECRET_TOOL_NAME,
           BROWSER_CONTROL_TOOL_NAME,
         ] as const
-      ).map((name) => ({ name, executor: "client" }) as const),
+      ).map(
+        (name) =>
+          ({
+            name,
+            executor: "client",
+          }) as const,
+      ),
     ] as const;
     for (const { name, executor } of definitions) {
       const call = {
@@ -1341,8 +1353,8 @@ describe("chat attachment parts", () => {
     }
   });
 
-  test("persists only canonical rich output fields", () => {
-    assertProperty(
+  test("persists only canonical rich output fields", async () => {
+    await assertProperty(
       "persists only canonical rich output fields",
       fc.property(
         fc.jsonValue(),
@@ -1376,8 +1388,8 @@ describe("chat attachment parts", () => {
     );
   });
 
-  test("bounds every mixed rich-part sequence and reaches a fixed point", () => {
-    assertProperty(
+  test("bounds every mixed rich-part sequence and reaches a fixed point", async () => {
+    await assertProperty(
       "bounds every mixed rich-part sequence and reaches a fixed point",
       fc.property(
         fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 100 }),
@@ -1422,8 +1434,8 @@ describe("chat attachment parts", () => {
     expect(budgeted.droppedPartTypes.length).toBeGreaterThan(0);
   });
 
-  test("restores exactly the persisted server-owned sequence", () => {
-    assertProperty(
+  test("restores exactly the persisted server-owned sequence", async () => {
+    await assertProperty(
       "restores exactly the persisted server-owned sequence",
       fc.property(
         fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 20 }),

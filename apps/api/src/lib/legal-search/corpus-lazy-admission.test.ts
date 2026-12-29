@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -195,7 +195,7 @@ const runLazy = async (
 test("a lazily admitted ranking is a prefix of the eager one, settles the page, and probes at most three times among the eager probes", async () => {
   await assertProperty(
     "a lazily admitted ranking is a prefix of the eager one, settles the page, and probes at most three times among the eager probes",
-    fc.asyncProperty(scenarioArbitrary, async (scenario) => {
+    fc.property(scenarioArbitrary, async (scenario) => {
       const all = new Set(scenario.candidates.map(({ id }) => id));
       const eager = rankKnownOf(scenario, all)();
       const { admitted, probes, knownBefore } = await runLazy(scenario);
@@ -262,7 +262,7 @@ test("a page settled by the first candidates probes only the first chunk", async
 test("a ranking that shows a group under an id of its own is still a prefix of the eager one", async () => {
   await assertProperty(
     "a ranking that shows a group under an id of its own is still a prefix of the eager one",
-    fc.asyncProperty(scenarioArbitrary, async (scenario) => {
+    fc.property(scenarioArbitrary, async (scenario) => {
       const all = new Set(scenario.candidates.map(({ id }) => id));
       const eager = rankFoldedKnownOf(scenario, all)();
       const { admitted } = await runLazy(scenario, { folds: true });

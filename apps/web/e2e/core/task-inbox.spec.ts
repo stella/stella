@@ -134,55 +134,63 @@ test(
 
     try {
       await colleaguePage.goto("/inbox", { waitUntil: "commit" });
-      const row = colleaguePage.getByRole("button", {
-        name: TASK_NAME,
-        exact: true,
-      });
-      const colleaguePane = colleaguePage.getByRole("complementary", {
-        name: TASK_NAME,
-      });
-      await row.press("Enter", ready);
-      await expect(colleaguePane).toBeFocused(ready);
-      await colleaguePage.keyboard.press("Escape");
-      await expect(row).toBeFocused(ready);
-      await row.press("Space", ready);
+      // The open item's tab and title carry the same name as its row.
+      const row = colleaguePage
+        .locator('[data-slot="inbox-rows"]')
+        .getByRole("link", { name: TASK_NAME, exact: true });
+      const colleaguePane = colleaguePage.locator(
+        '[data-slot="inspector"]:visible',
+      );
       const finish = colleaguePane.getByRole("button", {
         name: "Done",
         exact: true,
       });
-      await expect(finish).toBeVisible(ready);
       const inspectorTitle = colleaguePage.locator(
         '[data-slot="inspector-title"]:visible',
       );
-      for (const { width, height, overflow } of [
-        { width: 390, height: 844, overflow: false },
-        { width: 240, height: 844, overflow: true },
-        { width: 1440, height: 900, overflow: false },
+      const address = `/workspaces/${matter.id}?task=${createdTask.entityId}`;
+      await expect(row).toHaveAttribute("href", address, ready);
+      await colleaguePage.goto(address, { waitUntil: "commit" });
+      await expect(colleaguePage).toHaveURL(
+        (url) =>
+          url.pathname.startsWith(`/workspaces/${matter.id}/`) &&
+          url.pathname.split("/")[3]?.length === 36 &&
+          !url.searchParams.has("task"),
+        ready,
+      );
+      await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
+      await colleaguePane
+        .getByRole("button", { name: "Close", exact: true })
+        .click(ready);
+      await expect(inspectorTitle).toBeHidden(ready);
+      await colleaguePage.goto("/inbox", { waitUntil: "commit" });
+      await row.press("Enter", ready);
+      await expect(colleaguePane).toBeFocused(ready);
+      await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
+      await expect(row).toHaveAttribute("aria-expanded", "true", ready);
+      await colleaguePage.keyboard.press("Escape");
+      await expect(inspectorTitle).toBeHidden(ready);
+      await expect(row).toBeFocused(ready);
+      // The shell renders one of the two only once it has taken the new width.
+      const narrow = colleaguePage.locator('[data-slot="sidebar-trigger"]');
+      const wide = colleaguePage.locator('[data-slot="sidebar-container"]');
+      for (const { width, height, shell } of [
+        { width: 390, height: 844, shell: narrow },
+        { width: 240, height: 844, shell: narrow },
+        { width: 1440, height: 900, shell: wide },
       ]) {
         await colleaguePage.setViewportSize({ width, height });
-        const openTask = { name: "Open task", exact: true };
-        if (overflow) {
-          await colleaguePane
-            .getByRole("button", { name: "Actions", exact: true })
-            .press("ArrowDown", ready);
-          await expect(
-            colleaguePage.getByRole("menuitem", openTask),
-          ).toBeFocused(ready);
-          await colleaguePage.keyboard.press("Enter");
-        } else {
-          await colleaguePane
-            .getByRole("button", openTask)
-            .press("Enter", ready);
-        }
+        await expect(shell).toBeVisible(ready);
+        await row.press("Space", ready);
         await expect(inspectorTitle).toHaveText(TASK_NAME, ready);
-        await expect(colleaguePane).toBeHidden(ready);
-        await colleaguePage
+        await expect(finish).toBeInViewport(ready);
+        await colleaguePane
           .getByRole("button", { name: "Close", exact: true })
           .click(ready);
         await expect(inspectorTitle).toBeHidden(ready);
-        await row.press("Enter", ready);
-        await expect(finish).toBeVisible(ready);
+        await expect(row).toBeVisible(ready);
       }
+      await row.press("Enter", ready);
       await colleaguePane
         .getByRole("button", { name: "Pass on", exact: true })
         .click(ready);
@@ -222,12 +230,12 @@ test(
         { ...ready, method: "PATCH", path: `/v1/tasks/${matter.id}` },
         async () => await finish.click(ready),
       );
-      await expect(colleaguePane).toHaveCount(0, ready);
+      await expect(inspectorTitle).toBeHidden(ready);
       await colleaguePage
         .getByRole("tab", { name: "Done", exact: true })
         .click(ready);
       await expect(
-        colleaguePage.getByRole("button", { name: TASK_NAME, exact: true }),
+        colleaguePage.getByRole("link", { name: TASK_NAME, exact: true }),
       ).toBeVisible(ready);
 
       // Reload both browsers and verify completion plus preserved reassignment.

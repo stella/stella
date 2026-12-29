@@ -1,0 +1,5 @@
+{
+  "add-foreign-key": "The foreign key starts at the new empty chat_thread_placeholders table, so no row is scanned; the SHARE ROW EXCLUSIVE lock on chat_threads is awaited up to 1s and the statement runs up to 5s. A refused lock aborts the transaction and the migration is run again.",
+  "create-policy": "The policies are created on the new empty chat_thread_placeholders table in the migration that creates it, where no other session can wait for the lock.",
+  "row-level-security": "ENABLE and FORCE affect only the new empty chat_thread_placeholders table and change only the catalog."
+}

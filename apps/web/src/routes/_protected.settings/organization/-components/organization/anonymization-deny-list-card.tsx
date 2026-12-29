@@ -625,7 +625,7 @@ const DenyListEntries = ({
 
   return (
     <>
-      {entries.length === 0 && (
+      {!canEdit && entries.length === 0 && (
         <SettingsPanel>
           <p className="text-muted-foreground text-sm">
             {t("settings.organization.anonymization.emptyState")}

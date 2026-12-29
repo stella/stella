@@ -31,12 +31,9 @@ type CommonFields = {
    * need a separate handle here.
    */
   installedSkillId: string | null;
-  /**
-   * Skill id that can be sent as chat active-skill context. This can
-   * be present when `installedSkillId` is null, because members can
-   * chat with enabled team skills without receiving an edit/delete
-   * handle for them.
-   */
+  /** Editors can open the skill without permission to uninstall it. */
+  editableSkillId: string | null;
+  /** Chat availability is independent of permission to edit or uninstall. */
   chatSkillId: string | null;
   installedConnectorSlug: string | null;
   /**
@@ -114,3 +111,10 @@ export const isEffectivelyInstalled = (
   }
   return true;
 };
+
+export const getEditableSkillId = (
+  entry: CatalogueDisplayEntry,
+): string | null =>
+  entry.kind === "skill" && isEffectivelyInstalled(entry)
+    ? entry.editableSkillId
+    : null;
