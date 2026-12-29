@@ -48,6 +48,7 @@ export default createSafeRootHandler(
           status: 400,
           code: "validation_error",
           message: valid.error.message,
+          issues: [{ path: "pattern", message: valid.error.message }],
         }),
       );
     }

@@ -32,7 +32,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             await seedNumberSeriesPreviewScaling(second, 200),
           );
           expect(small.statements).toBeGreaterThan(0);
-          expect(readScalingViolations({ small, large })).toEqual([]);
+          expect(
+            readScalingViolations({
+              small,
+              large,
+              budget: { maxStatements: 9, maxTransactionRoundTrips: 4 },
+            }),
+          ).toEqual([]);
         } finally {
           for (const fixture of fixtures) {
             await fixture.cleanup();

@@ -1,4 +1,4 @@
--- requires: 20261228030000_invoice_number_per_seller
+-- requires: 20261228215535_invoice_number_per_seller
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- Deleting an invoice says what becomes of its number. The series steps over a
