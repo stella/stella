@@ -455,7 +455,7 @@ describe("a document nobody may read any more", () => {
     state: string;
     change: (scan: Scan) => Promise<unknown>;
     /** The run afterwards; `undefined` when it went with its document. */
-    left: Partial<Run> | undefined;
+    left: ReturnType<typeof cancelled> | typeof waiting | undefined;
     run?: Partial<Run>;
   };
 

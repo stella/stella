@@ -393,8 +393,8 @@ test.each([
     });
     await runtime.upload();
     expect(app.calls).toBe(1);
+    expect(runtime.getSnapshot().file).toBe(file);
     expect(runtime.getSnapshot()).toMatchObject({
-      file,
       status: "error",
       uploadPhase: "idle",
     });

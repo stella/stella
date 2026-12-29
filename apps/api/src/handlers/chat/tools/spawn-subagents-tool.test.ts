@@ -1349,12 +1349,14 @@ describe("a refused continuation", () => {
     expect(nextTurn.collectRefBindings({ values: stored.transcript })).toEqual(
       [],
     );
-    expect(runStore.rows.get(runId)).toMatchObject({
-      status: "failed",
-      transcript: stored.transcript,
-      refBindings: stored.refBindings,
-      reads: { type: "unattributable" },
-    });
+    expect(runStore.rows.get(runId)).toEqual(
+      expect.objectContaining({
+        status: "failed",
+        transcript: stored.transcript,
+        refBindings: stored.refBindings,
+        reads: { type: "unattributable" },
+      }),
+    );
   });
 });
 
@@ -1610,10 +1612,12 @@ describe("pricing a batch by its first steps", () => {
       expect.objectContaining({ index: 1, status: "completed" }),
     ]);
     expect(runSubagentCalls).toHaveLength(1);
-    expect(runStore.rows.get(runId)).toMatchObject({
-      status: stored.status,
-      transcript: stored.transcript,
-    });
+    expect(runStore.rows.get(runId)).toEqual(
+      expect.objectContaining({
+        status: stored.status,
+        transcript: stored.transcript,
+      }),
+    );
   });
 });
 

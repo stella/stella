@@ -10441,8 +10441,8 @@ test("a publisher declining both details and listings stays held after every ref
     const requests = builds.length + listed.length;
     // db-await-in-loop: each refusal must fence the following lease
     const result = await run().catch((error: unknown) => error);
-    if (outcome === refusal) {
-      expect(result).toBe(refusal);
+    if (outcome instanceof AdapterFetchError) {
+      expect(result).toBe(outcome);
     } else {
       expect(result).toMatchObject(outcome);
     }

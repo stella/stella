@@ -120,10 +120,10 @@ describe("file entity upload retries", () => {
       if (outcome.isErr()) {
         expect(outcome.error).toBeInstanceOf(Error);
         expect(outcome.error.cause).toBe(failure);
-        expect(outcome.error).toMatchObject({
-          status: failure.status,
-          response: failure.response,
-        });
+        expect(outcome.error).toMatchObject({ status: failure.status });
+        expect("response" in outcome.error && outcome.error.response).toBe(
+          failure.response,
+        );
       }
     },
   );

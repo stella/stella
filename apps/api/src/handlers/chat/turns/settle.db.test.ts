@@ -1271,10 +1271,12 @@ describe("the refs of an answer a run goes on with", () => {
       { input: { task_id: answeredTaskId } },
     ]);
     expect(stored.parts.slice(0, 2)).toEqual(before.slice(0, 2));
-    expect(stored.parts.at(2)).toMatchObject({
-      ...before.at(2),
-      output: renamed(answeredTaskId),
-      state: "complete",
-    });
+    expect(stored.parts.at(2)).toEqual(
+      expect.objectContaining({
+        ...before.at(2),
+        output: renamed(answeredTaskId),
+        state: "complete",
+      }),
+    );
   });
 });

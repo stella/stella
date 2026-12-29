@@ -251,9 +251,9 @@ describe("court legal sentences", () => {
 
   test("the stored payload rebuilds the same record", () => {
     const sentences = buildSkNssSentences(skNssIndexEntry());
-    expect(
-      skNssSentencesImport.reparseStoredRaw(stored(sentences)),
-    ).toMatchObject({ type: "parsed", result: sentences });
+    expect(skNssSentencesImport.reparseStoredRaw(stored(sentences))).toEqual(
+      expect.objectContaining({ type: "parsed", result: sentences }),
+    );
   });
 });
 

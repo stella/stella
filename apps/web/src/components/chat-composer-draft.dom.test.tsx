@@ -340,10 +340,12 @@ test("a failed send restores typed text and file attachments once, for an identi
   expect(Object.keys(useChatDraftStore.getState().draftsByThreadKey)).toEqual([
     firstKey,
   ]);
-  expect(useChatDraftStore.getState().getDraft(firstKey)).toMatchObject({
-    attachments: originalAttachments,
-    doc: originalDoc,
-  });
+  const stored = useChatDraftStore.getState().getDraft(firstKey);
+  expect(stored?.doc).toEqual(originalDoc);
+  expect(stored?.attachments).toHaveLength(2);
+  for (const [index, attachment] of originalAttachments.entries()) {
+    expect(stored?.attachments.at(index)).toBe(attachment);
+  }
   expect(
     ui.getAllByRole("button", { name: messages.common.remove }),
   ).toHaveLength(2);
@@ -382,10 +384,10 @@ test("a send that keeps the draft restores it in place", async () => {
 
   expect(controller().editor?.getJSON()).toEqual(originalDoc);
   expect(controller().attachments).toEqual(originalAttachments);
-  expect(useChatDraftStore.getState().getDraft(firstKey)).toMatchObject({
-    attachments: originalAttachments,
-    doc: originalDoc,
-  });
+  const stored = useChatDraftStore.getState().getDraft(firstKey);
+  expect(stored?.doc).toEqual(originalDoc);
+  expect(stored?.attachments).toHaveLength(1);
+  expect(stored?.attachments.at(0)).toBe(originalAttachments.at(0));
   expect(controller().canSubmit).toBe(true);
 });
 

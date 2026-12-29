@@ -665,10 +665,15 @@ describe("the chat about a draft", () => {
     });
 
     expect(beforeRefusal).toEqual({ links: 1, moved: 1 });
-    expect(result.result).toMatchObject({
-      error: { cause: refusal },
-      status: "error",
-    });
+    expect(result.result).toEqual(
+      expect.objectContaining({
+        // The failed statement stands between the save's error and its reason.
+        error: expect.objectContaining({
+          cause: expect.objectContaining({ cause: refusal }),
+        }),
+        status: "error",
+      }),
+    );
     expect(changes).toEqual({});
     expect(store.objects.size).toBe(0);
   });

@@ -1047,11 +1047,13 @@ if (!databaseUrl || !runPostgresTests) {
               await restoreList(ctx, runId, { ...controls, apply: true }),
             ).toBe(0);
             const [after] = await db.select().from(d).where(decision);
-            expect(after).toMatchObject({
-              ...writes.at(-1),
-              projectionEpoch: current.projectionEpoch + 1n,
-              contentHash: row.contentHash,
-            });
+            expect(after).toEqual(
+              expect.objectContaining({
+                ...writes.at(-1),
+                projectionEpoch: current.projectionEpoch + 1n,
+                contentHash: row.contentHash,
+              }),
+            );
           },
         ),
         { numRuns: 6 },

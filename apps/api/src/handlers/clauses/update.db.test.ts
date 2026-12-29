@@ -272,11 +272,13 @@ describe("clause body preconditions", () => {
     });
     const detail = (await Result.gen(() => getClauseHandler(context))).unwrap();
     expect(detail.versions).toHaveLength(0);
-    expect(detail.autosaves?.[0]).toMatchObject({
-      id: versionId,
-      authorName: "User A1",
-      bodyUpdatedAt: opened,
-    });
+    expect(detail.autosaves?.[0]).toEqual(
+      expect.objectContaining({
+        id: versionId,
+        authorName: "User A1",
+        bodyUpdatedAt: opened,
+      }),
+    );
     const restore = await restoreClauseVersion.handler(
       createTestHandlerContext<
         Parameters<typeof restoreClauseVersion.handler>[0]
