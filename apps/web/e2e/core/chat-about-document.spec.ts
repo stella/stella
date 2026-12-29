@@ -112,7 +112,7 @@ test(
 
     // What follows is the saved answer, not the one still on the page.
     await page.reload({ waitUntil: "commit" });
-    const citation = transcript.getByRole("button", {
+    const citation = transcript.getByRole("link", {
       name: CITATION_LABEL,
       exact: true,
     });
@@ -125,6 +125,17 @@ test(
       transcript.getByRole("button", { name: INVENTED_LABEL, exact: true }),
       "a quote the document does not hold must not open it",
     ).toHaveCount(0);
+    await expect(
+      transcript.getByRole("link", { name: INVENTED_LABEL, exact: true }),
+      "an unverified quote must not have a document address",
+    ).toHaveCount(0);
+    const chatUrl = page.url();
+    let pageLoads = 0;
+    page.on("request", (req) => {
+      if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
+        pageLoads += 1;
+      }
+    });
     await citation.click(ready);
 
     const pane = page.locator('[data-slot="inspector-dock-pane"]');
@@ -133,6 +144,7 @@ test(
     await expect
       .poll(async () => (await runs.allTextContents()).join(""), ready)
       .toContain(DOCUMENT_PASSAGE);
+    expect(pageLoads).toBe(0);
 
     await page
       .locator('[data-slot="inspector"]')
@@ -147,6 +159,7 @@ test(
     await composer.click(ready);
     await expect(composer).toBeFocused(ready);
     await expect(citation).toBeVisible(ready);
+    expect(page.url()).toBe(chatUrl);
     expect(new URL(page.url()).pathname.split("/").at(-1)).toBe(threadId);
 
     const expectedHref = `#stella-entity=${matter.id}:${entityId}`;

@@ -282,7 +282,10 @@ import { ActionRowCopyControl } from "@/components/copy-control";
 import { DocumentIcon } from "@/components/document-icon";
 import { UnscannedContentMark } from "@/components/inspector/unscanned-content-notice";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
-import { ReferenceRenderScope } from "@/components/references/reference-chip";
+import {
+  ReferenceRenderScope,
+  useReferenceRenderWorkspaceId,
+} from "@/components/references/reference-chip";
 import {
   mentionAttrsToHref,
   mentionTagAttrs,
@@ -1578,6 +1581,7 @@ const StickyUserTurn = ({
                       <UserMessageText
                         // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
                         key={`${headerMessage.id}-user-text-${partIndex}`}
+                        sent
                         restorationPairs={restorationPairs}
                         text={normalizeUserMessageTextForDisplay(part.content)}
                       />
@@ -1645,16 +1649,6 @@ const LoadOlderSentinel = ({
       )}
     </div>
   );
-};
-
-const USER_STREAMDOWN_COMPONENTS = {
-  a: (props: ComponentProps<"a">) => (
-    <StreamdownMentionLink
-      externalLinks="written"
-      interactive={false}
-      {...props}
-    />
-  ),
 };
 
 // A just-sent message still holds the composer's `<entity-mention>` tags; show
@@ -3235,6 +3229,7 @@ const TextMessageParts = ({
         <UserMessageText
           // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
           key={`${message.id}-user-text-${partIndex}`}
+          sent
           restorationPairs={restorationPairs}
           text={normalizeUserMessageTextForDisplay(part.content)}
         />
@@ -4932,17 +4927,32 @@ const AssistantTextPart = ({
   );
 };
 
-const USER_TEXT_STREAMDOWN_COMPONENTS = {
-  ...USER_STREAMDOWN_COMPONENTS,
-  "stll-anon": (props: ComponentProps<"button"> & { ph?: string }) => (
-    <AnonymizedSpan {...props} />
-  ),
+const userTextComponents = (interactive: boolean) => {
+  const UserMessageLink = (props: ComponentProps<"a">) => (
+    <StreamdownMentionLink
+      workspaceId={useReferenceRenderWorkspaceId()}
+      externalLinks="written"
+      interactive={interactive}
+      {...props}
+    />
+  );
+  return {
+    a: UserMessageLink,
+    "stll-anon": (props: ComponentProps<"button"> & { ph?: string }) => (
+      <AnonymizedSpan {...props} />
+    ),
+  };
 };
 
+const sentTextComponents = userTextComponents(true);
+const previewTextComponents = userTextComponents(false);
+
 const UserMessageText = ({
+  sent = false,
   text,
   restorationPairs,
 }: {
+  sent?: boolean;
   text: string;
   /**
    * Server-side placeholder → original pairs from the *following*
@@ -4967,12 +4977,14 @@ const UserMessageText = ({
   return (
     <ChatProse>
       {rehypePlugins === undefined ? (
-        <MessageResponse components={USER_TEXT_STREAMDOWN_COMPONENTS}>
+        <MessageResponse
+          components={sent ? sentTextComponents : previewTextComponents}
+        >
           {text}
         </MessageResponse>
       ) : (
         <MessageResponse
-          components={USER_TEXT_STREAMDOWN_COMPONENTS}
+          components={sent ? sentTextComponents : previewTextComponents}
           rehypePlugins={rehypePlugins}
         >
           {text}

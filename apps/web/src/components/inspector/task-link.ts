@@ -24,15 +24,20 @@ export const openTaskTarget = ({
   }
 };
 
-// A copied address opens the same task over its matter. Only an ordinary
-// click belongs to the inspector in the current tab.
-export const taskLink = (
-  { workspaceId, taskId, commentId }: TaskTarget,
-  inspect: () => void,
-) => ({
+export const taskLocation = ({
+  workspaceId,
+  taskId,
+  commentId,
+}: TaskTarget) => ({
   to: "/workspaces/$workspaceId" as const,
   params: { workspaceId },
   search: { task: taskId, ...(commentId && { comment: commentId }) },
+});
+
+// A copied address opens the same task over its matter. Only an ordinary
+// click belongs to the inspector in the current tab.
+export const taskLink = (target: TaskTarget, inspect: () => void) => ({
+  ...taskLocation(target),
   preload: false as const,
   onClick(event: MouseEvent<HTMLAnchorElement>) {
     if (!event.defaultPrevented && isPlainPrimaryClick(event)) {
