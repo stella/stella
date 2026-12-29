@@ -22,6 +22,7 @@ const configured = v.parse(
               if: v.optional(v.string()),
               uses: v.optional(v.string()),
               run: v.optional(v.string()),
+              env: v.optional(v.record(v.string(), v.unknown())),
               with: v.optional(v.record(v.string(), v.unknown())),
             }),
           ),
@@ -133,6 +134,7 @@ const axes = [
 let combinations: Context["values"][] = [
   {
     "inputs.pr_depth_only": false,
+    "steps.queue-guards.outputs.migration_added": "",
     "steps.changed-files.outputs.postgres_suites_required": "false",
     // "false" runs the schema import selection, a Bun consumer.
     "steps.changed-files.outputs.database_migrations_required": "false",
@@ -211,6 +213,78 @@ const contexts = combinations
       } satisfies Context;
     });
   });
+
+test("queue guards share the planner install only when an entry adds a migration", () => {
+  const stepsFor = (event: string, added: string) => {
+    const context =
+      contexts.find(
+        ({ values }) =>
+          values["github.event_name"] === event &&
+          values["inputs.heavy_only"] === false &&
+          values["github.event.action"] === "synchronize" &&
+          values["steps.depth.outputs.queue_depth"] ===
+            (event === "merge_group" ? "full" : "") &&
+          values["steps.check.outputs.trusted"] === "true" &&
+          values["steps.changed-files.outputs.package_checks_required"] ===
+            "false" &&
+          values["steps.completed-depth.outputs.run_required"] === "true",
+      ) ?? panic("Missing trusted planner fixture");
+    return runningSteps(plan, {
+      ...context,
+      values: {
+        ...context.values,
+        "steps.queue-guards.outputs.migration_added": added,
+      },
+    });
+  };
+  const ordinary = stepsFor("merge_group", "");
+  const guard = ordinary.find((step) => step.id === "queue-guards");
+  expect(guard?.env).toEqual({
+    BRIDGE_BASE_SHA: `\${{ steps.target-base.outputs.base_sha }}`,
+    ENTRY_BASE_SHA: `\${{ steps.patch-id.outputs.entry_base_sha }}`,
+  });
+  expect(guard?.run).toContain("bash scripts/check-bridge-version.sh");
+  expect(guard?.run).toContain(
+    `git diff --no-renames --diff-filter=A --name-only "$ENTRY_BASE_SHA" HEAD -- ':(glob)apps/api/drizzle/*/migration.sql'`,
+  );
+  const order = "Check queue migration order";
+  expect(ordinary.some((step) => step.id === "planner-deps")).toBe(false);
+  expect(ordinary.some((step) => step.name === order)).toBe(false);
+  const added = stepsFor("merge_group", "true");
+  const install = added.findIndex((step) => step.id === "planner-deps");
+  const selection = added.findIndex((step) => step.id === "queue-guards");
+  expect(selection).toBeGreaterThanOrEqual(0);
+  expect(install).toBeGreaterThan(selection);
+  expect(added.findIndex((step) => step.name === order)).toBeGreaterThan(
+    install,
+  );
+  expect(added.find((step) => step.name === order)?.run).toBe(
+    'bun scripts/check-migration-order.ts "$BASE_REF"',
+  );
+  expect(
+    stepsFor("pull_request", "").some(
+      (step) => step.id === "queue-guards" || step.name === order,
+    ),
+  ).toBe(false);
+});
+
+test("queue migration order requires a successful planner install", () => {
+  const condition =
+    plan.steps.find((step) => step.name === "Check queue migration order")
+      ?.if ?? panic("Missing queue migration order condition");
+  for (const outcome of ["success", "skipped", "failure", "cancelled"]) {
+    expect(
+      evaluate(condition, {
+        values: {
+          "github.event_name": "merge_group",
+          "steps.queue-guards.outputs.migration_added": "true",
+          "steps.planner-deps.outcome": outcome,
+        },
+      }),
+      outcome,
+    ).toBe(outcome === "success");
+  }
+});
 
 test("ci-plan sets up Bun exactly once before every Bun consumer across event, depth, trust and arming branches", () => {
   let consumingPaths = 0;

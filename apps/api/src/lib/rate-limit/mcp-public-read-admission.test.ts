@@ -743,7 +743,7 @@ describe("a read that finds no free slot", () => {
   test(leasedReads, async () => {
     await assertProperty(
       leasedReads,
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             remote: fc.boolean(),

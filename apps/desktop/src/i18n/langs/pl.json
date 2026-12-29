@@ -443,6 +443,7 @@
     "writeDescription": "Wpisz opis tego wpisu."
   },
   "agentSubscriptions": {
+    "actions": "Działania dla {name}",
     "antigravity": {
       "checkAgain": "Sprawdź ponownie",
       "checkFailed": "Nie udało się sprawdzić logowania. Sprawdź ponownie za chwilę.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Kończenie logowania…",
     "install": {
       "activeStays": "Nadal używana jest wersja {version}.",
+      "cancel": "Anuluj instalację",
       "downloading": "Pobieranie {name} {version}: {percent}%",
       "failure": {
         "download": "Nie udało się pobrać {name}. Sprawdź połączenie z internetem i spróbuj ponownie.",
@@ -509,8 +511,7 @@
       "verifying": "Sprawdzanie {name} {version}"
     },
     "manageUsage": "Zarządzaj wykorzystaniem",
-    "needsReconnect": "Połączenie z ChatGPT wygasło. Zaloguj się ponownie, aby dalej korzystać z planu.",
-    "notSignedIn": "Nie zalogowano",
+    "needsReconnect": "Sesja wygasła. Zaloguj się ponownie.",
     "notice": {
       "actionFailed": "Nie udało się. Spróbuj ponownie.",
       "pasteRejected": "Ten adres nie pochodzi z bieżącego logowania. Skopiuj pełny adres z karty przeglądarki, która się otworzyła.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Jeśli po zalogowaniu przeglądarka pokaże stronę błędu, skopiuj jej adres i wklej go tutaj.",
     "pasteSubmit": "Dokończ logowanie",
-    "sectionDescription": "Używaj własnych planów AI dla lokalnych agentów w aplikacji stella. Wykorzystanie wlicza się do danego planu, niezależnie od subskrypcji stella.",
+    "sectionDescription": "Lokalni agenci używają Twoich planów AI. Zużycie wlicza się do danego planu, a nie do subskrypcji stella.",
     "signIn": "Zaloguj się",
     "signOut": "Wyloguj się",
     "signedIn": "Zalogowano",
-    "signedInAs": "Zalogowano jako {email}",
     "signingIn": "Dokończ logowanie w przeglądarce.",
     "title": "Subskrypcje AI",
     "useDifferentAccount": "Użyj innego konta"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Przywróć domyślne opcje wyszukiwania",
     "searchPlaceholder": "Przeszukaj historię schowka",
     "selectionCount": "{count, plural, one {# wybrany wycinek} few {# wybrane wycinki} many {# wybranych wycinków} other {# wybranego wycinka}}",
-    "shorterRetentionConfirmation": "Elementy starsze niż nowy okres zostaną teraz usunięte. Elementy z nazwą, w grupie lub zachowane z usuniętej grupy pozostaną. Tej operacji nie można cofnąć.",
+    "shorterRetentionConfirmation": "Elementy starsze niż nowy okres zostaną teraz usunięte. Pozostają wycinki, którym nadasz nazwę, które dodasz do grupy lub zachowasz przy usuwaniu grupy. Tej operacji nie można cofnąć.",
     "showInRecordings": "Pokazuj w nagraniach",
     "strikethrough": "Przekreślenie",
     "timeline": "Oś czasu schowka",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Przesuń w górę",
     "recordingsDescription": "Zezwala na pokazywanie schowka na zrzutach ekranu, w nagraniach i podczas udostępniania ekranu.",
     "reorderGroup": "Przenieś grupę {name}",
-    "retentionDescription": "Starsze wycinki są usuwane. Wycinki w grupie są zachowywane."
+    "retentionDescription": "Starsze wycinki są usuwane. Pozostają wycinki, którym nadasz nazwę, które dodasz do grupy lub zachowasz przy usuwaniu grupy."
   },
   "dialog": {
     "accountEmail": "Konto",
@@ -1014,6 +1014,7 @@
       "retainsData": "Przechowuje Twój dźwięk",
       "retainsDataTitle": "{provider} przechowuje to, co dyktujesz",
       "retainsDataWarning": "Ten model działa na koncie bez zerowej retencji danych. {provider} przechowuje dźwięk i transkrypcję wszystkiego, co dyktujesz, na własnych warunkach, poza kontrolą stella. Nie dyktuj za jego pomocą informacji poufnych ani danych klientów.",
+      "retentionSummary": "{provider} zapisuje dźwięk. Nie wysyłaj danych klientów.",
       "title": "Przetwarzaj za pomocą",
       "unavailable": "Przetwarzanie przez stella AI jest teraz niedostępne. Spróbuj ponownie później.",
       "unavailableProvider": "Dostawca AI Twojej organizacji nie oferuje przetwarzania mowy.",
@@ -1071,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Inne skróty z tym klawiszem nadal działają.",
+      "keyboardAction": "W ustawieniach Klawiatury wybierz „Brak efektu” dla klawisza {shortcut}.",
       "openKeyboardSettings": "Otwórz ustawienia Klawiatury",
       "right": "Prawy {key}",
       "systemRespondsMac": "macOS też używa {shortcut}, na przykład do emoji. W ustawieniach Klawiatury wybierz „Brak efektu”.",
@@ -1078,6 +1080,7 @@
       "unavailable": "stella nie może wykrywać {shortcut} na tym komputerze. Wybierz inny klawisz.",
       "waiting": "stella wykryje {shortcut}, gdy otrzyma dostęp do Dostępności."
     },
+    "holdToSpeak": "Przytrzymaj <key>{shortcut}</key> i mów.",
     "instructionPhrases": {
       "description": "Pod koniec dyktowania powiedz jedną z tych fraz, a potem, jak napisać tekst, na przykład „bardziej formalnie”. Poprawki uwzględnią ją tylko w tym dyktowaniu. Instrukcja nigdy nie zostanie wpisana, a przy wyłączonych poprawkach zostanie pominięta.",
       "phrases": "Frazy rozpoczynające instrukcję",
@@ -1229,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Zamienia na tekst notatkę głosową lub spotkanie trwające do 4 godzin.",
       "failed": "Nie udało się otworzyć okna. Spróbuj ponownie.",
+      "limit": "Do czterech godzin.",
       "open": "Otwórz",
       "title": "Transkrypcja nagrania"
     },
@@ -1745,7 +1749,7 @@
       "localMissing": "Aby transkrybować na tym komputerze, pobierz model mowy w Ustawieniach, w sekcji Dyktowanie.",
       "localMissingCloud": "Pobierz model mowy w Ustawieniach, w sekcji Dyktowanie, albo transkrybuj za pomocą stella AI.",
       "modelFailed": "Nie udało się odczytać modelu stella AI, więc stella AI nie może teraz transkrybować. Spróbuj ponownie lub transkrybuj na tym komputerze.",
-      "retainsData": "Zapoznaj się z warunkami przetwarzania danych przez {provider}.",
+      "retainsData": "{provider} przechowuje nagranie i transkrypcję na własnych warunkach, poza kontrolą stella. Nie wysyłaj informacji poufnych ani danych klientów.",
       "thisComputer": "Ten komputer",
       "title": "Transkrybuj za pomocą",
       "useLocal": "Wybierz ten komputer, aby przepisać nagranie."

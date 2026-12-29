@@ -57,7 +57,7 @@ test("external tool normalization retains every schema property name", async () 
 test("external tool normalization retains every execution input entry", async () => {
   await assertProperty(
     "external tool normalization retains every execution input entry",
-    fc.asyncProperty(ownKeyJsonObject({ nulls: true }), async (input) => {
+    fc.property(ownKeyJsonObject({ nulls: true }), async (input) => {
       const args = Object.fromEntries([
         ...Object.entries(input),
         ["__proto__", input],

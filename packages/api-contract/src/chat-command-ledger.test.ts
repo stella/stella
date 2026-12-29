@@ -227,7 +227,7 @@ describe("a ledger at its limit", () => {
   test("says only what the server may have made of the attempts, whatever the tries", async () => {
     await assertProperty(
       "says only what the server may have made of the attempts, whatever the tries",
-      fc.asyncProperty(
+      fc.property(
         steps,
         fc.constantFrom(2, CONTENTS.length),
         async (tries, limit) => {

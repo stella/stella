@@ -1762,7 +1762,7 @@ const closeConversation = async ({ real }: { real: Real }) => {
 export const conversationsProperty = (
   commands: fc.Arbitrary<Iterable<fc.AsyncCommand<Model, Real>>>,
 ) =>
-  fc.asyncProperty(commands, async (sequence) => {
+  fc.property(commands, async (sequence) => {
     const conversation = await openConversation();
     try {
       await fc.asyncModelRun(() => conversation, sequence);

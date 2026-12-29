@@ -966,6 +966,25 @@ jobs:
           CI_COMPARISON_BASE: ${{ steps.target-base.outputs.base_sha }}
         run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
+      # The bridge compares against the target, as in the full guard. Only
+      # migrations added by this entry need the early order check.
+      - name: Check queue bridge version and select added migrations
+        id: queue-guards
+        if: >-
+          github.event_name == 'merge_group'
+          && steps.completed-depth.outputs.run_required != 'false'
+          && steps.check.outputs.trusted == 'true'
+        timeout-minutes: 5
+        env:
+          BRIDGE_BASE_SHA: ${{ steps.target-base.outputs.base_sha }}
+          ENTRY_BASE_SHA: ${{ steps.patch-id.outputs.entry_base_sha }}
+        run: |
+          bash scripts/check-bridge-version.sh
+          added=$(git diff --no-renames --diff-filter=A --name-only "$ENTRY_BASE_SHA" HEAD -- ':(glob)apps/api/drizzle/*/migration.sql')
+          if [[ -n "$added" ]]; then
+            echo "migration_added=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check tracked repository hygiene
         if: >-
           steps.completed-depth.outputs.run_required != 'false'
@@ -1111,6 +1130,7 @@ jobs:
           && (
           inputs.heavy_only == true
           || (github.event_name == 'merge_group' && steps.depth.outputs.queue_depth == 'thin')
+          || (github.event_name == 'merge_group' && steps.queue-guards.outputs.migration_added == 'true')
           || (
           steps.check.outputs.trusted == 'true'
           && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
@@ -1125,6 +1145,16 @@ jobs:
           log-file: "${{ runner.temp }}/bun-install/planner.log"
         env:
           NPM_TOKEN: ""
+
+      - name: Check queue migration order
+        if: >-
+          github.event_name == 'merge_group'
+          && steps.queue-guards.outputs.migration_added == 'true'
+          && steps.planner-deps.outcome == 'success'
+        timeout-minutes: 5
+        env:
+          BASE_REF: ${{ steps.target-base.outputs.base_sha }}
+        run: bun scripts/check-migration-order.ts "$BASE_REF"
 
       # Enum values and constraint vocabularies live outside the migration
       # paths, so a change the schema imports also selects the migration jobs.
@@ -4471,7 +4501,7 @@ jobs:
         timeout-minutes: 5
         env:
           STELLA_RUN_SHARED_POSTGRES_TESTS: "true"
-        run: bun --filter @stll/api test scripts/shared-test-postgres.postgres.test.ts
+        run: bun --filter @stll/api test scripts/shared-test-postgres.postgres.test.ts scripts/shared-test-clones.postgres.test.ts
 
       - name: Run Postgres-gated API suites
         id: postgres-tests
@@ -4938,9 +4968,6 @@ jobs:
       - name: Install dependencies
         uses: $/.github/actions/ci-install
         with:
-          # The one writer of the shared Linux x64 store; service-suites
-          # runs on arm64 and writes the arm64 one.
-          cache-write: save
           flags: '["--frozen-lockfile","--ignore-scripts"]'
         env:
           # .npmrc references NPM_TOKEN, but PR installs must not expose

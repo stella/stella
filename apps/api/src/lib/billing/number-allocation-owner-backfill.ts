@@ -1,8 +1,7 @@
 import type { OnlineRepair } from "@/api/db/online-migration-connection";
 import {
-  lockedBackfillBatch,
   pendingWhileAny,
-  untilEmpty,
+  repairEachInvoice,
 } from "@/api/lib/billing/invoice-repair-batch";
 
 /**
@@ -41,26 +40,23 @@ export const NUMBER_ALLOCATION_OWNER_BACKFILL = {
     "Allocated invoice numbers lack their invoice",
   ),
   repair: async (connection) =>
-    await untilEmpty(
-      async () =>
-        await lockedBackfillBatch(connection, {
-          predicate: OWNER_PREDICATE,
-          // The batch holds these invoices' locks, the ones a delete takes
-          // before it releases a number; the predicate is checked again.
-          repair: async (lockedIds) => {
-            await connection.query(
-              `UPDATE public.number_series_allocations a SET invoice_id = i.id
-               FROM public.invoices i
-               WHERE i.id = ANY(string_to_array($1, ',')::uuid[])
-                 AND ${OWNER_PREDICATE}
-                 AND a.organization_id = i.organization_id
-                 AND a.document_type = i.document_type
-                 AND a.number = i.invoice_number
-                 AND a.invoice_id IS NULL
-               RETURNING a.invoice_id AS id`,
-              [lockedIds],
-            );
-          },
-        }),
-    ),
+    await repairEachInvoice(connection, {
+      predicate: OWNER_PREDICATE,
+      // The repair holds the invoice's lock, the one a delete takes before it
+      // releases a number; the predicate is checked again.
+      repair: async (lockedId) => {
+        await connection.query(
+          `UPDATE public.number_series_allocations a SET invoice_id = i.id
+           FROM public.invoices i
+           WHERE i.id = $1::uuid
+             AND ${OWNER_PREDICATE}
+             AND a.organization_id = i.organization_id
+             AND a.document_type = i.document_type
+             AND a.number = i.invoice_number
+             AND a.invoice_id IS NULL
+           RETURNING a.invoice_id AS id`,
+          [lockedId],
+        );
+      },
+    }),
 } satisfies OnlineRepair;

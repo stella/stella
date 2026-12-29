@@ -16,6 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { EntityActions } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import { Form } from "@stll/ui/form";
@@ -369,7 +370,7 @@ const ClipboardSettingsGroupDialog = ({
       }}
       open
     >
-      <DialogPopup showCloseButton={false} size="sm">
+      <DialogPopup showCloseButton={false}>
         <Form
           onSubmit={(event) => {
             event.preventDefault();
@@ -488,9 +489,18 @@ const ClipboardHistorySection = ({
         />
       </SettingsRow>
       <SettingsRow
-        description={t("retentionDescription")}
+        description={
+          settings.encryptedHistory ? tClipboard("encryptedHistory") : undefined
+        }
         id="clipboard-retention"
-        title={tClipboard("retention")}
+        title={
+          <DottedDetail
+            title={tClipboard("retention")}
+            detail={t("retentionDescription")}
+          >
+            {tClipboard("retention")}
+          </DottedDetail>
+        }
       >
         <Select<string>
           onValueChange={(value) => {
@@ -505,7 +515,9 @@ const ClipboardHistorySection = ({
           value={settings.retention}
         >
           <SelectTrigger
-            aria-describedby={retentionIds.description}
+            aria-describedby={
+              settings.encryptedHistory ? retentionIds.description : undefined
+            }
             aria-labelledby={retentionIds.label}
             className="w-40"
           >

@@ -1,4 +1,4 @@
-import { useTranslations } from "use-intl";
+import type { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
@@ -12,13 +12,19 @@ import type {
  * One managed agent CLI's install: its progress, the installed version, or
  * what failed, and the action that moves it on.
  */
-export const HarnessInstallLine = ({
+export const harnessInstallLine = ({
+  t,
+  secondary,
+  signingIn,
   disabledReason,
   name,
   state,
   onInstall,
   onCancel,
 }: {
+  secondary: boolean;
+  signingIn: boolean;
+  t: ReturnType<typeof useTranslations<"agentSubscriptions">>;
   /** Why nothing can be installed yet; the install buttons are off with it. */
   disabledReason?: string | undefined;
   /** The CLI's product name, never translated. */
@@ -27,22 +33,15 @@ export const HarnessInstallLine = ({
   onInstall: () => void;
   onCancel: (operationId: string) => void;
 }) => {
-  const t = useTranslations("agentSubscriptions");
   if (state.state === "ready") {
-    return (
-      <p className="text-muted-foreground text-xs">
-        {t("install.ready", { name, version: state.active })}
-      </p>
-    );
+    return { detail: t("install.ready", { name, version: state.active }) };
   }
   if (state.state === "downloading" || state.state === "verifying") {
     const operationId = state.operationId;
-    return (
-      <div className="flex items-center justify-between gap-4">
-        <p
-          className="text-muted-foreground min-w-0 flex-1 text-sm tabular-nums"
-          role="status"
-        >
+    return {
+      separate: signingIn,
+      message: (
+        <span role="status" className="tabular-nums">
           {state.state === "downloading"
             ? t("install.downloading", {
                 name,
@@ -50,56 +49,45 @@ export const HarnessInstallLine = ({
                 percent: downloadPercent(state),
               })
             : t("install.verifying", { name, version: state.version })}
-        </p>
+        </span>
+      ),
+      action: (
         <Button
           onClick={() => {
             onCancel(operationId);
           }}
           variant="outline"
         >
-          {t("cancel")}
+          {signingIn ? t("install.cancel") : t("cancel")}
         </Button>
-      </div>
-    );
+      ),
+    };
   }
-  if (state.state === "failed") {
-    return (
-      <div className="flex items-center justify-between gap-4">
-        <p
-          className="text-destructive-foreground min-w-0 flex-1 text-sm"
-          role="alert"
-        >
-          {t(FAILURE_MESSAGES[state.reason], { name })}
-          {state.active === null
-            ? null
-            : ` ${t("install.activeStays", { version: state.active })}`}
-        </p>
-        <Button
-          disabled={disabledReason !== undefined}
-          disabledReason={disabledReason}
-          onClick={onInstall}
-          variant="outline"
-        >
-          {t("install.retry")}
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <p className="text-muted-foreground min-w-0 flex-1 text-sm">
-        {t("install.notInstalled", { name })}
-      </p>
+  const failed = state.state === "failed";
+  return {
+    message: failed ? (
+      <span role="alert" className="text-destructive-foreground">
+        {t(FAILURE_MESSAGES[state.reason], { name })}
+        {state.active === null
+          ? null
+          : ` ${t("install.activeStays", { version: state.active })}`}
+      </span>
+    ) : (
+      t("install.notInstalled", { name })
+    ),
+    action: (
       <Button
         disabled={disabledReason !== undefined}
         disabledReason={disabledReason}
         onClick={onInstall}
+        variant={failed || secondary ? "outline" : "default"}
       >
-        {t("install.install")}
+        {failed ? t("install.retry") : t("install.install")}
       </Button>
-    </div>
-  );
+    ),
+  };
 };
+export type InstallLine = ReturnType<typeof harnessInstallLine> | null;
 
 const FAILURE_MESSAGES = {
   download_failed: "install.failure.download",

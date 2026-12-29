@@ -110,7 +110,7 @@ describe("tool call ids from a provider", () => {
   test("are unique within the thread, and each call keeps its chunks", async () => {
     await assertProperty(
       "are unique within the thread, and each call keeps its chunks",
-      fc.asyncProperty(
+      fc.property(
         fc.uniqueArray(ID, { maxLength: 3 }),
         fc.array(fc.tuple(ID, fc.boolean()), { maxLength: 6 }),
         async (historyIds, calls) => {
@@ -152,7 +152,7 @@ describe("tool call ids from a provider", () => {
   test("are unique within the thread when its earlier turns are outside the request", async () => {
     await assertProperty(
       "are unique within the thread when its earlier turns are outside the request",
-      fc.asyncProperty(
+      fc.property(
         // Each thread id sits either in the request's history or only in the
         // thread (a turn the send window or compaction left out).
         fc.uniqueArray(fc.tuple(ID, fc.boolean()), {

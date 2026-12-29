@@ -25,7 +25,7 @@
 
 import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
@@ -168,7 +168,7 @@ test("publisher fields: every inventory reports added identifiers or label shape
 
   await assertProperty(
     "publisher fields: every inventory reports added identifiers or label shapes without values",
-    fc.asyncProperty(fc.uuid(), fc.uuid(), async (suffix, value) => {
+    fc.property(fc.uuid(), fc.uuid(), async (suffix, value) => {
       await Promise.all(
         fixtures.map(async ({ key, sourceFields, fields }) => {
           const name = `extra_${suffix}`;

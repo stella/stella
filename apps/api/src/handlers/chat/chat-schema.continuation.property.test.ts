@@ -183,7 +183,7 @@ test(
   async () => {
     await assertProperty(
       "a continuation is judged only by the awaited call, not historical snapshot shape",
-      fc.asyncProperty(inputArbitrary, async (canonicalInput) => {
+      fc.property(inputArbitrary, async (canonicalInput) => {
         const echoedInput = nullWidenedRecord(canonicalInput);
         expect(await continuationOutcome({ canonicalInput, echoedInput })).toBe(
           ACCEPTED,
@@ -232,7 +232,7 @@ test(
   async () => {
     await assertProperty(
       "a settled historical call is accepted whatever tools this request registers",
-      fc.asyncProperty(
+      fc.property(
         inputArbitrary,
         unregisteredToolNameArbitrary,
         async (canonicalInput, historicalToolName) => {

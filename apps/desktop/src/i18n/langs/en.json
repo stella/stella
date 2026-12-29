@@ -443,6 +443,7 @@
     "writeDescription": "Enter a description for this entry."
   },
   "agentSubscriptions": {
+    "actions": "Actions for {name}",
     "antigravity": {
       "checkAgain": "Check again",
       "checkFailed": "Couldn't check the sign-in. Check again in a moment.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Finishing sign-in…",
     "install": {
       "activeStays": "Version {version} stays in use.",
+      "cancel": "Cancel installation",
       "downloading": "Downloading {name} {version}: {percent}%",
       "failure": {
         "download": "{name} could not be downloaded. Check your internet connection and try again.",
@@ -509,8 +511,7 @@
       "verifying": "Checking {name} {version}"
     },
     "manageUsage": "Manage usage",
-    "needsReconnect": "Your ChatGPT connection has expired. Sign in again to keep using your plan.",
-    "notSignedIn": "Not signed in",
+    "needsReconnect": "Expired. Sign in again.",
     "notice": {
       "actionFailed": "That did not work. Try again.",
       "pasteRejected": "This address is not from the current sign-in. Copy the full address from the browser tab that opened.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "If the browser shows an error page after you sign in, copy its address and paste it here.",
     "pasteSubmit": "Finish sign-in",
-    "sectionDescription": "Use your own AI plans for local agents in stella. Usage counts toward each plan, separately from your stella subscription.",
+    "sectionDescription": "Local agents use your own AI plans. Usage counts toward each plan, not your stella subscription.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "signedIn": "Signed in",
-    "signedInAs": "Signed in as {email}",
     "signingIn": "Finish signing in in your browser.",
     "title": "AI subscriptions",
     "useDifferentAccount": "Use a different account"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Reset search options",
     "searchPlaceholder": "Search clipboard history",
     "selectionCount": "{count, plural, one {# clip selected} other {# clips selected}}",
-    "shorterRetentionConfirmation": "Clips older than the new period are deleted now. Clips with a name, in a group or kept from a deleted group stay. This cannot be undone.",
+    "shorterRetentionConfirmation": "Clips older than the new period are deleted now. Clips you name, put in a group or keep when deleting a group stay. This cannot be undone.",
     "showInRecordings": "Show in recordings",
     "strikethrough": "Strikethrough",
     "timeline": "Clipboard timeline",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Move up",
     "recordingsDescription": "Let screenshots, recordings and screen sharing show the clipboard.",
     "reorderGroup": "Reorder {name}",
-    "retentionDescription": "Older clips are deleted. Clips in a group are kept."
+    "retentionDescription": "Older clips are deleted. Clips you name, put in a group or keep when deleting a group stay."
   },
   "dialog": {
     "accountEmail": "Account",
@@ -1014,6 +1014,7 @@
       "retainsData": "Keeps your audio",
       "retainsDataTitle": "{provider} keeps what you dictate",
       "retainsDataWarning": "This model runs on an account without zero data retention. {provider} stores the audio and transcript of everything you dictate under its own terms, outside stella’s control. Don’t dictate confidential or client information with it.",
+      "retentionSummary": "{provider} keeps audio. Don’t send client data.",
       "title": "Transcribe with",
       "unavailable": "stella AI transcription is unavailable right now. Try again later.",
       "unavailableProvider": "Your organization’s AI provider does not offer transcription.",
@@ -1071,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Other shortcuts that use this key still work.",
+      "keyboardAction": "Set {shortcut} to “Do Nothing” in Keyboard settings.",
       "openKeyboardSettings": "Open Keyboard settings",
       "right": "Right {key}",
       "systemRespondsMac": "macOS uses {shortcut} too, for example for emoji. Set it to “Do Nothing” in Keyboard settings.",
@@ -1078,6 +1080,7 @@
       "unavailable": "stella cannot watch {shortcut} on this computer. Choose another key.",
       "waiting": "stella notices {shortcut} once it has Accessibility access."
     },
+    "holdToSpeak": "Hold <key>{shortcut}</key> and speak.",
     "instructionPhrases": {
       "description": "Near the end of a dictation, say one of these phrases, then how to write the text, such as “make it more formal”. Cleanup follows it for that dictation only. It is never typed, and with cleanup off it is left out.",
       "phrases": "Phrases that start an instruction",
@@ -1229,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Turn a voice memo or a meeting of up to 4 hours into text.",
       "failed": "The window could not be opened. Try again.",
+      "limit": "Up to four hours.",
       "open": "Open",
       "title": "Transcribe a recording"
     },
@@ -1745,7 +1749,7 @@
       "localMissing": "Download the speech model in Settings, under Dictation, to transcribe on this computer.",
       "localMissingCloud": "Download the speech model in Settings, under Dictation, or transcribe with stella AI.",
       "modelFailed": "The stella AI model could not be read, so stella AI cannot transcribe right now. Try again, or transcribe on this computer.",
-      "retainsData": "Please note the terms of processing of {provider}.",
+      "retainsData": "{provider} stores the recording and transcript under its own terms, outside stella’s control. Do not send confidential or client information.",
       "thisComputer": "This computer",
       "title": "Transcribe with",
       "useLocal": "Choose this computer to transcribe the recording."

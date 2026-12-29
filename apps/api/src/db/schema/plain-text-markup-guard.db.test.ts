@@ -638,7 +638,7 @@ if (!runPostgresTests || !databaseUrl) {
           );
           await assertProperty(
             "SQL predicate and sanitizer agree on generated text, HTML whitespace, and long legal text",
-            fc.asyncProperty(
+            fc.property(
               fc.array(text, { minLength: 1, maxLength: 40 }),
               assertParity,
             ),

@@ -29,12 +29,15 @@ const TONE_CLASS_NAMES = {
 type HeadingProps = ComponentProps<"h2"> & {
   /** The place in the page's outline; it does not set the size. */
   level: 1 | 2 | 3 | 4 | 5 | 6;
+  /** Use ordinary line breaks when a heading turns into an inline editor. */
+  balance?: boolean;
   tone?: keyof typeof TONE_CLASS_NAMES;
   variant: HeadingVariant;
 };
 
 /** A heading in one of the design system's styles. `className` places it. */
 export const Heading = ({
+  balance = true,
   className,
   level,
   tone = "default",
@@ -46,7 +49,8 @@ export const Heading = ({
     <Tag
       className={cn(
         // A heading takes focus only when a page moves it there.
-        "text-balance outline-none",
+        balance ? "text-balance" : "text-wrap",
+        "outline-none",
         HEADING_VARIANT_CLASS_NAMES[variant],
         TONE_CLASS_NAMES[tone],
         className,

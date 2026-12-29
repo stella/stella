@@ -507,7 +507,9 @@ describe("invoice payments", () => {
       status: INVOICE_STATUS.SENT,
       paidAmount: 4000,
       outstandingAmount: 6000,
-      payments: [{ id: paymentIdOf(first), amount: 4000 }],
+      payments: [
+        { id: paymentIdOf(first), amount: 4000, evidence: "recorded" },
+      ],
     });
 
     expect(
@@ -709,7 +711,7 @@ describe("invoice payments", () => {
   test("invoice repairs are a fixed point after new-flow sequences", async () => {
     await assertProperty(
       "invoice repairs are a fixed point after new-flow sequences",
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.array(fc.constantFrom("send", "pay", "void"), {
           minLength: 1,
@@ -911,7 +913,9 @@ describe("invoice payments", () => {
     });
     await runInvoiceBackfills();
 
-    expect(await readDetail(invoiceId)).toMatchObject({
+    const detail = await readDetail(invoiceId);
+    expect(detail).not.toHaveProperty("payments.0.origin");
+    expect(detail).toMatchObject({
       status: INVOICE_STATUS.PAID,
       sentAt: paidAt.toISOString(),
       paidAmount: 10_000,
@@ -922,6 +926,7 @@ describe("invoice payments", () => {
           paidOn: "2026-07-01",
           method: "other",
           note: LEGACY_PAYMENT_NOTE,
+          evidence: "settlement",
           recordedBy: null,
           voidedAt: null,
         },
@@ -930,6 +935,7 @@ describe("invoice payments", () => {
     expect(await readDetail(creditNoteId)).toMatchObject({
       paidAmount: 2500,
       outstandingAmount: 0,
+      payments: [{ amount: 2500, evidence: "settlement" }],
     });
     expect(await record(invoiceId, { amount: 4000 })).toMatchObject({
       code: 409,
@@ -942,6 +948,7 @@ describe("invoice payments", () => {
     expect(await readDetail(invoiceId)).toMatchObject({
       status: INVOICE_STATUS.SENT,
       outstandingAmount: 10_000,
+      payments: [{ evidence: "settlement", voidedAt: expect.any(String) }],
     });
   });
 

@@ -80,12 +80,12 @@ test(
       async () => await field("Display name").press("Enter", ready),
     );
     await saved(profileWrite, async () => {
-      await field("Preferred name").fill(AUTHOR_NAME, ready);
-      await field("Preferred name").press("Enter", ready);
+      await field("Name in Word").fill(AUTHOR_NAME, ready);
+      await field("Name in Word").press("Enter", ready);
     });
     await saved(profileWrite, async () => {
-      await field("Initials for Word edits").fill(INITIALS, ready);
-      await field("Initials for Word edits").press("Enter", ready);
+      await field("Initials in Word").fill(INITIALS, ready);
+      await field("Initials in Word").press("Enter", ready);
     });
     await expect(timeZone).toBeVisible(ready);
     await timeZone.click(ready);
@@ -106,8 +106,8 @@ test(
       field("Display name"),
       "the profile shows the name that was saved",
     ).toHaveValue(DISPLAY_NAME, ready);
-    await expect(field("Preferred name")).toHaveValue(AUTHOR_NAME);
-    await expect(field("Initials for Word edits")).toHaveValue(INITIALS);
+    await expect(field("Name in Word")).toHaveValue(AUTHOR_NAME);
+    await expect(field("Initials in Word")).toHaveValue(INITIALS);
     await expect(
       timeZone,
       "the profile shows the time zone that was chosen",
@@ -134,7 +134,9 @@ test(
       await page.goto(address, { waitUntil: "commit" });
       await expect(page).toHaveURL(/\/settings\/account\/profile$/u, ready);
       await expect(field("Display name")).toHaveValue(DISPLAY_NAME, ready);
-      await expect(page.getByRole("link", { name: /^AI use/u })).toHaveCount(0);
+      await expect(
+        page.getByRole("link", { name: /^(?:Your )?AI use/u }),
+      ).toHaveCount(0);
     }
 
     // 2. An older link to the desktop settings opens the connections.

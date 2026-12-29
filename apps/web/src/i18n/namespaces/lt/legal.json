@@ -908,7 +908,6 @@
       "accessEdit": "Gali redaguoti",
       "accessEditFirst": "Pirmiausia redaguoti įgūdį",
       "accessEditHelp": "Redaguoja, priima pasiūlymus ir skelbia.",
-      "accessHelp": "Taikomas aukščiausias asmens turimas lygis. Kas gali peržiūrėti, gali naudoti įgūdį ir siūlyti pakeitimus. Kas gali redaguoti, gali jį keisti ir skelbti. Administratoriai valdo prieigą. Organizacijos savininkai ir administratoriai visada turi administratoriaus teises.",
       "accessInherited": "Paveldėta iš visų įgūdžių",
       "accessNotChanged": "Prieigos pakeisti nepavyko",
       "accessOwners": "Organizacijos savininkai ir administratoriai",
@@ -917,6 +916,7 @@
       "accessView": "Gali peržiūrėti",
       "accessViewHelp": "Skaito failus ir tekstą, siūlo pakeitimus.",
       "accessWarning": "Administratoriai ir redaktoriai taip pat mato ankstesnes versijas ir juodraščius.",
+      "addSkills": "Pridėti įgūdžių",
       "availabilityClient": "Vienas klientas",
       "availabilityClientBadgeHelp": "Prieinamas tik vieno kliento bylose.",
       "availabilityClientHelp": "Naudojamas tik šio kliento bylose. Vėliau to pakeisti negalima.",
@@ -1847,8 +1847,7 @@
       },
       "form": {
         "scope": "Matomumas",
-        "scopePrivate": "Tik aš",
-        "scopeTeam": "Visi komandoje"
+        "scopePrivate": "Tik aš"
       }
     }
   },

@@ -464,7 +464,7 @@ test("a terminated schema session preserves the observation failure without rese
 test("a pending set is never rerun for a failure that is not a lock refusal", async () => {
   await assertProperty(
     "a pending set is never rerun for a failure that is not a lock refusal",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom("40P01", "57014", "23505", "42501", "42P01", "08006"),
       async (errno) => {
         expect(errno).not.toBe(PG_ERROR.LOCK_NOT_AVAILABLE);

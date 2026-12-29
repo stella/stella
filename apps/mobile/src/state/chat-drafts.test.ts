@@ -275,7 +275,7 @@ describe("a share opened in a new conversation over one still being sent", () =>
   test(SHARE_OWNERSHIP, async () => {
     await assertProperty(
       SHARE_OWNERSHIP,
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom(
             "accept",

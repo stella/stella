@@ -23,6 +23,7 @@ import {
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 
 import {
@@ -47,7 +48,6 @@ import {
   type IngestionFailureRow,
   writeIngestionFailureRowsTx,
 } from "./pipeline/failure-evidence-persistence";
-import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";

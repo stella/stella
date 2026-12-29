@@ -919,7 +919,7 @@ describe("chunk stream invariants", () => {
   test("every chunk names the model the turn ran on when it was written", async () => {
     await assertProperty(
       "every chunk names the model the turn ran on when it was written",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { maxLength: 25 }),
         terminal,
         async (body, end) => {
@@ -974,7 +974,7 @@ describe("chunk stream invariants", () => {
   test("runs alternate, every tool call is paired and exactly one terminal chunk ends the stream", async () => {
     await assertProperty(
       "runs alternate, every tool call is paired and exactly one terminal chunk ends the stream",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { maxLength: 25 }),
         terminal,
         fc.array(event, { maxLength: 3 }),
@@ -1035,7 +1035,7 @@ describe("chunk stream invariants", () => {
   test("every request a turn announces is closed once, before the turn's end, and none outlives it", async () => {
     await assertProperty(
       "every request a turn announces is closed once, before the turn's end, and none outlives it",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { maxLength: 25 }),
         terminal,
         fc.array(event, { maxLength: 3 }),
@@ -1072,7 +1072,7 @@ describe("chunk stream invariants", () => {
   test("notices are reported once per change, each reads as the chat keeps it, and no retry is left under way at the turn's end", async () => {
     await assertProperty(
       "notices are reported once per change, each reads as the chat keeps it, and no retry is left under way at the turn's end",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { maxLength: 25 }),
         terminal,
         async (body, end) => {

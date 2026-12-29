@@ -21,10 +21,7 @@ import type { SettingsFind } from "@/routes/_protected.settings/-components/sett
 const NOT_A_SETTING = {
   "a heading over settings that have their own names": [
     "chat.nextSteps",
-    "common.documents",
-    "navigation.chat",
     "settings.account.security.yourData",
-    "settings.account.title",
     "settings.organization.aiPage.behaviour",
     "settings.organization.legalPractice",
   ],

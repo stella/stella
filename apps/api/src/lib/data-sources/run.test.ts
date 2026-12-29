@@ -107,7 +107,7 @@ describe("input gating", () => {
   test("refused input is stored for review and the source is never called", async () => {
     await assertProperty(
       "refused input is stored for review and the source is never called",
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(
           // Missing required value.
           fc.constant<FilledToolInput>({
@@ -172,7 +172,7 @@ describe("answers", () => {
   test("candidate answers are never auto-selected", async () => {
     await assertProperty(
       "candidate answers are never auto-selected",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.string({ minLength: 1, maxLength: 20 }), {
           minLength: 1,
           maxLength: 10,

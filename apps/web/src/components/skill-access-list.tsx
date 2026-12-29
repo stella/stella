@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -13,11 +13,11 @@ import {
 } from "@stll/ui/combobox";
 import {
   ChevronDownIcon,
+  PlusIcon,
   SearchIcon,
   SharedWithOrganizationIcon,
   SkillIcon,
   UsersIcon,
-  XIcon,
 } from "@stll/ui/icons";
 import { List, ListItemMedia } from "@stll/ui/list";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
@@ -107,22 +107,27 @@ const AccessMenu = ({
   management: Management;
 }) => {
   const t = useTranslations();
+  const levelId = useId();
   const { tier, ...target } = grant;
   return (
     <Menu>
       <MenuTrigger
         render={
           <Button
-            variant="ghost"
+            variant="muted"
             size="sm"
             disabled={management.pending}
             disabledReason={t("common.saving")}
             aria-label={name}
+            aria-describedby={levelId}
+            className="relative -end-2.5"
           />
         }
       >
-        {t(TIER_LABELS[effective])}
-        <ChevronDownIcon />
+        <span className="flex items-center gap-2 text-sm font-normal">
+          <span id={levelId}>{t(TIER_LABELS[effective])}</span>
+          <ChevronDownIcon className="size-4" />
+        </span>
       </MenuTrigger>
       <MenuPopup align="end" className="w-80 max-w-[calc(100vw-2rem)]">
         <MenuRadioGroup value={tier}>
@@ -131,23 +136,29 @@ const AccessMenu = ({
               closeOnClick
               key={level}
               value={level}
-              onClick={() =>
-                management.write({
-                  type: "set",
-                  grant: { ...target, tier: level },
-                })
-              }
+              onClick={() => {
+                if (level !== tier) {
+                  management.write({
+                    type: "set",
+                    grant: { ...target, tier: level },
+                  });
+                }
+              }}
             >
-              <span className="block font-medium">{t(TIER_LABELS[level])}</span>
-              <span className="text-muted-foreground block text-xs text-pretty">
-                {t(DESCRIPTIONS[level])}
+              <span className="flex flex-col gap-0.5">
+                <span className="block font-medium">
+                  {t(TIER_LABELS[level])}
+                </span>
+                <span className="text-muted-foreground block text-xs text-pretty">
+                  {t(DESCRIPTIONS[level])}
+                </span>
               </span>
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
         <MenuSeparator />
         <MenuItem onClick={() => management.write({ type: "remove", target })}>
-          {t("common.removeAccess")}
+          {t("common.remove")}
         </MenuItem>
       </MenuPopup>
     </Menu>
@@ -157,13 +168,11 @@ const AccessMenu = ({
 const TierSelect = ({
   label,
   value,
-  effective = value,
   disabled,
   onChange,
 }: {
   label: string;
   value: Tier;
-  effective?: Tier;
   disabled: boolean;
   onChange: (tier: Tier) => void;
 }) => {
@@ -179,7 +188,7 @@ const TierSelect = ({
       }}
     >
       <SelectTrigger aria-label={label} className="w-auto max-w-36">
-        <SelectValue>{t(TIER_LABELS[effective])}</SelectValue>
+        <SelectValue>{t(TIER_LABELS[value])}</SelectValue>
       </SelectTrigger>
       <SelectPopup>
         {Object.entries(TIER_LABELS).map(([tier, key]) => (
@@ -236,6 +245,9 @@ const AddAccess = ({
   management: Management;
 }) => {
   const t = useTranslations();
+  const [picker, setPicker] = useState<"initial" | "open" | "closed">(
+    "initial",
+  );
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [tier, setTier] = useState<Tier>("view");
   const selected =
@@ -245,6 +257,22 @@ const AddAccess = ({
     mode === "skill"
       ? t("knowledge.agentSkills.accessAdd")
       : t("knowledge.agentSkills.accessChoose");
+  if (mode === "group" && picker !== "open") {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        className="relative -start-2 self-start"
+        disabled={management.pending}
+        disabledReason={t("common.saving")}
+        autoFocus={picker === "closed"}
+        onClick={() => setPicker("open")}
+      >
+        <PlusIcon />
+        {t("knowledge.agentSkills.addSkills")}
+      </Button>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="min-w-40 flex-1">
@@ -281,6 +309,7 @@ const AddAccess = ({
           }}
         >
           <ComboboxInput
+            autoFocus={mode === "group"}
             aria-label={prompt}
             placeholder={prompt}
             showClear={selected !== null}
@@ -330,7 +359,6 @@ const AddAccess = ({
       </div>
       {!management.staged && (
         <>
-          {" "}
           <TierSelect
             label={t("common.access")}
             value={tier}
@@ -349,6 +377,7 @@ const AddAccess = ({
                 () => {
                   setSelectedKey(null);
                   setTier("view");
+                  setPicker("closed");
                 },
               );
             }}
@@ -357,6 +386,21 @@ const AddAccess = ({
           >
             {t("common.add")}
           </Button>
+          {mode === "group" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={management.pending}
+              disabledReason={t("common.saving")}
+              onClick={() => {
+                setPicker("closed");
+                setSelectedKey(null);
+                setTier("view");
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+          )}
         </>
       )}
     </div>
@@ -496,7 +540,7 @@ export const SkillAccessList = ({
           } else if (source?.kind === "allSkills") {
             via = t("knowledge.agentSkills.accessAll");
           } else if (source?.kind === "organization") {
-            via = t("knowledge.skills.form.scopeTeam");
+            via = t("knowledge.agentSkills.settingsPage.whoTeam");
           }
           return (
             <AccessDecision
@@ -563,7 +607,6 @@ export const SkillAccessList = ({
     return option?.description;
   };
   const owners = currentUserId !== undefined;
-  const GrantList = owners ? SharingRows : List;
   const shown = grants.toSorted((a, b) => place(a) - place(b));
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -571,7 +614,7 @@ export const SkillAccessList = ({
         <AddAccess mode={mode} options={available} management={management} />
       )}
       {(shown.length > 0 || owners) && (
-        <GrantList>
+        <SharingRows>
           {shown.map((grant) => {
             const { tier, granteeName, skillName, ...target } = grant;
             const key = optionKey(target, mode);
@@ -581,34 +624,41 @@ export const SkillAccessList = ({
               option?.name ||
               (mode === "group" ? skillName : granteeName) ||
               t("common.unknownUser");
-            const effective = mode === "skill" ? display(grant) : undefined;
-            const level = option?.implicitAdmin
-              ? "admin"
-              : (effective?.tier ?? tier);
-            const via = effective?.source;
+            const effective = display(grant);
+            const level = option?.implicitAdmin ? "admin" : effective.tier;
+            const via = effective.source;
             let source = null;
             if (option?.implicitAdmin && !readOnly) {
               source = t("knowledge.agentSkills.accessOwners");
             } else if (via?.kind === "group") {
               source = via.name;
             } else if (via?.kind === "organization") {
-              source = t("knowledge.skills.form.scopeTeam");
+              source = t("knowledge.agentSkills.settingsPage.whoTeam");
             } else if (via?.kind === "allSkills") {
               source = t("knowledge.agentSkills.accessAll");
             }
             const detail = grantDetail(grant, option);
+            const slug = mode === "group" ? option?.description : undefined;
+            const viaText =
+              source && level !== tier
+                ? t("knowledge.agentSkills.accessThrough", {
+                    source,
+                    level: t(TIER_LABELS[tier]),
+                  })
+                : null;
             return (
               <SkillAccessRow
-                flush={owners}
+                compact={mode === "group"}
                 key={JSON.stringify([key, target.skillId])}
                 name={name}
                 detail={
-                  source && level !== tier
-                    ? t("knowledge.agentSkills.accessThrough", {
-                        source,
-                        level: t(TIER_LABELS[tier]),
-                      })
-                    : detail
+                  viaText && slug ? (
+                    <>
+                      <bdi>{slug}</bdi> · {viaText}
+                    </>
+                  ) : (
+                    (viaText ?? detail)
+                  )
                 }
                 // In a group every row is a skill, so an icon says nothing.
                 media={
@@ -617,7 +667,7 @@ export const SkillAccessList = ({
                 }
               >
                 <AccessControl
-                  name={name}
+                  name={slug ? `${name} (${slug})` : name}
                   grant={{ ...target, tier }}
                   effective={level}
                   management={readOnly ? null : management}
@@ -627,7 +677,6 @@ export const SkillAccessList = ({
           })}
           {owners && (
             <SkillAccessRow
-              flush
               media={
                 <ListItemMedia>
                   <UsersIcon />
@@ -635,20 +684,24 @@ export const SkillAccessList = ({
               }
               name={t("knowledge.agentSkills.accessOwners")}
             >
-              <span className="text-sm">{t("organization.roles.admin")}</span>
+              <FixedLevel level="admin" />
             </SkillAccessRow>
           )}
-        </GrantList>
+        </SharingRows>
       )}
       {management && !management.staged && available.length > 0 && (
         <AddAccess mode={mode} options={available} management={management} />
       )}
-      {!management?.staged && (
-        <p className="text-muted-foreground text-xs text-pretty">
-          {t("knowledge.agentSkills.accessHelp")}
-        </p>
-      )}
     </div>
+  );
+};
+
+const FixedLevel = ({ level }: { level: Tier }) => {
+  const t = useTranslations();
+  return (
+    <span className="text-muted-foreground pe-5 text-sm font-normal">
+      {t(TIER_LABELS[level])}
+    </span>
   );
 };
 
@@ -662,51 +715,14 @@ const AccessControl = ({
   grant: SkillGrant;
   effective: Tier;
   management: Management | null;
-}) => {
-  const t = useTranslations();
-  if (!management) {
-    return (
-      <span className="text-muted-foreground text-sm">
-        {t(TIER_LABELS[effective])}
-      </span>
-    );
-  }
-  if (management.staged) {
-    return (
-      <AccessMenu
-        name={name}
-        grant={grant}
-        effective={effective}
-        management={management}
-      />
-    );
-  }
-  const { tier, ...target } = grant;
-  return (
-    <>
-      <TierSelect
-        label={name}
-        value={tier}
-        effective={effective}
-        disabled={management.pending}
-        onChange={(next) =>
-          management.write({
-            type: "set",
-            grant: { ...target, tier: next },
-          })
-        }
-      />
-      <Button
-        aria-label={t("common.removeNamed", { name })}
-        tooltip={t("common.removeNamed", { name })}
-        disabled={management.pending}
-        disabledReason={t("common.saving")}
-        size="icon-xs"
-        variant="ghost"
-        onClick={() => management.write({ type: "remove", target })}
-      >
-        <XIcon />
-      </Button>
-    </>
+}) =>
+  management ? (
+    <AccessMenu
+      name={name}
+      grant={grant}
+      effective={effective}
+      management={management}
+    />
+  ) : (
+    <FixedLevel level={effective} />
   );
-};

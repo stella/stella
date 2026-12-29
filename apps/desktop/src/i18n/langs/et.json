@@ -443,6 +443,7 @@
     "writeDescription": "Sisestage selle kande kirjeldus."
   },
   "agentSubscriptions": {
+    "actions": "Toimingud: {name}",
     "antigravity": {
       "checkAgain": "Kontrolli uuesti",
       "checkFailed": "Sisselogimist ei õnnestunud kontrollida. Kontrolli hetke pärast uuesti.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Sisselogimise lõpetamine…",
     "install": {
       "activeStays": "Kasutusel jääb versioon {version}.",
+      "cancel": "Tühista installimine",
       "downloading": "{name} {version} allalaadimine: {percent}%",
       "failure": {
         "download": "{name} allalaadimine ebaõnnestus. Kontrollige internetiühendust ja proovige uuesti.",
@@ -509,8 +511,7 @@
       "verifying": "{name} {version} kontrollimine"
     },
     "manageUsage": "Halda kasutust",
-    "needsReconnect": "Teie ChatGPT ühendus on aegunud. Logige uuesti sisse, et oma paketti edasi kasutada.",
-    "notSignedIn": "Pole sisse logitud",
+    "needsReconnect": "Seanss aegus. Logige uuesti sisse.",
     "notice": {
       "actionFailed": "See ei õnnestunud. Proovige uuesti.",
       "pasteRejected": "See aadress ei kuulu praeguse sisselogimise juurde. Kopeerige kogu aadress avanenud brauseri vahekaardilt.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Kui brauser näitab pärast sisselogimist vealehte, kopeerige selle aadress ja kleepige see siia.",
     "pasteSubmit": "Lõpeta sisselogimine",
-    "sectionDescription": "Kasutage rakenduse stella kohalike agentide jaoks oma AI-pakette. Kasutus arvestatakse vastava paketi alla, eraldi teie stella tellimusest.",
+    "sectionDescription": "Kohalikud agendid kasutavad teie AI-pakette. Kasutus läheb vastava paketi, mitte stella tellimuse arvesse.",
     "signIn": "Logi sisse",
     "signOut": "Logi välja",
     "signedIn": "Sisse logitud",
-    "signedInAs": "Sisse logitud kui {email}",
     "signingIn": "Lõpetage sisselogimine brauseris.",
     "title": "AI-tellimused",
     "useDifferentAccount": "Kasuta teist kontot"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Lähtesta otsingu valikud",
     "searchPlaceholder": "Otsi lõikelaua ajaloost",
     "selectionCount": "{count, plural, one {# lõige valitud} other {# lõiget valitud}}",
-    "shorterRetentionConfirmation": "Uuest ajavahemikust vanemad kirjed kustutatakse kohe. Nimega, rühmas olevad ja kustutatud rühmast alles jäetud kirjed jäävad alles. Seda ei saa tagasi võtta.",
+    "shorterRetentionConfirmation": "Uuest ajavahemikust vanemad kirjed kustutatakse kohe. Alles jäävad lõiked, millele annad nime, mille lisad rühma või mille jätad rühma kustutamisel alles. Seda ei saa tagasi võtta.",
     "showInRecordings": "Kuva salvestistes",
     "strikethrough": "Läbikriipsutus",
     "timeline": "Lõikelaua ajajoon",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Liiguta üles",
     "recordingsDescription": "Luba ekraanipiltidel, salvestistel ja ekraani jagamisel lõikelauda näidata.",
     "reorderGroup": "Muuda rühma {name} asukohta",
-    "retentionDescription": "Vanemad lõiked kustutatakse. Rühmades olevad lõiked säilivad."
+    "retentionDescription": "Vanemad lõiked kustutatakse. Alles jäävad lõiked, millele annad nime, mille lisad rühma või mille jätad rühma kustutamisel alles."
   },
   "dialog": {
     "accountEmail": "Konto",
@@ -1014,6 +1014,7 @@
       "retainsData": "Säilitab teie heli",
       "retainsDataTitle": "{provider} säilitab, mida dikteerite",
       "retainsDataWarning": "See mudel töötab kontol, millel puudub andmete nullsäilitus. {provider} talletab kõige dikteeritu heli ja transkriptsiooni oma tingimustel, väljaspool stella kontrolli. Ärge dikteerige sellega konfidentsiaalset teavet ega kliendiandmeid.",
+      "retentionSummary": "{provider} säilitab heli. Ärge saatke kliendiandmeid.",
       "title": "Teisenda kasutades",
       "unavailable": "stella AI teisendamine pole praegu saadaval. Proovige hiljem uuesti.",
       "unavailableProvider": "Teie organisatsiooni tehisintellekti teenusepakkuja ei paku kõne teisendamist.",
@@ -1071,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Muud seda klahvi kasutavad kiirklahvid töötavad endiselt.",
+      "keyboardAction": "Valige klaviatuuriseadetes klahvi {shortcut} jaoks „Do Nothing“.",
       "openKeyboardSettings": "Ava klaviatuuriseaded",
       "right": "Parem {key}",
       "systemRespondsMac": "macOS kasutab samuti klahvi {shortcut}, näiteks emotikonide jaoks. Valige klaviatuuriseadetes „Do Nothing“.",
@@ -1078,6 +1080,7 @@
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
     },
+    "holdToSpeak": "Hoidke all klahve <key>{shortcut}</key> ja rääkige.",
     "instructionPhrases": {
       "description": "Öelge dikteerimise lõpus üks neist fraasidest ja seejärel, kuidas tekst kirjutada, näiteks „ametlikumalt“. Parandus järgib seda ainult selle dikteerimise puhul. Juhist ei kirjutata kunagi ja kui parandus on välja lülitatud, jäetakse see välja.",
       "phrases": "Fraasid, millega juhis algab",
@@ -1229,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Muudab häälmärkme või kuni 4 tunni pikkuse koosoleku tekstiks.",
       "failed": "Akent ei õnnestunud avada. Proovige uuesti.",
+      "limit": "Kuni neli tundi.",
       "open": "Ava",
       "title": "Salvestise transkribeerimine"
     },
@@ -1745,7 +1749,7 @@
       "localMissing": "Selles arvutis transkribeerimiseks laadige seadetes jaotises Dikteerimine alla kõnemudel.",
       "localMissingCloud": "Laadige seadetes jaotises Dikteerimine alla kõnemudel või transkribeerige stella AI abil.",
       "modelFailed": "stella AI mudelit ei õnnestunud lugeda, seega ei saa stella AI praegu transkribeerida. Proovige uuesti või transkribeerige selles arvutis.",
-      "retainsData": "Palun arvestage {provider} töötlemistingimustega.",
+      "retainsData": "{provider} säilitab salvestise ja transkriptsiooni oma tingimustel, väljaspool stella kontrolli. Ärge saatke konfidentsiaalset teavet ega kliendiandmeid.",
       "thisComputer": "See arvuti",
       "title": "Transkribeeri kasutades",
       "useLocal": "Salvestise transkribeerimiseks valige see arvuti."

@@ -1,34 +1,37 @@
 import { Suspense, use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
-import { Alert, View } from "react-native";
+import { Keyboard, View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import {
-  CHAT_THREAD_PARTICIPANT_ROLE,
-  CHAT_THREAD_PARTICIPANT_ROLES,
-  type ChatThreadParticipantRole,
-} from "@stll/api-contract/chat-thread-shares";
+import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
+import { listRowMatches } from "@stll/api-contract/list-search";
 import { Button } from "@stll/ui/button";
-import { ContactMark } from "@stll/ui/contact-mark";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
-import { SectionTitle } from "@/components/matter-team";
-import { MemberChooser } from "@/components/member-chooser";
+import { ShareMenu, ShareRow } from "@/components/chat-share-menu";
+import { MatterTile } from "@/components/matter-tile";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
+import { UserAvatar } from "@/components/user-avatar";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { XIcon } from "@/icons.gen";
+import { LayersIcon, SearchIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
+import {
+  audienceChanged,
+  multipleMatters,
+  sameName,
+  type ShareAudience,
+  type ShareChoice,
+} from "@/state/chat-share-choice";
 import {
   changeChatThreadShares,
   type ChatThreadShareChange,
   type ChatThreadShares,
-  isPrivateThread,
   readChatThreadShares,
   sharedChatRefusalOf,
 } from "@/state/chat-thread-shares";
@@ -65,6 +68,7 @@ export const ChatThreadShareSheet = (scope: ThreadScope) => {
           });
         }}
         reloading={reloading}
+
         shares={shares}
       />
     </Suspense>
@@ -81,19 +85,21 @@ const LoadedShares = ({
 }: ThreadScope & {
   onChanged: () => void;
   reloading: boolean;
+
   shares: SharesLoad;
 }) => {
   const t = useTranslations("chat.share");
-  const tLink = useTranslations("link");
+  const chat = useTranslations("chat");
+  const task = useTranslations("tasks");
+  const ui = useUiColors();
   const tMatter = useTranslations("matterInfo");
-  const tQueue = useTranslations("chat.queue");
+
   const refusalText = useSharedChatRefusalText();
   const changed = useChanged();
   const { end } = useSession();
   const loaded = use(shares);
-  const [role, setRole] = useState<ChatThreadParticipantRole>(
-    CHAT_THREAD_PARTICIPANT_ROLE.view,
-  );
+  const [choice, setChoice] = useState<ShareChoice | null>(null);
+  const [reviewed, setReviewed] = useState<ShareAudience>();
   const self = source.session()?.userId;
   const [candidates] = useState(async () => {
     const members = await listMemberCandidates({ fetch, source });
@@ -111,11 +117,26 @@ const LoadedShares = ({
       end(source);
       return null;
     }
-    return <Text variant="error">{t("loadFailed")}</Text>;
+    return (
+      <View className="gap-3">
+        <Text variant="error">{t("loadFailed")}</Text>
+        <Button variant="outline" disabled={saving} onPress={onChanged}>
+          {chat("retry")}
+        </Button>
+      </View>
+    );
   }
   const current = loaded.value;
+  const audience = current.requiredMatters;
+  const multiple = audience !== undefined && multipleMatters(audience);
+  const primary = audience?.visible.find((item) => item.id === matterId);
 
-  const apply = async (change: ChatThreadShareChange, invitee?: string) => {
+  const apply = async (
+    change: ChatThreadShareChange,
+    invitee?: string,
+    confirmed?: ShareAudience,
+  ) => {
+    setChoice(null);
     setWriting(true);
     setRefusal(undefined);
     const done = await changeChatThreadShares({
@@ -139,259 +160,191 @@ const LoadedShares = ({
     }
     // The list shows the chat as shared, or a reader's access as changed,
     // and the open chat reads who reads it again.
+    setReviewed(confirmed);
+    setQuery("");
     changed("chats");
     changed("chatShares");
     onChanged();
   };
 
-  /** The first share of a private chat is asked once: its past becomes readable. */
-  const share = (
-    change: ChatThreadShareChange,
-    message: string,
-    invitee?: string,
-  ) => {
-    if (!isPrivateThread(current)) {
-      void apply(change, invitee);
-      return;
+  const people = current.participants;
+  const matterRole = current.matterShare?.role ?? null;
+  const matterLabel = multiple ? t("everyoneInMatters") : t("everyoneInMatter");
+  const roleName = (role: "view" | "cowork" | null) => {
+    if (role === null) {
+      return task("noAccess");
     }
-    Alert.alert(t("confirmTitle"), message, [
-      { style: "cancel", text: tQueue("cancel") },
-      {
-        onPress: () => {
-          void apply(change, invitee);
-        },
-        text: tLink("share"),
-      },
-    ]);
+    return role === CHAT_THREAD_PARTICIPANT_ROLE.view
+      ? t("roleView")
+      : t("roleCowork");
   };
-
-  const add = (candidate: MemberCandidate) => {
-    share(
-      { type: "addMember", role, userId: candidate.userId },
-      t("confirmMember", { name: candidate.name }),
-      candidate.name,
-    );
+  const showMatter = matterId !== undefined || current.matterShare !== null;
+  const open = (next: ShareChoice) => {
+    Keyboard.dismiss();
+    setRefusal(undefined);
+    setChoice(next);
   };
-
-  const shared = new Set(current.participants.map(({ userId }) => userId));
-
   return (
-    <View className="gap-5">
-      <Text variant="caption">{t("description")}</Text>
-      <View className="gap-2">
-        <SectionTitle title={t("newShareRole")} />
-        <RolePicker
-          disabled={saving}
-          label={t("newShareRole")}
-          onChange={setRole}
-          role={role}
-        />
-      </View>
-      <View className="gap-2">
-        <SectionTitle title={t("addPerson")} />
-        {matterId === undefined || current.matterShare !== null ? null : (
-          <Button
-            disabled={saving}
-            onPress={() => {
-              share({ type: "shareWithMatter", role }, t("confirmMatter"));
-            }}
-            variant="outline"
-          >
-            {t("shareWithMatter")}
-          </Button>
-        )}
+    <View className="gap-4">
+      <View className="bg-secondary flex-row items-center gap-2 rounded-xl px-3">
+        <SearchIcon color={ui.mutedForeground} size={18} />
         <Input
-          accessibilityLabel={t("searchMembers")}
+          unstyled
+          className="min-h-11 flex-1"
+          accessibilityLabel={t("addPeople")}
           autoCapitalize="none"
           autoCorrect={false}
           maxLength={SEARCH_QUERY_MAX_LENGTH}
           onChangeText={setQuery}
-          placeholder={t("searchMembers")}
+          placeholder={t("addPeople")}
           type="search"
           value={query}
         />
-        <Suspense fallback={<Loader />}>
-          <MemberChooser
-            chosen={new Set()}
-            disabled={saving}
-            load={candidates}
-            locked={shared}
-            onToggle={(candidate, choose) => {
-              if (choose) {
-                add(candidate);
-              }
-            }}
-            query={query}
-            self={self}
-            source={source}
-          />
-        </Suspense>
       </View>
       {refusal === undefined ? null : (
         <Text accessibilityLiveRegion="polite" variant="error">
           {refusal}
         </Text>
       )}
-      <View className="gap-2">
-        <SectionTitle title={t("whoHasAccess")} />
-        {isPrivateThread(current) ? (
-          <Text variant="caption">{t("onlyYou")}</Text>
-        ) : (
-          <View className="border-border bg-card gap-3 rounded-xl border p-3">
-            {current.matterShare === null ? null : (
-              <AccessRow
-                label={t("everyoneInMatter")}
-                mark={null}
-                onRemove={() => {
-                  void apply({ type: "stopSharingWithMatter" });
-                }}
-                onRole={(next) => {
-                  void apply({ type: "shareWithMatter", role: next });
-                }}
-                removeLabel={t("stopSharingWithMatter")}
-                role={current.matterShare.role}
-                roleLabel={t("roleForMatter")}
-                saving={saving}
-              />
-            )}
-            {current.participants.map((person) => (
-              <AccessRow
-                key={person.userId}
-                label={person.name}
-                mark={person.name}
-                onRemove={() => {
-                  void apply({ type: "removeMember", userId: person.userId });
-                }}
-                onRole={(next) => {
-                  void apply({
-                    type: "changeMemberRole",
-                    role: next,
-                    userId: person.userId,
-                  });
-                }}
-                removeLabel={t("removeAccessFor", { name: person.name })}
-                role={person.role}
-                roleLabel={t("roleFor", { name: person.name })}
-                saving={saving}
-                subtitle={person.email}
-              />
-            ))}
-          </View>
-        )}
+      {reviewed && !saving && audienceChanged(reviewed, audience) ? (
+        <Text accessibilityLiveRegion="polite" variant="caption">
+          {t("mattersChanged")}
+        </Text>
+      ) : null}
+      <View>
+        {!query.trim() && showMatter ? (
+          <ShareRow
+            title={matterLabel}
+            mark={
+              primary && !multiple ? (
+                <MatterTile matter={primary} />
+              ) : (
+                <View className="size-7 items-center justify-center">
+                  <LayersIcon size={20} color={ui.mutedForeground} />
+                </View>
+              )
+            }
+            value={roleName(matterRole)}
+            last={people.length === 0}
+            disabled={saving}
+            onPress={() => open({ type: "matter", role: matterRole })}
+          />
+        ) : null}
+        {query.trim() || people.length > 0 ? (
+          <Suspense fallback={<Loader />}>
+            <SharePeople
+              load={candidates}
+              people={people}
+              query={query.trim()}
+              saving={saving}
+              source={source}
+              onChoose={open}
+            />
+          </Suspense>
+        ) : null}
       </View>
       {saving ? <Loader size="sm" /> : null}
+      {choice === null ? null : (
+        <ShareMenu
+          choice={choice}
+          matterLabel={matterLabel}
+          onChoice={setChoice}
+          onApply={apply}
+          source={source}
+          matterId={matterId}
+          threadId={threadId}
+        />
+      )}
     </View>
   );
 };
 
-/** Viewer or Co-worker, side by side, with what the chosen one may do. */
-const RolePicker = ({
-  disabled,
-  label,
-  onChange,
-  role,
-}: {
-  disabled: boolean;
-  label: string;
-  onChange: (role: ChatThreadParticipantRole) => void;
-  role: ChatThreadParticipantRole;
-}) => {
-  const t = useTranslations("chat.share");
-  const names = {
-    view: t("roleView"),
-    cowork: t("roleCowork"),
-  } as const satisfies Record<ChatThreadParticipantRole, string>;
-  const descriptions = {
-    view: t("roleViewDescription"),
-    cowork: t("roleCoworkDescription"),
-  } as const satisfies Record<ChatThreadParticipantRole, string>;
-  return (
-    <View className="gap-1">
-      <View
-        accessibilityLabel={label}
-        accessibilityRole="radiogroup"
-        className="flex-row gap-2"
-      >
-        {CHAT_THREAD_PARTICIPANT_ROLES.map((option) => (
-          <Button
-            accessibilityRole="radio"
-            accessibilityState={{ selected: option === role }}
-            disabled={disabled}
-            key={option}
-            onPress={() => {
-              onChange(option);
-            }}
-            size="sm"
-            variant={option === role ? "default" : "outline"}
-          >
-            {names[option]}
-          </Button>
-        ))}
-      </View>
-      <Text variant="caption">{descriptions[role]}</Text>
-    </View>
-  );
-};
-
-/** One person, or the whole matter, who can read the chat. */
-const AccessRow = ({
-  label,
-  mark,
-  onRemove,
-  onRole,
-  removeLabel,
-  role,
-  roleLabel,
+const SharePeople = ({
+  load,
+  people,
+  query,
   saving,
-  subtitle,
+  source,
+  onChoose,
 }: {
-  label: string;
-  /** The person's name for their mark; null for the matter. */
-  mark: string | null;
-  onRemove: () => void;
-  onRole: (role: ChatThreadParticipantRole) => void;
-  removeLabel: string;
-  role: ChatThreadParticipantRole;
-  roleLabel: string;
+  load: Promise<Result<MemberCandidate[], ApiError>>;
+  people: ChatThreadShares["participants"];
+  query: string;
   saving: boolean;
-  subtitle?: string;
+  source: AccessTokenSource;
+  onChoose: (choice: ShareChoice) => void;
 }) => {
-  const ui = useUiColors();
+  const t = useTranslations("matters");
+  const access = useTranslations("chat.share");
+  const search = useTranslations("search");
+  const { end } = useSession();
+  const result = use(load);
+  if (Result.isError(result)) {
+    if (result.error._tag === "SignedOutError") {
+      end(source);
+      return null;
+    }
+    if (query) {
+      return <Text variant="error">{t("teamFailed")}</Text>;
+    }
+  }
+  const present = new Map(people.map((person) => [person.userId, person]));
+
+  // A colleague with the same name may not have access to this chat.
+  const directory = Result.isOk(result) ? result.value : people;
+  const shown = query
+    ? directory.filter((person) =>
+        listRowMatches([person.name, person.email], query),
+      )
+    : people;
+  if (!shown.length) {
+    return <Text variant="caption">{search("noResultsTitle")}</Text>;
+  }
   return (
-    <View className="gap-2">
-      <View className="flex-row items-center gap-3">
-        {mark === null ? null : <ContactMark name={mark} type="person" />}
-        <View className="min-w-0 flex-1 gap-0.5">
-          <Text numberOfLines={1} variant="rowTitle">
-            {label}
-          </Text>
-          {subtitle === undefined ? null : (
-            <Text numberOfLines={1} variant="caption">
-              {subtitle}
-            </Text>
-          )}
-        </View>
-        <Button
-          accessibilityLabel={removeLabel}
-          disabled={saving}
-          hitSlop={8}
-          onPress={onRemove}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <XIcon color={ui.mutedForeground} size={18} />
-        </Button>
-      </View>
-      <RolePicker
-        disabled={saving}
-        label={roleLabel}
-        onChange={(next) => {
-          if (next !== role) {
-            onRole(next);
-          }
-        }}
-        role={role}
-      />
+    <View>
+      {shown.map((person, i) => {
+        const existing = present.get(person.userId);
+        const role = existing?.role;
+        const showEmail =
+          Result.isError(result) ||
+          sameName(directory, person) ||
+          sameName(people, person);
+        return (
+          <ShareRow
+            key={person.userId}
+            title={person.name}
+            mark={
+              <UserAvatar
+                user={{
+                  ...person,
+                  image: "image" in person ? (person.image ?? null) : null,
+                }}
+              />
+            }
+            subtitle={showEmail ? person.email : undefined}
+            disabled={saving}
+            last={i === shown.length - 1}
+            value={role && access(role === "view" ? "roleView" : "roleCowork")}
+            onPress={() =>
+              onChoose(
+                existing
+                  ? {
+                      type: "person",
+                      person: existing,
+                      role: existing.role,
+                      showEmail,
+                    }
+                  : {
+                      type: "add",
+                      person,
+                      role: CHAT_THREAD_PARTICIPANT_ROLE.view,
+                      showEmail,
+                    },
+              )
+            }
+          />
+        );
+      })}
     </View>
   );
 };

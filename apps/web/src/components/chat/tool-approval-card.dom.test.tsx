@@ -497,6 +497,64 @@ const renderDocxEditApproval = (
   return { queryClient, view };
 };
 
+test("a Word suggestion asks for the same author name as Profile", async () => {
+  const queryClient = new QueryClient();
+  const input: ProposedDocxInput = {
+    documentVersion: "v1",
+    operations: [
+      { type: "replaceBlock", blockId: "707C9911", text: "Updated text." },
+    ],
+  };
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ChatApprovalContext value={testChatApprovalContextValue}>
+          <ToolApprovalCard
+            isAwaitingUser={false}
+            isTurnActive={false}
+            asked={null}
+            part={{
+              arguments: JSON.stringify(input),
+              approval: {
+                approved: true,
+                id: engineApprovalId("word-author"),
+                needsApproval: true,
+              },
+              id: "word-author",
+              input,
+              name: "suggest_changes",
+              state: "complete",
+              type: "tool-call",
+              output: {
+                success: false,
+                code: "author_name_required",
+                message: "Author required",
+                retryable: true,
+              },
+            }}
+          />
+        </ChatApprovalContext>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  expect(view.getByText(messages.chat.enterAuthorName)).toBeDefined();
+  await act(async () =>
+    view
+      .getByRole("button", {
+        name: messages.chat.tool.suggestChangesSetNameAction,
+      })
+      .click(),
+  );
+  const field = await view.findByRole("textbox", {
+    name: messages.settings.account.nameInWord,
+  });
+  expect(field.getAttribute("maxlength")).toBe("120");
+  expect(
+    view.getByText(messages.settings.account.preferredNameDescription),
+  ).toBeDefined();
+  queryClient.clear();
+});
+
 test("a document edit approval is worded in the reader's language", () => {
   const { queryClient, view } = renderDocxEditApproval("cs", {
     documentVersion: "v1",

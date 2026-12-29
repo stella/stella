@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -10,6 +11,8 @@ import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifes
 import {
   ADAPTER_KEYS,
   type AdapterKey,
+  IMPORT_SOURCE_KEYS,
+  type ImportSourceKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -49,6 +52,91 @@ const browsableUrl = (value: string | null): string | null => {
   }
   const { protocol } = new URL(trimmed);
   return protocol === "http:" || protocol === "https:" ? trimmed : null;
+};
+
+// Some publishers put a download, archive or index in source_url. Others
+// use the same HTML decision page for source_url and document_url.
+const IDENTITY_LINK = {
+  [ADAPTER_KEYS.AT_ASYLGH]: "page",
+  [ADAPTER_KEYS.AT_BKS]: "page",
+  [ADAPTER_KEYS.AT_BVWG]: "page",
+  [ADAPTER_KEYS.AT_COURTS]: "page",
+  [ADAPTER_KEYS.AT_FINDOK]: "omit",
+  [ADAPTER_KEYS.AT_LVWG]: "page",
+  [ADAPTER_KEYS.AT_UBAS]: "page",
+  [ADAPTER_KEYS.AT_UMSE]: "page",
+  [ADAPTER_KEYS.AT_UVS]: "page",
+  [ADAPTER_KEYS.AT_VERG]: "page",
+  [ADAPTER_KEYS.AT_VFGH]: "page",
+  [ADAPTER_KEYS.AT_VWGH]: "page",
+  [ADAPTER_KEYS.BR_TJDFT]: "br-tjdft",
+  [ADAPTER_KEYS.BR_TST]: "omit",
+  [ADAPTER_KEYS.COE_ECHR]: "page",
+  [ADAPTER_KEYS.CZ_ISIR]: "omit",
+  [ADAPTER_KEYS.CZ_NS_SBIRKA]: "page",
+  [ADAPTER_KEYS.CZ_NS]: "page",
+  [ADAPTER_KEYS.CZ_NSS]: "page",
+  [ADAPTER_KEYS.CZ_REGIONAL]: "omit",
+  [ADAPTER_KEYS.CZ_UOHS]: "page",
+  [ADAPTER_KEYS.CZ_US]: "cz-us",
+  [ADAPTER_KEYS.ES_TC_BOE]: "omit",
+  [ADAPTER_KEYS.EU_ECJ]: "page",
+  [ADAPTER_KEYS.HU_BHGY]: "page",
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: "omit",
+  [ADAPTER_KEYS.PL_COURTS]: "page",
+  [ADAPTER_KEYS.PL_KIO]: "page",
+  [ADAPTER_KEYS.PL_KIS]: "page",
+  [ADAPTER_KEYS.PL_NCOURT]: "page",
+  [ADAPTER_KEYS.PL_NSA]: "page",
+  [ADAPTER_KEYS.PL_SN]: "page",
+  [ADAPTER_KEYS.PL_TK]: "page",
+  [ADAPTER_KEYS.PL_UODO]: "page",
+  [ADAPTER_KEYS.PL_UOKIK]: "page",
+  [ADAPTER_KEYS.SK_COURTS]: "omit",
+  [ADAPTER_KEYS.SK_US]: "omit",
+  [ADAPTER_KEYS.UK_FCL]: "page",
+  [IMPORT_SOURCE_KEYS.SK_NSS_INDEX]: "omit",
+  [IMPORT_SOURCE_KEYS.SK_NSS_SENTENCES]: "omit",
+  [IMPORT_SOURCE_KEYS.COURTLISTENER]: "page",
+} as const satisfies Record<
+  AdapterKey | ImportSourceKey,
+  "page" | "omit" | "cz-us" | "br-tjdft"
+>;
+
+const hasIdentityLinkPolicy = (
+  key: string,
+): key is keyof typeof IDENTITY_LINK => Object.hasOwn(IDENTITY_LINK, key);
+
+export const decisionIdentityPage = ({
+  adapterKey,
+  sourceUrl,
+}: DecisionSourceAttributionInput): string | null => {
+  const page = browsableUrl(sourceUrl);
+  if (page === null || !hasIdentityLinkPolicy(adapterKey)) {
+    return null;
+  }
+  const policy = IDENTITY_LINK[adapterKey];
+  switch (policy) {
+    case "omit":
+      return null;
+    case "page":
+      return page;
+    case "cz-us":
+      return /^\/Search\/(GetText|ResultDetail)\.aspx$/iu.test(
+        new URL(page).pathname,
+      )
+        ? page
+        : null;
+    case "br-tjdft":
+      return /^\/(acordaos\/[^/]+|decisoes\/[^/]+\/inteiro-teor)$/u.test(
+        new URL(page).pathname,
+      )
+        ? page
+        : null;
+    default:
+      policy satisfies never;
+      return panic("Unhandled decision identity link policy");
+  }
 };
 
 /**

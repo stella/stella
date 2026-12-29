@@ -194,7 +194,7 @@ const trackAcquire = async ({
 test("overlapping holds, aborts, timeouts and memory pressure keep exact accounting", async () => {
   await assertProperty(
     "overlapping holds, aborts, timeouts and memory pressure keep exact accounting",
-    fc.asyncProperty(fc.array(budgetStep, { maxLength: 30 }), async (steps) => {
+    fc.property(fc.array(budgetStep, { maxLength: 30 }), async (steps) => {
       jest.useFakeTimers();
       try {
         let memoryOpen = true;

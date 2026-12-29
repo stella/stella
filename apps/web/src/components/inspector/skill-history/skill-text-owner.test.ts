@@ -485,7 +485,7 @@ const PROPERTY_ID =
 test(PROPERTY_ID, async () => {
   await assertProperty(
     PROPERTY_ID,
-    fc.asyncProperty(
+    fc.property(
       fc.array(step, { maxLength: 50, minLength: 1 }),
       async (steps) => {
         const { people, run, running, server } = createSession();

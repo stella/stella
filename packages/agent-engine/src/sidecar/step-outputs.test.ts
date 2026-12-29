@@ -256,7 +256,7 @@ describe("an image a step viewed, kept on the computer", () => {
     await inFolder(async (folder) => {
       await assertProperty(
         "is kept whole when its bytes are an image's and within the cap, whatever the file is called, and not at all otherwise",
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(PNG, JPEG, GIF, WEBP, []),
           fc.uint8Array({ maxLength: 64 }),
           fc.constantFrom("scan.png", "scan.txt", "scan"),

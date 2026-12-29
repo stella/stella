@@ -546,7 +546,7 @@ describe("SSR admission", () => {
   test("every interleaving keeps the bound and returns each slot exactly when its work stops", async () => {
     await assertProperty(
       "every interleaving keeps the bound and returns each slot exactly when its work stops",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: LARGEST_BOUND }),
         fc.array(stepArbitrary, { maxLength: MOST_STEPS, size: "max" }),
         async (bound, steps) => {

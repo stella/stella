@@ -107,7 +107,7 @@ const useShareFeedback = (
     draftMessage ??
     (remaining > 0
       ? t("knowledge.agentSkills.share.reviewCount", { count: remaining })
-      : t("knowledge.agentSkills.accessAdd"));
+      : undefined);
   return { draftMessage, disabledReason, showFailure: failed && !draftMessage };
 };
 
@@ -153,7 +153,7 @@ const useShareReview = (
   const hasDraft =
     reviewing && review.type === "items" && review.items.hasDraft;
   const { draftMessage, disabledReason, showFailure } = useShareFeedback(
-    preview.error,
+    reviewing ? preview.error : undefined,
     remaining,
     save.isError && !staleReview,
   );
@@ -285,9 +285,12 @@ const useShareState = ({
       ? []
       : changedSkillAccess(changes, view.items.grants);
   const conflict = conflicts.length > 0;
+  // A background read leaves the current grants usable. Each change keeps
+  // its original level for comparison here and again when the server saves.
+  const accessAvailable = access.fetchStatus !== "paused";
   const ready =
     !conflict &&
-    access.fetchStatus === "idle" &&
+    accessAvailable &&
     admin &&
     (!reviewing || preview.fetchStatus === "idle") &&
     [view, organization, groups, ...(reviewing ? [review] : [])].every(
@@ -321,10 +324,7 @@ const useShareState = ({
   };
   const unresolved = new Set(conflicts.map((item) => item.change));
   const resolution =
-    conflict &&
-    !save.isPending &&
-    access.fetchStatus === "idle" &&
-    access.isSuccess
+    conflict && !save.isPending && accessAvailable && access.isSuccess
       ? {
           conflicts,
           projected: pendingSkillAccess(
@@ -374,7 +374,14 @@ const ShareContent = (props: ShareProps) => {
     groups,
   } = useShareState(props);
   const { review, save, draftMessage, needsReview, disabledReason } = files;
+  const reads = [view, organization, groups, ...(reviewing ? [review] : [])];
+  const failedRead = reads.some(
+    (item) =>
+      item.type === "error" ||
+      (item.type === "items" && item.refetchError !== undefined),
+  );
 
+  const readReason = failedRead ? t("common.loadFailed") : t("common.loading");
   return (
     <>
       <DialogHeader>
@@ -389,9 +396,9 @@ const ShareContent = (props: ShareProps) => {
         {reviewing && (
           <SettledQueryViewFeedback view={review} message={draftMessage} />
         )}
-        {[view, organization, groups, ...(reviewing ? [review] : [])].some(
-          (item) => item.type === "pending",
-        ) && <SkillAccessPending mode="skill" />}
+        {reads.some((item) => item.type === "pending") && (
+          <SkillAccessPending mode="skill" />
+        )}
         {view.type === "items" &&
           organization.type === "items" &&
           groups.type === "items" && (
@@ -443,7 +450,7 @@ const ShareContent = (props: ShareProps) => {
                     granteeGroupId: null,
                     granteeUserId: null,
                   },
-                  name: t("knowledge.skills.form.scopeTeam"),
+                  name: t("knowledge.agentSkills.settingsPage.whoTeam"),
                 },
                 ...groups.items.groups.map((group) => ({
                   target: {
@@ -488,14 +495,11 @@ const ShareContent = (props: ShareProps) => {
         )}
       </DialogPanel>
       <DialogFooter>
-        {admin &&
-          !conflict &&
-          !save.isPending &&
-          (needsReview || !changes.length) && (
-            <span className="text-muted-foreground order-last self-center text-sm sm:order-first sm:me-auto">
-              {disabledReason}
-            </span>
-          )}
+        {admin && !conflict && !save.isPending && needsReview && (
+          <span className="text-muted-foreground order-last self-center text-sm sm:order-first sm:me-auto">
+            {disabledReason}
+          </span>
+        )}
         <Button
           variant="outline"
           disabled={save.isPending}
@@ -510,7 +514,10 @@ const ShareContent = (props: ShareProps) => {
         {admin && !conflict && (
           <Button
             disabled={!ready || needsReview || !changes.length}
-            disabledReason={disabledReason}
+            disabledReason={
+              disabledReason ??
+              (changes.length ? readReason : t("common.noChangesToSave"))
+            }
             loading={save.isPending}
             onClick={confirm}
           >

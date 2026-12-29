@@ -46,6 +46,13 @@ afterAll(async () => {
 const failures = [
   { title: "total mismatch", received: 8800 },
   { title: "payment outside month", outsideMonth: true },
+  { title: "record date outside month", markerDrift: true },
+  { title: "impossible record date", markerDay: "32" },
+  { title: "timestamp instead of a record date", markerDay: "03T12:00" },
+  {
+    title: "same payment also counted as a legacy settlement",
+    duplicate: true,
+  },
   { title: "wrong month", priorMonth: true },
   { title: "wrong basis", basis: "supply" as const },
 ];
@@ -109,6 +116,18 @@ async function checkReport(failure: (typeof failures)[number]) {
                 outstanding: 12_300,
               },
             ],
+            legacySettlements:
+              months.length === 1
+                ? []
+                : [
+                    {
+                      id: drift?.duplicate ? "p1" : "legacy",
+                      invoiceId: "4",
+                      number: "INV-LEGACY",
+                      recordDate: `${drift?.markerDrift ? previousMonth : month}-${drift?.markerDay ?? "03"}`,
+                      amount: 1250,
+                    },
+                  ],
             payments: [
               {
                 ...payment,
@@ -168,6 +187,10 @@ async function checkReport(failure: (typeof failures)[number]) {
       </QueryClientProvider>,
     );
     await screen.findByText(/Černá/u);
+    const accountant = messages.billing.accountant;
+    expect(
+      screen.queryByText(`${accountant.legacySettlements} (0)`),
+    ).toBeNull();
     fireEvent.click(
       screen.getByRole("button", {
         name: messages.common.datePicker.previousMonth,
@@ -228,6 +251,16 @@ async function checkReport(failure: (typeof failures)[number]) {
       ],
     ]);
     await screen.findByText("CN-001");
+    fireEvent.click(screen.getByText(`${accountant.legacySettlements} (1)`));
+    await screen.findByText(accountant.legacyHint);
+    const markerNumber = await screen.findByText("INV-LEGACY");
+    const marker = markerNumber.closest("tr");
+    ok(marker);
+    expect(
+      within(marker)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(["INV-LEGACY", date("03"), formatCurrencyAmount(1250, "CZK")]);
     fireEvent.click(
       screen.getByRole("button", {
         name: messages.billing.accountant.download,
@@ -250,6 +283,7 @@ async function checkReport(failure: (typeof failures)[number]) {
       }),
     ).toBeNull();
     expect(screen.queryByText("CN-001")).toBeNull();
+    expect(screen.queryByText("INV-LEGACY")).toBeNull();
     fireEvent.click(
       within(alert).getByRole("button", { name: messages.common.retry }),
     );

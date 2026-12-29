@@ -363,6 +363,25 @@ test("fallback wording follows its handle and removal waits for confirmation", a
   ).toBeNull();
 });
 
+test("position status stays accessible and the outline marks an inactive position", async () => {
+  const { view } = await mountEditor("draft", "page");
+  const labels = messages.knowledge.playbooks;
+  fireEvent.click(view.getByRole("button", { name: labels.addPosition }));
+  fireEvent.click(await view.findByText(labels.addGradedPosition));
+  const toggle = view.getByRole("switch", { name: labels.enablePosition });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(
+    view.getByText(messages.knowledge.mcp.on).classList.contains("sr-only"),
+  ).toBe(true);
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  const outline = within(
+    view.getByRole("navigation", { name: labels.outline }),
+  );
+  const off = outline.getByText(messages.knowledge.mcp.off);
+  expect(off.classList.contains("sr-only")).toBe(false);
+});
+
 test("moving an issue from the outline also reorders the editable positions", async () => {
   const { view, client } = await mountEditor("draft", "page");
   const labels = messages.knowledge.playbooks;
@@ -2201,7 +2220,7 @@ test.each([{ result: "failed" }, { result: "rejected" }] as const)(
 test("real editor lifecycle preserves user intent and rejects stale writes across generated commands", async () => {
   await assertProperty(
     "real editor lifecycle preserves user intent and rejects stale writes across generated commands",
-    fc.asyncProperty(
+    fc.property(
       lifecycleText,
       fc.commands(lifecycleCommandArbitraries, { maxCommands: 8 }),
       async (localName, commands) => {

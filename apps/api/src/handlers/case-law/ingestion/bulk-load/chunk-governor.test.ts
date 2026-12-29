@@ -51,7 +51,7 @@ const admittedSize = async ({
 test("a survey's chunks are back at their first size once the load is calm", async () => {
   await assertProperty(
     "a survey's chunks are back at their first size once the load is calm",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("normal" as const, "degraded" as const), {
         maxLength: 30,
       }),

@@ -443,6 +443,7 @@
     "writeDescription": "Saisissez une description pour cette saisie."
   },
   "agentSubscriptions": {
+    "actions": "Actions pour {name}",
     "antigravity": {
       "checkAgain": "Vérifier à nouveau",
       "checkFailed": "Impossible de vérifier la connexion. Vérifiez à nouveau dans un instant.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Finalisation de la connexion…",
     "install": {
       "activeStays": "La version {version} reste utilisée.",
+      "cancel": "Annuler l’installation",
       "downloading": "Téléchargement de {name} {version} : {percent} %",
       "failure": {
         "download": "Impossible de télécharger {name}. Vérifiez votre connexion Internet et réessayez.",
@@ -509,8 +511,7 @@
       "verifying": "Vérification de {name} {version}"
     },
     "manageUsage": "Gérer l’utilisation",
-    "needsReconnect": "Votre connexion à ChatGPT a expiré. Reconnectez-vous pour continuer à utiliser votre forfait.",
-    "notSignedIn": "Non connecté",
+    "needsReconnect": "Session expirée. Reconnectez-vous.",
     "notice": {
       "actionFailed": "Cela n’a pas fonctionné. Réessayez.",
       "pasteRejected": "Cette adresse ne correspond pas à la connexion en cours. Copiez l’adresse complète de l’onglet du navigateur qui s’est ouvert.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Si le navigateur affiche une page d’erreur après la connexion, copiez son adresse et collez-la ici.",
     "pasteSubmit": "Terminer la connexion",
-    "sectionDescription": "Utilisez vos propres abonnements IA pour les agents locaux de stella. L’utilisation est décomptée de chaque abonnement, séparément de votre abonnement stella.",
+    "sectionDescription": "Vos agents locaux utilisent vos forfaits IA. L’usage est décompté de chaque forfait, pas de votre abonnement stella.",
     "signIn": "Se connecter",
     "signOut": "Se déconnecter",
     "signedIn": "Connecté",
-    "signedInAs": "Connecté en tant que {email}",
     "signingIn": "Terminez la connexion dans votre navigateur.",
     "title": "Abonnements IA",
     "useDifferentAccount": "Utiliser un autre compte"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Réinitialiser les options de recherche",
     "searchPlaceholder": "Rechercher dans l’historique du presse-papiers",
     "selectionCount": "{count, plural, one {# extrait sélectionné} other {# extraits sélectionnés}}",
-    "shorterRetentionConfirmation": "Les éléments plus anciens que la nouvelle durée sont supprimés immédiatement. Ceux qui ont un nom, sont dans un groupe ou ont été gardés d’un groupe supprimé sont conservés. Cette action est irréversible.",
+    "shorterRetentionConfirmation": "Les éléments plus anciens que la nouvelle durée sont supprimés immédiatement. Les extraits que vous nommez, placez dans un groupe ou gardez en supprimant un groupe sont conservés. Cette action est irréversible.",
     "showInRecordings": "Afficher dans les enregistrements",
     "strikethrough": "Barré",
     "timeline": "Chronologie du presse-papiers",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Déplacer vers le haut",
     "recordingsDescription": "Autoriser les captures d’écran, les enregistrements et le partage d’écran à montrer le presse-papiers.",
     "reorderGroup": "Déplacer {name}",
-    "retentionDescription": "Les extraits plus anciens sont supprimés. Ceux d’un groupe sont conservés."
+    "retentionDescription": "Les extraits plus anciens sont supprimés. Les extraits que vous nommez, placez dans un groupe ou gardez en supprimant un groupe sont conservés."
   },
   "dialog": {
     "accountEmail": "Compte",
@@ -1014,6 +1014,7 @@
       "retainsData": "Conserve votre audio",
       "retainsDataTitle": "{provider} conserve ce que vous dictez",
       "retainsDataWarning": "Ce modèle fonctionne avec un compte sans conservation nulle des données. {provider} stocke l’audio et la transcription de tout ce que vous dictez selon ses propres conditions, hors du contrôle de stella. N’y dictez aucune information confidentielle ni aucune donnée client.",
+      "retentionSummary": "{provider} garde l’audio. N’envoyez pas de données client.",
       "title": "Transcrire avec",
       "unavailable": "La transcription par stella AI n’est pas disponible pour le moment. Réessayez plus tard.",
       "unavailableProvider": "Le fournisseur d’IA de votre organisation ne propose pas de transcription.",
@@ -1071,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Les autres raccourcis qui utilisent cette touche fonctionnent toujours.",
+      "keyboardAction": "Dans les réglages Clavier, choisissez « Ne rien faire » pour {shortcut}.",
       "openKeyboardSettings": "Ouvrir les réglages Clavier",
       "right": "{key} droite",
       "systemRespondsMac": "macOS utilise aussi {shortcut}, par exemple pour les emojis. Choisissez « Ne rien faire » pour cette touche dans les réglages Clavier.",
@@ -1078,6 +1080,7 @@
       "unavailable": "stella ne peut pas détecter {shortcut} sur cet ordinateur. Choisissez une autre touche.",
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
+    "holdToSpeak": "Maintenez <key>{shortcut}</key> et parlez.",
     "instructionPhrases": {
       "description": "À la fin d’une dictée, dites l’une de ces phrases, puis comment rédiger le texte, par exemple « plus formel ». La correction la suit pour cette dictée seulement. Elle n’est jamais saisie et, si la correction est désactivée, elle est ignorée.",
       "phrases": "Phrases qui introduisent une consigne",
@@ -1229,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Convertit en texte un mémo vocal ou une réunion de 4 heures maximum.",
       "failed": "Impossible d’ouvrir la fenêtre. Réessayez.",
+      "limit": "Jusqu’à quatre heures.",
       "open": "Ouvrir",
       "title": "Transcrire un enregistrement"
     },
@@ -1745,7 +1749,7 @@
       "localMissing": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, pour transcrire sur cet ordinateur.",
       "localMissingCloud": "Téléchargez le modèle vocal dans Paramètres, sous Dictée, ou transcrivez avec stella AI.",
       "modelFailed": "Le modèle de stella AI n’a pas pu être lu : stella AI ne peut pas transcrire pour le moment. Réessayez ou transcrivez sur cet ordinateur.",
-      "retainsData": "Veuillez prendre connaissance des conditions de traitement de {provider}.",
+      "retainsData": "{provider} conserve l’enregistrement et la transcription selon ses propres conditions, hors du contrôle de stella. N’envoyez aucune information confidentielle ni donnée client.",
       "thisComputer": "Cet ordinateur",
       "title": "Transcrire avec",
       "useLocal": "Choisissez cet ordinateur pour transcrire l’enregistrement."

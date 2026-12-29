@@ -430,7 +430,7 @@ test("installation rotation retains the newest ten observations", async () => {
   const { testDb, ids } = fixture;
   await assertProperty(
     "installation rotation retains the newest ten observations",
-    fc.asyncProperty(
+    fc.property(
       fc.uniqueArray(fc.uuid(), { minLength: 11, maxLength: 25 }),
       async (installationIds) => {
         await testDb

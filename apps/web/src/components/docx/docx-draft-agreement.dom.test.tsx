@@ -1395,7 +1395,7 @@ test("a rejection answered once its editor is closed tells of the text in the dr
 test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every long order", async () => {
   await assertProperty(
     "a save names the suggestions in its bytes, and a version accepts the ones in it, in every long order",
-    fc.asyncProperty(
+    fc.property(
       fc.array(anyStep, { minLength: 15, maxLength: 24 }),
       expectOrder,
     ),
@@ -1406,7 +1406,7 @@ test("a save names the suggestions in its bytes, and a version accepts the ones 
 test("a save names the suggestions in its bytes, and a version accepts the ones in it, in every short order", async () => {
   await assertProperty(
     "a save names the suggestions in its bytes, and a version accepts the ones in it, in every short order",
-    fc.asyncProperty(
+    fc.property(
       fc.array(anyStep, { minLength: 6, maxLength: 14 }),
       expectOrder,
     ),

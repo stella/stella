@@ -1364,6 +1364,7 @@ const BILLED_LINE = {
 } satisfies Invoice["lines"][number];
 
 const DEPOSIT = {
+  evidence: "recorded",
   id: toSafeId<"invoicePayment">("019a0000-0000-7000-8000-000000000006"),
   invoiceId: toSafeId<"invoice">(INVOICE_ID),
   amount: cents(2000),

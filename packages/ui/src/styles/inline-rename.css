@@ -96,3 +96,13 @@
   field-sizing: fixed;
   inline-size: 100%;
 }
+
+/* The title stays on the same edge as its button while the caret follows
+   the direction of the text being edited. */
+[data-slot="inline-rename-area"]:dir(ltr) textarea {
+  text-align: left;
+}
+
+[data-slot="inline-rename-area"]:dir(rtl) textarea {
+  text-align: right;
+}

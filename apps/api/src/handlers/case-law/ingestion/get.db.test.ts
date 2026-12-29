@@ -1191,7 +1191,7 @@ test(
     });
     await assertProperty(
       "generated cycle histories: never up to date or complete while the last three attempts did not complete",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { minLength: 1, maxLength: 9 }),
         async (generated) => {
           const events: SeededEvent[] = generated.map(

@@ -825,7 +825,7 @@ if (!databaseUrl || !runPostgresTests) {
         );
         await assertProperty(
           "the stamp moves exactly when a content column's value changed",
-          fc.asyncProperty(
+          fc.property(
             fc.array(writeStep, { minLength: 1, maxLength: 8 }),
             async (writes) => {
               await rolledBack(db, async (tx) => {
@@ -1092,7 +1092,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { db } = openClient();
         await assertProperty(
           "the stamp and the parse proof follow content, not its storage",
-          fc.asyncProperty(
+          fc.property(
             fc.array(payloadStep, { minLength: 1, maxLength: 8 }),
             async (steps) => {
               await rolledBack(db, async (tx) => {

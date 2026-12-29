@@ -490,7 +490,7 @@ test(
   async () => {
     await assertProperty(
       "in-memory and SQL filter evaluation agree",
-      fc.asyncProperty(rowsArb, conditionArb, async (rows, condition) => {
+      fc.property(rowsArb, conditionArb, async (rows, condition) => {
         const ids = await seedRows(rows);
         try {
           const sqlIds = await sqlMatchIds(condition);

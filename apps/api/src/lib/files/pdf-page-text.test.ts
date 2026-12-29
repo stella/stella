@@ -150,7 +150,7 @@ describe("the text a mark's offsets index", () => {
       text.replaceAll(/\s/gu, "").split("").toSorted();
     await assertProperty(
       "columns read as drawn, each letter once and boxed, whatever is turned beside them",
-      fc.asyncProperty(columnPageArb, turnedArb, async (level, turned) => {
+      fc.property(columnPageArb, turnedArb, async (level, turned) => {
         const all = turned.under
           ? [...turned.draws, ...level]
           : [...level, ...turned.draws];

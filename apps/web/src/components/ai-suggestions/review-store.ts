@@ -412,6 +412,33 @@ const withReplacedRows = (
     : { sessions: { ...state.sessions, [entityId]: next } };
 };
 
+/**
+ * Server ids a client entry is about to be renamed INTO. A prior reload may
+ * already have hydrated a row under that same server id, so renaming a client
+ * entry to it would leave two entries sharing an id. The client entry is the
+ * one the user is actively interacting with (live undoHandle / applyMode /
+ * status), so it wins and the hydrated duplicate goes. Only when the user
+ * decided on the hydrated one and left the client entry open does the
+ * hydrated one stand; its id is then not claimed.
+ */
+const readClaimedServerIds = (
+  existing: ReviewSuggestion[],
+  refToId: Record<string, string>,
+) => {
+  const decidedIds = new Set(
+    existing.filter(({ status }) => status !== "pending").map(({ id }) => id),
+  );
+  return new Set(
+    existing.flatMap(({ id, status }) => {
+      const serverId = refToId[id];
+      return serverId === undefined ||
+        (status === "pending" && decidedIds.has(serverId))
+        ? []
+        : [serverId];
+    }),
+  );
+};
+
 export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
   sessions: {},
   applyMode: {},
@@ -463,27 +490,16 @@ export const useReviewStore = create<ReviewState & ReviewActions>()((set) => ({
       if (!existing) {
         return state;
       }
-      // Server ids a client entry is about to be renamed INTO. A prior
-      // reload may already have hydrated a row under that same server id, so
-      // renaming a client entry to it would leave two entries sharing an id.
-      // The client entry is the one the user is actively interacting with
-      // (live undoHandle / applyMode / status), so it wins: collapse the
-      // pair by dropping the hydrated duplicate and keeping the renamed
-      // client entry.
-      const claimedServerIds = new Set<string>();
-      for (const item of existing) {
-        const serverId = refToId[item.id];
-        if (serverId !== undefined) {
-          claimedServerIds.add(serverId);
-        }
-      }
+      const claimedServerIds = readClaimedServerIds(existing, refToId);
       let changed = false;
       const next: ReviewSuggestion[] = [];
       for (const item of existing) {
         const serverId = refToId[item.id];
         if (serverId !== undefined) {
           changed = true;
-          next.push({ ...item, id: serverId, persisted: true, createdAt });
+          if (claimedServerIds.has(serverId)) {
+            next.push({ ...item, id: serverId, persisted: true, createdAt });
+          }
           continue;
         }
         // A hydrated entry whose id equals a server id a client entry is

@@ -61,7 +61,7 @@ if (!databaseUrl || !enabled) {
           .map((characters) => characters.join(""));
       await assertProperty(
         "generated citation fields either write exactly or refuse before Postgres",
-        fc.asyncProperty(
+        fc.property(
           fc.record({
             printed: field(CITATION_STORAGE_WIDTHS.text),
             hint: field(CITATION_STORAGE_WIDTHS.courtHint),

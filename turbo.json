@@ -1367,7 +1367,9 @@
         "src/mcp/generated/capability-dispatch.ts",
         "src/mcp/generated/capability-catalog.ts",
         "src/mcp/generated/capability-feature-bindings.ts",
-        "src/mcp/generated/capability-dispatch/**"
+        "src/mcp/generated/capability-dispatch/**",
+        // Names inputs and hashes, so a restored set is kept as it is.
+        ".cache/generated-records/capability-runtime.json"
       ]
     },
     // Build alone restores generated artifacts; diagnostic consumers wait for
@@ -1527,6 +1529,7 @@
         "$TURBO_ROOT$/apps/api/src/lib/chat/*projection*.*",
         "$TURBO_ROOT$/apps/api/src/lib/chat/legislation-result-projections.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/deliverability-config.*",
+        "$TURBO_ROOT$/apps/api/src/lib/email/from.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/inbound/receiving-config.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/normalized-email.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/sqs-queue-url.*",
@@ -2531,6 +2534,7 @@
         "$TURBO_ROOT$/scripts/shared-test-postgres.sh",
         "$TURBO_ROOT$/packages/scripts/src/shared-test-postgres.ts",
         "$TURBO_ROOT$/packages/scripts/src/dev-postgres-lock.ts",
+        "$TURBO_ROOT$/packages/scripts/src/shared-test-clones.ts",
         "$TURBO_ROOT$/packages/scripts/src/generation-lock.ts",
         "$TURBO_ROOT$/packages/scripts/src/dev-docker.ts",
         "$TURBO_ROOT$/docker/postgres/**",

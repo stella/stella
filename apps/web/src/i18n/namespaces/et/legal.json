@@ -908,7 +908,6 @@
       "accessEdit": "Muutmine",
       "accessEditFirst": "Muuda esmalt oskust",
       "accessEditHelp": "Muudab, võtab ettepanekuid vastu ja avaldab.",
-      "accessHelp": "Kehtib inimese kõrgeim tase. Vaatamine lubab oskust kasutada ja muudatusi soovitada, Muutmine lubab seda muuta ja avaldada, Haldur haldab juurdepääsu. Organisatsiooni omanikel ja halduritel on alati halduri tase.",
       "accessInherited": "Päritud kõigilt oskustelt",
       "accessNotChanged": "Juurdepääsu ei õnnestunud muuta",
       "accessOwners": "Organisatsiooni omanikud ja haldurid",
@@ -917,6 +916,7 @@
       "accessView": "Vaatamine",
       "accessViewHelp": "Loeb faile ja teksti ning soovitab muudatusi.",
       "accessWarning": "Haldurid ja muutjad näevad ka varasemaid versioone ja mustandeid.",
+      "addSkills": "Lisa oskusi",
       "availabilityClient": "Üks klient",
       "availabilityClientBadgeHelp": "Saadaval ainult ühe kliendi toimikutes.",
       "availabilityClientHelp": "Kasutatav ainult selle kliendi toimikutes. Seda ei saa hiljem muuta.",
@@ -1847,8 +1847,7 @@
       },
       "form": {
         "scope": "Nähtavus",
-        "scopePrivate": "Ainult mina",
-        "scopeTeam": "Kõik meeskonnas"
+        "scopePrivate": "Ainult mina"
       }
     }
   },

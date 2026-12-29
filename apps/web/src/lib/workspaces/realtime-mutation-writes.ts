@@ -432,6 +432,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/tasks/:workspaceId",
     },
   ],
+  createTaskLink: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/tasks/:workspaceId/links",
+    },
+  ],
   createTaskComment: [
     {
       type: "handler-route",

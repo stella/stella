@@ -443,6 +443,7 @@
     "writeDescription": "Zadejte popis tohoto záznamu."
   },
   "agentSubscriptions": {
+    "actions": "Akce pro {name}",
     "antigravity": {
       "checkAgain": "Zkontrolovat znovu",
       "checkFailed": "Přihlášení se nepodařilo ověřit. Za chvíli to zkontrolujte znovu.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "Dokončuje se přihlášení…",
     "install": {
       "activeStays": "Dál se používá verze {version}.",
+      "cancel": "Zrušit instalaci",
       "downloading": "Stahování {name} {version}: {percent} %",
       "failure": {
         "download": "{name} se nepodařilo stáhnout. Zkontrolujte připojení k internetu a zkuste to znovu.",
@@ -509,8 +511,7 @@
       "verifying": "Kontrola {name} {version}"
     },
     "manageUsage": "Spravovat využití",
-    "needsReconnect": "Připojení k ChatGPT vypršelo. Přihlaste se znovu, abyste mohli tarif dál používat.",
-    "notSignedIn": "Nepřihlášeno",
+    "needsReconnect": "Platnost vypršela. Přihlaste se znovu.",
     "notice": {
       "actionFailed": "Nepodařilo se to. Zkuste to znovu.",
       "pasteRejected": "Tato adresa nepatří k aktuálnímu přihlášení. Zkopírujte celou adresu z karty prohlížeče, která se otevřela.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Pokud prohlížeč po přihlášení zobrazí chybovou stránku, zkopírujte její adresu a vložte ji sem.",
     "pasteSubmit": "Dokončit přihlášení",
-    "sectionDescription": "Lokální agenti v aplikaci stella mohou využívat vaše vlastní tarify AI. Využití se započítává do daného tarifu, odděleně od předplatného aplikace stella.",
+    "sectionDescription": "Lokální agenti používají vaše tarify AI. Využití se počítá do příslušného tarifu, ne do předplatného stella.",
     "signIn": "Přihlásit se",
     "signOut": "Odhlásit se",
     "signedIn": "Přihlášeno",
-    "signedInAs": "Přihlášeno jako {email}",
     "signingIn": "Dokončete přihlášení v prohlížeči.",
     "title": "Předplatné AI",
     "useDifferentAccount": "Použít jiný účet"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Obnovit možnosti hledání",
     "searchPlaceholder": "Hledat v historii schránky",
     "selectionCount": "{count, plural, one {# vybraný klip} few {# vybrané klipy} other {# vybraných klipů}}",
-    "shorterRetentionConfirmation": "Položky starší než nová doba se hned smažou. Pojmenované položky, položky ve skupině a položky ponechané ze smazané skupiny zůstanou. Tuto akci nelze vrátit zpět.",
+    "shorterRetentionConfirmation": "Položky starší než nová doba se hned smažou. Zůstanou výstřižky, které pojmenujete, zařadíte do skupiny nebo si ponecháte při smazání skupiny. Tuto akci nelze vrátit zpět.",
     "showInRecordings": "Zobrazit v nahrávkách",
     "strikethrough": "Přeškrtnuté",
     "timeline": "Časová osa schránky",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Posunout nahoru",
     "recordingsDescription": "Umožní zobrazit schránku na snímcích obrazovky, v nahrávkách a při sdílení obrazovky.",
     "reorderGroup": "Změnit pořadí skupiny {name}",
-    "retentionDescription": "Starší výstřižky se mažou. Výstřižky ve skupině zůstávají."
+    "retentionDescription": "Starší výstřižky se mažou. Zůstanou výstřižky, které pojmenujete, zařadíte do skupiny nebo si ponecháte při smazání skupiny."
   },
   "dialog": {
     "accountEmail": "Účet",
@@ -1014,6 +1014,7 @@
       "retainsData": "Uchovává váš zvuk",
       "retainsDataTitle": "{provider} si ponechává, co diktujete",
       "retainsDataWarning": "Tento model běží na účtu bez nulového uchovávání dat. {provider} ukládá zvuk i přepis všeho, co nadiktujete, podle vlastních podmínek a mimo kontrolu stella. Nediktujte s ním důvěrné ani klientské informace.",
+      "retentionSummary": "{provider} ukládá zvuk. Neposílejte údaje klientů.",
       "title": "Převádět pomocí",
       "unavailable": "Převod pomocí stella AI teď není k dispozici. Zkuste to později.",
       "unavailableProvider": "Poskytovatel AI vaší organizace převod řeči nenabízí.",
@@ -1071,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Ostatní zkratky s touto klávesou fungují dál.",
+      "keyboardAction": "V nastavení Klávesnice zvolte pro {shortcut} „Nedělat nic“.",
       "openKeyboardSettings": "Otevřít nastavení Klávesnice",
       "right": "Pravý {key}",
       "systemRespondsMac": "{shortcut} používá i macOS, například pro emoji. V nastavení Klávesnice zvolte „Nedělat nic“.",
@@ -1078,6 +1080,7 @@
       "unavailable": "stella na tomto počítači nemůže sledovat {shortcut}. Zvolte jinou klávesu.",
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."
     },
+    "holdToSpeak": "Podržte <key>{shortcut}</key> a mluvte.",
     "instructionPhrases": {
       "description": "Na konci diktování řekněte jednu z těchto frází a pak, jak text napsat, třeba „formálněji“. Úprava se jím řídí jen u tohoto diktování. Pokyn se nikdy nenapíše, a když je úprava vypnutá, vynechá se.",
       "phrases": "Fráze, kterými začíná pokyn",
@@ -1229,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Hlasovou poznámku nebo jednání až do 4 hodin převede na text.",
       "failed": "Okno se nepodařilo otevřít. Zkuste to znovu.",
+      "limit": "Až čtyři hodiny.",
       "open": "Otevřít",
       "title": "Přepsat nahrávku"
     },
@@ -1745,7 +1749,7 @@
       "localMissing": "Abyste mohli přepisovat v tomto počítači, stáhněte si v Nastavení v části Diktování řečový model.",
       "localMissingCloud": "Stáhněte si v Nastavení v části Diktování řečový model, nebo přepisujte pomocí stella AI.",
       "modelFailed": "Model stella AI se nepodařilo načíst, takže stella AI teď nemůže přepisovat. Zkuste to znovu, nebo přepisujte na tomto počítači.",
-      "retainsData": "Berte prosím na vědomí podmínky zpracování společnosti {provider}.",
+      "retainsData": "{provider} ukládá nahrávku a přepis podle vlastních podmínek mimo kontrolu aplikace stella. Neposílejte důvěrné informace ani údaje klientů.",
       "thisComputer": "Tento počítač",
       "title": "Přepsat pomocí",
       "useLocal": "Pro přepis nahrávky vyberte tento počítač."

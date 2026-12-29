@@ -149,7 +149,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { db } = openClient();
         await assertProperty(
           "the stored column equals the rule after any sequence of writes",
-          fc.asyncProperty(
+          fc.property(
             fc.constantFrom(true, false, null),
             fc.array(writeArbitrary, { minLength: 1, maxLength: 8 }),
             async (claimed, writes) => {

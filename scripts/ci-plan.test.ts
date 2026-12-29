@@ -1481,7 +1481,7 @@ const activeJobForEvent = (job: string, event: Event) => {
   return job;
 };
 
-test("the result gate evaluates every job in the workflow", () => {
+test("the result gate evaluates every job in the workflow", async () => {
   expect(new Set(resultJob.needs)).toEqual(
     new Set(
       Object.keys(ciJobs).filter(
@@ -1522,7 +1522,7 @@ test("the result gate evaluates every job in the workflow", () => {
     item: { label },
     exitCode,
   } of evaluateResults(
-    drawPropertySamples(failedGatedJobs, { numRuns: 100 }),
+    await drawPropertySamples(failedGatedJobs, { numRuns: 100 }),
     ({ value: [job, result, event] }) => ({
       event,
       results: {
@@ -1568,12 +1568,12 @@ const unsuccessfulFullDepthJobs = fc.tuple(
   fc.constantFrom(...FULL_DEPTH_EVENTS),
 );
 
-test("a full-depth run fails every planned job that did not succeed", () => {
+test("a full-depth run fails every planned job that did not succeed", async () => {
   for (const {
     item: { label },
     exitCode,
   } of evaluateResults(
-    drawPropertySamples(unsuccessfulFullDepthJobs, { numRuns: 100 }),
+    await drawPropertySamples(unsuccessfulFullDepthJobs, { numRuns: 100 }),
     ({ value: [job, result, event] }) => ({
       event,
       results: {
@@ -4172,17 +4172,19 @@ const annotate = (logs: { build?: string; smoke?: string }) => {
 };
 
 test("a failed API image run annotates the failing lines, escaped", () => {
-  expect(
-    annotate({
-      build: [
-        "#13 120.001 ::error title=install-stall::kind=infra class=install-stall restore=cold idle_ms=120000",
-        "#13 120.002 Install finished; exit 1; signal SIGKILL",
-        "#13 ERROR: process did not complete successfully: exit code: 1",
-      ].join("\n"),
-    }),
-  ).toEqual([
-    "::error title=infra-stall::kind=infra class=install-stall restore=cold idle_ms=120000",
-  ]);
+  for (const failure of ["install-stall", "install-transport"]) {
+    expect(
+      annotate({
+        build: [
+          `#13 120.001 ::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
+          "#13 120.002 Install finished; exit 1; signal none",
+          "#13 ERROR: process did not complete successfully: exit code: 1",
+        ].join("\n"),
+      }),
+    ).toEqual([
+      `::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
+    ]);
+  }
   expect(
     annotate({
       smoke: [
@@ -6263,8 +6265,10 @@ test("service-suite scopes run on pull requests only for selected corpus coverag
 describe("drawn property samples match the shared runner", () => {
   // Compare both consumers under one seed, including the exploratory tier.
   const seed = 20_261_003;
-  const drawSamples = <T>(arbitrary: fc.Arbitrary<T>, numRuns: number) =>
-    drawPropertySamples(arbitrary, { numRuns, seed }).map(({ value }) => value);
+  const drawSamples = async <T>(arbitrary: fc.Arbitrary<T>, numRuns: number) =>
+    (await drawPropertySamples(arbitrary, { numRuns, seed })).map(
+      ({ value }) => value,
+    );
 
   // Each test calls assertProperty itself so its id stays its literal title.
   const recordDraws = <T>(arbitrary: fc.Arbitrary<T>) => {
@@ -6278,27 +6282,27 @@ describe("drawn property samples match the shared runner", () => {
   test("release files", async () => {
     const { asserted, property } = recordDraws(releaseExtraFiles);
     await assertProperty("release files", property, { numRuns: 30, seed });
-    expect(drawSamples(releaseExtraFiles, 30)).toEqual(asserted);
+    expect(await drawSamples(releaseExtraFiles, 30)).toEqual(asserted);
   });
   test("document names", async () => {
     const { asserted, property } = recordDraws(unrelatedDocNames);
     await assertProperty("document names", property, { numRuns: 30, seed });
-    expect(drawSamples(unrelatedDocNames, 30)).toEqual(asserted);
+    expect(await drawSamples(unrelatedDocNames, 30)).toEqual(asserted);
   });
   test("API siblings", async () => {
     const { asserted, property } = recordDraws(apiSourceSiblings);
     await assertProperty("API siblings", property, { numRuns: 10, seed });
-    expect(drawSamples(apiSourceSiblings, 10)).toEqual(asserted);
+    expect(await drawSamples(apiSourceSiblings, 10)).toEqual(asserted);
   });
   test("failed jobs", async () => {
     const { asserted, property } = recordDraws(failedGatedJobs);
     await assertProperty("failed jobs", property, { numRuns: 100, seed });
-    expect(drawSamples(failedGatedJobs, 100)).toEqual(asserted);
+    expect(await drawSamples(failedGatedJobs, 100)).toEqual(asserted);
   });
   test("full-depth jobs", async () => {
     const { asserted, property } = recordDraws(unsuccessfulFullDepthJobs);
     await assertProperty("full-depth jobs", property, { numRuns: 100, seed });
-    expect(drawSamples(unsuccessfulFullDepthJobs, 100)).toEqual(asserted);
+    expect(await drawSamples(unsuccessfulFullDepthJobs, 100)).toEqual(asserted);
   });
   test("tuple arguments", async () => {
     const separate: unknown[] = [];
@@ -6314,7 +6318,7 @@ describe("drawn property samples match the shared runner", () => {
       ),
       { numRuns: 100, seed },
     );
-    expect(separate).toEqual(drawSamples(failedGatedJobs, 100));
+    expect(separate).toEqual(await drawSamples(failedGatedJobs, 100));
   });
 });
 

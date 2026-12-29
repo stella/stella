@@ -141,7 +141,7 @@ describe("property: placeholder roundtrip", () => {
   test("discoverPlaceholders finds all Unicode-named tags", async () => {
     await assertProperty(
       "discoverPlaceholders finds all Unicode-named tags",
-      fc.asyncProperty(
+      fc.property(
         fc.uniqueArray(placeholderName, {
           minLength: 1,
           maxLength: 6,

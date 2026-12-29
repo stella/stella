@@ -1149,7 +1149,7 @@ test(
     }
     await assertProperty(
       "flip.applied-census-fetches-equal-one-statement",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...CENSUS_STATE_KINDS), { maxLength: 9 }),
         fc.integer({ min: 1, max: 4 }),
         async (kinds, rows) => {

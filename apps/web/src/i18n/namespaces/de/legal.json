@@ -908,7 +908,6 @@
       "accessEdit": "Kann bearbeiten",
       "accessEditFirst": "Zuerst den Skill bearbeiten",
       "accessEditHelp": "Bearbeitet, nimmt Vorschläge an und veröffentlicht.",
-      "accessHelp": "Es gilt die höchste Stufe, die eine Person hat. Wer lesen darf, kann den Skill nutzen und Änderungen vorschlagen. Wer bearbeiten darf, kann ihn ändern und veröffentlichen. Admins verwalten den Zugriff. Inhaber und Admins der Organisation haben immer Adminrechte.",
       "accessInherited": "Von allen Skills geerbt",
       "accessNotChanged": "Der Zugriff konnte nicht geändert werden",
       "accessOwners": "Inhaber und Admins der Organisation",
@@ -917,6 +916,7 @@
       "accessView": "Kann lesen",
       "accessViewHelp": "Liest Dateien und Text und schlägt Änderungen vor.",
       "accessWarning": "Admins und Personen mit Bearbeitungsrechten sehen auch frühere Versionen und Entwürfe.",
+      "addSkills": "Skills hinzufügen",
       "availabilityClient": "Ein Klient",
       "availabilityClientBadgeHelp": "Nur in den Akten eines Klienten verfügbar.",
       "availabilityClientHelp": "Nur in den Akten dieses Klienten nutzbar. Das lässt sich später nicht ändern.",
@@ -1847,8 +1847,7 @@
       },
       "form": {
         "scope": "Sichtbarkeit",
-        "scopePrivate": "Nur ich",
-        "scopeTeam": "Alle im Team"
+        "scopePrivate": "Nur ich"
       }
     }
   },

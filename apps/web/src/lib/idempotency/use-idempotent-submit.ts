@@ -58,6 +58,11 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
   const state = submitState();
   const sentDays = useStore(state.sentDays);
   return {
+    /** Check whether the next attempt will reuse a request, without allocating a key. */
+    hasRequest: <TBody>({ body, operation }: FileFreeSubmit<TBody>) =>
+      state
+        .intentOf(scopeOperation(operation))
+        ?.has(SubmissionFingerprint.ofFileFree<TBody>(body).value) ?? false,
     prepare: <TBody>({ body, operation }: FileFreeSubmit<TBody>) =>
       state.prepare({
         fingerprint: SubmissionFingerprint.ofFileFree<TBody>(body),

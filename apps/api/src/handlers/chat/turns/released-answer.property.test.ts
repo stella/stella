@@ -692,7 +692,7 @@ describe("released answer ref resolution properties", () => {
 
     await assertProperty(
       "random splits through the real read with releaseGate at one to three releases equal the unsplit answer, refContext, live stream, and reload",
-      fc.asyncProperty(
+      fc.property(
         stepsArb,
         // After how many of its chunks each read is asked to release.
         fc.array(fc.integer({ min: 1, max: 9 }), {

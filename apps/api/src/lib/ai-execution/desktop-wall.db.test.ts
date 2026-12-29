@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import {
   afterAll,
+  afterEach,
   describe,
   expect,
   onTestFinished,
@@ -291,6 +292,18 @@ testState.beforeAll(async () => {
 afterAll(async () => {
   store.stop();
   await releaseAgentAuthTestDb();
+});
+
+// Left to the engine, garbage more than doubled the peak memory of this file.
+// Measured on one machine: 930 MB stay in use, and a collection takes about
+// 50 ms, hence not after every test.
+const TESTS_PER_COLLECTION = 12;
+let finishedTests = 0;
+afterEach(() => {
+  finishedTests += 1;
+  if (finishedTests % TESTS_PER_COLLECTION === 0) {
+    Bun.gc(true);
+  }
 });
 
 const TIME_BILLING = "time-billing";

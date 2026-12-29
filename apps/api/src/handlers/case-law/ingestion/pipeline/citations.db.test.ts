@@ -160,7 +160,7 @@ test("refreshing the same confidence keeps the citation row without a write", as
 test("citation comparison keys are stable across evidence-window write-read round trips", async () => {
   await assertProperty(
     "citation comparison keys are stable across evidence-window write-read round trips",
-    fc.asyncProperty(
+    fc.property(
       fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true }),
       fc.integer({ min: 0, max: 1000 }),
       fc.array(

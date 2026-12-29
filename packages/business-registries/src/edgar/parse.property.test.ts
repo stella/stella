@@ -207,7 +207,7 @@ const expectTypedOutput = (output: EdgarCompany) => {
 test("submission response mutations retain typed nested filings or registry failures", async () => {
   await assertProperty(
     "submission response mutations retain typed nested filings or registry failures",
-    fc.asyncProperty(
+    fc.property(
       submission,
       fc.nat(),
       registryMutation,

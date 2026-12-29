@@ -67,7 +67,6 @@ import { EditConflict } from "@/components/edit-conflict";
 import { InlineEdit } from "@/components/inline-edit";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useTimedSave } from "@/hooks/use-timed-save";
 import { useFormatter } from "@/i18n/formatting-context";
 import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
@@ -94,6 +93,10 @@ import { ClauseDiffView } from "@/routes/knowledge/-components/clause-diff-view"
 import type { ClauseRewrite } from "@/routes/knowledge/-components/clause-editor";
 import { ClauseEditor } from "@/routes/knowledge/-components/clause-editor";
 import { ClauseLanguageField } from "@/routes/knowledge/-components/clause-language-field";
+import {
+  FieldSaveConflict,
+  UnsavedFieldText,
+} from "@/routes/knowledge/-components/field-save-conflict";
 import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import {
@@ -104,7 +107,10 @@ import {
   useUpdateClause,
 } from "@/routes/knowledge/-components/use-clause-mutations";
 import { useSubmittedValue } from "@/routes/knowledge/-components/use-submitted-value";
-import { useTextFieldSave } from "@/routes/knowledge/-components/use-text-field-save";
+import {
+  useTextFieldSave,
+  useTimedTextFieldSave,
+} from "@/routes/knowledge/-components/use-text-field-save";
 import { useClauseNavStore } from "@/stores/knowledge/clause-nav-store";
 
 // ── Types ────────────────────────────────────────────
@@ -350,6 +356,21 @@ export type ClauseDetailTransport = {
   rewrite?: ClauseRewrite | undefined;
 };
 
+const useFieldRevision = (
+  organizationId: string,
+  { id, updatedAt }: ClauseDetail,
+) => {
+  const queryClient = useQueryClient();
+  const { queryKey } = clauseDetailOptions(organizationId, id);
+  return {
+    updatedAt,
+    refresh: async () => {
+      await queryClient.invalidateQueries({ queryKey, exact: true });
+      return queryClient.getQueryState(queryKey);
+    },
+  };
+};
+
 export const DetailContent = ({
   refreshFailed = false,
   detail,
@@ -374,9 +395,9 @@ export const DetailContent = ({
   onDeleted: () => void;
 }) => {
   const t = useTranslations();
-  const [notesOpen, setNotesOpen] = useState(false);
   const queryClient = useQueryClient();
   const options = clauseDetailOptions(organizationId, clauseId);
+  const fieldRevision = useFieldRevision(organizationId, detail);
   const [directiveRefusal, setDirectiveRefusal] = useState(false);
   // Field and text saves share the revision adopted by the editor.
   const [version] = useState(() =>
@@ -539,6 +560,7 @@ export const DetailContent = ({
   return (
     <div className="mx-auto w-full max-w-3xl p-4 sm:p-6">
       <ClauseHeader
+        revision={fieldRevision}
         version={version}
         canDelete={canDelete}
         canEdit={canEdit}
@@ -592,32 +614,13 @@ export const DetailContent = ({
               {t("clauses.directivesInvalid")}
             </p>
           )}
-          {(canEdit || detail.usageNotes) && (
-            <div className="mt-6 border-t pt-3">
-              <Button
-                aria-expanded={notesOpen}
-                size="inline"
-                variant="muted"
-                onClick={() => setNotesOpen(!notesOpen)}
-              >
-                <ChevronDownIcon
-                  className={cn(
-                    "size-3.5",
-                    !notesOpen && "-rotate-90 rtl:rotate-90",
-                  )}
-                />
-                {t("clauses.usageNotes")}
-              </Button>
-              <div hidden={!notesOpen}>
-                <ClauseUsageNotesField
-                  version={version}
-                  canEdit={canEdit}
-                  clauseId={clauseId}
-                  value={detail.usageNotes}
-                />
-              </div>
-            </div>
-          )}
+          <ClauseUsageNotesField
+            revision={fieldRevision}
+            version={version}
+            canEdit={canEdit}
+            clauseId={clauseId}
+            value={detail.usageNotes}
+          />
         </TabsPanel>
 
         <TabsPanel value="variants">
@@ -779,12 +782,14 @@ const ClauseTabs = () => {
   );
 };
 const useClauseDetails = ({
+  revision,
   version,
   detail,
   clauseId,
   canEdit,
 }: {
   version: ClauseVersion;
+  revision: ReturnType<typeof useFieldRevision>;
   detail: ClauseDetail;
   clauseId: string;
   canEdit: boolean;
@@ -838,6 +843,7 @@ const useClauseDetails = ({
       <>
         <div className="mt-3 grid gap-3">
           <ClauseInlineTextField
+            revision={revision}
             version={version}
             canEdit={canEdit}
             clauseId={clauseId}
@@ -864,6 +870,7 @@ const useClauseDetails = ({
   };
 };
 const ClauseHeader = ({
+  revision,
   version,
   detail,
   clauseId,
@@ -878,6 +885,7 @@ const ClauseHeader = ({
   onFlushBody,
 }: {
   version: ClauseVersion;
+  revision: ReturnType<typeof useFieldRevision>;
   detail: ClauseDetail;
   clauseId: string;
   categories: CategoryOption[];
@@ -894,6 +902,7 @@ const ClauseHeader = ({
   const queryClient = useQueryClient();
   const updateClause = useUpdateClause(clauseId, version);
   const { summary, details, detailsOpen } = useClauseDetails({
+    revision,
     version,
     detail,
     clauseId,
@@ -1226,6 +1235,7 @@ const ClauseBodyEditor = ({
  *  mirroring the modal's `field.trim() || null` shape. */
 const ClauseInlineTextField = ({
   version,
+  revision,
   field,
   value,
   label,
@@ -1234,6 +1244,7 @@ const ClauseInlineTextField = ({
   canEdit,
 }: {
   version: ClauseVersion;
+  revision: ReturnType<typeof useFieldRevision>;
   field: "description";
   value: string | null;
   label: string;
@@ -1244,15 +1255,18 @@ const ClauseInlineTextField = ({
   const t = useTranslations();
   const updateClause = useUpdateClause(clauseId, version);
   const draft = useTextFieldSave({
+    ...revision,
+    permissions: { clause: ["update"] },
     value,
     field,
     scopeId: clauseFieldsScopeId(clauseId),
-    persist: async (next) => await updateClause.mutateAsync({ [field]: next }),
+    persist: async (next, expected) =>
+      await updateClause.mutateAsync({ [field]: next }, expected),
     failureTitle: t("clauses.saveFailed"),
   });
 
   if (!canEdit) {
-    if (!value) {
+    if (!value && draft.unsaved === null) {
       return null;
     }
     return (
@@ -1260,7 +1274,8 @@ const ClauseInlineTextField = ({
         <span className="text-muted-foreground text-xs font-medium">
           {label}
         </span>
-        <p className="text-muted-foreground text-sm">{value}</p>
+        {value && <p className="text-muted-foreground text-sm">{value}</p>}
+        <UnsavedFieldText text={draft.unsaved} />
       </div>
     );
   }
@@ -1268,6 +1283,10 @@ const ClauseInlineTextField = ({
   return (
     <div className="grid gap-1.5">
       <Label htmlFor={`clause-${field}`}>{label}</Label>
+      <FieldSaveConflict
+        choice={draft.choice}
+        title={t("clauses.saveConflictTitle")}
+      />
       <Input
         id={`clause-${field}`}
         onBlur={() => {
@@ -1285,61 +1304,72 @@ const ClauseInlineTextField = ({
  *  typing and flushes on blur, matching the body editor's pattern. */
 const ClauseUsageNotesField = ({
   version,
+  revision,
   value,
   clauseId,
   canEdit,
 }: {
   version: ClauseVersion;
+  revision: ReturnType<typeof useFieldRevision>;
   value: string | null;
   clauseId: string;
   canEdit: boolean;
 }) => {
   const t = useTranslations();
   const updateClause = useUpdateClause(clauseId, version);
-  const draft = useTextFieldSave({
+  const draft = useTimedTextFieldSave({
+    ...revision,
+    permissions: { clause: ["update"] },
     value,
     field: "usageNotes",
     scopeId: clauseFieldsScopeId(clauseId),
-    persist: async (usageNotes) =>
-      await updateClause.mutateAsync({ usageNotes }),
+    persist: async (usageNotes, expected) =>
+      await updateClause.mutateAsync({ usageNotes }, expected),
     failureTitle: t("clauses.saveFailed"),
   });
 
-  const debouncedSave = useTimedSave({
-    save: async (text: string) => await draft.submit(text),
-    waitMs: 1200,
-  });
-
-  if (!canEdit) {
-    if (!value) {
-      return null;
-    }
-    return (
-      <div className="mt-3">
-        <p className="text-muted-foreground mt-1 text-sm">{value}</p>
-      </div>
-    );
+  const [notesOpen, setNotesOpen] = useState(draft.unsaved !== null);
+  if (!canEdit && !value && draft.unsaved === null) {
+    return null;
   }
-
-  return (
+  const content = canEdit ? (
     <div className="mt-3 grid gap-1.5">
       <Label className="sr-only" htmlFor="clause-usage-notes">
         {t("clauses.usageNotes")}
       </Label>
+      <FieldSaveConflict
+        choice={draft.choice}
+        title={t("clauses.saveConflictTitle")}
+      />
       <Textarea
         className="min-h-[60px]"
         id="clause-usage-notes"
-        onBlur={() => {
-          debouncedSave.cancel();
-          draft.save(draft.text);
-        }}
-        onChange={(e) => {
-          draft.change(e.target.value);
-          debouncedSave(e.target.value);
-        }}
+        onBlur={draft.save}
+        onChange={(e) => draft.change(e.target.value)}
         placeholder={t("clauses.usageNotesPlaceholder")}
         value={draft.text}
       />
+    </div>
+  ) : (
+    <div className="mt-3 grid gap-1">
+      {value && <p className="text-muted-foreground mt-1 text-sm">{value}</p>}
+      <UnsavedFieldText text={draft.unsaved} />
+    </div>
+  );
+  return (
+    <div className="mt-6 border-t pt-3">
+      <Button
+        aria-expanded={notesOpen}
+        size="inline"
+        variant="muted"
+        onClick={() => setNotesOpen(!notesOpen)}
+      >
+        <ChevronDownIcon
+          className={cn("size-3.5", !notesOpen && "-rotate-90 rtl:rotate-90")}
+        />
+        {t("clauses.usageNotes")}
+      </Button>
+      <div hidden={!notesOpen}>{content}</div>
     </div>
   );
 };

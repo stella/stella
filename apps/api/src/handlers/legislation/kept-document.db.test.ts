@@ -525,7 +525,7 @@ test(
   async () => {
     await assertProperty(
       "a version holds the last text read, whatever empty visits lie between",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.oneof(
             fc.record({

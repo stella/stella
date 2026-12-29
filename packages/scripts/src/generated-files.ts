@@ -145,6 +145,10 @@ export const CAPABILITY_CACHE_EXCLUSIONS = [
   ...CI_GENERATED_OUTPUTS.cliRuntime.map((file) => `!${file}` as const),
 ] as const;
 
+/** Travels with the outputs as a Turbo output; ignored and never an input. */
+export const CAPABILITY_RUNTIME_RECORD =
+  "apps/api/.cache/generated-records/capability-runtime.json";
+
 // Everything the in-memory catalog's handler graph can read keys the cache.
 export const CAPABILITY_RUNTIME_INPUTS = [
   "apps/api/scripts/**",

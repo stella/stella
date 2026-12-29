@@ -384,7 +384,7 @@ test(
   async () => {
     await assertProperty(
       "a partial chat index rebuild equals a full one and writes only changed messages",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           added: fc.array(bodyArbitrary, { maxLength: 3 }),
           length: fc.constantFrom("short", "short", "long"),

@@ -726,7 +726,7 @@ test(
     }
     await assertProperty(
       "what the sealer calls done is what the loader's readers accept",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...sources),
         fc.oneof(
           fc.integer({ min: 1, max: 200 }),

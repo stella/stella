@@ -85,7 +85,10 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
-import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawFallbackIdentities,
+  lockCaseLawSourceRows,
+} from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   cancelCaseLawCorpusUploadIntents,
@@ -708,6 +711,19 @@ const writeDecisionRow = async (
       composedSupplements,
       inputProvenance,
     } = write;
+    const replacement =
+      inputProvenance.type === "stored"
+        ? inputProvenance.replacement
+        : undefined;
+    if (replacement) {
+      // The ledger needs UPDATE. Upgrading a projection share after the
+      // decision lock can wait on an attachment taking those locks in order.
+      await lockCaseLawSourceRows({
+        tx,
+        sourceIds: [sourceId],
+        strength: "update",
+      });
+    }
     unclaimStagedCorpus(write);
     const unread = await lockRowParkIdentitiesTx(tx, write);
     const fallbackWinner = await lockFallbackWinnerTx(tx, write);
@@ -775,10 +791,6 @@ const writeDecisionRow = async (
       ) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
-      const replacement =
-        inputProvenance.type === "stored"
-          ? inputProvenance.replacement
-          : undefined;
       const prior =
         replacement === undefined
           ? null

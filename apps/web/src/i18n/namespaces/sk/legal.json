@@ -908,7 +908,6 @@
       "accessEdit": "Úpravy",
       "accessEditFirst": "Najprv upraviť zručnosť",
       "accessEditHelp": "Upravuje, prijíma návrhy a publikuje.",
-      "accessHelp": "Platí najvyššia úroveň, ktorú človek má. Čítanie dovoľuje zručnosť používať a navrhovať zmeny, Úpravy dovoľujú ju meniť a zverejňovať, Admin spravuje prístupy. Vlastníci a správcovia organizácie majú vždy úroveň Admin.",
       "accessInherited": "Zdedené zo všetkých zručností",
       "accessNotChanged": "Prístup sa nepodarilo zmeniť",
       "accessOwners": "Vlastníci a správcovia organizácie",
@@ -917,6 +916,7 @@
       "accessView": "Čítanie",
       "accessViewHelp": "Číta súbory a text a navrhuje zmeny.",
       "accessWarning": "Správcovia a editori vidia aj staršie verzie a koncepty.",
+      "addSkills": "Pridať zručnosti",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostupná iba v spisoch jedného klienta.",
       "availabilityClientHelp": "Použiteľná iba v spisoch tohto klienta. Neskôr to nemožno zmeniť.",
@@ -1847,8 +1847,7 @@
       },
       "form": {
         "scope": "Viditeľnosť",
-        "scopePrivate": "Iba ja",
-        "scopeTeam": "Všetci v tíme"
+        "scopePrivate": "Iba ja"
       }
     }
   },

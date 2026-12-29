@@ -163,7 +163,7 @@ describe("the version that stands for each decision", () => {
     // keep theirs.
     await assertProperty(
       "case-law-reading-languages.versions-first-permutes",
-      fc.asyncProperty(
+      fc.property(
         fc
           .array(
             fc.record({

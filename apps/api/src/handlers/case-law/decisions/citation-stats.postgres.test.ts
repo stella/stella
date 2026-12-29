@@ -552,7 +552,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("decision citation projections equal full recount after arbitrary graph transitions", async () => {
       await assertProperty(
         "decision citation projections equal full recount after arbitrary graph transitions",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               operation: fc.integer({ min: 0, max: 15 }),

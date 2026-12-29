@@ -530,7 +530,7 @@ describe("wire round trip (properties)", () => {
   test("preserves every piece's text and the projection digest", async () => {
     await assertProperty(
       "preserves every piece's text and the projection digest",
-      fc.asyncProperty(documentAst, async (ast) => {
+      fc.property(documentAst, async (ast) => {
         const served = parseDocumentAst(
           JSON.stringify(omitDerivablePlainText(ast)),
         );

@@ -443,6 +443,7 @@
     "writeDescription": "Adjon meg leírást ehhez a bejegyzéshez."
   },
   "agentSubscriptions": {
+    "actions": "Műveletek: {name}",
     "antigravity": {
       "checkAgain": "Ellenőrzés újra",
       "checkFailed": "Nem sikerült ellenőrizni a bejelentkezést. Néhány pillanat múlva ellenőrizze újra.",
@@ -496,6 +497,7 @@
     "finishingSignIn": "A bejelentkezés befejezése…",
     "install": {
       "activeStays": "Továbbra is ez a verzió marad használatban: {version}.",
+      "cancel": "Telepítés megszakítása",
       "downloading": "A {name} {version} letöltése: {percent}%",
       "failure": {
         "download": "A {name} letöltése nem sikerült. Ellenőrizze az internetkapcsolatot, és próbálja újra.",
@@ -509,8 +511,7 @@
       "verifying": "A {name} {version} ellenőrzése"
     },
     "manageUsage": "Használat kezelése",
-    "needsReconnect": "A ChatGPT-kapcsolat lejárt. Jelentkezzen be újra, hogy tovább használhassa a csomagját.",
-    "notSignedIn": "Nincs bejelentkezve",
+    "needsReconnect": "Lejárt a munkamenet. Jelentkezzen be újra.",
     "notice": {
       "actionFailed": "Ez nem sikerült. Próbálja újra.",
       "pasteRejected": "Ez a cím nem a jelenlegi bejelentkezéshez tartozik. Másolja ki a teljes címet a megnyílt böngészőlapról.",
@@ -518,11 +519,10 @@
     },
     "pasteDescription": "Ha a böngésző bejelentkezés után hibaoldalt mutat, másolja ki a címét, és illessze be ide.",
     "pasteSubmit": "Bejelentkezés befejezése",
-    "sectionDescription": "Használja saját AI-előfizetéseit a stella helyi ügynökeihez. A használat az adott előfizetésbe számít bele, a stella-előfizetéstől külön.",
+    "sectionDescription": "A helyi ügynökök az Ön AI-előfizetéseit használják. A használat az adott keretet terheli, nem a stella-előfizetését.",
     "signIn": "Bejelentkezés",
     "signOut": "Kijelentkezés",
     "signedIn": "Bejelentkezve",
-    "signedInAs": "Bejelentkezve mint {email}",
     "signingIn": "Fejezze be a bejelentkezést a böngészőben.",
     "title": "AI-előfizetések",
     "useDifferentAccount": "Másik fiók használata"
@@ -723,7 +723,7 @@
     "searchOptionsReset": "Keresési beállítások visszaállítása",
     "searchPlaceholder": "Keresés a vágólap előzményeiben",
     "selectionCount": "{count, plural, one {# vágólapelem kijelölve} other {# vágólapelem kijelölve}}",
-    "shorterRetentionConfirmation": "Az új időszaknál régebbi elemek most törlődnek. Az elnevezett, a csoportba sorolt és a törölt csoportból megtartott elemek megmaradnak. Ez nem vonható vissza.",
+    "shorterRetentionConfirmation": "Az új időszaknál régebbi elemek most törlődnek. Megmaradnak azok a klipek, amelyeket elnevez, csoportba helyez vagy egy csoport törlésekor megtart. Ez nem vonható vissza.",
     "showInRecordings": "Megjelenítés a felvételeken",
     "strikethrough": "Áthúzott",
     "timeline": "Vágólap idővonala",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Mozgatás felfelé",
     "recordingsDescription": "A vágólap megjelenhet képernyőképeken, felvételeken és képernyőmegosztáskor.",
     "reorderGroup": "{name} áthelyezése",
-    "retentionDescription": "A régebbi klipek törlődnek. A csoportokban lévő klipek megmaradnak."
+    "retentionDescription": "A régebbi klipek törlődnek. Megmaradnak azok a klipek, amelyeket elnevez, csoportba helyez vagy egy csoport törlésekor megtart."
   },
   "dialog": {
     "accountEmail": "Fiók",
@@ -1014,6 +1014,7 @@
       "retainsData": "Megőrzi a hangfelvételt",
       "retainsDataTitle": "A(z) {provider} megőrzi, amit diktál",
       "retainsDataWarning": "Ez a modell nulla adatmegőrzés nélküli fiókon fut. A(z) {provider} saját feltételei szerint, a stella ellenőrzésén kívül tárolja mindannak a hangját és átiratát, amit diktál. Ne diktáljon vele bizalmas vagy ügyféladatokat.",
+      "retentionSummary": "{provider} tárolja a hangot. Ügyféladatot ne küldjön.",
       "title": "Átírás ezzel",
       "unavailable": "A stella AI átírás most nem érhető el. Próbálja újra később.",
       "unavailableProvider": "A szervezete AI-szolgáltatója nem kínál átírást.",
@@ -1071,6 +1072,7 @@
     },
     "holdKey": {
       "description": "Az ezt a billentyűt használó többi billentyűparancs továbbra is működik.",
+      "keyboardAction": "A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget a(z) {shortcut} billentyűhöz.",
       "openKeyboardSettings": "Billentyűzetbeállítások megnyitása",
       "right": "Jobb oldali {key}",
       "systemRespondsMac": "A macOS is használja ezt: {shortcut}, például az emojikhoz. A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget.",
@@ -1078,6 +1080,7 @@
       "unavailable": "A stella ezen a számítógépen nem tudja figyelni ezt: {shortcut}. Válasszon másik billentyűt.",
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
     },
+    "holdToSpeak": "Tartsa lenyomva a(z) <key>{shortcut}</key> billentyűt, és beszéljen.",
     "instructionPhrases": {
       "description": "A diktálás végén mondja ki az egyik kifejezést, majd azt, hogyan írja meg a szöveget, például „hivatalosabban”. A javítás csak ennél a diktálásnál követi. Az utasítás soha nem kerül a szövegbe, és kikapcsolt javításnál kimarad.",
       "phrases": "Utasítást kezdő kifejezések",
@@ -1229,6 +1232,7 @@
     "transcribeRecording": {
       "description": "Legfeljebb 4 órás hangjegyzetet vagy értekezletet alakít szöveggé.",
       "failed": "Az ablakot nem sikerült megnyitni. Próbálja újra.",
+      "limit": "Legfeljebb négy óra.",
       "open": "Megnyitás",
       "title": "Felvétel átírása"
     },
@@ -1745,7 +1749,7 @@
       "localMissing": "Ha ezen a számítógépen szeretne átírni, töltse le a beszédmodellt a Beállítások Diktálás részében.",
       "localMissingCloud": "Töltse le a beszédmodellt a Beállítások Diktálás részében, vagy írjon át a stella AI-jal.",
       "modelFailed": "A stella AI modelljét nem sikerült beolvasni, ezért a stella AI most nem tud átírni. Próbálja újra, vagy írja át ezen a számítógépen.",
-      "retainsData": "Kérjük, vegye figyelembe a(z) {provider} adatkezelési feltételeit.",
+      "retainsData": "{provider} a saját feltételei szerint tárolja a felvételt és az átiratot, a stella ellenőrzésén kívül. Ne küldjön bizalmas információkat vagy ügyféladatokat.",
       "thisComputer": "Ez a számítógép",
       "title": "Átírás ezzel",
       "useLocal": "A felvétel átírásához válassza ezt a számítógépet."

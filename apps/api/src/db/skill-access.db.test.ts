@@ -242,7 +242,7 @@ const TIER_RANK = {
 test("a team skill is seen, edited and deleted as its grants say", async () => {
   await assertProperty(
     "a team skill is seen, edited and deleted as its grants say",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(...ORGANIZATION_ROLE_NAMES),
       fc.constantFrom(...BINDINGS),
       fc.boolean(),

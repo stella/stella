@@ -28,6 +28,7 @@ import {
   nativeToolDescriptionKey,
   nativeToolLabelKey,
 } from "@/components/catalogue/native-tool-label";
+import type { CollectionSearch } from "@/components/collection-empty";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -76,12 +77,21 @@ type Row = {
   displayName: string;
   description: string | undefined;
 };
-type Country = { name: string; rows: Row[]; recommended: boolean };
+type Country = { name: string; rows: Row[]; pinned: boolean };
 
 const useToolGroups = (tools: readonly NativeTool[], query: string) => {
   const t = useTranslations();
   const format = useFormatter();
   const compare = compareByLocale(useFormattingLocale());
+  // Keep the whole country in place as switches save and the query refreshes.
+  const [pinned] = useState(
+    () =>
+      new Set(
+        tools
+          .filter((tool) => tool.enabled || tool.isRecommended)
+          .map((tool) => tool.recommendedJurisdictions[0]),
+      ),
+  );
   const countries = new Map<string, Country>();
   const shared: Row[] = [];
   for (const tool of tools) {
@@ -121,7 +131,7 @@ const useToolGroups = (tools: readonly NativeTool[], query: string) => {
     const group: Country = countries.get(code) ?? {
       name: country,
       rows: [],
-      recommended: tool.isRecommended,
+      pinned: pinned.has(code),
     };
     group.rows.push(row);
     countries.set(code, group);
@@ -133,7 +143,7 @@ const useToolGroups = (tools: readonly NativeTool[], query: string) => {
     compare(a.name, b.name),
   )) {
     group.rows.sort(byName);
-    if (group.recommended || query) {
+    if (group.pinned || query) {
       local.push(group);
     } else {
       other.push(group);
@@ -146,26 +156,11 @@ export const NativeToolsList = () => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
   const noticeId = useId();
-  const format = useFormatter();
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(search);
   const { activeOrganizationId } = useAuthenticatedUser();
   const view = queryView(useQuery(mcpConnectorsOptions(activeOrganizationId)));
   const canEdit = usePermissions({ organizationSettings: ["update"] });
-  const { local, shared, other } = useToolGroups(
-    view.type === "items" ? view.items.nativeTools : [],
-    query,
-  );
-  const count = other.reduce((sum, group) => sum + group.rows.length, 0);
-  const row = (item: Row) => (
-    <NativeToolRow
-      key={item.tool.slug}
-      {...item}
-      canEdit={canEdit}
-      noticeId={noticeId}
-    />
-  );
-
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -198,55 +193,90 @@ export const NativeToolsList = () => {
         <QueryViewFeedback view={view} />
       )}
       {view.type === "items" && (
-        <>
-          {local.map((group) => (
-            <SettingsSection key={group.name} title={group.name}>
-              {group.rows.map(row)}
-            </SettingsSection>
-          ))}
-          {(shared.length > 0 || count > 0) && (
-            <SettingsSection title={t("admin.toolHints.other")}>
-              {shared.map(row)}
-              {count > 0 && (
-                <SettingsPanel inset="flush">
-                  <Collapsible>
-                    <SettingsFoldTrigger
-                      label={t("admin.toolHints.more", {
-                        count: format.number(count),
-                      })}
-                    />
-                    <CollapsiblePanel hiddenUntilFound>
-                      {other.map((group) => (
-                        <section key={group.name}>
-                          <div className="text-muted-foreground px-4 pt-3">
-                            <Heading level={3} variant="note">
-                              {group.name}
-                            </Heading>
-                          </div>
-                          <ul>{group.rows.map(row)}</ul>
-                        </section>
-                      ))}
-                    </CollapsiblePanel>
-                  </Collapsible>
-                </SettingsPanel>
-              )}
-            </SettingsSection>
+        <NativeToolsRows
+          key={activeOrganizationId}
+          tools={view.items.nativeTools}
+          canEdit={canEdit}
+          noticeId={noticeId}
+          search={{
+            query,
+            onClear: () => setSearch(""),
+            field: searchFieldRef,
+          }}
+        />
+      )}
+    </>
+  );
+};
+
+const NativeToolsRows = ({
+  tools,
+  canEdit,
+  noticeId,
+  search,
+}: {
+  tools: readonly NativeTool[];
+  canEdit: boolean;
+  noticeId: string;
+  search: CollectionSearch;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const { local, shared, other } = useToolGroups(tools, search.query);
+  const count = other.reduce((sum, group) => sum + group.rows.length, 0);
+  const row = (item: Row) => (
+    <NativeToolRow
+      key={item.tool.slug}
+      {...item}
+      canEdit={canEdit}
+      noticeId={noticeId}
+    />
+  );
+
+  return (
+    <>
+      {local.map((group) => (
+        <SettingsSection key={group.name} title={group.name}>
+          {group.rows.map(row)}
+        </SettingsSection>
+      ))}
+      {(shared.length > 0 || count > 0) && (
+        <SettingsSection title={t("admin.toolHints.other")}>
+          {shared.map(row)}
+          {count > 0 && (
+            <SettingsPanel inset="flush">
+              <Collapsible>
+                <SettingsFoldTrigger
+                  label={t("admin.toolHints.more", {
+                    count: format.number(count),
+                  })}
+                />
+                <CollapsiblePanel hiddenUntilFound>
+                  {other.map((group) => (
+                    <section key={group.name}>
+                      <div className="text-muted-foreground px-4 pt-3">
+                        <Heading level={3} variant="note">
+                          {group.name}
+                        </Heading>
+                      </div>
+                      <ul>{group.rows.map(row)}</ul>
+                    </section>
+                  ))}
+                </CollapsiblePanel>
+              </Collapsible>
+            </SettingsPanel>
           )}
-          {!local.length && !shared.length && !count && (
-            <ul>
-              <CollectionEmpty
-                filters={null}
-                layout="list"
-                noRecords={t("common.noResults")}
-                search={{
-                  query,
-                  onClear: () => setSearch(""),
-                  field: searchFieldRef,
-                }}
-              />
-            </ul>
-          )}
-        </>
+        </SettingsSection>
+      )}
+      {!local.length && !shared.length && !count && (
+        <ul>
+          <CollectionEmpty
+            filters={null}
+            layout="list"
+            noRecords={t("common.noResults")}
+            search={search}
+          />
+        </ul>
       )}
     </>
   );

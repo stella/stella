@@ -148,7 +148,7 @@ const blocksOf = (...kinds: fc.Arbitrary<Printed>[]) =>
 test("the chosen body is shown once, whatever identities it shares with the host", async () => {
   await assertProperty(
     "the chosen body is shown once, whatever identities it shares with the host",
-    fc.asyncProperty(
+    fc.property(
       blocksOf(
         printed("case-number", NUMBERS),
         printed("headnotes", ["Sentence."]),

@@ -1098,7 +1098,7 @@ const ERROR_COMMAND = "##[error]";
 // Typed infrastructure annotations: detector crashes, installer stalls and
 // signals, and an E2E stack whose image pulls were rate limited.
 const INSTALL_INFRA_FAILURE =
-  /^kind=infra\s+class=(?:scope-detector|install-(?:stall|signal)|registry-pull|e2e-stack-rate-limited)\b/u;
+  /^kind=infra\s+class=(?:scope-detector|install-(?:stall|signal|transport)|registry-pull|e2e-stack-rate-limited)\b/u;
 const isInfraFailure = (message: string) =>
   INSTALL_INFRA_FAILURE.test(message) || REGISTRY_FAILURE.test(message);
 const GENERIC_PROCESS_EXIT =

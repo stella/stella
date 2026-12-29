@@ -65,7 +65,6 @@ const ReviewRow = ({
     file.status === "unchecked" ? t("unchecked") : format.list(names);
   return (
     <SkillAccessRow
-      flush
       below={
         expanded && (
           <div className="flex flex-col gap-2 pt-1 pb-3">

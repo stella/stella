@@ -116,6 +116,8 @@ type SaveMeta = {
   failureReport?: string;
   /** Set by `INLINE_FIELD_SAVE`. */
   draft?: string;
+  /** Revision a restored field can retry without another choice. */
+  draftRevision?: string | undefined;
 };
 
 declare module "@tanstack/react-query" {
@@ -321,6 +323,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // Any change to a task, its status included. A task is an entity: its own
     // queries and every entity collection, the matter's tasks and its
     // overview included, refresh.
+    changedEntity: "entityId",
+  },
+  createTaskLink: {
+    resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
   // A comment's readers refresh with its task's.

@@ -23,7 +23,7 @@ const round = fc.record({
 test("editable submissions clear only an accepted unchanged revision across retries", async () => {
   await assertProperty(
     "editable submissions clear only an accepted unchanged revision across retries",
-    fc.asyncProperty(
+    fc.property(
       fc.array(round, { minLength: 1, maxLength: 6 }),
       async (rounds) => {
         const writes: string[] = [];

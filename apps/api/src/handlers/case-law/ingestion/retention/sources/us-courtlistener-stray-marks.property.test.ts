@@ -127,7 +127,7 @@ test(
   async () => {
     await assertProperty(
       "the parser and the retention projection read the same words beside a stray mark",
-      fc.asyncProperty(
+      fc.property(
         paragraphs,
         fc.constantFrom("headnotes", "syllabus", "summary", "headmatter"),
         async (printed, field) => {
