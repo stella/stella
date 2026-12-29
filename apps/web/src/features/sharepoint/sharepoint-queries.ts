@@ -11,10 +11,7 @@ import {
   SHAREPOINT_ROOT_ITEM_ID,
 } from "@stll/api-contract/sharepoint";
 
-import {
-  readOnCurrentPage,
-  retryOnCurrentPage,
-} from "@/lib/account/read-on-current-page";
+import { readOnCurrentPage } from "@/lib/account/read-on-current-page";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -68,9 +65,8 @@ export const sharepointAccessOptions = ({
     queryOptions({
       queryKey: sharepointKeys.connection({ organizationId, userId }),
       ...(staleTime === undefined ? {} : { staleTime }),
-      retry: retryOnCurrentPage,
       queryFn: async ({ signal }): Promise<SharepointAccess> =>
-        await readOnCurrentPage(async (): Promise<SharepointAccess> => {
+        await readOnCurrentPage(signal, async (): Promise<SharepointAccess> => {
           const response = await api.sharepoint.connection.get({
             fetch: { signal },
           });

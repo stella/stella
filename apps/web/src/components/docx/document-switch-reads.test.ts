@@ -125,6 +125,7 @@ for (const status of [412, 503]) {
       expect(await read).toMatchObject([
         { status: "rejected", reason: { status } },
       ]);
+      expect(fetch).toHaveBeenCalledTimes(1);
     } finally {
       fetch.mockRestore();
       client.clear();
@@ -132,3 +133,77 @@ for (const status of [412, 503]) {
     }
   });
 }
+
+for (const [name, retry, attempts] of [
+  ["disabled", false, 1],
+  ["number", 1, 2],
+  ["predicate", (count: number) => count < 2, 3],
+  ["unset", undefined, 1],
+] as const) {
+  test(`an optional read respects the client's retry policy: ${name}`, async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { ...(retry === undefined ? {} : { retry }), retryDelay: 0 },
+      },
+    });
+    let requests = 0;
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          requests += 1;
+          return Response.json(
+            { code: "busy", message: "Busy" },
+            { status: 503 },
+          );
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    try {
+      for (const source of ["connection", "suggestions"]) {
+        requests = 0;
+        const read =
+          source === "connection"
+            ? client.query(sharepointAccessOptions(viewer))
+            : client.query(docxSuggestionsOptions(target));
+        expect(await Promise.allSettled([read])).toMatchObject([
+          { status: "rejected", reason: { status: 503 } },
+        ]);
+        expect(requests).toBe(attempts);
+      }
+    } finally {
+      fetch.mockRestore();
+      client.clear();
+    }
+  });
+}
+
+test("a late page refusal supersedes an earlier failure of the same fetch", async () => {
+  setPageHost(testPageHost());
+  claimPage(viewer);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: 2, retryDelay: 0 } },
+  });
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () => {
+        await sendPageMove(async () => Response.json({}));
+        return refusal(PAGE_MEMBER_CHANGED_CODE);
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  fetch.mockResolvedValueOnce(
+    Response.json({ message: "Busy" }, { status: 503 }),
+  );
+  try {
+    expect(
+      await Promise.allSettled([client.query(sharepointAccessOptions(viewer))]),
+    ).toEqual([{ status: "rejected", reason: expect.any(CancelledError) }]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    fetch.mockRestore();
+    client.clear();
+    setPageHost(null);
+  }
+});
