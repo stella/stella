@@ -1,5 +1,14 @@
 # @stll/workspace-ui
 
+## 0.30.3
+
+### Patch Changes
+
+- Updated dependencies [[`8061cce`](https://github.com/stella/stella/commit/8061cce589ca13df1935a1247584ea548270ee52), [`2185113`](https://github.com/stella/stella/commit/2185113b07079e1f3cb4e8b9f9bac2bf5829bb8f), [`354cb8e`](https://github.com/stella/stella/commit/354cb8e7c0838ae959c5090297995f959c22492b), [`8deee6a`](https://github.com/stella/stella/commit/8deee6a9fbb4fec438fd6c5db2ec2603124323ec), [`0239f23`](https://github.com/stella/stella/commit/0239f2338b3ecc1425a531d77d1d15ec8bbef955), [`4a7e9f7`](https://github.com/stella/stella/commit/4a7e9f751fa18c4fd44eb33d2ee7bd24390c8e5f), [`5960cfe`](https://github.com/stella/stella/commit/5960cfe77e9ac56b3acb16ed305fd6e7e26094bf), [`8779434`](https://github.com/stella/stella/commit/8779434589f8f16c104c9f3242423fb8c173a1ad), [`a275f59`](https://github.com/stella/stella/commit/a275f593fd1ec42e5dd5bad8581cb4cc6d1a4c38), [`b98312e`](https://github.com/stella/stella/commit/b98312e9744fa46af0f000bf5005498a7941167a)]:
+  - @stll/ui@0.140.0
+  - @stll/money@0.7.0
+  - @stll/calculations@0.1.10
+
 ## 0.30.2
 
 ### Patch Changes
