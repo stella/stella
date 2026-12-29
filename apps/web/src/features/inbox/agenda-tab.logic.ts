@@ -1,6 +1,7 @@
 import { INBOX_ITEM_TYPE } from "@stll/api-contract/inbox";
 
 import type { InspectorTab } from "@/components/inspector/inspector-store-types";
+import { hasTabDraft } from "@/components/inspector/tab-drafts";
 import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import type { AgendaOrigin } from "@/features/inbox/agenda-origin";
 import {
@@ -35,7 +36,8 @@ type AgendaTabsState = {
 };
 
 /** The tabs the next opened item takes the place of. Putting a tab in a group
- *  by hand keeps it. */
+ *  by hand keeps it, and so does unsaved input in this window: a tab list from
+ *  another window can still call the tab reused. */
 export const reusedAgendaTabIds = ({
   tabs,
   groupAssignments,
@@ -44,7 +46,8 @@ export const reusedAgendaTabIds = ({
     .filter(
       (tab) =>
         agendaOriginOf(tab)?.tab === AGENDA_TAB.REUSED &&
-        !Object.hasOwn(groupAssignments, tab.id),
+        !Object.hasOwn(groupAssignments, tab.id) &&
+        !hasTabDraft(tab.id),
     )
     .map((tab) => tab.id);
 

@@ -21,7 +21,10 @@ import { DatePickerPopover } from "@/components/workspaces/tasks/task-metadata";
 import { agendaItemTabId } from "@/features/inbox/agenda-tab.logic";
 import type { AgendaItemRef } from "@/features/inbox/agenda-tab.logic";
 import { ItemActions } from "@/features/inbox/components/item-actions";
-import type { ItemProps } from "@/features/inbox/components/item-actions";
+import type {
+  ItemProps,
+  TaskViewState,
+} from "@/features/inbox/components/item-actions";
 import { ItemDay, ItemReason } from "@/features/inbox/components/item-summary";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -49,6 +52,7 @@ type AgendaItemFooterProps = {
   /** The list the item was opened from. */
   list: InboxList;
   signal?: InboxSignalDetail;
+  taskView?: TaskViewState;
 };
 
 /**
@@ -59,6 +63,7 @@ export const AgendaItemFooter = ({
   item,
   list,
   signal,
+  taskView = "shown",
 }: AgendaItemFooterProps) => {
   const { activeOrganizationId, id } = useAuthenticatedUser();
   const calendar = useOrganizationToday();
@@ -110,7 +115,7 @@ export const AgendaItemFooter = ({
       {signal ? (
         <SignalDecision {...props} signal={signal} />
       ) : (
-        <ItemActions {...props} />
+        <ItemActions {...props} taskView={taskView} />
       )}
     </div>
   );
@@ -128,8 +133,8 @@ const SignalDecision = ({
   const work = signal.suggestions.find(
     (suggestion) => suggestion.kind === SUGGESTION_KIND.CREATE_TASK,
   );
-  const date =
-    chosen === undefined ? (work?.dueAt?.slice(0, 10) ?? null) : chosen;
+  const proposed = work?.dueAt?.slice(0, 10) ?? null;
+  const date = chosen ?? proposed;
   return (
     <>
       {work && canResolve && props.view === INBOX_LIST.NEEDS_YOU && (
@@ -145,7 +150,11 @@ const SignalDecision = ({
             labelledBy={dateId}
             value={date}
             hideClear={Boolean(work.dueAt)}
-            onChange={(dueDate) => updateTabDraft(tabId, { dueDate })}
+            onChange={(day) =>
+              updateTabDraft(tabId, {
+                dueDate: day === null || day === proposed ? undefined : day,
+              })
+            }
           />
         </div>
       )}

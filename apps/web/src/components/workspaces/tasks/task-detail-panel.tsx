@@ -83,6 +83,7 @@ import {
 } from "@/components/workspaces/tasks/task-metadata";
 import { TaskNameField } from "@/components/workspaces/tasks/task-name-field";
 import { SubtasksSection } from "@/components/workspaces/tasks/task-subtasks";
+import { UnsavedTaskText } from "@/components/workspaces/tasks/unsaved-task-text";
 import { env } from "@/env";
 import { AgendaItemFooter } from "@/features/inbox/components/agenda-item-footer";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -198,21 +199,69 @@ const taskMissing = (error: unknown) =>
 /** What the Agenda offers on a task opened from it. It reads the item itself:
  *  a task that fails to load can still be answered. */
 const TaskAgendaFooter = ({
-  isMissing,
+  query: { data, error },
   taskId,
 }: {
-  isMissing: boolean;
+  query: { data: unknown; error: unknown };
   taskId: string;
 }) => {
   const list = useInspectorTabsStore((s) => {
     const tab = s.tabs.find((item) => item.id === taskId);
     return tab?.type === "task" ? tab.agenda?.list : undefined;
   });
-  return list === undefined || isMissing ? null : (
+  return list === undefined || taskMissing(error) ? null : (
     <AgendaItemFooter
       item={{ type: INBOX_ITEM_TYPE.TASK, id: taskId }}
       list={list}
+      taskView={data === undefined && error !== null ? "failed" : "shown"}
     />
+  );
+};
+
+/** In place of a task that is gone or could not be read. */
+const UnreadTask = ({
+  onClose,
+  query,
+  taskId,
+}: {
+  onClose: () => void;
+  query: Parameters<typeof queryView>[0];
+  taskId: string;
+}) => {
+  const t = useTranslations();
+  const isMissing = taskMissing(query.error);
+  return (
+    <>
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-1 border-b px-2",
+          TOOLBAR_ROW_HEIGHT,
+        )}
+      >
+        <InspectorPhoneNavigation
+          className="-ms-1"
+          switcher={<InspectorTabSwitcherTrigger />}
+        />
+        <div className="text-muted-foreground flex-1 text-xs">
+          {isMissing ? (
+            t("tasks.notFound")
+          ) : (
+            <QueryViewFeedback view={queryView(query)} />
+          )}
+        </div>
+        <Button
+          aria-label={t("common.close")}
+          onClick={onClose}
+          size="icon-xs"
+          title={t("common.close")}
+          variant="ghost"
+        >
+          <XIcon className="size-3.5" />
+        </Button>
+      </div>
+      {isMissing && <UnsavedTaskText taskId={taskId} />}
+      <div className="flex-1" />
+    </>
   );
 };
 
@@ -688,11 +737,7 @@ const TaskDetailPanelContent = ({
   // One footer through loading and reading, by its key: a menu opened in it
   // stays open when the task arrives.
   const agendaFooter = (
-    <TaskAgendaFooter
-      isMissing={taskMissing(taskError)}
-      key="agenda-footer"
-      taskId={taskId}
-    />
+    <TaskAgendaFooter key="agenda-footer" query={taskQuery} taskId={taskId} />
   );
 
   if (creationStatus === "pending" || isLoading) {
@@ -730,37 +775,11 @@ const TaskDetailPanelContent = ({
     );
   }
 
-  if (!task) {
+  // Read before it was deleted, the task still sits in the cache.
+  if (!task || taskMissing(taskError)) {
     return (
       <div className="bg-background flex h-full min-w-0 flex-1 flex-col">
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1 border-b px-2",
-            TOOLBAR_ROW_HEIGHT,
-          )}
-        >
-          <InspectorPhoneNavigation
-            className="-ms-1"
-            switcher={<InspectorTabSwitcherTrigger />}
-          />
-          <div className="text-muted-foreground flex-1 text-xs">
-            {taskMissing(taskError) ? (
-              t("notFound")
-            ) : (
-              <QueryViewFeedback view={queryView(taskQuery)} />
-            )}
-          </div>
-          <Button
-            aria-label={tCommon("close")}
-            onClick={handleClose}
-            size="icon-xs"
-            title={tCommon("close")}
-            variant="ghost"
-          >
-            <XIcon className="size-3.5" />
-          </Button>
-        </div>
-        <div className="flex-1" />
+        <UnreadTask onClose={handleClose} query={taskQuery} taskId={taskId} />
         {agendaFooter}
       </div>
     );

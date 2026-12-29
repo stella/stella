@@ -10,7 +10,8 @@ import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
  */
 export type MarkdownDraftBase = "opened" | "newer";
 
-/** `saving`: sent and not answered yet, so the field need not open with it. */
+/** `saving`: sent and not answered yet. The field need not open with it, but
+ *  the text is unsaved until the server took it. */
 export type NameDraft = {
   status: "typing" | "saving";
   text: string;
@@ -27,8 +28,8 @@ export type TabDraft = {
   name?: NameDraft | undefined;
   workflowReason?: { text: string } | undefined;
   dismissReason?: string | undefined;
-  /** The day chosen for the work; null once it was cleared. */
-  dueDate?: string | null | undefined;
+  /** The day chosen for the work, where it differs from the proposed one. */
+  dueDate?: string | undefined;
 };
 
 type TabDrafts = Readonly<Record<string, TabDraft>>;
@@ -48,11 +49,10 @@ export const hasTabDraft = (tabId: string): boolean =>
   tabDraft(tabId) !== undefined;
 
 /**
- * Whether leaving loses words the person would have to write again. A sent
- * name is on its way, and a chosen day is one press to choose again.
+ * Whether leaving loses words the person would have to write again. A chosen
+ * day is one press to choose again.
  */
-const holdsText = ({ name, dueDate: _, ...text }: TabDraft): boolean =>
-  name?.status === "typing" ||
+const holdsText = ({ dueDate: _, ...text }: TabDraft): boolean =>
   Object.values(text).some((value) => value !== undefined);
 
 let releaseUnsavedWork: (() => void) | null = null;
@@ -100,7 +100,13 @@ export const updateTabDraft = (tabId: string, change: TabDraft) => {
     setDrafts({ ...drafts, [tabId]: draft });
     return;
   }
+  const leave = useTabDraftLeave.getState();
+  const isNameSaved = drafts[tabId]?.name?.status === "saving";
   retainDrafts((id) => id !== tabId);
+  // The question was about a name on its way; it arrived, so the tab closes.
+  if (isNameSaved && leave.type === "confirm" && leave.tabId === tabId) {
+    leave.proceed();
+  }
 };
 
 /** Cleans up after a tab the person agreed to close. */

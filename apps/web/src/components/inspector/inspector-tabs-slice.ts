@@ -1708,7 +1708,7 @@ export const closeTabsForDeletedEntities = (
       (tab.type === "pdf" &&
         deleted.has(tab.entityId) &&
         !hasMarkdownDraft(tab.id)) ||
-      (tab.type === "task" && deleted.has(tab.id)),
+      (tab.type === "task" && deleted.has(tab.id) && !hasTabDraft(tab.id)),
   );
 };
 

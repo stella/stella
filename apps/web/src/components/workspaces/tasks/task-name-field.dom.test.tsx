@@ -144,3 +144,26 @@ test("Escape takes a typed name back", async () => {
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(tabDraft(TAB)).toBeUndefined();
 });
+
+test("a tab closed while its new name is saved closes once the name is stored", async () => {
+  const { requestTabDraftLeave, useTabDraftLeave } =
+    await import("@/components/inspector/tab-drafts");
+  const answer = Promise.withResolvers<string | null>();
+  renderField(async () => await answer.promise);
+  fireEvent.keyDown(await editName("Reply to the claim"), { key: "Enter" });
+  let closed = 0;
+  requestTabDraftLeave({
+    tabId: TAB,
+    proceed: () => {
+      closed += 1;
+    },
+  });
+  expect(closed).toBe(0);
+  expect(useTabDraftLeave.getState().type).toBe("confirm");
+  await act(async () => {
+    answer.resolve(null);
+    await answer.promise;
+  });
+  expect(closed).toBe(1);
+  expect(useTabDraftLeave.getState().type).toBe("idle");
+});

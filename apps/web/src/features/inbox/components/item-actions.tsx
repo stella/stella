@@ -68,7 +68,11 @@ type Props = ItemProps & {
   onOpen?: () => void;
   chosen?: string | null;
   signal?: InboxSignalDetail;
+  /** `failed`: the task's own view has nothing to answer with. */
+  taskView?: TaskViewState;
 };
+
+export type TaskViewState = "shown" | "failed";
 
 const canDeferUntilTomorrow = (
   day: ItemProps["row"]["day"],
@@ -82,6 +86,7 @@ export const ItemActions = ({
   onOpen,
   chosen,
   signal,
+  taskView = "shown",
 }: Props) => {
   const t = useTranslations();
   const actions = useInboxActions(row);
@@ -167,7 +172,11 @@ export const ItemActions = ({
     if (task && workspaceId) {
       if (row.taskAction === "acknowledge") {
         // The open task asks for this itself, above its fields.
-        if (!onOpen && env.VITE_FEATURE_GOVERNED_WORKFLOW) {
+        if (
+          !onOpen &&
+          taskView === "shown" &&
+          env.VITE_FEATURE_GOVERNED_WORKFLOW
+        ) {
           return null;
         }
         return primary(

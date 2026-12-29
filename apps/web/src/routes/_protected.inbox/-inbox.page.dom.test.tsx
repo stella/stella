@@ -20,6 +20,8 @@ import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import type { InspectorTab } from "@/components/inspector/inspector-store-types";
+import { AGENDA_TAB } from "@/features/inbox/agenda-origin";
 import messages from "@/i18n/langs/en.json";
 import type { InboxItem, InboxSignalDetail } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
@@ -40,9 +42,9 @@ const { inboxCountOptions, inboxPageOptions, inboxSignalOptions } =
   await import("@/lib/inbox/queries");
 const { organizationSettingsKeys } =
   await import("@/queries/organization-settings-keys.logic");
-const { useInspectorTabsStore } =
+const { closeInspectorTabsForEntities, useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
-const { isInboxSignalViewPayload } =
+const { inboxSignalTabId, isInboxSignalViewPayload } =
   await import("@/features/inbox/signal-inspector.logic");
 const { SignalInspectorView } =
   await import("@/features/inbox/components/signal-inspector-view");
@@ -52,8 +54,15 @@ const { useAgendaPaneFocus } =
   await import("@/features/inbox/use-agenda-pane-focus");
 const { TaskNameField } =
   await import("@/components/workspaces/tasks/task-name-field");
-const { dropDraftsOfMissingTabs, useTabDraftLeave } =
-  await import("@/components/inspector/tab-drafts");
+const {
+  dropDraftsOfMissingTabs,
+  endTabDraftLeave,
+  tabDraft,
+  useTabDraftLeave,
+} = await import("@/components/inspector/tab-drafts");
+const { reconcileSharedInspectorTabs } =
+  await import("@/components/inspector/inspector-tabs-slice");
+const { myWorkKeys } = await import("@/lib/workspaces/queries/my-work");
 const { InboxPage } = await import("./-inbox.page");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000a001";
@@ -104,6 +113,9 @@ const waiting = [
   requestRow(NEXT_REQUEST, "Check the annex"),
 ];
 
+/** The proposed days; the last request has none. */
+const DUE: Readonly<Record<string, string>> = { [REQUEST]: "2027-03-12" };
+
 const signal = (id: string, title: string): InboxSignalDetail => ({
   id: toSafeId<"signal">(id),
   // The matter's link needs a router, which this page has none of.
@@ -129,7 +141,7 @@ const signal = (id: string, title: string): InboxSignalDetail => ({
       kind: SUGGESTION_KIND.CREATE_TASK,
       workspaceId: MATTER,
       name: title,
-      dueAt: "2027-03-12",
+      dueAt: DUE[id] ?? null,
     },
   ],
   assigneeUserId: null,
@@ -144,6 +156,15 @@ const signal = (id: string, title: string): InboxSignalDetail => ({
   updatedAt: "2027-03-01T12:00:00.000Z",
   waitsForComputerUntil: null,
 });
+
+/** The task name the server took last. */
+let storedName: string | undefined;
+const storeName = async (name: string): Promise<string | null> => {
+  storedName = name;
+  return await Promise.resolve(null);
+};
+/** How the server answers a new task name: why it was refused, or null. */
+let answerRename = storeName;
 
 /** The pane as the shell mounts it, over the signal view, task name and
  *  footer. */
@@ -166,7 +187,7 @@ const Inspector = () => {
             autoEdit={false}
             key={tab.id}
             name={task.title}
-            onRename={async () => await Promise.resolve(null)}
+            onRename={async (name) => await answerRename(name)}
             tabId={tab.id}
             updatedAt={task.updatedAt}
           />
@@ -320,6 +341,9 @@ const openTabs = () => useInspectorTabsStore.getState().tabs.length;
 
 const reset = () => {
   cleanup();
+  storedName = undefined;
+  answerRename = storeName;
+  endTabDraftLeave();
   dropDraftsOfMissingTabs(new Set());
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   globalThis.fetch = originalFetch;
@@ -474,8 +498,7 @@ test("the actions of an item answered elsewhere go once that is known", async ()
   fireEvent.click(row("File the reply"));
   expect(inspector().getByRole("button", { name: "Done" })).toBeTruthy();
   answerElsewhere(TASK);
-  await client.invalidateQueries({ queryKey: ["my-work"] });
-  await client.invalidateQueries();
+  await client.invalidateQueries({ queryKey: myWorkKeys.all });
   await waitFor(() =>
     expect(inspector().queryByRole("button", { name: "Done" }) === null).toBe(
       true,
@@ -552,16 +575,113 @@ const typedInFront = () => {
   return name ? name.value : openReason().textContent;
 };
 
+/** The field the day of the request in front is typed into. */
+const dayField = () =>
+  inspector().getByRole<HTMLInputElement>("textbox", {
+    name: messages.inbox.personal.optionalDate,
+  });
+const typeDay = (value: string) => {
+  fireEvent.focus(dayField());
+  fireEvent.change(dayField(), { target: { value } });
+  fireEvent.blur(dayField());
+};
+
+/** The tabs as a window reports them that saw no typing. */
+const asSeenElsewhere = (tabs: readonly InspectorTab[]): InspectorTab[] =>
+  tabs.map((tab) =>
+    tab.type === "task" && tab.agenda
+      ? { ...tab, agenda: { ...tab.agenda, tab: AGENDA_TAB.REUSED } }
+      : tab,
+  );
+const hearFromElsewhere = () => {
+  const { getState, setState } = useInspectorTabsStore;
+  act(() =>
+    setState(
+      reconcileSharedInspectorTabs(
+        getState(),
+        asSeenElsewhere(getState().tabs),
+      ),
+    ),
+  );
+};
+
+/** Types over the name of the task in front. */
+const typeName = (value: string) => {
+  const edit = inspector().queryByRole("button", { name: "File the reply" });
+  if (edit) {
+    fireEvent.click(edit);
+  }
+  fireEvent.change(
+    inspector().getByRole("textbox", { name: messages.common.name }),
+    { target: { value } },
+  );
+};
+
+test("a cleared day leaves nothing that keeps the tab", () => {
+  showAgenda();
+  fireEvent.click(row("Check the annex"));
+  const tabId = inboxSignalTabId(NEXT_REQUEST);
+  typeDay("2027-04-01");
+  expect(tabDraft(tabId)?.dueDate).toBe("2027-04-01");
+  typeDay("");
+  expect(tabDraft(tabId)).toBeUndefined();
+});
+
+test("typed text keeps its tab whatever another window says of it", () => {
+  showAgenda();
+  fireEvent.click(row("File the reply"));
+  typeName("reply to the claim");
+  hearFromElsewhere();
+  const tab = useInspectorTabsStore.getState().tabs.at(0);
+  expect(tab?.type === "task" && tab.agenda?.tab).toBe(AGENDA_TAB.REUSED);
+  fireEvent.click(row("Answer the client"));
+  expect(openTabs()).toBe(2);
+  expect(useTabDraftLeave.getState().type).toBe("idle");
+});
+
+test("a deleted task keeps its tab while something is typed into it", () => {
+  showAgenda();
+  fireEvent.click(row("File the reply"));
+  typeName("reply to the claim");
+  act(() => closeInspectorTabsForEntities([TASK]));
+  expect(openTabs()).toBe(1);
+  expect(typedInFront()).toBe("reply to the claim");
+});
+
+// Opening and typing come often, so that most sequences have text to lose.
 const step = fc.oneof(
-  fc.record({ type: fc.constant("open"), row: fc.nat(2) }),
-  fc.record({
-    type: fc.constant("type"),
-    text: fc.stringMatching(/^[a-z]{3,8}$/u),
-  }),
-  fc.constant({ type: "escape" as const }),
-  fc.constant({ type: "answer" as const }),
-  fc.constant({ type: "resize" as const }),
+  {
+    weight: 4,
+    arbitrary: fc.record({ type: fc.constant("open"), row: fc.nat(2) }),
+  },
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      type: fc.constant("type"),
+      text: fc.stringMatching(/^[a-z]{3,8}$/u),
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      type: fc.constantFrom(
+        "escape",
+        "answer",
+        "resize",
+        "elsewhere",
+        "refusedClose",
+        "clearDay",
+        "deleted",
+      ),
+    }),
+  },
 );
+
+/** Text in the task, for what could take its tab to follow. */
+const TYPED_TASK = [
+  { type: "open", row: 0 },
+  { type: "type", text: "reply" },
+] as const;
 
 test("text typed into an Agenda item stays reachable until it is sent", async () => {
   await assertProperty(
@@ -597,27 +717,32 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
                 break;
               }
               if (item.id === TASK) {
-                const edit = inspector().queryByRole("button", {
-                  name: "File the reply",
+                typeName(next.text);
+              } else if (
+                inspector().queryByRole("button", { name: "Dismiss" })
+              ) {
+                fireEvent.change(openReason(), {
+                  target: { value: next.text },
                 });
-                if (edit) {
-                  fireEvent.click(edit);
-                }
+              } else {
+                break;
               }
-              const field =
-                item.id === TASK
-                  ? inspector().getByRole("textbox", {
-                      name: messages.common.name,
-                    })
-                  : inspector().queryByRole("button", { name: "Dismiss" }) &&
-                    openReason();
-              if (field) {
-                fireEvent.change(field, { target: { value: next.text } });
-                typed.set(item.id, next.text);
+              typed.set(item.id, next.text);
+              if (item.id === TASK) {
+                storedName = undefined;
               }
               break;
             }
             case "escape":
+              // In the name, Escape is how the reader takes the edit back.
+              if (
+                document.activeElement ===
+                inspector().queryByRole("textbox", {
+                  name: messages.common.name,
+                })
+              ) {
+                typed.delete(TASK);
+              }
               fireEvent.keyDown(document.activeElement ?? document.body, {
                 key: "Escape",
               });
@@ -645,6 +770,47 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
               pane = pane === "loaded" ? "phone" : "loaded";
               showPane(pane);
               break;
+            case "elsewhere":
+              hearFromElsewhere();
+              break;
+            case "refusedClose": {
+              const field =
+                item?.id === TASK &&
+                inspector().queryByRole("textbox", {
+                  name: messages.common.name,
+                });
+              if (!field || !typed.has(TASK)) {
+                break;
+              }
+              const answer = Promise.withResolvers<string | null>();
+              answerRename = async () => await answer.promise;
+              fireEvent.keyDown(field, { key: "Enter" });
+              act(() => store.getState().closeTab(TASK));
+              await act(async () => {
+                answer.resolve("Changed meanwhile");
+                await answer.promise;
+              });
+              answerRename = storeName;
+              // The reader stays with the text the question was about.
+              expect(useTabDraftLeave.getState().type).toBe("confirm");
+              act(endTabDraftLeave);
+              break;
+            }
+            case "clearDay":
+              if (
+                item?.id === NEXT_REQUEST &&
+                inspector().queryByRole("button", { name: "Accept" })
+              ) {
+                typeDay("2027-04-01");
+                typeDay("");
+                expect(
+                  tabDraft(inboxSignalTabId(item.id))?.dueDate,
+                ).toBeUndefined();
+              }
+              break;
+            case "deleted":
+              act(() => closeInspectorTabsForEntities([TASK]));
+              break;
             default:
               next satisfies never;
           }
@@ -652,6 +818,10 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
         // Nothing the reader did asked to close a tab, so nothing asks back.
         expect(useTabDraftLeave.getState().type).toBe("idle");
         for (const [id, text] of typed) {
+          // Leaving the name saves it, and saved text is not lost.
+          if (id === TASK && storedName === text) {
+            continue;
+          }
           const tab = store
             .getState()
             .tabs.find((open) => open.id.endsWith(id));
@@ -663,6 +833,13 @@ test("text typed into an Agenda item stays reachable until it is sent", async ()
         }
       },
     ),
-    { numRuns: 30 },
+    {
+      numRuns: 60,
+      examples: [
+        [[...TYPED_TASK, { type: "elsewhere" }, { type: "open", row: 1 }]],
+        [[...TYPED_TASK, { type: "refusedClose" }]],
+        [[...TYPED_TASK, { type: "deleted" }]],
+      ],
+    },
   );
 }, 60_000); // timeout: each run mounts the page and answers over a fake server
