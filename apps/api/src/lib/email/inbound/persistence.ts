@@ -591,6 +591,7 @@ export const createInboundMailPersistence =
           return outcome;
         }
         for (const [index, completion] of filed.completions.entries()) {
+          // db-await-in-loop: at most two records, the original and its covering, in this order so a retry resumes at the missing attachments
           const finished = await finishCorrespondenceAttachments({
             correspondenceId: completion.id,
             scope: completion.scope,
