@@ -39,10 +39,21 @@ destination=''
 merge=false
 while (($# > 0)); do
   case "$1" in
-    --name) (($# >= 2)) || usage; name=$2; shift 2 ;;
-    --pattern) (($# >= 2)) || usage; pattern=$2; shift 2 ;;
-    --path) (($# >= 2)) || usage; destination=$2; shift 2 ;;
-    --merge) merge=true; shift ;;
+    --name)
+      (($# >= 2)) || usage
+      name=$2; shift 2
+      ;;
+    --pattern)
+      (($# >= 2)) || usage
+      pattern=$2; shift 2
+      ;;
+    --path)
+      (($# >= 2)) || usage
+      destination=$2; shift 2
+      ;;
+    --merge)
+      merge=true; shift
+      ;;
     *) usage ;;
   esac
 done
@@ -59,7 +70,7 @@ fi
 
 bounds_setting=${ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS:-60 120 180}
 pauses_setting=${ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS-5 15}
-read -ra bounds <<< "$bounds_setting"
+read -ra bounds <<<"$bounds_setting"
 if ((${#bounds[@]} == 0)); then bounds=(''); fi
 for bound in "${bounds[@]}"; do
   if [[ ! "$bound" =~ ^[1-9][0-9]*$ ]]; then
@@ -68,7 +79,7 @@ for bound in "${bounds[@]}"; do
   fi
 done
 pauses=()
-read -ra pauses <<< "$pauses_setting"
+read -ra pauses <<<"$pauses_setting"
 for pause in ${pauses[@]+"${pauses[@]}"}; do
   if [[ ! "$pause" =~ ^[0-9]+$ ]]; then
     echo "ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS must be space-separated whole numbers of seconds, got '$pauses_setting'" >&2
@@ -194,13 +205,13 @@ run_attempt() {
 # Reject links and special nodes before flattening or writing any destination.
 validate_source() {
   local source=$1 manifest=$2 entry
-  find "$source" -print0 > "$manifest" || return 1
+  find "$source" -print0 >"$manifest" || return 1
   while IFS= read -r -d '' entry; do
     if [[ -L "$entry" || ! -d "$entry" && ! -f "$entry" ]]; then
       annotate_error "Artifact download for $label in $run_label contains a symlink or special node"
       return 1
     fi
-  done < "$manifest"
+  done <"$manifest"
 }
 
 # Each artifact keeps a directory even when a pattern resolves to one match.
@@ -214,7 +225,7 @@ merge_artifacts() (
       annotate_error "Artifact download for $label in $run_label has a non-directory artifact root"
       return 1
     fi
-    find "$artifact" -mindepth 1 -print0 > "$staging/merge-nodes" || return 1
+    find "$artifact" -mindepth 1 -print0 >"$staging/merge-nodes" || return 1
     while IFS= read -r -d '' entry; do
       relative=${entry#"$artifact/"}
       output="$target/$relative"
@@ -228,7 +239,7 @@ merge_artifacts() (
         mkdir -p "${output%/*}" || return 1
         cp -p "$entry" "$output" || return 1
       fi
-    done < "$staging/merge-nodes"
+    done <"$staging/merge-nodes"
   done
 )
 
@@ -255,7 +266,7 @@ validate_destination() {
       return 1
     fi
     if [[ -f "$target" ]]; then
-      find "$target" -prune -type f -links +1 -print0 > "$staging/target-links" || return 1
+      find "$target" -prune -type f -links +1 -print0 >"$staging/target-links" || return 1
       if [[ -s "$staging/target-links" ]]; then
         annotate_error "Artifact download destination contains an affected hardlink"
         return 1
@@ -265,7 +276,7 @@ validate_destination() {
       annotate_error "Artifact download destination has a file/directory type conflict"
       return 1
     fi
-  done < "$manifest"
+  done <"$manifest"
 }
 
 case "$destination" in
@@ -296,8 +307,8 @@ if [[ -n "$pattern" ]]; then
         pattern_empty=false
         break
       fi
-    done <<< "$listed"
-  elif (( (listing_status == 124 || listing_status == 137) && SECONDS - listing_started >= listing_seconds )); then
+    done <<<"$listed"
+  elif (((listing_status == 124 || listing_status == 137) && SECONDS - listing_started >= listing_seconds)); then
     echo "Listing the artifacts of $run_label timed out; downloading $label anyway." >&2
   else
     annotate_error "Artifact listing failed for $label in $run_label (exit code $listing_status)"
@@ -343,7 +354,7 @@ validate_destination "$staging/completed-nodes"
 files=0
 while IFS= read -r -d '' entry; do
   [[ ! -f "$entry" ]] || files=$((files + 1))
-done < "$staging/completed-nodes"
+done <"$staging/completed-nodes"
 kib=$(du -sk "$completed" | awk '{ print $1 }')
 
 # Existing directories are validated overlays, not a whole-tree atomic swap.
