@@ -258,7 +258,9 @@ export const MattersToolbar = ({
         <SearchField
           aria-label={t("common.search")}
           clearLabel={t("common.clearSearch")}
-          groupClassName="w-full min-w-0 @max-lg/matters:not-focus-within:[&_input]:opacity-0 @max-lg/matters:not-focus-within:[&_[data-align=inline-end]]:hidden"
+          // Narrow, the field is a magnifier button: the input lies unseen over
+          // the whole of it, so a tap anywhere on the icon lands on the input.
+          groupClassName="w-full min-w-0 @max-lg/matters:not-focus-within:[&_input]:absolute @max-lg/matters:not-focus-within:[&_input]:inset-0 @max-lg/matters:not-focus-within:[&_input]:size-full @max-lg/matters:not-focus-within:[&_input]:opacity-0 @max-lg/matters:not-focus-within:[&_[data-align=inline-end]]:hidden"
           title={t("common.search")}
           onKeyDown={(event) => {
             if (event.key === "Escape" && search === "") {
