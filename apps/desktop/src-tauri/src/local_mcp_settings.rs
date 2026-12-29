@@ -295,12 +295,7 @@ pub fn local_mcp_rotate_token(
 }
 
 #[tauri::command]
-pub fn local_mcp_copy_config(
-  app: AppHandle,
-  window: WebviewWindow,
-) -> Result<(), String> {
-  use tauri_plugin_clipboard_manager::ClipboardExt;
-
+pub fn local_mcp_copy_config(window: WebviewWindow) -> Result<(), String> {
   require_settings_window(&window)?;
   let policy = managed_policy::current();
   let namespace = require_live_namespace()?;
@@ -311,7 +306,7 @@ pub fn local_mcp_copy_config(
     );
   };
   let text = format_config_snippet(&current_executable_path(), token)?;
-  app.clipboard().write_text(text).map_err(with_cause_logged(
+  crate::clipboard::write_plain_text(text).map_err(with_cause_logged(
     "Could not copy local MCP config to clipboard",
   ))
 }
