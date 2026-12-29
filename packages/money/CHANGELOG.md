@@ -1,5 +1,11 @@
 # @stll/money
 
+## 0.7.0
+
+### Minor Changes
+
+- [#13199](https://github.com/stella/stella/pull/13199) [`a275f59`](https://github.com/stella/stella/commit/a275f593fd1ec42e5dd5bad8581cb4cc6d1a4c38) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the `@stll/money/display` entry with `formatMoneyCents`.
+
 ## 0.6.0
 
 ### Minor Changes
