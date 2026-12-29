@@ -727,6 +727,7 @@
     "customer": "Vevő",
     "documentTitle": "{documentType, select, invoice {Számla} creditNote {Jóváíró számla} debitNote {Terhelési értesítő} advance {Előlegszámla} other {Egyéb bizonylat}}",
     "documentTitleNumbered": "{documentType, select, invoice {Számla: {number}} creditNote {Jóváíró számla: {number}} debitNote {Terhelési értesítő: {number}} advance {Előlegszámla: {number}} other {Bizonylat: {number}}}",
+    "dueOn": "Fizetési határidő: {date}",
     "exemptionReason": "Mentesség oka",
     "formatVersion": "{format}, {version} verzió",
     "grossTotal": "Bruttó végösszeg",

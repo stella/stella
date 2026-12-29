@@ -727,6 +727,7 @@
     "customer": "Kunde",
     "documentTitle": "{documentType, select, invoice {Rechnung} creditNote {Gutschrift} debitNote {Belastungsanzeige} advance {Anzahlungsrechnung} other {Sonstiger Beleg}}",
     "documentTitleNumbered": "{documentType, select, invoice {Rechnung {number}} creditNote {Gutschrift {number}} debitNote {Belastungsanzeige {number}} advance {Anzahlungsrechnung {number}} other {Beleg {number}}}",
+    "dueOn": "Fällig am {date}",
     "exemptionReason": "Befreiungsgrund",
     "formatVersion": "{format}, Version {version}",
     "grossTotal": "Gesamtbetrag inkl. USt.",

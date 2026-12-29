@@ -727,6 +727,7 @@
     "customer": "Pirkėjas",
     "documentTitle": "{documentType, select, invoice {Sąskaita faktūra} creditNote {Kreditinė sąskaita faktūra} debitNote {Debetinė sąskaita faktūra} advance {Išankstinė sąskaita faktūra} other {Kitas dokumentas}}",
     "documentTitleNumbered": "{documentType, select, invoice {Sąskaita faktūra {number}} creditNote {Kreditinė sąskaita faktūra {number}} debitNote {Debetinė sąskaita faktūra {number}} advance {Išankstinė sąskaita faktūra {number}} other {Dokumentas {number}}}",
+    "dueOn": "Apmokėti iki {date}",
     "exemptionReason": "Atleidimo priežastis",
     "formatVersion": "{format}, versija {version}",
     "grossTotal": "Iš viso su PVM",

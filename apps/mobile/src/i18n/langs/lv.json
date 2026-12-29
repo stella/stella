@@ -727,6 +727,7 @@
     "customer": "Pircējs",
     "documentTitle": "{documentType, select, invoice {Rēķins} creditNote {Kredītrēķins} debitNote {Debetrēķins} advance {Avansa rēķins} other {Cits dokuments}}",
     "documentTitleNumbered": "{documentType, select, invoice {Rēķins {number}} creditNote {Kredītrēķins {number}} debitNote {Debetrēķins {number}} advance {Avansa rēķins {number}} other {Dokuments {number}}}",
+    "dueOn": "Apmaksas termiņš {date}",
     "exemptionReason": "Atbrīvojuma iemesls",
     "formatVersion": "{format}, versija {version}",
     "grossTotal": "Kopā ar PVN",
