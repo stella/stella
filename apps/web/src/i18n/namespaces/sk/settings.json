@@ -709,7 +709,6 @@
       "mcpSetupHint": "Pridajte adresu ako vlastný konektor v Claude, Cursore alebo inom MCP klientovi, potom sa prihláste a schváľte prístup.",
       "mcpTitle": "Server MCP",
       "mcpUrlLabel": "Adresa URL servera",
-      "organizationLock": "Nastavuje vaša organizácia",
       "privateCredentialOnly": "Iba súkromné prihlasovacie údaje",
       "restricted": "Vaša kancelária umožňuje pripojiť aplikácie len vybraným členom. Požiadajte správcu.",
       "searchPlaceholder": "Hľadať pripojenia",

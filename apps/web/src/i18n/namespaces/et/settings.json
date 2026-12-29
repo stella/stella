@@ -709,7 +709,6 @@
       "mcpSetupHint": "Lisa URL kohandatud konnektorina Claude'is, Cursoris või muus MCP-kliendis, seejärel logi sisse ja kinnita juurdepääs.",
       "mcpTitle": "MCP-server",
       "mcpUrlLabel": "Serveri URL",
-      "organizationLock": "Määrab teie organisatsioon",
       "privateCredentialOnly": "Ainult privaatne mandaat",
       "restricted": "Teie büroos saavad rakendusi ühendada ainult valitud liikmed. Pöörduge administraatori poole.",
       "searchPlaceholder": "Otsi ühendusi",

@@ -709,7 +709,6 @@
       "mcpSetupHint": "Pridėkite URL kaip pasirinktinę jungtį Claude, Cursor ar kitame MCP kliente, tada prisijunkite ir patvirtinkite prieigą.",
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Serverio URL",
-      "organizationLock": "Nustato jūsų organizacija",
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
       "restricted": "Jūsų kontoroje programas gali prijungti tik pasirinkti nariai. Kreipkitės į administratorių.",
       "searchPlaceholder": "Ieškoti ryšių",

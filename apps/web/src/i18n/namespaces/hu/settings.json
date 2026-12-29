@@ -709,7 +709,6 @@
       "mcpSetupHint": "Add hozzá az URL-t egyéni csatlakozóként a Claude-ban, a Cursorban vagy más MCP-kliensben, majd jelentkezz be és hagyd jóvá a hozzáférést.",
       "mcpTitle": "MCP-szerver",
       "mcpUrlLabel": "Szerver URL-je",
-      "organizationLock": "A szervezet állítja be",
       "privateCredentialOnly": "Csak privát hitelesítő adat",
       "restricted": "Az irodában csak a kijelölt tagok csatlakoztathatnak alkalmazásokat. Forduljon a rendszergazdához.",
       "searchPlaceholder": "Kapcsolatok keresése",

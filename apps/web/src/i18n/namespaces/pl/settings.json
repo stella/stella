@@ -709,7 +709,6 @@
       "mcpSetupHint": "Dodaj adres jako własny konektor w Claude, Cursorze lub innym kliencie MCP, a następnie zaloguj się i zatwierdź dostęp.",
       "mcpTitle": "Serwer MCP",
       "mcpUrlLabel": "Adres URL serwera",
-      "organizationLock": "Ustawienie organizacji",
       "privateCredentialOnly": "Tylko prywatne dane dostępowe",
       "restricted": "Tylko wybrani członkowie kancelarii mogą łączyć aplikacje. Poproś administratora o dostęp.",
       "searchPlaceholder": "Szukaj połączeń",

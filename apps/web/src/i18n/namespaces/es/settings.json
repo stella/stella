@@ -709,7 +709,6 @@
       "mcpSetupHint": "Añade una URL como conector personalizado en Claude, Cursor u otro cliente MCP, inicia sesión y aprueba el acceso.",
       "mcpTitle": "Servidor MCP",
       "mcpUrlLabel": "URL del servidor",
-      "organizationLock": "Lo define tu organización",
       "privateCredentialOnly": "Solo credencial privada",
       "restricted": "Tu despacho solo permite conectar aplicaciones a determinados miembros. Consulta con un administrador.",
       "searchPlaceholder": "Buscar conexiones",

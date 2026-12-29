@@ -53,7 +53,7 @@ export const LawSuggestionsOnComputerGroup = () => {
   ): string | undefined => {
     switch (note) {
       case "organization_off":
-        return t("settings.connections.organizationLock");
+        return t("admin.toolHints.setByOrganization");
       case "agents_off":
         return t("settings.account.betaRequiresFeatures", {
           features: t("settings.account.betaLocalAgents"),

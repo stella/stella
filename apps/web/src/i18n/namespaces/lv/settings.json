@@ -709,7 +709,6 @@
       "mcpSetupHint": "Pievienojiet URL kā pielāgotu savienotāju rīkā Claude, Cursor vai citā MCP klientā, pēc tam piesakieties un apstipriniet piekļuvi.",
       "mcpTitle": "MCP serveris",
       "mcpUrlLabel": "Servera URL",
-      "organizationLock": "Nosaka jūsu organizācija",
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",
       "restricted": "Jūsu birojs ļauj savienot lietotnes tikai izvēlētiem dalībniekiem. Sazinieties ar administratoru.",
       "searchPlaceholder": "Meklēt savienojumus",

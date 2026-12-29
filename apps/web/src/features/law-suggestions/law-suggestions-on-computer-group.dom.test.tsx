@@ -48,7 +48,7 @@ const { LawSuggestionsOnComputerGroup } =
   await import("./law-suggestions-on-computer-group");
 
 const text = messages.lawSuggestionsOnComputer;
-const ORGANIZATION_OFF = messages.settings.connections.organizationLock;
+const ORGANIZATION_OFF = messages.admin.toolHints.setByOrganization;
 const AGENTS_OFF = messages.settings.account.betaRequiresFeatures.replace(
   "{features}",
   () => messages.settings.account.betaLocalAgents,

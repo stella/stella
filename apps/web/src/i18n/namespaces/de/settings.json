@@ -709,7 +709,6 @@
       "mcpSetupHint": "Fügen Sie eine URL als benutzerdefinierten Connector in Claude, Cursor oder einem anderen MCP-Client hinzu, melden Sie sich an und bestätigen Sie den Zugriff.",
       "mcpTitle": "MCP-Server",
       "mcpUrlLabel": "Server-URL",
-      "organizationLock": "Von Ihrer Organisation festgelegt",
       "privateCredentialOnly": "Nur private Zugangsdaten",
       "restricted": "In Ihrer Kanzlei können nur ausgewählte Mitglieder Apps verbinden. Fragen Sie einen Administrator.",
       "searchPlaceholder": "Verbindungen durchsuchen",

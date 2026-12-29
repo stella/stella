@@ -6978,7 +6978,6 @@
   "settings.connections.mcpSetupHint": "Add a URL as a custom connector in Claude, Cursor or another MCP client, then sign in and approve access.",
   "settings.connections.mcpTitle": "MCP server",
   "settings.connections.mcpUrlLabel": "Server URL",
-  "settings.connections.organizationLock": "Set by your organization",
   "settings.connections.privateCredentialOnly": "Private credential only",
   "settings.connections.restricted": "Your firm lets only chosen members connect apps. Ask an admin.",
   "settings.connections.searchPlaceholder": "Search connections",
