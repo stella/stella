@@ -2553,8 +2553,13 @@ fn keep_capturing<S>(
         active_stream = Some(reopened);
         watch = StallWatch::new(now(), buffers);
       }
-      BridgeOutcome::Stopped if signals.pause_requested.get() => continue,
-      BridgeOutcome::Stopped => break,
+      BridgeOutcome::Stopped => {
+        // A pause interrupts recovery too. The next iteration acknowledges
+        // it and waits for Resume with no stream open.
+        if !signals.pause_requested.get() {
+          break;
+        }
+      }
       BridgeOutcome::Lost => {
         tracing::warn!(
           reopens,
