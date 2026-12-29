@@ -35,6 +35,8 @@ actual.toMatchObject({ file: new File(["a"], "a.txt") });
 actual.toMatchObject({ done: Promise.resolve(1) });
 // @ts-expect-error in a nested object or a list as well
 actual.toMatchObject({ rows: [{ id: "a", at: new Date(0) }] });
+// @ts-expect-error a field of any type does not hide the date beside it
+actual.toMatchObject({ id: expect.anything(), at: new Date(0) });
 
 actual.toMatchObject({
   id: "a",

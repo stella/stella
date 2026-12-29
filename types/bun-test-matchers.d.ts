@@ -10,58 +10,55 @@ import "bun:test";
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
 
-type IgnoredKind<T> = T extends Date
-  ? "Date"
-  : T extends ReadonlyMap<unknown, unknown>
-    ? "Map"
-    : T extends ReadonlySet<unknown>
-      ? "Set"
-      : T extends RegExp
-        ? "RegExp"
-        : T extends ArrayBuffer | SharedArrayBuffer | DataView
-          ? "bytes"
-          : T extends Headers | URLSearchParams | FormData
-            ? "Headers, URLSearchParams or FormData"
-            : T extends Request | Response | Blob
-              ? "the body or headers of a Request, Response or Blob"
-              : T extends Promise<unknown>
-                ? "Promise"
-                : T extends Error
-                  ? // A plain object with a name and a message is compared.
-                    "stack" extends keyof T
-                    ? "Error"
-                    : never
-                  : never;
+type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
-type Leaf =
-  | string
-  | number
-  | bigint
-  | boolean
-  | symbol
-  | null
-  | undefined
-  | URL
-  | ArrayBufferView
-  | ((...args: never[]) => unknown);
+type Ignored =
+  | Date
+  | ReadonlyMap<unknown, unknown>
+  | ReadonlySet<unknown>
+  | RegExp
+  | ArrayBuffer
+  | SharedArrayBuffer
+  | DataView
+  | Headers
+  | URLSearchParams
+  | FormData
+  | Request
+  | Response
+  | Blob
+  | Promise<unknown>;
 
+type Compared = URL | ArrayBufferView | ((...args: never[]) => unknown);
+
+// The first parts of an expected value that are not compared. Primitives leave
+// first: most fields are one, and every step here runs for each field of every
+// `toMatchObject` in the tests.
 // Six levels: further down, the types of a library's own objects (a schema)
 // hold maps that no expected value names.
-type IgnoredWithin<T, Depth extends 0[] = []> = Depth["length"] extends 6
-  ? never
-  : IsAny<T> extends true
+type IgnoredWithin<T, Depth extends 0[] = []> =
+  IsAny<T> extends true
     ? never
-    : [IgnoredKind<T>] extends [never]
-      ? T extends Leaf
+    : T extends Primitive
+      ? never
+      : Depth["length"] extends 6
         ? never
-        : T extends readonly (infer Item)[]
-          ? IgnoredWithin<Item, [...Depth, 0]>
-          : T extends object
-            ? {
-                [Key in keyof T]-?: IgnoredWithin<T[Key], [...Depth, 0]>;
-              }[keyof T]
-            : never
-      : IgnoredKind<T>;
+        : T extends Ignored
+          ? T
+          : T extends Error
+            ? // A plain object with a name and a message is compared.
+              "stack" extends keyof T
+              ? T
+              : IgnoredInFields<T, Depth>
+            : T extends Compared
+              ? never
+              : T extends readonly (infer Item)[]
+                ? IgnoredWithin<Item, [...Depth, 0]>
+                : IgnoredInFields<T, Depth>;
+
+// Field by field: in a union of all fields, one `any` would hide the others.
+type IgnoredInFields<T, Depth extends 0[]> = {
+  [Key in keyof T]-?: IgnoredWithin<T[Key], [...Depth, 0]>;
+}[keyof T];
 
 declare module "bun:test" {
   interface Matchers<T> {
