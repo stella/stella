@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
@@ -14,8 +13,6 @@ import {
   type KeyTermKind,
   keyTermRanges,
   type MarkedSegment,
-  PHRASE_MATCHER_CACHE_CAPACITY,
-  phraseMatcher,
   phraseRanges,
   resolveMarkedSegments,
   splitClauseLabel,
@@ -431,27 +428,4 @@ test("phrase whitespace agrees with JavaScript across the BMP", () => {
     }
   }
   expect(actualWhitespace).toEqual(expectedWhitespace);
-});
-
-test("reuses alternating phrase configurations and evicts the oldest at capacity", () => {
-  expect(PHRASE_MATCHER_CACHE_CAPACITY).toBeGreaterThanOrEqual(2);
-  const standardMatcher = phraseMatcher("cache-standard");
-  const targetMatcher = phraseMatcher("cache-target");
-  expect(phraseMatcher("cache-standard")).toBe(standardMatcher);
-  expect(phraseMatcher("cache-target")).toBe(targetMatcher);
-
-  const entries = Array.from(
-    { length: PHRASE_MATCHER_CACHE_CAPACITY },
-    (_, index) => {
-      const source = `cache-order-${index}`;
-      return { source, matcher: phraseMatcher(source) };
-    },
-  );
-  const oldest = entries.at(0) ?? panic("Cache fixture missing oldest entry");
-  const nextOldest =
-    entries.at(1) ?? panic("Cache fixture missing second entry");
-  expect(phraseMatcher(oldest.source)).toBe(oldest.matcher);
-  phraseMatcher("cache-over-capacity");
-  expect(phraseMatcher(nextOldest.source)).toBe(nextOldest.matcher);
-  expect(phraseMatcher(oldest.source)).not.toBe(oldest.matcher);
 });

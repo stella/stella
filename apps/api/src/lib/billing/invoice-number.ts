@@ -3,7 +3,6 @@ import * as v from "valibot";
 
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
-import { ONLINE_UNIQUE_INDEX_NAMES } from "@/api/db/online-unique-indexes";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -45,6 +44,23 @@ export const readTakenInvoiceNumbers = async (
   );
 };
 
+const otherInvoiceRows = v.tuple([v.object({ held: v.boolean() })]);
+
+/**
+ * Whether another issued invoice of the same seller also has this invoice's
+ * number, in a matter the caller cannot open too: never which one or where.
+ * Refused unless the caller can read the invoice asked about.
+ */
+export const isNumberOnOtherInvoice = async (
+  tx: Transaction,
+  invoiceId: SafeId<"invoice">,
+): Promise<boolean> => {
+  const result = await tx.execute(
+    sql`SELECT public.stella_invoice_number_on_other(${invoiceId}::uuid) AS held`,
+  );
+  return v.parse(otherInvoiceRows, executedRows(result))[0].held;
+};
+
 export const invoiceNumberTaken = (number: string) =>
   new HandlerError({
     status: 409,
@@ -69,9 +85,10 @@ export const nextInvoiceNumbersTaken = () =>
     hint: "Set an invoiceNumber for this invoice with invoices.update, then finalize again.",
   });
 
+/** Each refuses a number where it stands; a server also starts without them. */
 const INVOICE_NUMBER_INDEXES = [
   "invoices_ws_number_uidx",
-  ONLINE_UNIQUE_INDEX_NAMES.INVOICES_CLIENT_NUMBER_UIDX,
+  "invoices_client_number_uidx",
 ];
 
 /** An issue whose number another invoice of the same matter or client holds. */

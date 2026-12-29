@@ -870,8 +870,9 @@ describe("policy coverage", () => {
     "owed_work",
     "template_deletion_cleanup_requests",
   ]);
-  // History tables whose writes belong to a privileged operation.
+  // Tables the application role can only read.
   const SELECT_ONLY = new Set([
+    "organization_tool_credentials",
     "agent_skill_revisions",
     // The worker counts the calls; the settings only read the day.
     "agent_skill_law_call_days",

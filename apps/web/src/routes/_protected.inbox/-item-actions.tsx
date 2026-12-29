@@ -58,7 +58,7 @@ type Props = ItemProps & {
   taskPanel?: {
     setFooter: (node: HTMLDivElement | null) => void;
     inspectTask: () => void;
-    inMenu: boolean;
+    inHeader: boolean;
   };
   chosen?: string | null;
   signal?: InboxSignalDetail;
@@ -223,7 +223,7 @@ export const ItemActions = ({
           variant="ghost"
           size="sm"
           onClick={taskPanel.inspectTask}
-          className={cn(taskPanel.inMenu && "invisible absolute")}
+          className={cn(taskPanel.inHeader && "invisible absolute")}
         >
           {t("inbox.personal.openTask")}
         </Button>

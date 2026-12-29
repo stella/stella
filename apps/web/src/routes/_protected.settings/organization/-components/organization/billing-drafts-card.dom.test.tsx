@@ -112,6 +112,13 @@ test("cancelling an edited guideline asks before its text is lost", async () => 
       </QueryClientProvider>
     </RouterContextProvider>,
   );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: `${messages.settings.organization.billingDrafts.title} ${
+        messages.knowledge.mcp.on
+      }`,
+    }),
+  );
   const isOpen = () =>
     screen.queryByRole("button", { name: messages.common.save }) !== null;
   const open = async () => {

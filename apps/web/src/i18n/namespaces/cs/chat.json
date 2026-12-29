@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Asistent si vyžádá tuto adresu",
     "copy": "Zkopírujte mu pokyny",
-    "description": "Ptejte se Claude nebo ChatGPT na své spisy a dokumenty. Vyberte svého asistenta a otevře se krátký návod; zabere asi minutu.",
     "instructions": "Připoj mě k aplikaci stella, mému právnímu pracovnímu prostoru. Postupuj podle části „Instructions for AI agents“ na {guideUrl} a použij tuto adresu serveru: {mcpUrl}",
     "openGuide": "Otevřít návod pro {assistant}",
     "pasteHint": "Vložte je do chatu se svým asistentem.",
-    "selfSetupHint": "Používáte Claude Code nebo Codex?",
     "title": "Používejte aplikaci stella ve svém AI asistentovi"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Kontext",
       "editMode": "Režim úprav",
+      "mattersLoadFailed": "Spisy se nepodařilo načíst",
       "mcpServers": "MCP servery",
       "models": "Modely",
       "noFiles": "V tomto spisu nejsou žádné soubory",
@@ -742,6 +741,7 @@
     "newChatInSidePanel": "Nový chat je dostupný v bočním panelu",
     "newChatRequiresMessage": "Nejprve v tomto chatu odešlete zprávu.",
     "nextSteps": "Další kroky",
+    "noLongerAvailable": "Tento chat už není k dispozici.",
     "noPromptPresetOnly": "Bez zprávy, pouze předvolba",
     "noThreads": "Zatím žádné chaty",
     "officeCitationUnavailable": "Tato citace už není dostupná.",
@@ -977,7 +977,6 @@
       "mattersChanged": "Spisy se změnily. Zkontrolujte, kdo má přístup.",
       "mattersFailed": "Spisy se nepodařilo načíst.",
       "newShareRole": "Přístup pro další sdílení",
-      "noLongerShared": "Tento chat už s vámi není sdílený.",
       "onlyYou": "Tento chat vidíte jen vy.",
       "personalContextDetails": "Co sdílený chat vynechává",
       "personalContextOff": "Odpovědi ve sdíleném chatu nepoužívají ničí osobní paměť, jiné chaty, prohlížeč, poznámky k webům, konektory, tajné údaje, kalendář ani soukromé poznámky.",

@@ -191,6 +191,7 @@ for (const locale of ["en", "cs"]) {
                   reviewPasswordSignIn: false,
                   bootstrap: false,
                   transactionalEmail: true,
+                  requestFields: [],
                   social: {
                     google: offersAll || enabled.has("google"),
                     microsoft: offersAll || enabled.has("microsoft"),

@@ -522,6 +522,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "agent_skill_drafts.text_updated_by":
     "Attribution of an unpublished change; this column grants no access.",
   "agent_skill_grants.created_by": "Historical attribution for skill access.",
+  "organization_tool_credentials.updated_by":
+    "Historical attribution for a firm key change grants no access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",
   "organization_group_members.added_by":

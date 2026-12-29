@@ -9,6 +9,7 @@ import { toSafeId } from "@/lib/safe-id";
 import {
   DEFAULT_NUMBER_SERIES_PATTERN,
   NUMBER_SERIES_PADDING_OPTIONS,
+  numberSeriesDraft,
   numberSeriesFormSchema,
   numberSeriesPatch,
 } from "./number-series-form.logic";
@@ -16,6 +17,7 @@ import {
 const schema = numberSeriesFormSchema({
   required: "Required",
   invalidField: "Invalid field",
+  invalidNextSequence: "Invalid next number",
 });
 const raw = {
   name: " Main invoices ",
@@ -23,6 +25,7 @@ const raw = {
   pattern: DEFAULT_NUMBER_SERIES_PATTERN,
   padding: 4,
   sellerProfileId: null,
+  nextSequence: "",
 } satisfies v.InferInput<typeof schema>;
 const original = {
   id: toSafeId<"numberSeries">("series-main"),
@@ -100,6 +103,60 @@ describe("number series form", () => {
     expect(
       v.safeParse(schema, { ...raw, documentType: "receipt" }).success,
     ).toBe(false);
+  });
+});
+
+describe("next number", () => {
+  test("a typed number is sent, an empty field keeps the count", () => {
+    const keeps = v.parse(schema, { ...raw, nextSequence: "  " });
+    expect(Object.hasOwn(keeps, "nextSequence")).toBe(false);
+    const next = v.parse(schema, {
+      ...raw,
+      sellerProfileId: original.sellerProfileId,
+      nextSequence: " 0125 ",
+    });
+    expect(next.nextSequence).toBe(125);
+    expect(numberSeriesPatch({ original, next })).toEqual({
+      nextSequence: 125,
+    });
+    expect(
+      v.parse(schema, { ...raw, nextSequence: "2147483647" }).nextSequence,
+    ).toBe(2_147_483_647);
+    for (const nextSequence of [
+      "0",
+      "2147483648",
+      "12345678901",
+      "-1",
+      "1.5",
+      "2026-5",
+    ]) {
+      expect(() => v.parse(schema, { ...raw, nextSequence })).toThrow(
+        "Invalid next number",
+      );
+    }
+  });
+
+  test("the preview needs everything the number is made of, and not the name", () => {
+    expect(numberSeriesDraft(schema, { ...raw, name: "" }, undefined)).toEqual({
+      documentType: "invoice",
+      pattern: DEFAULT_NUMBER_SERIES_PATTERN,
+      padding: 4,
+    });
+    expect(
+      numberSeriesDraft(schema, { ...raw, nextSequence: "9" }, original.id),
+    ).toEqual({
+      documentType: "invoice",
+      pattern: DEFAULT_NUMBER_SERIES_PATTERN,
+      padding: 4,
+      nextSequence: 9,
+      numberSeriesId: original.id,
+    });
+    for (const unfinished of [
+      { ...raw, pattern: "{YYYY}" },
+      { ...raw, nextSequence: "x" },
+    ]) {
+      expect(numberSeriesDraft(schema, unfinished, undefined)).toBeNull();
+    }
   });
 });
 

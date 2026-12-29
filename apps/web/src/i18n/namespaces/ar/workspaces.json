@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "تم رفض المرفق",
         "authenticationFailed": "فشلت مصادقة التسليم",
+        "checkUnavailable": "تعذّر التحقق منها حتى الآن",
         "malformedMessage": "تعذّرت قراءة الرسالة",
         "messageTooLarge": "الرسالة كبيرة جدًا",
         "revokedAddress": "تم إلغاء عنوان البريد الإلكتروني",
         "unauthorizedSender": "المرسل غير مخوّل",
         "unknownRecipient": "مستلم غير معروف"
-      },
-      "title": "الرسائل المرفوضة"
+      }
     },
     "emptyDescription": "تُحفظ هنا الرسائل المرسلة إلى هذا الملف مع مرفقاتها، فلا يضطر أحد إلى البحث في صندوق بريد.",
     "filers": "مقدمو المراسلات",
@@ -1745,6 +1745,10 @@
         "startDate": "تاريخ البدء",
         "week": "الأسبوع"
       },
+      "unknownFilter": "عامل تصفية أو مجموعة غير معروفة",
+      "unknownFilterDetail": "يتم تخطي عوامل التصفية غير المعروفة ومجموعاتها بالكامل. تؤدي الإزالة إلى حذفها جميعًا.",
+      "unknownFilterNotApplied": "لم يُطبَّق عامل تصفية واحد أو مجموعة بأكملها.",
+      "unknownFiltersNotApplied": "لم تُطبَّق بعض عوامل التصفية أو مجموعات بأكملها.",
       "useTemplate": "استخدام الإعداد المسبق…",
       "view": "العرض",
       "viewSettings": "إعدادات العرض",

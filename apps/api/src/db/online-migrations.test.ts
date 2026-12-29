@@ -2552,7 +2552,12 @@ describe("online migrations", () => {
         indexStates: { [name]: [readyInvalid, readyInvalid, true] },
       });
 
-      await runOnlineMigrations(harness.pool, { repairs: [] });
+      // The rebuild alone. A required repair reads the index state once more;
+      // online-repairs-beside-writer.postgres.test.ts runs the real one.
+      await runOnlineMigrations(harness.pool, {
+        repairs: [],
+        requiredRepairs: new Map(),
+      });
 
       expect(
         indexOfStatement(

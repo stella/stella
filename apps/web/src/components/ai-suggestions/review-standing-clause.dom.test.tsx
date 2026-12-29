@@ -434,3 +434,215 @@ for (const mode of [
     });
   }
 }
+
+const TERMS = "Pay in 30 days. Pay by bank transfer.";
+const LONGER = "Pay in 60 days. Pay by bank transfer.";
+
+type Replacement =
+  | { type: "replaceInBlock"; find: string; replace: string }
+  | { type: "replaceBlock"; text: string };
+
+/** The operation as the chat made it on the paragraph with `TERMS`. */
+const proposeReplacement = (
+  editor: OpenedEditor,
+  replacement: Replacement,
+): FolioAIEditOperation => {
+  const { anchors, blocks } = snapshotOf(editor);
+  const block =
+    blocks.find(({ text }) => text === TERMS) ?? panic("Missing terms");
+  return {
+    ...replacement,
+    id: "replacement",
+    blockId: block.id,
+    precondition: {
+      blockContentHash: anchors[block.id]?.contentHash ?? panic("No hash"),
+    },
+  };
+};
+
+const IN_PLACE = {
+  type: "replaceInBlock",
+  find: "30 days",
+  replace: "60 days",
+} as const satisfies Replacement;
+const WHOLE = {
+  type: "replaceBlock",
+  text: LONGER,
+} as const satisfies Replacement;
+
+/** Someone's own edit of the paragraph that reads `from`. */
+const editByHand = async (
+  editor: OpenedEditor,
+  from: string,
+  { find, replace }: { find: string; replace: string },
+  mode: FolioAIEditApplyMode = "direct",
+) => {
+  const block =
+    snapshotOf(editor).blocks.find(({ text }) => text === from) ??
+    panic(`No paragraph ${from}`);
+  const outcome = await accept(
+    editor,
+    suggestionOf({
+      type: "replaceInBlock",
+      id: "own",
+      blockId: block.id,
+      find,
+      replace,
+    }),
+    mode,
+  );
+  expect(outcome.status).toBe("accepted");
+};
+
+for (const mode of [
+  "direct",
+  "tracked-changes",
+] satisfies FolioAIEditApplyMode[]) {
+  for (const replacement of [IN_PLACE, WHOLE]) {
+    test(`a replacement accepted again after a reload stands once (${mode}, ${replacement.type})`, async () => {
+      const editor = await openEditor(await write([PAYMENT, TERMS, NOTICE]));
+      const operation = proposeReplacement(editor, replacement);
+      expect(await accept(editor, suggestionOf(operation), mode)).toMatchObject(
+        { status: "accepted", placement: "inserted" },
+      );
+      const saved = await save(editor);
+      const standing = await readParagraphs(saved);
+
+      const reopened = await openEditor(saved);
+      expect(
+        await accept(reopened, suggestionOf(operation), mode),
+      ).toMatchObject({
+        status: "accepted",
+        placement: "already-there",
+        revisionIds: null,
+        undoHandle: null,
+      });
+      expect(await readParagraphs(await save(reopened))).toEqual(standing);
+    });
+
+    test(`a replacement in a paragraph changed further by hand is out of date (${mode}, ${replacement.type})`, async () => {
+      const editor = await openEditor(await write([TERMS, NOTICE]));
+      const operation = proposeReplacement(editor, replacement);
+      await accept(editor, suggestionOf(operation), mode);
+      await editByHand(editor, LONGER, {
+        find: "bank transfer",
+        replace: "cheque",
+      });
+      const reopened = await openEditor(await save(editor));
+      expect(
+        await accept(reopened, suggestionOf(operation), mode),
+      ).toMatchObject({ status: "skipped" });
+    });
+  }
+}
+
+const isStanding = (editor: OpenedEditor, operation: FolioAIEditOperation) => {
+  const member = suggestionOf(operation);
+  return (
+    readStanding({ editor: editor(), changes: [[member]], listed: [member] })
+      .size > 0
+  );
+};
+
+for (const mode of [
+  "direct",
+  "tracked-changes",
+] satisfies FolioAIEditApplyMode[]) {
+  for (const replacement of [IN_PLACE, WHOLE]) {
+    test(`a replacement with someone's comment inside it is not only the suggestion (${mode}, ${replacement.type})`, async () => {
+      const editor = await openEditor(await write([TERMS, NOTICE]));
+      const operation = proposeReplacement(editor, replacement);
+      await accept(editor, suggestionOf(operation), mode);
+      expect(isStanding(editor, operation)).toBe(true);
+      const block =
+        snapshotOf(editor).blocks.find(({ text }) => text === LONGER) ??
+        panic("Missing changed terms");
+      const commented = await accept(
+        editor,
+        suggestionOf({
+          type: "commentOnBlock",
+          id: "comment",
+          blockId: block.id,
+          quote: "days",
+          comment: { text: "Is that enough?" },
+        }),
+        mode,
+      );
+      expect(commented.status).toBe("accepted");
+      expect(isStanding(editor, operation)).toBe(false);
+      const reopened = await openEditor(await save(editor));
+      expect(isStanding(reopened, operation)).toBe(false);
+    });
+  }
+
+  test(`a replacement that takes words away or changes nothing is not looked for (${mode})`, async () => {
+    for (const replacement of [
+      { type: "replaceInBlock", find: " Pay by bank transfer.", replace: "" },
+      { type: "replaceInBlock", find: "30 days", replace: "30 days" },
+      { type: "replaceInBlock", find: "", replace: "30 days" },
+      { type: "replaceBlock", text: "" },
+      { type: "replaceBlock", text: TERMS },
+    ] satisfies Replacement[]) {
+      const editor = await openEditor(await write([TERMS, NOTICE]));
+      const operation = proposeReplacement(editor, replacement);
+      expect(isStanding(editor, operation)).toBe(false);
+      await accept(editor, suggestionOf(operation), mode);
+      expect(isStanding(editor, operation)).toBe(false);
+    }
+  });
+}
+
+test("a replacement whose words stand only elsewhere is out of date", async () => {
+  const documents: { find: string; replace: string; others: string[] }[] = [
+    // The same words in another paragraph.
+    { find: "30 days", replace: "10 days", others: [LONGER] },
+    // The same words at another place of its own paragraph.
+    { find: "bank transfer", replace: "cheque in 60 days", others: [] },
+  ];
+  for (const { find, replace, others } of documents) {
+    const editor = await openEditor(await write([TERMS, ...others, NOTICE]));
+    const operation = proposeReplacement(editor, IN_PLACE);
+    await editByHand(editor, TERMS, { find, replace });
+    const reopened = await openEditor(await save(editor));
+    expect(
+      await accept(reopened, suggestionOf(operation), "direct"),
+    ).toMatchObject({ status: "skipped" });
+  }
+});
+
+test("a replacement that is only shown as a suggestion does not count as there", async () => {
+  const editor = await openEditor(await write([TERMS, NOTICE]));
+  const operation = proposeReplacement(editor, IN_PLACE);
+  const shown = suggestionOf(operation, {
+    status: "pending",
+    snapshot: snapshotOf(editor),
+  });
+  act(() =>
+    stageReviewSuggestions({
+      canStage: true,
+      editor: editor(),
+      managedSuggestionIds: new Set(),
+      suggestions: [shown],
+      updateSuggestion: () => undefined,
+    }),
+  );
+  expect(editor().getSuggestions()).toHaveLength(1);
+  expect(
+    readStanding({ editor: editor(), changes: [[shown]], listed: [shown] })
+      .size,
+  ).toBe(0);
+});
+
+test("a replacement proposed without the paragraph it was read from is not looked for", async () => {
+  const editor = await openEditor(await write([TERMS, NOTICE]));
+  const { precondition: _read, ...operation } = proposeReplacement(
+    editor,
+    WHOLE,
+  );
+  await accept(editor, suggestionOf(operation), "direct");
+  const again = suggestionOf(operation);
+  expect(
+    readStanding({ editor: editor(), changes: [[again]], listed: [again] })
+      .size,
+  ).toBe(0);
+});

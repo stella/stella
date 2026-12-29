@@ -122,7 +122,7 @@ const ReadValue = <TData,>({
   }
 };
 
-// Nothing set is a value too ("0 terms"), never an empty page.
+// A successful read with nothing set still leaves a link to the setting.
 const ANSWERED = { isEmpty: () => false } as const;
 
 const TwoFactorValue = () => {
@@ -213,7 +213,11 @@ const AnonymizationValue = () => {
         ANSWERED,
       )}
     >
-      {({ entries }) => t("settings.menu.terms", { count: entries.length })}
+      {({ entries }) =>
+        entries.length === 0
+          ? null
+          : t("settings.menu.terms", { count: entries.length })
+      }
     </ReadValue>
   );
 };
@@ -232,7 +236,7 @@ const DictationValue = () => {
         ANSWERED,
       )}
     >
-      {(count) => t("settings.menu.words", { count })}
+      {(count) => (count === 0 ? null : t("settings.menu.words", { count }))}
     </ReadValue>
   );
 };

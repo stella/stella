@@ -699,6 +699,48 @@ const dockerCommand = async (args: string[], timeout: number) => {
   };
 };
 
+/**
+ * How far an ended pull came, from the lines `docker pull` printed until then.
+ * It only informs: slow downloads and slow unpacking look the same otherwise.
+ */
+export const describePullProgress = (output: string): string => {
+  const layers = new Map<string, string>();
+  for (const [, layer, state] of output.matchAll(
+    /^([0-9a-f]{12}): (.+?)\r?$/gmu,
+  )) {
+    if (layer !== undefined && state !== undefined) {
+      layers.set(layer, state);
+    }
+  }
+  const states = [...layers.values()];
+  const unpacked = states.filter((state) =>
+    ["Pull complete", "Already exists"].includes(state),
+  ).length;
+  const downloaded =
+    unpacked + states.filter((state) => state === "Download complete").length;
+  return layers.size === 0
+    ? "no layer list yet"
+    : `${downloaded} of ${layers.size} layers downloaded, ${unpacked} unpacked`;
+};
+
+/** One pull within its time. An ended one also says how far it came. */
+export const pullOnce = async (
+  reference: string,
+  timeoutMs: number,
+): Promise<PullAttempt> => {
+  const pull = await dockerCommand(["pull", reference], timeoutMs);
+  if (pull.ok) {
+    return { kind: "pulled" };
+  }
+  if (!pull.timedOut) {
+    return classifyPullFailure(pull.detail);
+  }
+  process.stderr.write(
+    `Pull of ${reference} ended after ${timeoutMs / 1000} s: ${describePullProgress(pull.output)}\n`,
+  );
+  return { kind: "timeout" };
+};
+
 const isPinnedReference = (reference: string) =>
   /^[a-z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$/u.test(reference);
 
@@ -781,13 +823,7 @@ const pullImage = async (
       process.stderr.write(
         `Pulling ${pinned ? "pinned " : ""}image ${selected} (attempt ${attempt + 1})\n`,
       );
-      const pull = await dockerCommand(["pull", "--quiet", selected], timeout);
-      if (pull.ok) {
-        return { kind: "pulled" };
-      }
-      const failure: PullAttempt = pull.timedOut
-        ? { kind: "timeout" }
-        : classifyPullFailure(pull.detail);
+      const failure = await pullOnce(selected, timeout);
       if (selected === reference && MIRROR_ANSWERS.has(failure.kind)) {
         mirrorAnswered = true;
       }

@@ -6,6 +6,7 @@ import {
   readCheckPool,
   readWorkingTreeCheckPool,
 } from "./ci-check-pool-registry";
+import { CI_INSTALL_ACTION } from "./workflow-actions";
 
 // Pre-install guards cannot import better-result; keep their errors tagged locally.
 class WorkflowStepsInvariantError extends Error {
@@ -17,10 +18,7 @@ class WorkflowStepsInvariantError extends Error {
 export const workflowCiInstallFlags = (
   step: Record<string, unknown>,
 ): string[] => {
-  if (
-    step["uses"] !== "$/.github/actions/ci-install" &&
-    step["uses"] !== "./.github/actions/ci-install"
-  ) {
+  if (step["uses"] !== CI_INSTALL_ACTION) {
     throw new WorkflowStepsInvariantError(
       "Expected the shared CI install action",
     );

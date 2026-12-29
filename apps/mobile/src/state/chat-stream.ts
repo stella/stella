@@ -53,6 +53,8 @@ import {
   CHAT_TURN_STEERING_EVENT,
   chatTurnSteeringEventSchema,
 } from "@stll/api-contract/chat-send-intent";
+import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { hedgedAttempts } from "@stll/concurrency/hedged-attempts";
@@ -84,6 +86,8 @@ import {
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
 import { storedToolInput } from "@/state/chat-tool-input";
+import { chatTurnBodyFor } from "@/state/chat-turn-body";
+import type { ChatTurnBody, ServableBody } from "@/state/chat-turn-body";
 
 /** One server-sent event: the id it carried, if any, and its data lines joined. */
 type SseEvent = {
@@ -609,6 +613,7 @@ export const answerEntry = (
  */
 export const chatSendBody = ({
   anonymized,
+  expectedThread,
   files = [],
   matterId,
   messageId,
@@ -620,6 +625,8 @@ export const chatSendBody = ({
 }: {
   /** The thread has sent anonymized text before. */
   readonly anonymized: boolean;
+  /** Whether this phone has seen the thread stored. */
+  readonly expectedThread: ChatThreadExpectation;
   readonly files?: readonly ReadyFile[];
   /** The thread's matter; the server refuses a matter's thread sent to as global. */
   readonly matterId: string | undefined;
@@ -634,6 +641,7 @@ export const chatSendBody = ({
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    expectedThread,
     ...(runTarget === undefined ? {} : { runTarget }),
     ...(shownPlace === undefined ? {} : { shownPlace }),
     message: userMessage({ files, messageId, text }),
@@ -751,6 +759,7 @@ export const chatContinueBody = ({
   const binding = parentRunId === null ? {} : { parentRunId, resume };
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    expectedThread: CHAT_THREAD_EXPECTATION.stored,
     ...(runTarget === undefined ? {} : { runTarget }),
     message: { id: messageId, role: "assistant", parts },
     ...binding,
@@ -792,6 +801,7 @@ export const chatRegenerateBody = ({
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    expectedThread: CHAT_THREAD_EXPECTATION.stored,
     ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.regenerate,
@@ -833,6 +843,7 @@ export const chatEditBody = ({
 }) => {
   const forwarded = {
     ...turnScope({ anonymized, matterId, runId, threadId }),
+    expectedThread: CHAT_THREAD_EXPECTATION.stored,
     ...(shownPlace === undefined ? {} : { shownPlace }),
     message: { id: messageId, role: "user", parts },
     turnIntent: CHAT_TURN_INTENT.edit,
@@ -1321,10 +1332,31 @@ const turnPath = (threadId: string, turnId: string) =>
 const scopeQuery = (matterId: string | undefined) =>
   matterId === undefined ? "" : `?workspaceId=${encodeURIComponent(matterId)}`;
 
+/**
+ * Posts a turn's request and streams its answer. Every send, answer, retry
+ * and edit goes out here, so none carries a field its server refuses: one the
+ * app cannot tell a server takes does not compile (`ServableBody`).
+ */
+const postChatTurn = async <TBody extends ChatTurnBody>({
+  body,
+  ...request
+}: Omit<
+  Parameters<typeof readChatStream>[0],
+  "body" | "lastEventId" | "method" | "path"
+> & { readonly body: ServableBody<TBody> & TBody }): Promise<
+  Result<StreamEnd, StreamBreak>
+> =>
+  await readChatStream({
+    ...request,
+    body: chatTurnBodyFor(body, request.source.requestFields),
+    method: "POST",
+    path: "/v1/chat",
+  });
+
 /** A message the member said, which the server starts a turn with or queues. */
 export type SaidMessage = Omit<
   Parameters<typeof chatSendBody>[0],
-  "messageId" | "runId" | "runTarget" | "shownPlace"
+  "expectedThread" | "messageId" | "runId" | "runTarget" | "shownPlace"
 >;
 
 /**
@@ -1337,7 +1369,13 @@ export const sayMessage = async (
 ) =>
   (
     await sayCommand({
-      bodyUnder: (ids) => chatSendBody({ ...said, ...ids }),
+      // What the phone holds of the thread may change between two tries.
+      bodyUnder: (ids) =>
+        chatSendBody({
+          ...said,
+          ...ids,
+          expectedThread: CHAT_THREAD_EXPECTATION.new,
+        }),
       commands,
       newId,
       noIds: { messageId: "", runId: "" },
@@ -1355,6 +1393,7 @@ export const sayMessage = async (
  */
 export const sendChatMessage = async ({
   commands,
+  expectedThread,
   fetch,
   newMessageId,
   onEvent,
@@ -1370,6 +1409,7 @@ export const sendChatMessage = async ({
   ...said
 }: SaidMessage & {
   readonly commands: ChatCommandLedger;
+  readonly expectedThread: ChatThreadExpectation;
   readonly fetch: StreamFetch;
   /** The message's id, unless this is another try of an earlier send. */
   readonly newMessageId: string;
@@ -1391,16 +1431,19 @@ export const sendChatMessage = async ({
   }
   const { id: messageId } = command.value;
   onMessageId(messageId);
-  const ended = await readChatStream({
-    body: JSON.stringify(
-      chatSendBody({ ...said, messageId, runId, runTarget, shownPlace }),
-    ),
+  const ended = await postChatTurn({
+    body: chatSendBody({
+      ...said,
+      expectedThread,
+      messageId,
+      runId,
+      runTarget,
+      shownPlace,
+    }),
     command: command.value,
     fetch,
-    method: "POST",
     onEvent,
     onTurn,
-    path: "/v1/chat",
     signal,
     source,
     wait,
@@ -1448,14 +1491,12 @@ export const continueChatTurn = async ({
     return Result.err({ ...command.error, lastEventId: undefined });
   }
   command.value.showsAs(answeredChatCalls({ id: messageId, parts }));
-  return await readChatStream({
-    body: JSON.stringify(chatContinueBody({ ...said, runId })),
+  return await postChatTurn({
+    body: chatContinueBody({ ...said, runId }),
     command: command.value,
     fetch,
-    method: "POST",
     onEvent,
     onTurn,
-    path: "/v1/chat",
     resumed: new Set(resume.map(({ interruptId }) => interruptId)),
     signal,
     source,
@@ -1488,22 +1529,18 @@ export const regenerateChatTurn = async ({
   readonly source: AccessTokenSource;
   readonly threadId: string;
 }): Promise<Result<StreamEnd, StreamBreak>> =>
-  await readChatStream({
-    body: JSON.stringify(
-      chatRegenerateBody({
-        anonymized,
-        matterId,
-        retry,
-        runId,
-        shownPlace,
-        threadId,
-      }),
-    ),
+  await postChatTurn({
+    body: chatRegenerateBody({
+      anonymized,
+      matterId,
+      retry,
+      runId,
+      shownPlace,
+      threadId,
+    }),
     fetch,
-    method: "POST",
     onEvent,
     onTurn,
-    path: "/v1/chat",
     signal,
     source,
   });
@@ -1536,23 +1573,19 @@ export const editChatTurn = async ({
   readonly source: AccessTokenSource;
   readonly threadId: string;
 }): Promise<Result<StreamEnd, StreamBreak>> =>
-  await readChatStream({
-    body: JSON.stringify(
-      chatEditBody({
-        anonymized,
-        matterId,
-        messageId,
-        parts,
-        runId,
-        shownPlace,
-        threadId,
-      }),
-    ),
+  await postChatTurn({
+    body: chatEditBody({
+      anonymized,
+      matterId,
+      messageId,
+      parts,
+      runId,
+      shownPlace,
+      threadId,
+    }),
     fetch,
-    method: "POST",
     onEvent,
     onTurn,
-    path: "/v1/chat",
     signal,
     source,
   });

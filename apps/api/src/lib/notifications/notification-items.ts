@@ -21,6 +21,7 @@ import { member } from "@/api/db/auth-schema";
 import { SETTING_USER_ID } from "@/api/db/rls";
 import {
   chatThreads,
+  correspondenceDropLogs,
   entities,
   notifications,
   reportExports,
@@ -32,6 +33,7 @@ import { isLiveNotification } from "@/api/lib/notifications/live-notifications";
 import { rolesGranting } from "@/api/lib/permission-authorization";
 import {
   brandPersistedChatThreadId,
+  brandPersistedCorrespondenceDropId,
   brandPersistedEntityId,
   brandPersistedReportExportId,
   brandPersistedSignalId,
@@ -190,6 +192,22 @@ const findItems = async (
         })
         .from(reportExports)
         .where(inArray(reportExports.id, ids.map(brandPersistedReportExportId)))
+        .limit(ids.length);
+    // Unnamed: the matter's list says what was refused.
+    case NOTIFICATION_ENTITY_TYPE.CORRESPONDENCE_DROP:
+      return await tx
+        .select({
+          id: correspondenceDropLogs.id,
+          name: sql<null>`null`,
+          workspaceId: correspondenceDropLogs.workspaceId,
+        })
+        .from(correspondenceDropLogs)
+        .where(
+          inArray(
+            correspondenceDropLogs.id,
+            ids.map(brandPersistedCorrespondenceDropId),
+          ),
+        )
         .limit(ids.length);
     // Unnamed: what it says stays in the Inbox. Outside a matter it opens for
     // those who may triage, and whoever asked for it may read its answer.

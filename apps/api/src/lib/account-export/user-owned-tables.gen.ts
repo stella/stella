@@ -128,6 +128,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "organization_professional_use_acceptances",
   "organization_sso_domain",
   "organization_sso_pending_member",
+  "organization_tool_credentials",
   "organization_trusted_issuer",
   "outbound_actions",
   "pdf_signing_sessions",

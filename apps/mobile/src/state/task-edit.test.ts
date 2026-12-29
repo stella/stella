@@ -14,16 +14,20 @@ import { pickedDay, pickerDate } from "./picked-day";
 import {
   settleTaskEdit,
   taskDraft,
+  taskDraftOver,
   taskDueControl,
   taskNameChange,
 } from "./task-edit";
 import {
+  createTaskWriter,
   deleteTask,
   dueChoiceOf,
+  isTaskOutdated,
   readTask,
   taskChangeBody,
   taskDueCalendar,
   taskLinks,
+  taskVersion,
   updateTask,
 } from "./tasks";
 
@@ -38,6 +42,9 @@ const SESSION: StoredSession = {
   refreshToken: "refresh-1",
   userId: "user-1",
 };
+
+const READ_AT = "2028-03-01T10:00:00.000Z";
+const SAVED = { success: true, updatedAt: "2028-03-01T10:00:01.000Z" };
 
 /** A server answering every call with `answer` and `status`, recording each. */
 const server = (answer: unknown, status = 200) => {
@@ -83,9 +90,10 @@ describe("changing a task", () => {
   });
 
   test("goes to the matter's task update with the task named in the body", async () => {
-    const { request, sent } = server({});
+    const { request, sent } = server(SAVED);
     const saved = await updateTask({
       ...request,
+      expectedUpdatedAt: READ_AT,
       change: { type: "dueDate", value: "2026-11-20" },
       taskId: "task-1",
     });
@@ -93,15 +101,20 @@ describe("changing a task", () => {
     expect(sent).toEqual([
       {
         route: "PATCH /v1/tasks/matter%2F1",
-        body: { taskId: "task-1", dueDate: "2026-11-20" },
+        body: {
+          taskId: "task-1",
+          expectedUpdatedAt: READ_AT,
+          dueDate: "2026-11-20",
+        },
       },
     ]);
   });
 
   test("clearing a task name sends an empty name", async () => {
-    const { request, sent } = server({});
+    const { request, sent } = server(SAVED);
     const saved = await updateTask({
       ...request,
+      expectedUpdatedAt: READ_AT,
       change: { type: "name", value: "" },
       taskId: "task-1",
     });
@@ -109,7 +122,7 @@ describe("changing a task", () => {
     expect(sent).toEqual([
       {
         route: "PATCH /v1/tasks/matter%2F1",
-        body: { taskId: "task-1", name: "" },
+        body: { taskId: "task-1", expectedUpdatedAt: READ_AT, name: "" },
       },
     ]);
   });
@@ -118,6 +131,7 @@ describe("changing a task", () => {
     const { request } = server({ message: "Task is read-only" }, 409);
     const saved = await updateTask({
       ...request,
+      expectedUpdatedAt: READ_AT,
       change: { type: "name", value: "Renamed" },
       taskId: "task-1",
     });
@@ -175,9 +189,14 @@ describe("edits in the task sheet", () => {
   });
 
   test("iOS Due selections and clearing survive reopening the task", async () => {
-    const { request } = server({});
+    const { request } = server(SAVED);
     const clock = { timeZone: "Europe/Prague", plainTime: "12:00" };
-    const stored = { id: taskId, dueDate: initial.saved.dueDate };
+    const stored = {
+      id: taskId,
+      dueDate: initial.saved.dueDate,
+      createdAt: READ_AT,
+      updatedAt: null,
+    };
     const writes: unknown[] = [];
     const fetch: Fetch = async (input, init) => {
       if (init?.method === "PATCH") {
@@ -198,7 +217,7 @@ describe("edits in the task sheet", () => {
           return Response.json({}, { status: 400 });
         }
         stored.dueDate = body.dueDate;
-        return Response.json({});
+        return Response.json(SAVED);
       }
       expect(input).toBe(`${SESSION.serverUrl}/v1/tasks/matter%2F1/${taskId}`);
       return Response.json(stored);
@@ -224,7 +243,11 @@ describe("edits in the task sheet", () => {
         panic("The picker did not emit a date");
       }
       const change = { type: "dueDate", value } as const;
-      const saved = await updateTask({ ...target, change });
+      const saved = await updateTask({
+        ...target,
+        expectedUpdatedAt: READ_AT,
+        change,
+      });
       expect(saved.isOk()).toBe(true);
       draft = settleTaskEdit(draft, { saved, submitted: draft.name, change });
       expect(draft.saved.dueDate).toBe(day);
@@ -235,10 +258,10 @@ describe("edits in the task sheet", () => {
       expect(reopened.value.dueDate).toBe(day);
     }
     expect(writes).toEqual([
-      { taskId, dueDate: "2028-03-25" },
-      { taskId, dueDate: "2028-03-26" },
-      { taskId, dueDate: "2028-04-04" },
-      { taskId, dueDate: null },
+      { taskId, expectedUpdatedAt: READ_AT, dueDate: "2028-03-25" },
+      { taskId, expectedUpdatedAt: READ_AT, dueDate: "2028-03-26" },
+      { taskId, expectedUpdatedAt: READ_AT, dueDate: "2028-04-04" },
+      { taskId, expectedUpdatedAt: READ_AT, dueDate: null },
     ]);
   });
 
@@ -246,7 +269,12 @@ describe("edits in the task sheet", () => {
     const draft = taskDraft({ ...initial.saved, dueDate: "2026-10-01" });
     const { request } = server({ message: "Read-only" }, 409);
     const change = { type: "dueDate", value: null } as const;
-    const saved = await updateTask({ ...request, taskId, change });
+    const saved = await updateTask({
+      ...request,
+      expectedUpdatedAt: READ_AT,
+      taskId,
+      change,
+    });
     expect(saved.isErr()).toBe(true);
     const result = settleTaskEdit(draft, {
       change,
@@ -262,6 +290,30 @@ describe("edits in the task sheet", () => {
       day: "2026-10-01",
       earliest: "2026-10-01",
     });
+  });
+
+  test("read again after a conflict, a typed name stays and another's rename is told", () => {
+    const typed = { ...initial, name: { text: "Mine", issue: null } };
+    const elsewhere = { ...initial.saved, status: "done" };
+    expect(taskDraftOver(typed, elsewhere)).toEqual({
+      saved: elsewhere,
+      name: { text: "Mine", issue: "unsaved" },
+    });
+    const renamed = { ...initial.saved, name: "Theirs" };
+    expect(taskDraftOver(typed, renamed)).toEqual({
+      saved: renamed,
+      name: { text: "Mine", issue: "renamed" },
+    });
+    expect(
+      taskDraftOver(taskDraftOver(typed, renamed), {
+        ...renamed,
+        priority: "high",
+      }).name.issue,
+    ).toBe("renamed");
+    expect(taskDraftOver(initial, renamed)).toEqual(taskDraft(renamed));
+    expect(
+      taskDraftOver(typed, { ...initial.saved, name: "Mine" }).name.issue,
+    ).toBeNull();
   });
 
   test("a session expiry preserves the attempted name in the current draft", () => {
@@ -293,19 +345,29 @@ describe("edits in the task sheet", () => {
         {
           change,
           submitted,
-          saved: await updateTask({ ...refused.request, taskId, change }),
+          saved: await updateTask({
+            ...refused.request,
+            expectedUpdatedAt: READ_AT,
+            taskId,
+            change,
+          }),
         },
       );
       expect(failed.saved.name).toBe("Original");
       expect(failed.name.text).toBe(text);
       expect(failed.name.issue).toMatchObject({ _tag: "ApiRequestError" });
 
-      const online = server({});
+      const online = server(SAVED);
       const status = { type: "status", value: "in_review" } as const;
       const updated = settleTaskEdit(failed, {
         change: status,
         submitted: failed.name,
-        saved: await updateTask({ ...online.request, taskId, change: status }),
+        saved: await updateTask({
+          ...online.request,
+          expectedUpdatedAt: READ_AT,
+          taskId,
+          change: status,
+        }),
       });
       expect(updated.name).toEqual(failed.name);
       const retry = taskNameChange({
@@ -318,7 +380,12 @@ describe("edits in the task sheet", () => {
       const retried = settleTaskEdit(updated, {
         change: retry,
         submitted: updated.name,
-        saved: await updateTask({ ...online.request, taskId, change: retry }),
+        saved: await updateTask({
+          ...online.request,
+          expectedUpdatedAt: READ_AT,
+          taskId,
+          change: retry,
+        }),
       });
       expect(online.sent.at(-1)).toEqual(refused.sent.at(0));
       expect(retried.saved.status).toBe("in_review");
@@ -331,10 +398,15 @@ describe("edits in the task sheet", () => {
   test.each([200, 409])(
     "a second blur before the first PATCH settles (%i) leaves the latest rename retryable",
     async (status) => {
-      const first = server({}, status);
+      const first = server(SAVED, status);
       const submitted = { text: "First", issue: null };
       const change = { type: "name", value: submitted.text } as const;
-      const pending = updateTask({ ...first.request, taskId, change });
+      const pending = updateTask({
+        ...first.request,
+        expectedUpdatedAt: READ_AT,
+        taskId,
+        change,
+      });
       const typed = { text: "Second", issue: null };
       const next = settleTaskEdit(
         { ...initial, name: typed },
@@ -352,14 +424,19 @@ describe("edits in the task sheet", () => {
       if (retry === null) {
         throw new Error("Expected the newer name to need saving");
       }
-      const online = server({});
+      const online = server(SAVED);
       const final = settleTaskEdit(next, {
         change: retry,
         submitted: next.name,
-        saved: await updateTask({ ...online.request, taskId, change: retry }),
+        saved: await updateTask({
+          ...online.request,
+          expectedUpdatedAt: READ_AT,
+          taskId,
+          change: retry,
+        }),
       });
       expect(online.sent.map(({ body }) => body)).toEqual([
-        { taskId, name: "Second" },
+        { taskId, expectedUpdatedAt: READ_AT, name: "Second" },
       ]);
       expect(final.saved.name).toBe("Second");
       expect(final.name.issue).toBeNull();
@@ -370,9 +447,14 @@ describe("edits in the task sheet", () => {
     "an earlier rename returning %i cannot replace later input, even the same text",
     async (status) => {
       const submitted = { text: "  Revised ", issue: null };
-      const { request } = server({}, status);
+      const { request } = server(SAVED, status);
       const change = { type: "name", value: "Revised" } as const;
-      const pending = updateTask({ ...request, taskId, change });
+      const pending = updateTask({
+        ...request,
+        expectedUpdatedAt: READ_AT,
+        taskId,
+        change,
+      });
       const later = { ...submitted };
       const settled = settleTaskEdit(
         { ...initial, name: later },
@@ -387,6 +469,98 @@ describe("edits in the task sheet", () => {
       expect(settled.saved.name).toBe(status === 200 ? "Revised" : "Original");
     },
   );
+});
+
+/** A task server that refuses a change to any version but its own. */
+const versionedServer = () => {
+  let tick = 0;
+  const stored: Record<string, unknown> = {
+    id: "task-1",
+    status: "open",
+    priority: "none",
+    createdAt: READ_AT,
+    updatedAt: null,
+  };
+  const version = () => stored["updatedAt"] ?? stored["createdAt"];
+  const fetch: Fetch = async (_input, init) => {
+    if (init?.method !== "PATCH") {
+      return Response.json(stored);
+    }
+    const {
+      expectedUpdatedAt,
+      taskId: _id,
+      ...fields
+    } = JSON.parse(typeof init.body === "string" ? init.body : "{}");
+    if (expectedUpdatedAt === undefined) {
+      return Response.json({ message: "Invalid request" }, { status: 422 });
+    }
+    if (expectedUpdatedAt !== version()) {
+      return Response.json({ code: "version_conflict" }, { status: 409 });
+    }
+    tick += 1;
+    const updatedAt = `2028-03-01T10:00:0${String(tick)}.000Z`;
+    Object.assign(stored, fields, { updatedAt });
+    return Response.json({ success: true, updatedAt });
+  };
+  const target = { ...server({}).request, fetch, taskId: "task-1" };
+  const open = async () => {
+    const read = await readTask(target);
+    if (read.isErr()) {
+      throw read.error;
+    }
+    return createTaskWriter({ ...target, version: taskVersion(read.value) });
+  };
+  return { open, stored };
+};
+
+describe("saving changes on the version read", () => {
+  test("changes made in turn or at once are all kept, and so is an undo", async () => {
+    const { open, stored } = versionedServer();
+    const writer = await open();
+    const both = await Promise.all([
+      writer.save({ type: "status", value: "done" }),
+      writer.save({ type: "priority", value: "high" }),
+    ]);
+    expect(both.every((saved) => saved.isOk())).toBe(true);
+    expect(stored).toMatchObject({ status: "done", priority: "high" });
+    const undone = await writer.save({ type: "status", value: "open" });
+    expect(undone.isOk()).toBe(true);
+    expect(stored).toMatchObject({ status: "open", priority: "high" });
+  });
+
+  test("a list loaded while a save was on its way does not take the version back", async () => {
+    const { open, stored } = versionedServer();
+    const writer = await open();
+    await writer.save({ type: "status", value: "done" });
+    const saved = await writer.save({ type: "status", value: "open" }, READ_AT);
+    expect(saved.isOk()).toBe(true);
+    expect(stored).toMatchObject({ status: "open" });
+  });
+
+  test("a later read of a task changed elsewhere lets the same row save", async () => {
+    const { open, stored } = versionedServer();
+    const [mine, theirs] = [await open(), await open()];
+    await theirs.save({ type: "priority", value: "urgent" });
+    const refused = await mine.save({ type: "status", value: "done" });
+    expect(refused.isErr()).toBe(true);
+    const seen = String(stored["updatedAt"]);
+    const saved = await mine.save({ type: "status", value: "done" }, seen);
+    expect(saved.isOk()).toBe(true);
+    expect(stored).toMatchObject({ status: "done", priority: "urgent" });
+  });
+
+  test("a task changed elsewhere is refused, and read again it saves", async () => {
+    const { open, stored } = versionedServer();
+    const [mine, theirs] = [await open(), await open()];
+    await theirs.save({ type: "priority", value: "urgent" });
+    const refused = await mine.save({ type: "status", value: "done" });
+    expect(refused.isErr() && isTaskOutdated(refused.error)).toBe(true);
+    expect(stored).toMatchObject({ status: "open", priority: "urgent" });
+    const again = await open();
+    const saved = await again.save({ type: "status", value: "done" });
+    expect(saved.isOk()).toBe(true);
+    expect(stored).toMatchObject({ status: "done", priority: "urgent" });
+  });
 });
 
 describe("deleting a task", () => {
@@ -404,13 +578,23 @@ describe("reading a task to edit", () => {
   test("keeps its fields, subtasks and links, deleted links left out", async () => {
     const { request } = server({
       id: "task-1",
+      createdAt: READ_AT,
+      updatedAt: null,
       name: "Draft the lease",
       status: "in_progress",
       priority: "high",
       dueDate: "2026-11-20",
       readOnly: false,
       assignees: [],
-      children: [{ id: "sub-1", name: "Check the annex", status: "done" }],
+      children: [
+        {
+          id: "sub-1",
+          name: "Check the annex",
+          status: "done",
+          createdAt: READ_AT,
+          updatedAt: null,
+        },
+      ],
       linksAsSource: [
         { targetEntity: { id: "doc-1", name: "Lease.docx", kind: "document" } },
         { targetEntity: null },

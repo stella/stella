@@ -303,6 +303,7 @@
     "markUnreadFailed": "تعذّر تعليم الدردشة كغير مقروءة.",
     "maxAttachmentsReached": "بحدّ أقصى {count} ملفات لكل رسالة",
     "newChat": "دردشة جديدة",
+    "noLongerAvailable": "لم تعد هذه الدردشة متاحة.",
     "noMatchesDescription": "لا يحتوي أي عنوان دردشة أو ملف قانوني على \"{search}\".",
     "noMatchesTitle": "لا توجد دردشات مطابقة",
     "openChatWeb": "فتح الدردشة على الويب",
@@ -408,6 +409,7 @@
       "yesterday": "أمس"
     },
     "send": "إرسال",
+    "sendEarlierFileNotAnonymizable": "تحتوي رسالة سابقة في هذه الدردشة على مرفق لا تستطيع stella تجهيله، لذا لم يُرسَل شيء. ابدأ دردشة جديدة.",
     "sendFailed": "تعذّر إرسال رسالتك. حاول مرة أخرى.",
     "sendFileNotAnonymizable": "هذه الدردشة مُجهَّلة، وتعذّر على stella تجهيل أحد الملفات، لذا لم يُرسَل شيء. أزِل الملف وحاول مرة أخرى.",
     "sendFileRefused": "تعذّر إرسال أحد الملفات، لذا لم تُرسَل الرسالة. أزِل الملف وحاول مرة أخرى.",
@@ -727,6 +729,7 @@
     "customer": "العميل",
     "documentTitle": "{documentType, select, invoice {فاتورة} creditNote {إشعار دائن} debitNote {إشعار مدين} advance {فاتورة دفعة مقدمة} other {مستند آخر}}",
     "documentTitleNumbered": "{documentType, select, invoice {فاتورة {number}} creditNote {إشعار دائن {number}} debitNote {إشعار مدين {number}} advance {فاتورة دفعة مقدمة {number}} other {مستند {number}}}",
+    "dueOn": "الاستحقاق {date}",
     "exemptionReason": "سبب الإعفاء",
     "formatVersion": "{format}، الإصدار {version}",
     "grossTotal": "الإجمالي شاملًا ضريبة القيمة المضافة",
@@ -1135,6 +1138,7 @@
       "chatComment": "<bdi>{actorName}</bdi>: تعليق جديد في دردشة",
       "chatShared": "<bdi>{actorName}</bdi>: مشاركة دردشة معك",
       "comment": "<bdi>{actorName}</bdi>: تعليق جديد على مهمة",
+      "inboundEmailRefused": "لم تُحفظ رسالة بريد إلكتروني من <bdi>{actorName}</bdi>",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi>: عنصر محال إليك",
       "localRunLimitReset": "يمكن لوكيل البرمجة على حاسوبك متابعة دردشتك",
       "mention": "<bdi>{actorName}</bdi>: إشارة إليك في تعليق",
@@ -1176,6 +1180,10 @@
         "comment": {
           "description": "عندما يعلّق أحد على مهمتك أو على مهمة علّقت عليها.",
           "title": "التعليقات على المهام"
+        },
+        "inboundEmailRefused": {
+          "description": "عندما لا تُحفظ رسالة بريد إلكتروني أُرسلت إلى ملف.",
+          "title": "رسائل البريد الإلكتروني غير المحفوظة"
         },
         "inboxItemPassedOn": {
           "description": "عندما يحيل إليك أحد عنصرًا.",
@@ -1528,6 +1536,7 @@
     },
     "priorityTitle": "الأولوية",
     "readOnly": "هذه المهمة واردة من تقويم متصل ولا يمكن تغييرها هنا.",
+    "renamedMeanwhile": "أعاد شخص آخر تسمية هذه المهمة: {name}. حاول مرة أخرى لاستخدام الاسم الذي كتبته.",
     "reopen": "إعادة الفتح",
     "reopened": "أُعيد فتح المهمة",
     "retry": "إعادة المحاولة",

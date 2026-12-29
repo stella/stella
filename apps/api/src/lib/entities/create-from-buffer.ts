@@ -28,6 +28,7 @@ import {
   BUFFER_INTENT_DELETE_TIMEOUT_MS,
   BUFFER_INTENT_TELEMETRY,
   BUFFER_INTENT_WRITE_TIMEOUT_MS,
+  isBufferIntentWorkspaceUnavailableError,
   lockObjectCleanupIntentsForWriter,
   objectWriterSettlementAfterCleanup,
   reserveBufferIntent,
@@ -241,6 +242,18 @@ const repeatedAfterConflict =
       : attempted.value;
   };
 
+/** Why a matter of this status receives no document; no status, no matter. */
+const refusalOfMatterStatus = (
+  status: Parameters<typeof workspaceAcceptsWrites>[0],
+) => {
+  if (workspaceAcceptsWrites(status)) {
+    return null;
+  }
+  return documentWriteRefusal(
+    status === undefined ? "workspace-not-found" : "workspace-not-active",
+  );
+};
+
 /**
  * Both creators' one implementation: `createEntityFromBuffer`, and
  * `createEntityFromBufferOnce` when the matter keeps one document per file.
@@ -319,6 +332,17 @@ const createDocument = async ({
   const fileProperty = wsProperties.find((p) => p.content.type === "file");
 
   if (!fileProperty) {
+    // A matter the caller no longer reaches shows no properties either.
+    const matter = await scopedDb((tx) =>
+      tx.query.workspaces.findFirst({
+        columns: { status: true },
+        where: { id: { eq: workspaceId } },
+      }),
+    );
+    const refused = refusalOfMatterStatus(matter?.status);
+    if (refused !== null) {
+      return Result.err(refused);
+    }
     return Result.err(
       new MissingFilePropertyError({
         message: "No file property found",
@@ -335,7 +359,7 @@ const createDocument = async ({
   // the S3 write can therefore be distinguished from a committed entity and
   // cleaned by the bounded scheduler without adding a repair query to every
   // request.
-  const publication = await (async () => {
+  const claimed = await (async () => {
     if (userId === null) {
       // Service-owned documents have no human upload owner. The existing
       // exact-key intent protects their bytes through crash recovery.
@@ -345,12 +369,9 @@ const createDocument = async ({
         workspaceId,
         objectKey: s3Key,
       });
-      if (reserved.isErr()) {
-        throw reserved.error;
-      }
-      return { type: "service" as const, id: reserved.value };
+      return reserved.map((id) => ({ type: "service" as const, id }));
     }
-    const intent = await reserveBufferIntent({
+    const reserved = await reserveBufferIntent({
       safeDb,
       organizationId,
       workspaceId,
@@ -366,13 +387,23 @@ const createDocument = async ({
       sizeBytes: bytes.byteLength,
       sha256Hex,
     });
-    const stopHeartbeat = startBufferIntentHeartbeat({
-      safeDb,
+    return reserved.map((intent) => ({
+      type: "user" as const,
       intent,
-      telemetry: BUFFER_INTENT_TELEMETRY.entity_create,
-    });
-    return { type: "user" as const, intent, stopHeartbeat };
+      stopHeartbeat: startBufferIntentHeartbeat({
+        safeDb,
+        intent,
+        telemetry: BUFFER_INTENT_TELEMETRY.entity_create,
+      }),
+    }));
   })();
+  if (claimed.isErr()) {
+    if (isBufferIntentWorkspaceUnavailableError(claimed.error)) {
+      return Result.err(documentWriteRefusal("workspace-not-active"));
+    }
+    throw claimed.error;
+  }
+  const publication = claimed.value;
   let writeState: "confirmed" | "uncertain" = "uncertain";
 
   try {
@@ -525,14 +556,9 @@ const createDocument = async ({
       // Callers authorize the matter before producing the bytes; the status
       // is read again under the lock so a matter archived or scheduled for
       // deletion in between receives nothing.
-      if (!workspaceAcceptsWrites(workspaceStatus)) {
-        return Result.err(
-          documentWriteRefusal(
-            workspaceStatus === undefined
-              ? "workspace-not-found"
-              : "workspace-not-active",
-          ),
-        );
+      const refused = refusalOfMatterStatus(workspaceStatus);
+      if (refused !== null) {
+        return Result.err(refused);
       }
       if (publication.type === "service") {
         await lockObjectCleanupIntentsForWriter(tx, [publication.id]);

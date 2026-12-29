@@ -112,7 +112,7 @@ export const DictationMicrophoneRow = ({
           id="dictation-microphone"
           title={<DictationDetail detail={t("hint")} title={t("title")} />}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {select}
             {test}
           </div>

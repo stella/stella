@@ -1625,8 +1625,9 @@ describe("TanStack AI model-ingress guard", () => {
           await Promise.resolve(Result.err(refusal)),
       }),
     );
-    // The run may wrap what the check threw; nothing reached the provider.
-    expect(caught).toBeInstanceOf(Error);
+    // The caller gets its own answer back; nothing reached the provider.
+    expect(caught).toBeInstanceOf(DispatchRefusedError);
+    expect(caught).toHaveProperty("refusal", refusal);
     expect(providerRequests).toEqual([]);
   });
 

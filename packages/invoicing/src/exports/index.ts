@@ -20,6 +20,7 @@ export {
   buildInvoiceLinesTable,
   buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
+  invoiceWorkbookAmount,
   type InvoiceTable,
   type InvoiceTableCell,
   type InvoiceTableLanguage,

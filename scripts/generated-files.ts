@@ -105,6 +105,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
+    "apps/api/src/lib/web-search/tool-services/ids.ts",
     "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
@@ -597,6 +598,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "mcp-app-contracts": [
     "scripts/mcp-app-build-inputs.ts",
+    "packages/scripts/src/generation-output.ts",
     "packages/scripts/src/generation-reads.ts",
     "packages/scripts/src/input-hash-memo.ts",
     "apps/api/package.json",
@@ -766,6 +768,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
+    "apps/api/src/lib/web-search/tool-services/ids.ts",
     "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
@@ -905,6 +908,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/files/pdf-hidden-text-check-domain.ts",
     "apps/api/src/lib/files/pdf-worker-protocol.ts",
     "apps/api/src/lib/scheduler/parking-consts.ts",
+    "apps/api/src/lib/web-search/tool-services/ids.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -3326,7 +3330,10 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "nearby-countries",
     outputKind: "committed",
-    outputs: ["apps/web/src/i18n/generated/nearby-countries.ts"],
+    outputs: [
+      "apps/web/src/i18n/generated/nearby-countries.ts",
+      "apps/api/src/lib/primary-zones.gen.json",
+    ],
     // The map and the CLDR tables come from the packages the lockfile pins.
     inputs: ["package.json", "scripts/generate-nearby-countries.ts"],
     checkInputs: [

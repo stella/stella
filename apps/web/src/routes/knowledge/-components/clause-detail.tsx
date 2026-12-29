@@ -33,7 +33,6 @@ import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
   ChevronDownIcon,
-  MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -43,12 +42,6 @@ import {
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@stll/ui/menu";
 import { ReorderHandle, ReorderList } from "@stll/ui/reorder-handle";
 import {
   Select,
@@ -1130,26 +1123,15 @@ const ClauseHeader = ({
 
         {canDelete && (
           <AlertDialog onOpenChange={setDeleteOpen} open={deleteOpen}>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    aria-label={t("common.actions")}
-                    size="icon-sm"
-                    variant="ghost"
-                    className="order-first"
-                  />
-                }
-              >
-                <MoreHorizontalIcon />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuItem onClick={() => setDeleteOpen(true)}>
-                  <Trash2Icon />
-                  {t("clauses.deleteClause")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <Button
+              aria-label={t("clauses.deleteClause")}
+              className="order-first"
+              onClick={() => setDeleteOpen(true)}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Trash2Icon />
+            </Button>
             <AlertDialogPopup>
               <AlertDialogHeader>
                 <AlertDialogTitle>{t("clauses.deleteClause")}</AlertDialogTitle>

@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Manus lükati tagasi",
         "authenticationFailed": "Edastuse autentimine ebaõnnestus",
+        "checkUnavailable": "Veel ei õnnestunud kontrollida",
         "malformedMessage": "Sõnumit ei saanud lugeda",
         "messageTooLarge": "Sõnum on liiga suur",
         "revokedAddress": "E-posti aadress tühistatud",
         "unauthorizedSender": "Saatjal puudub luba",
         "unknownRecipient": "Tundmatu saaja"
-      },
-      "title": "Tagasi lükatud sõnumid"
+      }
     },
     "emptyDescription": "Sellesse toimikusse saadetud e-kirjad on siin koos manustega, nii et keegi ei pea postkastist otsima.",
     "filers": "Esitajad",
@@ -1745,6 +1745,10 @@
         "startDate": "Alguskuupäev",
         "week": "Nädal"
       },
+      "unknownFilter": "Tundmatu filter või rühm",
+      "unknownFilterDetail": "Tundmatud filtrid ja nende rühmad jäetakse tervikuna välja. Eemaldamine kustutab need kõik.",
+      "unknownFilterNotApplied": "Üks filter või terve rühm jäi rakendamata.",
+      "unknownFiltersNotApplied": "Mõned filtrid või terved rühmad jäid rakendamata.",
       "useTemplate": "Kasuta eelseadet…",
       "view": "Vaade",
       "viewSettings": "Vaate seaded",

@@ -392,6 +392,7 @@ describe("a turn's settlement count", () => {
         return await safeDb(work, retry);
       };
       lifecycle = new ChatSendLifecycle({
+        senderRole: "member",
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: ids.orgA,
         scopedDb,
@@ -711,6 +712,7 @@ describe("a turn's settlement count", () => {
           return await work(tx);
         }, retry);
       const lifecycle = new ChatSendLifecycle({
+        senderRole: "member",
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId: ids.orgA,
         scopedDb,

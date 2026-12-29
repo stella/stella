@@ -734,6 +734,7 @@
       "mcpOAuthRegistrationAnswerUnusable": "Šios jungties paslauga pateikė atsakymą, kurio programa stella negali panaudoti. Paprašykite administratoriaus patikrinti šią jungtį.",
       "mcpOAuthRegistrationRefused": "Šios jungties paslauga atsisakė užregistruoti programą stella. Paprašykite administratoriaus patikrinti šią jungtį.",
       "notOrganizationMember": "Nesate šios organizacijos narys.",
+      "numberSeriesNextNumbersUsed": "Kiti 1000 numerių nuo šio jau panaudoti. Tęskite nuo didesnio.",
       "organizationDataBoxLimitReached": "Ši organizacija pasiekė duomenų dėžučių ribą. Prieš pridėdami kitą, pašalinkite vieną duomenų dėžutę.",
       "organizationDataBoxesChanged": "Organizacijos duomenų dėžutės per tą laiką pasikeitė. Įkelkite puslapį iš naujo ir bandykite dar kartą.",
       "organizationLastOwner": "Organizacija turi turėti savininką. Pirmiausia perduokite nuosavybę.",

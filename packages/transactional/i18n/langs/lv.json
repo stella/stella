@@ -95,6 +95,7 @@
     "chatComment": "Tērzēšanā pievienots jauns komentārs",
     "chatShared": "Ar jums kopīgota tērzēšana",
     "comment": "Uzdevumam pievienots jauns komentārs",
+    "inboundEmailRefused": "Uz lietu nosūtīts e-pasts netika saglabāts",
     "inboxItemPassedOn": "Jums nodots vienums",
     "localRunLimitReset": "Programmēšanas aģents jūsu datorā var turpināt jūsu tērzēšanu",
     "mention": "Jūs tikāt pieminēts komentārā",

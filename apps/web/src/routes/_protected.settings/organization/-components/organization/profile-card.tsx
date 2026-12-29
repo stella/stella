@@ -9,12 +9,15 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { Button } from "@stll/ui/button";
+import {
+  DestructiveConfirm,
+  type DestructiveConfirmOutcome,
+} from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldError } from "@stll/ui/field";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
-import { EllipsisIcon } from "@stll/ui/icons";
+import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -29,7 +32,11 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import {
+  describeUserError,
+  notifyUserError,
+  notifyUserProblem,
+} from "@/lib/errors/user-toast";
 import {
   ORGANIZATION_LOGO_ACCEPT,
   toOrganizationLogo,
@@ -60,6 +67,7 @@ export const OrganizationProfileCard = () => {
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const { data } = useSuspenseQuery(organizationOptions(activeOrganizationId));
   const canChange = usePermissions({ organization: ["update"] });
+  const updateFailed = t("errors.actionFailed");
 
   // Renames and logo changes are one organization write, so both refresh
   // every organization reader through the same resource contract.
@@ -89,7 +97,7 @@ export const OrganizationProfileCard = () => {
         type: "success",
       });
     },
-    onError: (error) => {
+    onError: (error, { fields }: OrganizationProfileUpdate) => {
       analytics.captureError(error, {
         fingerprintKey: "OrganizationProfileCard.update:failure",
         scope: {
@@ -97,7 +105,11 @@ export const OrganizationProfileCard = () => {
           handlerId: "OrganizationProfileCard.update:failure",
         },
       });
-      notifyUserError(error, t("errors.actionFailed"));
+      // The confirmation stays open and says why a removal failed.
+      if ("logo" in fields && fields.logo === null) {
+        return;
+      }
+      notifyUserError(error, updateFailed);
     },
   });
 
@@ -110,6 +122,14 @@ export const OrganizationProfileCard = () => {
     } else {
       notifyUserProblem("expected", t("settings.organization.logoInvalid"));
     }
+  };
+
+  const removeLogo = async (): Promise<DestructiveConfirmOutcome> => {
+    await updateMutation.mutateAsync({
+      organizationId: data.id,
+      fields: { logo: null },
+    });
+    return "done";
   };
 
   const form = useForm(
@@ -151,33 +171,30 @@ export const OrganizationProfileCard = () => {
           canChange ? (
             <>
               {data.logo ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button
-                        aria-label={t("common.actions")}
-                        disabled={updateMutation.isPending}
-                        disabledReason={t("common.saving")}
-                        size="icon-sm"
-                        variant="ghost"
-                      />
-                    }
-                  >
-                    <EllipsisIcon />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    <MenuItem
-                      onClick={() => {
-                        updateMutation.mutate({
-                          organizationId: data.id,
-                          fields: { logo: null },
-                        });
-                      }}
+                <DestructiveConfirm
+                  cancelLabel={t("common.cancel")}
+                  confirmLabel={t("billing.sellerProfiles.removeLogo")}
+                  describeFailure={(error) =>
+                    describeUserError(error, updateFailed)
+                  }
+                  description={t(
+                    "billing.sellerProfiles.removeLogoConsequence",
+                  )}
+                  onConfirm={removeLogo}
+                  title={t("settings.organization.removeLogoTitle")}
+                  trigger={
+                    <Button
+                      aria-label={t("billing.sellerProfiles.removeLogo")}
+                      disabled={updateMutation.isPending}
+                      disabledReason={t("common.saving")}
+                      size="icon-sm"
+                      type="button"
+                      variant="ghost"
                     >
-                      {t("common.remove")}
-                    </MenuItem>
-                  </MenuPopup>
-                </Menu>
+                      <Trash2Icon />
+                    </Button>
+                  }
+                />
               ) : null}
               <Button
                 loading={updateMutation.isPending}

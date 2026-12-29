@@ -43,9 +43,12 @@ import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent } from "@/api/lib/content-encryption";
+import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
-import { assembleDocumentOcrResult } from "@/api/lib/document-processing-ocr-result";
+import {
+  assembleDocumentOcrResult,
+  DocumentOcrError,
+} from "@/api/lib/document-processing-ocr-result";
 import {
   createDocumentProcessingReconciliationPhases,
   createRepairPassMemo,
@@ -380,7 +383,66 @@ const lockDocument = async ({ entityId }: Scan) =>
     .set({ readOnly: true })
     .where(eq(entities.id, entityId));
 
+/** The text native extraction stored for the file before the run. */
+const seedNativeText = async (scan: Scan, text: string) => {
+  const { ciphertext, iv } = await encryptContent(organizationId, text);
+  await testDb.insert(extractedContent).values({
+    charCount: text.length,
+    ciphertext,
+    entityId: scan.entityId,
+    iv,
+    organizationId,
+    sourceEntityVersionId: scan.entityVersionId,
+    sourceFieldId: scan.fieldId,
+    sourceFileId: scan.content.id,
+    sourceSha256Hex: scan.content.sha256Hex,
+    workspaceId: scan.workspaceId,
+  });
+};
+
 describe("a scan the worker reads", () => {
+  test("keeps the text recognition returns for a scanned file", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "");
+
+    await deliver(scan);
+
+    expect(await readable(scan)).toEqual(EVERYTHING_READABLE);
+  });
+
+  test("keeps the native text of a file that has one", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "The text of the file.");
+
+    await deliver(scan);
+
+    expect(await readable(scan)).toMatchObject({
+      searchable: false,
+      searchablePdf: false,
+      text: "The text of the file.",
+    });
+  });
+
+  test("a failed recognition leaves the native text", async () => {
+    const scan = await seedScan();
+    await seedNativeText(scan, "The text of the file.");
+
+    await rejectionOf(
+      deliver(scan, async () =>
+        Result.err(
+          new DocumentOcrError({
+            code: "request_failed",
+            message: "The recognizer is down",
+          }),
+        ),
+      ),
+    );
+
+    expect(await readable(scan)).toMatchObject({
+      text: "The text of the file.",
+    });
+  });
+
   test("becomes readable everywhere, once, however often it is delivered", async () => {
     const scan = await seedScan();
     const { reads, recognize } = recognizer();
@@ -455,7 +517,7 @@ describe("a document nobody may read any more", () => {
     state: string;
     change: (scan: Scan) => Promise<unknown>;
     /** The run afterwards; `undefined` when it went with its document. */
-    left: Partial<Run> | undefined;
+    left: ReturnType<typeof cancelled> | typeof waiting | undefined;
     run?: Partial<Run>;
   };
 

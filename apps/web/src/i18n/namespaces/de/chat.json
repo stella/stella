@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Ihr Assistent fragt nach dieser Adresse",
     "copy": "Anweisungen für ihn kopieren",
-    "description": "Fragen Sie Claude oder ChatGPT zu Ihren Akten und Dokumenten. Wählen Sie Ihren Assistenten für eine kurze Anleitung; es dauert etwa eine Minute.",
     "instructions": "Verbinde mich mit stella, meinem juristischen Arbeitsbereich. Folge den Anweisungen für KI-Agenten unter {guideUrl} und verwende diese Serveradresse: {mcpUrl}",
     "openGuide": "Anleitung für {assistant} öffnen",
     "pasteHint": "Fügen Sie sie in einen Chat mit Ihrem Assistenten ein.",
-    "selfSetupHint": "Sie nutzen Claude Code oder Codex?",
     "title": "stella in Ihrem KI-Assistenten nutzen"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Kontext",
       "editMode": "Bearbeitungsmodus",
+      "mattersLoadFailed": "Akten konnten nicht geladen werden",
       "mcpServers": "MCP-Server",
       "models": "Modelle",
       "noFiles": "Keine Dateien in dieser Akte",
@@ -742,6 +741,7 @@
     "newChatInSidePanel": "Der neue Chat ist in der Seitenleiste verfügbar",
     "newChatRequiresMessage": "Senden Sie zuerst eine Nachricht in diesem Chat.",
     "nextSteps": "Nächste Schritte",
+    "noLongerAvailable": "Dieser Chat ist nicht mehr verfügbar.",
     "noPromptPresetOnly": "Keine Nachricht, nur Vorlage",
     "noThreads": "Noch keine Chats",
     "officeCitationUnavailable": "Diese Fundstelle ist nicht mehr verfügbar.",
@@ -977,7 +977,6 @@
       "mattersChanged": "Die Akten haben sich geändert. Prüfen Sie, wer Zugriff hat.",
       "mattersFailed": "Die Akten konnten nicht geladen werden.",
       "newShareRole": "Zugriff für die nächste Freigabe",
-      "noLongerShared": "Dieser Chat ist nicht mehr mit Ihnen geteilt.",
       "onlyYou": "Nur Sie sehen diesen Chat.",
       "personalContextDetails": "Was ein geteilter Chat auslässt",
       "personalContextOff": "Antworten in einem geteilten Chat nutzen weder das persönliche Gedächtnis noch andere Chats, den Browser, Website-Notizen, Konnektoren, Geheimnisse, den Kalender oder private Notizen von irgendjemandem.",

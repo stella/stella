@@ -303,6 +303,7 @@
     "markUnreadFailed": "Der Chat konnte nicht als ungelesen markiert werden.",
     "maxAttachmentsReached": "Maximal {count} Dateien pro Nachricht",
     "newChat": "Neuer Chat",
+    "noLongerAvailable": "Dieser Chat ist nicht mehr verfügbar.",
     "noMatchesDescription": "Kein Chattitel und keine Akte enthält „{search}“.",
     "noMatchesTitle": "Keine passenden Chats",
     "openChatWeb": "Chat im Web öffnen",
@@ -408,6 +409,7 @@
       "yesterday": "Gestern"
     },
     "send": "Senden",
+    "sendEarlierFileNotAnonymizable": "Eine frühere Nachricht in diesem Chat enthält einen Anhang, den stella nicht anonymisieren kann, daher wurde nichts gesendet. Beginnen Sie einen neuen Chat.",
     "sendFailed": "Ihre Nachricht konnte nicht gesendet werden. Versuchen Sie es erneut.",
     "sendFileNotAnonymizable": "Dieser Chat ist anonymisiert, und stella konnte eine der Dateien nicht anonymisieren, daher wurde nichts gesendet. Entfernen Sie die Datei und versuchen Sie es erneut.",
     "sendFileRefused": "Eine Datei konnte nicht gesendet werden, daher wurde die Nachricht nicht gesendet. Entfernen Sie die Datei und versuchen Sie es erneut.",
@@ -727,6 +729,7 @@
     "customer": "Kunde",
     "documentTitle": "{documentType, select, invoice {Rechnung} creditNote {Gutschrift} debitNote {Belastungsanzeige} advance {Anzahlungsrechnung} other {Sonstiger Beleg}}",
     "documentTitleNumbered": "{documentType, select, invoice {Rechnung {number}} creditNote {Gutschrift {number}} debitNote {Belastungsanzeige {number}} advance {Anzahlungsrechnung {number}} other {Beleg {number}}}",
+    "dueOn": "Fällig am {date}",
     "exemptionReason": "Befreiungsgrund",
     "formatVersion": "{format}, Version {version}",
     "grossTotal": "Gesamtbetrag inkl. USt.",
@@ -1135,6 +1138,7 @@
       "chatComment": "<bdi>{actorName}</bdi> hat in einem Chat kommentiert",
       "chatShared": "<bdi>{actorName}</bdi> hat einen Chat mit Ihnen geteilt",
       "comment": "<bdi>{actorName}</bdi> hat eine Aufgabe kommentiert",
+      "inboundEmailRefused": "Eine E-Mail von <bdi>{actorName}</bdi> wurde nicht abgelegt",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> hat Ihnen einen Eintrag weitergegeben",
       "localRunLimitReset": "Der Coding-Agent auf Ihrem Computer kann Ihren Chat fortsetzen",
       "mention": "<bdi>{actorName}</bdi> hat Sie in einem Kommentar erwähnt",
@@ -1176,6 +1180,10 @@
         "comment": {
           "description": "Wenn jemand Ihre Aufgabe oder eine von Ihnen kommentierte Aufgabe kommentiert.",
           "title": "Kommentare zu Aufgaben"
+        },
+        "inboundEmailRefused": {
+          "description": "Wenn eine an eine Akte gesendete E-Mail nicht abgelegt wurde.",
+          "title": "Nicht abgelegte E-Mails"
         },
         "inboxItemPassedOn": {
           "description": "Wenn Ihnen jemand einen Eintrag weitergibt.",
@@ -1528,6 +1536,7 @@
     },
     "priorityTitle": "Priorität",
     "readOnly": "Diese Aufgabe stammt aus einem verbundenen Kalender und kann hier nicht geändert werden.",
+    "renamedMeanwhile": "Die Aufgabe wurde inzwischen umbenannt: {name}. Versuchen Sie es erneut, um Ihren Namen zu verwenden.",
     "reopen": "Wieder öffnen",
     "reopened": "Aufgabe wieder geöffnet",
     "retry": "Erneut versuchen",

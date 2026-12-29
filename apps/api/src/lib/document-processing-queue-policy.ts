@@ -167,6 +167,27 @@ export const isPreservableAutomaticProjection = ({
   );
 };
 
+/**
+ * Native extraction stores an empty text for a file it finds none in. That is
+ * what recognition was asked to fill, not a text to keep.
+ */
+export const isEmptyNativeTextOfRun = (
+  run: {
+    fieldId: SafeId<"field">;
+    sourceFileId: string;
+    sourceSha256Hex: string;
+  },
+  projection: OcrProjectionProvenance & {
+    charCount: number;
+    ocrRunId: SafeId<"documentProcessingRun"> | null;
+  },
+): boolean =>
+  projection.charCount === 0 &&
+  projection.ocrRunId === null &&
+  projection.sourceFieldId === run.fieldId &&
+  projection.sourceFileId === run.sourceFileId &&
+  projection.sourceSha256Hex === run.sourceSha256Hex;
+
 export const shouldPreserveCurrentProjection = (
   requestSource: (typeof documentProcessingRuns.$inferSelect)["requestSource"],
 ): boolean => requestSource !== "manual";

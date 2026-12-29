@@ -96,7 +96,7 @@
     "description": "Lorsqu’une loi citée dans une compétence que vous pouvez modifier change, Claude Code ou Codex rédige la suggestion sur votre ordinateur avec votre propre abonnement. Il reçoit l’ancienne et la nouvelle version de la disposition ainsi que les lignes concernées de la compétence.",
     "running": "Rédaction sur votre ordinateur d’une suggestion liée à un changement de la loi",
     "stopped": "Arrêté jusqu’à demain",
-    "title": "Rédiger sur votre ordinateur les suggestions en cas de changement de la loi"
+    "title": "Suggérer des modifications de la compétence si une loi citée change"
   },
   "notifications": {
     "cannotOpen": "Cet élément ne peut plus être ouvert",
@@ -107,6 +107,7 @@
       "chatComment": "<bdi>{actorName}</bdi> a commenté dans une conversation",
       "chatShared": "<bdi>{actorName}</bdi> a partagé une conversation avec vous",
       "comment": "<bdi>{actorName}</bdi> a commenté une tâche",
+      "inboundEmailRefused": "Un e-mail de <bdi>{actorName}</bdi> n’a pas été classé",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> vous a transmis un élément",
       "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
       "mention": "<bdi>{actorName}</bdi> vous a mentionné dans un commentaire",
@@ -146,6 +147,10 @@
         "comment": {
           "description": "Quand quelqu’un commente votre tâche ou une tâche que vous avez commentée.",
           "title": "Commentaires sur les tâches"
+        },
+        "inboundEmailRefused": {
+          "description": "Quand un e-mail envoyé à un dossier n’a pas été classé.",
+          "title": "E-mails non classés"
         },
         "inboxItemPassedOn": {
           "description": "Quand quelqu’un vous transmet un élément.",
@@ -210,7 +215,7 @@
       "apiKeyUpdatePlaceholder": "Saisissez une nouvelle clé pour la mettre à jour",
       "azure": {
         "addDeployment": "Ajouter un déploiement",
-        "chooseDeployments": "Sous Avancé, choisissez un déploiement Azure pour chaque mode requis.",
+        "chooseDeployments": "Sous Modèles par tâche, choisissez un déploiement Azure pour chaque mode requis.",
         "chooseFamily": "Choisissez d’abord la famille de modèles du déploiement.",
         "deploymentDuplicate": "{deployment} figure déjà dans la liste.",
         "deploymentInvalid": "Un nom de déploiement commence par une lettre ou un chiffre et ne contient que des lettres, chiffres, points, tirets et traits de soulignement, 64 caractères au maximum.",
@@ -229,6 +234,7 @@
       "baseUrl": "URL de base",
       "bedrockModelNotEnabled": "Vérifiez la disponibilité du modèle dans la région AWS sélectionnée, l’accès au modèle et vos autorisations IAM. Activez un modèle ou choisissez-en un accessible, puis réessayez.",
       "changedMeanwhile": "Les paramètres d’IA ont changé entre-temps. Vérifiez-les, puis enregistrez à nouveau.",
+      "changedModels": "Modifications : {count, number}",
       "chooseModelsSubtitle": "Choisissez un modèle par rôle. Les prix se mettent à jour à droite.",
       "chooseModelsTitle": "Choisir les modèles",
       "configure": "Configurer",
@@ -260,22 +266,23 @@
       "editProviders": "Modifier les fournisseurs",
       "endpoint": "Point de terminaison",
       "endpointDescription": "Utilisez le point de terminaison Azure OpenAI ou Azure Foundry /openai/v1. stella enregistre le point de terminaison normalisé.",
+      "fromStella": "Modèles de stella",
       "googleApiNotEnabled": "Activez la Generative Language API dans le projet Google Cloud auquel appartient cette clé, puis réessayez.",
       "googleKeyRestricted": "Vérifiez les restrictions d’API, d’adresses IP et de sites référents de cette clé dans Google Cloud. Autorisez l’API requise et les requêtes de votre serveur, puis réessayez.",
       "keyFormatHint": "Le format de cette clé est inhabituel pour {provider}. Enregistrez-la pour la vérifier auprès du fournisseur.",
       "keyNeed": {
         "builtIn": "Facultatif. Sans clé propre, l’IA de cette organisation utilise des modèles fournis par stella.",
-        "keyRequired": "L’IA de cette organisation a besoin d’une clé de fournisseur. Ajoutez-en une pour activer l’IA.",
+        "keyRequired": "L’IA a besoin d’une clé de fournisseur pour fonctionner.",
         "ownKeys": "L’IA de cette organisation utilise les clés ci-dessous."
       },
       "keyNotChecked": "La clé n’a pas pu être vérifiée. Veuillez réessayer.",
       "modelForRole": "Modèle pour {role}",
       "modelIdPlaceholder": "Rechercher des modèles",
+      "modelsByTask": "Modèles par tâche",
       "modelsDescription": "Choisissez un fournisseur et un modèle multimodal proposé pour chaque catégorie IA.",
       "modelsPanel": "Modes",
       "newApiKey": "Nouvelle clé API",
       "noModelResults": "Aucun modèle proposé correspondant",
-      "noProviders": "Aucune clé de fournisseur ajoutée.",
       "openAICompatible": {
         "addModel": "Ajouter un modèle",
         "checkFailed": "Le serveur n’a pas passé la vérification. Vérifiez son URL de base, sa clé et ses modèles.",
@@ -310,6 +317,7 @@
       "openrouterNoCredits": "Ajoutez des crédits dans la rubrique de facturation OpenRouter, puis réessayez.",
       "overrideRoles": "Remplacer les rôles",
       "overrideRolesDescription": "Choisissez les rôles qui utilisent cette clé, puis choisissez un modèle pour chaque rôle. Les rôles non sélectionnés utilisent le réglage par défaut de la plateforme.",
+      "ownProvider": "Votre propre fournisseur",
       "prices": {
         "azureManaged": "Les prix des déploiements sont gérés dans Azure.",
         "empty": "Ajoutez un fournisseur pour voir les prix des modèles",
@@ -328,7 +336,7 @@
       "providerKeyInvalid": "{provider} a rejeté la clé. Vérifiez-la avant d'enregistrer.",
       "providerKeyInvalidShort": "Invalide",
       "providerModes": "Utilisée pour : {modes}",
-      "providerModesNone": "Utilisée pour aucun mode. Attribuez-la à un mode dans Avancé.",
+      "providerModesNone": "Utilisée pour aucun mode. Attribuez-la à un mode dans Modèles par tâche.",
       "providerSetupConsole": "Ouvrir les paramètres du fournisseur",
       "providersPanel": "Fournisseurs",
       "removeLastProviderConfirm": "Supprimer {provider} ? Cela réinitialise également la sélection personnalisée des modèles d’IA.",
@@ -347,14 +355,15 @@
       "selectAtLeastOneRole": "Sélectionnez au moins un rôle pour cette clé.",
       "selectModelForEachRole": "Ajoutez un fournisseur et choisissez un modèle pour chaque catégorie.",
       "selectedProvider": "{provider}",
-      "usingDefaults": "Valeurs par défaut utilisées"
+      "usingDefaults": "Valeurs par défaut utilisées",
+      "yourAI": "Votre IA"
     },
     "aiInstructions": {
       "characterCount": "{count}/{maxLength} caractères",
       "description": "Ces instructions s’appliquent à toutes les conversations avec l’IA de votre organisation et prévalent sur les préférences personnelles. Les changements prennent effet dès le prochain message. Utilisez-les pour les règles de conformité, le traitement des données et les normes de mise en forme.",
-      "placeholder": "Par exemple : Toujours citer la disposition exacte. Ne jamais faire figurer le nom des clients dans les projets.",
+      "placeholder": "Par exemple : Répondre brièvement. Ne jamais faire figurer le nom des clients dans les projets.",
       "summary": "S’appliquent à toutes les conversations avec l’IA et prévalent sur les préférences personnelles.",
-      "title": "Instructions de l’organisation",
+      "title": "Consignes du cabinet",
       "tooLong": "Les instructions doivent contenir au maximum {maxLength} caractères."
     },
     "createdSwitchPrompt": "L’organisation <bdi>{name}</bdi> a été créée. Passez-y pour la configurer et inviter des membres.",
@@ -584,8 +593,7 @@
             "twoFactorEnabled": "Authentification à deux facteurs activée"
           },
           "outcome": {
-            "accepted": "Transmis",
-            "acceptedUntracked": "Envoyé (non suivi)",
+            "accepted": "Envoyé",
             "failed": "Échec de l'envoi",
             "skipped": "Non envoyé"
           },
@@ -648,6 +656,7 @@
         "downloadCodes": "Télécharger sous forme de fichier texte",
         "enable": "Activer l’authentification à deux facteurs",
         "enableOtpDescription": "Nous avons envoyé un code de vérification à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer l'activation de l'authentification à deux facteurs.",
+        "enableOtpIntro": "Nous enverrons un code à <email>{emailAddress}</email>. L’authentification à deux facteurs sera activée une fois le code de votre application d’authentification confirmé.",
         "enabledSuccess": "Authentification à deux facteurs activée",
         "enterCodeToConfirm": "Saisissez le code de vérification de votre application d’authentification pour confirmer la configuration.",
         "manualSetupKey": "Clé de configuration",
@@ -663,8 +672,9 @@
       "wordEditShortcutPlaceholder": "p. ex. JK"
     },
     "connections": {
+      "accessLimit": "Les applications agissent dans les limites de vos droits et de l’accès que vous leur accordez.",
       "accessTitle": "{clientName} peut",
-      "browseIntegrations": "Ajouter un service",
+      "browseIntegrations": "Ajouter un service par son adresse",
       "browserExtensionConnectHint": "Après l'installation, ouvrez l'extension dans cet onglet stella, autorisez l'accès aux sites web et connectez l'onglet.",
       "browserExtensionDescription": "La conversation stella peut lire et utiliser des sites web dans un onglet Chrome de votre choix. Chaque action attend votre approbation.",
       "browserExtensionTitle": "Extension du navigateur",
@@ -690,21 +700,23 @@
       "cliInstallLabel": "Installation",
       "cliLoginLabel": "Connexion",
       "cliTitle": "Interface en ligne de commande",
+      "computer": "Sur cet ordinateur",
+      "connectAccount": "Connecter votre compte",
       "connectedAgo": "Connectée {time}",
-      "connectedAppsDescription": "Applications auxquelles vous vous êtes connecté avec stella. Déconnectez celles que vous n’utilisez plus.",
-      "connectedAppsEmpty": "Rien pour l’instant. Configurez Claude ou ChatGPT ci-dessus et il apparaîtra ici.",
-      "connectedAppsTitle": "Applications autorisées",
-      "developerDescription": "Adresses du serveur et outil en ligne de commande, pour les configurations techniques.",
+      "connectedAppsDescription": "Posez des questions sur vos dossiers et documents.",
+      "connectedAppsTitle": "Applications pouvant utiliser vos données dans stella",
+      "desktopDisconnect": "Pour vous déconnecter, ouvrez les paramètres de stella desktop et choisissez Déconnecter.",
       "developerTitle": "Accès développeur",
-      "disconnectConfirmDescription": "Cela révoque l’accès de {clientName} à votre compte, ainsi que tous les jetons qu’il a émis. Vous pouvez vous reconnecter à tout moment. Les sessions de navigateur créées via cette connexion seront également déconnectées.",
-      "disconnectConfirmTitle": "Déconnecter {clientName} ?",
-      "disconnectSuccess": "{clientName} a été déconnecté",
-      "integrationsDescription": "Services externes que l’IA peut utiliser pour vous, comme votre espace de documents.",
-      "integrationsEmpty": "Ajoutez votre premier service",
+      "disconnectConfirmDescription": "Seuls cette connexion et ses jetons seront révoqués. Les sessions du navigateur ouvertes par ce biais prendront fin. Vous pourrez vous reconnecter à tout moment.",
+      "disconnectConfirmTitle": "Supprimer cette connexion à {clientName} ?",
+      "disconnectSuccess": "Connexion à {clientName} supprimée",
+      "filesElsewhere": "Vos fichiers sur d’autres services",
+      "hasAccess": "Accès accordé",
+      "integrationsDescription": "Autorisez l’IA de stella à utiliser les outils d’un serveur choisi par votre cabinet.",
       "integrationsOverLimit": "Trop de services sont connectés. L’IA n’utilise que les outils des {max} premiers ; déconnectez-en un dont vous n’avez pas besoin pour faire de la place à un autre.",
-      "integrationsTitle": "Services connectés",
+      "integrationsTitle": "Services ajoutés par votre cabinet",
       "mcpAnonymizedLabel": "Point de terminaison anonymisé",
-      "mcpAnonymizedShortNote": "Les mêmes outils, avec les données personnelles masquées. La précision n’est pas de 100 %.",
+      "mcpAnonymizedShortNote": "Les mêmes outils. stella remplace les données personnelles qu’elle trouve. La précision n’est pas de 100 %.",
       "mcpFullNote": "Accès complet à vos dossiers et documents.",
       "mcpLawLabel": "Point de terminaison du corpus juridique",
       "mcpLawShortNote": "Uniquement la jurisprudence et la législation publiques, sans données de dossiers.",
@@ -712,6 +724,7 @@
       "mcpTitle": "Serveur MCP",
       "mcpUrlLabel": "URL du serveur",
       "privateCredentialOnly": "Identifiant privé uniquement",
+      "restricted": "Votre cabinet ne permet qu’à certains membres de connecter des applications. Contactez un administrateur.",
       "searchPlaceholder": "Rechercher des connexions",
       "title": "Connexions",
       "turnedOff": "Désactivée",
@@ -797,17 +810,25 @@
       "aiClientsPolicyDescription": "Choisissez qui peut connecter des assistants IA aux données de cette organisation : Claude, ChatGPT, Claude Code, Codex, la CLI stella et les clés d’API. Les applications de stella ne sont pas concernées. Les propriétaires et les administrateurs le peuvent toujours.",
       "aiPage": {
         "addKey": "Ajouter une clé",
-        "behaviour": "Fonctionnement de l’IA",
+        "behaviour": "Règles du cabinet",
+        "cloud": "Cloud stella",
+        "computers": "Ordinateurs des membres en priorité",
+        "instructionsSet": "Définies",
+        "keyless": "Sans clé",
+        "nativeReader": "Quand la recherche sur le Web est disponible, stella lit les pages web sans service supplémentaire.",
+        "readPages": "Lire des pages web",
         "runs": "Où l’IA s’exécute",
         "saveIncomplete": "Certaines modifications n’ont pas été enregistrées.",
+        "searchWeb": "Rechercher sur le Web",
         "services": "Autres services",
-        "sharedKey": "Clé partagée utilisée",
-        "unsavedSections": "Modifications non enregistrées : {sections}"
+        "translateDocuments": "Traduire des documents",
+        "unsavedSections": "Modifications non enregistrées : {sections}",
+        "viaStella": "Avec stella"
       },
       "anonymization": {
         "addPlaceholder": "Nom ou mot",
         "deleteAction": "Supprimer le terme",
-        "deleteConfirm": "Retirer « {value} » ? Ce terme ne sera plus toujours anonymisé pour l’équipe.",
+        "deleteConfirm": "Retirer « {value} » ? stella ne le recherchera plus systématiquement.",
         "emptyState": "La liste est encore vide.",
         "importFiles": "Fichiers importables",
         "importHint": "TXT avec un nom ou un mot par ligne. CSV avec les colonnes canonical, label et variants, où | sépare plusieurs variantes. JSON avec les mêmes champs.",
@@ -815,9 +836,9 @@
         "importSuccessToast": "{count, plural, one {# terme importé} many {# termes importés} other {# termes importés}}.",
         "labelPickerAriaLabel": "Type de donnée",
         "labelPickerEmpty": "Aucun type de donnée correspondant.",
-        "listDescription": "Noms et mots que stella masque pour toute l’équipe lorsqu’un texte est anonymisé.",
-        "listTitle": "Toujours anonymisé",
-        "termAddedToast": "« {value} » sera désormais toujours anonymisé pour toute l’équipe.",
+        "listDescription": "Lorsqu’un texte est anonymisé, stella remplace ces noms et ces mots partout où elle les trouve. La liste vaut pour toute l’équipe.",
+        "listTitle": "Toujours rechercher",
+        "termAddedToast": "stella recherchera désormais toujours « {value} » pour toute l’équipe.",
         "title": "Anonymisation"
       },
       "archiveSummary": "Le journal sera aussi supprimé. Téléchargez d’abord l’export dans l’heure.",
@@ -1076,7 +1097,7 @@
         "firm": "Directives du cabinet",
         "ledes": "Facturation électronique (LEDES)",
         "openSkills": "Ouvrir les compétences",
-        "title": "Brouillons de facturation",
+        "title": "Préparer des brouillons de factures avec l’IA",
         "toggle": "Rédiger les brouillons avec l’IA"
       },
       "citationStyle": {
@@ -1170,8 +1191,8 @@
         "description": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation, au plus 5 fois par jour. Rien ne change tant que personne n’a approuvé la suggestion. Elle est rédigée sur l’ordinateur d’un membre qui a donné son accord, sinon avec la clé d’IA propre à votre organisation.",
         "nobodyAgreed": "Aucune suggestion n’est rédigée : votre organisation n’a pas de clé d’IA propre et aucun membre n’a accepté l’utilisation de son ordinateur.",
         "summary": "Lorsqu’une disposition citée dans une compétence change, stella suggère une nouvelle formulation. Rien ne change tant que personne n’a approuvé la suggestion.",
-        "title": "Suggestions en cas de changement de la loi",
-        "unavailable": "Ajoutez la clé d’IA propre à votre organisation ou autorisez les actions d’IA sur les ordinateurs des membres.",
+        "title": "Suggérer des modifications si la loi change",
+        "unavailable": "Ajoutez la clé d’IA de votre cabinet ou autorisez les actions d’IA sur les ordinateurs des membres.",
         "usedUpToday": "Les {limit} suggestions du jour sont épuisées. Les prochaines arriveront demain."
       },
       "leaveOnly": "Quitter l’organisation",
@@ -1207,6 +1228,7 @@
         "summary": "Les questions répétées sur un même document coûtent moins et aboutissent plus vite. Votre fournisseur d’IA conserve le contexte jusqu’à 5 minutes.",
         "title": "Réutiliser le contexte récent"
       },
+      "removeLogoTitle": "Supprimer le logo de l’organisation ?",
       "renameDescription": "Les membres verront immédiatement le nouveau nom.",
       "renameTitle": "Renommer l’organisation",
       "renameTypeToConfirm": "Saisissez le nouveau nom pour confirmer : {name}",

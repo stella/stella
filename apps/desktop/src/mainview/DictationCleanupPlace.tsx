@@ -35,6 +35,7 @@ const REASONS = {
   notOffered: "standing",
   notPermitted: "standing",
   notReady: "past",
+  serverUpdate: "standing",
   slower: "past",
   usageLimit: "standing",
 } as const;
@@ -77,7 +78,8 @@ export const offersCleanupPlace = ({
   cleanupPlace,
 }: DictationCleanupPlaceState): boolean =>
   (cleanupComputerMiss !== "notOffered" &&
-    cleanupComputerMiss !== "notPermitted") ||
+    cleanupComputerMiss !== "notPermitted" &&
+    cleanupComputerMiss !== "serverUpdate") ||
   cleanupPlace === "computer";
 
 /** Whether the text may go to the speaker's own Claude account: the choice as
@@ -118,7 +120,7 @@ const fallbackNote = ({
   if (cleanupPlace !== "computer") {
     return null;
   }
-  if (now === "notPermitted") {
+  if (now === "notPermitted" || now === "serverUpdate") {
     return { reason: now, when: "nowhere" };
   }
   if (now !== null && REASONS[now] === "standing") {
@@ -128,7 +130,8 @@ const fallbackNote = ({
     last === null ||
     last === "notConnected" ||
     last === "notOffered" ||
-    last === "notPermitted"
+    last === "notPermitted" ||
+    last === "serverUpdate"
   ) {
     return null;
   }
@@ -157,9 +160,10 @@ export const DictationCleanupPlaceRow = ({
       depth="nested"
       description={
         <>
-          {usesComputer(state)
-            ? t("cleanupPlace.computerDescription")
-            : t("cleanupPlace.cloudDescription")}
+          {note?.when !== "nowhere" &&
+            (usesComputer(state)
+              ? t("cleanupPlace.computerDescription")
+              : t("cleanupPlace.cloudDescription"))}
           {note !== null && (
             <span className="mt-1 block" role="note">
               {note.when === "nowhere"

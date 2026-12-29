@@ -88,7 +88,8 @@ test("an import is reviewed first and merged only on confirmation", async () => 
     }),
   });
 
-  await click(getByRole("button", { name: t.import }));
+  await click(getByRole("button", { name: t.options }));
+  await click(getByRole("menuitem", { name: t.import }));
 
   expect(await findByText("New words: 2")).toBeTruthy();
   expect(await findByText("Already in the list: 1")).toBeTruthy();
@@ -114,7 +115,8 @@ test("misheard forms in a file join their words, past the limit counted", async 
     ],
   });
 
-  await click(getByRole("button", { name: t.import }));
+  await click(getByRole("button", { name: t.options }));
+  await click(getByRole("menuitem", { name: t.import }));
 
   expect(
     await findByText(t.misheardLeftOut.replace("{count, number}", "1")),
@@ -134,7 +136,8 @@ test("replacing is an explicit choice that says what leaves the list", async () 
     opened: () => ({ status: "picked", name: "words.txt", text: "OZ\nDPH\n" }),
   });
 
-  await click(getByRole("button", { name: t.import }));
+  await click(getByRole("button", { name: t.options }));
+  await click(getByRole("menuitem", { name: t.import }));
   await click(getByRole("button", { name: t.replace }));
 
   expect(await findByText("Leaving the list: 1")).toBeTruthy();
@@ -147,7 +150,8 @@ test("cancelling the review leaves the list alone", async () => {
     opened: () => ({ status: "picked", name: "words.txt", text: "OZ\n" }),
   });
 
-  await click(getByRole("button", { name: t.import }));
+  await click(getByRole("button", { name: t.options }));
+  await click(getByRole("menuitem", { name: t.import }));
   await click(getByRole("button", { name: defaultMessages.dialog.cancel }));
 
   expect(stored).toEqual([]);
@@ -165,7 +169,8 @@ test("a failed read names why and never offers an empty list", async () => {
         throw Object.assign(new Error("refused"), { reason });
       },
     });
-    await click(await findByRole("button", { name: t.import }));
+    await click(await findByRole("button", { name: t.options }));
+    await click(await findByRole("menuitem", { name: t.import }));
     expect((await findByRole("alert")).textContent).toBe(message);
     expect(queryByRole("button", { name: t.confirm })).toBeNull();
     expect(stored).toEqual([]);
@@ -178,7 +183,8 @@ test("a file with no words says so", async () => {
     opened: () => ({ status: "picked", name: "words.txt", text: "\r\n \r\n" }),
   });
 
-  await click(getByRole("button", { name: t.import }));
+  await click(getByRole("button", { name: t.options }));
+  await click(getByRole("menuitem", { name: t.import }));
 
   expect((await findByRole("alert")).textContent).toBe(t.empty);
 });

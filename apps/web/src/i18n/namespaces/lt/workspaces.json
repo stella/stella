@@ -50,13 +50,13 @@
       "reasons": {
         "attachmentRejected": "Priedas atmestas",
         "authenticationFailed": "Pristatymo autentiškumo patvirtinti nepavyko",
+        "checkUnavailable": "Dar nepavyko patikrinti",
         "malformedMessage": "Laiško nepavyko perskaityti",
         "messageTooLarge": "Laiškas per didelis",
         "revokedAddress": "El. pašto adresas panaikintas",
         "unauthorizedSender": "Siuntėjas neturi leidimo",
         "unknownRecipient": "Nežinomas gavėjas"
-      },
-      "title": "Atmesti laiškai"
+      }
     },
     "emptyDescription": "Į šią bylą siųsti el. laiškai su priedais laikomi čia, todėl niekam nereikia ieškoti pašto dėžutėje.",
     "filers": "Pateikėjai",
@@ -1745,6 +1745,10 @@
         "startDate": "Pradžios data",
         "week": "Savaitė"
       },
+      "unknownFilter": "Nežinomas filtras arba grupė",
+      "unknownFilterDetail": "Nežinomi filtrai ir visos jų grupės praleidžiami. Pašalinus bus panaikinti jie visi.",
+      "unknownFilterNotApplied": "Nepritaikytas vienas filtras arba visa grupė.",
+      "unknownFiltersNotApplied": "Nepritaikyti kai kurie filtrai arba ištisos grupės.",
       "useTemplate": "Naudoti išankstinį nustatymą…",
       "view": "Rodinys",
       "viewSettings": "Rodinio nustatymai",

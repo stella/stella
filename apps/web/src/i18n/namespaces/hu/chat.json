@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Az asszisztens ezt a címet fogja kérni",
     "copy": "Másold ki neki az utasításokat",
-    "description": "Kérdezd a Claude-ot vagy a ChatGPT-t az ügyeidről és dokumentumaidról. Válaszd ki az asszisztensed egy rövid útmutatóhoz; nagyjából egy perc.",
     "instructions": "Csatlakoztass a stella alkalmazáshoz, a jogi munkaterületemhez. Kövesd az „Instructions for AI agents” részt itt: {guideUrl}, és ezt a szervercímet használd: {mcpUrl}",
     "openGuide": "Útmutató megnyitása: {assistant}",
     "pasteHint": "Illeszd be őket az asszisztenssel folytatott csevegésbe.",
-    "selfSetupHint": "Claude Code-ot vagy Codexet használsz?",
     "title": "Használd a stella alkalmazást az AI-asszisztensedben"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Kontextus",
       "editMode": "Szerkesztési mód",
+      "mattersLoadFailed": "Nem sikerült betölteni az ügyeket",
       "mcpServers": "MCP-kiszolgálók",
       "models": "Modellek",
       "noFiles": "Nincs fájl ebben az ügyben",
@@ -742,6 +741,7 @@
     "newChatInSidePanel": "Az új csevegés elérhető az oldalsó panelen",
     "newChatRequiresMessage": "Először küldjön üzenetet ebben a csevegésben.",
     "nextSteps": "Következő lépések",
+    "noLongerAvailable": "Ez a csevegés már nem érhető el.",
     "noPromptPresetOnly": "Nincs üzenet, csak előbeállítás",
     "noThreads": "Még nincsenek csevegések",
     "officeCitationUnavailable": "Ez a hivatkozás már nem érhető el.",
@@ -977,7 +977,6 @@
       "mattersChanged": "Az ügyek megváltoztak. Ellenőrizd, ki fér hozzájuk.",
       "mattersFailed": "Nem sikerült betölteni az ügyeket.",
       "newShareRole": "Hozzáférés a következő megosztáshoz",
-      "noLongerShared": "Ez a csevegés már nincs megosztva Önnel.",
       "onlyYou": "Ezt a csevegést csak Ön látja.",
       "personalContextDetails": "Mit hagy ki egy megosztott csevegés",
       "personalContextOff": "A megosztott csevegés válaszai senkinek a személyes memóriáját, más csevegéseit, böngészőjét, webhelyjegyzeteit, összekötőit, titkait, naptárát vagy privát jegyzeteit nem használják.",

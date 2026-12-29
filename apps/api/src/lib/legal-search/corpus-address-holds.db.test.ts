@@ -271,7 +271,9 @@ test("only a whole object key is held", async () => {
     `x/${textKey}`,
   ]) {
     // db-await-in-loop: one refused insert per malformed key
-    expect(await rejectionOf(hold(address))).toBeInstanceOf(Error);
+    expect(await rejectionOf(hold(address))).toMatchObject({
+      cause: { constraint: "corpus_address_holds_address_is_object" },
+    });
     expect(isHoldableCorpusAddress(address)).toBe(false);
   }
   expect(await heldAddresses()).toEqual([]);
@@ -407,7 +409,10 @@ test("a delete the store refuses for now is not sent again", async () => {
     times: 5,
   });
 
-  expect(await rejectionOf(send(refused))).toBeInstanceOf(Error);
+  expect(await rejectionOf(send(refused))).toMatchObject({
+    name: "SlowDown",
+    $metadata: { httpStatusCode: 503 },
+  });
   expect(deleteRequests()).toHaveLength(1);
   expect(await heldAddresses()).toEqual([refused]);
 });
@@ -613,7 +618,7 @@ test("a store that does not answer keeps the hold", async () => {
     await rejectionOf(
       releaseCorpusAddressHold({ address: ADDRESS, scopedDb, signal }),
     ),
-  ).toBeInstanceOf(Error);
+  ).toMatchObject({ $metadata: { httpStatusCode: 403 } });
   expect(await heldAddresses()).toEqual([ADDRESS]);
 });
 
@@ -1013,7 +1018,10 @@ test("a pack whose members cannot be read is not deleted and stays held", async 
   fake.put(corpusBucket, ADDRESS, "not a pack");
   await hold(ADDRESS);
 
-  expect(await rejectionOf(send(ADDRESS))).toBeInstanceOf(Error);
+  expect(await rejectionOf(send(ADDRESS))).toMatchObject({
+    message: "A pack is kept unless its list of members can be read",
+    cause: { name: "CorpusPackError" },
+  });
   await endSettleTime(ADDRESS);
   expect(await settle()).toEqual({ ...NOTHING_SETTLED, failed: 1 });
   expect(deleteRequests()).toEqual([]);
@@ -1225,7 +1233,10 @@ test("an object whose delete fails stays held, and settling removes it", async (
     status: 403,
   });
 
-  expect(await rejectionOf(deleteHeld(sectionsKey))).toBeInstanceOf(Error);
+  expect(await rejectionOf(deleteHeld(sectionsKey))).toMatchObject({
+    name: "AccessDenied",
+    $metadata: { httpStatusCode: 403 },
+  });
   expect(storedKeys()).toEqual([sectionsKey]);
   expect(await heldAddresses()).toEqual([sectionsKey]);
 

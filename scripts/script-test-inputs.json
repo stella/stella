@@ -84,6 +84,7 @@
     "scripts/check-duplicate-raster-assets.test.ts": [
       "apps/**/*.{png,jpg,jpeg,webp,gif}"
     ],
+    "scripts/check-generated-test-dependencies.test.ts": ["**"],
     "scripts/check-gh-retry.test.ts": ["**"],
     "scripts/check-grant-release-order.test.ts": ["**"],
     "scripts/check-hadolint.test.sh": [
@@ -307,6 +308,7 @@
     "scripts/derived-output-changes.test.ts": ["**"],
     "scripts/desktop-release-artifacts.test.ts": ["**"],
     "scripts/desktop-release-step.test.ts": ["**"],
+    "scripts/desktop-starts.test.ts": ["**"],
     "scripts/detect-desktop-release-changes.test.sh": ["**"],
     "scripts/detect-e2e-changes.test.ts": ["**"],
     "scripts/detect-route-smoke-changes.test.ts": ["**"],
@@ -338,6 +340,7 @@
     "scripts/e2e-spec-shards.test.ts": ["**"],
     "scripts/env-tool.test.ts": ["**"],
     "scripts/extension-release-step.test.ts": ["**"],
+    "scripts/failed-queue-entry.test.ts": ["**"],
     "scripts/failure-tags.test.ts": ["**"],
     "scripts/fast-required-predicates.test.ts": ["**"],
     "scripts/fetch-public-documents.test.ts": ["**"],
@@ -369,6 +372,7 @@
     "scripts/generate-mobile-ui-theme.test.ts": ["**"],
     "scripts/generate-npm-release-jobs.test.ts": ["**"],
     "scripts/generate-playwright-devices.test.ts": ["**"],
+    "scripts/generate-shield-wordmarks.test.ts": ["**"],
     "scripts/generate-tailwind-classes.test.ts": ["**"],
     "scripts/generated-artifacts.test.ts": ["**"],
     "scripts/generated-conflicts-workflows.test.ts": ["**"],
@@ -429,6 +433,7 @@
     "scripts/migration-restamp-targets.test.ts": ["**"],
     "scripts/migration-restamp.test.ts": ["**"],
     "scripts/missed-schedules.test.ts": [".github/workflows/**"],
+    "scripts/mobile-preview.test.ts": ["**"],
     "scripts/model-catalog-check.test.ts": ["**"],
     "scripts/mutation-query-census.test.ts": ["**"],
     "scripts/network-baseline-comparison.test.ts": ["**"],

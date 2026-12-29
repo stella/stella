@@ -303,6 +303,7 @@
     "markUnreadFailed": "No se pudo marcar el chat como no leído.",
     "maxAttachmentsReached": "Máximo {count} archivos por mensaje",
     "newChat": "Nuevo chat",
+    "noLongerAvailable": "Este chat ya no está disponible.",
     "noMatchesDescription": "Ningún título de chat ni asunto contiene «{search}».",
     "noMatchesTitle": "No hay chats coincidentes",
     "openChatWeb": "Abrir el chat en la web",
@@ -408,6 +409,7 @@
       "yesterday": "Ayer"
     },
     "send": "Enviar",
+    "sendEarlierFileNotAnonymizable": "Un mensaje anterior de este chat contiene un archivo adjunto que stella no puede anonimizar, así que no se envió nada. Inicia un chat nuevo.",
     "sendFailed": "No se pudo enviar el mensaje. Inténtalo de nuevo.",
     "sendFileNotAnonymizable": "Este chat está anonimizado y stella no pudo anonimizar uno de los archivos, así que no se envió nada. Quita el archivo e inténtalo de nuevo.",
     "sendFileRefused": "No se pudo enviar un archivo, así que el mensaje no se envió. Quita el archivo e inténtalo de nuevo.",
@@ -727,6 +729,7 @@
     "customer": "Cliente",
     "documentTitle": "{documentType, select, invoice {Factura} creditNote {Nota de crédito} debitNote {Nota de débito} advance {Factura de anticipo} other {Otro documento}}",
     "documentTitleNumbered": "{documentType, select, invoice {Factura {number}} creditNote {Nota de crédito {number}} debitNote {Nota de débito {number}} advance {Factura de anticipo {number}} other {Documento {number}}}",
+    "dueOn": "Vence el {date}",
     "exemptionReason": "Motivo de exención",
     "formatVersion": "{format}, versión {version}",
     "grossTotal": "Total con IVA",
@@ -1135,6 +1138,7 @@
       "chatComment": "<bdi>{actorName}</bdi> ha comentado en un chat",
       "chatShared": "<bdi>{actorName}</bdi> ha compartido un chat contigo",
       "comment": "<bdi>{actorName}</bdi> ha comentado una tarea",
+      "inboundEmailRefused": "No se ha archivado un correo de <bdi>{actorName}</bdi>",
       "inboxItemPassedOn": "<bdi>{actorName}</bdi> te ha pasado un elemento",
       "localRunLimitReset": "El agente de programación de tu ordenador puede continuar tu chat",
       "mention": "<bdi>{actorName}</bdi> te ha mencionado en un comentario",
@@ -1176,6 +1180,10 @@
         "comment": {
           "description": "Cuando alguien comenta tu tarea o una que has comentado.",
           "title": "Comentarios en tareas"
+        },
+        "inboundEmailRefused": {
+          "description": "Cuando no se archiva un correo enviado a un asunto.",
+          "title": "Correos no archivados"
         },
         "inboxItemPassedOn": {
           "description": "Cuando alguien te pasa un elemento.",
@@ -1528,6 +1536,7 @@
     },
     "priorityTitle": "Prioridad",
     "readOnly": "Esta tarea procede de un calendario conectado y no se puede cambiar aquí.",
+    "renamedMeanwhile": "Alguien ha cambiado entretanto el nombre de la tarea: {name}. Inténtelo de nuevo para usar el suyo.",
     "reopen": "Reabrir",
     "reopened": "Tarea reabierta",
     "retry": "Reintentar",

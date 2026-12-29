@@ -916,6 +916,7 @@
         "notOffered": "O Claude Code não está disponível para a sua conta.",
         "notPermitted": "Sua função na organização não inclui IA, por isso os ditados são digitados como foram reconhecidos.",
         "notReady": "O Claude Code não ficou pronto a tempo.",
+        "serverUpdate": "Para usar a revisão, seu escritório precisa atualizar o servidor da stella. Até lá, os ditados são digitados como foram reconhecidos.",
         "slower": "A nuvem respondeu primeiro.",
         "usageLimit": "Seu plano do Claude atingiu o limite de uso."
       },
@@ -953,7 +954,7 @@
     "customWords": {
       "add": "Adicionar",
       "count": "{count, number} de {limit, number}",
-      "description": "Por exemplo, nomes de clientes ou termos em inglês que você usa ao falar outro idioma. Ficam guardados neste computador para esta conta e são enviados apenas com o seu ditado, para a transcrição pela stella IA e para a revisão com IA. Quando o modelo de fala deste computador transcreve e a revisão com IA está desativada, a stella corrige a grafia deles neste computador.",
+      "description": "Por exemplo, nomes de clientes ou termos em inglês que você usa ao falar outro idioma. As palavras ficam salvas neste computador para esta conta. Em ditados e gravações, a stella as envia aos modelos de transcrição da stella IA que aceitam listas de palavras e ao serviço de revisão com IA, se você o usar. Quando o modelo de fala deste computador transcreve e a revisão com IA está desativada, a stella corrige a grafia deles neste computador.",
       "duplicate": "Esta palavra já está na lista.",
       "failed": "Não foi possível salvar a lista. Tente novamente.",
       "full": "A lista comporta no máximo {limit, number} palavras. Remova uma para adicionar outra.",
@@ -969,6 +970,7 @@
         "title": "Transcrições erradas de {word}"
       },
       "remove": "Remover {word}",
+      "summary": "A IA pode recebê-las com ditados e gravações.",
       "title": "Palavras e nomes que a stella deve escrever corretamente",
       "transfer": {
         "added": "Palavras novas: {count, number}",
@@ -986,6 +988,7 @@
         "misheardLeftOut": "Transcrições erradas deixadas de fora: {count, number}",
         "mode": "Como importar",
         "notText": "O arquivo não é um arquivo de texto nem CSV.",
+        "options": "Opções de palavras",
         "overLimit": "Acima do limite de {limit, number} palavras, ignoradas: {count, number}",
         "removed": "Saem da lista: {count, number}",
         "repeated": "Repetidas no arquivo: {count, number}",
@@ -1026,6 +1029,7 @@
     "downloading": "Baixando o modelo de voz: {percent}%",
     "failure": {
       "accessibility": "Permita o acesso à Acessibilidade para que a stella possa digitar em outros aplicativos.",
+      "aiNotPermitted": "Sua função não permite ditar na nuvem.",
       "cloudTranscription": "A stella IA não conseguiu transcrever este ditado e o modelo de voz não está neste computador. Tente novamente ou, em “Transcrever com”, escolha “Este computador” e baixe o modelo.",
       "focusChanged": "Você mudou para outro aplicativo antes de o texto ficar pronto, então nada foi digitado. Tente novamente.",
       "focusUnconfirmed": "A stella não conseguiu confirmar qual aplicativo está em foco, então nada foi digitado. Tente novamente.",
@@ -1034,6 +1038,7 @@
       "modelMissing": "Baixe primeiro o modelo de voz.",
       "nothingHeard": "A stella não ouviu nenhuma fala. Verifique o dispositivo de entrada nos ajustes de Som.",
       "passwordField": "Um campo de senha está selecionado, então o ditado não foi guardado nem digitado.",
+      "serverUpdate": "Para ditar na nuvem, seu escritório precisa atualizar o servidor da stella.",
       "shortcutHeld": "Solte as teclas do atalho para digitar. Nada foi digitado; tente novamente.",
       "transcription": "A transcrição falhou. Tente novamente."
     },
@@ -1106,6 +1111,7 @@
     "learnFromEdits": {
       "description": "Desligado até você ligar. Por até {seconds, number} segundos depois de um ditado, enquanto o campo dele continuar em foco, a stella lê esse campo de novo para ver como você corrige as palavras ditadas. Nunca em um campo de senha nem em uma janela da stella. O que ela lê fica neste computador e depois é esquecido; só as palavras corrigidas são guardadas, junto com suas outras correções.",
       "managed": "Sua organização desativou o aprendizado com suas edições.",
+      "summary": "Relê o campo por até {seconds, number} segundos após o ditado.",
       "title": "Aprender com suas edições"
     },
     "learned": {
@@ -1768,6 +1774,7 @@
       "cloud": "A stella IA não conseguiu transcrever parte da gravação. O texto obtido até agora foi mantido; tente mais tarde.",
       "load": "Não foi possível carregar esta janela. Tente novamente.",
       "modelMissing": "O modelo de voz não está neste computador. Baixe-o em Configurações, em Ditado.",
+      "recording": "Não foi possível transcrever a gravação. Salve-a antes de fechar esta janela.",
       "start": "Não foi possível iniciar a transcrição. Tente novamente.",
       "thisComputer": "O modelo de voz deste computador não conseguiu transcrever parte da gravação. O texto obtido até agora foi mantido.",
       "tooLong": "A gravação tem mais de 4 horas. O texto obtido até agora foi mantido.",
@@ -1860,8 +1867,13 @@
       "matter": "caso {name}",
       "minutes": "{minutes, number} min",
       "noSpeech": "Nenhuma fala foi encontrada nesta gravação.",
+      "recordingDelete": "Excluir esta gravação?",
+      "recordingSaveFailed": "Não foi possível salvar a gravação. Tente novamente.",
+      "recordingSaved": "Gravação salva.",
+      "recordingUnsaved": "Você ainda não salvou a gravação.",
       "saveAs": "Salvar como",
       "saveFailed": "Não foi possível copiar nem salvar a transcrição. Tente novamente.",
+      "saveRecording": "Salvar gravação",
       "saveRecordingToMatter": "Salvar gravação e texto no caso",
       "saveToMatter": "Salvar texto no caso",
       "saveToMatterFailed": "Não foi possível salvar a transcrição no caso. Tente novamente.",

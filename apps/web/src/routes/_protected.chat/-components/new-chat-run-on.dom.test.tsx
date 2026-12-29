@@ -773,7 +773,12 @@ test("a new chat runs on the member's computer when they choose it, and its firs
   // The choice is stored on the draft's row and reads back on the dock.
   await testing.waitFor(() =>
     expect(server.patches).toEqual([
-      { model: null, reasoningEffort: null, runTarget: CODEX },
+      {
+        expectedThread: "new",
+        model: null,
+        reasoningEffort: null,
+        runTarget: CODEX,
+      },
     ]),
   );
   expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();

@@ -102,7 +102,6 @@ import { DictationSystemKeyNote } from "./DictationSystemKeyNote";
 import { DictationVoicePhrasesRow } from "./DictationVoicePhrases";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
-import { DictationWordsTransfer } from "./DictationWordsTransfer";
 import { reportMainSubscriptionFailure } from "./main-telemetry";
 import { SettingsPageHeader } from "./settings-layout";
 
@@ -808,12 +807,7 @@ const DictationTabs = ({
           <DictationCustomWords
             onChange={setCustomWords}
             words={snapshot.customWords}
-          >
-            <DictationWordsTransfer
-              onChange={setCustomWords}
-              words={snapshot.customWords}
-            />
-          </DictationCustomWords>
+          />
           <DictationLearnedFixes
             learnFromEdits={{
               onChange: async (choice) =>
@@ -1234,6 +1228,9 @@ const DictationCleanupSection = ({
   // With the place offered, its own row says where the text goes.
   const placed = offersCleanupPlace(snapshot);
   const description = () => {
+    if (!placed && snapshot.cleanupComputerMiss === "serverUpdate") {
+      return t("cleanupPlace.reason.serverUpdate");
+    }
     if (placed) {
       return `${t("cleanup.description")} ${t("cleanup.toldAppKind")}`;
     }

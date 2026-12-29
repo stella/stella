@@ -14041,6 +14041,16 @@
   },
   {
     "schema": "public",
+    "table": "organization_tool_credentials",
+    "policy": "organization_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "organization_trusted_issuer",
     "policy": "auth_no_stella_access",
     "command": "ALL",

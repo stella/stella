@@ -241,7 +241,7 @@ type WindowFixture = {
   signingCertificates: unknown;
   signingDriver: unknown;
   /** The clipboard settings, where the window shows them. */
-  clipboardSettings?: unknown;
+  clipboardSettings?: typeof CLIPBOARD_SETTINGS;
   /** What is left of the agents once they were turned off; on by default. */
   agentsPhase?: AgentsPhase | undefined;
   /** The page's function that reads the connected account in setup. */
@@ -320,6 +320,50 @@ const openWindow = async (
       signing_certificates: () => data.signingCertificates,
       signing_driver_get: () => data.signingDriver,
       clipboard_get_settings: () => data.clipboardSettings ?? null,
+      clipboard_create_group: (args) => {
+        const settings = data.clipboardSettings;
+        const color = args["color"];
+        const name = args["name"];
+        if (
+          !settings ||
+          typeof color !== "string" ||
+          typeof name !== "string"
+        ) {
+          return null;
+        }
+        const group = { color, name, id: String(settings.revision) };
+        data.clipboardSettings = {
+          ...settings,
+          groups: [...settings.groups, group],
+          revision: settings.revision + 1,
+        };
+        return data.clipboardSettings;
+      },
+      clipboard_move_group: (args) => {
+        const settings = data.clipboardSettings;
+        const to = args["index"];
+        if (
+          !settings ||
+          typeof to !== "number" ||
+          !Number.isInteger(to) ||
+          to < 0 ||
+          to >= settings.groups.length
+        ) {
+          return null;
+        }
+        const group = settings.groups.find((item) => item.id === args["id"]);
+        if (!group) {
+          return null;
+        }
+        const groups = settings.groups.filter((item) => item !== group);
+        groups.splice(to, 0, group);
+        data.clipboardSettings = {
+          ...settings,
+          groups,
+          revision: settings.revision + 1,
+        };
+        return data.clipboardSettings;
+      },
       local_linked_folders_get: () => null,
       desktop_report_error: () => null,
       desktop_report_timing: () => null,
@@ -729,6 +773,7 @@ export const openSettingsWindow = async (
   page: Page,
   tab: SettingsPage,
   options: WindowVariant & {
+    clipboardSettings?: typeof CLIPBOARD_SETTINGS;
     /** Another account state than the linked fixture account. */
     account?: DesktopAccountSnapshot | null;
     subscriptions?: Subscriptions;
@@ -764,7 +809,7 @@ export const openSettingsWindow = async (
       shortcut: SHORTCUT,
       signingCertificates: SIGNING_CERTIFICATES,
       signingDriver: SIGNING_DRIVER,
-      clipboardSettings: CLIPBOARD_SETTINGS,
+      clipboardSettings: options.clipboardSettings ?? CLIPBOARD_SETTINGS,
     },
     path: options.agentFocus ? `/#${tab}/${options.agentFocus}` : `/#${tab}`,
     platform: options.platform,

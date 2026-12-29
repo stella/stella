@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Assistent küsib seda aadressi",
     "copy": "Kopeeri talle juhised",
-    "description": "Küsi Claude’ilt või ChatGPT-lt oma toimikute ja dokumentide kohta. Vali oma assistent, et avada lühike juhend; see võtab umbes minuti.",
     "instructions": "Ühenda mind rakendusega stella, minu õigusalase tööruumiga. Järgi aadressil {guideUrl} jaotist „Instructions for AI agents“ ja kasuta seda serveri aadressi: {mcpUrl}",
     "openGuide": "Ava juhend: {assistant}",
     "pasteHint": "Kleebi need vestlusesse oma assistendiga.",
-    "selfSetupHint": "Kasutad Claude Code’i või Codexit?",
     "title": "Kasuta rakendust stella oma AI-assistendis"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Kontekst",
       "editMode": "Muutmisrežiim",
+      "mattersLoadFailed": "Toimikuid ei saanud laadida",
       "mcpServers": "MCP-serverid",
       "models": "Mudelid",
       "noFiles": "Selles toimikus pole faile",
@@ -742,6 +741,7 @@
     "newChatInSidePanel": "Uus vestlus on külgpaneelis saadaval",
     "newChatRequiresMessage": "Saatke esmalt selles vestluses sõnum.",
     "nextSteps": "Järgmised sammud",
+    "noLongerAvailable": "See vestlus pole enam saadaval.",
     "noPromptPresetOnly": "Sõnum puudub, ainult eelseadistus",
     "noThreads": "Vestlusi pole veel",
     "officeCitationUnavailable": "See viide pole enam saadaval.",
@@ -977,7 +977,6 @@
       "mattersChanged": "Toimikud on muutunud. Kontrollige, kellel on juurdepääs.",
       "mattersFailed": "Toimikuid ei saanud laadida.",
       "newShareRole": "Järgmise jagamise juurdepääs",
-      "noLongerShared": "Seda vestlust ei jagata teiega enam.",
       "onlyYou": "Seda vestlust näete ainult teie.",
       "personalContextDetails": "Mida jagatud vestlus välja jätab",
       "personalContextOff": "Jagatud vestluse vastused ei kasuta kellegi isiklikku mälu, teisi vestlusi, brauserit, veebisaitide märkmeid, konnektoreid, saladusi, kalendrit ega privaatseid märkmeid.",

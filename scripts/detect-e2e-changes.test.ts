@@ -26,6 +26,7 @@ import { rootCheckGate } from "./ci-root-check-gate";
 import { withoutStaticReuseCondition } from "./ci-static-checks.test-support";
 import { HEAVY_PROOF_GATE } from "./heavy-proof-gate";
 import { ALL_PACKAGE_ORDER, npmReleaseJobId } from "./publish-packages";
+import { WORKFLOW_REVISION_PATHS } from "./workflow-actions";
 import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
 const script = path.join(import.meta.dirname, "detect-e2e-changes.sh");
@@ -1205,7 +1206,9 @@ describe("detect-e2e-changes", () => {
             context,
           ),
         ).toBe(
-          checkout.with?.["path"] === ".workflow-tooling" ? "workflow-sha" : "",
+          WORKFLOW_REVISION_PATHS.includes(checkout.with?.["path"])
+            ? "workflow-sha"
+            : "",
         );
       }
       for (const job of Object.values(ciContract.jobs)) {
@@ -1257,7 +1260,7 @@ describe("detect-e2e-changes", () => {
           heavyContext,
         ),
       ).toBe(
-        checkout.with?.["path"] === ".workflow-tooling"
+        WORKFLOW_REVISION_PATHS.includes(checkout.with?.["path"])
           ? "workflow-sha"
           : validatedSha,
       );

@@ -101,7 +101,7 @@ test("explicit model failure never labels the selector as auto", async () => {
   expect(markup).not.toContain(`>${en.chat.modelSelector.autoLabel}<`);
 });
 
-test("mention source failure shows a retry instead of silently removing choices", async () => {
+test("a failed mention read adds no sibling beside the page", async () => {
   const { ChatMentionProviders } = await import("../chat-mention-providers");
   const { workspacesNavigationOptions } =
     await import("@/lib/workspaces/queries");
@@ -118,12 +118,10 @@ test("mention source failure shows a retry instead of silently removing choices"
       <span>{COMPOSER_CONTENT}</span>
     </ChatMentionProviders>,
   );
-  expect(markup).toContain('role="alert"');
-  expect(markup).toContain(en.common.retry);
-  expect(markup).toContain(COMPOSER_CONTENT);
+  expect(markup).toBe(render(client, <span>{COMPOSER_CONTENT}</span>));
 });
 
-test("mention sources keep cached empty data with a failed refresh notice", async () => {
+test("a failed mention refresh adds no sibling beside the page", async () => {
   const { ChatMentionProviders } = await import("../chat-mention-providers");
   const { workspacesNavigationOptions } =
     await import("@/lib/workspaces/queries");
@@ -143,9 +141,7 @@ test("mention sources keep cached empty data with a failed refresh notice", asyn
       <span>{COMPOSER_CONTENT}</span>
     </ChatMentionProviders>,
   );
-  expect(markup).toContain('role="alert"');
-  expect(markup).toContain(en.common.retry);
-  expect(markup).toContain(COMPOSER_CONTENT);
+  expect(markup).toBe(render(client, <span>{COMPOSER_CONTENT}</span>));
 });
 
 test("model options failure shows retry without a no-results verdict", async () => {

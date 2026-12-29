@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import type { PermissionInput } from "@stll/permissions";
@@ -67,6 +67,49 @@ export const resolveWorkspaceMemberAuthority = async (
       }
     : null;
 };
+
+type MemberStandingLookup = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  /** The matter asked about; null asks about the organization alone. */
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+/**
+ * A member's role now and whether they reach the matter, null once they are no
+ * member. A plain read that takes no row lock, for work that asks again and
+ * again while it runs; work that must not start or write past a departure
+ * holds the member (`holdMemberAccessOnTx`) instead.
+ */
+export const readMemberStanding = async (
+  { organizationId, userId, workspaceId }: MemberStandingLookup,
+  db: WorkspaceMemberAuthorityDb,
+): Promise<{ role: string; reachesMatter: boolean } | null> =>
+  (
+    await db
+      .select({
+        role: member.role,
+        reachesMatter:
+          workspaceId === null
+            ? sql<boolean>`true`
+            : memberReachesMatterSql(
+                {
+                  organizationId: member.organizationId,
+                  userId: member.userId,
+                },
+                workspaceId,
+              ),
+      })
+      .from(member)
+      .where(
+        and(
+          eq(member.userId, userId),
+          eq(member.organizationId, organizationId),
+          accountAllowsAccess(member),
+        ),
+      )
+      .limit(1)
+  ).at(0) ?? null;
 
 export const resolveWorkspaceMemberAccess = async (
   lookup: WorkspaceMemberLookup,

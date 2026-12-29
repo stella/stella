@@ -365,6 +365,47 @@ for (const mode of [
   });
 }
 
+test("accepting a replacement that stands there names it in the draft and says so", async () => {
+  const review = await openReview("direct");
+  const { anchors, blocks } =
+    review.editor().createAIEditSnapshot() ?? panic("Missing snapshot");
+  const blockId = blocks.at(-1)?.id ?? panic("Missing paragraph");
+  const pendingOperation = {
+    id: CLAUSE_ID,
+    type: "replaceInBlock",
+    blockId,
+    find: "mail",
+    replace: "courier",
+    precondition: {
+      blockContentHash: anchors[blockId]?.contentHash ?? panic("No hash"),
+    },
+  } as const;
+  review.type();
+  act(() =>
+    useReviewStore.setState({
+      sessions: {
+        [ENTITY_ID]: [
+          {
+            ...review.row(),
+            blockId,
+            type: pendingOperation.type,
+            pendingOperation,
+            snapshot: null,
+          },
+        ],
+      },
+    }),
+  );
+  await review.run("acceptChange", "accepted");
+  await waitFor(() => expect(review.notices()).toEqual([KEPT]));
+  expect(review.named()).toEqual([CLAUSE_ID]);
+  expect(await review.paragraphs()).toEqual([
+    PAYMENT,
+    INTEREST,
+    "Give notice by courier.",
+  ]);
+});
+
 test("rejecting a clause the open draft is without says nothing", async () => {
   const review = await openReview("direct");
   review.propose(RATE);

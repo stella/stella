@@ -102,21 +102,27 @@ test("aging assigns each overdue amount exactly once within its currency", async
         const result =
           invoiceReceivableAging(invoices, today) ??
           panic("Expected complete balances for calendar dates");
-        const { bands, dueToday, ...totals } = result;
+        const { bands, dueToday, dueLater, withoutDueDate, ...totals } = result;
+        expect(withoutDueDate.items).toEqual(
+          invoices.filter(({ days }) => days === null),
+        );
+        expect(dueLater.items).toEqual(
+          invoices.filter(({ days }) => days !== null && days < 0),
+        );
         const due = invoices.filter(({ days }) => days === 0);
         expect(dueToday.items).toEqual(due);
-        expect(dueToday.amounts).toEqual(
-          invoiceReceivableTotals(due, today)?.amounts ??
-            panic("Expected verified balances due today"),
-        );
         expect(invoiceReceivableTotals(invoices, today)).toEqual(totals);
         const overdue = invoices.filter(
           ({ days }) => days !== null && days > 0,
         );
         const assigned = bands.flatMap((band) => band.items);
         expect(assigned.toSorted((a, b) => a.id - b.id)).toEqual(overdue);
-        for (const { items, amounts } of bands) {
-          expect(items.length).toBeGreaterThan(0);
+        expect(bands.every(({ items }) => items.length > 0)).toBe(true);
+        const groups = [dueToday, dueLater, withoutDueDate, ...bands];
+        expect(
+          groups.flatMap(({ items }) => items).toSorted((a, b) => a.id - b.id),
+        ).toEqual(invoices);
+        for (const { items, amounts } of groups) {
           expect(invoiceReceivableTotals(items, today)?.amounts).toEqual(
             amounts,
           );

@@ -2,7 +2,8 @@
 /**
  * Regenerates `apps/web/src/i18n/generated/nearby-countries.ts`, which says for
  * every country which ones a person there is likely to pick too. Computed from
- * two pinned packages:
+ * two pinned packages. The API also receives CLDR’s primary zones for
+ * countries with several time zones:
  *
  * - Natural Earth's 1:10m countries (`world-atlas`) say who borders whom, how
  *   long the border is, and how far apart two coasts are;
@@ -76,6 +77,17 @@ const worldAtlas = await readPackaged(
     }),
   }),
 );
+const { primaryZones } = (
+  await readPackaged(
+    import.meta.resolve("cldr-core/supplemental/primaryZones.json"),
+    v.object({
+      supplemental: v.object({
+        primaryZones: v.record(v.string(), v.string()),
+      }),
+    }),
+  )
+).supplemental;
+
 const { codeMappings } = (
   await readPackaged(
     import.meta.resolve("cldr-core/supplemental/codeMappings.json"),
@@ -404,6 +416,16 @@ if (import.meta.main) {
   process.exit(
     await writeOrCheckArtifacts(
       [
+        {
+          path: path.join(
+            import.meta.dir,
+            "../apps/api/src/lib/primary-zones.gen.json",
+          ),
+          contents: await formattedLikeRepository(
+            JSON.stringify(primaryZones),
+            "json",
+          ),
+        },
         {
           path: OUTPUT_PATH,
           contents: await formattedLikeRepository(renderSource(), "ts"),

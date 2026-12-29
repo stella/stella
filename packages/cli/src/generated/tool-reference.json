@@ -1595,7 +1595,7 @@
   {
     "access": "destructive",
     "command": ["capability", "invoices", "delete"],
-    "description": "Delete an invoice as its removal (read with invoices.get) allows, returning every time entry and expense on it to approved, unbilled status. For an invoice that replaces a corrected one, workOnRemoval (invoices.get) says what happens to the work billed on the original. A never-issued draft is deleted outright. An issued invoice needs reason and confirm set to its removal.type: deletable-unsent (no delivery recorded in stella) or deletable-sent-non-vat (the client has it; it was issued as a non-VAT payer's invoice, and its payments must be voided first). Its number is released: numberRelease next_reuses means the next finalize reuses it, gap that later numbers exist. A VAT payer's delivered invoice is refused with invoice_correction_required: use invoices.corrections.create. Anything else is refused with invoice_removal_blocked and a hint naming the step that clears it.",
+    "description": "Delete an invoice as its removal (read with invoices.get) allows, returning every time entry and expense on it to approved, unbilled status. For an invoice that replaces a corrected one, workOnRemoval (invoices.get) says what happens to the work billed on the original. A never-issued draft is deleted outright. An issued invoice needs reason and confirm set to its removal.type: deletable-unsent (no delivery recorded in stella) or deletable-sent-non-vat (the client has it; it was issued as a non-VAT payer's invoice, and its payments must be voided first). Its number is released: numberRelease next_reuses means the next finalize reuses it, later_reuses that a later one may, still_used that another invoice of the seller has it too, gap that the series never gives it again. A VAT payer's delivered invoice is refused with invoice_correction_required: use invoices.corrections.create. Anything else is refused with invoice_removal_blocked and a hint naming the step that clears it.",
     "name": "capability:invoices.delete",
     "title": "invoices.delete"
   },
@@ -2640,7 +2640,7 @@
   {
     "access": "write",
     "command": ["capability", "number-series", "create"],
-    "description": "Create a document number series in the active organization.",
+    "description": "Create a document number series in the active organization. nextSequence makes the current period start from a later number, such as when numbering moves over from another program.",
     "name": "capability:number-series.create",
     "title": "number-series.create"
   },
@@ -2650,6 +2650,13 @@
     "description": "Set the default active series for its document type.",
     "name": "capability:number-series.default.update",
     "title": "number-series.default.update"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "number-series", "draft-preview"],
+    "description": "Preview what a number series would give next in the current period before it is created or changed. Pass numberSeriesId for a saved series and nextSequence for the number to count on from. skipped names the first and last number a higher start leaves unused.",
+    "name": "capability:number-series.draft.preview",
+    "title": "number-series.draft.preview"
   },
   {
     "access": "read",
@@ -2668,14 +2675,14 @@
   {
     "access": "read",
     "command": ["capability", "number-series", "preview"],
-    "description": "Preview the next number for a date without reserving it. A concurrent issue can change the result.",
+    "description": "Preview the next number for a date without reserving it: the one an invoice issued now would get, after numbers already used. variesBySeller says that a seller this series numbers already used it and gets a later one. A concurrent issue can change the result.",
     "name": "capability:number-series.preview",
     "title": "number-series.preview"
   },
   {
     "access": "write",
     "command": ["capability", "number-series", "update"],
-    "description": "Update an active number series. Pattern and padding lock after first allocation.",
+    "description": "Update an active number series. Pattern and padding lock after first allocation. nextSequence sets the number the current period counts on from; preview it first with number-series.draft.preview.",
     "name": "capability:number-series.update",
     "title": "number-series.update"
   },
@@ -2890,7 +2897,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "get"],
-    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the citation style (null while the primary practice jurisdiction decides it), myCitationStyle, the one the caller picked for themselves over it (null when none), the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
+    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the citation style (null while the primary practice jurisdiction decides it), myCitationStyle, the one the caller picked for themselves over it (null when none), the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, localRunNetwork, what the coding agents on members' computers may reach on the internet (open, closed, an allowlist of domains, or ask before any domain not listed), and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (its sole zone or CLDR primary zone, otherwise UTC). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
     "name": "capability:organization-settings.get",
     "title": "organization-settings.get"
   },
@@ -4768,7 +4775,7 @@
   {
     "access": "write",
     "command": ["capability", "views", "update"],
-    "description": "Rename one view of a matter or change parts of its layout. Send the layout's current type and the parts to change, each whole; a part left out keeps its value and null clears an optional one. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
+    "description": "Send removeUnknownFilters alone to discard only filters this version cannot apply. Rename one view of a matter or change parts of its layout. Send the layout's current type and the parts to change, each whole; a part left out keeps its value and null clears an optional one. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
     "name": "capability:views.update",
     "title": "views.update"
   },

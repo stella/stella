@@ -540,6 +540,29 @@ export const attenuateSafeDb = <TSafeDb>(
     ? safeDb[WORKSPACE_SCOPE_ATTENUATOR](workspaceIds)
     : safeDb;
 
+const LIVE_MEMBERSHIP: unique symbol = Symbol("stella.liveMembership");
+
+type LiveMembershipDatabase<TDatabase> = {
+  readonly [LIVE_MEMBERSHIP]: () => TDatabase;
+};
+
+const hasLiveMembership = <TDatabase>(
+  database: TDatabase,
+): database is TDatabase & LiveMembershipDatabase<TDatabase> =>
+  typeof database === "function" && LIVE_MEMBERSHIP in database;
+
+/**
+ * The same handle without its server-validated workspaces: every transaction
+ * reads the actor's membership as it is then. For work that outlasts the
+ * request that proved those workspaces, such as the tools of a chat turn.
+ *
+ * An explicit handle names its workspaces without a membership to read, so it
+ * answers itself; one built without the factories here (a unit-test mock)
+ * passes through unchanged.
+ */
+export const onLiveMembership = <TDatabase>(database: TDatabase): TDatabase =>
+  hasLiveMembership(database) ? database[LIVE_MEMBERSHIP]() : database;
+
 type ScopedDbRunner<TTransaction extends ScopedTransactionBase> = <T>(
   fn: (tx: TTransaction) => Promise<T>,
 ) => Promise<T>;
@@ -564,10 +587,13 @@ type SnapshotSafeDbParts<TTransaction> = {
   narrow: (
     workspaceIds: readonly SafeId<"workspace">[],
   ) => SnapshotSafeDb<TTransaction>;
+  /** The same handle without server-validated workspaces (`onLiveMembership`). */
+  live: () => SnapshotSafeDb<TTransaction>;
 };
 
 /** The one place that puts a handle's abilities together. */
 export const composeSafeDb = <TTransaction>({
+  live,
   narrow,
   run,
   runInSnapshot,
@@ -577,6 +603,7 @@ export const composeSafeDb = <TTransaction>({
     retry?: SafeDbRetryConfig<SafeDbError>,
   ) => await run(fn, retry);
   safeDb[WORKSPACE_SCOPE_ATTENUATOR] = narrow;
+  safeDb[LIVE_MEMBERSHIP] = live;
   safeDb[READ_SNAPSHOT_RUNNER] = runInSnapshot;
   return safeDb;
 };
@@ -741,6 +768,14 @@ export const createMembershipScopedDb = <
       featureAccessSnapshot,
       deadline,
     });
+  scopedDb[LIVE_MEMBERSHIP] = () =>
+    createMembershipScopedDb(database, {
+      organizationId,
+      serverValidatedWorkspaceIds: [],
+      userId,
+      featureAccessSnapshot,
+      deadline,
+    });
   return scopedDb;
 };
 
@@ -844,9 +879,12 @@ type SafeDbRunnerOptions<TTransaction extends ScopedTransactionBase> = Omit<
   narrow: (
     workspaceIds: readonly SafeId<"workspace">[],
   ) => SnapshotSafeDb<TTransaction>;
+  /** The same scope without server-validated workspaces. */
+  live: () => SnapshotSafeDb<TTransaction>;
 };
 
 const safeDbRunner = <TTransaction extends ScopedTransactionBase>({
+  live,
   narrow,
   ...scope
 }: SafeDbRunnerOptions<TTransaction>): SnapshotSafeDb<TTransaction> => {
@@ -865,6 +903,7 @@ const safeDbRunner = <TTransaction extends ScopedTransactionBase>({
     run: runWith(),
     runInSnapshot: runWith("read-snapshot"),
     narrow,
+    live,
   });
 };
 
@@ -882,7 +921,7 @@ export const createExplicitSafeDb = <
   }: ExplicitScopedDbOptions,
 ): SnapshotSafeDb<TTransaction> => {
   const frozenWorkspaceIds = snapshotExplicitWorkspaceIds(workspaceIds);
-  return safeDbRunner({
+  const safeDb: SnapshotSafeDb<TTransaction> = safeDbRunner({
     database,
     workspaceScope: {
       type: WORKSPACE_ACCESS_MODE.explicit,
@@ -903,7 +942,9 @@ export const createExplicitSafeDb = <
         featureAccessSnapshot,
         deadline,
       }),
+    live: () => safeDb,
   });
+  return safeDb;
 };
 
 /** Result-wrapped form of createScopedDb for an explicit workspace scope. */
@@ -941,6 +982,14 @@ export const createMembershipSafeDb = <
       createExplicitSafeDb(database, {
         workspaceIds: [...narrowedWorkspaceIds],
         organizationId,
+        userId,
+        featureAccessSnapshot,
+        deadline,
+      }),
+    live: () =>
+      createMembershipSafeDb(database, {
+        organizationId,
+        serverValidatedWorkspaceIds: [],
         userId,
         featureAccessSnapshot,
         deadline,

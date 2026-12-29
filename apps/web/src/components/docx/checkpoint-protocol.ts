@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { APIError } from "@/lib/errors/api";
+
 import type { DraftCapture, DraftSuggestion } from "./docx-draft-suggestions";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import { storeEditorDocument } from "./editor-snapshot";
@@ -30,6 +32,8 @@ export type FinishAfterCheckpoints = (
 export type CheckpointConnection = {
   generation: number;
   retryAfter: number | null;
+  /** A 401 waits for a new session, never a timer or an online event. */
+  waitingForSignIn: boolean;
   /** Saves in a row whose text no server confirmed; they space the retries. */
   failures: number;
   /**
@@ -37,6 +41,30 @@ export type CheckpointConnection = {
    * away, zero when it named no time; null when it did not turn one away.
    */
   askedWaitMs: number | null;
+};
+
+/** Whether a reconnect can send the waiting save straight away. */
+export const resumeCheckpoint = (
+  owner: CheckpointConnection | null,
+  source: "member" | "online",
+  schedule: () => void,
+): boolean => {
+  if (!owner || (owner.waitingForSignIn && source === "online")) {
+    return false;
+  }
+  const signedBackIn = owner.waitingForSignIn;
+  // The member is back even if the editor is still mounting.
+  owner.waitingForSignIn = false;
+  if (owner.askedWaitMs !== null) {
+    // A refused copy can leave both a sign-in and a server pause pending.
+    // Resume the suspended timer once without shortening the pause.
+    if (signedBackIn) {
+      schedule();
+    }
+    return false;
+  }
+  owner.generation += 1;
+  return owner.retryAfter !== null;
 };
 
 type CheckpointWriterOptions = {
@@ -47,7 +75,7 @@ type CheckpointWriterOptions = {
   record: SnapshotRecord;
   /** Reads what the document the editor just took holds. */
   captureContent: () => DraftCapture;
-  keepUnwritten: () => Promise<UnwrittenText>;
+  keepUnwritten: (buffer?: ArrayBuffer) => Promise<UnwrittenText>;
   saveCheckpoint: (
     buffer: ArrayBuffer,
     suggestions: readonly DraftSuggestion[],
@@ -87,11 +115,11 @@ export const prepareSnapshot = ({
         taken.copy = copy;
         return copy;
       },
-      keepUnwritten: async () => {
+      keepUnwritten: async (buffer) => {
         if (owner !== connection.current) {
           return null;
         }
-        const text = await keepUnwritten();
+        const text = await keepUnwritten(buffer);
         return owner === connection.current ? text : null;
       },
       upload: async (buffer, { noteStored, suggestions }) => {
@@ -110,7 +138,12 @@ export const prepareSnapshot = ({
         if (owner !== connection.current) {
           return null;
         }
-        if (checkpoint.type === "unreachable") {
+        owner.waitingForSignIn =
+          checkpoint.type === "refused" && checkpoint.error.status === 401;
+        if (owner.waitingForSignIn) {
+          owner.retryAfter = generation;
+          owner.failures = 0;
+        } else if (checkpoint.type === "unreachable") {
           owner.retryAfter = generation;
           owner.failures += 1;
         } else if (checkpoint.type === "busy") {
@@ -125,12 +158,21 @@ export const prepareSnapshot = ({
       },
     });
     const result = await storing.finally(() => taken.copy?.dropUnsent());
+    if (
+      result.type === "answered" &&
+      result.checkpoint.type === "recover" &&
+      result.unsaved === "newer"
+    ) {
+      setAutosaveStatus("failed");
+    }
     if (result.type === "superseded") {
       setAutosaveStatus("pending");
     }
     if (result.type === "unwritten" && result.text.type === "onScreen") {
       owner.retryAfter = generation;
-      owner.failures += 1;
+      owner.waitingForSignIn =
+        APIError.is(result.text.error) && result.text.error.status === 401;
+      owner.failures = owner.waitingForSignIn ? 0 : owner.failures + 1;
     }
     return result;
   };
@@ -154,7 +196,6 @@ export const checkpointBeforeLeave = async (
   editorRef: { readonly current: SnapshotEditor | null },
   onEditorUnmounted: () => void,
 ): Promise<LeavingSnapshot | null> => {
-  let answered: Extract<SnapshotResult, { type: "answered" }> | null = null;
   for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
     const checkpointSnapshot = prepare();
     if (!checkpointSnapshot) {
@@ -174,10 +215,8 @@ export const checkpointBeforeLeave = async (
         ) {
           return result;
         }
-        answered = result;
         break;
       case "superseded":
-        answered = null;
         break;
       case "unwritten":
         return result;
@@ -188,5 +227,5 @@ export const checkpointBeforeLeave = async (
         return panic("Unhandled snapshot result");
     }
   }
-  return answered;
+  return null;
 };

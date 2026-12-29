@@ -196,6 +196,32 @@ export const assignmentCipher = (
   };
 };
 
+/** New supplier keys belong to a single firm, supplier and processing region.
+ * Never accept a plaintext envelope for this scope. */
+export const toolCredentialCipher = (
+  organizationId: SafeId<"organization">,
+  supplier: string,
+  region: string | null,
+) => {
+  const scope = JSON.stringify([
+    "stella:tool-credential:v1",
+    organizationId,
+    supplier,
+    region,
+  ]);
+  const root = requireEncryptionKey(getMasterKey());
+  return {
+    encrypt: async (apiKey: string) => ({
+      organizationId,
+      supplier,
+      region,
+      ...(await encryptScopedContent(scope, apiKey, root)),
+    }),
+    decrypt: async (ciphertext: Buffer, iv: Buffer) =>
+      await decryptScopedContent(scope, ciphertext, iv, root),
+  };
+};
+
 export const encryptContent = async (
   organizationId: SafeId<"organization">,
   plaintext: string,

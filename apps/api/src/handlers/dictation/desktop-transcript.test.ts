@@ -1,392 +1,585 @@
-import { Result } from "better-result";
-import { afterAll, expect, mock, test } from "bun:test";
+import { panic, Result } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
-import { inspectDocxPackage } from "@stll/folio-core/server";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import { docxToMarkdown } from "@stll/folio-core/server";
+import { sha256Hex } from "@stll/sha256/node";
 
+import {
+  auditLogs,
+  entities,
+  fields,
+  pendingUploads,
+  workspaces,
+} from "@/api/db/schema";
+import { createScopedDb } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
-import { toSafeId } from "@/api/lib/branded-types";
-import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { readDesktopTranscriptMatter } from "@/api/lib/dictation/desktop-transcript-access";
+import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/create-from-buffer";
 import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
+import { createFileKey } from "@/api/lib/files/utils";
+import { LIMITS } from "@/api/lib/limits";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import {
   authorizedMemberRole,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
+import { requestNativeExtractionRun } from "@/api/lib/search/process-extraction";
+import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import {
   claimFixtureDeviceProof,
   createDesktopDeviceSigner,
 } from "@/api/tests/helpers/desktop-device-proof";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  connectOwner,
+  disconnectOwner,
+} from "@/api/tests/helpers/owner-connection";
 import { serveForTest, type TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { createDesktopDictationTranscriptEndpoint } from "./desktop-transcript";
 
-const servers: TestServer[] = [];
-afterAll(async () => {
-  await Promise.all(servers.map(async (server) => await server.stop()));
-});
+type Options = NonNullable<
+  Parameters<typeof createDesktopDictationTranscriptEndpoint>[0]
+>;
 
-const USER_ID = toSafeId<"user">("desktop-transcribing-member");
-const ORGANIZATION_ID = toSafeId<"organization">("desktop-transcribing-firm");
-const EMAIL = "desktop-transcript@example.test";
-const MATTER_ID = "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a8b";
-type Endpoint = typeof createDesktopDictationTranscriptEndpoint;
-type Options = NonNullable<Parameters<Endpoint>[0]>;
-
-const BODY = {
-  matterId: MATTER_ID,
-  title: "Memo to file 2026-11-14 transcript",
-  paragraphs: [
-    { startMs: 0, text: "Memo to file in Novák versus Stavby Praha." },
-    { startMs: 102_000, text: "They propose a joint *expert*." },
-  ],
-};
-
-const fixtureAccount = async ({
-  readOnly,
-  emailVerified,
-}: {
-  readOnly: boolean;
-  /** Every member whose email is verified has the dictation decision. */
-  emailVerified: boolean;
-}) => {
-  const device = await createDesktopDeviceSigner();
-  const { scopedDb } = createScopedDbMock({});
-  return asTestRaw<NonNullable<Options["authorizeAccount"]>>(
-    async (request: Request) =>
-      Result.ok({
-        featureAccessSnapshot: buildFeatureAccessSnapshot({
-          organizationId: ORGANIZATION_ID,
-          userId: USER_ID,
-          identity: { email: EMAIL, emailVerified },
-          enrolments: [],
-        }),
-        consumedProof: await claimFixtureDeviceProof({
-          request: await device.signRequest({
-            request,
-            credential: "desktop-transcript-fixture",
-          }),
-          deviceJkt: device.deviceJkt,
-          keyId: "linked-desktop",
-          credential: "desktop-transcript-fixture",
-        }),
-        organizationId: ORGANIZATION_ID,
-        userId: USER_ID,
-        keyId: "linked-desktop",
-        memberRole: readOnly
-          ? authorizedMemberRole({
-              role: "member",
-              credential: {
-                type: "attenuated",
-                permissions: { workspace: ["read"] },
-              },
-            })
-          : sessionMemberRole("member"),
-        scopedDb,
-      }),
-  );
-};
-
-const FOLDER_ID = "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a90";
-
-const exercise = async ({
-  body = BODY,
-  readOnly = false,
-  emailVerified = true,
-  visible = true,
-  status = "active",
-  refusedFileName,
-  rejectedFileName,
-}: {
-  body?: unknown;
-  readOnly?: boolean;
-  emailVerified?: boolean;
-  visible?: boolean;
-  status?: string;
-  /** A document the matter does not take. */
-  refusedFileName?: string;
-  /** A document whose create rejects instead of answering. */
-  rejectedFileName?: string;
-} = {}) => {
-  const authorizeAccount = await fixtureAccount({ readOnly, emailVerified });
-  const readMatter = mock(
-    async () =>
-      await Promise.resolve(
-        Result.ok(
-          visible ? { id: toSafeId<"workspace">(MATTER_ID), status } : null,
-        ),
-      ),
-  );
-  const createEntity = mock(
-    async (input: {
-      fileName: string;
-      buffer: ArrayBuffer | Uint8Array;
-      parentId?: string | null;
-    }) => {
-      if (input.fileName === rejectedFileName) {
-        await Promise.reject(new Error("connection lost while filing"));
-      }
-      return await Promise.resolve(
-        input.fileName === refusedFileName
-          ? Result.err({ _tag: "EntityLimitError" as const })
-          : Result.ok({
-              entityId: "entity",
-              entityVersionId: "version",
-              fieldId: "field",
-              fileName: input.fileName,
-              renamed: false,
-            }),
-      );
-    },
-  );
-  const createFolder = mock(
-    async (input: { title: string; entityCount: number }) =>
-      await Promise.resolve(
-        Result.ok({
-          folderId: toSafeId<"entity">(FOLDER_ID),
-          folderName: `${input.title} (2)`,
-        }),
-      ),
-  );
-  const reserveAudio = mock(
-    async (input: { folderId: string; audio: { size: number } }) =>
-      await Promise.resolve(
-        Result.ok({
-          uploadId: "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a91",
-          url: `https://uploads.example.test/${input.folderId}`,
-          expiresAt: "2026-11-20T12:00:00.000Z",
-          headers: {
-            "content-type": "audio/mp4",
-            "content-length": String(input.audio.size),
-            "x-amz-checksum-sha256": "checksum",
-            "x-amz-sdk-checksum-algorithm": "SHA256",
-          },
-        }),
-      ),
-  );
-  const endpoint = createDesktopDictationTranscriptEndpoint({
-    authorizeAccount,
-    readMatter: asTestRaw<NonNullable<Options["readMatter"]>>(readMatter),
-    createEntity: asTestRaw<NonNullable<Options["createEntity"]>>(createEntity),
-    createFolder: asTestRaw<NonNullable<Options["createFolder"]>>(createFolder),
-    reserveAudio: asTestRaw<NonNullable<Options["reserveAudio"]>>(reserveAudio),
-  });
-  const server = serveForTest(
-    createHttpApp({
-      middleware: [errorBoundary],
-      routes: routes({ "/transcripts": { POST: endpoint } }),
-    }),
-  );
-  servers.push(server);
-  const response = await server.fetch(
-    new Request("http://localhost/transcripts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  );
-  return { response, createEntity, readMatter, createFolder, reserveAudio };
-};
-
-const xmlPart = async (bytes: ArrayBuffer | Uint8Array, path: string) => {
-  const inspection = await inspectDocxPackage(
-    bytes instanceof Uint8Array ? bytes.slice().buffer : bytes,
-    { xmlParts: [path] },
-  );
-  return inspection.xmlParts.find((part) => part.path === path)?.text ?? "";
-};
-
+const TITLE = "Diktát – odpověď na mail";
+const PARAGRAPHS = [
+  { startMs: 0, text: "Memo to file in Novák versus Stavby Praha." },
+  { startMs: 102_000, text: "They propose a joint expert." },
+];
 const FOLDER = {
   transcriptName: "Diktát – odpověď na mail – přepis",
   cleanedName: "Diktát – odpověď na mail – upravený text",
   instructionsLabel: "Pokyny k diktátu:",
 };
+const CLEANED = {
+  markdown: "## Odpověď\n\nDobrý den, **děkuji** za *zprávu*.",
+  instructions: ["Udělej z toho e-mail."],
+};
+const RECORDING = new TextEncoder().encode("recorded speech");
 const AUDIO = {
   name: "Diktát – odpověď na mail.m4a",
   mimeType: "audio/mp4",
-  size: 48_000_000,
-  sha256Hex: "ab".repeat(32),
-};
-const CLEANED = {
-  markdown:
-    "## Odpověď\n\nDobrý den, **děkuji** za *zprávu*.\n\n- první\n- druhý",
-  instructions: ["Udělej z toho e-mail."],
+  size: RECORDING.byteLength,
+  sha256Hex: sha256Hex(RECORDING),
 };
 
-test("a transcript is filed in the matter as a Word document named after the recording", async () => {
-  const { response, createEntity } = await exercise();
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({
-    fileName: "Memo to file 2026-11-14 transcript.docx",
+let database: TestDatabase;
+let ids: TestIds;
+let store: FakeS3;
+let server: TestServer | undefined;
+
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+}, 120_000);
+
+beforeEach(async () => {
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+  store = startFakeS3();
+  connectOwner(null);
+});
+
+afterEach(async () => {
+  disconnectOwner();
+  store.stop();
+  await server?.stop();
+  server = undefined;
+});
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+const dependencies: CreateEntityFromBufferDependencies = {
+  broadcastWorkspaceResourceUpdated: () => undefined,
+  enqueueEntitySearchRepairs,
+  enqueueImageThumbnailOrMarkFailed: async () => await Promise.resolve(),
+  enqueuePdfDerivativeOrMarkFailed: async () => await Promise.resolve(),
+  flushEntitySearchRepairs: async () =>
+    await Promise.resolve({ failed: 0, repaired: 0 }),
+  processExtraction: async () => await Promise.resolve(),
+  requestNativeExtractionRun,
+};
+
+type Desktop = {
+  emailVerified?: boolean;
+  readMatter?: typeof readDesktopTranscriptMatter;
+  readOnly?: boolean;
+};
+
+/** Saves from member A1's linked desktop, which sees only matter A1. */
+const save = async (
+  body: Record<string, unknown>,
+  {
+    emailVerified = true,
+    readMatter = readDesktopTranscriptMatter,
+    readOnly = false,
+  }: Desktop = {},
+) => {
+  const credential = "desktop-transcript-fixture";
+  const device = await createDesktopDeviceSigner();
+  const endpoint = createDesktopDictationTranscriptEndpoint({
+    authorizeAccount: asTestRaw<NonNullable<Options["authorizeAccount"]>>(
+      async (request: Request) =>
+        Result.ok({
+          consumedProof: await claimFixtureDeviceProof({
+            credential,
+            deviceJkt: device.deviceJkt,
+            keyId: "linked-desktop",
+            request: await device.signRequest({ credential, request }),
+          }),
+          featureAccessSnapshot: buildFeatureAccessSnapshot({
+            enrolments: [],
+            identity: { email: "member@example.test", emailVerified },
+            organizationId: ids.orgA,
+            userId: ids.userA1,
+          }),
+          keyId: "linked-desktop",
+          memberRole: readOnly
+            ? authorizedMemberRole({
+                credential: {
+                  permissions: { workspace: ["read"] },
+                  type: "attenuated",
+                },
+                role: "member",
+              })
+            : sessionMemberRole("member"),
+          organizationId: ids.orgA,
+          scopedDb: createScopedDb(database, [ids.wsA1], ids.orgA, ids.userA1),
+          userId: ids.userA1,
+        }),
+    ),
+    createEntity: async (input) =>
+      await createEntityFromBuffer({ ...input, dependencies }),
+    readMatter,
   });
-  const created = createEntity.mock.calls.at(0)?.[0];
-  expect(created).toMatchObject({
-    // The request authorized the write; the create does not recheck it.
-    authority: CALLER_AUTHORIZED,
-    fileName: "Memo to file 2026-11-14 transcript.docx",
-    workspaceId: MATTER_ID,
-    parentId: null,
-  });
-  // A DOCX is a ZIP archive.
-  const bytes = new Uint8Array(created?.buffer ?? new ArrayBuffer(0));
-  expect([...bytes.slice(0, 2)]).toEqual([0x50, 0x4b]);
-});
-
-test("filing needs the dictation decision, document create permission and a matter the member sees", async () => {
-  const unverified = await exercise({ emailVerified: false });
-  expect(unverified.response.status).toBe(403);
-  expect(unverified.readMatter).not.toHaveBeenCalled();
-  const readOnly = await exercise({ readOnly: true });
-  expect(readOnly.response.status).toBe(403);
-  expect(readOnly.createEntity).not.toHaveBeenCalled();
-  const hidden = await exercise({ visible: false });
-  expect(hidden.response.status).toBe(404);
-  expect(hidden.createEntity).not.toHaveBeenCalled();
-  const archived = await exercise({ status: "archived" });
-  expect(archived.response.status).toBe(409);
-  expect(archived.createEntity).not.toHaveBeenCalled();
-});
-
-test("a transcript without paragraphs, with unknown fields or past four hours is refused", async () => {
-  for (const body of [
-    { ...BODY, paragraphs: [] },
-    { ...BODY, title: "   " },
-    { ...BODY, audio: "base64" },
-    {
-      ...BODY,
-      paragraphs: [{ startMs: 4 * 60 * 60 * 1000 + 1, text: "late" }],
-    },
-  ]) {
-    const { response, createEntity } = await exercise({ body });
-    expect(response.status).toBe(422);
-    expect(createEntity).not.toHaveBeenCalled();
-  }
-});
-
-test("a folder named after the recording holds the transcript, the cleaned-up text and the recording's upload", async () => {
-  const body = {
-    ...BODY,
-    title: "Diktát – odpověď na mail",
-    folder: FOLDER,
-    cleaned: CLEANED,
-    audio: AUDIO,
-  };
-  const { response, createEntity, createFolder, reserveAudio } = await exercise(
-    { body },
+  await server?.stop();
+  const running = serveForTest(
+    createHttpApp({
+      middleware: [errorBoundary],
+      routes: routes({ "/transcripts": { POST: endpoint } }),
+    }),
   );
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({
+  server = running;
+  const response = await running.fetch(
+    new Request("http://localhost/transcripts", {
+      body: JSON.stringify({
+        matterId: ids.wsA1,
+        paragraphs: PARAGRAPHS,
+        title: TITLE,
+        ...body,
+      }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    }),
+  );
+  const answer: unknown = await response.json();
+  return { answer, status: response.status };
+};
+
+const folderNamed = async (name: string): Promise<SafeId<"entity">> =>
+  (
+    await database
+      .select({ id: entities.id })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.workspaceId, ids.wsA1),
+          eq(entities.kind, "folder"),
+          eq(entities.name, name),
+        ),
+      )
+  ).at(0)?.id ?? panic(`The matter holds no folder ${name}`);
+
+/** A Word document of the matter with its text, read from the file storage. */
+const documentNamed = async (name: string) => {
+  const { content, ...document } =
+    (
+      await database
+        .select({
+          content: fields.content,
+          createdBy: entities.createdBy,
+          id: entities.id,
+          parentId: entities.parentId,
+        })
+        .from(entities)
+        .innerJoin(
+          fields,
+          eq(fields.entityVersionId, entities.currentVersionId),
+        )
+        .where(and(eq(entities.workspaceId, ids.wsA1), eq(entities.name, name)))
+    ).at(0) ?? panic(`The matter holds no document ${name}`);
+  if (content.type !== "file") {
+    return panic(`${name} holds no file`);
+  }
+  expect(content.mimeType).toBe(DOCX_MIME_TYPE);
+  const key = createFileKey({
+    fileId: content.id,
+    mimeType: content.mimeType,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+  });
+  const object =
+    store.objects.get(`${envBase.S3_BUCKET}/${key}`) ??
+    panic(`The file of ${name} is not stored`);
+  expect(content.sha256Hex).toBe(sha256Hex(object.bytes));
+  return { ...document, text: await docxToMarkdown(object.bytes) };
+};
+
+const documentCount = async () =>
+  await database.$count(
+    entities,
+    and(eq(entities.workspaceId, ids.wsA1), eq(entities.kind, "document")),
+  );
+
+const archiveMatter = async () => {
+  await database
+    .update(workspaces)
+    .set({ status: WORKSPACE_STATUS.archived })
+    .where(eq(workspaces.id, ids.wsA1));
+};
+
+test("an older desktop's transcript is stored at the matter's root", async () => {
+  const before = await documentCount();
+
+  expect(await save({})).toEqual({
+    answer: { fileName: `${TITLE}.docx` },
+    status: 200,
+  });
+
+  const document = await documentNamed(`${TITLE}.docx`);
+  expect(document).toMatchObject({ createdBy: ids.userA1, parentId: null });
+  for (const { text } of PARAGRAPHS) {
+    expect(document.text).toContain(text);
+  }
+  expect(await documentCount()).toBe(before + 1);
+});
+
+const uploadAnswerSchema = v.object({
+  audio: v.object({
+    headers: v.record(v.string(), v.string()),
+    status: v.literal("upload"),
+    uploadId: v.string(),
+    url: v.string(),
+  }),
+});
+
+test("a new folder holds the transcript and the cleaned-up text and takes the recording", async () => {
+  await database.insert(entities).values({
+    id: createSafeId<"entity">(),
+    kind: "folder",
+    name: TITLE,
+    workspaceId: ids.wsA1,
+  });
+
+  const { answer, status } = await save({
+    audio: AUDIO,
+    cleaned: CLEANED,
+    folder: FOLDER,
+  });
+
+  expect(status).toBe(200);
+  expect(answer).toMatchObject({
     fileName: `${FOLDER.transcriptName}.docx`,
-    folderName: "Diktát – odpověď na mail (2)",
+    folderName: `${TITLE} (2)`,
     files: [
       { kind: "transcript", fileName: `${FOLDER.transcriptName}.docx` },
       { kind: "cleaned", fileName: `${FOLDER.cleanedName}.docx` },
     ],
-    audio: {
-      status: "upload",
-      uploadId: "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a91",
-      url: `https://uploads.example.test/${FOLDER_ID}`,
-      expiresAt: "2026-11-20T12:00:00.000Z",
-      headers: {
-        "content-type": "audio/mp4",
-        "content-length": String(AUDIO.size),
-        "x-amz-checksum-sha256": "checksum",
-        "x-amz-sdk-checksum-algorithm": "SHA256",
-      },
-    },
   });
-  expect(createFolder.mock.calls.at(0)?.[0]).toMatchObject({
-    title: "Diktát – odpověď na mail",
-    // The folder, both documents and the recording.
-    entityCount: 4,
+  expect(answer).not.toHaveProperty("notFiled");
+
+  const folderId = await folderNamed(`${TITLE} (2)`);
+  const transcript = await documentNamed(`${FOLDER.transcriptName}.docx`);
+  const cleaned = await documentNamed(`${FOLDER.cleanedName}.docx`);
+  expect([transcript.parentId, cleaned.parentId]).toEqual([folderId, folderId]);
+  expect(transcript.text).toContain("They propose a joint expert.");
+  expect(cleaned.text).toContain("Udělej z toho e-mail.");
+  expect(cleaned.text).toContain("Dobrý den, **děkuji**");
+
+  const history = await database
+    .select({ id: auditLogs.resourceId, userId: auditLogs.userId })
+    .from(auditLogs)
+    .where(
+      inArray(auditLogs.resourceId, [folderId, transcript.id, cleaned.id]),
+    );
+  expect(history.map(({ id }) => id).toSorted()).toEqual(
+    [folderId, transcript.id, cleaned.id].toSorted(),
+  );
+  expect(new Set(history.map(({ userId }) => userId))).toEqual(
+    new Set([ids.userA1]),
+  );
+
+  const { audio } = v.parse(uploadAnswerSchema, answer);
+  const put = await fetch(audio.url, {
+    body: RECORDING,
+    headers: audio.headers,
+    method: "PUT",
   });
+  expect(put.status).toBe(200);
   expect(
-    createEntity.mock.calls.map(([{ fileName, parentId }]) => ({
-      fileName,
-      parentId,
-    })),
-  ).toEqual([
-    { fileName: `${FOLDER.transcriptName}.docx`, parentId: FOLDER_ID },
-    { fileName: `${FOLDER.cleanedName}.docx`, parentId: FOLDER_ID },
+    await database
+      .select({
+        id: pendingUploads.id,
+        purposeData: pendingUploads.purposeData,
+      })
+      .from(pendingUploads)
+      .where(
+        and(
+          eq(pendingUploads.workspaceId, ids.wsA1),
+          eq(pendingUploads.declaredName, AUDIO.name),
+        ),
+      ),
+  ).toMatchObject([
+    { id: audio.uploadId, purposeData: { parentId: folderId } },
   ]);
-  expect(reserveAudio.mock.calls.at(0)?.[0]).toMatchObject({
-    folderId: FOLDER_ID,
-    audio: AUDIO,
-  });
-  const cleaned = createEntity.mock.calls.at(1)?.[0].buffer;
-  const documentXml = await xmlPart(
-    cleaned ?? new ArrayBuffer(0),
-    "word/document.xml",
-  );
-  expect(documentXml).toContain("Udělej z toho e-mail.");
-  expect(documentXml).not.toContain("**");
 });
 
-test("a recording larger than a matter document is left out and the documents are still filed", async () => {
-  const body = {
-    ...BODY,
-    folder: FOLDER,
+/** Leaves room for this many more entries in the matter. */
+const leaveRoomFor = async (places: number) => {
+  await database
+    .delete(pendingUploads)
+    .where(eq(pendingUploads.workspaceId, ids.wsA1));
+  const used = await database.$count(
+    entities,
+    eq(entities.workspaceId, ids.wsA1),
+  );
+  await database.execute(
+    sql`INSERT INTO entities (id, workspace_id, name) SELECT gen_random_uuid(), ${ids.wsA1}, 'Filler' FROM generate_series(1, ${LIMITS.entitiesCount - used - places})`,
+  );
+};
+
+test("a recording too large for a matter is named and takes no place in it", async () => {
+  await leaveRoomFor(2);
+
+  const { answer, status } = await save({
     audio: { ...AUDIO, size: UPLOAD_DOCUMENT_MAX_BYTES + 1 },
-  };
-  const { response, createEntity, reserveAudio, createFolder } = await exercise(
-    { body },
-  );
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({
-    audio: { status: "too_large", maxBytes: UPLOAD_DOCUMENT_MAX_BYTES },
-    files: [{ kind: "transcript", fileName: `${FOLDER.transcriptName}.docx` }],
+    folder: FOLDER,
   });
-  expect(createEntity).toHaveBeenCalledTimes(1);
-  expect(reserveAudio).not.toHaveBeenCalled();
-  // The recording takes no place in the matter, so a matter with room for
-  // the folder and the transcript still takes them.
-  expect(createFolder.mock.calls.at(0)?.[0]).toMatchObject({ entityCount: 2 });
+
+  expect(status).toBe(200);
+  expect(answer).toMatchObject({
+    audio: { status: "too_large", maxBytes: UPLOAD_DOCUMENT_MAX_BYTES },
+  });
+  expect((await documentNamed(`${FOLDER.transcriptName}.docx`)).parentId).toBe(
+    await folderNamed(TITLE),
+  );
 });
 
-test.each([
-  ["refuses", { refusedFileName: `${FOLDER.cleanedName}.docx` }],
-  ["rejects", { rejectedFileName: `${FOLDER.cleanedName}.docx` }],
-])(
-  "cleaned-up text whose create %s is reported, and the filed transcript and recording upload stand",
-  async (_outcome, failing) => {
-    const body = { ...BODY, folder: FOLDER, cleaned: CLEANED, audio: AUDIO };
-    const { response, createEntity, reserveAudio } = await exercise({
-      body,
-      ...failing,
+test("a matter without room for everything the desktop files takes none of it", async () => {
+  await leaveRoomFor(3);
+
+  const { changes, result } = await changedRows(database, {
+    act: async () =>
+      await save({ audio: AUDIO, cleaned: CLEANED, folder: FOLDER }),
+  });
+
+  expect(result).toMatchObject({
+    answer: { code: "transcript_matter_entity_limit_reached" },
+    status: 409,
+  });
+  expect(changes).toEqual({});
+  expect(store.requests).toEqual([]);
+});
+
+/** A save whose transcript is on its way, so what is set next meets the
+ *  cleaned-up text's file. */
+const saveUpToTranscript = async () => {
+  const transcript = store.holdNext({ keyIncludes: ids.wsA1, method: "PUT" });
+  const saving = save({ audio: AUDIO, cleaned: CLEANED, folder: FOLDER });
+  await transcript.reached;
+  return { saving, transcript };
+};
+
+test("cleaned-up text whose file cannot be stored is named, and the rest stands", async () => {
+  const { saving, transcript } = await saveUpToTranscript();
+  store.failNext({
+    code: "AccessDenied",
+    keyIncludes: ids.wsA1,
+    method: "PUT",
+    status: 403,
+  });
+  transcript.release();
+  const { answer, status } = await saving;
+
+  expect(status).toBe(200);
+  expect(answer).toMatchObject({
+    audio: { status: "upload" },
+    files: [{ kind: "transcript", fileName: `${FOLDER.transcriptName}.docx` }],
+    notFiled: [
+      { kind: "cleaned", message: "The cleaned-up text could not be filed." },
+    ],
+  });
+  expect((await documentNamed(`${FOLDER.transcriptName}.docx`)).parentId).toBe(
+    await folderNamed(TITLE),
+  );
+  expect(store.objects.size).toBe(1);
+});
+
+test("cleaned-up text the matter refuses is left out with the reason, and the transcript stands", async () => {
+  const { saving, transcript } = await saveUpToTranscript();
+  const cleaned = store.holdNext({ keyIncludes: ids.wsA1, method: "PUT" });
+  transcript.release();
+  await cleaned.reached;
+  await archiveMatter();
+  cleaned.release();
+  const { answer, status } = await saving;
+
+  expect(status).toBe(200);
+  expect(answer).toMatchObject({
+    files: [{ kind: "transcript", fileName: `${FOLDER.transcriptName}.docx` }],
+    notFiled: [
+      {
+        kind: "cleaned",
+        message: "The document's matter is archived or unavailable",
+      },
+    ],
+  });
+  expect((await documentNamed(`${FOLDER.transcriptName}.docx`)).parentId).toBe(
+    await folderNamed(TITLE),
+  );
+  expect(store.objects.size).toBe(1);
+});
+
+test("a transcript whose file cannot be stored leaves only the empty folder", async () => {
+  const before = await documentCount();
+  store.failNext({
+    code: "AccessDenied",
+    keyIncludes: ids.wsA1,
+    method: "PUT",
+    status: 403,
+  });
+
+  const { status } = await save({ cleaned: CLEANED, folder: FOLDER });
+
+  expect(status).toBe(500);
+  expect(await documentCount()).toBe(before);
+  expect(store.objects.size).toBe(0);
+  expect(
+    await database.$count(
+      entities,
+      eq(entities.parentId, await folderNamed(TITLE)),
+    ),
+  ).toBe(0);
+});
+
+test("a matter archived after the save was allowed receives nothing", async () => {
+  const { changes, result } = await changedRows(database, {
+    act: async () =>
+      await save(
+        { folder: FOLDER },
+        {
+          readMatter: async (...matter) => {
+            const allowed = await readDesktopTranscriptMatter(...matter);
+            await archiveMatter();
+            return allowed;
+          },
+        },
+      ),
+    neighbors: [ids.wsA2],
+  });
+
+  expect(result.status).toBe(409);
+  expect(Object.keys(changes)).toEqual(["workspaces"]);
+  expect(store.requests).toEqual([]);
+});
+
+type Refusal = {
+  because: string;
+  body?: () => Record<string, unknown>;
+  desktop?: Desktop;
+  status: number;
+};
+
+const REFUSALS: Refusal[] = [
+  {
+    because: "without the dictation decision",
+    desktop: { emailVerified: false },
+    status: 403,
+  },
+  {
+    because: "without the right to create documents",
+    desktop: { readOnly: true },
+    status: 403,
+  },
+  {
+    because: "for a matter the member does not see",
+    body: () => ({ matterId: ids.wsA2 }),
+    status: 404,
+  },
+  {
+    because: "without paragraphs",
+    body: () => ({ paragraphs: [] }),
+    status: 422,
+  },
+  { because: "without a title", body: () => ({ title: "   " }), status: 422 },
+  {
+    because: "past four hours",
+    body: () => ({
+      paragraphs: [{ startMs: 4 * 60 * 60 * 1000 + 1, text: "late" }],
+    }),
+    status: 422,
+  },
+  {
+    because: "with cleaned-up text and no folder",
+    body: () => ({ cleaned: CLEANED }),
+    status: 422,
+  },
+  {
+    because: "with a recording and no folder",
+    body: () => ({ audio: AUDIO }),
+    status: 422,
+  },
+  {
+    because: "with a folder that has no label",
+    body: () => ({ folder: { ...FOLDER, instructionsLabel: "" } }),
+    status: 422,
+  },
+  {
+    because: "with an unknown field",
+    body: () => ({ cleaned: { ...CLEANED, extra: true }, folder: FOLDER }),
+    status: 422,
+  },
+];
+
+test.each(REFUSALS)(
+  "a save $because is refused and stores nothing",
+  async ({ body = () => ({}), desktop, status }) => {
+    const { changes, result } = await changedRows(database, {
+      act: async () => await save(body(), desktop),
     });
-    expect(response.status).toBe(200);
-    const reply = await response.json();
-    expect(reply).toMatchObject({
-      fileName: `${FOLDER.transcriptName}.docx`,
-      folderName: `${BODY.title} (2)`,
-      files: [
-        { kind: "transcript", fileName: `${FOLDER.transcriptName}.docx` },
-      ],
-      notFiled: [{ kind: "cleaned" }],
-      audio: { status: "upload" },
-    });
-    expect(createEntity).toHaveBeenCalledTimes(2);
-    expect(reserveAudio).toHaveBeenCalledTimes(1);
+
+    expect(result.status).toBe(status);
+    expect(changes).toEqual({});
+    expect(store.requests).toEqual([]);
   },
 );
-
-test("an older desktop files the transcript alone at the matter's root, and cleaned text or a recording needs a folder", async () => {
-  const older = await exercise();
-  expect(older.response.status).toBe(200);
-  expect(older.createFolder).not.toHaveBeenCalled();
-  expect(older.reserveAudio).not.toHaveBeenCalled();
-  for (const body of [
-    { ...BODY, cleaned: CLEANED },
-    { ...BODY, audio: AUDIO },
-    { ...BODY, folder: { ...FOLDER, instructionsLabel: "" } },
-    { ...BODY, folder: FOLDER, cleaned: { ...CLEANED, extra: true } },
-  ]) {
-    const { response, createEntity, createFolder } = await exercise({ body });
-    expect(response.status).toBe(422);
-    expect(createEntity).not.toHaveBeenCalled();
-    expect(createFolder).not.toHaveBeenCalled();
-  }
-});

@@ -909,7 +909,7 @@
       "accessEditFirst": "Muuda esmalt oskust",
       "accessEditHelp": "Muudab, võtab ettepanekuid vastu ja avaldab.",
       "accessInherited": "Päritud kõigilt oskustelt",
-      "accessNotChanged": "Juurdepääsu ei õnnestunud muuta",
+      "accessNotChanged": "Juurdepääsu ei õnnestunud muuta.",
       "accessOwners": "Organisatsiooni omanikud ja haldurid",
       "accessPendingDraft": "Haldurid ja muutjad näevad ka varasemaid versioone ja avaldamata mustandit.",
       "accessThrough": "Rühma {source} kaudu. Otsene juurdepääs: {level}.",
@@ -1410,7 +1410,7 @@
         "properties": "dokumendi atribuudid",
         "reviewAgain": "Midagi on muutunud. Kontrollige faile uuesti.",
         "reviewCount": "Kontrollige esmalt {count, plural, one {# fail} other {# faili}}",
-        "reviewUpdated": "Kontrolli värskendati. Ühtegi faili pole vaja üle vaadata.",
+        "reviewUpdated": "See oskus muutus, kui aken oli avatud. Kinnitage, et soovite jagada praegust versiooni.",
         "title": "Jaga „{name}“",
         "unchecked": "Faili ei saanud kontrollida.",
         "useCurrent": "Jäta „{level}”"

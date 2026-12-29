@@ -8,6 +8,7 @@ import { BYOK_DEFAULT_MODELS } from "@stll/ai-catalog";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
+import { classifyAIError } from "@/api/lib/ai-error";
 import {
   fetchManagedOpenRouterCompletion,
   MANAGED_PROVIDER_UNAVAILABLE_CODE,
@@ -117,6 +118,54 @@ describe("instance provider redirect policy", () => {
     } finally {
       testFetchState.restore();
       testState.setConfig("FEATURE_MANAGED_PROVIDER_CHECKS", previousChecks);
+    }
+  });
+
+  test("a chat a spent limit refuses keeps the limit the provider names", async () => {
+    testFetchState.set(
+      Object.assign(
+        async () =>
+          await Promise.resolve(
+            Response.json(
+              {
+                error: {
+                  code: 403,
+                  message: "Budget limit exceeded",
+                  metadata: {
+                    limit_source: "openrouter_workspace_budget",
+                    resets_at: null,
+                  },
+                },
+              },
+              { status: 403 },
+            ),
+          ),
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    try {
+      const { modelId } = BYOK_DEFAULT_MODELS.openrouter.chat;
+      const chunks: AdapterYieldChunk[] = [];
+      for await (const chunk of createStellaOpenRouterText(
+        modelId,
+        "byok-key",
+      ).chatStream({
+        model: modelId,
+        messages: [{ role: "user", content: "fixture request" }],
+        threadId: "stella-openrouter-text-adapter-thread",
+        logger: resolveDebugOption(false),
+      })) {
+        chunks.push(chunk);
+      }
+      const terminal = chunks.at(-1);
+      expect(terminal?.type).toBe(EventType.RUN_ERROR);
+      expect(
+        classifyAIError(
+          terminal?.type === EventType.RUN_ERROR ? terminal.rawEvent : null,
+        ),
+      ).toBe("provider_billing");
+    } finally {
+      testFetchState.restore();
     }
   });
 

@@ -46,6 +46,10 @@ const {
   createRouter,
   RouterContextProvider,
 } = await import("@tanstack/react-router");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useComposedRefs } = await import("@stll/ui/effects-refs");
@@ -670,7 +674,7 @@ const Page = ({ createWords, ref }: PageProps) => {
   });
   const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
     autosave;
-  const { handleFinalize } = useDocxSessionFinish({
+  const { handleFinalize, leaveWithCopy } = useDocxSessionFinish({
     finishAfterCheckpoints,
     collaboration: {
       cancelCollaboration: () => undefined,
@@ -698,6 +702,7 @@ const Page = ({ createWords, ref }: PageProps) => {
     flushPendingChanges,
     handleChange,
     handleFinalize,
+    leaveWithCopy,
   }));
   const editorHandle = useComposedRefs<SnapshotEditor>(
     editorRef,
@@ -1010,19 +1015,29 @@ const start = async () => {
   const tree = () => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en" timeZone="UTC">
-          <RouterContextProvider router={router}>
-            {generation > 0 && (
-              <Page
-                createWords={() => createWordEditor(gates, isStored)}
-                key={generation}
-                ref={(handle: PageHandle | null) => {
-                  pageRef.current = handle;
-                }}
-              />
-            )}
-          </RouterContextProvider>
-        </FormattingProvider>
+        <AuthenticatedUserProvider
+          user={{
+            ...MEMBER_SESSION.user,
+            activeOrganizationId: MEMBER_SESSION.session.activeOrganizationId,
+            image: null,
+            preferredName: null,
+            wordEditShortcut: null,
+          }}
+        >
+          <FormattingProvider locale="en" timeZone="UTC">
+            <RouterContextProvider router={router}>
+              {generation > 0 && (
+                <Page
+                  createWords={() => createWordEditor(gates, isStored)}
+                  key={generation}
+                  ref={(handle: PageHandle | null) => {
+                    pageRef.current = handle;
+                  }}
+                />
+              )}
+            </RouterContextProvider>
+          </FormattingProvider>
+        </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>
   );

@@ -16,11 +16,9 @@
   "agentSetup": {
     "addressLabel": "Il tuo assistente chiederà questo indirizzo",
     "copy": "Copia le istruzioni per l’assistente",
-    "description": "Chiedi a Claude o ChatGPT delle tue pratiche e dei tuoi documenti. Scegli il tuo assistente per una breve guida; basta circa un minuto.",
     "instructions": "Connettimi a stella, il mio spazio di lavoro legale. Segui le «Instructions for AI agents» all’indirizzo {guideUrl} e usa questo indirizzo del server: {mcpUrl}",
     "openGuide": "Apri la guida per {assistant}",
     "pasteHint": "Incollale in una chat con il tuo assistente.",
-    "selfSetupHint": "Usi Claude Code o Codex?",
     "title": "Usa stella nel tuo assistente AI"
   },
   "ai": {
@@ -290,6 +288,7 @@
     "composerMenu": {
       "context": "Contesto",
       "editMode": "Modalità di modifica",
+      "mattersLoadFailed": "Impossibile caricare le pratiche",
       "mcpServers": "Server MCP",
       "models": "Modelli",
       "noFiles": "Nessun file in questa pratica",
@@ -742,6 +741,7 @@
     "newChatInSidePanel": "La nuova chat è disponibile nel pannello laterale",
     "newChatRequiresMessage": "Invia prima un messaggio in questa chat.",
     "nextSteps": "Prossimi passaggi",
+    "noLongerAvailable": "Questa chat non è più disponibile.",
     "noPromptPresetOnly": "Nessun messaggio, solo preimpostazione",
     "noThreads": "Ancora nessuna chat",
     "officeCitationUnavailable": "Questa citazione non è più disponibile.",
@@ -977,7 +977,6 @@
       "mattersChanged": "Le pratiche sono cambiate. Verifica chi ha accesso.",
       "mattersFailed": "Impossibile caricare le pratiche.",
       "newShareRole": "Accesso per la prossima condivisione",
-      "noLongerShared": "Questa chat non è più condivisa con te.",
       "onlyYou": "Solo tu puoi vedere questa chat.",
       "personalContextDetails": "Che cosa esclude una chat condivisa",
       "personalContextOff": "Le risposte in una chat condivisa non usano la memoria personale, le altre chat, il browser, le note sui siti web, i connettori, i segreti, il calendario o le note private di nessuno.",

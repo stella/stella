@@ -257,12 +257,12 @@ const approvedCallStart = (
     ? "not-started"
     : "may-have-started";
 
-/** The call as stored once its run ended: how it stands
- *  (`EndedApprovedCallOutput`). Each tool types its own output, so the part
- *  is checked, not asserted. */
+/** The call as stored once its run ended: how it stands, which for an
+ *  approved call is an `EndedApprovedCallOutput`. Each tool types its own
+ *  output, so the part is checked, not asserted. */
 const unfinishedCall = (
   part: ToolCallPart,
-  output: EndedApprovedCallOutput,
+  output: EndedApprovedCallOutput | { error: string },
 ): ChatPart => {
   const candidate: unknown = {
     ...part,
@@ -347,8 +347,60 @@ const closeUnresolvedCallsForHistory = (
 };
 
 /**
- * Close the approved calls a turn left without a result once it ended some
- * way other than waiting on the user. A call the run may have executed is
+ * The calls a turn that ran to its end left open: nothing answered them and
+ * nobody can any more, however the model's last response finished. An
+ * approved call is not one of them, since it may have run
+ * (`settleOpenToolCallsForOutcome`).
+ */
+export const findCallsLeftOpen = ({
+  outcome,
+  parts,
+}: {
+  outcome: OutcomeType;
+  parts: readonly ChatPart[];
+}): ToolCallPart[] =>
+  OUTCOME_POLICY[outcome] === "none"
+    ? parts.filter(
+        (part): part is ToolCallPart =>
+          part.type === "tool-call" &&
+          part.state !== "approval-responded" &&
+          !isSettledToolCall(part) &&
+          !hasStoredResult(part, parts),
+      )
+    : [];
+
+/**
+ * `parts` with each of those calls closed as an error, in the shape a call
+ * the output limit cut off is stored in. Their results go at the end of the
+ * message, where the engine stores the results of a step.
+ */
+export const closeCallsLeftOpen = ({
+  outcome,
+  parts,
+}: {
+  outcome: OutcomeType;
+  parts: readonly ChatPart[];
+}): ChatPart[] => {
+  const left = new Set(
+    findCallsLeftOpen({ outcome, parts }).map(({ id }) => id),
+  );
+  return [
+    ...parts.map((part) =>
+      part.type === "tool-call" && left.has(part.id)
+        ? continueStoredChatPart(
+            part,
+            unfinishedCall(part, { error: UNRESOLVED_CALL_ERROR }),
+          )
+        : part,
+    ),
+    ...[...left].map((id) => errorToolResult(id, UNRESOLVED_CALL_ERROR)),
+  ];
+};
+
+/**
+ * Close the calls a turn left without a result once it ended some way other
+ * than waiting on the user. A turn that ran to its end keeps no call open
+ * (`closeCallsLeftOpen`). An approved call the run may have executed is
  * stored as unfinished, with an unknown outcome; one in `unstarted` as never
  * run (`CHAT_APPROVED_CALL_ENDED_ERROR`). A turn waiting on the user keeps
  * them: the engine holds an approved call back until every approval in its
@@ -366,7 +418,7 @@ export const settleOpenToolCallsForOutcome = ({
   if (OUTCOME_POLICY[outcome] === "client-answerable") {
     return [...parts];
   }
-  return parts.flatMap((part): ChatPart[] => {
+  return closeCallsLeftOpen({ outcome, parts }).flatMap((part): ChatPart[] => {
     if (part.type !== "tool-call" || !isApprovedWithoutResult(part, parts)) {
       return [part];
     }

@@ -21,6 +21,7 @@ import {
   type FinishAfterCheckpoints,
   type FinishAfterDrain,
   prepareSnapshot,
+  resumeCheckpoint,
 } from "./checkpoint-protocol";
 import { createSaveRetry } from "./checkpoint-retry.logic";
 import { captureDraft, useDocxDraftStore } from "./docx-draft-suggestions";
@@ -55,7 +56,8 @@ type UseDocxCheckpointAutosaveOptions = {
   isCollaborativeEditing: boolean;
   isUnlocked: boolean;
   /** Keeps the text beside a document that cannot be written. */
-  keepUnwritten: () => Promise<UnwrittenText>;
+  keepUnwritten: (buffer?: ArrayBuffer) => Promise<UnwrittenText>;
+  watchMember?: EditSession["watchMember"];
   record: SnapshotRecord;
   saveCheckpoint: EditSession["saveCheckpoint"];
   setAutosaveStatus: (status: AutosaveStatus) => void;
@@ -75,6 +77,7 @@ const useCheckpointConnection = (
     connectionRef.current = {
       generation: 0,
       retryAfter: null,
+      waitingForSignIn: false,
       failures: 0,
       askedWaitMs: null,
     };
@@ -87,16 +90,7 @@ const useCheckpointConnection = (
       connectionRef.current !== null &&
       connectionRef.current.retryAfter !== null,
   );
-  const onReconnect = useLatestCallback(() => {
-    const owner = connectionRef.current;
-    // A server that wants a pause gets it, whatever the connection does.
-    if (!owner || owner.askedWaitMs !== null) {
-      return false;
-    }
-    owner.generation += 1;
-    return owner.retryAfter !== null;
-  });
-  return { onReconnect, needsRetry };
+  return needsRetry;
 };
 
 type FinishOwnedOptions = {
@@ -214,6 +208,12 @@ const useCheckpointQueue = ({
       return;
     }
 
+    // Typing and visibility changes can also queue saves while signed out.
+    // The original member returning advances the generation and saves once.
+    if (owner.waitingForSignIn && owner.retryAfter === owner.generation) {
+      setAutosaveStatus("failed");
+      return;
+    }
     const ref = editorRef.current;
     if (!ref) {
       // Keep the retry armed for a future event, without spinning while the
@@ -295,7 +295,7 @@ const useCheckpointWriter = ({
 }: UseDocxCheckpointAutosaveOptions) => {
   const changeRevision = useRef(0);
   const connection = useRef<CheckpointConnection | null>(null);
-  const { onReconnect, needsRetry } = useCheckpointConnection(
+  const needsRetry = useCheckpointConnection(
     connection,
     isUnlocked && !isCollaborativeEditing ? draft : null,
   );
@@ -371,7 +371,9 @@ const useCheckpointWriter = ({
   });
   // A close takes the last snapshot itself.
   const waitingSave = useLatestCallback(() =>
-    needsRetry() && !ownClose() ? connection.current : null,
+    needsRetry() && !connection.current?.waitingForSignIn && !ownClose()
+      ? connection.current
+      : null,
   );
   const [retry] = useState(() =>
     createSaveRetry({
@@ -381,6 +383,9 @@ const useCheckpointWriter = ({
     }),
   );
   useMountEffect(() => retry.cancel);
+  const onReconnect = useLatestCallback((source: "member" | "online") =>
+    resumeCheckpoint(connection.current, source, retry.schedule),
+  );
   const triggerCheckpointSave = retry.run;
 
   const [isClosing, setIsClosing] = useState(false);
@@ -470,8 +475,13 @@ const useCheckpointWriter = ({
 export const useDocxCheckpointAutosave = (
   options: UseDocxCheckpointAutosaveOptions,
 ) => {
-  const { editorRef, isCollaborativeEditing, isUnlocked, setAutosaveStatus } =
-    options;
+  const {
+    editorRef,
+    isCollaborativeEditing,
+    isUnlocked,
+    setAutosaveStatus,
+    watchMember,
+  } = options;
   const {
     markChanged,
     needsRetry,
@@ -547,8 +557,8 @@ export const useDocxCheckpointAutosave = (
         "docx-browser-editor.trigger-checkpoint-save",
       );
     };
-    const retry = () => {
-      if (onReconnect()) {
+    const retry = (source: "member" | "online") => {
+      if (onReconnect(source)) {
         clearQueuedChangeCheckpoint();
         saveChangeCheckpoint();
       }
@@ -565,11 +575,16 @@ export const useDocxCheckpointAutosave = (
         saveChangeCheckpoint();
       }
     };
-    window.addEventListener("online", retry);
+    const online = () => retry("online");
+    const stopWatching = isCollaborativeEditing
+      ? undefined
+      : watchMember?.(() => retry("member"));
+    window.addEventListener("online", online);
     document.addEventListener("keydown", handler);
     document.addEventListener("visibilitychange", flushOnHide);
     return () => {
-      window.removeEventListener("online", retry);
+      stopWatching?.();
+      window.removeEventListener("online", online);
       document.removeEventListener("keydown", handler);
       document.removeEventListener("visibilitychange", flushOnHide);
     };
@@ -577,6 +592,8 @@ export const useDocxCheckpointAutosave = (
     clearQueuedChangeCheckpoint,
     editorRef,
     isUnlocked,
+    isCollaborativeEditing,
+    watchMember,
     needsRetry,
     onReconnect,
     queueChangeCheckpointSave,

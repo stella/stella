@@ -4,6 +4,7 @@
 // the job is listed below with the reason.
 import { definitelyFalse } from "./github-expression";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
+import { CI_INSTALL_ACTION, CI_STORE_SAVE_ACTION } from "./workflow-actions";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -27,6 +28,8 @@ const triggers = (on: unknown): string[] => {
 // call must be one reviewed for that.
 const DEFAULT_SCOPE_EVENTS = ["workflow_run"];
 const REVIEWED_REUSABLE_WORKFLOWS: Record<string, string> = {
+  "./.github/workflows/desktop-starts.yml":
+    "Pinned checkout and signed installer checks only. workflow-run-trust.test.ts applies the caller's cache restrictions to these jobs.",
   "stella/.github/.github/workflows/npm-independent-release.yml@a43312a4b9e72a1461684d256f0e98eb5c322a22":
     "checkout, artifact download, setup-node without a cache input, hardened publish action from the pinned release-tooling checkout; no cache",
 };
@@ -36,9 +39,11 @@ const REVIEWED_LOCAL_ACTIONS: Record<string, string> = {
   "./.github/actions/provenance":
     "subject validation and pinned attestation actions only; no cache",
   "./.github/actions/desktop-windows-build": DESKTOP_WINDOWS_BUILD_CACHE_USE,
+  "./.github/actions/setup-rust":
+    "installs the pinned toolchain with the runner's rustup; no cache",
   "./.github/actions/setup-vulkan-sdk":
     "uses the Vulkan SDK cache only when its cache input is `use`; release builds pass `none` and install the checksum-pinned SDK afresh",
-  "./.github/actions/ci-install":
+  [CI_INSTALL_ACTION]:
     "exact scoped store restore; save only after a successful frozen install on main",
   // release-desktop restores the same action from the workflow revision
   // because the pinned release checkout replaces the workspace.
@@ -115,9 +120,8 @@ const cacheSave = (step: Record<string, unknown>): string | null => {
   if (uses === "") {
     return null;
   }
-  const localUses = uses.startsWith("$/") ? `./${uses.slice(2)}` : uses;
-  if (localUses.startsWith("./")) {
-    return localUses in REVIEWED_LOCAL_ACTIONS
+  if (uses.startsWith("./")) {
+    return uses in REVIEWED_LOCAL_ACTIONS
       ? null
       : `local action ${uses} is not reviewed for cache use`;
   }
@@ -217,11 +221,11 @@ const hasGhaBuildkitCacheExport = (step: Record<string, unknown>): boolean => {
 /** Why a step of an ordinary job can write the Actions cache on any ref. */
 const ordinaryCacheSave = (step: Record<string, unknown>): string | null => {
   const uses = typeof step["uses"] === "string" ? step["uses"] : "";
-  if (/^[$.]\/\.github\/actions\/ci-store-save$/u.test(uses)) {
+  if (uses === CI_STORE_SAVE_ACTION) {
     return `${uses} saves a cache`;
   }
   // Other local actions are reviewed as composite actions of their own.
-  // setup-bun-cached has its own main-only check, and setup-bun cannot restore
+  // setup-bun-cached has its own check, and setup-bun cannot restore
   // the Bun executable without also saving it.
   if (
     /^[$.]\/|^oven-sh\/setup-bun@|^stella\/\.github\/actions\/setup-bun-cached@/u.test(
@@ -468,11 +472,7 @@ const reviewBunSetup = (
         typeof step["uses"] === "string" &&
         step["uses"].startsWith("oven-sh/setup-bun@"),
     ) &&
-    !steps.some(
-      (step) =>
-        step["uses"] === "$/.github/actions/ci-install" ||
-        step["uses"] === "./.github/actions/ci-install",
-    )
+    !steps.some((step) => step["uses"] === CI_INSTALL_ACTION)
   ) {
     const expected =
       key === undefined ? undefined : MOBILE_INSTALL_COUNTS.get(key);
@@ -601,22 +601,17 @@ export const workflowCacheProblems = (
           ? [`job '${name}': ${GHA_BUILDKIT_CACHE_EXPORT_PROBLEM}`]
           : [];
       }
-      if (
-        [
-          "$/.github/actions/ci-install",
-          "./.github/actions/ci-install",
-        ].includes(uses) &&
-        policy !== "install-cache"
-      ) {
+      if (uses === CI_INSTALL_ACTION && policy !== "install-cache") {
         return [
           `job '${name}': scoped install cache is forbidden by ${policy} policy`,
         ];
       }
       if (
         uses.startsWith("stella/.github/actions/setup-bun-cached@") &&
-        inputs["save"] !== MAIN_ONLY_BUN_CACHE_SAVE
+        inputs["install-cache"] !== "none"
       ) {
-        return [`job '${name}': Bun install cache saves must be main-only`];
+        // Unpacking the archive takes longer than downloading the packages.
+        return [`job '${name}': set install-cache: none on the Bun setup`];
       }
       const path = typeof inputs["path"] === "string" ? inputs["path"] : "";
       const bunStore = path.split(/\r?\n/u).some((entry) => {

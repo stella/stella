@@ -951,8 +951,7 @@ export const envApiServerSchema = {
   FEATURE_AGENT_ID_JAG: featureFlagSchema,
 
   /**
-   * Web search backend. Only Tavily is wired today; add a new
-   * picklist entry alongside its WebSearchProvider implementation.
+   * Default web search backend. Explicit firm choices are separate.
    * Leave unset to disable the tool even when FEATURE_WEB_SEARCH=true.
    * TAVILY_API_KEY is the shared platform key; an org's own BYOK key
    * (set in settings) takes precedence per request, so a BYOK-only
@@ -960,6 +959,8 @@ export const envApiServerSchema = {
    */
   WEB_SEARCH_PROVIDER: v.optional(v.picklist(["tavily"])),
   TAVILY_API_KEY: v.optional(v.string()),
+  /** Permit firms to use their own Exa team for search and page reading. */
+  WEB_EXA_ENABLED: featureFlagSchema,
 
   /**
    * URL-fetch backend used by the chat `fetch_url` tool. Unset, stella
