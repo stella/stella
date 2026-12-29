@@ -30,6 +30,7 @@ on:
       - .github/actions/docker-login/**
       - .github/actions/setup-e2e-stack/**
       - .github/actions/setup-playwright/**
+      - .github/actions/setup-rust/**
       - .github/actions/flaky-test-quarantine/**
       - scripts/retry.sh
       - scripts/download-run-artifact.sh
