@@ -3,6 +3,13 @@
 # inspect the full ref stream, including tags and older commits.
 set -eu
 
+# Only the unconditional changeset hook announces skipped snapshots.
+report=false
+if [[ $1 == --report ]]; then
+  report=true
+  shift
+fi
+
 if [[ -n ${CI:-} && ${CI} != false ]] || [[ -t 0 ]]; then
   exec "$@"
 fi
@@ -14,10 +21,10 @@ while read -r _ oid destination _; do
   [[ $destination == refs/heads/* && ! $oid =~ ^0+$ ]] || continue
   if [[ $oid == "$(git rev-parse --verify HEAD)" ]]; then
     check=true
-  elif [[ $destination == "$(git symbolic-ref -q HEAD)" ]] &&
-    git merge-base --is-ancestor "$oid" HEAD; then
-    # CI checks the older snapshot when publishing part of this branch.
-    continue
+  elif git merge-base --is-ancestor "$oid" HEAD; then
+    if "$report"; then
+      echo "$destination: older commit than the checkout, checked by CI only" >&2
+    fi
   else
     echo "$destination: pushed commit is not checked out here, push from its checkout" >&2
     exit 1

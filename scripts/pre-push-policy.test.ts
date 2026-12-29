@@ -30,7 +30,7 @@ const assertLightweightPush = (config: unknown) => {
   expect(push).toEqual({
     parallel: true,
     commands: {
-      changeset: checkout("bun scripts/changeset-guard.ts"),
+      changeset: checkout("--report bun scripts/changeset-guard.ts"),
       "migration-order": {
         files: pushFiles,
         glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}",
@@ -153,9 +153,13 @@ test("checkout checks inspect every branch update before running", () => {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
-  env.CI = "";
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd, env, encoding: "utf-8" }).trim();
+    execFileSync("git", args, {
+      cwd,
+      env,
+      encoding: "utf-8",
+      maxBuffer: 65_536,
+    }).trim();
   try {
     git("init", "-q", "-b", "topic");
     git("config", "user.name", "Test");
@@ -173,6 +177,7 @@ test("checkout checks inspect every branch update before running", () => {
         [
           "bash",
           path.join(import.meta.dirname, "pre-push-checkout.sh"),
+          "--report",
           "echo",
           "checked",
         ],
@@ -197,7 +202,11 @@ test("checkout checks inspect every branch update before running", () => {
     ]);
     const deletion = `(delete) ${zero} refs/heads/old ${older}\n`;
     expect(push(deletion + ref(other, "tags/v1"))).toEqual([0, "", ""]);
-    expect(push(ref(older))).toEqual([0, "", ""]);
+    expect(push(ref(older, "heads/proof"))).toEqual([
+      0,
+      "",
+      "refs/heads/proof: older commit than the checkout, checked by CI only",
+    ]);
     expect(push(deletion + ref(head))).toEqual([0, "checked", ""]);
     expect(push(ref(other), "true")).toEqual([0, "checked", ""]);
   } finally {

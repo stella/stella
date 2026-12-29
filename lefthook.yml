@@ -97,7 +97,7 @@ pre-push:
     # without origin/main), and the guard then says it skipped.
     changeset:
       use_stdin: true
-      run: bash scripts/pre-push-checkout.sh bun scripts/changeset-guard.ts
+      run: bash scripts/pre-push-checkout.sh --report bun scripts/changeset-guard.ts
     # Same check as merge-queue admission: a branch that merged main must stamp
     # its new migrations after main's newest one. Reads git only.
     migration-order:
