@@ -227,7 +227,7 @@ const BlueprintGallerySheetBody = ({
                   {t("knowledge.skills.form.scopePrivate")}
                 </SelectItem>
                 <SelectItem value="team">
-                  {t("knowledge.skills.form.scopeTeam")}
+                  {t("knowledge.agentSkills.settingsPage.whoTeam")}
                 </SelectItem>
               </SelectPopup>
             </Select>

@@ -43,7 +43,7 @@ const isSkillPatch = (skillId: string) => (response: Response) =>
 
 // The recipient a new team skill is shared with, in the gallery and in the
 // skill's list of who has access.
-const EVERYONE = "Everyone in the team";
+const EVERYONE = "Everyone in the firm";
 
 type CreateFromBlueprintOptions = {
   blueprint: string;
@@ -232,7 +232,7 @@ test(
       await expect(everyone).toContainText("Can see");
       await everyone.click();
       await expect(
-        page.getByRole("menuitem", { name: "Remove access" }),
+        page.getByRole("menuitem", { name: "Remove", exact: true }),
       ).toBeVisible();
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -477,7 +477,9 @@ test(
         });
 
         await memberTier.click();
-        await page.getByRole("menuitem", { name: "Remove access" }).click();
+        await page
+          .getByRole("menuitem", { name: "Remove", exact: true })
+          .click();
         await saveAccess(page, createdTeamSkillId, "remove");
         await openAccess();
         await expect(memberTier).toHaveCount(0);
@@ -642,7 +644,7 @@ for (const publish of [false, true]) {
       if (publish) {
         await dialog.getByRole("combobox").fill("Everyone");
         await page
-          .getByRole("option", { name: /Everyone in the team/u })
+          .getByRole("option", { name: /Everyone in the firm/u })
           .click();
         await expect(save).toBeEnabled();
       }
@@ -873,9 +875,9 @@ test("a member shares a published skill with everyone and is named in the audit 
       name: "Add people or groups",
     });
     await field.fill("Everyone");
-    await page.getByRole("option", { name: /Everyone in the team/u }).click();
+    await page.getByRole("option", { name: /Everyone in the firm/u }).click();
     await expect(
-      dialog.getByRole("button", { name: "Everyone in the team" }),
+      dialog.getByRole("button", { name: "Everyone in the firm" }),
     ).toContainText("Can see");
     expect(await apiStatus(request, path)).toBe(404);
     await dialog.getByRole("button", share).click();
