@@ -24,7 +24,10 @@ import {
   CHAT_TOOL_EXECUTOR,
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
 } from "@stll/api-contract/chat";
-import type { ChatAgentPermissionSubject } from "@stll/api-contract/chat-agent-permission-subject";
+import {
+  type ChatAgentPermissionSubject,
+  chatAgentPermissionSubjectSchema,
+} from "@stll/api-contract/chat-agent-permission-subject";
 import {
   type ChatAgentPermissionLimit,
   runAgentPermissionsOf,
@@ -800,6 +803,7 @@ const approvalInterrupt = (
   const reason = chatLocalRunApprovalReason(metadata["reason"]);
   const approvalKind = metadata["approvalKind"];
   const decisions = metadata["decisions"];
+  const standingPermission = metadata["standingPermission"];
   return {
     id,
     reason: CHAT_LOCAL_RUN_INTERRUPT_REASONS.approval,
@@ -811,6 +815,9 @@ const approvalInterrupt = (
       ...(name === null ? {} : { toolName: name }),
       ...(TOOL_NAMED_BY.has(metadata["toolNamedBy"])
         ? { toolNamedBy: metadata["toolNamedBy"] }
+        : {}),
+      ...(v.is(chatAgentPermissionSubjectSchema, standingPermission)
+        ? { standingPermission }
         : {}),
       input,
       scope: metadata["scope"],
@@ -1194,6 +1201,9 @@ const createRunRequests = (
             reason: metadata["reason"] ?? null,
             toolName: metadata["toolName"] ?? null,
             toolNamedBy: metadata["toolNamedBy"],
+            ...("standingPermission" in metadata
+              ? { standingPermission: metadata["standingPermission"] }
+              : {}),
             input: metadata["input"],
             scope: metadata["scope"],
             approvalKind: metadata["approvalKind"] ?? null,

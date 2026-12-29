@@ -560,9 +560,7 @@ export const openCompletionThread = async (
   return await startThread(
     client,
     completionThreadParams(input, projects.value),
-    {
-      type: "fresh",
-    },
+    { type: "fresh" },
   );
 };
 

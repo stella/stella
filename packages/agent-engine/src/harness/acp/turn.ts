@@ -11,12 +11,13 @@ import type { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "@stll/api-contract/deskt
 import { isPathInside } from "@stll/portable-path";
 import { Temporal } from "@stll/time";
 
-import type {
-  HarnessInteractionResponse,
-  HarnessRespondError,
-  HarnessRunPolicy,
-  HarnessSteerInput,
-  HarnessTurn,
+import {
+  type HarnessInteractionResponse,
+  type HarnessRespondError,
+  type HarnessRunPolicy,
+  type HarnessSteerInput,
+  type HarnessTurn,
+  webSearchStandingPermission,
 } from "../adapter";
 import { changeFields, saidFields, unshownFields } from "../approval-fields";
 import {
@@ -1956,12 +1957,11 @@ export class AcpTurnSession {
     // stella keeps the lasting answer itself: the agent is only ever told to
     // go on once, so nothing it holds outlives what the member may take back.
     const once = optionOf("allow_once");
-    const mayLast =
-      searchesWeb &&
-      once !== null &&
-      this.options.policy.agentPermissions?.offered.includes("web_search") ===
-        true;
-    if (mayLast) {
+    const standing =
+      searchesWeb && once !== null
+        ? webSearchStandingPermission(this.options.policy)
+        : null;
+    if (standing !== null && once !== null) {
       options.push({ id: once, decision: "approve_for_session" });
     }
     this.open(call);
@@ -1985,7 +1985,7 @@ export class AcpTurnSession {
       jsonRpcId: id,
       call,
       options,
-      lasting: mayLast ? "web_search" : null,
+      lasting: standing === null ? null : "web_search",
       rejectOnce: optionOf("reject_once"),
       about,
     });
@@ -1996,6 +1996,7 @@ export class AcpTurnSession {
         kind: approvalKindOf(state, asked),
         toolCall: asked,
         toolNamedBy: searchesWeb ? "harness" : "agent",
+        ...(standing === null ? {} : { standingPermission: standing }),
         paths: touched,
         fields,
         grants: [],

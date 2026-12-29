@@ -5392,10 +5392,7 @@ describe("chat turns on a computer", () => {
         failedTurnId,
         async () => [],
         "failed",
-        {
-          id: "codex-session-failed",
-          lost: null,
-        },
+        { id: "codex-session-failed", lost: null },
       );
       const nextTurnId = await startTurn(chatThreadId);
       expect(
@@ -5452,11 +5449,7 @@ describe("chat turns on a computer", () => {
             again,
             "codex-session-retried",
           ),
-        ).toEqual({
-          sessionId: null,
-          forkBoundary: null,
-          sessionLost: null,
-        });
+        ).toEqual({ sessionId: null, forkBoundary: null, sessionLost: null });
 
         // The session the retry opened is continued, and forked, as any.
         const followUp = await startTurn(retried.chatThreadId);
@@ -5505,10 +5498,7 @@ describe("chat turns on a computer", () => {
           elsewhereTurnId,
           async () => [],
           "failed",
-          {
-            id: null,
-            lost: "session_not_saved",
-          },
+          { id: null, lost: "session_not_saved" },
         );
         // As if the chat had worked in another folder for that one turn.
         await db

@@ -1381,9 +1381,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     const completed = terminal(events);
     expect(
       completed?.type === "turn.completed" && completed.usage,
-    ).toMatchObject({
-      outputTokens: 60,
-    });
+    ).toMatchObject({ outputTokens: 60 });
     // The command's step is not taken for an unsupported one.
     expect(toolCompletions(events)).toHaveLength(1);
   });
@@ -1689,9 +1687,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
   test("a fork whose source session the CLI no longer has reports it typed and falls back to the transcript", async () => {
     const { events, startups, received } = await run(
       "fork_source_missing_typed",
-      {
-        overrides: { continuation: forkRequest },
-      },
+      { overrides: { continuation: forkRequest } },
     );
     const [refused, fresh] = startups();
     expect(carries(refused?.args, "--fork-session")).toBe(true);

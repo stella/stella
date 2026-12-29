@@ -133,10 +133,7 @@ type ReadyHarnessReport = Extract<
 /** A command whose fields the wire contract refuses. */
 class DesktopRunnerCommandInvalid extends TaggedError(
   "DesktopRunnerCommandInvalid",
-)<{
-  message: string;
-  kind: DesktopRunnerServerMessage["type"];
-}> {}
+)<{ message: string; kind: DesktopRunnerServerMessage["type"] }> {}
 
 export type DesktopRunnerControlError =
   DesktopRunnerCommandInvalid | DatabaseError;
@@ -1142,12 +1139,7 @@ type BackgroundTasksOptions = {
 const threadBackground = (
   deps: ControlDeps,
   { owner, threadId }: BackgroundTasksOptions,
-) => ({
-  owner,
-  threadId,
-  freshSince: seenSince(deps),
-  now: deps.now(),
-});
+) => ({ owner, threadId, freshSince: seenSince(deps), now: deps.now() });
 
 const readBackgroundTasks = async (
   deps: ControlDeps,

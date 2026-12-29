@@ -1257,11 +1257,7 @@ describe("SCIM deprovisioning", () => {
           directory.token,
           "PUT",
           `Users/${scimId}`,
-          {
-            schemas: [CORE_USER],
-            ...kept,
-            active: true,
-          },
+          { schemas: [CORE_USER], ...kept, active: true },
         );
         expect(described.status).toBe(200);
 
@@ -1481,9 +1477,7 @@ describe("SCIM through the API routes", () => {
     const { scimId } = await createScimUser(
       directory,
       `routed-${unique()}@${directory.domain}`,
-      {
-        active: false,
-      },
+      { active: false },
     );
 
     const patched = await apiScimRequest(

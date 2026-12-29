@@ -1520,9 +1520,7 @@ if (!databaseUrl || !enabled) {
             read: async () =>
               (await countHeldLockWaiters(
                 async (text) => await tx.execute(sql.raw(text)),
-                {
-                  locktypes: ["transactionid", "tuple"],
-                },
+                { locktypes: ["transactionid", "tuple"] },
               )) > 0,
           });
           await removeQueuedChatMessageOnTx({

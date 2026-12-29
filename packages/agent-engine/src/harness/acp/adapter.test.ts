@@ -449,9 +449,7 @@ describe("ACP adapter over a stdio agent", () => {
   test("a turn streams text, reasoning, tool calls and a plan, and completes with usage", async () => {
     const { events, received, startup, workspaceDir, configDir } = await run(
       "turn",
-      {
-        overrides: () => CONFIGURED,
-      },
+      { overrides: () => CONFIGURED },
     );
     expect(startup().cwd).toBe(workspaceDir);
     expect(startup().env["FAKE_AGENT_HOME"]).toBe(configDir);
@@ -810,9 +808,7 @@ describe("ACP adapter over a stdio agent", () => {
     const { events, received } = await run("subagents");
     expect(
       received().find(({ method }) => method === "initialize")?.params,
-    ).toMatchObject({
-      clientCapabilities: { subagents: {} },
-    });
+    ).toMatchObject({ clientCapabilities: { subagents: {} } });
     // The subagent's step sits in the call that started it.
     const step = {
       id: `${FAKE_ACP_CHILD_SESSION}:subagent:1`,
@@ -944,9 +940,7 @@ describe("ACP adapter over a stdio agent", () => {
       const sent = received();
       expect(
         sent.find(({ method }) => method === "session/new")?.params,
-      ).toMatchObject({
-        systemPrompt: SYSTEM_PROMPT,
-      });
+      ).toMatchObject({ systemPrompt: SYSTEM_PROMPT });
       expect(
         sent.find(({ method }) => method === "session/prompt")?.params,
       ).toEqual({
@@ -1119,9 +1113,7 @@ describe("ACP adapter over a stdio agent", () => {
     });
     expect(
       received().find(({ method }) => method === "authenticate")?.params,
-    ).toEqual({
-      methodId: "fake-login",
-    });
+    ).toEqual({ methodId: "fake-login" });
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 

@@ -43,6 +43,7 @@ import {
   limitsNetwork,
   networkPolicyRefusal,
   webSearchOf,
+  webSearchStandingPermission,
 } from "../adapter";
 import {
   type HarnessBoundary,
@@ -83,6 +84,7 @@ import {
   type ClaudeStartupRefusal,
   usageLimitResetsAt,
 } from "./errors";
+import { WEB_SEARCH_TOOL } from "./items";
 import {
   type ClaudeUserContentBlock,
   GetUsageResponseSchema,
@@ -507,9 +509,6 @@ const FIXED_ENV = {
   // Connectors from the claude.ai account are not part of a stella turn.
   ENABLE_CLAUDEAI_MCP_SERVERS: "false",
 } as const;
-
-/** The CLI's web search tool, pre-allowed where the level runs it unasked. */
-const WEB_SEARCH_TOOL = "WebSearch";
 
 /**
  * The releases whose sandbox can hold a turn to the organization's network
@@ -1078,6 +1077,7 @@ const turnSession = (
     skillPluginDir: skills?.dir ?? null,
     approvedPlanMode:
       input.policy.approvals === "plan" ? APPROVED_PLAN_MODE : null,
+    webSearchStanding: webSearchStandingPermission(input.policy),
     background: cli.turnBackground(),
   });
   cli.route(session.handlers);

@@ -524,10 +524,7 @@ describe("website approvals for a running run", () => {
       ),
     ]) {
       expect({ origins: origins.slice(0, 1), parses: grants(origins) }).toEqual(
-        {
-          origins: origins.slice(0, 1),
-          parses: false,
-        },
+        { origins: origins.slice(0, 1), parses: false },
       );
     }
   });
@@ -691,10 +688,7 @@ describe("desktop runner frames", () => {
     ]) {
       expect(
         parseDesktop({ type: "hello", protocol, harnesses: "changed" }),
-      ).toEqual({
-        type: "unsupported_protocol",
-        protocol,
-      });
+      ).toEqual({ type: "unsupported_protocol", protocol });
     }
   });
 

@@ -161,10 +161,7 @@ const OPAQUE = vocabulary([]);
 const shape = (
   fields: Fields,
   variant: ShapeVariant | null = null,
-): MessageShape => ({
-  fields,
-  variant,
-});
+): MessageShape => ({ fields, variant });
 
 const object = (fields: Fields, variant: ShapeVariant | null = null) =>
   ({

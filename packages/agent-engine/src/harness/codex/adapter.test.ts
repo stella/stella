@@ -1052,9 +1052,7 @@ describe("Codex adapter over a stdio app-server", () => {
         "tool_calls",
         { skillFolders: [skill] },
         () => undefined,
-        {
-          HOME: home.path,
-        },
+        { HOME: home.path },
       );
 
       const config = paramsOf(received(), "thread/start");
@@ -1088,9 +1086,7 @@ describe("Codex adapter over a stdio app-server", () => {
         "reads_skill",
         { skillFolders: [skill] },
         () => undefined,
-        {
-          FAKE_SKILL_PATH: skill.path,
-        },
+        { FAKE_SKILL_PATH: skill.path },
       );
       expect(JSON.stringify(events)).not.toContain(skill.path);
       expect(JSON.stringify(events)).not.toContain("Licensed");

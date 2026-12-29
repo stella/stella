@@ -72,9 +72,7 @@ describe("ACP tool call updates", () => {
   test("an empty input keeps the input; a new one is merged in", () => {
     expect(
       mergeToolCall(started, { toolCallId: "call-1", rawInput: {} }).rawInput,
-    ).toEqual({
-      path: "a.txt",
-    });
+    ).toEqual({ path: "a.txt" });
     expect(
       mergeToolCall(started, { toolCallId: "call-1", rawInput: { limit: 5 } })
         .rawInput,

@@ -310,10 +310,7 @@ describe("an app shown for a local run's call", () => {
       toolName: "search_case_law",
     });
     expect(readStellaMcpAppCall(v.parse(stellaMcpAppPartSchema, part))).toEqual(
-      {
-        input: args,
-        result: { structuredContent: serverAnswer },
-      },
+      { input: args, result: { structuredContent: serverAnswer } },
     );
 
     // The part follows its call's result, under the call's chat id.

@@ -787,6 +787,7 @@ describe("AcpTurnSession permission requests", () => {
           input: { query: "weather in Prague" },
         },
         toolNamedBy: "harness",
+        standingPermission: { type: "web_search" },
         paths: [],
         fields: [],
         lasting: null,
@@ -865,11 +866,13 @@ describe("AcpTurnSession permission requests", () => {
     test("where nothing lasting may be offered, it is only allowed or denied once", async () => {
       const { ask, asked, end, turn, wire } = searching("asks", []);
       ask(1, SEARCH_OPTIONS, search("first"));
-      const { options, requestId } = await asked();
+      const request = await asked();
+      const { options, requestId } = request;
       expect(options.map(({ decision }) => decision)).toEqual([
         "approve",
         "deny",
       ]);
+      expect(request).not.toHaveProperty("standingPermission");
       const refused = await turn.respond({
         type: "approval",
         requestId,
@@ -950,7 +953,9 @@ describe("AcpTurnSession permission requests", () => {
       async (_, toolCall) => {
         const { ask, asked, end, wire } = searching("unasked");
         ask(1, SEARCH_OPTIONS, toolCall);
-        const { options, toolNamedBy } = await asked();
+        const request = await asked();
+        const { options, toolNamedBy } = request;
+        expect(request).not.toHaveProperty("standingPermission");
         expect(toolNamedBy).toBe("agent");
         expect(options.map(({ decision }) => decision)).not.toContain(
           "approve_for_session",

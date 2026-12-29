@@ -1,4 +1,9 @@
+import { TaggedError } from "better-result";
+
 import type { ChatLocalRunWebSearch } from "@stll/api-contract/chat-run-target";
+
+import { captureError } from "@/api/lib/analytics/capture";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 /**
  * What the agent is told about its own web search, which follows the
@@ -11,11 +16,19 @@ export const LOCAL_RUN_WEB_SEARCH = {
   off: "Your own web search is off at the current permission setting, because a search there cannot wait for the member's approval. You can still reach the web, for example by fetching a page you have the address of with a command. When a search would help, say that a higher permission setting turns web search on.",
 } as const satisfies Record<ChatLocalRunWebSearch, string>;
 
+class LocalRunWebSearchRuleMissing extends TaggedError(
+  "LocalRunWebSearchRuleMissing",
+)<{ message: string }> {}
+
 /**
  * The instructions with the web search the run really has. A turn's prompt is
  * written before a computer is picked, so it tells what the permission level
  * alone gives; whether the member's standing permission applies is known only
  * once the picked computer says it understands one.
+ *
+ * Instructions without the written rule are a defect of the prompt. It is
+ * reported, and the run goes on with the text it has: the member's message
+ * never fails for it.
  */
 export const instructionsWithWebSearch = ({
   instructions,
@@ -25,12 +38,26 @@ export const instructionsWithWebSearch = ({
   instructions: string;
   now: ChatLocalRunWebSearch;
   written: ChatLocalRunWebSearch;
-}): string =>
-  now === written
-    ? instructions
-    : // The rule stands ahead of everything a person wrote, so the first match
-      // is the rule itself.
-      instructions.replace(
-        LOCAL_RUN_WEB_SEARCH[written],
-        () => LOCAL_RUN_WEB_SEARCH[now],
-      );
+}): string => {
+  if (now === written) {
+    return instructions;
+  }
+  if (!instructions.includes(LOCAL_RUN_WEB_SEARCH[written])) {
+    captureError(
+      new LocalRunWebSearchRuleMissing({
+        message: "A local run's instructions lack their web search rule",
+      }),
+      handlerErrorContext("chat.instructionsWithWebSearch.rule_missing", {
+        now,
+        written,
+      }),
+    );
+    return instructions;
+  }
+  // The rule stands ahead of everything a person wrote, so the first match is
+  // the rule itself.
+  return instructions.replace(
+    LOCAL_RUN_WEB_SEARCH[written],
+    () => LOCAL_RUN_WEB_SEARCH[now],
+  );
+};
