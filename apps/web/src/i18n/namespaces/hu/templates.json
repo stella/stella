@@ -173,6 +173,7 @@
     "openDraft": "Piszkozat megnyitása",
     "pendingLimitReached": "Ehhez a dokumentumhoz túl sok javaslat vár felülvizsgálatra. Intézzen el néhányat, mielőtt újakat kér.",
     "persistFailed": "Nem sikerült menteni a felülvizsgálati módosítást",
+    "previewRefused": "Ez a módosítás nem jeleníthető meg a dokumentumban. Itt elolvashatja.",
     "readOnlyNotice": "A javaslatok itt nem alkalmazhatók erre a dokumentumra.",
     "reject": "Elutasítás",
     "rejectAll": "Összes elutasítása",

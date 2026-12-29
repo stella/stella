@@ -173,6 +173,7 @@
     "openDraft": "Ouvrir le brouillon",
     "pendingLimitReached": "Ce document compte trop de suggestions en attente de révision. Traitez-en quelques-unes avant d’en demander d’autres.",
     "persistFailed": "Impossible d'enregistrer votre modification de révision",
+    "previewRefused": "Cette modification ne peut pas être affichée dans le document. Vous pouvez la lire ici.",
     "readOnlyNotice": "Les suggestions ne peuvent pas être appliquées à ce document ici.",
     "reject": "Rejeter",
     "rejectAll": "Tout rejeter",

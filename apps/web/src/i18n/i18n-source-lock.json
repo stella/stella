@@ -3835,6 +3835,7 @@
   "docxReview.openDraft": "Open draft",
   "docxReview.pendingLimitReached": "This document has too many suggestions awaiting review. Resolve some before asking for more.",
   "docxReview.persistFailed": "Couldn't save your review change",
+  "docxReview.previewRefused": "This change can't be shown in the document. You can read it here.",
   "docxReview.readOnlyNotice": "Suggestions cannot be applied to this document here.",
   "docxReview.reject": "Reject",
   "docxReview.rejectAll": "Reject all",

@@ -173,6 +173,7 @@
     "openDraft": "Ava mustand",
     "pendingLimitReached": "Selles dokumendis ootab ülevaatust liiga palju soovitusi. Lahendage mõned, enne kui uusi küsite.",
     "persistFailed": "Teie ülevaatusmuudatust ei õnnestunud salvestada",
+    "previewRefused": "Seda muudatust ei saa dokumendis kuvada. Saad seda lugeda siin.",
     "readOnlyNotice": "Ettepanekuid ei saa siin sellele dokumendile rakendada.",
     "reject": "Lükka tagasi",
     "rejectAll": "Lükka kõik tagasi",

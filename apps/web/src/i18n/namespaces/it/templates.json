@@ -173,6 +173,7 @@
     "openDraft": "Apri bozza",
     "pendingLimitReached": "Questo documento ha troppi suggerimenti in attesa di revisione. Risolvine alcuni prima di chiederne altri.",
     "persistFailed": "Non è stato possibile salvare la modifica alla revisione",
+    "previewRefused": "Questa modifica non può essere mostrata nel documento. Puoi leggerla qui.",
     "readOnlyNotice": "Qui non è possibile applicare suggerimenti a questo documento.",
     "reject": "Rifiuta",
     "rejectAll": "Rifiuta tutto",

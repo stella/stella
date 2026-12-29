@@ -173,6 +173,7 @@
     "openDraft": "Otvoriť koncept",
     "pendingLimitReached": "Tento dokument má príliš veľa návrhov čakajúcich na revíziu. Skôr než požiadate o ďalšie, niektoré vyriešte.",
     "persistFailed": "Nepodarilo sa uložiť vašu zmenu revízie",
+    "previewRefused": "Túto úpravu sa nedá v dokumente zobraziť. Prečítate si ju tu.",
     "readOnlyNotice": "Návrhy do tohto dokumentu tu použiť nemožno.",
     "reject": "Odmietnuť",
     "rejectAll": "Odmietnuť všetky",

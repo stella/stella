@@ -10,6 +10,7 @@
 import type { CSSProperties } from "react";
 
 import { panic } from "better-result";
+import { useTranslations } from "use-intl";
 
 import { diffWordSegments } from "@stll/folio-react";
 import type {
@@ -26,7 +27,11 @@ import {
 } from "@stll/ui/review-diff-text";
 import { cn } from "@stll/ui/utils";
 
-import type { ReviewSuggestionPreview } from "@/components/ai-suggestions/review-store";
+import type {
+  ReviewSuggestion,
+  ReviewSuggestionPreview,
+} from "@/components/ai-suggestions/review-store";
+import { summarizeOperation } from "@/components/ai-suggestions/review-suggestion-builder";
 
 /** folio's word diff names its sides `del`/`ins`; the shared diff renderer
  *  spells them out. Total, so a new folio segment kind cannot render blank. */
@@ -340,4 +345,39 @@ const cssFontFamily = (fontFamily: string | undefined): string | undefined => {
   }
 
   return `${first}, sans-serif`;
+};
+
+export const ReviewRedlines = ({
+  suggestion,
+  rejected,
+}: {
+  suggestion: ReviewSuggestion;
+  rejected: boolean;
+}) => {
+  const t = useTranslations();
+  return (
+    <>
+      {(suggestion.reviewPreviews ?? [suggestion.preview]).map(
+        (preview, index) => {
+          const operation = suggestion.reviewBatch?.at(index);
+          return (
+            <RedlinePreview
+              key={operation?.id ?? suggestion.id}
+              preview={preview}
+              rejected={rejected}
+              srSummary={
+                operation === undefined
+                  ? suggestion.summary
+                  : summarizeOperation(operation)
+              }
+            />
+          );
+        },
+      )}
+      {suggestion.status === "pending" &&
+        suggestion.previewRefused === true && (
+          <p className="text-sm">{t("docxReview.previewRefused")}</p>
+        )}
+    </>
+  );
 };
