@@ -82,6 +82,7 @@ const renderUserMenu = async (
   });
   queryClient.setQueryData(roleOptions.queryKey, role);
   queryClient.setQueryData(authCapabilitiesOptions.queryKey, {
+    requestFields: [],
     emailOtp: true,
     localPassword: false,
     reviewPasswordSignIn: false,
