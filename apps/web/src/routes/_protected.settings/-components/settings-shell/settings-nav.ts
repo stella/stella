@@ -375,7 +375,11 @@ export const findSettings = ({
         : [title];
     },
   })
-    .toSorted((a, b) => Number(b.whole) - Number(a.whole))
+    .toSorted(
+      (a, b) =>
+        Number(b.literal) - Number(a.literal) ||
+        Number(b.whole) - Number(a.whole),
+    )
     .map(({ answer, title }) => ({
       ...answer,
       label: title,

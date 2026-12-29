@@ -525,6 +525,17 @@ describe("the settings search", () => {
       }
     }
   });
+  test.each([
+    ["الذكاء", "الذكاء الاصطناعي"],
+    ["قانوني", "ملف قانوني"],
+  ])(
+    "literal Arabic title words come before attached forms of %s",
+    async (query, title) => {
+      const messages = await messagesOf("ar");
+      expect(search(query, { messages }).at(0)?.label).toBe(title);
+    },
+  );
+
   test("Arabic settings words remain searchable without attached particles", async () => {
     const messages = await messagesOf("ar");
     const missed: string[] = [];
