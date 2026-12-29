@@ -123,23 +123,48 @@ export const useSidebarDialogFocus = () => {
     previous.current =
       event.target instanceof HTMLElement ? event.target : null;
   };
-  const finalFocus = () => {
+  const popup = useRef<HTMLElement | null>(null);
+  const popupRef = (node: HTMLDivElement | null) => {
+    if (node) {
+      popup.current = node;
+    }
+  };
+  const finalFocus = (): false => {
     const original = previous.current;
     previous.current = null;
-    // Other surfaces can also open Search and Help. Leave their focus to the dialog.
-    if (original === null) {
-      return null;
+    const closing = popup.current;
+    popup.current = null;
+    const owner = (closing ?? original)?.ownerDocument;
+    if (!owner || !original) {
+      return false;
     }
-    const owner = original.ownerDocument;
-    if (original.isConnected && original !== owner.body) {
-      return original;
+    const movedOutside = () => {
+      const active = owner.activeElement;
+      return (
+        active?.isConnected &&
+        active !== owner.body &&
+        !closing?.contains(active)
+      );
+    };
+    if (movedOutside()) {
+      return false;
     }
-    return (
-      item.current ??
-      owner.querySelector<HTMLElement>('[data-sidebar="trigger"]')
-    );
+    // Base UI resolves a callback during cleanup but focuses in a microtask.
+    // A destination can claim focus between the two in the same commit.
+    queueMicrotask(() => {
+      if (movedOutside()) {
+        return;
+      }
+      const target =
+        original.isConnected && original !== owner.body
+          ? original
+          : (item.current ??
+            owner.querySelector<HTMLElement>('[data-sidebar="trigger"]'));
+      target?.focus({ preventScroll: true });
+    });
+    return false;
   };
-  return { trigger, rememberItem, rememberShortcut, finalFocus };
+  return { trigger, rememberItem, rememberShortcut, finalFocus, popupRef };
 };
 
 const SidebarTrigger = (

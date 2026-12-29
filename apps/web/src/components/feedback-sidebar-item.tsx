@@ -35,6 +35,7 @@ export const useSidebarFeedback = (channel: FeedbackChannel | null) => {
   const {
     trigger: feedbackTrigger,
     finalFocus: feedbackFinalFocus,
+    popupRef: feedbackPopup,
     rememberItem: feedbackRememberItem,
   } = useSidebarDialogFocus();
   // `idle` until first opened, so the chunk is never fetched for a session
@@ -66,6 +67,7 @@ export const useSidebarFeedback = (channel: FeedbackChannel | null) => {
       <FeedbackDialog
         channel={channel}
         finalFocus={feedbackFinalFocus}
+        popupRef={feedbackPopup}
         onOpenChange={(nextOpen) =>
           setDialogState(nextOpen ? DIALOG_STATES.open : DIALOG_STATES.closed)
         }

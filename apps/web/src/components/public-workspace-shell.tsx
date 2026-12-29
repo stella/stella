@@ -269,6 +269,7 @@ const PublicSidebar = ({
   const {
     trigger: searchTrigger,
     finalFocus: searchFinalFocus,
+    popupRef: searchPopup,
     rememberItem: searchRememberItem,
     rememberShortcut: searchRememberShortcut,
   } = useSidebarDialogFocus();
@@ -451,6 +452,7 @@ const PublicSidebar = ({
         <Suspense fallback={null}>
           <SearchDialog
             finalFocus={searchFinalFocus}
+            popupRef={searchPopup}
             initialQuery=""
             onOpenChange={setSearchOpen}
             open={searchOpen}

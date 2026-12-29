@@ -295,12 +295,14 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const {
     trigger: searchTrigger,
     finalFocus: searchFinalFocus,
+    popupRef: searchPopup,
     rememberItem: searchRememberItem,
     rememberShortcut: searchRememberShortcut,
   } = useSidebarDialogFocus();
   const {
     trigger: helpTrigger,
     finalFocus: helpFinalFocus,
+    popupRef: helpPopup,
     rememberItem: helpRememberItem,
   } = useSidebarDialogFocus();
   const searchState = useSearchDialogStore((store) => store.state);
@@ -955,6 +957,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
         <Suspense fallback={null}>
           <GuideHelpDrawer
             finalFocus={helpFinalFocus}
+            popupRef={helpPopup}
             onOpenChange={setGuideDrawerOpen}
             open={guideDrawerState === GUIDE_DRAWER_STATES.open}
             workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
@@ -967,6 +970,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
         <Suspense fallback={null}>
           <SearchDialog
             finalFocus={searchFinalFocus}
+            popupRef={searchPopup}
             initialQuery={searchHandOff.query}
             key={searchHandOff.id}
             onOpenChange={setSearchOpen}

@@ -656,3 +656,93 @@ test("opening Search from its menu replaces an interrupted shortcut's focus targ
   await waitFor(() => expect(popup.isConnected).toBe(false));
   await waitFor(() => expect(document.activeElement === item).toBe(true));
 });
+
+const { useKeyboardShortcutsDialogStore } =
+  await import("@/lib/keyboard-shortcuts-dialog-store");
+const { Dialog, DialogPopup, DialogTitle } = await import("@stll/ui/dialog");
+
+// The real actions drive these stores. Put a field at the destination and
+// claim focus as soon as its DOM node is attached, before the next microtask.
+const destinationLabel = messages.feedback.subject;
+const focusField = (destination: HTMLInputElement | null) => {
+  if (destination) {
+    destination.focus();
+    if (destination.ownerDocument.activeElement === destination) {
+      destination.setRangeText("a");
+    }
+  }
+};
+const ActionDestination = () => {
+  const shortcuts = useKeyboardShortcutsDialogStore((state) => state.isOpen);
+  const chat = useInspectorTabsStore((state) => state.activeId);
+  const destination = (
+    <input aria-label={destinationLabel} dir="ltr" ref={focusField} />
+  );
+  if (shortcuts) {
+    return (
+      <Dialog open>
+        <DialogPopup>
+          <DialogTitle>{messages.navigation.shortcutsDialog.title}</DialogTitle>
+          {destination}
+        </DialogPopup>
+      </Dialog>
+    );
+  }
+  return chat === null ? null : destination;
+};
+
+for (const width of [390, 1280]) {
+  for (const { entry, title, action } of [
+    {
+      entry: messages.navigation.search,
+      title: messages.common.search,
+      action: messages.chat.newChat,
+    },
+    {
+      entry: messages.guides.help.buttonLabel,
+      title: messages.guides.help.title,
+      action: messages.navigation.shortcutsDialog.title,
+    },
+  ]) {
+    test(`${entry} leaves the new field focused after ${action} at ${width}px`, async () => {
+      const { resize, original } = await screenSize();
+      try {
+        resize(width);
+        seedMember();
+        useInspectorTabsStore.setState({ tabs: [], activeId: null });
+        const page = await renderShell(
+          <KnowledgePublicFrame>
+            <ActionDestination />
+          </KnowledgePublicFrame>,
+        );
+        if (width === 390) {
+          const menu = await page.findByRole("button", {
+            name: messages.navigation.toggleSidebar,
+          });
+          act(() => menu.focus());
+          fireEvent.click(menu);
+        }
+        const item = await page.findByRole("button", { name: entry });
+        act(() => item.focus());
+        fireEvent.click(item);
+        const popup = await page.findByRole("dialog", { name: title });
+        const command = await within(popup).findByText(action);
+        fireEvent.click(command);
+        const destination = await page.findByLabelText(destinationLabel);
+        await waitFor(() => expect(popup.isConnected).toBe(false));
+        expect(document.activeElement === destination).toBe(true);
+        expect(destination).toHaveProperty("value", "a");
+        if (document.activeElement instanceof HTMLInputElement) {
+          document.activeElement.setRangeText("b", 1, 1);
+        }
+        expect(destination).toHaveProperty("value", "ab");
+      } finally {
+        act(() => {
+          useKeyboardShortcutsDialogStore.getState().setOpen(false);
+          useInspectorTabsStore.setState({ tabs: [], activeId: null });
+        });
+        resize(original);
+      }
+    });
+  }
+}
