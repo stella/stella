@@ -88,7 +88,7 @@ test("phone footers stack and short inline reviews fit, including Delete as main
     expect(
       await bar.evaluate((el) =>
         [...el.querySelectorAll("button")].every(
-          (button) => button.offsetWidth === el.clientWidth,
+          (button) => button.getBoundingClientRect().width === el.clientWidth,
         ),
       ),
     ).toBe(true);
@@ -203,7 +203,7 @@ test("a separate Delete keeps its own row after an odd number of secondary actio
     "Delete",
   ]);
   const remove = actions.last();
-  expect(await remove.evaluate((button) => button.offsetWidth)).toBe(
-    await bar.evaluate((element) => element.clientWidth),
-  );
+  expect(
+    await remove.evaluate((button) => button.getBoundingClientRect().width),
+  ).toBe(await bar.evaluate((element) => element.clientWidth));
 });
