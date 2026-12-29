@@ -1750,12 +1750,6 @@
         "tableName": "invoices",
         "isUnique": true,
         "definitionBody": "ON public.invoices USING btree (id, organization_id)"
-      },
-      {
-        "name": "invoices_client_number_uidx",
-        "tableName": "invoices",
-        "isUnique": true,
-        "definitionBody": "ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE (workspace_id IS NULL)"
       }
     ]
   },

@@ -40,7 +40,6 @@ const ENTITY_VERSIONS_ENTITY_NUMBER_UIDX = "entity_versions_entity_number_uidx";
 const ENTITY_VERSIONS_ID_ENTITY_WS_UIDX = "entity_versions_id_entity_ws_uidx";
 const EXPENSES_ORG_EXTERNAL_UIDX = "expenses_org_external_uidx";
 const INVOICE_LINES_CREDITED_LINE_UIDX = "invoice_lines_credited_line_uidx";
-const INVOICES_CLIENT_NUMBER_UIDX = "invoices_client_number_uidx";
 const INVOICES_CORRECTS_INVOICE_IDX = "invoices_corrects_invoice_idx";
 const INVOICES_ID_ORG_UNIQUE = "invoices_id_org_unique";
 const INVOICES_ID_WORKSPACE_UNIQUE = "invoices_id_workspace_unique";
@@ -118,7 +117,6 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   ENTITY_VERSIONS_ID_ENTITY_WS_UIDX,
   EXPENSES_ORG_EXTERNAL_UIDX,
   INVOICE_LINES_CREDITED_LINE_UIDX,
-  INVOICES_CLIENT_NUMBER_UIDX,
   INVOICES_CORRECTS_INVOICE_IDX,
   INVOICES_ID_ORG_UNIQUE,
   INVOICES_ID_WORKSPACE_UNIQUE,
@@ -167,22 +165,8 @@ export const INVOICE_TENANT_UNIQUE_INDEX = {
   introducedBy: OnlineStepIntroduction;
 };
 
-const INVOICES_CLIENT_NUMBER_INDEX = {
-  createSql:
-    'CREATE UNIQUE INDEX CONCURRENTLY "invoices_client_number_uidx" ON public."invoices" USING btree (organization_id, client_id, invoice_number) WHERE workspace_id IS NULL',
-  definitionBody:
-    "ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE (workspace_id IS NULL)",
-  introducedBy: { type: "code", owner: "src/db/online-unique-indexes.ts" },
-  isUnique: true,
-  name: "invoices_client_number_uidx",
-  tableName: "invoices",
-} as const satisfies OnlineIndexDeclaration & {
-  introducedBy: OnlineStepIntroduction;
-};
-
 export const CLIENT_INVOICE_UNIQUE_INDEXES = [
   INVOICE_TENANT_UNIQUE_INDEX,
-  INVOICES_CLIENT_NUMBER_INDEX,
 ] as const;
 
 export const IMPORT_PROVENANCE_UNIQUE_INDEXES = [

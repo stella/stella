@@ -89,9 +89,10 @@ export const nextInvoiceNumbersTaken = () =>
     hint: "Set an invoiceNumber for this invoice with invoices.update, then finalize again.",
   });
 
+/** Each refuses a number where it stands; a server also starts without them. */
 const INVOICE_NUMBER_INDEXES = [
   "invoices_ws_number_uidx",
-  ONLINE_UNIQUE_INDEX_NAMES.INVOICES_CLIENT_NUMBER_UIDX,
+  "invoices_client_number_uidx",
 ];
 
 const violates = (error: unknown, index: string) =>
