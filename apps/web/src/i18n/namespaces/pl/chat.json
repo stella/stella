@@ -1199,7 +1199,6 @@
       "spawn_subagents": "Delegowanie do subagentów",
       "suggestChangesApplied": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}}",
       "suggestChangesAppliedWithSkipped": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}} (pominięto {skipped, plural, one {#} few {#} many {#} other {#}})",
-      "suggestChangesAuthorNameDialogDescription": "Automatyczne zmiany w dokumencie są przypisywane Tobie jako autorowi zmian śledzonych. Aby kontynuować, ustaw preferowaną nazwę.",
       "suggestChangesAuthorNameDialogTitle": "Ustaw swoją nazwę dla śledzenia zmian",
       "suggestChangesRepresentationDirect": "Przepisz",
       "suggestChangesRepresentationTrackedChanges": "Śledź zmiany",

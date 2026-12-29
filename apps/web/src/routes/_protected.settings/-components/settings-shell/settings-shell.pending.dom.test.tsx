@@ -7,6 +7,7 @@ import type { NotificationKind } from "@stll/api-contract/notifications";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
+import { featureEnrolmentsKey } from "@/queries/feature-enrolments-key.logic";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/account/profile",
@@ -228,41 +229,67 @@ describe("the account pages' pending views", () => {
     });
   }
 
-  test("profile: the sections' titles in the page's order, chat as rows", () => {
-    const view = testing.render(
+  const pendingProfile = (ids: readonly string[]) => {
+    const client = new QueryClient();
+    const caller = { userId: "user", organizationId: "organization" };
+    client.setQueryData(rootKeys.session, {
+      user: { id: caller.userId },
+      session: { activeOrganizationId: caller.organizationId },
+    });
+    client.setQueryData(featureEnrolmentsKey(caller), {
+      features: ids.map((featureId) => ({ featureId })),
+    });
+    return testing.render(
       withIntl(
-        <SettingsChromeScope>
-          <ProfilePending />
-        </SettingsChromeScope>,
+        <PendingCacheScope client={client}>
+          <SettingsChromeScope>
+            <ProfilePending />
+          </SettingsChromeScope>
+        </PendingCacheScope>,
       ),
     );
+  };
+  test("Profile only reserves rows for the previews offered to this member", () => {
+    const view = pendingProfile(["local-agents"]);
+    expect(view.queryByText(messages.common.timeBilling)).toBeNull();
+    expect(view.queryByText(messages.settings.account.betaActivity)).toBeNull();
+    expect(
+      view.getByText(messages.settings.account.betaLocalAgents),
+    ).toBeDefined();
+  });
+  test("profile: the sections' titles in the page's order, chat as rows", () => {
+    const view = pendingProfile([
+      "time-billing",
+      "activity-timeline",
+      "local-agents",
+    ]);
     const titles = [...view.getAllByRole("heading", { level: 2 })].map(
       (title) => title.textContent,
     );
     expect(titles).toEqual([
-      messages.common.documents,
-      messages.settings.account.localePreferences,
-      messages.navigation.chat,
+      messages.settings.account.documentsAndChat,
       messages.settings.account.beta,
-      messages.settings.account.title,
+    ]);
+    const labels = [
+      ...view.container.querySelectorAll('[data-slot="settings-row-title"]'),
+    ].map((e) => e.textContent);
+    expect(labels).toEqual([
+      messages.common.displayName,
+      messages.common.language,
+      messages.settings.organization.timeZone.title,
+      messages.settings.account.nameInWord,
+      messages.settings.account.initialsInWord,
+      messages.settings.account.chatTechnicalDetails,
+      messages.common.timeBilling,
+      messages.settings.account.betaActivity,
+      messages.settings.account.betaLocalAgents,
+      messages.settings.account.betaInbox,
+      messages.settings.account.deleteAccount,
     ]);
     expect(
-      [
-        ...view.container.querySelectorAll('[data-slot="rows-field"] label'),
-      ].map((label) => label.textContent),
-    ).toEqual([
-      messages.common.displayName,
-      messages.settings.organization.timeZone.title,
-      messages.settings.account.preferredName,
-      messages.settings.account.wordEditShortcut,
-    ]);
-    const chat = view.getByRole("region", { name: messages.navigation.chat });
-    const chatRows = [...chat.querySelectorAll('[data-slot="rows-title"]')].map(
-      (title) => title.textContent,
-    );
-    expect(chatRows).toEqual([messages.settings.account.chatTechnicalDetails]);
+      view.getByText(messages.settings.account.datesAndNumbers),
+    ).toBeDefined();
   });
-
   test("notifications: every listed kind once, in order, with its three channels, then this browser", () => {
     const listed = listedNotificationKinds({ inbox: env.VITE_FEATURE_INBOX });
     const view = testing.render(
