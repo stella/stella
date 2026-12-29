@@ -1,6 +1,7 @@
 import { CancelledError, QueryClient } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
 
+import { DOCX_SUGGESTIONS_PAGE_SIZE_MAX } from "@stll/api-contract";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import {
   SESSION_REFUSED_FOR_PAGE,
@@ -199,6 +200,39 @@ test("a late page refusal supersedes an earlier failure of the same fetch", asyn
   try {
     expect(
       await Promise.allSettled([client.query(sharepointAccessOptions(viewer))]),
+    ).toEqual([{ status: "rejected", reason: expect.any(CancelledError) }]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    fetch.mockRestore();
+    client.clear();
+    setPageHost(null);
+  }
+});
+test("a successful suggestion page clears a prior failure before departure", async () => {
+  setPageHost(testPageHost());
+  claimPage(viewer);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: 1, retryDelay: 0 } },
+  });
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () => {
+        await sendPageMove(async () => Response.json({}));
+        return Response.json({
+          items: [],
+          limit: DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
+          nextCursor: "last",
+        });
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  fetch.mockResolvedValueOnce(
+    Response.json({ message: "Busy" }, { status: 503 }),
+  );
+  try {
+    expect(
+      await Promise.allSettled([client.query(docxSuggestionsOptions(target))]),
     ).toEqual([{ status: "rejected", reason: expect.any(CancelledError) }]);
     expect(fetch).toHaveBeenCalledTimes(2);
   } finally {

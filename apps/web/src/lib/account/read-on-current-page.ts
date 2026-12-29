@@ -40,6 +40,8 @@ export const readOnCurrentPage = async <T>(
       return readQueryResult(Result.err(new CancelledError({ revert: false })));
     }
     failures.set(signal, error);
+  } else {
+    failures.delete(signal);
   }
   return readQueryResult(result);
 };
