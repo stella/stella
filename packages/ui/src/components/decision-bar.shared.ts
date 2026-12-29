@@ -1,7 +1,4 @@
-import { createContext } from "react";
 import type { ReactElement } from "react";
-
-export const DecisionFooterContext = createContext(false);
 
 type OptionalAction = ReactElement | null | undefined | false;
 
@@ -9,11 +6,15 @@ type OptionalAction = ReactElement | null | undefined | false;
 export type DecisionBarProps = {
   main: ReactElement;
   others?: readonly OptionalAction[];
-  destructive?: OptionalAction;
-};
+  /** Stack on phones in a dialog or sheet. Inline bars use available space. */
+  footer?: boolean;
+} & (
+  | { destructive?: OptionalAction; start?: never }
+  | { start?: OptionalAction; destructive?: never }
+);
 
 export const decisionActions = (
-  { main, others = [], destructive }: DecisionBarProps,
+  { main, others = [], destructive, start }: DecisionBarProps,
   stacked: boolean,
 ) => {
   const primary = { id: "main", control: main };
@@ -22,9 +23,10 @@ export const decisionActions = (
       ? [{ id: `other:${control.key ?? index}`, control }]
       : [],
   );
+  const leading = start ?? destructive;
   const separate =
-    destructive !== false && destructive !== null && destructive !== undefined
-      ? [{ id: "destructive", control: destructive }]
+    leading !== false && leading !== null && leading !== undefined
+      ? [{ id: leading === start ? "start" : "destructive", control: leading }]
       : [];
   return stacked
     ? [primary, ...secondary, ...separate]

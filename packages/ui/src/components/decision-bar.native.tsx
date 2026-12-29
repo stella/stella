@@ -1,12 +1,8 @@
-import { use, useState } from "react";
+import { useState } from "react";
 
 import { useWindowDimensions, View } from "react-native";
 
-import {
-  decisionActions,
-  DecisionFooterContext,
-  stackDecisions,
-} from "./decision-bar.shared";
+import { decisionActions, stackDecisions } from "./decision-bar.shared";
 import type { DecisionBarProps } from "./decision-bar.shared";
 
 const GAP = 8;
@@ -24,7 +20,8 @@ export const DecisionBar = (props: DecisionBarProps) => {
     measurement.fontScale === fontScale &&
     measurement.props.main === props.main &&
     measurement.props.others === props.others &&
-    measurement.props.destructive === props.destructive;
+    measurement.props.destructive === props.destructive &&
+    measurement.props.start === props.start;
   const actions = decisionActions(props, false);
   const required = actions.reduce(
     (sum, { id, control }) =>
@@ -35,7 +32,7 @@ export const DecisionBar = (props: DecisionBarProps) => {
     width,
     current ? required : 0,
     actions.length,
-    use(DecisionFooterContext) && screen <= 480,
+    props.footer === true && screen <= 480,
   );
   return (
     <View
@@ -71,8 +68,10 @@ export const DecisionBar = (props: DecisionBarProps) => {
           }}
           style={{
             maxWidth: "100%",
-            marginEnd: id === "destructive" && !stacked ? "auto" : 0,
-            marginTop: id === "destructive" && stacked ? GAP : 0,
+            marginEnd:
+              (id === "destructive" || id === "start") && !stacked ? "auto" : 0,
+            marginTop:
+              (id === "destructive" || id === "start") && stacked ? GAP : 0,
           }}
         >
           {control}

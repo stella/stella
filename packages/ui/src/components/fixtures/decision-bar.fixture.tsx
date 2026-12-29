@@ -6,6 +6,7 @@ import {AlertDialogFooter} from "../alert-dialog";
 import {Button} from "../button";
 import {DecisionBar} from "../decision-bar";
 import {DialogFooter} from "../dialog";
+import {Popover, PopoverTrigger, PopoverPopup} from "../popover";
 import {SheetFooter} from "../sheet";
 import {TooltipProvider} from "../tooltip";
 import "./decision-bar.fixture.css";
@@ -20,6 +21,9 @@ const Fixture=()=>{
  const [extra,setExtra]=useState(false);
  const [saved,setSaved]=useState(false);
  return <TooltipProvider><main data-testid="panel" className="flex flex-col gap-5">
+ {new URLSearchParams(location.search).has("popup")&&<DialogFooter>
+ <DecisionBar footer start={<Button variant="outline">Reset</Button>} main={<Button>Apply</Button>} others={[<Popover key="preview"><PopoverTrigger render={<Button variant="outline"/>}>Preview</PopoverTrigger><PopoverPopup><Button variant="ghost">Inside</Button></PopoverPopup></Popover>]}/>
+ </DialogFooter>}
  <form onSubmit={event=>{event.preventDefault();setSaved(true)}}>
  <DecisionBar destructive={<Button type="button" variant="destructive-ghost">{rtl?"حذف":"Delete"}</Button>}
  others={[<Button key="cancel" type="button" variant="outline">{rtl?"إلغاء":"Cancel"}</Button>,extra&&<Button key="later" type="button" variant="ghost">Later</Button>]}

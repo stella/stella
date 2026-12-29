@@ -1,34 +1,33 @@
 "use client";
 
-import { use, useState } from "react";
+import { useState } from "react";
 
 import { useObservedValue } from "../effects/dom";
 import { cn } from "../lib/utils";
-import {
-  decisionActions,
-  DecisionFooterContext,
-  stackDecisions,
-} from "./decision-bar.shared";
+import { decisionActions, stackDecisions } from "./decision-bar.shared";
 import type { DecisionBarProps } from "./decision-bar.shared";
+
+type Layout = "row" | "stack" | "pairs";
 
 /** A single set of keyed controls. Moving the same elements keeps form
  * ownership, focus and tab order together without a hidden measuring copy. */
 export const DecisionBar = (props: DecisionBarProps) => {
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
-  const footer = use(DecisionFooterContext);
-  const stacked = useObservedValue<HTMLDivElement, boolean>(
+  const footer = props.footer === true;
+  const layout = useObservedValue<HTMLDivElement, Layout>(
     bar,
     (element, emit) => observeDecisions(element, emit, footer),
     [footer],
-    false,
+    "row",
   );
+  const stacked = layout !== "row";
   return (
     <div
       ref={setBar}
       data-slot="decision-bar"
-      data-layout={stacked ? "stack" : "row"}
+      data-layout={layout}
       className={cn(
-        "flex w-full min-w-0 gap-2 data-[layout=measure]:w-max data-[layout=measure]:shrink-0 data-[layout=measure]:flex-row [&[data-layout=stack]>div]:w-full [&[data-layout=stack]>div_button]:w-full [&[data-layout=stack]>div>*]:w-full",
+        "group/decisions flex w-full min-w-0 gap-2 data-[layout=measure]:w-max data-[layout=measure]:shrink-0 data-[layout=measure]:flex-row data-[layout=pairs]:grid data-[layout=pairs]:grid-cols-2 [&:is([data-layout=stack],[data-layout=pairs])>div]:w-full [&:is([data-layout=stack],[data-layout=pairs])>div_button]:w-full [&:is([data-layout=stack],[data-layout=pairs])>div>*]:w-full [&[data-layout=pairs]>div:first-child]:col-span-2 [&[data-layout=pairs]>div:last-child:nth-child(even)]:col-span-2",
         stacked ? "flex-col items-stretch" : "items-center justify-end",
       )}
     >
@@ -38,7 +37,10 @@ export const DecisionBar = (props: DecisionBarProps) => {
           data-decision={id}
           className={cn(
             "flex w-max max-w-full shrink-0",
-            id === "destructive" && (stacked ? "mt-2" : "me-auto"),
+            (id === "destructive" || id === "start") &&
+              (stacked
+                ? "group-data-[layout=stack]/decisions:mt-2"
+                : "me-auto"),
           )}
         >
           {control}
@@ -48,9 +50,29 @@ export const DecisionBar = (props: DecisionBarProps) => {
   );
 };
 
+// Include the measured gap so text zoom and custom font metrics count.
+const secondaryActionsFit = (
+  bar: HTMLDivElement,
+  available: number,
+  required: number,
+) => {
+  const children = [...bar.children];
+  let total = 0;
+  let widest = 0;
+  for (const child of children) {
+    const width = child.getBoundingClientRect().width;
+    total += width;
+    if (child instanceof HTMLElement && child.dataset["decision"] !== "main") {
+      widest = Math.max(widest, width);
+    }
+  }
+  const gap = (required - total) / (children.length - 1);
+  return 2 * widest + gap <= available;
+};
+
 const observeDecisions = (
   bar: HTMLDivElement,
-  emit: (stacked: boolean) => void,
+  emit: (layout: Layout) => void,
   footer: boolean,
 ) => {
   const phone = window.matchMedia("(max-width: 30rem)");
@@ -61,14 +83,20 @@ const observeDecisions = (
     const current = bar.dataset["layout"] ?? "row";
     bar.dataset["layout"] = "measure";
     const required = bar.getBoundingClientRect().width;
+    const phoneFooter = footer && phone.matches;
+    const pair =
+      phoneFooter &&
+      bar.childElementCount >= 4 &&
+      secondaryActionsFit(bar, available, required);
     bar.dataset["layout"] = current;
+    if (pair) {
+      emit("pairs");
+      return;
+    }
     emit(
-      stackDecisions(
-        available,
-        required,
-        bar.childElementCount,
-        footer && phone.matches,
-      ),
+      stackDecisions(available, required, bar.childElementCount, phoneFooter)
+        ? "stack"
+        : "row",
     );
   };
   const resized =

@@ -123,3 +123,64 @@ test("an earlier conditional footer action cannot take the focus from Cancel", a
   await expect(footer.getByRole("button", { name: "Publish" })).toBeVisible();
   await expect(save).toBeFocused();
 });
+
+test("@webkit a footer keeps the separate action at the start without styling a popup", async ({
+  page,
+}) => {
+  await page.goto(`${path}?popup`);
+  const footer = page.locator("[data-slot=dialog-footer]").first();
+  const buttons = footer.getByRole("button");
+  await expect(buttons).toHaveText(["Reset", "Preview", "Apply"]);
+  await expect(
+    page
+      .locator("[data-slot=dialog-footer]")
+      .last()
+      .getByRole("button", { name: "Cancel" }),
+  ).toHaveClass(/border-input/u);
+  const gap = await buttons.evaluateAll(([start, other]) =>
+    start && other
+      ? other.getBoundingClientRect().left - start.getBoundingClientRect().right
+      : 0,
+  );
+  expect(gap).toBeGreaterThan(20);
+  await footer.getByRole("button", { name: "Preview" }).click();
+  const inside = page.getByRole("button", { name: "Inside" });
+  await expect(inside).toBeVisible();
+  await expect(inside).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(buttons).toHaveText(["Apply", "Preview", "Reset"]);
+});
+
+test("@webkit four short footer choices share a row only when both labels fit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(path);
+  const footer = page.locator("[data-slot=dialog-footer]");
+  const bar = footer.locator("[data-slot=decision-bar]");
+  await page.getByLabel("Extra").check();
+  await expect(bar).toHaveAttribute("data-layout", "stack");
+  await page.getByLabel("Busy").check();
+  await expect(bar).toHaveAttribute("data-layout", "pairs");
+  const buttons = bar.getByRole("button");
+  await expect(buttons).toHaveText(["Publish", "Reload", "Cancel", "Save"]);
+  const bounds = await buttons.evaluateAll((items) =>
+    items.map((item) => {
+      const { y, width } = item.getBoundingClientRect();
+      return { y, width };
+    }),
+  );
+  const [main, left, right, last] = bounds;
+  if (!main || !left || !right || !last) {
+    throw new Error("Missing footer decision");
+  }
+  expect(left.y).toBe(right.y);
+  expect(left.width).toBe(right.width);
+  expect(main.width).toBe(last.width);
+  expect(main.width).toBeGreaterThan(left.width);
+  await buttons.nth(1).evaluate((b) => {
+    b.textContent = "Eine längere Auswahl in der Übersetzung";
+  });
+  await expect(bar).toHaveAttribute("data-layout", "stack");
+});

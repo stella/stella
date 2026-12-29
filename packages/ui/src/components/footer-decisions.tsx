@@ -1,9 +1,41 @@
 import { Fragment, isValidElement } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import { Button } from "./button";
+import type { ButtonProps } from "./button";
 import { DecisionBar } from "./decision-bar";
-import { DecisionFooterContext } from "./decision-bar.shared";
+import type { DialogClose } from "./dialog";
+
+// Only a button in a decision slot gets the quiet outline. A portal opened
+// by a control in that slot owns its own buttons.
+const quietButton = (item: ReactElement): ReactElement =>
+  isValidElement<ButtonProps>(item) &&
+  item.type === Button &&
+  item.props.variant === "ghost" &&
+  !item.props.size?.startsWith("icon") ? (
+    <Button {...item.props} variant="outline" />
+  ) : (
+    item
+  );
+
+const footerControl = (
+  item: ReactElement,
+  Close: typeof DialogClose,
+): ReactElement => {
+  if (
+    isValidElement<ComponentProps<typeof DialogClose>>(item) &&
+    item.type === Close
+  ) {
+    const { render } = item.props;
+    if (isValidElement(render)) {
+      const button = quietButton(render);
+      if (button !== render) {
+        return <Close {...item.props} render={button} />;
+      }
+    }
+  }
+  return quietButton(item);
+};
 
 const flatControls = (child: ReactNode): ReactNode[] => {
   if (child === null || child === undefined || typeof child === "boolean") {
@@ -24,8 +56,14 @@ const flatControls = (child: ReactNode): ReactNode[] => {
 
 // Position in the original children, before removing absent controls or
 // choosing the main action. A new trailing action must not inherit focus.
-const keyedControl = (item: ReactElement, position: number) => (
-  <Fragment key={item.key ?? `slot:${position}`}>{item}</Fragment>
+const keyedControl = (
+  item: ReactElement,
+  position: number,
+  close: typeof DialogClose,
+) => (
+  <Fragment key={item.key ?? `slot:${position}`}>
+    {footerControl(item, close)}
+  </Fragment>
 );
 
 /** Older footers give the final action last. Preserve mixed content (progress,
@@ -35,8 +73,8 @@ export const FooterDecisions = ({
   close,
 }: {
   children: ReactNode;
-  close: unknown;
-}) => {
+  close: typeof DialogClose;
+}): ReactNode => {
   const items = flatControls(children);
   if (
     !items.every(
@@ -48,9 +86,7 @@ export const FooterDecisions = ({
             child.type === "button")),
     )
   ) {
-    return (
-      <DecisionFooterContext value={true}>{children}</DecisionFooterContext>
-    );
+    return children;
   }
   let last = items.length - 1;
   while (last >= 0 && items[last] === null) {
@@ -65,18 +101,18 @@ export const FooterDecisions = ({
     item?.props.variant?.startsWith("destructive"),
   );
   return (
-    <DecisionFooterContext value={true}>
-      <DecisionBar
-        main={keyedControl(main, last)}
-        others={others.map((item, index) =>
-          item === destructive || item === null
-            ? null
-            : keyedControl(item, index),
-        )}
-        destructive={
-          destructive && keyedControl(destructive, others.indexOf(destructive))
-        }
-      />
-    </DecisionFooterContext>
+    <DecisionBar
+      footer
+      main={keyedControl(main, last, close)}
+      others={others.map((item, index) =>
+        item === destructive || item === null
+          ? null
+          : keyedControl(item, index, close),
+      )}
+      destructive={
+        destructive &&
+        keyedControl(destructive, others.indexOf(destructive), close)
+      }
+    />
   );
 };
