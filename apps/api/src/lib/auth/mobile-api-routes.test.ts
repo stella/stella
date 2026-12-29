@@ -271,18 +271,6 @@ for (const { file, names, source } of files) {
   }
 }
 
-/**
- * Phone features whose routes are still closed to the app's token. Open a
- * route in `API_OAUTH_ROUTES` and delete its line; never add one.
- */
-const CLOSED_PATHS: ReadonlySet<string> = new Set([
-  "/v1/chat/local-runners",
-  "/v1/files/*/e-invoice/*",
-  "/v1/files/*/part/*/save",
-  "/v1/files/*/structured-document/*",
-  "/v1/time-timers/quick",
-]);
-
 describe("the API paths the phone app builds", () => {
   test("each is a route its token opens, or one open to everyone", () => {
     expect(builtPaths.size).toBeGreaterThan(60);
@@ -294,11 +282,6 @@ describe("the API paths the phone app builds", () => {
           `${method} ${template}` in API_OAUTH_ROUTES ||
           (isRecord(definition) && definition.access === "public"),
       );
-      if (CLOSED_PATHS.has(path)) {
-        // An opened route leaves the list, so the list only shrinks.
-        expect({ path, opened }).toEqual({ path, opened: false });
-        continue;
-      }
       if (!opened) {
         refused.push(
           `${path} (${file}): ${routes.map(({ method, path: template }) => `${method} ${template}`).join(", ") || "no route"}`,

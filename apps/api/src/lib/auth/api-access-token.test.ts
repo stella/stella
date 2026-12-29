@@ -477,6 +477,7 @@ describe("which routes an API access token opens", () => {
       "DELETE /v1/chat/threads/:threadId/limit-reminder",
       "GET /v1/chat/threads/:threadId/file-documents",
       "POST /v1/chat/threads/:threadId/files/:fileId/document",
+      "GET /v1/chat/local-runners",
       "GET /v1/chat/threads/:threadId/people",
       "GET /v1/chat/threads/:threadId/comments",
       "POST /v1/chat/threads/:threadId/messages/:messageId/comments",
@@ -548,6 +549,37 @@ describe("which routes an API access token opens", () => {
         scopes: ["stella:chat"],
       }),
     ).toEqual({ admitted: true });
+  });
+
+  test("saving a part of a file needs the read grant beside the write one", () => {
+    const save = {
+      client: "mobile",
+      method: "POST",
+      route: "/v1/files/:workspaceId/part/:fieldId/save",
+    } as const;
+    for (const scopes of [["stella:documents_write"], ["stella:read"]]) {
+      expect(admitApiAccessTokenRoute({ ...save, scopes })).toEqual({
+        admitted: false,
+        reason: "scope",
+      });
+    }
+    expect(
+      admitApiAccessTokenRoute({
+        ...save,
+        scopes: ["stella:documents_write", "stella:read"],
+      }),
+    ).toEqual({ admitted: true });
+  });
+
+  test("approving a computer's folder stays closed beside the list of computers", () => {
+    expect(
+      admitApiAccessTokenRoute({
+        client: "mobile",
+        method: "PUT",
+        route: "/v1/chat/local-runners/:desktopId/folders/:linkId/approval",
+        scopes: MOBILE_SCOPES,
+      }),
+    ).toEqual({ admitted: false, reason: "route" });
   });
 
   test("notification preferences open for the phone app's token alone", () => {

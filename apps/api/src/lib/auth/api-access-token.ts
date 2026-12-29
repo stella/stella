@@ -402,6 +402,28 @@ export const API_OAUTH_ROUTES = {
     exportName: "signaturePreviewEndpoint",
     uncataloged: "upload_mechanics",
   },
+  "GET /v1/files/:workspaceId/e-invoice/:fieldId": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/files/e-invoice.ts",
+    exportName: "eInvoicePreviewEndpoint",
+    uncataloged: "upload_mechanics",
+    client: "mobile",
+  },
+  "GET /v1/files/:workspaceId/structured-document/:fieldId": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/files/structured-document.ts",
+    uncataloged: "upload_mechanics",
+    client: "mobile",
+  },
+  // A part of a file (an email's attachment) saved to a matter is a new
+  // document there: it reads one matter's file and writes to another.
+  "POST /v1/files/:workspaceId/part/:fieldId/save": {
+    scope: "stella:documents_write",
+    alsoScope: "stella:read",
+    handler: "apps/api/src/handlers/files/part-save.ts",
+    uncataloged: "document_processing",
+    client: "mobile",
+  },
   "GET /v1/files/:workspaceId/data-box/:fieldId": {
     scope: "stella:read",
     handler: "apps/api/src/handlers/files/data-box.ts",
@@ -715,6 +737,14 @@ export const API_OAUTH_ROUTES = {
     uncataloged: "chat_thread_ui",
     client: "mobile",
   },
+  // The member's own computers and what a chat turn can run on there. Linking
+  // a computer's folder to a chat stays closed.
+  "GET /v1/chat/local-runners": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/local-runners.ts",
+    uncataloged: "assistant_chat",
+    client: "mobile",
+  },
   // What people say about a chat's answers, and whom a comment can name.
   // Each handler reads the chat as its caller may.
   "GET /v1/chat/threads/:threadId/people": {
@@ -796,6 +826,13 @@ export const API_OAUTH_ROUTES = {
   "POST /v1/time-timers/start": {
     scope: "stella:billing_write",
     handler: "apps/api/src/handlers/time-timers/start.ts",
+  },
+  // One tap pauses, resumes or starts, whichever the person's timers call for.
+  "POST /v1/time-timers/quick": {
+    scope: "stella:billing_write",
+    handler: "apps/api/src/handlers/time-timers/quick.ts",
+    uncataloged: "native_device",
+    client: "mobile",
   },
   "POST /v1/time-timers/:id/pause": {
     scope: "stella:billing_write",
