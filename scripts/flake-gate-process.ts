@@ -25,15 +25,17 @@ const OUTPUT_LINE_CHARACTERS = 65_536;
 type ReadOutputOptions = {
   reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read">;
   onLine?: ((line: string) => void) | undefined;
+  onText?: ((text: string) => void) | undefined;
 };
 type OutputParserState = { pending: string; failure: FlakeProcessError | null };
 
-const readOutput = async ({ reader, onLine }: ReadOutputOptions) => {
+const readOutput = async ({ reader, onLine, onText }: ReadOutputOptions) => {
   const decoder = new TextDecoder();
   let tail = "";
   const parser: OutputParserState = { pending: "", failure: null };
   const consume = (text: string) => {
     tail = (tail + text).slice(-OUTPUT_TAIL_CHARACTERS);
+    onText?.(text);
     if (!onLine || parser.failure) {
       return;
     }
@@ -90,6 +92,8 @@ type RunFlakeProcessOptions = {
   env: Record<string, string>;
   deadline: number;
   onStdoutLine?: ((line: string) => void) | undefined;
+  /** Sees all of the output, which the outcome holds only the end of. */
+  onText?: Record<"stdout" | "stderr", (text: string) => void> | undefined;
 };
 export type FlakeProcessOutcome =
   | { type: "completed"; status: number; stdout: string; stderr: string }
@@ -102,6 +106,7 @@ export const runFlakeProcess = async ({
   env,
   deadline,
   onStdoutLine,
+  onText,
 }: RunFlakeProcessOptions): Promise<FlakeProcessOutcome> => {
   if (process.platform === "win32") {
     throw new FlakeProcessError({
@@ -133,8 +138,12 @@ export const runFlakeProcess = async ({
   const completed = Result.tryPromise(async () =>
     Promise.all([
       child.exited,
-      readOutput({ reader: stdoutReader, onLine: onStdoutLine }),
-      readOutput({ reader: stderrReader }),
+      readOutput({
+        reader: stdoutReader,
+        onLine: onStdoutLine,
+        onText: onText?.stdout,
+      }),
+      readOutput({ reader: stderrReader, onText: onText?.stderr }),
     ]),
   );
   const captured = await Promise.race([completed, timedOut]);
