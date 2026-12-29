@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import path from "node:path";
 import * as v from "valibot";
 
 import { evaluate } from "./github-expression";
@@ -194,5 +195,98 @@ describe("the sets of the local run suite", () => {
   test("the parts share one build of the stand-in computer", async () => {
     expect((await jobNamed("local-runs"))["needs"]).toBe("stand-in");
     expect((await jobNamed("stand-in"))["strategy"]).toBeUndefined();
+  });
+});
+
+const REPO_ROOT = path.resolve(import.meta.dir, "..");
+
+/** Where a message to the member's computer passes, from composer to queue. */
+const SEND_PATH = [
+  "apps/api/src/handlers/chat/chat-schema.ts",
+  "apps/api/src/handlers/chat/offline-hold.ts",
+  "apps/api/src/handlers/chat/queue/chat-queue-drain.ts",
+  "apps/api/src/handlers/chat/send-message.ts",
+  "apps/web/src/features/chat/hooks/use-chat-session.ts",
+  "apps/web/src/routes/_protected.chat/-components/chat-thread.page.tsx",
+  "apps/web/src/routes/_protected.chat_.new.tsx",
+  "packages/api-contract/src/chat-message-content.ts",
+];
+
+// The rest of the product runs in every suite; only what is about chats or
+// local runs belongs to this one. By name and not by import, so that nothing
+// hides behind a re-export, a type or a worker.
+const SURFACE = /chat|local-run|desktop-runner/iu;
+const NOT_RUN =
+  /\.(?:test|tear)\.tsx?$|\/__fixtures__\/|^apps\/api\/src\/mcp\/generated\//u;
+
+const surfaceFiles = () =>
+  [
+    "apps/api/src",
+    "apps/web/src",
+    "packages/api-contract/src",
+    "packages/*chat*/src",
+  ]
+    .flatMap((directory) => [
+      ...new Bun.Glob(`${directory}/**/*.{ts,tsx}`).scanSync(REPO_ROOT),
+    ])
+    .filter((file) => SURFACE.test(file) && !NOT_RUN.test(file))
+    .toSorted();
+
+/** The files a path filter leaves out; its last matching pattern decides. */
+const leftOutBy = (paths: readonly string[], files: readonly string[]) => {
+  const rules = paths.map((pattern) => ({
+    glob: new Bun.Glob(pattern.replace(/^!/u, "")),
+    included: !pattern.startsWith("!"),
+  }));
+  return files.filter(
+    (file) => rules.findLast(({ glob }) => glob.match(file))?.included !== true,
+  );
+};
+
+const triggerAndJobs = async () =>
+  v.parse(
+    v.object({
+      on: v.object({
+        pull_request: v.object({ paths: v.array(v.string()) }),
+      }),
+      jobs: v.record(v.string(), v.unknown()),
+    }),
+    Bun.YAML.parse(await Bun.file(WORKFLOW_URL).text()),
+  );
+
+const pullRequestPaths = async () =>
+  (await triggerAndJobs()).on.pull_request.paths;
+
+describe("the pull requests that run the local run suite", () => {
+  test("change a file about chats or local runs", async () => {
+    const files = surfaceFiles();
+    expect(SEND_PATH.filter((file) => !files.includes(file))).toEqual([]);
+    expect(leftOutBy(await pullRequestPaths(), files)).toEqual([]);
+  });
+
+  test("change an action or a script its steps call", async () => {
+    const steps = JSON.stringify((await triggerAndJobs()).jobs);
+    const called = [...steps.matchAll(/\.\/(\.github\/actions\/[\w-]+)/gu)].map(
+      ([, action]) => `${String(action)}/action.yml`,
+    );
+    const scripts = [
+      ...steps.matchAll(/(?<!\/)\bscripts\/[\w/-]+\.(?:sh|ts)\b/gu),
+    ].map(([script]) => script);
+    expect(called.length).toBeGreaterThan(0);
+    expect(scripts.length).toBeGreaterThan(0);
+    expect(
+      leftOutBy(await pullRequestPaths(), [
+        ...new Set([...called, ...scripts]),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("change more than a test, a fixture or the rest of the product", async () => {
+    const files = [
+      "apps/api/src/handlers/chat/offline-hold.test.ts",
+      "apps/api/src/handlers/invoices/get.ts",
+      "apps/web/src/components/chat/__fixtures__/answer.json",
+    ];
+    expect(leftOutBy(await pullRequestPaths(), files)).toEqual(files);
   });
 });
