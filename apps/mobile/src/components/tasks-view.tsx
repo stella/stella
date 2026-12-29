@@ -50,7 +50,7 @@ export const useTasksView = (): TasksViewState =>
 export const TasksFilter = ({ view }: { view: TasksViewState }) => {
   const t = useTranslations("tasks");
   return (
-    <View className="flex-row flex-wrap items-center justify-end gap-x-4 gap-y-2">
+    <View className="flex-row items-center gap-4">
       <ChoiceMenu
         onChange={view.setShow}
         options={TASK_SHOW.map((show) => ({
