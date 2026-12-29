@@ -6,6 +6,10 @@ export const e2eEnv = {
     return new URL(process.env["E2E_WEB_URL"] ?? "http://localhost:3000")
       .origin;
   },
+  /** The number Playwright gives a worker process; none outside a run. */
+  get workerIndex() {
+    return process.env["TEST_WORKER_INDEX"];
+  },
   /** `off`, `report` or `enforce`: see ./storm-watch.ts. */
   get stormWatch() {
     return process.env["STELLA_STORM_WATCH"];
