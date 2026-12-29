@@ -5,6 +5,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -358,57 +359,67 @@ export const useInspectorGroupTransfer = (
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button
-            disabled={flight.pending}
-            disabledReason={t("common.saving")}
-            onClick={close}
-            variant="ghost"
-          >
-            {t("common.cancel")}
-          </Button>
-          {pending?.type === "chat" ? (
-            <>
-              <Button
-                onClick={() => assignPending("group-only")}
-                variant="outline"
-              >
-                {t("inspector.groups.groupOnly")}
-              </Button>
-              <Button onClick={() => assignPending("add-context")}>
-                {t("inspector.groups.addContext")}
-              </Button>
-            </>
-          ) : (
-            <>
+          <DecisionBar
+            footer
+            cancel={
               <Button
                 disabled={flight.pending}
                 disabledReason={t("common.saving")}
-                onClick={() => {
-                  if (owner.isCurrent() && pending && !flight.isPending()) {
-                    useInspectorTabsStore
-                      .getState()
-                      .setTabGroup(pending.tabId, pending.groupId);
-                    setPending(null);
-                  }
-                }}
+                onClick={close}
                 variant="outline"
               >
-                {t("inspector.groups.groupOnly")}
+                {t("common.cancel")}
               </Button>
-              <Button
-                disabled={flight.pending}
-                disabledReason={t("common.saving")}
-                onClick={() => {
-                  detached(
-                    flight.run(copyAndAssign),
-                    "inspector-group-transfer.copy",
-                  );
-                }}
-              >
-                {t("inspector.groups.copyIntoMatter")}
-              </Button>
-            </>
-          )}
+            }
+            others={[
+              pending?.type === "chat" ? (
+                <Button
+                  key="group-only"
+                  onClick={() => assignPending("group-only")}
+                  variant="outline"
+                >
+                  {t("inspector.groups.groupOnly")}
+                </Button>
+              ) : (
+                <Button
+                  key="group-only"
+                  disabled={flight.pending}
+                  disabledReason={t("common.saving")}
+                  onClick={() => {
+                    if (owner.isCurrent() && pending && !flight.isPending()) {
+                      useInspectorTabsStore
+                        .getState()
+                        .setTabGroup(pending.tabId, pending.groupId);
+                      setPending(null);
+                    }
+                  }}
+                  variant="outline"
+                >
+                  {t("inspector.groups.groupOnly")}
+                </Button>
+              ),
+            ]}
+            main={
+              pending?.type === "chat" ? (
+                <Button onClick={() => assignPending("add-context")}>
+                  {t("inspector.groups.addContext")}
+                </Button>
+              ) : (
+                <Button
+                  disabled={flight.pending}
+                  disabledReason={t("common.saving")}
+                  onClick={() => {
+                    detached(
+                      flight.run(copyAndAssign),
+                      "inspector-group-transfer.copy",
+                    );
+                  }}
+                >
+                  {t("inspector.groups.copyIntoMatter")}
+                </Button>
+              )
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

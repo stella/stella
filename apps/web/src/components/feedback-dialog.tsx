@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/feedback";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -389,20 +390,21 @@ const FeedbackReport = ({
             </p>
           </div>
         </DialogPanel>
-        <DialogFooter className="sm:justify-between">
-          <CommunityLinks />
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              className="w-full sm:w-auto"
-              loading={submit.isPending}
-              type="submit"
-            >
-              {t("feedback.send")}
-            </Button>
-          </div>
+        <DialogFooter>
+          <DecisionBar
+            footer
+            start={<CommunityLinks />}
+            others={[
+              <DialogClose key="cancel" render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>,
+            ]}
+            main={
+              <Button loading={submit.isPending} type="submit">
+                {t("feedback.send")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </BlockingFields>
     </Form>
@@ -455,11 +457,16 @@ const FeedbackReceipt = ({ onClose, response }: FeedbackReceiptProps) => {
           </p>
         )}
       </DialogPanel>
-      <DialogFooter className="sm:justify-between">
-        <CommunityLinks />
-        <Button onClick={onClose} variant="outline">
-          {t("common.close")}
-        </Button>
+      <DialogFooter>
+        <DecisionBar
+          footer
+          start={<CommunityLinks />}
+          main={
+            <Button onClick={onClose} variant="outline">
+              {t("common.close")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );
