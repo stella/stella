@@ -124,7 +124,10 @@ const Screens = () => {
           screenLayout={({ children, options }) => (
             <HeaderEdge
               color={
-                options.headerShown === true
+                // A bar with a line under it has an edge of its own.
+                options.headerShown === true &&
+                options.headerTransparent !== true &&
+                options.headerShadowVisible === false
                   ? StyleSheet.flatten(options.headerStyle)?.backgroundColor
                   : undefined
               }

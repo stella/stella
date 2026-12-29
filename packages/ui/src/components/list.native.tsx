@@ -14,6 +14,12 @@ export type { ListPlace } from "./list.shared";
 /** Below this width, counted in text of the usual size, a row's facts wrap. */
 const WRAPPED_ROW_WIDTH = 340;
 
+/** Whether the text is so large for the screen that a line has to wrap. */
+export const useWrapsLines = (): boolean => {
+  const { fontScale, width } = useWindowDimensions();
+  return width / fontScale < WRAPPED_ROW_WIDTH;
+};
+
 const PLACE_CLASS_NAMES = {
   only: {
     edge: "rounded-xl border",
@@ -64,13 +70,13 @@ export const ListGroupHeader = ({
   action?: ReactNode;
   first?: boolean;
 }>) => {
-  const { fontScale, width } = useWindowDimensions();
+  const wraps = useWrapsLines();
   return (
     <View
       className={cn(
         "min-h-11 flex-row items-end justify-between gap-3 px-1 pb-2",
-        // Large text puts the control on a line of its own, never in pieces.
-        width / fontScale < WRAPPED_ROW_WIDTH && "flex-wrap",
+        // Large text puts the control on a line of its own.
+        wraps && "flex-wrap",
         first ? "" : "pt-4",
       )}
     >
@@ -181,8 +187,7 @@ export const ListItemContent = ({
   trailing?: ReactNode;
   unread?: boolean;
 }>) => {
-  const { fontScale, width } = useWindowDimensions();
-  const wraps = width / fontScale < WRAPPED_ROW_WIDTH;
+  const wraps = useWrapsLines();
   const named = !isBlank(description);
   const name =
     typeof title === "string" ? (

@@ -4,6 +4,8 @@ import { panic } from "better-result";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { useWrapsLines } from "@stll/ui/list";
+
 import { ChoiceMenu } from "@/components/choice-menu";
 import { TASK_SHOW, TASK_WHOSE } from "@/state/tasks";
 import type { TaskShow, TaskWhose } from "@/state/tasks";
@@ -49,8 +51,13 @@ export const useTasksView = (): TasksViewState =>
  */
 export const TasksFilter = ({ view }: { view: TasksViewState }) => {
   const t = useTranslations("tasks");
+  // The menus get their width late, so a line free to wrap would stack them
+  // where they fit side by side.
+  const wraps = useWrapsLines();
   return (
-    <View className="flex-row items-center gap-4">
+    <View
+      className={`flex-row items-center gap-x-4 gap-y-2 ${wraps ? "flex-wrap" : ""}`}
+    >
       <ChoiceMenu
         onChange={view.setShow}
         options={TASK_SHOW.map((show) => ({
