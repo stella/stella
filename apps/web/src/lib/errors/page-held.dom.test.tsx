@@ -25,6 +25,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/contacts" });
 const SHOWN = { id: "org_1", name: "Novak Legal" };
 const OTHER = { id: "org_2", name: "Other Office" };
 const TYPED = "Test contact";
+const threadReads: (string | null)[] = [];
 
 const sessionIn = (activeOrganizationId: string | null) => ({
   ...MEMBER_SESSION,
@@ -76,6 +77,9 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     switch (pathname) {
+      case "/v1/chat/threads/thread-member-wait/messages":
+        threadReads.push(request.headers.get(PAGE_ORGANIZATION_HEADER));
+        return Response.json(buildThreadData());
       case "/api/auth/get-session":
         return Response.json(sessionIn(server.open));
       case "/api/auth/organization/set-active":
@@ -101,7 +105,11 @@ globalThis.fetch = Object.assign(
 
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClientProvider } = await import("@tanstack/react-query");
+const { QueryClientProvider, QueryObserver } =
+  await import("@tanstack/react-query");
+const { buildThreadData, threadRef } =
+  await import("@/features/chat/member-wait-test-fixtures");
+const { chatThreadOptions } = await import("@/features/chat/queries");
 const { IntlProvider } = await import("use-intl");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { registerOpenWork, registerOpenWorkQuestion } =
@@ -167,6 +175,7 @@ afterEach(async () => {
   server.open = SHOWN.id;
   server.switchAnswer = "opened";
   server.saved = [];
+  threadReads.length = 0;
   server.switches = [];
 });
 
@@ -235,7 +244,7 @@ const openForm = ({
       async () => await queryClient.query({ ...sessionOptions, staleTime: 0 }),
     );
   };
-  return { readSession, save };
+  return { queryClient, readSession, save };
 };
 
 const switchBack = () => fireEvent.click(screen.getByText(texts.switchBack));
@@ -266,6 +275,39 @@ test("a refused save shows one notice that names the way back", async () => {
   expectTypedText();
   expect(server.saved).toEqual([]);
 });
+
+test.each(["button", "other tab"])(
+  "a return through the %s reads the open chat again",
+  async (via) => {
+    const { queryClient, readSession } = openForm();
+    const thread = new QueryObserver(
+      queryClient,
+      chatThreadOptions({
+        activeOrganizationId: SHOWN.id,
+        context: { allowMissingThread: true },
+        key: threadRef,
+      }),
+    );
+    uninstall.push(thread.subscribe(() => undefined));
+    await waitFor(() => expect(thread.getCurrentResult().isSuccess).toBe(true));
+    const initial = thread.getCurrentResult().data?.readAt;
+    server.open = OTHER.id;
+    await readSession();
+    expect(screen.getByText(STILL_SHOWN)).toBeDefined();
+    expect(threadReads).toEqual([SHOWN.id]);
+    if (via === "button") {
+      switchBack();
+    } else {
+      server.open = SHOWN.id;
+      await readSession();
+    }
+    await expectNoNotice();
+    await waitFor(() =>
+      expect(thread.getCurrentResult().data?.readAt).not.toBe(initial),
+    );
+    expect(threadReads).toEqual([SHOWN.id, SHOWN.id]);
+  },
+);
 
 test("switching back saves nothing by itself, and the next save takes the same text", async () => {
   const { save } = openForm();
