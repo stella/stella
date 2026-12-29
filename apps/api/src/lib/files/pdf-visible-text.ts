@@ -108,6 +108,31 @@ const renderDisplayed = (
     return Result.ok({ raster, pointWidth, pointHeight });
   });
 
+/**
+ * Nothing is drawn on the page, so recognition would find nothing either: an
+ * empty separator page, unlike a scan or letters drawn as shapes.
+ */
+export const isEmptyPage = (
+  document: OpenDocument,
+  index: number,
+): Result<boolean, PdfEngineError> =>
+  Result.gen(function* () {
+    // A picture of one plain color is still a picture.
+    const { isPicture } = yield* document.glyphGroups(index, () => null);
+    if (isPicture) {
+      return Result.ok(false);
+    }
+    const { raster } = yield* renderDisplayed(document, index);
+    const { buffer, byteOffset, byteLength } = raster.rgba;
+    const pixels = new Uint32Array(
+      buffer,
+      byteOffset,
+      byteLength / Uint32Array.BYTES_PER_ELEMENT,
+    );
+    const paper = pixels.at(0);
+    return Result.ok(pixels.every((pixel) => pixel === paper));
+  });
+
 const readPage = (
   document: OpenDocument,
   index: number,

@@ -403,6 +403,7 @@ const extractTextInWorker = async (
     }
   }
   if (normalizedMimeType === PDF_MIME_TYPE && hasNativePdfWorker()) {
+    const started = performance.now();
     const pages = await readDarklinePages({
       stdin: new Blob([buffer]),
       maxRssBytes,
@@ -419,12 +420,17 @@ const extractTextInWorker = async (
     }
     // A mixed document still needs OCR. Never persist a partial native
     // reading as the complete search text.
-    return Result.ok(
-      pages.value.some((page) => page.trim() === "")
-        ? null
-        : pages.value.join(OCR_PAGE_SEPARATOR).trim().slice(0, maxChars) ||
-            null,
+    if (pages.value.every((page) => page.trim().length > 0)) {
+      return Result.ok(
+        pages.value.join(OCR_PAGE_SEPARATOR).trim().slice(0, maxChars) || null,
+      );
+    }
+    remainingMs = Math.max(
+      1,
+      Math.floor(remainingMs - (performance.now() - started)),
     );
+    // A blank separator and a scanned page both have no text. Let the
+    // existing classifier distinguish them before requesting OCR.
   }
 
   if (

@@ -489,6 +489,45 @@ describe("a PDF's text is what its pages draw", () => {
     });
   }
 
+  const between = (draw: (page: ReturnType<PdfFixture["addPage"]>) => void) => {
+    const pdf = new PdfFixture();
+    const words = (text: string) => {
+      pdf.addPage().drawText(text, { x: 72, y: 700, size: 12 });
+    };
+    words("First page.");
+    draw(pdf.addPage());
+    words("Last page.");
+    return pdf.bytes();
+  };
+
+  for (const carrier of Object.keys(CARRIERS)) {
+    test(`${carrier}, an empty page leaves the text whole`, async () => {
+      const text = await read(
+        carrier,
+        between(() => {}),
+      );
+      expect(text).toContain("First page.");
+      expect(text).toContain("Last page.");
+    });
+
+    test(`${carrier}, a page drawn without letters needs recognition`, async () => {
+      const text = await read(
+        carrier,
+        between((page) => {
+          page.drawRectangle({ x: 72, y: 400, width: 200, height: 1 });
+        }),
+      );
+      expect(text ?? "").not.toContain("First page.");
+    });
+  }
+
+  test("a PDF of empty pages has no text", async () => {
+    const pdf = new PdfFixture();
+    pdf.addPage();
+    pdf.addPage();
+    expect(await read("as the file", pdf.bytes())).toBeNull();
+  });
+
   test("a long PDF in an e-mail is read to its end", async () => {
     const pdf = new PdfFixture();
     for (let page = 1; page <= 61; page += 1) {

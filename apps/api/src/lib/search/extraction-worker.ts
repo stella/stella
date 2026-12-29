@@ -147,7 +147,7 @@ import {
 import type { MboxParseError } from "@/api/lib/files/mbox";
 import type { P7mParseError } from "@/api/lib/files/p7m";
 import { partMediaType } from "@/api/lib/files/part-media-type";
-import { scanVisiblePdf } from "@/api/lib/files/pdf-visible-text";
+import { isEmptyPage, scanVisiblePdf } from "@/api/lib/files/pdf-visible-text";
 import {
   PST_OPERATION_MAX_MS,
   pstBytesFile,
@@ -259,15 +259,13 @@ const pdfReadErrorCode = (
     : "unsupported";
 };
 
-/** A page without text needs recognition before the text is whole. */
-const pdfTextOf = (pages: readonly string[]): PdfText =>
-  pages.some((page) => page.trim() === "")
-    ? { status: "ocr-required" }
-    : { status: "ok", text: normalizeExtractedText(pages.join("\n\n")) };
-
-const readPdfPages = async (
+/**
+ * A page that draws something but holds no text needs recognition before the
+ * text is whole; an empty page among others does not.
+ */
+const readPdfText = async (
   pdfBytes: Uint8Array,
-): Promise<Result<string[], PdfEngineError>> => {
+): Promise<Result<PdfText, PdfEngineError>> => {
   const opened = await openDarklineDocument(pdfBytes);
   if (opened.isErr()) {
     return Result.err(opened.error);
@@ -280,13 +278,23 @@ const readPdfPages = async (
       if (page.isErr()) {
         return Result.err(page.error);
       }
-      pages.push(page.value);
-      if (page.value.trim() === "") {
-        // `pdfTextOf` asks for recognition; the rest changes nothing.
-        break;
+      if (page.value.trim() !== "") {
+        pages.push(page.value);
+        continue;
+      }
+      const empty = isEmptyPage(document, index);
+      if (empty.isErr()) {
+        return Result.err(empty.error);
+      }
+      if (!empty.value) {
+        return Result.ok({ status: "ocr-required" });
       }
     }
-    return Result.ok(pages);
+    return Result.ok(
+      pages.length === 0
+        ? { status: "ocr-required" }
+        : { status: "ok", text: normalizeExtractedText(pages.join("\n\n")) },
+    );
   } finally {
     document.close();
   }
@@ -294,14 +302,14 @@ const readPdfPages = async (
 
 /** Rejects as the Office converter does, for the callers they share. */
 const extractPdfText = async (pdfBytes: Uint8Array): Promise<PdfText> => {
-  const pages = await readPdfPages(pdfBytes);
-  if (pages.isErr()) {
+  const read = await readPdfText(pdfBytes);
+  if (read.isErr()) {
     throw new PdfReadError({
       message: "The PDF cannot be read",
-      code: pdfReadErrorCode(pages.error, pdfBytes),
+      code: pdfReadErrorCode(read.error, pdfBytes),
     });
   }
-  return pdfTextOf(pages.value);
+  return read.value;
 };
 
 /**
@@ -321,14 +329,13 @@ const extractContainedPdfText = async (
   const scan = await scanVisiblePdf(pdfBytes, {
     maxPages: containedPagesLeft,
   });
-  if (scan.isErr()) {
+  if (scan.isOk()) {
+    containedPagesLeft -= scan.value.pageCount;
+  }
+  if (scan.isErr() || scan.value.pages.size === 0) {
     return await extractPdfText(pdfBytes);
   }
-  const { pageCount, pages, scannedPages, texts } = scan.value;
-  containedPagesLeft -= pageCount;
-  if (pages.size === 0) {
-    return pdfTextOf(texts);
-  }
+  const { scannedPages, texts } = scan.value;
   return scannedPages.length > 0
     ? { status: "ocr-required" }
     : { status: "ok", text: normalizeExtractedText(texts.join("\n\n")) };
