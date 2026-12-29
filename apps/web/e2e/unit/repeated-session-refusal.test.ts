@@ -40,8 +40,12 @@ const line = (
 });
 
 test("a second chat request fails even when both refusals look identical", () => {
-  checkRefusals([refused()], chat);
-  expect(() => checkRefusals([refused(), refused()], chat)).toThrow(
+  const read = () => ({
+    organizationId: chat.organizationId,
+    response: refused(),
+  });
+  checkRefusals([read()], chat);
+  expect(() => checkRefusals([read(), read()], chat)).toThrow(
     "/api/auth/organization/get-active-member",
   );
 });

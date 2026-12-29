@@ -28,7 +28,7 @@ const repeatedConsoleErrors = new WeakSet<ResourceError>();
 export const isRepeatedSessionRefusal = (message: ResourceError): boolean =>
   repeatedConsoleErrors.has(message);
 
-const requestOf = (response: Response) =>
+const requestOf = (response: RefusedRead) =>
   `${response.request().method()} ${response.url()}`;
 
 const isRefusal = (response: Response) =>
@@ -198,35 +198,56 @@ type RefusedRead = Pick<Response, "url" | "status" | "headers"> & {
   request: () => Pick<Request, "method" | "headers">;
 };
 
+type ReadPolicy =
+  | { tab: OriginalTab["tab"] }
+  | { tab: "document"; postReads: ReadonlySet<string> };
+
 export const checkRefusals = (
-  failures: RefusedRead[],
-  { tab, organizationId }: OriginalTab,
+  refused: readonly { response: RefusedRead; organizationId: string }[],
+  policy: ReadPolicy,
 ) => {
   const counts = new Map<string, number>();
-  for (const response of failures) {
-    const { origin } = new URL(response.url());
-    const path = readKey(response);
+  for (const { response, organizationId } of refused) {
+    const { origin, pathname } = new URL(response.url());
+    const path = policy.tab === "document" ? pathname : readKey(response);
+    const request = response.request();
     expect(origin).toBe(E2E_API_ORIGIN);
-    expect(response.request().method(), path).toBe("GET");
-    expect(response.request().headers()[PAGE_ORGANIZATION_HEADER], path).toBe(
+    expect(request.headers()[PAGE_ORGANIZATION_HEADER], path).toBe(
       organizationId,
     );
     const member = path === ROLE || path === MEMBER;
-    expect(
-      member || path === NAVIGATION || (tab === "chat" && path === DRAFT),
-      path,
-    ).toBe(true);
-    expect(response.status(), path).toBe(member ? 412 : REFUSED_STATUS);
-    expect(response.headers()[SESSION_REFUSED_HEADER], path).toBe(
-      member ? SESSION_REFUSED_FOR_PAGE : SESSION_REFUSED,
-    );
-    // The held contacts page can have overlapping refreshes. The spare
-    // chat can repeat a console line, never the request.
-    const count = (counts.get(path) ?? 0) + 1;
+    if (policy.tab === "document") {
+      expect(
+        request.method() === "GET" || policy.postReads.has(requestOf(response)),
+        path,
+      ).toBe(true);
+    } else {
+      expect(request.method(), path).toBe("GET");
+      expect(
+        member ||
+          path === NAVIGATION ||
+          (policy.tab === "chat" && path === DRAFT),
+        path,
+      ).toBe(true);
+    }
+    const pageChanged = policy.tab === "document" || member;
+    expect(response.status(), path).toBe(pageChanged ? 412 : REFUSED_STATUS);
+    const header = response.headers()[SESSION_REFUSED_HEADER];
+    if (policy.tab === "document") {
+      expect(
+        [SESSION_REFUSED_FOR_PAGE, SESSION_REFUSED_FOR_PAGE_READ],
+        path,
+      ).toContain(header);
+    } else {
+      expect(header, path).toBe(member ? SESSION_REFUSED_FOR_PAGE : SESSION_REFUSED);
+    }
+    // The spare chat may echo a console line, never the request.
+    const key = `${organizationId}:${path}`;
+    const count = (counts.get(key) ?? 0) + 1;
     expect(count, path).toBeLessThanOrEqual(
-      tab === "chat" ? 1 : MAX_OVERLAPPING_READS,
+      policy.tab === "chat" ? 1 : MAX_OVERLAPPING_READS,
     );
-    counts.set(path, count);
+    counts.set(key, count);
   }
 };
 
@@ -281,7 +302,13 @@ export const watchOrganizationReturn = (page: Page, original: OriginalTab) => {
     returning() {
       const start = responses.length;
       const refused = responses.filter((response) => response.status() >= 400);
-      checkRefusals(refused, original);
+      checkRefusals(
+        refused.map((response) => ({
+          response,
+          organizationId: original.organizationId,
+        })),
+        original,
+      );
       return async () => {
         await expect
           .poll(() => missingReads(refused, responses.slice(start), original), {
@@ -367,22 +394,9 @@ export const watchPageRefusals = (
   return {
     unexpected,
     checkRefusals: async (postReads: ReadonlySet<string>) => {
-      const counts = new Map<string, number>();
-      for (const { response, body, document, organizationId } of refused) {
-        const request = response.request();
-        const { origin, pathname } = new URL(response.url());
-        expect(origin).toBe(E2E_API_ORIGIN);
-        expect(
-          request.method() === "GET" || postReads.has(requestOf(response)),
-          pathname,
-        ).toBe(true);
-        expect(request.headers()[PAGE_ORGANIZATION_HEADER], pathname).toBe(
-          organizationId,
-        );
-        expect(
-          [SESSION_REFUSED_FOR_PAGE, SESSION_REFUSED_FOR_PAGE_READ],
-          pathname,
-        ).toContain(response.headers()[SESSION_REFUSED_HEADER]);
+      checkRefusals(refused, { tab: "document", postReads });
+      for (const { response, body, document } of refused) {
+        const { pathname } = new URL(response.url());
         const answer = await body;
         if (answer.type === "read") {
           expect(JSON.parse(answer.text), pathname).toMatchObject({
@@ -394,10 +408,6 @@ export const watchPageRefusals = (
             `${pathname}: unread on the document that sent it`,
           ).toBeGreaterThan(document);
         }
-        const key = `${organizationId}:${pathname}`;
-        const count = (counts.get(key) ?? 0) + 1;
-        expect(count, pathname).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
-        counts.set(key, count);
         await markPageRefusal(consoleErrors, response.url());
       }
     },
