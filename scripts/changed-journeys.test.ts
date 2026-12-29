@@ -246,6 +246,13 @@ describe("changed-journeys.yml", () => {
       "Upload the traces",
       "Upload server logs",
     ]);
+    const ownNames = new Set(own?.steps?.map(({ name }) => name));
+    expect([...nightly.keys()].filter((name) => !ownNames.has(name))).toEqual([
+      "Run the journeys",
+      "Upload the journey report",
+      "Run the failed journeys a second time",
+      "Upload the second run's report",
+    ]);
     expect(own?.permissions).toEqual(night?.permissions);
   });
 
