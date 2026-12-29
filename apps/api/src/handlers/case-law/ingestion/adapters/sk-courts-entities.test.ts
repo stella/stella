@@ -207,24 +207,26 @@ describe("Slovak court display text decodes publisher entities to stable text", 
       skCourtsAdapter.reparseStoredRaw ?? panic("SK courts replay required");
     const first = await replayStored(captured);
     const second = await replayStored(captured);
-    expect(first).toMatchObject({
-      type: "parsed",
-      result: {
-        ...original,
-        fulltext: expect.stringContaining("Stored decision text."),
-        documentAst: expect.objectContaining({
-          blocks: expect.arrayContaining([
-            expect.objectContaining({ plainText: "Stored decision text." }),
-          ]),
-        }),
-        sections: expect.arrayContaining([
-          expect.objectContaining({
-            text: expect.stringContaining("Stored decision text."),
+    expect(first).toEqual(
+      expect.objectContaining({
+        type: "parsed",
+        result: expect.objectContaining({
+          ...original,
+          fulltext: expect.stringContaining("Stored decision text."),
+          documentAst: expect.objectContaining({
+            blocks: expect.arrayContaining([
+              expect.objectContaining({ plainText: "Stored decision text." }),
+            ]),
           }),
-        ]),
-        sourceRaw: new TextDecoder().decode(captured.raw),
-      },
-    });
+          sections: expect.arrayContaining([
+            expect.objectContaining({
+              text: expect.stringContaining("Stored decision text."),
+            }),
+          ]),
+          sourceRaw: new TextDecoder().decode(captured.raw),
+        }),
+      }),
+    );
     expect(second).toEqual(first);
     if (first.type !== "parsed") {
       panic("Captured decision must replay");
