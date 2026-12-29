@@ -416,6 +416,7 @@ export const FAILURE_TAGS = [
   "LocalModuleLoadError",
   "LocalRunOutputRefused",
   "LocalRunSteerUnknown",
+  "LocalRunWebSearchRuleMissing",
   "LocalizedAppError",
   "LocationMapCountryUnresolvedError",
   "LoopbackCallbackError",

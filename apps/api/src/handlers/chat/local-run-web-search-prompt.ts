@@ -2,8 +2,8 @@ import { TaggedError } from "better-result";
 
 import type { ChatLocalRunWebSearch } from "@stll/api-contract/chat-run-target";
 
-import { captureError } from "@/api/lib/analytics/capture";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 /**
  * What the agent is told about its own web search, which follows the
@@ -21,6 +21,11 @@ export const LOCAL_RUN_WEB_SEARCH = {
 class LocalRunWebSearchRuleMissing extends TaggedError(
   "LocalRunWebSearchRuleMissing",
 )<{ message: string }> {}
+
+const WEB_SEARCH_RULE_MISSING = failureSink({
+  event: "chat.local_run.web_search_rule_missing",
+  expected: [],
+});
 
 /**
  * The instructions with the web search the run really has. A turn's prompt is
@@ -45,14 +50,14 @@ export const instructionsWithWebSearch = ({
     return instructions;
   }
   if (!instructions.includes(LOCAL_RUN_WEB_SEARCH[written])) {
-    captureError(
+    observeFailure(
       new LocalRunWebSearchRuleMissing({
         message: "A local run's instructions lack their web search rule",
       }),
-      handlerErrorContext("chat.instructionsWithWebSearch.rule_missing", {
-        now,
-        written,
-      }),
+      {
+        sink: WEB_SEARCH_RULE_MISSING,
+        ctx: { mode: `${written} to ${now}` },
+      },
     );
     return instructions;
   }

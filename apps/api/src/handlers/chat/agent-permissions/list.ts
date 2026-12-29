@@ -15,7 +15,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readLocalRunSettingsOnTx } from "@/api/lib/chat/local-run-settings";
 
 const config = {
-  effect: "unverified",
+  effect: "read",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
