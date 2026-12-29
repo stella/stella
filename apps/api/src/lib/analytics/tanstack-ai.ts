@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/ai-config";
 import {
   classifyAIBoundaryFailure,
+  classifyAIError,
   isAnticipatedAIFailure,
   providerErrorBody,
   providerStatusFields,
@@ -42,6 +43,7 @@ import {
   deadlineCutOf,
   ModelRunError,
 } from "@/api/lib/errors/provider-call-error";
+import { kindWithProviderSetup } from "@/api/lib/errors/provider-call-failure";
 import {
   bindFailureToRequest,
   failureCauses,
@@ -54,6 +56,7 @@ import {
   unsentProviderRequest,
   type UnsentRequestEnd,
 } from "@/api/lib/errors/provider-request";
+import { createProviderDiagnostic } from "@/api/lib/errors/redacted-provider-diagnostic";
 import {
   AIGenerationCancelledError,
   HandlerError,
@@ -1155,7 +1158,18 @@ const createFamilyMember = (
     // without it an `unknown` kind is indistinguishable between the two.
     // The AI boundary: naming the failure also classifies it for the shadow
     // grade the record carries.
-    const kind = classifyAIBoundaryFailure(error);
+    const kind = classifyAIBoundaryFailure(
+      error,
+      kindWithProviderSetup(
+        classifyAIError(error),
+        resolvedModelInfo === null
+          ? undefined
+          : createProviderDiagnostic({
+              model: resolvedModelInfo,
+              evidence: error,
+            }),
+      ),
+    );
     const providerStatus = providerStatusFields(error)["error.provider.status"];
     // A failure caught outside the run (a caller's own catch) has no run
     // state; a refused finish carries the finish on the error instead.

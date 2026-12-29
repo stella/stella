@@ -28,7 +28,8 @@ import { cn } from "@stll/ui/utils";
 import { openCaseLawDecision } from "@/components/chat/case-law-open";
 import { openEntityInInspector } from "@/components/chat/entity-open";
 import { skillRefDestination } from "@/components/chat/skill-ref-link";
-import { CHIP_ICON_CLASS } from "@/components/chip-scale";
+import { CHIP_ICON_CLASS, CHIP_TILE_CLASS } from "@/components/chip-scale";
+import type { ChipScale } from "@/components/chip-scale";
 import { InlinePill } from "@/components/inline-pill";
 import { toRequestedFileTab } from "@/components/inspector/open-entities.logic";
 import { taskLocation } from "@/components/inspector/task-link";
@@ -96,8 +97,6 @@ export const ReferenceRenderScope = ({
 
 export const useReferenceRenderWorkspaceId = (): string | undefined =>
   use(ReferenceRenderContext);
-
-const GLYPH_CLASS = CHIP_ICON_CLASS;
 
 const toLiveFact = <TData, TValue>(
   query: { data: TData | undefined; isError: boolean; isPending: boolean },
@@ -277,11 +276,15 @@ export const SkillReferenceIconContext = createContext<
 const ReferenceGlyphIcon = ({
   glyph,
   matter,
+  size,
 }: {
   glyph: ReferenceGlyph;
   matter: ReferenceMatterColor;
+  size: ChipScale;
 }) => {
   const skillIconOf = use(SkillReferenceIconContext);
+  const iconClass = CHIP_ICON_CLASS[size];
+  const tileClass = CHIP_TILE_CLASS[size];
   switch (glyph.type) {
     case "entity":
       // The wrapper carries the matter colour; a monochrome kind glyph
@@ -291,13 +294,13 @@ const ReferenceGlyphIcon = ({
           className="inline-flex shrink-0"
           style={{ color: matterCssColor(matter) }}
         >
-          <EntityIcon className={GLYPH_CLASS} source={glyph.source} />
+          <EntityIcon className={iconClass} source={glyph.source} />
         </span>
       );
     case "matter":
       return (
         <MatterIcon
-          className={GLYPH_CLASS}
+          className={iconClass}
           matter={{
             id: glyph.id,
             color: matter.type === "resolved" ? matter.color : null,
@@ -306,28 +309,33 @@ const ReferenceGlyphIcon = ({
         />
       );
     case "decision":
-      return <LandmarkIcon className={GLYPH_CLASS} />;
+      return <LandmarkIcon className={iconClass} />;
     case "skill":
       return (
-        <SkillMark icon={skillIconOf({ skillName: glyph.slug })} size={16} />
+        <SkillMark
+          className={cn(size === "text" && tileClass)}
+          icon={skillIconOf({ skillName: glyph.slug })}
+          size={size === "text" ? "prose" : 16}
+        />
       );
     case "corpus":
       return glyph.corpus === "case_law" ? (
-        <LandmarkIcon className={GLYPH_CLASS} />
+        <LandmarkIcon className={iconClass} />
       ) : (
-        <LibraryIcon className={GLYPH_CLASS} />
+        <LibraryIcon className={iconClass} />
       );
     case "registry":
-      return <BusinessRegistryIcon className={GLYPH_CLASS} />;
+      return <BusinessRegistryIcon className={iconClass} />;
     case "connector":
-      return <PlugIcon className={GLYPH_CLASS} />;
+      return <PlugIcon className={iconClass} />;
     case "user":
       return (
         <UserIdentityAvatar
-          className="text-3xs size-4 shrink-0"
+          className={cn(tileClass, size === "row" && "text-3xs")}
           deleted={glyph.deleted}
           image={glyph.image}
           name={glyph.name}
+          size={size === "text" ? "prose" : undefined}
         />
       );
     default:
@@ -346,6 +354,7 @@ type ReferenceChipViewProps = {
   plain?: boolean | undefined;
   onActivate?: ComponentProps<typeof InlinePill>["onActivate"];
   selected?: boolean | undefined;
+  size: ChipScale;
   referenceType: ChatReference["type"];
 };
 
@@ -357,6 +366,7 @@ const ReferenceChipView = ({
   plain,
   onActivate,
   selected = false,
+  size,
   referenceType,
 }: ReferenceChipViewProps) => {
   // `bdi`: a Latin file name or docket inside RTL prose keeps its own order.
@@ -382,14 +392,19 @@ const ReferenceChipView = ({
 
       leadingIcon={
         interactive && visual.glyph.type === "skill" ? (
-          <SkillIcon className={GLYPH_CLASS} />
+          <SkillIcon className={CHIP_ICON_CLASS[size]} />
         ) : (
           hasGlyph && (
-            <ReferenceGlyphIcon glyph={visual.glyph} matter={visual.matter} />
+            <ReferenceGlyphIcon
+              glyph={visual.glyph}
+              matter={visual.matter}
+              size={size}
+            />
           )
         )
       }
       onActivate={onActivate}
+      size={size}
       // Static chips belong to an editor or containing control. Their
       // truncated label keeps its own hint without adding a focus target.
       title={
@@ -507,12 +522,14 @@ type ReferenceChipProps = {
   reference: ChatReference;
   labelContent?: ReactNode;
   selected?: boolean | undefined;
+  size?: ChipScale | undefined;
 };
 
 const StaticReferenceChip = ({
   reference,
   labelContent,
   selected,
+  size = "text",
 }: ReferenceChipProps) => {
   const facts = useReferenceFacts(reference);
   return (
@@ -521,6 +538,7 @@ const StaticReferenceChip = ({
       labelContent={labelContent}
       referenceType={reference.type}
       selected={selected}
+      size={size}
       visual={resolveReferenceVisual(reference, facts)}
     />
   );
@@ -688,7 +706,7 @@ export const ContactReferenceChip = ({
           <ContactMark
             name={contact.data.displayName}
             type={contact.data.type}
-            className={GLYPH_CLASS}
+            className={CHIP_ICON_CLASS.text}
           />
         }
         truncate
@@ -704,7 +722,12 @@ type MatterChipProps = ReferenceChipProps & {
 };
 
 // Only missing names subscribe to the archived list.
-const MatterChip = ({ reference, labelContent, selected }: MatterChipProps) => {
+const MatterChip = ({
+  reference,
+  labelContent,
+  selected,
+  size = "text",
+}: MatterChipProps) => {
   const router = useRouter();
   const { fact, owner, checkArchive } = useReferenceMatter(reference.matterId);
   const client = useQueryClient();
@@ -782,6 +805,7 @@ const MatterChip = ({ reference, labelContent, selected }: MatterChipProps) => {
           onActivate={(event) => activate(event.currentTarget)}
           referenceType="matter"
           selected={selected}
+          size={size}
           visual={resolveReferenceVisual(reference, {
             matter: matter ? { status: "resolved", value: matter } : fact,
             entity: { status: "missing" },
@@ -798,6 +822,7 @@ const InteractiveReferenceChip = ({
   reference,
   labelContent,
   selected,
+  size = "text",
 }: ReferenceChipProps) => {
   const facts = useReferenceFacts(reference);
   const onActivate = useReferenceActivation(reference);
@@ -816,6 +841,7 @@ const InteractiveReferenceChip = ({
       onActivate={destination?.open ?? onActivate}
       referenceType={reference.type}
       selected={selected}
+      size={size}
       visual={visual}
     />
   );
@@ -838,6 +864,7 @@ const InteractiveReferenceChip = ({
           labelContent={labelContent}
           referenceType={reference.type}
           selected={selected}
+          size={size}
           visual={visual}
         />
       );
@@ -878,14 +905,14 @@ export const ReferenceChip = ({
  * open, so it never takes a click. The caller passes the translated label.
  */
 export const AllMattersChip = ({ label }: { label: string }) => (
-  <InlinePill leadingIcon={<AllMattersIcon />} truncate>
+  <InlinePill leadingIcon={<AllMattersIcon />} size="row" truncate>
     <bdi>{label}</bdi>
   </InlinePill>
 );
 
 /** The "All matters" glyph, for a list of references in its own shell. */
 export const AllMattersIcon = () => (
-  <MatterIcon className={GLYPH_CLASS} variant="all" />
+  <MatterIcon className={CHIP_ICON_CLASS.row} variant="all" />
 );
 
 /**
@@ -896,7 +923,11 @@ export const ReferenceIcon = ({ reference }: { reference: ChatReference }) => {
   const facts = useReferenceFacts(reference);
   const visual = resolveReferenceVisual(reference, facts);
   return visual.type === "chip" ? (
-    <ReferenceGlyphIcon glyph={visual.glyph} matter={visual.matter} />
+    <ReferenceGlyphIcon
+      glyph={visual.glyph}
+      matter={visual.matter}
+      size="row"
+    />
   ) : null;
 };
 
@@ -906,13 +937,20 @@ export const ReferenceIcon = ({ reference }: { reference: ChatReference }) => {
  * so a cited file looks like that file in the source tray. Decorative: the
  * chip's label names the source.
  */
-export const ReferenceFileTypeIcon = ({ mimeType }: { mimeType: string }) => (
+export const ReferenceFileTypeIcon = ({
+  mimeType,
+  size = "text",
+}: {
+  mimeType: string;
+  size?: ChipScale;
+}) => (
   <ReferenceGlyphIcon
     glyph={{
       type: "entity",
       source: { type: "resolved", kind: "document", mimeType },
     }}
     matter={{ type: "none" }}
+    size={size}
   />
 );
 

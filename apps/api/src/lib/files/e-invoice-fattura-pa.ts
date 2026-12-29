@@ -1,18 +1,17 @@
 import type { EInvoice } from "@stll/api-contract/e-invoice";
-
 import {
   addressLines,
   at,
-  attributeOf,
   capLines,
   childrenOf,
+  invoiceAttribute,
+  type InvoiceXmlNode,
   joined,
   type ParsedEInvoice,
   statedValues,
   textAt,
   textOf,
-} from "@/api/lib/files/e-invoice-nodes";
-import type { DocumentXmlNode } from "@/api/lib/files/xml-document-package";
+} from "@stll/invoicing/e-invoice-nodes";
 
 // FatturaPA 1.2.x ordinary invoice ("Specifiche tecniche del formato
 // FatturaPA", Agenzia delle Entrate). One header names the parties; each
@@ -45,7 +44,7 @@ const documentTypeOf = (code: string | null): EInvoice["documentType"] => {
   }
 };
 
-const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
+const party = (node: InvoiceXmlNode | undefined): EInvoice["seller"] => {
   const details = at(node, "DatiAnagrafici");
   const registry = at(details, "Anagrafica");
   const office = at(node, "Sede");
@@ -87,7 +86,7 @@ const party = (node: DocumentXmlNode | undefined): EInvoice["seller"] => {
   };
 };
 
-export const readFatturaPaInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
+export const readFatturaPaInvoice = (root: InvoiceXmlNode): ParsedEInvoice => {
   const header = at(root, "FatturaElettronicaHeader");
   const seller = party(at(header, "CedentePrestatore"));
   const buyer = party(at(header, "CessionarioCommittente"));
@@ -156,7 +155,7 @@ export const readFatturaPaInvoice = (root: DocumentXmlNode): ParsedEInvoice => {
     };
   });
   return {
-    version: attributeOf(root, "versione"),
+    version: invoiceAttribute(root, "versione"),
     invoices,
     embedded: bodies.flatMap((body) =>
       childrenOf(body, "Allegati").flatMap((attachment) => {

@@ -30,7 +30,11 @@ export type DocumentRecoverySnapshot = { edits: RecoveryEdit[], unassigned: bool
 
 export type LinkAccountRequest = { apiBaseUrl: string, credential: DesktopAccountCredential, };
 
-export type LinkedAccountSnapshot = { email: string, name: string | null, verifiedAt: string, };
+export type LinkedAccountSnapshot = {
+/**
+ * Display only. Older saved links have no organization label.
+ */
+organizationName?: string, email: string, name: string | null, verifiedAt: string, };
 
 export type OpenFileRemoteSession = { baseVersionNumber: number, downloadUrl: string, fileType: DesktopEditFileType, fileName: string, lastCheckpointAt: string | null,
 /**

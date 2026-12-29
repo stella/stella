@@ -11,6 +11,8 @@ export type AutosaveStatus =
   | "pending"
   | "syncing"
   | "failed"
+  /** Not saved: the organization's plan has no room for the draft. */
+  | "storageFull"
   /** The document lacks the text; the server keeps it as a copy. */
   | "kept";
 

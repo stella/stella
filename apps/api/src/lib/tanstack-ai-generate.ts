@@ -117,6 +117,7 @@ import {
 import type { ModelRunFinish } from "@/api/lib/errors/provider-call-error";
 import {
   createProviderCallError,
+  kindWithProviderSetup,
   providerFailureKind,
   providerRequestIdFrom,
 } from "@/api/lib/errors/provider-call-failure";
@@ -132,6 +133,7 @@ import {
   withProviderRequest,
 } from "@/api/lib/errors/provider-request";
 import { providerRetryDelay } from "@/api/lib/errors/provider-retry-policy";
+import { createProviderDiagnostic } from "@/api/lib/errors/redacted-provider-diagnostic";
 import {
   AIGenerationCancelledError,
   ChatEmptyCompletionError,
@@ -1736,7 +1738,10 @@ const recoveredProviderStatus = ({
     body === undefined
       ? error
       : { cause: body, requestId: providerRequestIdFrom(error) };
-  const kind = providerFailureKind(evidence);
+  const kind = kindWithProviderSetup(
+    providerFailureKind(evidence),
+    createProviderDiagnostic({ model, evidence }),
+  );
   // An answer that arrived but cannot be used is named from the code the
   // engine or adapter reported, whatever else the chain carries: left to the
   // fallback below it would leave as a bare `ModelRunError` and grade as an

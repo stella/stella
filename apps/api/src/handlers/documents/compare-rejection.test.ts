@@ -15,7 +15,10 @@ import {
 import { logger } from "@/api/lib/observability/logger";
 import * as observation from "@/api/lib/observability/observe-failure";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { customXmlChange } from "@/api/tests/helpers/docx-with-kept-changes";
+import {
+  customXmlChange,
+  docxWithKeptChanges,
+} from "@/api/tests/helpers/docx-with-kept-changes";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
@@ -56,7 +59,7 @@ test.each([false, true])(
     const saved = await FolioDocxReviewer.fromBuffer(result.value.file.bytes);
     expect(saved.getChanges()).toHaveLength(kept ? 1 : 0);
     expect(result.value.unresolved).toEqual(
-      kept ? [expect.objectContaining({ reason: "unsupported" })] : [],
+      kept ? [expect.objectContaining({ type: "unsupported" })] : [],
     );
   },
 );
@@ -325,3 +328,46 @@ test.each([
     }
   },
 );
+
+test.each(["accept", "reject"] as const)(
+  "the saved bytes determine the remaining count after %s",
+  async (resolution) => {
+    const file = await source();
+    const write = spyOn(
+      FolioDocxReviewer.prototype,
+      "toBuffer",
+    ).mockResolvedValue(file.bytes);
+    try {
+      const output = await resolveScannedTrackedChanges(file, resolution);
+      if (Result.isError(output)) {
+        throw output.error;
+      }
+      expect(output.value.unresolved).toHaveLength(2);
+    } finally {
+      write.mockRestore();
+    }
+  },
+);
+
+// folio PR #5153: drop this specific regression case when the engine
+// removes the last unreferenced note together with its rejected reference.
+test("rejection counts the insertion left in the saved last footnote", async () => {
+  const bytes = await docxWithKeptChanges({
+    term: "May",
+    keptChanges: false,
+    insertedFootnote: true,
+  });
+  const initial = await FolioDocxReviewer.fromBuffer(bytes);
+  expect(initial.rejectAll()).toMatchObject({ resolved: 3, skipped: [] });
+  expect(initial.getChanges()).toHaveLength(0);
+  const output = await resolveScannedTrackedChanges(
+    testScannedFile({ mimeType: DOCX_MIME_TYPE, bytes }),
+    "reject",
+  );
+  if (Result.isError(output)) {
+    throw output.error;
+  }
+  expect(output.value.unresolved).toMatchObject([
+    { type: "insertion", part: { type: "story", story: { type: "footnote" } } },
+  ]);
+});

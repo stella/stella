@@ -1,6 +1,6 @@
 import { Stack, ThemeProvider, useRouter, useSegments } from "expo-router";
 import type { Href } from "expo-router";
-import { Platform } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -9,6 +9,7 @@ import { ActiveChatRunsProvider } from "@/components/active-chat-runs";
 import { stopActiveTurn } from "@/components/active-turn-stop";
 import { ChangesProvider } from "@/components/changes";
 import { DeviceLockGate } from "@/components/device-lock-gate";
+import { HeaderEdge } from "@/components/header-edge";
 import {
   HeaderSearchProvider,
   useHeaderSearch,
@@ -119,7 +120,23 @@ const Screens = () => {
   return (
     <ThemeProvider value={navigationTheme}>
       <KeyCommands commands={shortcuts.commands} onCommand={shortcuts.run}>
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack
+          screenLayout={({ children, options }) => (
+            <HeaderEdge
+              color={
+                // A bar with a line under it has an edge of its own.
+                options.headerShown === true &&
+                options.headerTransparent !== true &&
+                options.headerShadowVisible === false
+                  ? StyleSheet.flatten(options.headerStyle)?.backgroundColor
+                  : undefined
+              }
+            >
+              {children}
+            </HeaderEdge>
+          )}
+          screenOptions={{ headerShown: false }}
+        >
           <Stack.Protected guard={signedIn}>
             <Stack.Screen
               name="(tabs)"

@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Merged into the app's manifest, beside `withAndroidDataOnPhone` in app.config.ts. -->
+  <application
+    android:dataExtractionRules="@xml/stella_data_extraction_rules"
+    android:fullBackupContent="@xml/stella_backup_rules" />
+</manifest>

@@ -77,14 +77,28 @@ test(
               return await Promise.resolve(deleteSucceeded);
             },
           });
-          expect(Result.isOk(cleanup)).toBe(true);
-          expect(deletes).toBe(
-            published || writeState === "never-written" ? 0 : 1,
-          );
           const rows = await db
             .select()
             .from(bufferObjectCleanupIntents)
             .where(eq(bufferObjectCleanupIntents.id, intentId));
+          // No writer ever holds the record of a replaced draft: claiming one
+          // is refused, and the object stays with the cleanup.
+          if (
+            !published &&
+            status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.REPLACED_DRAFT
+          ) {
+            expect(Result.isError(cleanup)).toBe(true);
+            expect(deletes).toBe(0);
+            expect(rows.map((row) => row.status)).toEqual([status]);
+            await db
+              .delete(bufferObjectCleanupIntents)
+              .where(eq(bufferObjectCleanupIntents.id, intentId));
+            return;
+          }
+          expect(Result.isOk(cleanup)).toBe(true);
+          expect(deletes).toBe(
+            published || writeState === "never-written" ? 0 : 1,
+          );
           const needsRecovery =
             !published &&
             writeState !== "never-written" &&
