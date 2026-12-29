@@ -9,7 +9,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { findUnscannedClassPackages } from "./check-tailwind-sources.ts";
+import {
+  findUnscannedClassModules,
+  findUnscannedClassPackages,
+} from "./check-tailwind-sources.ts";
 
 const roots: string[] = [];
 
@@ -107,4 +110,56 @@ test.each([
   ["a commented-out detection", "; /* source(none) */", `@source "${BUTTON}";`],
 ])("%s still answers for the whole app", (_case, detection, css) => {
   expect(unscanned(css, detection)).toContain("nested-ui");
+});
+
+// A component whose classes live in `button.classes.ts`, beside a type-only
+// import and a module that draws nothing.
+const unscannedModules = async (css: string) => {
+  const { root, entry } = makeRepo(css);
+  const files = {
+    "button.view.tsx": [
+      'import { box } from "./button.classes";',
+      'import type { Look } from "./look";',
+      'import { rows } from "./rows.js";',
+      'export const view = <div className="p-2" data-look={rows satisfies Look} />;',
+    ],
+    "button.classes.ts": [
+      'export const box = "p-2 border-2 active:opacity-80";',
+    ],
+    "button.test.tsx": ['import { box } from "./button.classes";'],
+    "look.ts": ['export type Look = "size-12" | number;'],
+    "rows.ts": ['export const rows = "not-a-class".length;'],
+  };
+  const dir = path.join(root, "packages/ui/src");
+  mkdirSync(dir, { recursive: true });
+  for (const [name, lines] of Object.entries(files)) {
+    writeFileSync(path.join(dir, name), lines.join("\n"));
+  }
+  return await findUnscannedClassModules(entry, root);
+};
+
+test("what only a test imports needs no @source", async () => {
+  expect(
+    await unscannedModules('@source "../../../packages/ui/src/*.test.tsx";'),
+  ).toEqual([]);
+});
+
+const VIEWS = '@source "../../../packages/ui/src/*.view.tsx";';
+
+test("reports a module of classes that a scanned component imports", async () => {
+  const findings = await unscannedModules(VIEWS);
+  expect(findings.map(({ dependency }) => dependency)).toEqual([
+    "packages/ui/src/button.classes.ts",
+  ]);
+  expect(findings.at(0)?.message).toContain(": border-2 active:opacity-80.");
+});
+
+test.each([
+  [
+    "its own @source",
+    `${VIEWS}\n@source "../../../packages/ui/src/*.classes.ts";`,
+  ],
+  ["its folder", '@source "../../../packages/ui/src";'],
+])("a module of classes is scanned by %s", async (_case, css) => {
+  expect(await unscannedModules(css)).toEqual([]);
 });

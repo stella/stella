@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/mobile-share-journey.yml"
       - "apps/mobile/app.config.ts"
+      - "apps/mobile/global.css"
       - "apps/mobile/metro.config.cjs"
       - "apps/mobile/package.json"
       - "apps/mobile/scripts/share-journey/**"

@@ -14,12 +14,18 @@
 // dependencies, following only through class-shipping packages, needs an
 // `@source` whose path lies inside the package.
 //
+// Scanning part of a package is not enough either: a scanned component may keep
+// its class names in a module beside it. A file that a scanned file imports by
+// a relative path has to be scanned too when it holds a utility that no scanned
+// file holds.
+//
 // A stylesheet that turns detection off (`source(none)`) and names its sources
 // file by file belongs to a page drawn from exactly those files, not to the
 // app, so the app's dependencies are not its own.
 
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { compile } from "tailwindcss";
 import * as v from "valibot";
 
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
@@ -102,24 +108,26 @@ const shipsClasses = (pkg: PackageJson): boolean =>
     ...Object.keys(pkg.peerDependencies ?? {}),
   ].some((dep) => CLASS_SIGNALS.has(dep));
 
-/** The absolute directory each `@source` scans, before its first glob. */
-/** `@source not "…"` excludes files, so it names no root. */
-export const readSourceRoots = (entryFile: string, css: string): string[] =>
+/** Each `@source`'s path; `@source not "…"` excludes files, so it has none. */
+const sourceArguments = (css: string): string[] =>
   css
     .split("\n")
     .map((line) => directiveArgument(line, "@source"))
-    .filter((source): source is string => source !== undefined)
-    .map((source) => {
-      const segments = source.split("/");
-      const firstGlob = segments.findIndex((part) =>
-        GLOB_CHARACTERS.some((character) => part.includes(character)),
-      );
-      const staticPart =
-        firstGlob === -1 ? segments : segments.slice(0, firstGlob);
-      return realpathOrSelf(
-        path.resolve(path.dirname(entryFile), staticPart.join("/")),
-      );
-    });
+    .filter((source): source is string => source !== undefined);
+
+/** The absolute directory each `@source` scans, before its first glob. */
+export const readSourceRoots = (entryFile: string, css: string): string[] =>
+  sourceArguments(css).map((source) => {
+    const segments = source.split("/");
+    const firstGlob = segments.findIndex((part) =>
+      GLOB_CHARACTERS.some((character) => part.includes(character)),
+    );
+    const staticPart =
+      firstGlob === -1 ? segments : segments.slice(0, firstGlob);
+    return realpathOrSelf(
+      path.resolve(path.dirname(entryFile), staticPart.join("/")),
+    );
+  });
 
 const isFile = (file: string): boolean =>
   statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
@@ -200,6 +208,113 @@ export const findUnscannedClassPackages = (
     }));
 };
 
+const MODULE = /\.tsx?$/u;
+
+/** Tests and their fixtures: an app renders none of what they import. */
+const TEST_MODULE = /\.(?:fixture|spec|test)\.tsx?$/u;
+
+/** The TypeScript files the `@source`s name: a file, a folder or a glob. */
+const scannedModules = (entryFile: string, css: string): Set<string> => {
+  const cwd = path.dirname(entryFile);
+  return new Set(
+    sourceArguments(css).flatMap((source) => {
+      const target = statSync(path.resolve(cwd, source), {
+        throwIfNoEntry: false,
+      });
+      const pattern = target?.isDirectory() ? `${source}/**/*` : source;
+      return [...new Bun.Glob(pattern).scanSync({ absolute: true, cwd })]
+        .map((file) => path.normalize(file))
+        .filter((file) => MODULE.test(file));
+    }),
+  );
+};
+
+const transpilers = {
+  // A generic arrow (`<T>(value: T) => …`) reads as markup under `tsx`.
+  ts: new Bun.Transpiler({ loader: "ts" }),
+  tsx: new Bun.Transpiler({ loader: "tsx" }),
+};
+
+/** The modules `file` imports by a relative path, type-only imports aside. */
+const relativeImports = (file: string): string[] =>
+  transpilers[file.endsWith(".tsx") ? "tsx" : "ts"]
+    .scanImports(readFileSync(file, "utf-8"))
+    .filter(({ path: specifier }) => specifier.startsWith("."))
+    .flatMap(({ path: specifier }) => {
+      const target = path
+        .resolve(path.dirname(file), specifier)
+        .replace(/\.js$/u, "");
+      return [target, `${target}.ts`, `${target}.tsx`]
+        .filter((candidate) => MODULE.test(candidate) && isFile(candidate))
+        .slice(0, 1);
+    });
+
+/** What may be a utility. A lone word (`fixed`, `table`) is mostly code. */
+const classCandidates = (file: string): string[] =>
+  readFileSync(file, "utf-8")
+    .split(/[\s"'`]+/u)
+    .filter((token) => /^-?[a-z][^;=]*[-:]./u.test(token));
+
+/** Tailwind's own utilities; an app's theme adds only names to them. */
+const DEFAULT_UTILITIES = `${readFileSync(
+  path.join(ROOT, "node_modules/tailwindcss/theme.css"),
+  "utf-8",
+)}\n@tailwind utilities;`;
+
+/** The candidates Tailwind draws something for. */
+const utilitiesAmong = async (candidates: Set<string>): Promise<string[]> => {
+  const { build } = await compile(DEFAULT_UTILITIES);
+  let drawn = build([]);
+  return [...candidates].filter((candidate) => {
+    const before = drawn;
+    drawn = build([candidate]);
+    return drawn !== before;
+  });
+};
+
+/** Files that scanned files import and that hold utilities no scan finds. */
+export const findUnscannedClassModules = async (
+  entryFile: string,
+  root: string,
+): Promise<TailwindSourceFinding[]> => {
+  const css = readFileSync(entryFile, "utf-8");
+  if (namesEveryFile(entryFile, css)) {
+    return [];
+  }
+  const scanned = scannedModules(entryFile, css);
+  const known = new Set([...scanned].flatMap(classCandidates));
+  // A set also visits what is added while it is walked.
+  const reached = new Set(
+    [...scanned].filter((file) => !TEST_MODULE.test(file)),
+  );
+  for (const file of reached) {
+    for (const imported of relativeImports(file)) {
+      reached.add(imported);
+    }
+  }
+  const entry = repoRelativePath(root, entryFile);
+  const findings = await Promise.all(
+    [...reached]
+      .filter((file) => !scanned.has(file))
+      .map(async (file) => {
+        const missing = await utilitiesAmong(
+          new Set(classCandidates(file).filter((name) => !known.has(name))),
+        );
+        const dependency = repoRelativePath(root, file);
+        return missing.length === 0
+          ? []
+          : [
+              {
+                entry,
+                dependency,
+                message: `a scanned file imports it but no @source in ${entry} scans it, so these classes draw nothing: ${missing.join(" ")}. Add an @source for it.`,
+              },
+            ];
+      }),
+  );
+  return findings.flat();
+};
+
 const tailwindEntries = (root: string): string[] =>
   trackedPaths(root, { pathspecs: ["apps/**/*.css"] })
     .map((file) => path.join(root, file))
@@ -210,9 +325,14 @@ const tailwindEntries = (root: string): string[] =>
     );
 
 if (import.meta.main) {
-  const findings = tailwindEntries(ROOT).flatMap((entry) =>
-    findUnscannedClassPackages(entry, ROOT),
+  const entries = tailwindEntries(ROOT);
+  const modules = await Promise.all(
+    entries.map(async (entry) => await findUnscannedClassModules(entry, ROOT)),
   );
+  const findings = [
+    ...entries.flatMap((entry) => findUnscannedClassPackages(entry, ROOT)),
+    ...modules.flat(),
+  ];
   for (const { entry, dependency, message } of findings) {
     process.stderr.write(`${entry}: ${dependency}: ${message}\n`);
   }
@@ -220,7 +340,7 @@ if (import.meta.main) {
     process.exitCode = 1;
   } else {
     process.stdout.write(
-      "Tailwind sources: every class-shipping dependency is scanned.\n",
+      "Tailwind sources: every class-shipping dependency and module is scanned.\n",
     );
   }
 }
