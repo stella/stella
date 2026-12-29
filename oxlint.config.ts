@@ -2142,7 +2142,6 @@ const config = {
     // Changed lines only until its rollout in scripts/guard-rollouts ends.
     "third-party-notices/third-party-notices": "error",
     "no-unsafe-inner-html/no-unsafe-inner-html": "error",
-    "no-static-devtools-import/no-static-devtools-import": "error",
     "no-static-catalogue-route-import/no-static-catalogue-route-import": [
       "error",
       {
@@ -2668,7 +2667,6 @@ const config = {
     "./.oxlint-plugins/public-site-links.ts",
     "./.oxlint-plugins/no-hover-only-reveal.ts",
     "./.oxlint-plugins/no-imported-class-constant.ts",
-    "./.oxlint-plugins/no-static-devtools-import.ts",
     "./.oxlint-plugins/no-static-catalogue-route-import.ts",
     "./.oxlint-plugins/require-json-import-attribute.ts",
     "./.oxlint-plugins/require-stable-geometry.ts",
@@ -3856,14 +3854,6 @@ const config = {
             ],
           },
         ],
-      },
-    },
-    {
-      files: [
-        ".oxlint-plugins/__fixtures__/no-static-devtools-import.fixture.tsx",
-      ],
-      rules: {
-        "no-static-devtools-import/no-static-devtools-import": "error",
       },
     },
     {

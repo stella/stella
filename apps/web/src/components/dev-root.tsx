@@ -1,25 +1,26 @@
 import { lazy, Suspense } from "react";
 
-import { useShallow } from "zustand/react/shallow";
-
 import { useMountEffect } from "@stll/ui/effects";
 
 import { installDevPerfBudget } from "@/lib/dev-perf-budget";
 import { useDevStore } from "@/lib/dev-store";
 
-const TanStackDevtoolsRoot = lazy(
-  async () => await import("@/components/tanstack-devtools-root"),
+const ScreenModelPanel = lazy(
+  async () => await import("@/components/dev/screen-model-panel"),
 );
 
 const DevRoot = () => {
   useMountEffect(() => installDevPerfBudget());
-  const [tanstackDevtools, sourceInspector] = useDevStore(
-    useShallow((s) => [s.tanstackDevtools, s.sourceInspector]),
-  );
+  const screenModelPanel = useDevStore((s) => s.screenModelPanel);
 
-  return tanstackDevtools ? (
+  return screenModelPanel ? (
     <Suspense fallback={null}>
-      <TanStackDevtoolsRoot sourceInspector={sourceInspector} />
+      <aside
+        className="bg-background fixed inset-x-0 bottom-0 z-50 h-72 border-t"
+        data-dev-chrome
+      >
+        <ScreenModelPanel />
+      </aside>
     </Suspense>
   ) : null;
 };

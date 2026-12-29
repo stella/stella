@@ -1,5 +1,4 @@
 import tailwindcss from "@tailwindcss/vite";
-import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { panic } from "better-result";
@@ -461,10 +460,6 @@ export default defineConfig(async ({ mode, command }): Promise<UserConfig> => {
     stllRegexSetWasm(),
     serverPackageImportsPlugin(),
     logCapPlugin(),
-    ensurePluginOption(
-      devtools({ consolePiping: { enabled: false } }),
-      "@tanstack/devtools-vite",
-    ),
     versionManifestPlugin(),
     stellaLogoPlugin(),
     devRouteBuildGuard(),

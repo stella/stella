@@ -94,10 +94,8 @@ export const DevSidebarGroup = () => {
   const [clearingCache, setClearingCache] = useState(false);
   const dev = useDevStore(
     useShallow((s) => ({
-      tanstackDevtools: s.tanstackDevtools,
-      setTanstackDevtools: s.setTanstackDevtools,
-      sourceInspector: s.sourceInspector,
-      setSourceInspector: s.setSourceInspector,
+      screenModelPanel: s.screenModelPanel,
+      setScreenModelPanel: s.setScreenModelPanel,
       simulateSlowLoad: s.simulateSlowLoad,
       setSimulateSlowLoad: s.setSimulateSlowLoad,
     })),
@@ -234,18 +232,11 @@ export const DevSidebarGroup = () => {
       </MenuSubTrigger>
       <MenuSubPopup>
         <MenuCheckboxItem
-          checked={dev.tanstackDevtools}
-          onClick={() => dev.setTanstackDevtools(!dev.tanstackDevtools)}
+          checked={dev.screenModelPanel}
+          onClick={() => dev.setScreenModelPanel(!dev.screenModelPanel)}
           variant="switch"
         >
-          TanStack Devtools
-        </MenuCheckboxItem>
-        <MenuCheckboxItem
-          checked={dev.sourceInspector}
-          onClick={() => dev.setSourceInspector(!dev.sourceInspector)}
-          variant="switch"
-        >
-          Source Inspector
+          Screen model
         </MenuCheckboxItem>
         <MenuCheckboxItem
           checked={dev.simulateSlowLoad}

@@ -1,4 +1,4 @@
-import { Resvg } from "@resvg/resvg-js";
+import { Resvg } from "@resvg/resvg-wasm";
 import { describe, expect, test } from "bun:test";
 
 import { cardBackground, renderOgCard } from "./og-card";
@@ -26,9 +26,11 @@ describe("Open Graph card rendering", () => {
   );
 
   for (const direction of ["ltr", "rtl"] as const) {
-    test(`the wordmark and the start of the words stand on clear ground (${direction})`, () => {
+    test(`the wordmark and the start of the words stand on clear ground (${direction})`, async () => {
+      // Drawing the background also loads the renderer used below.
+      const background = await cardBackground(direction);
       const { height, pixels, width } = new Resvg(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><image width="1200" height="630" href="data:image/png;base64,${cardBackground(direction)}"/></svg>`,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><image width="1200" height="630" href="data:image/png;base64,${background}"/></svg>`,
       ).render();
       const clear: number[] = [];
       const glass: number[] = [];

@@ -36,11 +36,7 @@ const EAGER_BOUNDARIES = {
     "@/routes/knowledge/-components/catalogue/catalogue-browser",
     "@/routes/knowledge/-components/catalogue/tool-detail-view",
   ],
-  "components/dev-root.tsx": ["@/components/tanstack-devtools-root"],
-  "routes/_protected.workspaces/$workspaceId/-components/table/table-layout.tsx":
-    [
-      "@/routes/_protected.workspaces/$workspaceId/-components/table/table-devtools",
-    ],
+  "components/dev-root.tsx": ["@/components/dev/screen-model-panel"],
 } as const;
 describe("eager route graph", () => {
   test("keeps route-only feature modules behind lazy imports", () => {

@@ -1,8 +1,9 @@
 import { defineChart } from "@tanstack/charts";
 import { mountChart } from "@tanstack/charts/dom";
 import { treemap } from "@tanstack/charts/hierarchy/treemap";
+import { scaleLinear } from "@tanstack/charts/scales/linear";
+import { scaleOrdinal } from "@tanstack/charts/scales/ordinal";
 import { panic } from "better-result";
-import { scaleLinear, scaleOrdinal } from "d3-scale";
 
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 

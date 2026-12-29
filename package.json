@@ -252,7 +252,6 @@
     "@expo/ws-tunnel/ws": "8.23.2",
     "@google/genai/ws": "8.23.2",
     "@mistralai/mistralai/ws": "8.23.2",
-    "@tanstack/devtools-event-bus/ws": "8.23.2",
     "happy-dom/ws": "8.23.2",
     "openai/ws": "8.23.2",
     "@react-native/dev-middleware/ws": "7.5.15",
@@ -266,8 +265,6 @@
   "packageManager": "bun@1.5.0",
   "catalog": {
     "@anomaly/tear": "0.4.0",
-    "d3-scale": "4.0.3",
-    "@types/d3-scale": "4.0.9",
     "@base-ui/react": "1.10.0",
     "@better-auth/api-key": "1.7.31",
     "@better-auth/cimd": "1.7.31",
@@ -396,7 +393,5 @@
     "@better-auth/cimd@1.7.31": "patches/@better-auth%2Fcimd@1.7.31.patch",
     "valibot@1.6.0": "patches/valibot@1.6.0.patch"
   },
-  "trustedDependencies": [
-    "lefthook"
-  ]
+  "trustedDependencies": []
 }
