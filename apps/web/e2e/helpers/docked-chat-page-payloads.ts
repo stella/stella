@@ -153,6 +153,7 @@ export const dockedChatPagePayloads = ({
     removal: { type: "deletable-draft" },
     workOnRemoval: { type: "freed" },
     replacementIssue: null,
+    draftNumber: null,
     creditNoteReplacement: null,
     sentAt: null,
     paidAt: null,
