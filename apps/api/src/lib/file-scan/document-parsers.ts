@@ -122,15 +122,15 @@ const rejectIndividually = async (file: ScannedFile, failure: Error) => {
   const saved = await openScannedDocxReviewer(output);
   const remaining = saved.getChanges();
   if (remaining.length === 0) {
-    return { file: output, unresolved: [] };
+    return Result.ok({ file: output, unresolved: [] });
   }
   // Ask the engine on a disposable copy which remaining changes are
   // intentionally kept (including locked controls). Never save that probe.
   const { resolved, skipped } = saved.rejectAll();
   if (resolved !== 0 || skipped.length !== remaining.length) {
-    throw failure;
+    return Result.err(failure);
   }
-  return { file: output, unresolved: skipped };
+  return Result.ok({ file: output, unresolved: skipped });
 };
 
 /**
@@ -154,13 +154,19 @@ export const resolveScannedTrackedChanges = async (
       !Panic.is(error) ||
       error.message !== JOINED_INSERTION
     ) {
-      throw error;
+      return Result.err(error);
     }
     logger.warn("document_comparison.individual_rejection");
-    return await rejectIndividually(file, error);
+    // If even the single decisions fail, preserve the original refusal for
+    // the comparison boundary, regardless of which retry step stopped.
+    const retry = await Result.tryPromise({
+      try: async () => await rejectIndividually(file, error),
+      catch: () => error,
+    });
+    return Result.isError(retry) ? Result.err(retry.error) : retry.value;
   }
-  return {
+  return Result.ok({
     file: derivedScannedFile(file, await reviewer.toBuffer()),
     unresolved: result.value.skipped,
-  };
+  });
 };

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Panic, panic, Result } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -8,8 +8,13 @@ import {
 } from "@stll/folio-core/server";
 
 import { compareDocxBuffers } from "@/api/handlers/documents/compare";
-import { resolveScannedTrackedChanges } from "@/api/lib/file-scan/document-parsers";
+import * as capture from "@/api/lib/analytics/capture";
+import {
+  compareScannedDocx,
+  resolveScannedTrackedChanges,
+} from "@/api/lib/file-scan/document-parsers";
 import { logger } from "@/api/lib/observability/logger";
+import { withTimeout } from "@/api/lib/with-timeout";
 import { customXmlChange } from "@/api/tests/helpers/docx-with-kept-changes";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
@@ -45,9 +50,12 @@ test.each([false, true])(
       testScannedFile({ mimeType: DOCX_MIME_TYPE, bytes }),
       "reject",
     );
-    const saved = await FolioDocxReviewer.fromBuffer(result.file.bytes);
+    if (Result.isError(result)) {
+      throw result.error;
+    }
+    const saved = await FolioDocxReviewer.fromBuffer(result.value.file.bytes);
     expect(saved.getChanges()).toHaveLength(kept ? 1 : 0);
-    expect(result.unresolved).toEqual(
+    expect(result.value.unresolved).toEqual(
       kept ? [expect.objectContaining({ reason: "unsupported" })] : [],
     );
   },
@@ -66,7 +74,10 @@ test("a joined insertion is retried from the original input and verified after s
   });
   try {
     const output = await resolveScannedTrackedChanges(file, "reject");
-    const saved = await FolioDocxReviewer.fromBuffer(output.file.bytes);
+    if (Result.isError(output)) {
+      throw output.error;
+    }
+    const saved = await FolioDocxReviewer.fromBuffer(output.value.file.bytes);
     expect(saved.getChanges()).toHaveLength(0);
     expect(
       saved
@@ -94,10 +105,16 @@ test.each([JOIN, "Other failure"])(
   "a failed decision returns the existing comparison guidance for %s",
   async (message) => {
     const file = await source();
+    const original = new Panic({ message });
+    const report = spyOn(capture, "captureError").mockImplementation(
+      () => undefined,
+    );
     const all = spyOn(
       FolioDocxReviewer.prototype,
       "rejectAll",
-    ).mockImplementationOnce(() => panic(message));
+    ).mockImplementationOnce(() => {
+      throw original;
+    });
     const single = spyOn(
       FolioDocxReviewer.prototype,
       "rejectChange",
@@ -116,10 +133,98 @@ test.each([JOIN, "Other failure"])(
         code: "tracked_change_resolution_failed",
         hint: expect.stringContaining("keep"),
       });
+      expect(report.mock.calls[0]?.[0]).toBe(original);
       expect(single).toHaveBeenCalledTimes(message === JOIN ? 2 : 0);
     } finally {
+      report.mockRestore();
       all.mockRestore();
       single.mockRestore();
     }
   },
 );
+
+test("a second engine failure returns the original refusal to the caller", async () => {
+  const file = await source();
+  const original = new Panic({ message: JOIN });
+  const all = spyOn(
+    FolioDocxReviewer.prototype,
+    "rejectAll",
+  ).mockImplementationOnce(() => {
+    throw original;
+  });
+  const single = spyOn(
+    FolioDocxReviewer.prototype,
+    "rejectChange",
+  ).mockImplementationOnce(() => panic("Individual rejection failed"));
+  try {
+    const result = await resolveScannedTrackedChanges(file, "reject");
+    expect(Result.isError(result) && result.error).toBe(original);
+    expect(single).toHaveBeenCalledTimes(1);
+  } finally {
+    single.mockRestore();
+    all.mockRestore();
+  }
+});
+
+test("a refusal is reported before the other input finishes opening", async () => {
+  const file = await source();
+  const original = new Panic({ message: JOIN });
+  const report = spyOn(capture, "captureError").mockImplementation(
+    () => undefined,
+  );
+  const pending = Promise.withResolvers<never>();
+  try {
+    const result = await compareDocxBuffers(
+      {
+        author: "Reviewer",
+        base: { file, trackedChanges: "reject" },
+        target: { file, trackedChanges: "accept" },
+        granularity: "word",
+        mode: "strict",
+        signal: new AbortController().signal,
+        timestamp: "2026-01-01T00:00:00Z",
+      },
+      {
+        compareDocx: compareScannedDocx,
+        withTimeout,
+        applyDisposition: async (_, disposition) =>
+          disposition === "reject"
+            ? Result.err(original)
+            : await pending.promise,
+      },
+    );
+    expect(Result.isError(result) && result.error.code).toBe(
+      "tracked_change_resolution_failed",
+    );
+    expect(report.mock.calls[0]?.[0]).toBe(original);
+  } finally {
+    pending.reject(new Error("Second input stopped"));
+    report.mockRestore();
+  }
+});
+
+test("individual rejection restores a moved sentence once at its original place", async () => {
+  const stamp = 'w:author="Reviewer" w:date="2026-03-04T05:00:01Z"';
+  const move = `<w:p><w:moveFromRangeStart w:id="14" w:name="move1" ${stamp}/><w:moveFrom w:id="15" ${stamp}><w:r><w:t>Moved.</w:t></w:r></w:moveFrom><w:moveFromRangeEnd w:id="14"/></w:p>
+ <w:p><w:r><w:t>Between.</w:t></w:r></w:p>
+ <w:p><w:moveToRangeStart w:id="16" w:name="move1" ${stamp}/><w:moveTo w:id="17" ${stamp}><w:r><w:t>Moved.</w:t></w:r></w:moveTo><w:moveToRangeEnd w:id="16"/></w:p>`;
+  const bytes = new Uint8Array(await minimalDocx(joined + move)).buffer;
+  const initial = await FolioDocxReviewer.fromBuffer(bytes);
+  expect(() => initial.rejectAll()).toThrow(JOIN);
+  const result = await resolveScannedTrackedChanges(
+    testScannedFile({ mimeType: DOCX_MIME_TYPE, bytes }),
+    "reject",
+  );
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  const saved = await FolioDocxReviewer.fromBuffer(result.value.file.bytes);
+  expect(saved.getChanges()).toHaveLength(0);
+  expect(
+    saved
+      .snapshot()
+      .blocks.filter(isFolioAIContentBlock)
+      .map((block) => block.text)
+      .join(""),
+  ).toBe("Moved.Between.");
+});

@@ -352,17 +352,20 @@ type PreparedSide = { file: ScannedFile; unresolvedCount: number };
 const applyDisposition = async (
   file: ScannedFile,
   disposition: TrackedChangeDisposition,
-): Promise<PreparedSide> => {
+): Promise<Result<PreparedSide, unknown>> => {
   switch (disposition) {
     case "keep":
-      return { file, unresolvedCount: 0 };
+      return Result.ok({ file, unresolvedCount: 0 });
     case "accept":
     case "reject": {
       const resolved = await resolveScannedTrackedChanges(file, disposition);
-      return {
-        file: resolved.file,
-        unresolvedCount: resolved.unresolved.length,
-      };
+      if (Result.isError(resolved)) {
+        return Result.err(resolved.error);
+      }
+      return Result.ok({
+        file: resolved.value.file,
+        unresolvedCount: resolved.value.unresolved.length,
+      });
     }
     default:
       disposition satisfies never;
@@ -407,6 +410,18 @@ const DEFAULT_DOCUMENT_COMPARE_DEPENDENCIES: DocumentCompareDependencies = {
   withTimeout,
 };
 
+const resolutionFailure = (cause: unknown) => {
+  captureError(
+    cause,
+    handlerErrorContext("documents.compare.tracked_change_resolution_failed"),
+  );
+  return failure(
+    "tracked_change_resolution_failed",
+    "Tracked changes in a source version could not be resolved.",
+    "Retry with tracked changes set to keep, or repair the source version.",
+  );
+};
+
 /**
  * One comparison, from two DOCX buffers to a redline or a typed failure. The
  * stored-version path below and the staged-upload path in
@@ -430,10 +445,21 @@ export const compareDocxBuffers = async (
     try: async () =>
       await dependencies.withTimeout(
         async () => {
-          const [preparedBase, preparedTarget] = await Promise.all([
+          const inputs = [
             dependencies.applyDisposition(base.file, base.trackedChanges),
             dependencies.applyDisposition(target.file, target.trackedChanges),
-          ]);
+          ] as const;
+          // A refused side must finish the comparison immediately, even
+          // while the other input is still opening.
+          const first = await Promise.race(inputs);
+          if (Result.isError(first)) {
+            return Result.err(resolutionFailure(first.error));
+          }
+          const prepared = Result.all(await Promise.all(inputs));
+          if (Result.isError(prepared)) {
+            return Result.err(resolutionFailure(prepared.error));
+          }
+          const [preparedBase, preparedTarget] = prepared.value;
           const redline = await dependencies.compareDocx(
             preparedBase.file,
             preparedTarget.file,
@@ -445,7 +471,7 @@ export const compareDocxBuffers = async (
               onUnverified: mode === "best-effort" ? "emit" : "refuse",
             },
           );
-          return redline.map((value) => ({
+          return redline.mapError(mapCompareDocxError).map((value) => ({
             ...value,
             unresolvedTrackedChanges: {
               base: preparedBase.unresolvedCount,
@@ -469,18 +495,11 @@ export const compareDocxBuffers = async (
             "The document comparison timed out.",
             "Retry with a smaller or closer pair of versions.",
           )
-        : failure(
-            "tracked_change_resolution_failed",
-            "Tracked changes in a source version could not be resolved.",
-            "Retry with tracked changes set to keep, or repair the source version.",
-          ),
+        : resolutionFailure(comparedAttempt.error),
     );
   }
 
-  const compared = comparedAttempt.value;
-  return Result.isError(compared)
-    ? Result.err(mapCompareDocxError(compared.error))
-    : Result.ok(compared.value);
+  return comparedAttempt.value;
 };
 
 const resolveVersion = (
