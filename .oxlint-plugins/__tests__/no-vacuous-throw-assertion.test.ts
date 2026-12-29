@@ -30,6 +30,62 @@ test("rejects unnamed throw assertions through synchronous and promise chains", 
   ).toEqual([1, 2, 3, 4]);
 });
 
+test("rejects the base class as the name of a throw", async () => {
+  expect(
+    await lintSingleRule(
+      "no-vacuous-throw-assertion",
+      [
+        "expect(() => parse(bad)).toThrow(Error);",
+        "expect(load()).rejects.toThrowError(Error);",
+        "expect(() => parse(good)).not.toThrow(Error);",
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("rejects a captured rejection that is only shown to exist", async () => {
+  expect(
+    await lintSingleRule(
+      "no-vacuous-throw-assertion",
+      [
+        "expect(await rejectionOf(load())).toBeInstanceOf(Error);",
+        "expect(await rejectionOf(load())).toBeDefined();",
+        "expect(await rejectionOf(load())).toBeTruthy();",
+        "expect(await rejectionOf(load())).not.toBeNull();",
+        "expect(await rejectionOf(load())).not.toBeUndefined();",
+        "expect(rejectionOf(load())).resolves.toBeDefined();",
+        "const settled: unknown = await rejectionOf(load());",
+        "expect(settled).toBeInstanceOf(Error);",
+        "const pending = rejectionOf(load());",
+        "expect(await pending).toBeDefined();",
+        "const twice = await rejectionOf(load());",
+        "expect(twice).toBeDefined();",
+        "expect(twice).toBeInstanceOf(Error);",
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2, 3, 4, 5, 6, 8, 10, 12, 13]);
+});
+
+test("allows a rejection with its reason, a narrowing step and other values", async () => {
+  expect(
+    await lintSingleRule(
+      "no-vacuous-throw-assertion",
+      [
+        'expect(await rejectionOf(load())).toMatchObject({ message: "gone" });',
+        "expect(await rejectionOf(load())).toBeInstanceOf(TypeError);",
+        "expect(await rejectionOf(load())).toBe(refusal);",
+        "expect(await rejectionOf(load())).toBeNull();",
+        "const failure = await rejectionOf(load());",
+        "expect(failure).toBeInstanceOf(Error);",
+        'expect(failure).toHaveProperty("message", "gone");',
+        "expect(await load()).toBeDefined();",
+        "const report = await load();",
+        "expect(report).toBeInstanceOf(Error);",
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+});
+
 test("allows named errors, negated assertions and unrelated methods", async () => {
   expect(
     await lintSingleRule(

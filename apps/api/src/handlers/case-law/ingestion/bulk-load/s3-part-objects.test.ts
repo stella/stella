@@ -47,7 +47,7 @@ test("a store that stalls a read stops it at the read's deadline", async () => {
     );
     // The SDK fails the request or its open body once the deadline aborts
     // it; without the deadline the read would wait on the stalled body.
-    expect(stalled).toBeInstanceOf(Error);
+    expect(stalled).toMatchObject({ name: "TimeoutError" });
     // The deadline ends the one operation, not the run.
     expect(run.signal.aborted).toBe(false);
   });

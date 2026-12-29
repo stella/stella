@@ -1709,13 +1709,14 @@ describe("createReconciliationProgress", () => {
     const progress = createReconciliationProgress();
     await progress.runTick(async () => []);
 
+    const failure = new Error("reconcile unavailable");
     const rejection: unknown = await rejectionOf(
       progress.runTick(async () => {
-        throw new Error("reconcile unavailable");
+        throw failure;
       }),
     );
 
-    expect(rejection).toBeInstanceOf(Error);
+    expect(rejection).toBe(failure);
     expect(await progress.hasUnfinishedWork()).toBe(true);
   });
 });

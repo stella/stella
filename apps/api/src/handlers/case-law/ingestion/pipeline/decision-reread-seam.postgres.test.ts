@@ -2952,7 +2952,7 @@ if (!databaseUrl || !runPostgresTests) {
             stopAfter: 1,
           }),
         ),
-      ).toBeDefined();
+      ).toMatchObject({ message: "Active run" });
       const results: unknown[] = [];
       const selected = {
         ...controls,

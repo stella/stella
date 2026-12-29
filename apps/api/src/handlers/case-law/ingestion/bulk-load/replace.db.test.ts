@@ -763,7 +763,10 @@ test("a run stopped after a committed chunk resumes from its ledger and replaces
   };
   expect(
     await rejectionOf(load(part, "replace", { write: dying })),
-  ).toMatchObject({ message: "The task was stopped" });
+  ).toMatchObject({
+    message: "A bulk load chunk failed",
+    cause: { message: "The task was stopped" },
+  });
   const ledger = async () =>
     await db
       .select({
