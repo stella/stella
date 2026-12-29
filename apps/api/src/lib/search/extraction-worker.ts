@@ -904,17 +904,16 @@ const readEmbeddedPayload = async (
   bytes: Uint8Array,
   mimeType: string,
 ): Promise<{ text: string | null; format: PreviewTextFormat } | null> => {
-  if (
-    mimeType === PDF_MIME_TYPE ||
-    (isOfficeDocumentMimeType(mimeType) && holdsPdf(bytes))
-  ) {
+  const isOffice =
+    mimeType === DOCX_MIME_TYPE || isOfficeDocumentMimeType(mimeType);
+  if (mimeType === PDF_MIME_TYPE || (isOffice && holdsPdf(bytes))) {
     const pdf = await extractContainedPdfText(bytes);
     return {
       text: pdf.status === "ok" ? pdf.text : null,
       format: "plain",
     };
   }
-  if (mimeType === DOCX_MIME_TYPE || isOfficeDocumentMimeType(mimeType)) {
+  if (isOffice) {
     return {
       text: await extractOfficeDocumentMarkdown(bytes),
       format: "markdown",

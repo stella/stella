@@ -510,8 +510,10 @@ export const composeDocumentStructure = ({
       ? { ...unit, readability }
       : unit,
   );
+  // Pages mean a PDF, whatever type it is stored under: its text is plain.
+  const hasPages = base.units.some((unit) => unit.kind === "page");
   const headings =
-    base.headings.length === 0 && textIsMarkdown && text
+    base.headings.length === 0 && textIsMarkdown && !hasPages && text
       ? linkHeadings(markdownHeadings(text))
       : { headings: base.headings, headingsOmitted: base.headingsOmitted };
   return {
