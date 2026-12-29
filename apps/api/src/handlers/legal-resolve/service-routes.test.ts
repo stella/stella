@@ -299,7 +299,7 @@ test("a limited API key reads how long to wait", async () => {
       Result.err(
         new McpCredentialLimitedError({
           message: "Limited",
-          retryAfterMs: 1500,
+          retryAfterMs: 1200,
         }),
       ),
     publicLawEnabled: () => true,

@@ -123,7 +123,7 @@ describe("GET /current", () => {
       new McpAuthenticationError({ message: "Invalid or expired API key" }),
     );
     await using limitedApp = appFor(
-      new McpCredentialLimitedError({ message: "Limited", retryAfterMs: 1500 }),
+      new McpCredentialLimitedError({ message: "Limited", retryAfterMs: 1200 }),
     );
     await using unavailableApp = appFor(
       new HandlerError({
@@ -145,7 +145,7 @@ describe("GET /current", () => {
     );
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBe("2");
-    expect(await limited.json()).toMatchObject({ retryAfterMs: 1500 });
+    expect(await limited.json()).toMatchObject({ retryAfterMs: 1200 });
   });
 });
 

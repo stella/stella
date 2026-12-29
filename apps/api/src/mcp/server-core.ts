@@ -29,6 +29,7 @@ import type { HandlerExceptionScope } from "@stll/errors";
 
 import { hasRequestBody, reframeBoundedRequest } from "@/api/http/request-body";
 import type { BoundedRequest } from "@/api/http/request-body";
+import { retryAfterHeaderValue } from "@/api/http/retry-after";
 import type { captureError as captureApiError } from "@/api/lib/analytics/capture";
 import { detached } from "@/api/lib/analytics/capture";
 import { contextStore } from "@/api/lib/async-context/context-stores";
@@ -578,8 +579,9 @@ const accessDeniedResponse = ({
       getMcpWwwAuthenticateHeader({ error: challengeError, mode }),
     );
   }
-  if (retryAfterMs !== undefined) {
-    headers.set("Retry-After", String(Math.ceil(retryAfterMs / 1000)));
+  const retryAfter = retryAfterHeaderValue(retryAfterMs);
+  if (retryAfter !== undefined) {
+    headers.set("Retry-After", retryAfter);
   }
 
   return mcpJsonRpcErrorResponse({

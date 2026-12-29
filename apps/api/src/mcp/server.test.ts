@@ -1122,7 +1122,7 @@ describe("handleMcpHttpRequest", () => {
         error: () =>
           new McpCredentialLimitedError({
             message: "Over the limit",
-            retryAfterMs: 1500,
+            retryAfterMs: 1200,
           }),
         status: 429,
         message: "Too many requests with this API key. Try again shortly.",
@@ -1170,7 +1170,7 @@ describe("handleMcpHttpRequest", () => {
           status: response.status,
           captured: captureErrorMock.mock.calls.length,
           observed: observeTransportFailureMock.mock.calls.length,
-          // Only a limited key is told when to come back, and is not asked
+          // A wait of 1.2 s reads "2" at any jitter. Only a limited key is told when to come back, and is not asked
           // for another credential.
           retryAfter: response.headers.get("Retry-After"),
           challenged: response.headers.has("WWW-Authenticate"),
