@@ -4172,17 +4172,19 @@ const annotate = (logs: { build?: string; smoke?: string }) => {
 };
 
 test("a failed API image run annotates the failing lines, escaped", () => {
-  expect(
-    annotate({
-      build: [
-        "#13 120.001 ::error title=install-stall::kind=infra class=install-stall restore=cold idle_ms=120000",
-        "#13 120.002 Install finished; exit 1; signal SIGKILL",
-        "#13 ERROR: process did not complete successfully: exit code: 1",
-      ].join("\n"),
-    }),
-  ).toEqual([
-    "::error title=infra-stall::kind=infra class=install-stall restore=cold idle_ms=120000",
-  ]);
+  for (const failure of ["install-stall", "install-transport"]) {
+    expect(
+      annotate({
+        build: [
+          `#13 120.001 ::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
+          "#13 120.002 Install finished; exit 1; signal none",
+          "#13 ERROR: process did not complete successfully: exit code: 1",
+        ].join("\n"),
+      }),
+    ).toEqual([
+      `::error title=${failure}::kind=infra class=${failure} restore=cold idle_ms=120000`,
+    ]);
+  }
   expect(
     annotate({
       smoke: [
