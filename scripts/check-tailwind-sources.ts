@@ -294,11 +294,11 @@ const utilitiesAmong = async (
   sheet: string,
   candidates: Set<string>,
 ): Promise<string[]> => {
-  const { build } = await compile(sheet);
-  let drawn = build([]);
+  const compiler = await compile(sheet);
+  let drawn = compiler.build([]);
   return [...candidates].filter((candidate) => {
     const before = drawn;
-    drawn = build([candidate]);
+    drawn = compiler.build([candidate]);
     return drawn !== before;
   });
 };
