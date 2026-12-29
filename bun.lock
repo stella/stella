@@ -49,6 +49,7 @@
         "sherif": "catalog:",
         "squawk-cli": "2.75.0",
         "stylelint": "catalog:",
+        "tailwindcss": "catalog:",
         "tsrs": "catalog:",
         "turbo": "2.11.10",
         "valibot": "catalog:",
