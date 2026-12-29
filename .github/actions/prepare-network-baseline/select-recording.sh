@@ -72,6 +72,8 @@ load_recording() {
 runs_projection='{workflow_runs: (try (.workflow_runs | if type == "array" then map({event, head_sha, conclusion, created: (.created_at | fromdateiso8601)}) else null end) catch null)}'
 # Commit times and run creation times come from different clocks.
 readonly RUN_CLOCK_SLACK_SECONDS=$((5 * 60))
+# An empty first page is read again before it counts as an empty history.
+empty_listing_reads=4
 runs_page=0
 candidates=''
 all_runs_read=false
@@ -79,23 +81,28 @@ all_runs_read=false
 # The listing is newest first, so every unread run was created at or before it.
 oldest_run_read=''
 read_recording_runs() {
-  local runs successful count
+  local runs successful count attempt
   runs_page=$((runs_page + 1))
   # Success is selected here, not with the API's status filter: that filter
   # can return no runs for this workflow while successful runs exist, which
   # silently reverts every check to the committed bootstrap.
-  runs=$(selection_api --method GET "repos/$REPOSITORY/actions/workflows/network-baseline-record.yml/runs" -f branch=main -f per_page=100 -f page="$runs_page" --jq "$runs_projection")
-  if ! jq -es 'length == 1 and (.[0] | type == "object" and (.workflow_runs | type == "array" and all(.[];
-    (.event | type == "string") and (.head_sha | type == "string" and test("^[a-f0-9]{40}$")) and (.created | type == "number") and
-    (.conclusion == null or (.conclusion | type == "string")))))' <<<"$runs" >/dev/null; then
-    selection_error "candidate=$selection_source unparsable recording runs response (page $runs_page)"
-  fi
+  for ((attempt = 1; ; attempt++)); do
+    runs=$(selection_api --method GET "repos/$REPOSITORY/actions/workflows/network-baseline-record.yml/runs" -f branch=main -f per_page=100 -f page="$runs_page" --jq "$runs_projection")
+    if ! jq -es 'length == 1 and (.[0] | type == "object" and (.workflow_runs | type == "array" and all(.[];
+      (.event | type == "string") and (.head_sha | type == "string" and test("^[a-f0-9]{40}$")) and (.created | type == "number") and
+      (.conclusion == null or (.conclusion | type == "string")))))' <<<"$runs" >/dev/null; then
+      selection_error "candidate=$selection_source unparsable recording runs response (page $runs_page)"
+    fi
+    count=$(jq '.workflow_runs | length' <<<"$runs")
+    if ((count > 0 || runs_page > 1 || attempt == empty_listing_reads)); then break; fi
+    selection_log "recording runs page=$runs_page count=0 read=$attempt verdict=reading-again"
+    sleep $((attempt * ${EMPTY_LISTING_DELAY_SECONDS:-2}))
+  done
   if ! jq -e '.workflow_runs | map(.created) | . == (sort | reverse)' <<<"$runs" >/dev/null; then
     selection_error "candidate=$selection_source recording runs are not listed newest first (page $runs_page)"
   fi
   successful=$(jq -r '.workflow_runs[] | select(.conclusion == "success") | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | .head_sha' <<<"$runs")
   candidates+=$'\n'"$successful"$'\n'
-  count=$(jq '.workflow_runs | length' <<<"$runs")
   # Only an empty page ends the listing.
   if ((count == 0)); then
     all_runs_read=true
@@ -156,6 +163,8 @@ find_unlisted_recording() {
     selection_log "no main commit between the recording limit and $base to ask for"
     return
   fi
+  # The pauses below already read an empty page again.
+  empty_listing_reads=1
   for pause in $REREAD_PAUSES_SECONDS; do
     sleep "$pause"
     rereads=$((rereads + 1))
