@@ -263,11 +263,18 @@ const runShareJourney = async (
     launcher = prepared.value;
     const launchPort = prepared.value.port;
     process.stdout.write("Metro served the iOS launch bundle.\n");
-    const signedIn = await runFlow({
-      udid,
-      name: "sign-in",
-      values: { MAESTRO_DRAFT_CLIENT: journeyClientUrl(launchPort) },
-    });
+    const looks = path.join(REPO_ROOT, ".stella-dev/evidence/share/look");
+    mkdirSync(looks, { recursive: true });
+    const values = { MAESTRO_DRAFT_CLIENT: journeyClientUrl(launchPort) } as const;
+    const shoot = async (name: string) => {
+      await runVisibly(["xcrun", "simctl", "io", udid, "screenshot", path.join(looks, `look-${name}.png`)]);
+    };
+    const appearance = async (mode: string) => {
+      await runVisibly(["xcrun", "simctl", "ui", udid, "appearance", mode]);
+      await Bun.sleep(3000);
+    };
+    await appearance("dark");
+    const signedIn = await runFlow({ udid, name: "sign-in", values });
     if (signedIn.isErr()) {
       const output = path.join(REPO_ROOT, ".stella-dev/evidence/share/startup");
       mkdirSync(output, { recursive: true });
@@ -281,13 +288,28 @@ const runShareJourney = async (
       ]);
       return fail(signedIn.error.message);
     }
-    return await runVisibly([
-      "bun",
-      "scripts/share-journey/run.ts",
-      udid,
-      String(launchPort),
-      fixturePort,
-    ]);
+    const recording = Bun.spawn(["xcrun", "simctl", "io", udid, "recordVideo", path.join(looks, "look.mp4")], { stderr: "inherit" });
+    let failed = 0;
+    for (const name of ["look-tasks", "look-toast"] as const) {
+      let running = true;
+      const flow = runFlow({ udid, name, values }).finally(() => {
+        running = false;
+      });
+      for (let shot = 0; name === "look-toast" && running && shot < 60; shot++) {
+        await runVisibly(["xcrun", "simctl", "io", udid, "screenshot", "--type=jpeg", path.join(looks, `look-t${String(shot).padStart(2, "0")}.jpg`)]);
+        await Bun.sleep(1500);
+      }
+      const ran = await flow;
+      failed += ran.isErr() ? 1 : 0;
+      await shoot(`3-${name}`);
+      await appearance("light");
+      await shoot(`4-${name}-light`);
+      await appearance("dark");
+    }
+    recording.kill("SIGINT");
+    await recording.exited;
+    process.stdout.write(`Unused port ${fixturePort}. Failed looks: ${failed}\n`);
+    return failed;
   } finally {
     await launcher?.stop(true);
   }

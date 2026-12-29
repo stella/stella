@@ -1,0 +1,15 @@
+appId: app.stll.mobile.dev
+name: Toast
+---
+- tapOn:
+    point: "12%,32%"
+- waitForAnimationToEnd:
+    timeout: 6000
+- tapOn:
+    point: "12%,40%"
+- waitForAnimationToEnd:
+    timeout: 6000
+- tapOn:
+    point: "12%,47%"
+- waitForAnimationToEnd:
+    timeout: 6000

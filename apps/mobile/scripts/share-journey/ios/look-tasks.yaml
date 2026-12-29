@@ -1,0 +1,6 @@
+appId: app.stll.mobile.dev
+name: Tasks
+---
+- openLink: "app.stll.dev:///tasks"
+- waitForAnimationToEnd:
+    timeout: 15000

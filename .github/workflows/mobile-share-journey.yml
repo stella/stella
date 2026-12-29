@@ -1,6 +1,8 @@
 name: Mobile share journey
 
 on:
+  push:
+    branches: ["chore/ios-screen-capture"]
   pull_request:
     paths:
       - ".github/workflows/mobile-share-journey.yml"
@@ -33,7 +35,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-share-journey-${{ github.event.pull_request.number }}
+  group: mobile-share-journey-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -65,6 +67,7 @@ jobs:
         run: |
           xcodebuild -version
           xcrun simctl list runtimes
+          for try in 1 2 3; do xcrun devicectl list devices --timeout 60 && break || true; done
 
       - name: Install Maestro
         timeout-minutes: 8
@@ -88,7 +91,7 @@ jobs:
           echo "iOS share and relaunch · $OUTCOME" >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/share-evidence"
           remaining=$((24 * 1024 * 1024))
-          for file in .stella-dev/evidence/share/*/{trace.json,sign-in.png,shared.png,restored.png,journey.mp4}; do
+          for file in .stella-dev/evidence/share/*/{look-*.png,look-*.jpg,look.mp4,trace.json,sign-in.png,shared.png,restored.png,journey.mp4}; do
             [[ -f "$file" && ! -L "$file" ]] || continue
             bytes=$(stat -f %z "$file")
             if (( bytes > remaining )); then

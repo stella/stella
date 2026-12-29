@@ -1,0 +1,15 @@
+appId: app.stll.mobile.dev
+name: Keyboard
+---
+- openLink: "app.stll.dev:///keyboard/setup"
+- extendedWaitUntil:
+    visible: "Open in .stella Dev.[?]|stella keyboard"
+    timeout: 120000
+- runFlow: known-start.yaml
+- extendedWaitUntil:
+    visible: "stella keyboard"
+    timeout: 120000
+- swipe:
+    start: "50%, 80%"
+    end: "50%, 30%"
+    duration: 900

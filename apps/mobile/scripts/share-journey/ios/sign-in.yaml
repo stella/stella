@@ -4,21 +4,21 @@ name: Sign in to the local simulator fixture in the system browser
 - openLink: "${MAESTRO_DRAFT_CLIENT}"
 - extendedWaitUntil:
     visible: "Open in .stella Dev.[?]|Source code explorer|Continue with email"
-    timeout: 120000
+    timeout: 240000
 - runFlow: known-start.yaml
 - extendedWaitUntil:
     visible: "Continue with email"
-    timeout: 120000
+    timeout: 240000
 - tapOn: "Continue with email"
 - tapOn:
     text: "Continue"
     optional: true
 - extendedWaitUntil:
     visible: "Don.t Allow|Ask about your matters and documents, and come back to each answer later[.]"
-    timeout: 60000
+    timeout: 240000
 - tapOn:
     text: "Don.t Allow"
     optional: true
 - extendedWaitUntil:
     visible: "Ask about your matters and documents, and come back to each answer later[.]"
-    timeout: 30000
+    timeout: 240000

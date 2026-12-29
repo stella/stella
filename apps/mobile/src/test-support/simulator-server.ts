@@ -4,6 +4,7 @@ import { deriveCodeChallenge } from "../connection/pkce";
 import { unsignedIdToken } from "../connection/test-support/id-token";
 import { webCrypto } from "../connection/test-support/web-crypto";
 
+const LOOK_THREAD = "11111111-1111-4111-8111-111111111111";
 // A disposable identity for an empty simulator. Only the simulator's app
 // receives the callback. Nothing here contacts an upstream account or model.
 export const startSimulatorServer = (port: number) => {
@@ -94,11 +95,47 @@ export const startSimulatorServer = (port: number) => {
         default:
           break;
       }
+      if (request.method === "PATCH" && pathname.startsWith("/v1/tasks/")) {
+        return Response.json({ updatedAt: new Date().toISOString() });
+      }
       if (
         request.method !== "GET" ||
         request.headers.get("authorization") !== `Bearer ${access}`
       ) {
         return new Response(null, { status: 404 });
+      }
+      if (pathname === "/v1/tasks") {
+        const names = ["Send the summary", "Call the counterparty", "Check the register", "Prepare the hearing", "Review the lease", "Draft the reply", "Collect the signatures", "Archive the file", "Update the contact", "Read the decision", "Plan the meeting", "File the statement", "Order the extract", "Close the matter"];
+        return Response.json({
+          nextCursor: null,
+          items: names.map((name, index) => ({
+            id: `task-${index}`,
+            name,
+            status: "open",
+            dueDate: index === 0 ? "2026-10-30" : null,
+            matterId: "matter-1",
+            matterName: "Example matter",
+            matterReference: null,
+            updatedAt: "2026-12-01T10:00:00.000Z",
+          })),
+        });
+      }
+      if (pathname === `/v1/chat/threads/${LOOK_THREAD}/messages`) {
+        return Response.json({
+          messages: Array.from({ length: 16 }, (_, index) => ({
+            id: `m${index}`,
+            role: index % 2 === 0 ? "user" : "assistant",
+            createdAt: "2026-12-01T10:00:00.000Z",
+            edited: false,
+            revision: 1,
+            parts: [{ type: "text", content: `Message ${index}. The parties agree on the terms set out below, and each of them keeps one signed copy of this agreement.` }],
+          })),
+          olderCursor: null,
+          access: { type: "owner", sharing: "private" },
+          authorship: { type: "owner" },
+          runTarget: { kind: "cloud", approvals: "ask" },
+          runTargetSource: "available",
+        });
       }
       if (pathname === "/v1/me/role") {
         return Response.json({ role: "owner" });

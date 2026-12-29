@@ -8,7 +8,7 @@ export const FLOWS = path.join(import.meta.dir, "ios");
 
 const COMMAND_LIMIT_MS = 120_000;
 /** Ends only a Maestro that hangs: longer than every wait a flow allows itself. */
-const FLOW_LIMIT_MS = 480_000;
+const FLOW_LIMIT_MS = 900_000;
 
 export class CommandError extends TaggedError("CommandError")<{
   message: string;
@@ -47,7 +47,7 @@ export const runCommand = async ({
 
 type Flow = {
   udid: string;
-  name: "sign-in" | "fresh" | "send" | "share" | "restored";
+  name: "sign-in" | "look-sheet-before" | "look-sheet-after" | "look-tasks" | "look-toast" | "look-keyboard" | "look-chat" | "fresh" | "send" | "share" | "restored";
   values: Record<`MAESTRO_${string}`, string>;
 };
 

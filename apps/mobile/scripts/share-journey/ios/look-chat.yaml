@@ -1,0 +1,24 @@
+appId: app.stll.mobile.dev
+name: Chat
+---
+- stopApp
+- openLink: "${MAESTRO_DRAFT_CLIENT}"
+- extendedWaitUntil:
+    visible: "Open in .stella Dev.[?]|Source code explorer|Chat"
+    timeout: 120000
+- runFlow: known-start.yaml
+- extendedWaitUntil:
+    visible: "Chat"
+    timeout: 120000
+- openLink: "app.stll.dev:///thread/11111111-1111-4111-8111-111111111111?title=Example"
+- extendedWaitUntil:
+    visible: "Open in .stella Dev.[?]|Ask stella"
+    timeout: 120000
+- runFlow: known-start.yaml
+- extendedWaitUntil:
+    visible: "Ask stella"
+    timeout: 120000
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 48%"
+    duration: 900
