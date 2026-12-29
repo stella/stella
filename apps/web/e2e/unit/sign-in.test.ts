@@ -1,12 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred, settledWithin } from "@stll/test-kit";
 
-import { withSignInLock } from "../helpers/sign-in-lock";
+import { signInHolderPath, withSignInLock } from "../helpers/sign-in-lock";
 
 const WORKER = path.join(import.meta.dirname, "fixtures/sign-in-worker.ts");
 const TEST_TIMEOUT_MS = 40_000;
@@ -41,6 +42,7 @@ const serveCodes = ({
 }: ServeCodesOptions) => {
   const codes = new Map<string, string>();
   const everyoneAsked = deferred();
+  const steps: ("asked" | "signed in")[] = [];
   let asked = 0;
   const server = Bun.serve({
     port: 0,
@@ -54,6 +56,7 @@ const serveCodes = ({
       const { email, otp } = v.parse(codeRequest, await request.json());
       if (otp === undefined) {
         codes.set(email, randomUUID());
+        steps.push("asked");
         asked += 1;
         if (asked === meeting) {
           everyoneAsked.resolve();
@@ -72,11 +75,12 @@ const serveCodes = ({
         return Response.json({ code: "INVALID_OTP" }, { status: 400 });
       }
       codes.delete(email);
+      steps.push("signed in");
       return Response.json({ success: true });
     },
   });
   running.push({ stop: async () => await server.stop(true) });
-  return server.url.origin;
+  return { apiUrl: server.url.origin, steps };
 };
 
 /** A process that signs `email` in once it is told to. */
@@ -107,7 +111,7 @@ const newAddress = () => `seeded-${randomUUID()}@stella.dev`;
 test(
   "workers that sign the same person in at the same moment all get in",
   async () => {
-    const apiUrl = serveCodes({ meeting: 3 });
+    const { apiUrl, steps } = serveCodes({ meeting: 3 });
     const email = newAddress();
     const workers = await Promise.all([
       startWorker(apiUrl, email),
@@ -118,6 +122,15 @@ test(
     expect(
       await Promise.all(workers.map(async ({ signIn }) => await signIn())),
     ).toEqual([0, 0, 0]);
+    // Nobody asks for a code while another one is still to be used.
+    expect(steps).toEqual([
+      "asked",
+      "signed in",
+      "asked",
+      "signed in",
+      "asked",
+      "signed in",
+    ]);
   },
   TEST_TIMEOUT_MS,
 );
@@ -128,7 +141,7 @@ test(
   async () => {
     const reached = deferred();
     let isFirst = true;
-    const apiUrl = serveCodes({
+    const { apiUrl, steps } = serveCodes({
       onSignIn: async () => {
         if (isFirst) {
           isFirst = false;
@@ -147,6 +160,7 @@ test(
 
     expect(await firstExit).not.toBe(0);
     expect(await secondExit).toBe(0);
+    expect(steps).toEqual(["asked", "asked", "signed in"]);
   },
   TEST_TIMEOUT_MS,
 );
@@ -179,6 +193,20 @@ test("a wait that takes too long names the person, the server and the holder", a
     message: expect.stringContaining(
       `Waited 1 ms for the sign-in lock of ${apiOrigin} ${email}, held by worker none, process ${String(process.pid)}, since `,
     ),
+  });
+  // A holder that has the lock and has not written its name yet.
+  await rm(signInHolderPath({ apiOrigin, email }));
+  expect(
+    await rejectionOf(
+      withSignInLock({
+        apiOrigin,
+        email,
+        waitTimeoutMs: 1,
+        run: async () => {},
+      }),
+    ),
+  ).toMatchObject({
+    message: `Waited 1 ms for the sign-in lock of ${apiOrigin} ${email}, held by an unknown holder`,
   });
   // Another server has its own codes.
   expect(
