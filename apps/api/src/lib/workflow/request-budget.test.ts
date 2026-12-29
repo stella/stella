@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { FolioAIBlock } from "@stll/folio-core/server";
@@ -41,6 +41,7 @@ const docx = (index: number, texts: readonly string[]): PreparedDocxFile => ({
   fileFieldId: toSafeId<"field">(`field-${String(index)}`),
   fileId: `file-${String(index)}`,
   simplifiedName: `F${String(index)}`,
+  paragraphHashes: new Map(),
   blocks: texts.map((text, position) =>
     block(`seq-${String(index)}-${String(position)}`, text),
   ),
@@ -94,8 +95,8 @@ const documents = fc.array(fc.array(paragraph, { maxLength: 30 }), {
 const budget = fc.integer({ min: 2000, max: 300_000 });
 
 describe("fitting documents to a request budget", () => {
-  test("output never exceeds the budget", () => {
-    assertProperty(
+  test("output never exceeds the budget", async () => {
+    await assertProperty(
       "output never exceeds the budget",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const fit = fitFilesToRequestBudget({
@@ -109,8 +110,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("files within budget come back untouched", () => {
-    assertProperty(
+  test("files within budget come back untouched", async () => {
+    await assertProperty(
       "files within budget come back untouched",
       fc.property(documents, (texts) => {
         const files = texts.map((blocks, index) => docx(index, blocks));
@@ -125,8 +126,26 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("every block id survives", () => {
-    assertProperty(
+  test.each([
+    ["one-byte", "x"],
+    ["two-byte", "ع"],
+    ["three-byte", "契"],
+    ["four-byte", "😀"],
+  ])("%s letters fill the budget to its last byte", (_, letter) => {
+    const files = [docx(0, [letter.repeat(3000)])];
+    const budgetBytes = promptBytes(files);
+    const full = fitFilesToRequestBudget({ files, budgetBytes });
+    const over = fitFilesToRequestBudget({
+      files,
+      budgetBytes: budgetBytes - 1,
+    });
+
+    expect(Result.isOk(full) && full.value.type).toBe("whole");
+    expect(Result.isOk(over) && over.value.type).toBe("cut");
+  });
+
+  test("every block id survives", async () => {
+    await assertProperty(
       "every block id survives",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const files = texts.map((blocks, index) => docx(index, blocks));
@@ -140,8 +159,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("the same input gives the same bytes", () => {
-    assertProperty(
+  test("the same input gives the same bytes", async () => {
+    await assertProperty(
       "the same input gives the same bytes",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const files = texts.map((blocks, index) => docx(index, blocks));
@@ -153,8 +172,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("a cut never withholds more than half of the characters", () => {
-    assertProperty(
+  test("a cut never withholds more than half of the characters", async () => {
+    await assertProperty(
       "a cut never withholds more than half of the characters",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const fit = fitFilesToRequestBudget({
@@ -176,8 +195,8 @@ describe("fitting documents to a request budget", () => {
     );
   });
 
-  test("a short block is never cut while a longer one keeps more", () => {
-    assertProperty(
+  test("a short block is never cut while a longer one keeps more", async () => {
+    await assertProperty(
       "a short block is never cut while a longer one keeps more",
       fc.property(documents, budget, (texts, budgetBytes) => {
         const files = texts.map((blocks, index) => docx(index, blocks));
@@ -191,12 +210,16 @@ describe("fitting documents to a request budget", () => {
             kept: fit.value.files[fileIndex]?.blocks[blockIndex]?.text ?? "",
           })),
         );
-        const size = (text: string) =>
-          Buffer.byteLength(JSON.stringify(text)) - 2;
         const cut = pairs.filter(({ original, kept }) => original !== kept);
         const whole = pairs.filter(({ original, kept }) => original === kept);
 
         expect(cut.length).toBeGreaterThan(0);
+        // JSON writes these in two bytes; the budget allows every control
+        // character the six of the longest escape.
+        const size = (text: string) =>
+          Buffer.byteLength(JSON.stringify(text)) -
+          2 +
+          4 * (text.match(/[\b\t\n\f\r]/gu)?.length ?? 0);
         const shortestCutOriginal = Math.min(
           ...cut.map(({ original }) => size(original)),
         );

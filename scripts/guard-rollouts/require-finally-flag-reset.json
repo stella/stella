@@ -1,0 +1,20 @@
+{
+  "id": "require-finally-flag-reset",
+  "rules": ["require-finally-flag-reset/require-finally-flag-reset"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "require-finally-flag-reset/require-finally-flag-reset",
+    "apps",
+    "packages",
+    "scripts"
+  ]
+}

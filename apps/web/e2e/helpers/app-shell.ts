@@ -10,3 +10,6 @@ export const appShellNavigationLink = (page: Page, path: `/${string}`) =>
 
 /** Heading of the route error boundary; its presence means the route crashed. */
 export const ROUTE_ERROR_HEADING = "This page couldn’t be opened";
+
+/** The page's main landmark once its frame stands, not the loading frame's. */
+export const LOADED_MAIN = 'main:not([data-slot="pending-main"])';

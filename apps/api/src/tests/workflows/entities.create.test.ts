@@ -45,7 +45,8 @@ testRlsWriteWorkflow(
         before: { saved: [], events: [], marks: [] },
         refused: input(ids.entityB1),
         refusal: { code: 404, response: { message: "Not found" } },
-        retry: input(null),
+        retry: () => input(null),
+        replay: "stored-response",
         seededIds: [ids.entityA1, ids.entityB1],
         createdResponse: {
           idKey: "entityId",

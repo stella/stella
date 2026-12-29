@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { chatLocalRunFilePart } from "@stll/api-contract/chat-run-target";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
@@ -167,9 +167,9 @@ describe("how a loaded thumbnail fills its card", () => {
     ).toEqual({ type: "cover" });
   });
 
-  test("a page shown from its top covers the whole card", () => {
+  test("a page shown from its top covers the whole card", async () => {
     const side = fc.integer({ min: 1, max: 4096 });
-    assertProperty(
+    await assertProperty(
       "a page shown from its top covers the whole card",
       fc.property(side, side, side, side, (fw, fh, iw, ih) => {
         const fit = previewFit({

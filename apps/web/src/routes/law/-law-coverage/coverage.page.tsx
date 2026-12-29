@@ -9,7 +9,13 @@ import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdicti
 import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@stll/ui/collapsible";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 import { Heading } from "@stll/ui/heading";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
@@ -21,7 +27,6 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { TableBody, TableCell, TableHead, TableRow } from "@stll/ui/table";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -47,7 +52,6 @@ import {
   UTC_CALENDAR_DATE_FORMAT,
 } from "@/lib/relative-time";
 import {
-  CompletenessLabel,
   COUNTRY_NAVIGATION_HEIGHT,
   CountryCard,
   CoverageTable,
@@ -252,14 +256,15 @@ export const CaseLawCoveragePage = ({
         legend={<CoverageLegendValues countries={coverage.countries} />}
       />
 
-      <CoverageIngestionStatus>
-        {coverage.ingestionRun.state === "not-running" &&
-          (coverage.ingestionRun.lastEventAt === null
+      {coverage.ingestionRun.state === "not-running" && (
+        <CoverageIngestionStatus>
+          {coverage.ingestionRun.lastEventAt === null
             ? t("caseLaw.coverage.ingestionNotRunning")
             : t("caseLaw.coverage.ingestionNotRunningSince", {
                 date: observedDate(coverage.ingestionRun.lastEventAt, format),
-              }))}
-      </CoverageIngestionStatus>
+              })}
+        </CoverageIngestionStatus>
+      )}
 
       <CoverageCountryNavigation
         ref={measureCountryNavigation}
@@ -548,11 +553,15 @@ const CountrySection = ({
               {jurisdictionName(country.country)}
             </CountryLink>
           </Heading>
-          <ReviewStatusBadge
-            tone={CASE_LAW_COVERAGE_AVAILABILITY_TONES[country.availability]}
-          >
-            {t(CASE_LAW_COVERAGE_AVAILABILITY_LABEL_KEYS[country.availability])}
-          </ReviewStatusBadge>
+          {country.availability !== "searchable" && (
+            <ReviewStatusBadge
+              tone={CASE_LAW_COVERAGE_AVAILABILITY_TONES[country.availability]}
+            >
+              {t(
+                CASE_LAW_COVERAGE_AVAILABILITY_LABEL_KEYS[country.availability],
+              )}
+            </ReviewStatusBadge>
+          )}
           {country.availability === "searchable" && (
             <HeaderFigure label={t("caseLaw.coverage.searchable")}>
               <span className="tabular-nums">
@@ -656,24 +665,12 @@ const SourcesTableHead = () => {
         decisions: t("common.decisions"),
         newLastWeek: t("caseLaw.corpusStatus.newLast7Days"),
         completeness: (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  className="min-h-11 max-w-full"
-                  size="inline"
-                  variant="muted"
-                />
-              }
-            >
-              <CompletenessLabel>
-                {t("caseLaw.coverage.completeness")}
-              </CompletenessLabel>
-            </TooltipTrigger>
-            <TooltipPopup>
-              {t("caseLaw.coverage.completenessHelp")}
-            </TooltipPopup>
-          </Tooltip>
+          <DottedDetail
+            detail={t("caseLaw.coverage.completenessHelp")}
+            title={t("caseLaw.coverage.completeness")}
+          >
+            {t("caseLaw.coverage.completeness")}
+          </DottedDetail>
         ),
       }}
     />
@@ -722,9 +719,11 @@ const SourceRows = ({
   return (
     <>
       <TableBody>
-        <TableRow>
+        <TableRow className="max-sm:grid max-sm:grid-cols-2">
           <TableHead
-            className={"text-foreground h-auto font-normal whitespace-normal"}
+            className={
+              "text-foreground col-span-2 h-auto font-normal whitespace-normal max-sm:mt-2"
+            }
             scope="row"
           >
             <Button
@@ -765,31 +764,68 @@ const SourceRows = ({
             )}
           </TableHead>
           <TableCell numeric>
+            <span className="text-muted-foreground block text-xs sm:hidden">
+              {t("common.decisions")}
+            </span>
             {format.number(source.publishedDecisions)}
           </TableCell>
 
           <TableCell numeric>
+            <span className="text-muted-foreground block text-xs whitespace-normal sm:hidden">
+              {t("caseLaw.corpusStatus.newLast7Days")}
+            </span>
             <Delta value={source.addedLastWeek} />
           </TableCell>
-          <TableCell className={"whitespace-normal"}>
-            <SourcePublisherCensus census={source.publisherCensus} />
+          <TableCell className="col-span-2 whitespace-normal max-sm:mb-2">
+            <div className="text-muted-foreground mb-1 text-xs sm:hidden">
+              <DottedDetail
+                detail={t("caseLaw.coverage.completenessHelp")}
+                title={t("caseLaw.coverage.completeness")}
+              >
+                {t("caseLaw.coverage.completeness")}
+              </DottedDetail>
+            </div>
             <SourceCompleteness
               completeness={source.completeness}
               knownGaps={source.knownGaps}
             />
+            {source.publisherCensus.type === "unknown" ? (
+              <Collapsible className="mt-1">
+                <CollapsibleTrigger className="flex">
+                  <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+                    <DirectionalIcon
+                      icon={ChevronRightIcon}
+                      className="size-3"
+                    />
+                    {t("common.details")}
+                  </span>
+                </CollapsibleTrigger>
+                <CollapsiblePanel keepMounted>
+                  <SourcePublisherCensus census={source.publisherCensus} />
+                </CollapsiblePanel>
+              </Collapsible>
+            ) : (
+              <SourcePublisherCensus census={source.publisherCensus} />
+            )}
           </TableCell>
         </TableRow>
       </TableBody>
       <TableBody hidden={!expanded} id={courtsId}>
         {source.courts.map((row) => (
-          <TableRow key={row.court ?? "other-courts"}>
+          <TableRow
+            className="max-sm:flex max-sm:items-center max-sm:justify-between"
+            key={row.court ?? "other-courts"}
+          >
             <TableHead className="font-normal whitespace-normal" scope="row">
               <span className="ps-8">
                 {row.court ?? t("caseLaw.corpusStatus.otherCourts")}
               </span>
             </TableHead>
             <TableCell numeric>{format.number(row.decisions)}</TableCell>
-            <TableCell colSpan={SOURCE_COLUMN_COUNT - 2} />
+            <TableCell
+              className="max-sm:hidden"
+              colSpan={SOURCE_COLUMN_COUNT - 2}
+            />
           </TableRow>
         ))}
       </TableBody>

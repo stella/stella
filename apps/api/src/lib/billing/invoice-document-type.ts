@@ -3,6 +3,8 @@ import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
+import type { HandlerErrorCreditLimit } from "@stll/api-contract/handler-refusal";
+import { CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE } from "@stll/api-contract/refusal-constants";
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
 import { INVOICE_STATUS, invoiceLines, invoices } from "@/api/db/schema";
@@ -11,6 +13,11 @@ import {
   advanceDeductedError,
   liveDeductedAmount,
 } from "@/api/lib/billing/invoice-advance-deductions";
+import {
+  type CreditedLines,
+  creditTotalFits,
+  largestFittingNet,
+} from "@/api/lib/billing/invoice-credit-limit.logic";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { lockOriginalInvoice } from "@/api/lib/db/aggregate-lock";
@@ -98,15 +105,44 @@ const exceedsOriginalLine = async (
   return overdrawn.length > 0;
 };
 
+/** The line a refusal over the original's total names an amount for. */
+type LimitedLine = CreditedLines & {
+  line: HandlerErrorCreditLimit["line"];
+};
+
 type ValidateInvoiceDocumentOptions = {
   workspaceId: SafeId<"workspace">;
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
   currency: string;
 } & (
-  | { invoiceId: SafeId<"invoice">; totalAmount: number }
-  | { invoiceId?: never; totalAmount?: never }
+  | {
+      invoiceId: SafeId<"invoice">;
+      totalAmount: number;
+      /** Left out when the change is to the document, not to a line. */
+      limited?: LimitedLine | undefined;
+    }
+  | { invoiceId?: never; totalAmount?: never; limited?: never }
 );
+
+const LIMITED_LINE_NAMES = {
+  changed: "the changed line",
+  last: "the last line",
+} as const satisfies Record<LimitedLine["line"], string>;
+
+const exceedsOriginalError = (creditLimit?: HandlerErrorCreditLimit) =>
+  new HandlerError({
+    status: 422,
+    code: CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
+    message: "Credit notes together cannot exceed their original invoice",
+    ...(creditLimit !== undefined && {
+      creditLimit,
+      hint:
+        creditLimit.netAmountMinor === 0
+          ? "Nothing more of the original's total, VAT included, can be credited here. Leave the line out, or void or reduce another credit note."
+          : `With the other lines unchanged, ${LIMITED_LINE_NAMES[creditLimit.line]} can have a net amount of at most ${String(creditLimit.netAmountMinor)} (${creditLimit.currency}, minor units).`,
+    }),
+  });
 
 /** The linked document is authorized and stable until this transaction commits. */
 export const validateInvoiceDocument = async (
@@ -118,6 +154,7 @@ export const validateInvoiceDocument = async (
     currency,
     totalAmount,
     invoiceId,
+    limited,
   }: ValidateInvoiceDocumentOptions,
 ): Promise<Result<void, HandlerError>> => {
   if (documentType !== "credit_note") {
@@ -222,18 +259,24 @@ export const validateInvoiceDocument = async (
   if (!credited) {
     return panic("Credit aggregate did not return a row");
   }
-  if (
-    BigInt(credited.amount) + BigInt(Math.abs(totalAmount)) >
-    BigInt(original.totalAmount)
-  ) {
-    return Result.err(
-      new HandlerError({
-        status: 422,
-        message: "Credit notes together cannot exceed their original invoice",
-      }),
-    );
+  const capacity = {
+    originalTotal: original.totalAmount,
+    otherCredits: BigInt(credited.amount),
+  };
+  if (creditTotalFits(capacity, totalAmount)) {
+    return Result.ok(undefined);
   }
-  return Result.ok(undefined);
+  if (limited === undefined) {
+    return Result.err(exceedsOriginalError());
+  }
+  const netAmountMinor = largestFittingNet(capacity, limited);
+  // With something left, 0 means the other lines alone are too much: no amount
+  // of this one helps, and "nothing left" would be untrue.
+  return Result.err(
+    netAmountMinor === 0 && creditTotalFits(capacity, 1)
+      ? exceedsOriginalError()
+      : exceedsOriginalError({ line: limited.line, netAmountMinor, currency }),
+  );
 };
 
 type ActiveInvoiceCreditOptions = {
@@ -259,14 +302,10 @@ export const hasActiveInvoiceCredit = async (
   return credits.length > 0;
 };
 
-/**
- * Both kinds bind the note to its original. Only full credits release
- * work on issue, so only those credits prevent voiding the note.
- */
+/** A line crediting an original line, in full or in part, binds the note to its original. */
 export const invoiceHasCreditedLines = async (
   tx: Transaction,
   invoiceId: SafeId<"invoice">,
-  kind: "full" | "any",
 ) =>
   (
     await tx
@@ -275,12 +314,10 @@ export const invoiceHasCreditedLines = async (
       .where(
         and(
           eq(invoiceLines.invoiceId, invoiceId),
-          kind === "full"
-            ? isNotNull(invoiceLines.creditedLineId)
-            : or(
-                isNotNull(invoiceLines.creditedLineId),
-                isNotNull(invoiceLines.amountCreditedLineId),
-              ),
+          or(
+            isNotNull(invoiceLines.creditedLineId),
+            isNotNull(invoiceLines.amountCreditedLineId),
+          ),
         ),
       )
       .limit(1)

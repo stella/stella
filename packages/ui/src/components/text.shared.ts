@@ -25,14 +25,15 @@ export const TEXT_VARIANT_CLASS_NAMES = {
   label: "text-sm",
   /** A button's label. */
   button: "text-base",
-  /** The small capitals over a group of rows. */
-  section: "text-xs uppercase text-muted-foreground",
+  /** The name over a group of rows: the web's `ListGroupTitle`. */
+  section: "text-sm",
   headline: "text-lg",
-  title: "text-2xl",
+  /** The one large line a screen opens with: the web heading's `title`. */
+  title: "text-2xl tracking-tight",
   /** A sign-in page's heading: the auth panel's light 2rem title. */
   display: "text-[32px] leading-[37px] tracking-tight",
-  /** A small bordered tag in capitals, as the beta is marked. */
-  badge: "text-[10px] uppercase tracking-[1px] text-muted-foreground",
+  /** A small bordered tag, as the beta is marked. */
+  badge: "text-[10px] text-muted-foreground",
   /** An inline link in a caption, underlined as legal links are. */
   link: "text-sm text-muted-foreground underline",
 } as const;
@@ -56,7 +57,7 @@ export const TEXT_VARIANT_FACES = {
   button: sans("medium"),
   section: sans("medium"),
   headline: sans("semibold"),
-  title: sans("semibold"),
+  title: sans("light"),
   display: sans("light"),
   badge: sans("medium"),
   link: sans("regular"),

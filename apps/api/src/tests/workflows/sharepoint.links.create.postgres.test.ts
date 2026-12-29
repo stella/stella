@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
 
@@ -6,6 +7,9 @@ import {
   SHAREPOINT_LINK_DESTINATION,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_WRITE_REFUSAL,
+  SHAREPOINT_WRITE_RUN_KIND,
+  SHAREPOINT_WRITE_RUN_OUTCOME,
+  SHAREPOINT_WRITE_RUN_STATUS,
 } from "@stll/api-contract/sharepoint";
 
 import {
@@ -36,7 +40,8 @@ testPostgresWriteWorkflow(
         event,
         putRemoteFile,
         linkRow,
-        linkView,
+        queuedRun,
+        carryOut,
         requestTo,
         read,
         before,
@@ -89,54 +94,78 @@ testPostgresWriteWorkflow(
               fileName,
             },
           });
+        const { create } = SHAREPOINT_WRITE_RUN_KIND;
         await verify({
           read,
           before: initial,
-          refused: save(neighbour.name),
+          refused: save("Lease agreement.pdf"),
           refusal: {
-            code: 409,
+            code: 400,
             response: {
-              code: SHAREPOINT_REFUSAL_CODE.nameTaken,
-              message:
-                "The SharePoint folder already holds an item of that name; nothing was written",
-              hint: "Choose another file name or folder.",
+              code: SHAREPOINT_REFUSAL_CODE.invalidFileName,
+              message: "The new name must keep the document's file extension",
+              hint: "Keep the original file extension when naming the new file and retry sharepoint.links.create.",
             },
           },
-          retry: () => save(saved.name),
-          replay: {
-            code: 409,
-            response: {
-              code: SHAREPOINT_REFUSAL_CODE.alreadyLinked,
-              message: "The document is linked to a SharePoint file already",
-              hint: "Read the link with sharepoint.links.get; write new versions to its file with sharepoint.links.push.",
-            },
+          retry: () => save(neighbour.name),
+          replay: "stored-response",
+          seededIds: [],
+          createdResponse: {
+            idKey: "id",
+            idIn: "run",
+            expected: (id) => ({
+              run: { id, status: SHAREPOINT_WRITE_RUN_STATUS.queued },
+            }),
           },
-          success: { link: linkView(linked) },
-          after: {
-            ...initial,
-            events: [event, event],
-            links: new Set([{ ...linkRow(linked), remoteEtag: saved.eTag }]),
-            saves: [
-              {
-                kind: SHAREPOINT_PUSH_ATTEMPT_KIND.create,
-                status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
-                entityVersionId: target.currentVersionId,
-                fileName: saved.name,
-                pushedEtag: saved.eTag,
-              },
-            ],
-            operations: new Set([
-              "sharepoint_file_created",
-              "sharepoint_link_mode_changed",
+          // The request only starts the save: neither side has changed yet.
+          created: (id) => ({ ...initial, runs: [queuedRun(id, create)] }),
+        });
+        // The folder holds the name: the save ends refused and writes nothing.
+        const taken = (await read()).runs.at(0) ?? panic("No save started");
+        await carryOut(taken.id);
+        const refusedRun = {
+          ...queuedRun(taken.id, create),
+          status: SHAREPOINT_WRITE_RUN_STATUS.refused,
+          errorCode: SHAREPOINT_REFUSAL_CODE.nameTaken,
+        };
+        deepStrictEqual(await read(), { ...initial, runs: [refusedRun] });
+        // Another name is saved, once.
+        await createSharepointLink.handler(save(saved.name));
+        const next = (await read()).runs.at(1) ?? panic("No second save");
+        await carryOut(next.id);
+        await carryOut(next.id);
+        deepStrictEqual(await read(), {
+          ...initial,
+          events: [event, event],
+          links: new Set([{ ...linkRow(linked), remoteEtag: saved.eTag }]),
+          runs: [
+            refusedRun,
+            {
+              ...queuedRun(next.id, create),
+              status: SHAREPOINT_WRITE_RUN_STATUS.completed,
+              outcome: SHAREPOINT_WRITE_RUN_OUTCOME.created,
+            },
+          ],
+          saves: [
+            {
+              kind: SHAREPOINT_PUSH_ATTEMPT_KIND.create,
+              status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
+              entityVersionId: target.currentVersionId,
+              fileName: saved.name,
+              pushedEtag: saved.eTag,
+            },
+          ],
+          operations: new Set([
+            "sharepoint_file_created",
+            "sharepoint_link_mode_changed",
+          ]),
+          folder: {
+            files: new Map([
+              ...initial.folder.files,
+              [saved.name, { itemId: saved.itemId, text: saved.text }],
             ]),
-            folder: {
-              files: new Map([
-                ...initial.folder.files,
-                [saved.name, { itemId: saved.itemId, text: saved.text }],
-              ]),
-              writes: 1,
-              openUploads: 0,
-            },
+            writes: 1,
+            openUploads: 0,
           },
         });
         // The taken name stays on record as the one refused save.

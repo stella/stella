@@ -195,7 +195,7 @@ const listAuditLogArgsSchema = nullAsAbsent(
         [["resource_type"], ["resource_id"]],
         ({ resource_id, resource_type }) =>
           resource_id === undefined || resource_type !== undefined,
-        "resourceType is required when resourceId is provided",
+        "resource_type is required when resource_id is provided",
       ),
       ["resource_id"],
     ),
@@ -773,7 +773,7 @@ const removeMatterMemberArgsSchema = nullAsAbsent(
       v.pipe(
         v.string(),
         v.nonEmpty(),
-        v.description("Reassign work to this member; omit to unassign"),
+        v.description("Takes over work, needs access; omit to unassign"),
       ),
     ),
     confirm: v.optional(
@@ -1170,8 +1170,10 @@ const handleUpdateOrganizationSettingsTool: TypedMcpToolHandler<
       "mcp.handleUpdateOrganizationSettingsTool.updated_error",
     );
   }
+  // Activity protection can only be changed in Settings.
+  const { protectAiActivity: _activity, ...settings } = updated.value;
   return toolDataResult(
-    projectionPayload(UPDATE_ORGANIZATION_SETTINGS_PROJECTION, updated.value),
+    projectionPayload(UPDATE_ORGANIZATION_SETTINGS_PROJECTION, settings),
   );
 };
 

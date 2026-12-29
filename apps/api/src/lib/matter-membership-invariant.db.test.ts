@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
@@ -329,7 +329,7 @@ describe("matter membership requires organization membership", () => {
     );
     await assertProperty(
       "no sequence of membership changes leaves a matter member outside the organization",
-      fc.asyncProperty(
+      fc.property(
         fc.array(operation, { minLength: 1, maxLength: 12 }),
         async (operations) => {
           const data = await fixture();

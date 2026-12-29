@@ -18,6 +18,7 @@ import {
 import type { GlobalSearchChatCoverage } from "@stll/api-contract/search";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { createTestState } from "@stll/test-state";
 
 import { aiUnavailableResponse } from "@/__fixtures__/ai-availability";
 import type { api } from "@/lib/api";
@@ -138,6 +139,7 @@ const citationResponse = {
 
 const searchRequestBodies: unknown[] = [];
 const searchAggregationsRequestBodies: unknown[] = [];
+const citationRequests: string[] = [];
 const caseLawSectionRequestBodies: unknown[] = [];
 const summaryRequestBodies: unknown[] = [];
 let searchHits: readonly GlobalSearchHit[] = [hit];
@@ -178,7 +180,38 @@ globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
+    if (url.pathname.endsWith("/saved-searches") && request.method === "GET") {
+      return Response.json({
+        items: [
+          {
+            id: "00000000-0000-7000-8000-000000000043",
+            name: "Saved letters",
+            criteria: {
+              version: 1,
+              query: "letter",
+              workspaceIds: [],
+              types: [],
+              kinds: [],
+              editedByUserIds: [],
+              mimeTypes: [],
+              sort: "relevance",
+            },
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.001Z",
+          },
+        ],
+        nextCursor: null,
+        limit: 25,
+      });
+    }
+    if (url.pathname === `/v1/workspaces/${TEST_MATTER_ID}/workflow`) {
+      return Response.json({ status: "idle" });
+    }
+    if (url.pathname === `/v1/entities/${TEST_MATTER_ID}/summaries/count`) {
+      return Response.json({ totalCount: 0 });
+    }
     if (url.pathname.endsWith("/case/decisions/search")) {
+      citationRequests.push(url.pathname);
       return Response.json({ ...citationResponse, hits: citationHits });
     }
     if (url.pathname.endsWith("/law/statutes")) {
@@ -235,6 +268,8 @@ globalThis.fetch = Object.assign(
 const testing = await import("@testing-library/react");
 const query = await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
+const { env } = await import("@/env");
+const deployment = createTestState({ file: import.meta.path, config: env });
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -242,6 +277,10 @@ const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { citationCheckSettings } =
+  await import("@/__fixtures__/citation-check-settings");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 const { rootKeys } = await import("@/lib/auth-query-options");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
@@ -278,6 +317,7 @@ afterEach(() => {
   clients.length = 0;
   searchRequestBodies.length = 0;
   searchAggregationsRequestBodies.length = 0;
+  citationRequests.length = 0;
   caseLawSectionRequestBodies.length = 0;
   summaryRequestBodies.length = 0;
   caseLawSectionHits = [supplementalHit];
@@ -330,6 +370,13 @@ const mount = async (
   });
   clients.push(client);
   client.setQueryData(rootKeys.role, "member");
+  client.setQueryData(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    citationCheckSettings("hidden"),
+  );
   seedTestMatterTrees(client);
   if (availability !== undefined) {
     client.setQueryData(
@@ -430,15 +477,13 @@ test("a member's own computer summarizes the results without a cloud model", asy
   );
   const title = await testing.screen.findByText("What the letters say");
   expect(summaryRequestBodies).toHaveLength(1);
-  // A chat about them still needs a cloud model, and its row goes with it.
+  // A chat about them runs on the computer too; Ask AI offers no such choice.
   expect(
-    testing.screen.queryByRole("button", {
-      name: messages.search.continueInChat,
-    }),
-  ).toBeNull();
-  expect(title.closest('[data-slot="search-summary"]')?.childElementCount).toBe(
-    1,
-  );
+    title
+      .closest('[data-slot="search-summary"]')
+      ?.textContent.includes(messages.search.continueInChat),
+  ).toBe(true);
+  expect(testing.screen.queryByText(messages.common.askAI)).toBeNull();
 });
 
 test("a member whose AI nothing can run is offered no summary", async () => {
@@ -455,9 +500,37 @@ test("a member whose AI nothing can run is offered no summary", async () => {
 test("actions stay on the blank screen and never sit above results", async () => {
   await mount();
   expect(testing.screen.getByText(messages.common.actions)).toBeTruthy();
+  expect(testing.screen.queryByText(messages.search.emptyState)).toBeNull();
+  const saved = testing.screen.getByRole("button", {
+    name: messages.search.savedSearches,
+  });
+  expect(saved.textContent).toContain(messages.common.saved);
+  await testing.act(async () => {
+    testing.fireEvent.click(saved);
+  });
+  expect(
+    testing.screen.getByRole("button", { name: messages.search.saveSearch }),
+  ).toBeTruthy();
+  await testing.act(async () => {
+    testing.fireEvent.click(saved);
+  });
 
   await typeQuery();
   expect(testing.screen.queryByText(messages.common.actions)).toBeNull();
+});
+
+test("a citation still finds matters without querying a disabled case law service", async () => {
+  deployment.setEnv("DEV", "");
+  deployment.setConfig("VITE_PUBLIC_LAW_ENABLED", false);
+  await mount();
+  await typeQuery(hit.title, "22 As 40/2025 - 49");
+  expect(citationRequests).toEqual([]);
+  expect(caseLawSectionRequestBodies).toEqual([]);
+  expect(
+    testing.screen.queryByRole("button", {
+      name: messages.search.kinds.caseLaw,
+    }),
+  ).toBeNull();
 });
 
 test("a resolved citation is the first keyboard result above matter hits", async () => {
@@ -482,7 +555,7 @@ test("a resolved citation is the first keyboard result above matter hits", async
   );
   expect(
     testing.screen
-      .getByRole("button", { name: messages.common.caseLaw })
+      .getByRole("button", { name: messages.search.kinds.caseLaw })
       .getAttribute("aria-expanded"),
   ).toBe("true");
   const options = testing.screen.getAllByRole("option");
@@ -521,7 +594,7 @@ test("citation expansion can be collapsed and ordinary keywords keep their searc
   await mount();
   await typeQuery("22 As 40/2025 - 49", "22 As 40/2025");
   const caseLaw = testing.screen.getByRole("button", {
-    name: messages.common.caseLaw,
+    name: messages.search.kinds.caseLaw,
   });
   expect(caseLaw.getAttribute("aria-expanded")).toBe("true");
   await testing.act(async () => {
@@ -587,7 +660,7 @@ test.each([
     );
     expect(
       testing.screen
-        .getByRole("button", { name: messages.common.caseLaw })
+        .getByRole("button", { name: messages.search.kinds.caseLaw })
         .getAttribute("aria-expanded"),
     ).toBe("true");
   },
@@ -630,17 +703,51 @@ const mountCaseLawScope = async () => {
   await mount();
   await testing.act(async () => {
     testing.fireEvent.click(
-      testing.screen.getByRole("button", { name: messages.search.scopeFilter }),
+      testing.screen.getByRole("button", {
+        name: `${messages.search.scopeFilter} · ${messages.common.all}`,
+      }),
     );
   });
   await testing.act(async () => {
     testing.fireEvent.click(
       await testing.screen.findByRole("button", {
-        name: messages.common.caseLaw,
+        name: messages.search.kinds.caseLaw,
       }),
     );
   });
 };
+
+test("typing on a row of the empty screen goes on in the search field", async () => {
+  await mount();
+  const input = testing.screen.getByRole("combobox", {
+    name: messages.common.search,
+  });
+  const press = async (key: string, modifiers = {}) => {
+    await testing.act(async () => {
+      testing.fireEvent.keyDown(document.activeElement ?? document.body, {
+        key,
+        ...modifiers,
+      });
+    });
+  };
+  const isOnRow = () =>
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement.dataset["searchEmptyRow"] !== undefined;
+  await testing.act(async () => input.focus());
+
+  for (const typed of ["x", "ř", "Dead", "Backspace"]) {
+    await press("ArrowDown");
+    expect(isOnRow()).toBe(true);
+    await press(typed);
+    expect(document.activeElement === input).toBe(true);
+  }
+
+  await press("ArrowDown");
+  await press(" ");
+  await press("c", { ctrlKey: true });
+  await press("Shift");
+  expect(isOnRow()).toBe(true);
+});
 
 test("Case law scope asks only the case-law search and drops matter recents and actions", async () => {
   await mountCaseLawScope();
@@ -728,7 +835,7 @@ test.each([
   { focusResult: false, label: "input" },
   { focusResult: true, label: "result" },
 ])(
-  "Esc clears results from the $label before closing the real search dialog",
+  "Esc closes the real search dialog from the $label with a query present",
   async ({ focusResult }) => {
     await mount();
     const input = await typeQuery();
@@ -743,14 +850,6 @@ test.each([
       testing.fireEvent.keyDown(target, { key: "Escape" });
     });
 
-    expect(input.value).toBe("");
-    expect(document.activeElement).toBe(input);
-    expect(testing.screen.getByTestId("dialog-state").textContent).toBe("open");
-    expect(testing.screen.queryByText(hit.title)).toBeNull();
-
-    await testing.act(async () => {
-      testing.fireEvent.keyDown(input, { key: "Escape" });
-    });
     await testing.waitFor(() =>
       expect(testing.screen.getByTestId("dialog-state").textContent).toBe(
         "closed",
@@ -759,35 +858,96 @@ test.each([
   },
 );
 
-test("a folder result reveals the folder in the tree on screen, not the first tree", async () => {
-  searchHits = [folderHit];
+test("the preview can be hidden and restored while keeping the result list", async () => {
   assignUserStorage(user.id);
-  const appRouter = await mount(
-    async () =>
-      await createMatterViewTestRouter(
-        TEST_OTHER_TREE_DOCUMENT_PATH,
-        SearchDialogHarness,
-      ),
-  );
-  await typeQuery(folderHit.title);
-  const row = testing.screen
-    .getAllByText(folderHit.title)
-    .map((title) => title.closest<HTMLElement>("[data-slot=command-item]"))
-    .find((item) => item !== null);
-  if (!row) {
-    throw new TypeError("The folder result row must render");
-  }
-  await testing.act(async () => {
-    testing.fireEvent.click(row);
-  });
-
-  await testing.waitFor(() =>
-    expect({
-      pathname: appRouter.state.location.pathname,
-      search: appRouter.state.location.search,
-    }).toEqual(EXPECTED_OTHER_TREE_REVEAL),
-  );
+  await mount();
+  await typeQuery();
+  const toggle = async (name: string) => {
+    await testing.act(async () => {
+      testing.fireEvent.click(testing.screen.getByRole("button", { name }));
+    });
+  };
+  await toggle(messages.search.hidePreview);
+  expect(testing.screen.getByRole("option")).toBeTruthy();
+  await toggle(messages.search.showPreview);
+  expect(
+    testing.screen.getByRole("button", { name: messages.search.hidePreview }),
+  ).toBeTruthy();
 });
+
+const pointAt = (row: Element) => {
+  // A stationary pointer after a list refresh is not a hover in WebKit.
+  testing.fireEvent.pointerMove(row, { pointerType: "mouse" });
+  testing.fireEvent.mouseMove(row, {
+    movementX: 2,
+    movementY: 10,
+    clientX: 20,
+    clientY: 80,
+  });
+};
+
+test.each(["click", "Enter", "immediate click"])(
+  "one %s opens the highlighted folder in the tree",
+  async (activation) => {
+    searchHits = [hit, folderHit];
+    assignUserStorage(user.id);
+    const appRouter = await mount(
+      async () =>
+        await createMatterViewTestRouter(
+          TEST_OTHER_TREE_DOCUMENT_PATH,
+          SearchDialogHarness,
+        ),
+    );
+    const input = await typeQuery(folderHit.title);
+    const row = testing.screen
+      .getAllByText(folderHit.title)
+      .map((title) => title.closest<HTMLElement>("[data-slot=command-item]"))
+      .find((item) => item !== null);
+    if (!row) {
+      throw new TypeError("The folder result row must render");
+    }
+    testing.act(() => {
+      if (activation !== "Enter") {
+        pointAt(row);
+      } else {
+        testing.fireEvent.keyDown(input, { key: "Home", code: "Home" });
+        testing.fireEvent.keyDown(input, {
+          key: "ArrowDown",
+          code: "ArrowDown",
+        });
+      }
+    });
+    const preview = () =>
+      testing.screen.getByRole("complementary", {
+        name: messages.common.preview,
+      }).textContent;
+    if (activation === "immediate click") {
+      expect(input.getAttribute("aria-activedescendant")).toBe(row.id);
+      expect(
+        testing.screen.queryByRole("complementary", {
+          name: messages.common.preview,
+        }),
+      ).toBeNull();
+    } else {
+      await testing.waitFor(() => expect(preview()).toContain(folderHit.title));
+    }
+    expect(testing.screen.getByTestId("dialog-state").textContent).toBe("open");
+    await testing.act(async () => {
+      if (activation !== "Enter") {
+        testing.fireEvent.click(row, { detail: 1 });
+      } else {
+        testing.fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+      }
+    });
+
+    await testing.waitFor(() =>
+      expect({
+        pathname: appRouter.state.location.pathname,
+        search: appRouter.state.location.search,
+      }).toEqual(EXPECTED_OTHER_TREE_REVEAL),
+    );
+  },
+);
 
 test("partial chat coverage keeps every result and names what was not searched", async () => {
   searchChatCoverage = GLOBAL_SEARCH_CHAT_COVERAGE.PARTIAL;
@@ -801,6 +961,119 @@ test("partial chat coverage keeps every result and names what was not searched",
     ).toBeTruthy(),
   );
   expect(testing.screen.getAllByText(hit.title).length).toBeGreaterThan(0);
+});
+
+test("applying a saved search with the same trimmed query keeps the active preview", async () => {
+  searchHits = [hit, folderHit];
+  await mount();
+  const input = await typeQuery(hit.title, "letter ");
+  await testing.act(async () => {
+    testing.fireEvent.keyDown(input, { key: "Home", code: "Home" });
+    testing.fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+  });
+  const preview = () =>
+    testing.screen.getByRole("complementary", {
+      name: messages.common.preview,
+    });
+  await testing.waitFor(() =>
+    expect(preview().textContent).toContain(folderHit.title),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: messages.search.savedSearches,
+      }),
+    );
+  });
+  const saved = await testing.screen.findByRole("button", {
+    name: "Saved letters",
+  });
+  await testing.act(async () => {
+    testing.fireEvent.click(saved);
+  });
+  expect(input.value).toBe("letter");
+  const option = testing.screen.getByRole("option", { name: /Pleadings/u });
+  expect(input.getAttribute("aria-activedescendant")).toBe(option.id);
+  expect(preview().textContent).toContain(folderHit.title);
+});
+
+test("reselecting the scope and applying a filter keep preview and Enter aligned", async () => {
+  searchHits = [hit, folderHit];
+  await mount();
+  const input = await typeQuery(hit.title, "letter");
+  const preview = () =>
+    testing.screen.getByRole("complementary", {
+      name: messages.common.preview,
+    });
+  await testing.act(async () => {
+    testing.fireEvent.keyDown(input, { key: "Home", code: "Home" });
+    testing.fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+  });
+  await testing.waitFor(() =>
+    expect(preview().textContent).toContain(folderHit.title),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: `${messages.search.scopeFilter} · ${messages.common.all}`,
+      }),
+    );
+  });
+  const currentScope = await testing.screen.findByRole("button", {
+    name: messages.common.all,
+    pressed: true,
+  });
+  await testing.act(async () => {
+    testing.fireEvent.click(currentScope);
+  });
+  expect(preview().textContent).toContain(folderHit.title);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: messages.common.filters }),
+    );
+  });
+  const requests = searchRequestBodies.length;
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("checkbox", {
+        name: messages.search.updatedWithinOptions.day,
+      }),
+    );
+  });
+  await testing.waitFor(() =>
+    expect(searchRequestBodies.length).toBeGreaterThan(requests),
+  );
+  await testing.waitFor(() => {
+    const option = testing.screen.getByRole("option", { name: /Pleadings/u });
+    expect(input.getAttribute("aria-activedescendant")).toBe(option.id);
+    expect(preview().textContent).toContain(folderHit.title);
+  });
+});
+
+test("refining a search returns the preview to the first option even when both hits survive", async () => {
+  searchHits = [hit, folderHit];
+  await mount();
+  const input = await typeQuery(hit.title, "letter");
+  const folder = testing.screen.getByRole("option", { name: /Pleadings/u });
+  const preview = () =>
+    testing.screen.getByRole("complementary", {
+      name: messages.common.preview,
+    });
+  await testing.act(async () => {
+    pointAt(folder);
+  });
+  await testing.waitFor(() =>
+    expect(preview().textContent).toContain(folderHit.title),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.input(input, {
+      inputType: "insertText",
+      target: { value: "letter review" },
+    });
+  });
+  await testing.waitFor(() =>
+    expect(preview().textContent).toContain(hit.title),
+  );
 });
 
 test("a partial search with no results still says what was not searched", async () => {
@@ -869,7 +1142,7 @@ test("highlighting a citation clears the selected supplemental case-law preview"
   const input = await typeQuery(hit.title, "22 As 40/2025 - 49");
   expect(
     testing.screen
-      .getByRole("button", { name: messages.common.caseLaw })
+      .getByRole("button", { name: messages.search.kinds.caseLaw })
       .getAttribute("aria-expanded"),
   ).toBe("true");
   const supplemental = await testing.screen.findByRole("button", {

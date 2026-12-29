@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { assertProperty } from "@stll/property-testing";
@@ -59,8 +59,8 @@ const timestampArbitrary = fc
   .map((value) => value.toISOString());
 
 describe("every cursor encoder emits a cursor the surface recognizes", () => {
-  test("encodePaginationCursor, over the part kinds it accepts", () => {
-    assertProperty(
+  test("encodePaginationCursor, over the part kinds it accepts", async () => {
+    await assertProperty(
       "encodePaginationCursor, over the part kinds it accepts",
       fc.property(
         fc.array(
@@ -82,8 +82,8 @@ describe("every cursor encoder emits a cursor the surface recognizes", () => {
     );
   });
 
-  test("encodeEntitiesWindowCursor, over the sort values a row carries", () => {
-    assertProperty(
+  test("encodeEntitiesWindowCursor, over the sort values a row carries", async () => {
+    await assertProperty(
       "encodeEntitiesWindowCursor, over the sort values a row carries",
       fc.property(fc.array(sortValueArbitrary, { maxLength: 8 }), (values) =>
         expect(
@@ -94,8 +94,8 @@ describe("every cursor encoder emits a cursor the surface recognizes", () => {
     );
   });
 
-  test("encodeCursor, the shared (score, id) framing", () => {
-    assertProperty(
+  test("encodeCursor, the shared (score, id) framing", async () => {
+    await assertProperty(
       "encodeCursor, the shared (score, id) framing",
       fc.property(scoreArbitrary, uuidArbitrary, (score, id) =>
         expect(isIssuablePaginationCursor(encodeCursor(score, id))).toBe(true),
@@ -104,8 +104,8 @@ describe("every cursor encoder emits a cursor the surface recognizes", () => {
     );
   });
 
-  test("encodeGlobalSearchCursor, alone and behind an offset prefix", () => {
-    assertProperty(
+  test("encodeGlobalSearchCursor, alone and behind an offset prefix", async () => {
+    await assertProperty(
       "encodeGlobalSearchCursor, alone and behind an offset prefix",
       fc.property(
         scoreArbitrary,
@@ -124,8 +124,8 @@ describe("every cursor encoder emits a cursor the surface recognizes", () => {
     );
   });
 
-  test("encodeCorpusSearchCursor, over its window and order segments", () => {
-    assertProperty(
+  test("encodeCorpusSearchCursor, over its window and order segments", async () => {
+    await assertProperty(
       "encodeCorpusSearchCursor, over its window and order segments",
       fc.property(
         scoreArbitrary,
@@ -150,8 +150,8 @@ describe("every cursor encoder emits a cursor the surface recognizes", () => {
     );
   });
 
-  test("encodeDecisionSearchCursor, in every order", () => {
-    assertProperty(
+  test("encodeDecisionSearchCursor, in every order", async () => {
+    await assertProperty(
       "encodeDecisionSearchCursor, in every order",
       fc.property(
         scoreArbitrary,
@@ -176,8 +176,8 @@ describe("every cursor encoder emits a cursor the surface recognizes", () => {
     );
   });
 
-  test("the keyset codecs built on encodePaginationCursor", () => {
-    assertProperty(
+  test("the keyset codecs built on encodePaginationCursor", async () => {
+    await assertProperty(
       "the keyset codecs built on encodePaginationCursor",
       fc.property(timestampArbitrary, uuidArbitrary, (timestamp, id) =>
         expect(

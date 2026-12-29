@@ -48,9 +48,11 @@ const recordScope = (value: FolioCollabSnapshotTarget) =>
 const workspaceLock = (tx: Transaction, value: FolioCollabSnapshotTarget) =>
   ({
     id: { id: value.workspaceId, organizationId: value.organizationId },
-    // Follow snapshot-store's workspace-before-room lock order. Shared workspace
-    // locks let unrelated rooms append concurrently while excluding access revocation.
-    mode: "share",
+    // Follow snapshot-store's workspace-before-room lock order. A matter stops
+    // accepting writes only under its row's UPDATE lock, so KEY SHARE holds
+    // its status. SHARE would also wait for a version writer that holds the
+    // room and records the matter's last activity.
+    mode: "key share",
     tx,
     select: (lockTx: Transaction) =>
       lockTx

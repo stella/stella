@@ -37,7 +37,7 @@ import {
   SERVICE_CLIENT_PRINCIPAL_CLAIM,
 } from "@/api/lib/db/service-client-contract";
 import { getApiOAuthResourceIdentifier } from "@/api/lib/oauth-resource-policy";
-import { McpAuthenticationError } from "@/api/mcp/errors";
+import { McpTokenVerificationError } from "@/api/mcp/errors";
 
 /**
  * Every REST route an API access token may open, by route pattern,
@@ -144,6 +144,14 @@ export const API_OAUTH_ROUTES = {
   "POST /v1/ai/ask-email": {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/ai/ask-email.ts",
+    uncataloged: "native_tool_ui",
+  },
+  // The skills the person may use on the open email: names and descriptions.
+  // A skill's instructions never leave the server; the routes that carry them
+  // stay closed.
+  "GET /v1/ai/email-skills": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/ai/email-skills.ts",
     uncataloged: "native_tool_ui",
   },
   "GET /v1/workspaces/:workspaceId/vocabulary": {
@@ -462,6 +470,20 @@ export const API_OAUTH_ROUTES = {
     handler: "apps/api/src/handlers/chat/send-message.ts",
     uncataloged: "realtime_stream",
   },
+  // What the agent left running on the member's computer, and its stop. The
+  // stop is only for the mobile app's token, as the answer to a request is.
+  "GET /v1/chat/threads/:threadId/background-tasks": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/threads/background-tasks.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
+  "POST /v1/chat/threads/:threadId/background-tasks/stop": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/chat/threads/stop-background-tasks.ts",
+    uncataloged: "chat_thread_ui",
+    client: "mobile",
+  },
   "GET /v1/chat/threads/:threadId/turns/:turnId/resume": {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/chat/turns/resume.ts",
@@ -613,6 +635,30 @@ export const API_OAUTH_ROUTES = {
     uncataloged: "auth_plumbing",
     client: "mobile",
   },
+  // Whether the person's own computer writes law change suggestions, and
+  // stopping one, in the phone app's settings. Only the person answers, so the
+  // handlers stay internal and the routes open for the phone app's token alone.
+  "GET /v1/organization-settings/my-law-suggestions": {
+    scope: "stella:read",
+    handler:
+      "apps/api/src/handlers/organization-settings/my-law-suggestions/get.ts",
+    uncataloged: "agent_autonomy_ceiling",
+    client: "mobile",
+  },
+  "POST /v1/organization-settings/my-law-suggestions": {
+    scope: "stella:chat",
+    handler:
+      "apps/api/src/handlers/organization-settings/my-law-suggestions/update.ts",
+    uncataloged: "agent_autonomy_ceiling",
+    client: "mobile",
+  },
+  "POST /v1/organization-settings/my-law-suggestions/stop": {
+    scope: "stella:chat",
+    handler:
+      "apps/api/src/handlers/organization-settings/my-law-suggestions/stop/create.ts",
+    uncataloged: "agent_autonomy_ceiling",
+    client: "mobile",
+  },
   // The phone that shows the person's timer on its Lock Screen: the same
   // reasoning, for the person's own phone rows.
   "PUT /v1/me/timer-activity-devices/:deviceId": {
@@ -754,9 +800,9 @@ export const authenticateApiAccessToken = async (
       new ApiAccessTokenError({
         message: verified.error.message,
         reason:
-          verified.error instanceof McpAuthenticationError
-            ? "rejected"
-            : "unavailable",
+          verified.error instanceof McpTokenVerificationError
+            ? "unavailable"
+            : "rejected",
         cause: verified.error,
       }),
     );

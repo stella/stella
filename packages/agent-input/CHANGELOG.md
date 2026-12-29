@@ -1,5 +1,31 @@
 # @stll/agent-input
 
+## 0.9.0
+
+### Minor Changes
+
+- [#13060](https://github.com/stella/stella/pull/13060) [`347d716`](https://github.com/stella/stella/commit/347d71630554b45e97832255d36fd016c2b6a857) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read a value against its JSON Schema place by place: `propertyAt` says whether a property is named by the schema or only admitted by it, and `itemsAt` gives the schemas of one item of a list. Properties named beside an `allOf` count as named.
+
+### Patch Changes
+
+- [#13172](https://github.com/stella/stella/pull/13172) [`2b57aee`](https://github.com/stella/stella/commit/2b57aee52ffe372f1e5238515e404cfe18966831) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The note that a value was read in another spelling is given for long values too, and shows the part where the two spellings differ.
+
+## 0.8.1
+
+### Patch Changes
+
+- [#12750](https://github.com/stella/stella/pull/12750) [`624d8ec`](https://github.com/stella/stella/commit/624d8ec97a96b2523273c578ca0522a7741de4d0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh the fuzzy matching, time and identifier validation dependencies.
+
+## 0.8.0
+
+### Minor Changes
+
+- [#12651](https://github.com/stella/stella/pull/12651) [`8ec8b7f`](https://github.com/stella/stella/commit/8ec8b7f690746ec373417b7343ab5b60201afcbc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `wordSchemaRefusal`, `formatRefusalMessage` and `capHintParts`, which word a refused tool argument from the tool's own JSON Schema: which argument was refused, why, and what it accepts.
+
+### Patch Changes
+
+- [#12720](https://github.com/stella/stella/pull/12720) [`577ef0d`](https://github.com/stella/stella/commit/577ef0d5a568d46cfcd27d8f36930254bafe892f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh icon, chat link parsing and fuzzy matching dependencies.
+
 ## 0.7.4
 
 ### Patch Changes

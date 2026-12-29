@@ -63,7 +63,13 @@ const rowStatusLabel = ({
   return ROW_LABELLED_STATUSES.has(displayStatus) ? label(displayStatus) : null;
 };
 
-type StatuteVersionMenuProps = {
+/**
+ * What names the version on a phone: the trigger itself, or the day picker
+ * it stands beside, which leaves the trigger its chevron there.
+ */
+type StatuteVersionPhoneName = "trigger" | "day-picker";
+
+type StatuteVersionListProps = {
   currentVersionId: string;
   /**
    * Sets another version beside the one on screen, named by the day its
@@ -74,6 +80,10 @@ type StatuteVersionMenuProps = {
   versions: readonly PublicStatuteVersion[];
 };
 
+type StatuteVersionMenuProps = StatuteVersionListProps & {
+  phoneName: StatuteVersionPhoneName;
+};
+
 /**
  * Compact top-bar history for one legislative Work. Version selection lives
  * here so the document itself does not grow a second navigation control.
@@ -82,6 +92,7 @@ export const StatuteVersionMenu = ({
   currentVersionId,
   onCompare,
   onVersionChange,
+  phoneName,
   versions,
 }: StatuteVersionMenuProps) => {
   const versionLabel = useStatuteVersionLabel();
@@ -98,7 +109,10 @@ export const StatuteVersionMenu = ({
   }
 
   return (
-    <StatuteVersionMenuPopover triggerLabel={versionLabel(currentVersion)}>
+    <StatuteVersionMenuPopover
+      phoneName={phoneName}
+      triggerLabel={versionLabel(currentVersion)}
+    >
       <StatuteVersionList
         currentVersionId={currentVersionId}
         onCompare={onCompare}
@@ -126,13 +140,17 @@ export const useStatuteVersionLabel = () => {
     // An open end reads "until now", which a version not yet in force has
     // not reached: it is dated by the day it takes effect instead.
     return futureDate === null
-      ? validityRange({ validFrom: version.versionValidFrom, end })
+      ? validityRange({
+          validFrom: version.versionValidFrom,
+          end,
+        })
       : t("lawHome.inForceFrom", { date: futureDate });
   };
 };
 
 type StatuteVersionMenuPopoverProps = PropsWithChildren<{
   onOpenChange?: (open: boolean) => void;
+  phoneName: StatuteVersionPhoneName;
   triggerLabel: string;
 }>;
 
@@ -140,13 +158,19 @@ type StatuteVersionMenuPopoverProps = PropsWithChildren<{
 export const StatuteVersionMenuPopover = ({
   children,
   onOpenChange,
+  phoneName,
   triggerLabel,
 }: StatuteVersionMenuPopoverProps) => (
   <Popover {...(onOpenChange === undefined ? {} : { onOpenChange })}>
     <PopoverTrigger
       render={
         <Button size="sm" variant="ghost">
-          <TruncatedText className="max-w-52 tabular-nums">
+          <TruncatedText
+            className={cn(
+              "max-w-52 tabular-nums",
+              phoneName === "day-picker" && "max-md:sr-only",
+            )}
+          >
             {triggerLabel}
           </TruncatedText>
           <ChevronDownIcon className="size-3.5" />
@@ -170,11 +194,12 @@ export const StatuteVersionList = ({
   onCompare,
   onVersionChange,
   versions,
-}: StatuteVersionMenuProps) => {
+}: StatuteVersionListProps) => {
   const t = useTranslations();
   const versionLabel = useStatuteVersionLabel();
   const rows = versions.map((version) => {
     const displayStatus = resolveStatuteDisplayStatus({
+      end: legislationWindowEnd(version),
       status: version.status,
       validFrom: version.versionValidFrom,
     });
@@ -234,6 +259,7 @@ export const StatuteVersionList = ({
               >
                 <span className="bg-popover relative z-10 mt-1 flex size-2 items-center justify-center">
                   <StatuteStatusDot
+                    end={legislationWindowEnd(version)}
                     expression={version}
                     status={version.status}
                     validFrom={version.versionValidFrom}
@@ -252,7 +278,7 @@ export const StatuteVersionList = ({
                   {rowLabel === null ? null : (
                     <span
                       className={cn(
-                        "text-2xs mt-0.5 block font-medium tracking-wide uppercase",
+                        "text-2xs mt-0.5 block font-medium",
                         inForce ? "text-success" : "text-muted-foreground",
                       )}
                     >

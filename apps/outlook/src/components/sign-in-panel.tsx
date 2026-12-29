@@ -18,15 +18,8 @@ import type { SignInFailure } from "@/lib/oauth/errors";
 const AUTH_BACKDROP =
   "linear-gradient(to bottom, var(--background) 40%, var(--auth-gradient-end))";
 
-/** The made-up matter every stella setup shows, and an email about it. */
-const SAMPLE = {
-  email: {
-    detail: "Eva Svobodová",
-    kind: "email",
-    title: "Signed lease attached",
-  },
-  matter: "Riverside lease renewal",
-} as const;
+/** Who writes about the made-up matter every stella setup shows. */
+const SAMPLE_SENDER = "Eva Svobodová";
 
 type SignInPanelProps = {
   onSignIn: () => void;
@@ -93,9 +86,13 @@ export const SignInPanel = ({
       }
       picture={
         <SetupArrival
-          done={t("filedDescription")}
-          item={SAMPLE.email}
-          matter={SAMPLE.matter}
+          done={t("filedWithAttachments")}
+          item={{
+            detail: SAMPLE_SENDER,
+            kind: "email",
+            title: t("sampleEmail"),
+          }}
+          matter={t("sampleMatter")}
         />
       }
       primary={{

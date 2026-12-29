@@ -5,6 +5,7 @@ import {
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
 } from "@stll/api-contract";
+import { SKILL_BUILD_ENTRY_FILE } from "@stll/api-contract/skill-build";
 import { sha256Hex } from "@stll/sha256/bun";
 import { SKILL_PACKAGE_LIMITS, skillPathExclusion } from "@stll/skills/format";
 
@@ -13,9 +14,18 @@ import {
   agentSkillDrafts,
   agentSkillResources,
   agentSkills,
+  skillBuilds,
   type SkillDraftFields,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  anchorCitations,
+  publishCitationReview,
+  publishedCitations,
+  recheckCitations,
+  reviewBasis,
+  stageCitationReview,
+} from "@/api/lib/agent-skills/citation-review";
 import {
   type prepareSkillCitations,
   rewriteSkillCitations,
@@ -41,16 +51,25 @@ import {
 } from "@/api/lib/agent-skills/resource-originals";
 import {
   draftChangesText,
+  readSkillFolder,
+  readSkillFolderFiles,
   type SkillDraftRow,
+  skillNotFound,
   workingSkillRow,
 } from "@/api/lib/agent-skills/skill-folder";
 import {
+  type CallerSkillTier,
+  callerSkillTier,
+} from "@/api/lib/agent-skills/skill-tier";
+import {
+  AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   type AuditEvent,
   type AuditRecorder,
   type FieldDiffs,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
@@ -75,6 +94,8 @@ export type WorkingSkillFolder = {
   publishedFiles: PublishedSkillFile[];
   /** The skill as the editors see it. */
   skill: SkillRow;
+  /** What the caller may do to it, read under the lock. */
+  tier: CallerSkillTier;
   /** Names the copy an editor must have read to write. */
   copyVersion: string;
 };
@@ -118,7 +139,19 @@ export const skillFileWrite = ({
 export const loadWorkingSkillFolder = async (
   tx: Transaction,
   skill: SkillRow,
-): Promise<WorkingSkillFolder> => {
+): Promise<Result<WorkingSkillFolder, HandlerError>> => {
+  // Read after the lock: a grant taken away while this write waited for it
+  // counts. The skill itself may be gone from the caller's sight by then.
+  const [access] = await tx
+    .select({ draft: agentSkillDrafts, tier: callerSkillTier })
+    .from(agentSkills)
+    .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
+    .where(eq(agentSkills.id, skill.id))
+    .limit(1);
+  if (access === undefined) {
+    return Result.err(skillNotFound());
+  }
+  const { draft, tier } = access;
   const publishedFiles = await tx
     .select({
       chars: sql<number>`char_length(${agentSkillResources.content})`,
@@ -131,11 +164,6 @@ export const loadWorkingSkillFolder = async (
     })
     .from(agentSkillResources)
     .where(eq(agentSkillResources.skillId, skill.id));
-  const [draft = null] = await tx
-    .select()
-    .from(agentSkillDrafts)
-    .where(eq(agentSkillDrafts.skillId, skill.id))
-    .limit(1);
   const rows =
     draft === null
       ? []
@@ -163,7 +191,7 @@ export const loadWorkingSkillFolder = async (
           : { type: "stored", facts: { ...facts, sizeBytes } },
     }),
   );
-  return {
+  return Result.ok({
     copyVersion: workingCopyVersion({
       draftWrites: draft?.copyWrites ?? 0,
       skillWrites: skill.copyWrites,
@@ -174,7 +202,8 @@ export const loadWorkingSkillFolder = async (
     published: skill,
     publishedFiles,
     skill: workingSkillRow(skill, draft),
-  };
+    tier,
+  });
 };
 
 /** The text columns one call sets; `slug` follows a new `name`. */
@@ -582,6 +611,17 @@ const EXCLUDED_TEXT_COLUMNS = {
   sizeBytes: sql`excluded.size_bytes`,
 };
 
+const citationRecheckDelta = (
+  previous: SkillRow["citationReview"],
+  next: SkillRow["citationReview"],
+) => {
+  const confirmed = (state: SkillRow["citationReview"]) =>
+    state?.anchors.filter((a) => a.checkedAt !== null).length ?? 0;
+  const before = confirmed(previous);
+  const after = confirmed(next);
+  return before === after ? null : { old: before, new: after };
+};
+
 type WritePublishedFolderOptions = AuditedWrite & {
   editorId: SafeId<"user">;
   /** Every file that differs from the published folder. */
@@ -717,12 +757,21 @@ export const writePublishedFolder = async (
 
   // The hash covers the row and its files and goes out in the same write:
   // the revision trigger snapshots whatever hash the row carries.
+  const contentHash = await skillContentHashAfter(tx, { patch: text, skillId });
+  const promoted =
+    published.citationReview?.pending?.hash === contentHash
+      ? publishCitationReview(published.citationReview, contentHash)
+      : null;
+  const delta = promoted
+    ? citationRecheckDelta(published.citationReview, promoted)
+    : null;
   const [row] = await tx
     .update(agentSkills)
     .set({
       ...text,
       ...release,
-      contentHash: await skillContentHashAfter(tx, { patch: text, skillId }),
+      contentHash,
+      ...(promoted ? { citationReview: promoted } : {}),
       copyWrites: sql`${agentSkills.copyWrites} + 1`,
       updatedBy: editorId,
     })
@@ -736,8 +785,227 @@ export const writePublishedFolder = async (
   }
   await recordAuditEvent(tx, {
     ...audit,
+    ...(delta ? { changes: { ...audit.changes, citationRecheck: delta } } : {}),
     resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
     resourceId: skillId,
   });
   return row?.copyWrites ?? panic("Locked skill disappeared during a write");
+};
+
+// Save positions for readers who cannot read the author's build. Only
+// use the exact checked copy. A failed lookup leaves the independently
+// reconciled decisions intact and the new references open.
+const locateRecheckedCitations = async (
+  tx: Transaction,
+  build: Pick<typeof skillBuilds.$inferSelect, "checks" | "checkBasis">,
+  {
+    review,
+    previous,
+  }: {
+    review: NonNullable<SkillRow["citationReview"]>;
+    previous: NonNullable<SkillRow["citationReview"]>;
+  },
+  ids: {
+    skillId: SafeId<"agentSkill">;
+    organizationId: SafeId<"organization">;
+  },
+) => {
+  if (!build.checkBasis) {
+    return review;
+  }
+  const folder = await readSkillFolder(tx, { ...ids, state: "draft" });
+  if (folder.isErr()) {
+    return review;
+  }
+  const { published, skill } = folder.value;
+  const state =
+    published.contentHash === build.checkBasis ? "published" : "draft";
+  const copy = state === "published" ? published : skill;
+  if (copy.contentHash !== build.checkBasis) {
+    return review;
+  }
+  const files = await readSkillFolderFiles(tx, { ...ids, state });
+  if (files.isErr()) {
+    return state === "draft"
+      ? stageCitationReview(previous, review, copy.contentHash)
+      : review;
+  }
+  const matched = publishedCitations(
+    review,
+    anchorCitations(
+      build.checks,
+      [{ path: SKILL_BUILD_ENTRY_FILE, content: copy.body }, ...files.value],
+      review.basis,
+      review.reviewerId,
+    ),
+  );
+  return state === "draft"
+    ? stageCitationReview(previous, matched, copy.contentHash)
+    : matched;
+};
+
+/** Keep the linked skill's check timestamp in Postgres, including its microseconds. */
+export const writeSkillCheckSummary = async (
+  tx: Transaction,
+  build: Pick<
+    typeof skillBuilds.$inferSelect,
+    "id" | "skillId" | "checkedAt" | "checkBasis" | "checks"
+  >,
+  {
+    editor,
+    event,
+    partial = false,
+  }: {
+    partial?: boolean;
+    editor: { userId: SafeId<"user">; organizationId: SafeId<"organization"> };
+    event: Parameters<AuditRecorder>[1];
+  },
+  recordAuditEvent: AuditRecorder,
+) => {
+  if (build.skillId !== null) {
+    const cleared = build.checkedAt === null;
+    // Serialize with a manual decision. A partial pass must not advance
+    // the whole-skill check date or replace a different build's summary.
+    const { rows } = await withAggregateRowQuery({
+      aggregate: "agentSkill",
+      id: { id: build.skillId, organizationId: editor.organizationId },
+      mode: "update",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: agentSkills.id,
+            organizationId: agentSkills.organizationId,
+            review: agentSkills.citationReview,
+            buildId: agentSkills.citationsCheckedBuildId,
+          })
+          .from(agentSkills),
+      tx,
+    });
+    const [existing] = rows;
+    const previous = existing?.review;
+    if (partial && (!previous || existing.buildId !== build.id || cleared)) {
+      await recordAuditEvent(tx, event);
+      return;
+    }
+    const retained =
+      previous && build.checkedAt && previous.reviewerId === editor.userId
+        ? recheckCitations(
+            previous,
+            build.checks,
+            reviewBasis(build.id, build.checkedAt, build.checkBasis),
+          )
+        : null;
+    const review =
+      retained && previous
+        ? await locateRecheckedCitations(
+            tx,
+            build,
+            { review: retained, previous },
+            {
+              skillId: build.skillId,
+              organizationId: editor.organizationId,
+            },
+          )
+        : null;
+    const written = await tx
+      .update(agentSkills)
+      .set({
+        updatedBy: editor.userId,
+        citationReview: review,
+        citationsCheckedAt: sql`${skillBuilds.checkedAt}`,
+        citationsCheckedHash: cleared ? null : build.checkBasis,
+        citationsCheckedBuildId: cleared ? null : build.id,
+      })
+      .from(skillBuilds)
+      .where(
+        and(
+          eq(skillBuilds.id, build.id),
+          eq(agentSkills.id, build.skillId),
+          eq(agentSkills.organizationId, editor.organizationId),
+          cleared
+            ? eq(agentSkills.citationsCheckedBuildId, build.id)
+            : sql`coalesce(${agentSkills.citationsCheckedAt}, '-infinity'::timestamptz) <= ${skillBuilds.checkedAt}`,
+        ),
+      )
+      .returning({ id: agentSkills.id });
+    if (previous && written.length > 0) {
+      const delta = citationRecheckDelta(previous, review);
+      if (delta) {
+        await recordAuditEvent(tx, {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+          resourceId: build.skillId,
+          changes: { citationRecheck: delta },
+        });
+      }
+    }
+  }
+  // A check and its summary are one audited change to the same skill.
+  await recordAuditEvent(tx, event);
+};
+
+/** One confirmed citation, under the parent lock. No quotation in the event. */
+export const writeCitationReview = async (
+  tx: Transaction,
+  skill: SkillRow,
+  {
+    review,
+    key,
+    old,
+    checkedAt,
+  }: {
+    review: NonNullable<SkillRow["citationReview"]>;
+    key: string;
+    old: string | null;
+    checkedAt: string | null;
+  },
+  recordAuditEvent: AuditRecorder,
+) => {
+  await tx
+    .update(agentSkills)
+    .set({ citationReview: review, updatedBy: review.reviewerId })
+    .where(
+      and(
+        eq(agentSkills.organizationId, skill.organizationId),
+        eq(agentSkills.id, skill.id),
+      ),
+    );
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    resourceId: skill.id,
+    changes: {
+      citationCheck: { old: { key, checkedAt: old }, new: { key, checkedAt } },
+    },
+  });
+};
+
+/** The caller holds the folder and capacity locks. The trigger's initial
+ * grants and the person's selections become visible at the same commit. */
+export const sharePublishedSkill = async (
+  tx: Transaction,
+  skill: SkillRow,
+  recordAuditEvent: AuditRecorder,
+) => {
+  await tx
+    .update(agentSkills)
+    // A window that still shows Only me must refresh before it can save.
+    .set({
+      scope: "team",
+      updatedBy: skill.userId,
+      copyWrites: sql`${agentSkills.copyWrites} + 1`,
+    })
+    .where(
+      and(
+        eq(agentSkills.organizationId, skill.organizationId),
+        eq(agentSkills.id, skill.id),
+        eq(agentSkills.scope, "private"),
+      ),
+    );
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    resourceId: skill.id,
+    changes: { scope: { old: "private", new: "team" } },
+  });
 };

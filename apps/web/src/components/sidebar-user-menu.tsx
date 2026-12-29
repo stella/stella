@@ -44,7 +44,7 @@ import {
   SidebarMenuItem,
   useSidebarLayout,
 } from "@/components/sidebar";
-import { PALETTES, THEMES, useTheme } from "@/components/theme-provider";
+import { THEMES, useTheme } from "@/components/theme-provider";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity, UserIdentityAvatar } from "@/components/user-avatar";
 import { settleBeforeSessionChange } from "@/hooks/settle-open-work";
@@ -92,6 +92,32 @@ type SidebarUserMenuProps = {
  * stays identical on both surfaces. */
 export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
   const t = useTranslations();
+  // The popup unmounts while the member decides what to do with open work.
+  const analytics = useAnalytics();
+  const { isPending: isSwitchPending, mutate: switchOrganization } =
+    useMutation({
+      mutationFn: async (organizationId: string) =>
+        await settleBeforeSessionChange(async (left) =>
+          readQueryResult(
+            await openOrganization({
+              left,
+              organizationId,
+              href: () => MEMBER_HOME,
+            }),
+          ),
+        ),
+      onError: (error) => {
+        notifyUserError(error, t("errors.actionFailed"));
+        analytics.captureError(error, {
+          fingerprintKey: "OrganizationMenuSection:failure",
+          scope: {
+            type: "handler",
+            handlerId: "OrganizationMenuSection:failure",
+          },
+        });
+      },
+    });
+
   const [createOpen, setCreateOpen] = useState(false);
   const queryClient = useQueryClient();
   const creationOwner = getOrganizationCreationOwner(
@@ -105,7 +131,7 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
   const signOut = useSignOut();
   const sidebarLayout = useSidebarLayout();
   const isCollapsed = sidebarLayout === "rail";
-  const { theme, setTheme, palette, setPalette } = useTheme();
+  const { theme, setTheme } = useTheme();
   const lang = useI18nStore(selectLang);
   const roleQuery = useChromeQuery(roleOptions);
   const roleView = queryView(roleQuery);
@@ -189,6 +215,8 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
         </Tooltip>
         <MenuPopup align="end" className="w-56" side="top" sideOffset={8}>
           <OrganizationMenuSection
+            isSwitchPending={isSwitchPending}
+            switchOrganization={switchOrganization}
             onCreate={() => setCreateOpen(true)}
             activeOrganizationId={user.activeOrganizationId}
             role={role}
@@ -240,21 +268,6 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
                         }
                         {t(`appearance.${themeOption}`)}
                       </div>
-                    </MenuRadioItem>
-                  ))}
-                </MenuRadioGroup>
-              </MenuGroup>
-              <MenuSeparator />
-              <MenuGroup>
-                <MenuGroupLabel>{t("appearance.palette")}</MenuGroupLabel>
-                <MenuRadioGroup value={palette}>
-                  {PALETTES.map((p) => (
-                    <MenuRadioItem
-                      key={p}
-                      onClick={() => setPalette(p)}
-                      value={p}
-                    >
-                      {t(`appearance.${p}`)}
                     </MenuRadioItem>
                   ))}
                 </MenuRadioGroup>
@@ -324,6 +337,8 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
 };
 
 type OrganizationMenuSectionProps = {
+  isSwitchPending: boolean;
+  switchOrganization: (id: string) => void;
   onCreate: () => void;
   activeOrganizationId: string;
   role: Role | undefined;
@@ -338,42 +353,19 @@ type OrganizationMenuSectionProps = {
  * sidebar reads the active organization and the switchable ones from one cache
  * entry, and therefore one `organization/list` request per route. */
 const OrganizationMenuSection = ({
+  isSwitchPending,
+  switchOrganization,
   onCreate,
   activeOrganizationId,
   role,
   userId,
 }: OrganizationMenuSectionProps) => {
   const t = useTranslations();
-  const analytics = useAnalytics();
   const organizationsQuery = useChromeQuery(organizationListOptions(userId));
   const organizationsView = queryView(organizationsQuery);
   useQueryViewError(organizationsView, "OrganizationMenuSection:query");
   const organizations =
     organizationsView.type === "items" ? organizationsView.items : undefined;
-
-  const { isPending: isSwitchPending, mutate: switchOrganization } =
-    useMutation({
-      mutationFn: async (organizationId: string) =>
-        await settleBeforeSessionChange(async (left) =>
-          readQueryResult(
-            await openOrganization({
-              left,
-              organizationId,
-              href: () => MEMBER_HOME,
-            }),
-          ),
-        ),
-      onError: (error) => {
-        notifyUserError(error, t("errors.actionFailed"));
-        analytics.captureError(error, {
-          fingerprintKey: "OrganizationMenuSection:failure",
-          scope: {
-            type: "handler",
-            handlerId: "OrganizationMenuSection:failure",
-          },
-        });
-      },
-    });
 
   const activeOrganization = organizations?.find(
     (organization) => organization.id === activeOrganizationId,
@@ -391,6 +383,7 @@ const OrganizationMenuSection = ({
         <MenuRadioGroup value={activeOrganizationId}>
           {organizations.map((organization) => (
             <MenuRadioItem
+              closeOnClick
               key={organization.id}
               disabled={isSwitchPending}
               onClick={() => {

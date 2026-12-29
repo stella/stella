@@ -26,7 +26,11 @@ export const useWebReaderMessages = (): ReaderMessages => {
     "caseLaw.reader.otherEdition": t("caseLaw.reader.otherEdition"),
     "caseLaw.reader.searchAdaptation": t("caseLaw.reader.searchAdaptation"),
     "caseLaw.notesFilter.ai": t("caseLaw.notesFilter.ai"),
-    "common.court": t("common.court"),
+    "caseLaw.viewer.aiWordsTitle": t("caseLaw.viewer.aiWordsTitle"),
+    "caseLaw.viewer.aiWordsDetail": t("caseLaw.viewer.aiWordsDetail"),
+    "caseLaw.viewer.courtWordsNotPart": t("caseLaw.viewer.courtWordsNotPart"),
+    "caseLaw.viewer.courtWordsTitle": t("caseLaw.viewer.courtWordsTitle"),
+    "aiDisclosure.title": t("aiDisclosure.title"),
     "statutes.wordingVersionUnknown": t("statutes.wordingVersionUnknown"),
     "common.openInSidePanel": t("common.openInSidePanel"),
     "common.openInStella": t("common.openInStella"),
@@ -61,10 +65,29 @@ export const useWebReaderMessages = (): ReaderMessages => {
         bdi: (chunks) => <BidiText>{chunks}</BidiText>,
         names: format.list([...names]),
       }),
+    headnoteByAi: (parts): ReactNode =>
+      t.rich("caseLaw.viewer.headnoteByAi", parts),
+    headnoteByCourt: (parts): ReactNode =>
+      t.rich("caseLaw.viewer.headnoteByCourt", {
+        ...parts,
+        bdi: (chunks) => <BidiText>{chunks}</BidiText>,
+      }),
+    headnoteFromSource: (parts): ReactNode =>
+      t.rich("caseLaw.viewer.headnoteFromSource", {
+        ...parts,
+        bdi: (chunks) => <BidiText>{chunks}</BidiText>,
+      }),
+    courtWordsPublished: (court): ReactNode =>
+      t.rich("caseLaw.viewer.courtWordsPublished", {
+        court,
+        bdi: (chunks) => <BidiText>{chunks}</BidiText>,
+      }),
     provisionPartTextUnavailable: (provisionLabel) =>
       t("statutes.provisionPartTextUnavailable", { provisionLabel }),
     provisionEffectiveFrom: (date) =>
       t("statutes.provisionEffectiveFrom", { date }),
+    wordingStatedUntil: (dates) => t("statutes.wordingStatedUntil", dates),
+    statedUntil: (date) => t("statutes.statedUntil", { date }),
     textGapPage: (page) => t("statutes.textGap.page", { page: String(page) }),
     openWithQuote: (label, quote) =>
       t("legalReader.annotations.openWithQuote", { label, quote }),

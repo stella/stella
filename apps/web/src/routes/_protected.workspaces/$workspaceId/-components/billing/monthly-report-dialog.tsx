@@ -8,8 +8,9 @@ import {
   INVOICE_REPORT_FORMATS,
   type InvoiceReport,
   type InvoiceReportFormat,
-  type InvoiceReportGroup,
 } from "@stll/api-contract/invoice-report";
+import { invoicePaymentDays } from "@stll/invoicing/payment-amounts";
+import { parsePlainDate } from "@stll/time";
 import {
   Accordion,
   AccordionItem,
@@ -46,6 +47,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -111,6 +113,38 @@ type MonthlyReportOptions = {
   basis: InvoiceReport["basis"];
 };
 
+const reconcileReport = (report: InvoiceReport) => {
+  const groups = [];
+  for (const group of report.groups) {
+    const payments = invoicePaymentDays(group.payments);
+    if (
+      !payments ||
+      !Array.isArray(group.legacySettlements) ||
+      payments.days.some(({ paidOn }) => paidOn.slice(0, 7) !== report.month) ||
+      payments.received !== group.received ||
+      payments.refunded !== group.refunded
+    ) {
+      return null;
+    }
+    const ids = new Set(group.payments.map(({ id }) => id));
+    for (const { id, recordDate, amount } of group.legacySettlements) {
+      if (
+        !id ||
+        ids.has(id) ||
+        !Number.isSafeInteger(amount) ||
+        amount === 0 ||
+        !parsePlainDate(recordDate) ||
+        recordDate.slice(0, 7) !== report.month
+      ) {
+        return null;
+      }
+      ids.add(id);
+    }
+    groups.push({ ...group, paymentSummary: payments });
+  }
+  return { ...report, groups };
+};
+
 const monthlyReportOptions = (
   grant: BillingReadGrant,
   { organizationId, userId, month, basis }: MonthlyReportOptions,
@@ -133,6 +167,7 @@ const monthlyReportOptions = (
             fetch: { signal },
           }),
         ),
+      select: reconcileReport,
       gcTime: 0,
     }),
     {
@@ -212,6 +247,12 @@ const MonthlyReport = ({
     }
     return t("workspaces.views.exportFailed");
   };
+  const preview =
+    report.isSuccess &&
+    report.data?.month === month &&
+    report.data.basis === basis
+      ? report.data
+      : null;
   const busy = download.isPending;
   return (
     <>
@@ -277,7 +318,7 @@ const MonthlyReport = ({
             {t("billing.accountant.fallback")}
           </p>
         )}
-        {report.isError && (
+        {(report.isError || (report.isSuccess && !preview)) && (
           <div role="alert">
             {failureMessage(report.error)}{" "}
             <Button variant="outline" size="sm" onClick={refresh}>
@@ -286,18 +327,17 @@ const MonthlyReport = ({
           </div>
         )}
         {report.isPending && <Loader label={t("common.loading")} size="sm" />}
-        {report.isSuccess && report.data.groups.length === 0 && (
+        {preview && preview.groups.length === 0 && (
           <p className="text-muted-foreground py-6 text-center text-sm">
             {t("common.noResults")}
           </p>
         )}
-        {report.isSuccess &&
-          report.data.groups.map((group) => (
-            <ReportGroup
-              key={JSON.stringify([group.sellerId, group.currency])}
-              group={group}
-            />
-          ))}
+        {preview?.groups.map((group) => (
+          <ReportGroup
+            key={JSON.stringify([group.sellerId, group.currency])}
+            group={group}
+          />
+        ))}
       </DialogPanel>
       <DialogFooter>
         <Select
@@ -322,16 +362,16 @@ const MonthlyReport = ({
             ))}
           </SelectPopup>
         </Select>
-        {report.isSuccess && report.data.groups.length > 0 && (
+        {preview && preview.groups.length > 0 && (
           <Button
             disabled={busy || report.isFetching}
             disabledReason={t("common.preparing")}
             onClick={() =>
               download.mutate(
                 {
-                  month: report.data.month,
-                  basis: report.data.basis,
-                  revision: report.data.revision,
+                  month: preview.month,
+                  basis: preview.basis,
+                  revision: preview.revision,
                   format,
                 },
                 { onSuccess: downloadInvoiceFile },
@@ -354,12 +394,34 @@ const MonthlyReport = ({
   );
 };
 
-const ReportGroup = ({ group }: { group: InvoiceReportGroup }) => {
+const ReportGroup = ({
+  group,
+}: {
+  group: NonNullable<ReturnType<typeof reconcileReport>>["groups"][number];
+}) => {
   const t = useTranslations();
   const formatter = useFormatter();
   const money = (value: number) => formatCurrencyAmount(value, group.currency);
   const date = (value: string) =>
     formatter.dateTime(plainDateEpoch(value), MEDIUM_DATE);
+  const byMethod = (
+    label: string,
+    methods: typeof group.paymentSummary.methods,
+  ) =>
+    methods.map(({ method, received, refunded }) => (
+      <TableRow key={method}>
+        <TableCell>{label}</TableCell>
+        <TableCell>
+          {t(`billing.invoices.payments.methods.${method}`)}
+        </TableCell>
+        <TableCell numeric align="end">
+          {money(received)}
+        </TableCell>
+        <TableCell numeric align="end">
+          {money(refunded)}
+        </TableCell>
+      </TableRow>
+    ));
   const totals = [
     [t("common.invoices"), group.issued],
     [t("billing.accountant.advances"), group.advances],
@@ -443,6 +505,34 @@ const ReportGroup = ({ group }: { group: InvoiceReportGroup }) => {
               <Table>
                 <TableHeader>
                   <TableRow>
+                    <TableHead>
+                      {t("billing.invoices.payments.paidOn")}
+                    </TableHead>
+                    <TableHead>
+                      {t("billing.invoices.payments.method")}
+                    </TableHead>
+                    <TableHead align="end">
+                      {t("billing.accountant.received")}
+                    </TableHead>
+                    <TableHead align="end">
+                      {t("billing.accountant.refunded")}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                {group.paymentSummary.days.map(({ paidOn, methods }) => (
+                  <TableBody key={paidOn}>
+                    {byMethod(date(paidOn), methods)}
+                  </TableBody>
+                ))}
+                {group.paymentSummary.days.length > 1 && (
+                  <TableFooter>
+                    {byMethod(t("billing.total"), group.paymentSummary.methods)}
+                  </TableFooter>
+                )}
+              </Table>
+              <Table>
+                <TableHeader>
+                  <TableRow>
                     <TableHead>{t("billing.numberSeries.invoice")}</TableHead>
                     <TableHead>
                       {t("billing.invoices.payments.paidOn")}
@@ -467,6 +557,39 @@ const ReportGroup = ({ group }: { group: InvoiceReportGroup }) => {
                       <TableCell dir="auto">{payment.reference}</TableCell>
                       <TableCell numeric align="end">
                         {money(payment.amount)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
+      )}
+      {group.legacySettlements.length > 0 && (
+        <Accordion>
+          <AccordionItem value="legacy">
+            <AccordionTrigger size="compact">
+              {t("billing.accountant.legacySettlements")} (
+              {formatter.number(group.legacySettlements.length)})
+            </AccordionTrigger>
+            <AccordionPanel size="compact">
+              <p>{t("billing.accountant.legacyHint")}</p>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("billing.numberSeries.invoice")}</TableHead>
+                    <TableHead>{t("billing.accountant.recordDate")}</TableHead>
+                    <TableHead align="end">{t("billing.amount")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {group.legacySettlements.map((entry) => (
+                    <TableRow key={entry.id}>
+                      <TableCell dir="auto">{entry.number}</TableCell>
+                      <TableCell>{date(entry.recordDate)}</TableCell>
+                      <TableCell numeric align="end">
+                        {money(entry.amount)}
                       </TableCell>
                     </TableRow>
                   ))}

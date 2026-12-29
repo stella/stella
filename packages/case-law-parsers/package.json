@@ -83,6 +83,7 @@
       "types": "./src/courtlistener/opinion-row.ts",
       "import": "./src/courtlistener/opinion-row.ts"
     },
+    "./courtlistener/opinion-row.fixtures": "./src/courtlistener/opinion-row.fixtures.ts",
     "./courtlistener/outcome": {
       "types": "./src/courtlistener/outcome.ts",
       "import": "./src/courtlistener/outcome.ts"
@@ -384,7 +385,7 @@
     "@stll/pdf-engine": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",
-    "@stll/time": "0.5.2",
+    "@stll/time": "0.5.3",
     "better-result": "catalog:",
     "entities": "^9.0.0",
     "slimdom": "^4.3.5",

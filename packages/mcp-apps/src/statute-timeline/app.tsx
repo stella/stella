@@ -3,11 +3,12 @@ import { createRoot } from "react-dom/client";
 
 import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { panic } from "better-result";
-import { IntlProvider, useFormatter, useTranslations } from "use-intl";
+import { IntlProvider, useTranslations } from "use-intl";
 
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { ReviewDiffText } from "@stll/ui/review-diff-text";
 
 import { STATUTE_TIMELINE_APP } from "../manifest";
@@ -18,11 +19,15 @@ import {
   isCurrentVersion,
   mergeHistory,
   versionWording,
-  windowEndLabel,
 } from "./model";
 import { parseStatuteTimelineHistory } from "./parse";
 import type { ProvisionVersion, StatuteTimelineHistory } from "./parse";
-import { TimelineChart, TimelineEmpty, VersionLabel } from "./presentation";
+import {
+  TimelineChart,
+  TimelineEmpty,
+  useVersionLabel,
+  VersionLabel,
+} from "./presentation";
 import "../shared/generated/style.css";
 
 const bridge = createPresentationBridge({
@@ -43,7 +48,7 @@ const Timeline = ({
   input: Record<string, unknown>;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const versionLabel = useVersionLabel();
   const [history, setHistory] = useState(initial);
   const [selectedId, setSelectedId] = useState(
     initial.items.at(0)?.documentId ?? null,
@@ -66,16 +71,6 @@ const Timeline = ({
         : null,
     [mode, selectedId, history.items],
   );
-  const windowLabel = (version: ProvisionVersion) => {
-    const date = (value: string) =>
-      format.dateTime(new Date(value), {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        timeZone: "UTC",
-      });
-    return `${version.versionValidFrom === null ? t("timelineOpenStart") : date(version.versionValidFrom)} – ${windowEndLabel(version, { date, t })}`;
-  };
   const select = (documentId: string) => {
     setSelectedId(documentId);
     setMode("wording");
@@ -118,7 +113,9 @@ const Timeline = ({
     selected === undefined ? null : parseLegalCitationHttpUrl(selected.url);
   return (
     <main className="min-w-0 space-y-4 p-4">
-      <h1 className="text-lg font-semibold">{t("timelineTitle")}</h1>
+      <Heading level={1} variant="section">
+        {t("timelineTitle")}
+      </Heading>
       <p className="text-muted-foreground break-words">
         <bdi>{history.anchor}</bdi>
       </p>
@@ -140,7 +137,7 @@ const Timeline = ({
                   className="max-w-full flex-wrap"
                   onClick={() => select(version.documentId)}
                 >
-                  <span>{windowLabel(version)}</span>
+                  <span>{versionLabel(version)}</span>
                   <VersionLabel version={version} />
                   {isCurrentVersion(version, today) && (
                     <span className="text-muted-foreground text-xs">
@@ -153,7 +150,9 @@ const Timeline = ({
           </ul>
           {selected !== undefined && content !== null && (
             <section aria-live="polite" className="space-y-3">
-              <h2 className="font-medium">{windowLabel(selected)}</h2>
+              <Heading level={2} variant="section">
+                {versionLabel(selected)}
+              </Heading>
               <VersionLabel version={selected} />
               <div className="flex flex-wrap gap-2">
                 <Button

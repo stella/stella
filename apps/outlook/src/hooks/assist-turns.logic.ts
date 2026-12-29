@@ -1,9 +1,18 @@
+import { Result } from "better-result";
+
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
+import type { OutlookAISkill } from "@stll/api-contract/outlook-ai";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 import type { AskEmailSource } from "@/lib/api-schemas";
 import type { MailSnapshot } from "@/types";
 
 export type AssistKind = "answer" | "draft" | "summary";
+
+/** The skill a request follows, by what names it to the server and to people. */
+export type AssistSkill = Pick<OutlookAISkill, "chat" | "name"> & {
+  icon: SkillIconName;
+};
 
 export type AssistTurnState =
   | { type: "loading" }
@@ -14,7 +23,13 @@ export type AssistTurnState =
       ranOn: AIRanOn;
       type: "ready";
     }
-  | { message: string; type: "error" };
+  | {
+      message: string;
+      /** What can be done: the same request again, the skill in stella's chat,
+       *  or nothing here, as with a skill that is gone. */
+      next: "chat" | "none" | "retry";
+      type: "error";
+    };
 
 export type AssistTurn = {
   readonly id: string;
@@ -23,6 +38,7 @@ export type AssistTurn = {
   readonly kind: AssistKind;
   /** What the user asked for, shown as the turn's heading. */
   readonly prompt: string;
+  readonly skill: AssistSkill | null;
   readonly state: AssistTurnState;
 };
 
@@ -33,7 +49,7 @@ type AssistContext = {
 };
 
 export type AssistRequest = AssistContext &
-  Pick<AssistTurn, "instruction" | "kind" | "prompt">;
+  Pick<AssistTurn, "instruction" | "kind" | "prompt" | "skill">;
 
 type CreateAssistTurnsOptions = {
   errorFallback: string;
@@ -44,16 +60,22 @@ type CreateAssistTurnsOptions = {
   send: (request: AssistRequest) => Promise<AssistTurnState>;
 };
 
-const requestKey = ({
+/** Names a request: asked again while it runs, it is the same one. */
+export const assistRequestName = ({
   instruction,
   kind,
+  skill,
   workspaceId,
-}: AssistRequest): string => JSON.stringify([kind, workspaceId, instruction]);
+}: Pick<
+  AssistRequest,
+  "instruction" | "kind" | "skill" | "workspaceId"
+>): string =>
+  JSON.stringify([kind, workspaceId, skill?.chat.id ?? null, instruction]);
 
 /**
- * The assistant's turns for one email, newest first. A request identical to
- * one still running (a second click on Summarize) joins it instead of
- * starting another generation; a failed turn can be sent again in place.
+ * The assistant's turns for one email, newest last; a failed turn can be
+ * sent again in place. Both calls resolve once the answer is in, which holds
+ * the request's name for as long as it runs.
  */
 export const createAssistTurns = ({
   errorFallback,
@@ -63,7 +85,6 @@ export const createAssistTurns = ({
   send,
 }: CreateAssistTurnsOptions) => {
   let turns: AssistTurn[] = [];
-  const inFlight = new Set<string>();
 
   const commit = (next: AssistTurn[]) => {
     turns = next;
@@ -73,51 +94,49 @@ export const createAssistTurns = ({
   const setState = (id: string, state: AssistTurnState) =>
     commit(turns.map((turn) => (turn.id === id ? { ...turn, state } : turn)));
 
-  const start = (id: string, request: AssistRequest) => {
-    const key = requestKey(request);
-    inFlight.add(key);
-    const settle = (state: AssistTurnState) => {
-      inFlight.delete(key);
-      setState(id, state);
-    };
-    send(request)
-      .then(settle)
-      .catch(() => settle({ message: errorFallback, type: "error" }));
+  const start = async (id: string, request: AssistRequest) => {
+    const answered = await Result.tryPromise(async () => await send(request));
+    setState(
+      id,
+      Result.isOk(answered)
+        ? answered.value
+        : { message: errorFallback, next: "retry", type: "error" },
+    );
   };
 
   return {
-    ask: (request: AssistRequest) => {
-      if (inFlight.has(requestKey(request))) {
-        return;
-      }
+    ask: async (request: AssistRequest) => {
       const turn: AssistTurn = {
         id: newId(),
         instruction: request.instruction,
         kind: request.kind,
         prompt: request.prompt,
+        skill: request.skill,
         state: { type: "loading" },
       };
-      commit([turn, ...turns].slice(0, maxTurns));
-      start(turn.id, request);
+      commit([...turns, turn].slice(-maxTurns));
+      await start(turn.id, request);
     },
     /** Sends a failed turn's request again, against the current email. */
-    retry: (id: string, context: AssistContext) => {
+    retry: async (id: string, context: AssistContext) => {
       const turn = turns.find((candidate) => candidate.id === id);
-      if (turn?.state.type !== "error") {
+      if (
+        turn?.state.type !== "error" ||
+        turn.state.next !== "retry" ||
+        (turn.skill && turn.skill.chat.workspaceId !== context.workspaceId)
+      ) {
         return;
       }
       const request: AssistRequest = {
         instruction: turn.instruction,
         kind: turn.kind,
         prompt: turn.prompt,
+        skill: turn.skill,
         snapshot: context.snapshot,
         workspaceId: context.workspaceId,
       };
-      if (inFlight.has(requestKey(request))) {
-        return;
-      }
       setState(id, { type: "loading" });
-      start(id, request);
+      await start(id, request);
     },
   };
 };

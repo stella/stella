@@ -13,7 +13,7 @@ import {
 } from "bun:test";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { plSnAdapter } from "@stll/case-law-adapters/pl-sn";
@@ -253,7 +253,10 @@ const builds: unknown[] = [];
 // whether they pass.
 let logs: RecordingLogger;
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The expiry sweep works across every source, oldest walk first, so a walk
+  // left by another test would take this test's sweep.
+  await db.delete(caseLawReconciliationWalks).where(sql`true`);
   logs = installRecordingLogger();
   listed.length = 0;
   builds.length = 0;
@@ -6444,7 +6447,7 @@ test(
   async () => {
     await assertProperty(
       "a listed identity is held or accounted for before the source goes idle",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom("held", "available", "unavailable", "refused"),
           {
@@ -7583,7 +7586,7 @@ test(
   async () => {
     await assertProperty(
       "owed rows survive a crash between any two batches and at the settlement: nothing twice, nothing lost",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 40 }),
         fc.integer({ min: 1, max: 3 }),
         fc.integer({ min: 1, max: 12 }),
@@ -9212,7 +9215,7 @@ test(
     };
     await assertProperty(
       "over two workers' random hold, lapse, resume, sweep and restart sequences no walk outlives its maximum age, none expires while held, and no expired walk resumes",
-      fc.asyncProperty(holdSequence, async (steps) => {
+      fc.property(holdSequence, async (steps) => {
         const sourceId = await seedSource();
         await settleAllButNewestTip(sourceId);
         // Sixty rows, ten a turn: a walk spans several turns, so a resume
@@ -10005,7 +10008,7 @@ test(
   async () => {
     await assertProperty(
       "publisher holds silence every request and leave reachable listed items within a bounded drain",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.array(fc.constantFrom("ok", "missing", "once", "always", "slow"), {
             minLength: 1,
@@ -10034,7 +10037,7 @@ test(
             });
           }
           let at = NOW;
-          let until = 0;
+          let until: number | undefined;
           let requests = 0;
           const attempted = new Set<string>();
           const items = slices.flatMap((states, i) =>
@@ -10047,7 +10050,7 @@ test(
             ),
           );
           const request = () => {
-            expect(at.getTime()).toBeGreaterThanOrEqual(until);
+            expect(at.getTime()).toBeGreaterThanOrEqual(until ?? 0);
             requests += 1;
           };
           const attemptedThisTurn = new Set<string>();
@@ -10063,6 +10066,7 @@ test(
                 until = at.getTime() + hold;
                 throw refusal;
               }
+              until = undefined;
               return {
                 totalPages: 1,
                 items: items
@@ -10086,18 +10090,22 @@ test(
                 throw refusal;
               }
               if (item.state === "slow") {
+                // PGlite dates the hold at refusal, even mid-turn.
                 at = new Date(at.getTime() + 5000);
+                setSystemTime(at);
               }
-              return item.state === "missing"
-                ? { type: "detail-unavailable" }
-                : {
-                    type: "built",
-                    decision: plainDecision(item.id, { revision: item.id }),
-                  };
+              if (item.state === "missing") {
+                return { type: "detail-unavailable" };
+              }
+              until = undefined;
+              return {
+                type: "built",
+                decision: plainDecision(item.id, { revision: item.id }),
+              };
             },
           };
           let sliceRetries: SliceRetrySchedule = new Map();
-          const run = async () =>
+          const run = async (sliceIngestBudget = budget) =>
             await atSystemTime(
               at,
               async () =>
@@ -10106,9 +10114,13 @@ test(
                   reconciliation,
                   sliceRetries,
                   now: () => at,
-                  sliceIngestBudget: budget,
+                  sliceIngestBudget,
                 }),
             );
+          expect(await rejectionOf(run(0))).toMatchObject({
+            message: expect.stringContaining("slice ingest budget"),
+          });
+          expect(requests).toBe(0);
           // The model behind the bound. Candidates take turns by last attempt,
           // so between two due-retry turns every other candidate takes at
           // most one: each tip (listed again once per hold window when the
@@ -10253,7 +10265,13 @@ test(
                   : { slice: day(0) },
               });
             }
-            if (until > at.getTime()) {
+            // db-await-in-loop: check both refusal and clearance on the persisted source
+            const [source] = await db
+              .select({ config: caseLawSources.config })
+              .from(caseLawSources)
+              .where(eq(caseLawSources.id, sourceId));
+            expect(storedPublisherRefusalDeadline(source?.config)).toBe(until);
+            if (until !== undefined && until > at.getTime()) {
               const before = requests;
               at = new Date(until - 1);
               // db-await-in-loop: exercise the durable hold on a separate lease
@@ -10290,7 +10308,11 @@ test(
               .toSorted(),
           );
           for (const { id, state } of items) {
-            if (state === "always" || state === "missing") {
+            if (state !== "always" && state !== "missing") {
+              expect(parked.map(({ key }) => key)).not.toContain(
+                `document:${id}`,
+              );
+            } else {
               expect(parked).toContainEqual({
                 key: `document:${id}`,
                 status: RECONCILIATION_ITEM_STATUS.PARKED,
@@ -10720,7 +10742,7 @@ test(
   async () => {
     await assertProperty(
       "each owed candidate takes its turn, no request falls inside a hold and no owed work is lost",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 3 }),
         // Listed items per day, from the oldest tip upward: days past the
         // clock enter the window as it moves.

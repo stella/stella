@@ -190,6 +190,48 @@ export const runFlakeProcess = async ({
   };
 };
 
+type CpuLoadOptions = {
+  processes: number;
+  /** Each process ends itself after this long, whatever becomes of its owner. */
+  limitMs: number;
+  start?: typeof startBusyProcess;
+};
+
+const BUSY_LOOP =
+  "const end = performance.now() + Number(process.argv.at(-1)); while (performance.now() < end) {}";
+
+const startBusyProcess = (limitMs: number) =>
+  Bun.spawn([process.execPath, "-e", BUSY_LOOP, String(limitMs)], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+
+/** Keeps processors busy beside a trial until it is stopped. */
+export const startCpuLoad = async ({
+  processes,
+  limitMs,
+  start = startBusyProcess,
+}: CpuLoadOptions) => {
+  const busy: ReturnType<typeof start>[] = [];
+  const stop = async () => {
+    for (const child of busy) {
+      child.kill("SIGKILL");
+    }
+    await Promise.all(busy.map(async ({ exited }) => await exited));
+  };
+  const started = Result.try(() => {
+    while (busy.length < processes) {
+      busy.push(start(limitMs));
+    }
+  });
+  if (started.isErr()) {
+    await stop();
+    throw started.error;
+  }
+  return { stop };
+};
+
 const signalOwnedProcess = (pid: number, signal: NodeJS.Signals) => {
   const signalled = Result.try({
     try: () => process.kill(pid, signal),
@@ -323,12 +365,18 @@ const processHasExited = (procRoot: string, pid: number) => {
   });
 };
 
+/** How long killed processes have to exit, and how often cleanup looks again. */
+const CLEANUP_EXIT_MS = 5000;
+const CLEANUP_LOOK_MS = 25;
+
 type CleanupFlakeTrialOptions = {
   rootPid: number;
   token: string;
   platform?: NodeJS.Platform;
   procRoot?: string;
   signal?: typeof signalOwnedProcess;
+  now?: () => number;
+  wait?: (ms: number) => Promise<void>;
 };
 
 /** Environment ownership survives setsid and reparenting; test descendants inherit it. */
@@ -338,6 +386,8 @@ export const cleanupFlakeTrial = async ({
   platform = process.platform,
   procRoot = "/proc",
   signal = signalOwnedProcess,
+  now = () => performance.now(),
+  wait = Bun.sleep,
 }: CleanupFlakeTrialOptions): Promise<FlakeCleanup> => {
   if (
     !token ||
@@ -351,9 +401,9 @@ export const cleanupFlakeTrial = async ({
     terminateFlakeProcessTree(rootPid);
     return cleanupCapability(platform);
   }
-  const maxPasses = 20;
+  const deadline = now() + CLEANUP_EXIT_MS;
   const observed = new Set<number>();
-  for (let pass = 0; pass < maxPasses; pass += 1) {
+  while (true) {
     const pids = markedProcessIds({ procRoot, token });
     if (
       pids.length === 0 &&
@@ -383,12 +433,12 @@ export const cleanupFlakeTrial = async ({
     if (failures.length > 0) {
       throw new FlakeProcessError({ message: failures.join("; ") });
     }
-    // Yield for exit/reparenting without relying on a fixed wall-clock delay.
-    await new Promise<void>((resolve) => {
-      setImmediate(resolve);
-    });
+    if (now() >= deadline) {
+      throw new FlakeProcessError({
+        message: "Trial-owned processes remain after bounded Linux cleanup",
+      });
+    }
+    // A killed process exits only once the kernel has released its memory.
+    await wait(CLEANUP_LOOK_MS);
   }
-  throw new FlakeProcessError({
-    message: "Trial-owned processes remain after bounded Linux cleanup",
-  });
 };

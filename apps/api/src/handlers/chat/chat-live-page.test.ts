@@ -2,12 +2,13 @@ import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AdapterYieldChunk, UIMessage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { type HarnessEvent, harnessSessionId } from "@stll/agent-engine";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
@@ -395,14 +396,14 @@ const cloudResponseChunks = function* (
 const ANSWER_ID = toSafeId<"chatMessage">(
   "018f0000-0000-7000-8000-0000000000ae",
 );
-const APPROVAL_ID = "approval-remove";
+const REMOVE_CALL_ID = "call-remove";
 const ASKED = "I would remove the draft. ";
 const remove = toolDefinition({
   name: "mcp__external__remove",
   description: "Remove a draft.",
   inputSchema: toTanStackToolSchema(v.strictObject({})),
   needsApproval: true,
-}).server(async () => await Promise.resolve({ removed: true }));
+});
 
 /** An answer that wrote on after the call it asks the member about. */
 const askingAnswer = (decision?: Decision) =>
@@ -412,13 +413,17 @@ const askingAnswer = (decision?: Decision) =>
     parts: [
       {
         type: "tool-call",
-        id: "call-remove",
+        id: REMOVE_CALL_ID,
         name: remove.name,
         arguments: "{}",
         input: {},
         state:
           decision === undefined ? "approval-requested" : "approval-responded",
-        approval: { id: APPROVAL_ID, needsApproval: true, ...decision },
+        approval: {
+          id: engineApprovalId(REMOVE_CALL_ID),
+          needsApproval: true,
+          ...decision,
+        },
         metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "server" },
       },
       { type: "text", content: ASKED },
@@ -435,6 +440,7 @@ const cloudTurn = async (
 ): Promise<Turn> => {
   const responses = cloudResponses(moves);
   let asked = 0;
+  let removals = 0;
   const adapter = withProviderStreamContract({
     ...scriptedAdapterBase,
     async *chatStream({ runId, threadId }) {
@@ -484,7 +490,13 @@ const cloudTurn = async (
           messages: initialMessages,
           workspaceIds: [],
         }),
-        tools: [lookup, remove],
+        tools: [
+          lookup,
+          remove.server(async () => {
+            removals += 1;
+            return await Promise.resolve({ removed: true });
+          }),
+        ],
       }),
       () => {
         settled.push({
@@ -498,6 +510,9 @@ const cloudTurn = async (
   })) {
     log.push(chunk);
   }
+  // The turn goes on past the decision, and only an approved call runs.
+  expect(asked).toBe(responses.length);
+  expect(removals).toBe(decision?.approved === true ? 1 : 0);
   return {
     ...(decision === undefined ? {} : { decision }),
     log,
@@ -541,7 +556,10 @@ const textOf = (parts: UIMessage["parts"]) =>
 /** The page whose member decides on the call the stored answer waits on. */
 const openPageThatDecides = async ({ approved }: Decision) => {
   const page = await loadPage([QUESTION, askingAnswer()], null);
-  const sent = page.runtime.resolveToolApproval({ approved, id: APPROVAL_ID });
+  const sent = page.runtime.resolveToolApproval({
+    approved,
+    id: engineApprovalId(REMOVE_CALL_ID),
+  });
   return { page, sent };
 };
 
@@ -651,7 +669,7 @@ describe("the web app's chat page during a turn", () => {
     async () => {
       await assertProperty(
         "an open page follows a cloud turn as the store holds it",
-        fc.asyncProperty(turnArb, async (moves) => {
+        fc.property(turnArb, async (moves) => {
           await expectPageToFollow(await cloudTurn(moves), moves);
         }),
         {
@@ -667,7 +685,7 @@ describe("the web app's chat page during a turn", () => {
     async () => {
       await assertProperty(
         "an open page follows a resumed cloud turn as the store holds it",
-        fc.asyncProperty(turnArb, fc.boolean(), async (moves, approved) => {
+        fc.property(turnArb, fc.boolean(), async (moves, approved) => {
           await expectPageToFollow(await cloudTurn(moves, { approved }), moves);
         }),
         {
@@ -686,7 +704,7 @@ describe("the web app's chat page during a turn", () => {
     async () => {
       await assertProperty(
         "an open page follows a local turn as the store holds it",
-        fc.asyncProperty(turnArb, async (moves) => {
+        fc.property(turnArb, async (moves) => {
           await expectPageToFollow(await localTurn(moves), moves);
         }),
         {
@@ -702,7 +720,7 @@ describe("the web app's chat page during a turn", () => {
     async () => {
       await assertProperty(
         "an open page follows a handed-over turn as the store holds it",
-        fc.asyncProperty(
+        fc.property(
           turnArb,
           fc.double({ min: 0, max: 0.999, noNaN: true }),
           async (moves, handOverAt) => {

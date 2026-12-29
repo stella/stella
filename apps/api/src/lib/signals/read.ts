@@ -18,7 +18,7 @@ import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkills, signals, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { skillWriteCondition } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -39,8 +39,15 @@ export const canTriageSignals = (memberRole: AuthorizedMemberRole): boolean =>
 
 /** A law signal follows live skill management rights, including on the
  * first page, cursor lookups, badge counts and transition proofs. */
-const signalVisibilityCondition = (memberRole: AuthorizedMemberRole): SQL => {
-  const scopedVisible = sql`exists (select 1 from ${workspaces} w where w.id = ${signals.workspaceId})`;
+export const signalVisibilityCondition = (
+  memberRole: AuthorizedMemberRole,
+  // A caller already joined to workspaces under the same row policies
+  // can reuse that visible ID instead of performing a second workspace read.
+  joined?: { visibleWorkspaceId: SQL },
+): SQL => {
+  const scopedVisible = joined
+    ? sql`${joined.visibleWorkspaceId} = ${signals.workspaceId}`
+    : sql`exists (select 1 from ${workspaces} w where w.id = ${signals.workspaceId})`;
   const ordinary = canTriageSignals(memberRole)
     ? sql`(${isNull(signals.workspaceId)} or ${scopedVisible})`
     : scopedVisible;
@@ -48,7 +55,7 @@ const signalVisibilityCondition = (memberRole: AuthorizedMemberRole): SQL => {
     SELECT 1 FROM ${agentSkills}
     WHERE ${agentSkills.organizationId} = ${signals.organizationId}
       AND ${agentSkills.id} = (${signals.evidence}->>'skillId')::uuid
-      AND ${canManageSkill({ type: "query", memberRole, spends: "update" })}
+      AND ${skillWriteCondition(memberRole, "edit")}
   ) ELSE ${ordinary} END`;
 };
 

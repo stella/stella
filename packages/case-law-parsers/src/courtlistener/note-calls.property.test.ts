@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseHarvardXml } from "@stll/case-law-parsers/courtlistener/harvard-xml";
 import { COURTLISTENER_HTML_PARSERS } from "@stll/case-law-parsers/courtlistener/html";
@@ -18,20 +18,22 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
  * when exactly one is. Every other call keeps its words, unlinked.
  */
 const MARKS: readonly string[] = ["1", "2", "3", "*", "†"];
-const document = fc.record({
-  marks: fc.array(fc.constantFrom(...MARKS), { minLength: 1, maxLength: 5 }),
-  calls: fc.array(
-    fc.oneof(
-      fc.record({ kind: fc.constant("id" as const), note: fc.nat(4) }),
-      fc.record({
-        kind: fc.constant("mark" as const),
-        mark: fc.constantFrom(...MARKS, "9"),
-      }),
+const document = (mark: fc.Arbitrary<string | null>) =>
+  fc.record({
+    marks: fc.array(mark, { minLength: 1, maxLength: 5 }),
+    calls: fc.array(
+      fc.oneof(
+        fc.record({ kind: fc.constant("id" as const), note: fc.nat(4) }),
+        fc.record({
+          kind: fc.constant("mark" as const),
+          mark: fc.constantFrom(...MARKS, "9"),
+        }),
+      ),
+      { maxLength: 8 },
     ),
-    { maxLength: 8 },
-  ),
-});
-type Generated = typeof document extends fc.Arbitrary<infer T> ? T : never;
+  });
+type Generated =
+  ReturnType<typeof document> extends fc.Arbitrary<infer T> ? T : never;
 
 type Expected = { readonly linked: [string, string][]; readonly text: string };
 
@@ -41,7 +43,7 @@ const expected = ({ marks, calls }: Generated): Expected => {
   for (const [index, call] of calls.entries()) {
     const note =
       call.kind === "id" ? call.note % marks.length : marks.indexOf(call.mark);
-    const mark = call.kind === "id" ? (marks[note] ?? "") : call.mark;
+    const mark = call.kind === "id" ? (marks[note] ?? "1") : call.mark;
     const unique =
       call.kind === "id" ||
       marks.filter((printed) => printed === call.mark).length === 1;
@@ -60,13 +62,14 @@ const xmlOf = ({ marks, calls }: Generated): string => {
         return ` w${index}<footnotemark>${call.mark}</footnotemark>`;
       }
       const note = call.note % marks.length;
-      return ` w${index}<a class="footnote" href="#fn${note + 1}" id="fn${note + 1}_ref">${marks[note] ?? ""}</a>`;
+      return ` w${index}<a class="footnote" href="#fn${note + 1}" id="fn${note + 1}_ref">${marks[note] ?? "1"}</a>`;
     })
     .join("");
   const notes = marks
-    .map(
-      (mark, index) =>
-        `<div class="footnote" id="fn${index + 1}" label="${mark}"><a class="footnote" href="#fn${index + 1}_ref">${mark}</a><p>Note ${index}.</p></div>`,
+    .map((mark, index) =>
+      mark === null
+        ? `<footnote id="fn${index + 1}"><p>Note ${index}.</p></footnote>`
+        : `<div class="footnote" id="fn${index + 1}" label="${mark}"><a class="footnote" href="#fn${index + 1}_ref">${mark}</a><p>Note ${index}.</p></div>`,
     )
     .join("");
   return `<opinion type="majority"><p>Held${body}</p>${notes}</opinion>`;
@@ -79,13 +82,13 @@ const htmlOf = ({ marks, calls }: Generated): string => {
         return ` w${index}<footnotemark>${call.mark}</footnotemark>`;
       }
       const note = call.note % marks.length;
-      return ` w${index}<sup id="r${index}"><a href="#n${note + 1}">${marks[note] ?? ""}</a></sup>`;
+      return ` w${index}<sup id="r${index}"><a href="#n${note + 1}">${marks[note] ?? "1"}</a></sup>`;
     })
     .join("");
   const notes = marks
     .map(
       (mark, index) =>
-        `<div class="footnote" id="n${index + 1}" label="${mark}"><p>Note ${index}.</p></div>`,
+        `<div class="footnote" id="n${index + 1}" label="${mark ?? panic("HTML notes require a generated label")}"><p>Note ${index}.</p></div>`,
     )
     .join("");
   return `<div class="opinion"><p>Held${body}</p>${notes}</div>`;
@@ -128,26 +131,31 @@ const assertCalls = (parsed: FormatParse, generated: Generated) => {
   expect(parsed.text.counts.noteCalls.linked).toBe(oracle.linked.length);
   const calledNotes = new Set(oracle.linked.map(([href]) => href));
   expect(parsed.text.counts.noteCalls.uncalledNotes).toBe(
-    generated.marks.length - calledNotes.size,
+    generated.marks.filter(
+      (mark, index) => mark !== null && !calledNotes.has(`#o1-fn${index + 1}`),
+    ).length,
   );
 };
 
 test(
   "Harvard XML links each call that names exactly one note, and no other",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Harvard XML links each call that names exactly one note, and no other",
-      fc.property(document, (generated) => {
-        assertCalls(
-          parseHarvardXml({
-            text: xmlOf(generated),
-            prefix: "o1",
-            rowType: "020lead",
-            budget: createTextBudget(),
-          }),
-          generated,
-        );
-      }),
+      fc.property(
+        document(fc.option(fc.constantFrom(...MARKS))),
+        (generated) => {
+          assertCalls(
+            parseHarvardXml({
+              text: xmlOf(generated),
+              prefix: "o1",
+              rowType: "020lead",
+              budget: createTextBudget(),
+            }),
+            generated,
+          );
+        },
+      ),
     );
   },
   propertyTestTimeout(10_000),
@@ -155,10 +163,10 @@ test(
 
 test(
   "CourtListener HTML links each call that names exactly one note, and no other",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "CourtListener HTML links each call that names exactly one note, and no other",
-      fc.property(document, (generated) => {
+      fc.property(document(fc.constantFrom(...MARKS)), (generated) => {
         assertCalls(
           COURTLISTENER_HTML_PARSERS.html_with_citations({
             text: htmlOf(generated),
@@ -308,3 +316,109 @@ test("a publisher attribute named like the call mark links nothing", () => {
     ).toEqual([]);
   }
 });
+
+test("a note whose raised return ends a paragraph owns the following block", () => {
+  for (const parse of Object.values(COURTLISTENER_HTML_PARSERS)) {
+    for (const tag of [
+      "blockquote",
+      "p",
+      "div",
+      "pre",
+      "section",
+      "h2",
+      "address",
+      "ul",
+      "ol",
+      "dl",
+      "article",
+      "aside",
+      "footer",
+      "header",
+      "main",
+      "center",
+    ]) {
+      for (const mark of [...MARKS, "5", "12", "‡"]) {
+        for (const end of ["</p>", ""]) {
+          const parsed = parse({
+            text: `<p>Held<sup id="r"><a href="#n">${mark}</a></sup></p>
+          <p><footnote_body><sup id="n"><a href="#r">${mark}</a></sup>${end}
+          <${tag}>Note body.</${tag}></footnote_body>`,
+            prefix: "o1",
+            rowType: "020lead",
+            budget: createTextBudget(),
+          });
+          expect(parsed.status).toBe("parsed");
+          if (parsed.status === "parsed") {
+            const blocks = parsed.text.units.flatMap((unit) => unit.blocks);
+            const last = blocks.at(-1);
+            expect(last?.type === "paragraph" && last.note?.label).toBe(mark);
+            expect(blocks.at(-1)?.anchorId).toBe("o1-fn1");
+            expect(parsed.text.counts.noteCalls.linked).toBe(1);
+          }
+        }
+      }
+    }
+  }
+});
+test("raised ids inside prose need their own matching return", () => {
+  for (const mark of ["1", "2"]) {
+    const parsed = COURTLISTENER_HTML_PARSERS.html({
+      text: `<p>Held<a id="r" href="#exp">${mark}</a></p><div class="footnote" id="n" label="1"><p>x<sup id="exp">${mark}</sup></p></div>`,
+      prefix: "o1",
+      rowType: "020lead",
+      budget: createTextBudget(),
+    });
+    expect(
+      parsed.status === "parsed" && parsed.text.counts.noteCalls.linked,
+    ).toBe(0);
+  }
+});
+// timeout: walk three documents of 20,000 elements with source ranges.
+test("long whitespace and repeated note labels stay bounded", () => {
+  const n = 20_000;
+  for (const text of [
+    `<p><footnote_body><sup><a href="#r">1</a></sup>${" ".repeat(
+      n,
+    )}!</footnote_body>`,
+    `<p>${"<footnotemark>1</footnotemark>".repeat(
+      n,
+    )}</p>${'<div class="footnote" label="1">Costs</div>'.repeat(n)}`,
+    `<table><tr>${"<td>A</td>".repeat(n)}</tr></table>`,
+  ]) {
+    const budget = createTextBudget();
+    const parsed = COURTLISTENER_HTML_PARSERS.html({
+      text,
+      prefix: "o1",
+      rowType: "020lead",
+      budget: { ...budget, recordRanges: true },
+    });
+    expect(parsed.status).toBe("parsed");
+  }
+}, 15_000);
+
+test("duplicated destinations cannot supply reciprocal returns", () => {
+  const note =
+    '<footnote_body><sup id="n"><a href="#r">1</a></sup> Costs.</footnote_body>';
+  const parsed = html(
+    `<p>Held<sup id="r"><a href="#n">1</a></sup></p>${note}${note}`,
+  );
+  if (parsed.status !== "parsed") {
+    panic("Missing notes");
+  }
+  expect(readCalls(parsed).links).toEqual([]);
+  const text = parsed.text.units
+    .flatMap((u) => u.blocks)
+    .map((b) => b.plainText)
+    .join("");
+  expect(text.replace(/\s/gu, "")).toBe("Held11Costs.1Costs.");
+});
+
+for (const parse of [harvard, html]) {
+  test(`${parse.name} handles repeated reciprocal returns`, () => {
+    const back = '<a class="footnote" href="#r">1</a>';
+    const body = '<p>Held<a class="footnote" id="r" href="#n">1</a></p>';
+    const note = `<div class="footnote" id="n">${"<span></span>".repeat(40_000)}${back.repeat(40_000)}<p>Costs.</p></div>`;
+    const parsed = parse(`<opinion>${body}${note}</opinion>`);
+    expect(readCalls(parsed).counts.linked).toBe(1);
+  });
+}

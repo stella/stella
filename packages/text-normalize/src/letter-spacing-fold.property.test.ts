@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -98,8 +98,8 @@ describe("collapseSpacedLetters (properties)", () => {
    */
   for (const [gapName, gap] of Object.entries(WORD_GAPS)) {
     describe(`with ${gapName} gaps`, () => {
-      test("round-trips a letter-spaced sentence", () => {
-        assertProperty(
+      test("round-trips a letter-spaced sentence", async () => {
+        await assertProperty(
           "round-trips a letter-spaced sentence",
           fc.property(sentence, (original) => {
             const collapsed = collapseSpacedLetters(letterSpace(original, gap));
@@ -118,8 +118,8 @@ describe("collapseSpacedLetters (properties)", () => {
    * the invariant that makes the collapse safe to run over court text
    * the reader must reproduce verbatim.
    */
-  test("changes only ASCII spaces", () => {
-    assertProperty(
+  test("changes only ASCII spaces", async () => {
+    await assertProperty(
       "changes only ASCII spaces",
       fc.property(noisyLine, (input) => {
         expect(nonSpace(collapseSpacedLetters(input))).toBe(nonSpace(input));
@@ -129,8 +129,8 @@ describe("collapseSpacedLetters (properties)", () => {
   });
 
   /** Only spaces are ever removed, so the result can never grow. */
-  test("never grows the text", () => {
-    assertProperty(
+  test("never grows the text", async () => {
+    await assertProperty(
       "never grows the text",
       fc.property(noisyLine, (input) => {
         expect(collapseSpacedLetters(input).length).toBeLessThanOrEqual(
@@ -147,8 +147,8 @@ describe("collapseSpacedLetters (properties)", () => {
    * so index-time and query-time normalization of the same text
    * disagreed. Fixed by applying the collapse to a fixpoint.
    */
-  test("is idempotent", () => {
-    assertProperty(
+  test("is idempotent", async () => {
+    await assertProperty(
       "is idempotent",
       fc.property(noisyLine, (input) => {
         const once = collapseSpacedLetters(input);
@@ -164,8 +164,8 @@ describe("collapseSpacedLetters (properties)", () => {
    * form is returned untouched. This is what lets a caller normalize
    * defensively without risking a second, different collapse.
    */
-  test("is the identity on text already in normal form", () => {
-    assertProperty(
+  test("is the identity on text already in normal form", async () => {
+    await assertProperty(
       "is the identity on text already in normal form",
       fc.property(noisyLine, (input) => {
         const normalized = collapseSpacedLetters(input);

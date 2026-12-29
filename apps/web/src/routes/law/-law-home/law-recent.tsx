@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -21,13 +21,12 @@ import {
   LANDING_SECTION_HEADING_CLASS,
   LandingEmpty,
   LandingItemText,
-  LandingSection,
 } from "@stll/ui/landing";
-import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CappedItems } from "@/components/capped-items";
 import {
   type LawHistoryCountry,
   useLawHistory,
@@ -36,6 +35,8 @@ import { useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import type { LawRecentFilter } from "@/lib/law-search-history/law-search-history.logic";
+
+import { LawRecentSection } from "./law-home.pending";
 
 const RECENT_VISIBLE_COUNT = 5;
 
@@ -147,17 +148,12 @@ const ScopedLawRecentList = ({
 }: LawRecentListProps) => {
   const t = useTranslations();
   const relativeTime = useRelativeTime();
-  const listId = useId();
-  const [expanded, setExpanded] = useState(false);
   const entries = history.list.status === "ready" ? history.list.entries : [];
   // A filter that finds nothing keeps the filters; an unused page has none.
   const isUnused =
     history.list.status === "ready" &&
     filter === FILTER_OPTIONS.all.value &&
     entries.length === 0;
-  const visibleEntries = expanded
-    ? entries
-    : entries.slice(0, RECENT_VISIBLE_COUNT);
   const [clearScope, setClearScope] = useState<NonNullable<
     ReturnType<typeof useLawHistory>["scope"]
   > | null>(null);
@@ -177,7 +173,7 @@ const ScopedLawRecentList = ({
 
   return (
     <>
-      <LandingSection
+      <LawRecentSection
         heading={
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
@@ -205,10 +201,7 @@ const ScopedLawRecentList = ({
                   <Button
                     aria-pressed={filter === value}
                     key={value}
-                    onClick={() => {
-                      setExpanded(false);
-                      onFilterChange(value);
-                    }}
+                    onClick={() => onFilterChange(value)}
                     size="xs"
                     variant={filter === value ? "secondary" : "ghost"}
                   >
@@ -272,13 +265,15 @@ const ScopedLawRecentList = ({
           <LandingEmpty>{t(emptyLabel)}</LandingEmpty>
         ) : (
           entries.length > 0 && (
-            <ScrollArea
-              axis="vertical"
-              className="h-64 max-h-[40dvh] shrink-0"
-              id={listId}
-            >
-              <div className="flex flex-col gap-1 p-1">
-                {visibleEntries.map((entry) => {
+            <ul className="flex flex-col gap-1 p-1">
+              {/* Another filter is another list: it starts folded. */}
+              <CappedItems
+                items={entries}
+                key={filter}
+                limit={RECENT_VISIBLE_COUNT}
+                placement="compact"
+              >
+                {(entry) => {
                   const title =
                     entry.kind === "search" ? entry.query : entry.title;
                   const text =
@@ -302,7 +297,7 @@ const ScopedLawRecentList = ({
                       />
                     );
                   return (
-                    <div
+                    <li
                       className="group flex min-w-0 items-center gap-1"
                       key={entry.id}
                     >
@@ -313,8 +308,8 @@ const ScopedLawRecentList = ({
                           variant="plain"
                         >
                           {/* The landing row's inset and hover tint, so a
-                              search row lines up and lights like the page
-                              links beside it. */}
+                            search row lines up and lights like the page
+                            links beside it. */}
                           <span className="group-hover/row:bg-accent/50 min-w-0 flex-1 rounded-md px-2 py-1.5">
                             {text}
                           </span>
@@ -337,26 +332,14 @@ const ScopedLawRecentList = ({
                       >
                         <XIcon className="size-3.5" />
                       </Button>
-                    </div>
+                    </li>
                   );
-                })}
-              </div>
-            </ScrollArea>
+                }}
+              </CappedItems>
+            </ul>
           )
         )}
-        {entries.length > RECENT_VISIBLE_COUNT && (
-          <Button
-            aria-controls={listId}
-            aria-expanded={expanded}
-            className="self-start"
-            onClick={() => setExpanded((current) => !current)}
-            size="xs"
-            variant="ghost"
-          >
-            {expanded ? t("common.showLess") : t("common.showMore")}
-          </Button>
-        )}
-      </LandingSection>
+      </LawRecentSection>
       <AlertDialog
         open={clearScope !== null}
         onOpenChange={(open) => setClearScope(open ? history.scope : null)}

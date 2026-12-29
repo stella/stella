@@ -61,6 +61,7 @@ import {
 } from "@/api/lib/chat/artefact-provenance";
 import { NO_STORED_CHAT_RUN_TARGET } from "@/api/lib/chat/run-target";
 import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
+import { copyThreadPlaceholdersOnTx } from "@/api/lib/chat/thread-placeholders";
 import {
   THREAD_STORED_CONTENT_SEND_MODE,
   threadStoredContentSendModeOf,
@@ -630,7 +631,7 @@ const copyUserFiles = async ({
   userId,
   workspaceIds,
 }: CopyUserFilesArgs): Promise<
-  Result<CopiedUserFiles, HandlerError<409 | 500 | 503>>
+  Result<CopiedUserFiles, HandlerError<409 | 413 | 500 | 503>>
 > => {
   const staged = stageUserFileCopies(files, organizationId);
   const cleanupIntentIds: SafeId<"pendingUpload">[] = [];
@@ -1401,6 +1402,14 @@ export const createForkThread = ({
             userId: user.id,
           });
           await tx.insert(chatThreads).values(forkThreadValues);
+          // Another member's thread shares only what the copied messages hold.
+          if (!copiesSharedThread) {
+            await copyThreadPlaceholdersOnTx({
+              from: params.threadId,
+              to: newThreadId,
+              tx,
+            });
+          }
 
           await consumeInBatches({
             batchSize: FORK_INSERT_BATCH_SIZE,

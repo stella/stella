@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { Heading } from "@stll/ui/heading";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -11,12 +11,14 @@ import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type { ClauseBody } from "@/components/templates/clause-editor-types";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceQuery } from "@/lib/workspace-realtime";
 
 type ClauseSlot = { patchKey: string; name: string; body: ClauseBody };
 
@@ -38,8 +40,10 @@ export const FillClausesSection = ({
 }: FillClausesSectionProps) => {
   const t = useTranslations();
 
-  const dataQuery = useQuery({
-    queryKey: ["template-clause-slots", templateId],
+  const organizationId = useAuthenticatedUser().activeOrganizationId;
+
+  const dataQuery = useResourceQuery({
+    queryKey: ["template-clause-slots", organizationId, templateId],
     queryFn: async ({ signal }) => {
       const templateApi = api.templates({
         templateId: toSafeId<"template">(templateId),
@@ -49,6 +53,17 @@ export const FillClausesSection = ({
         fetch: { signal },
       });
       return unwrapApiResponse(response);
+    },
+    resourceReads: {
+      // The template's file names the slots, and each shows its clause's text.
+      resources: [
+        RESOURCE_TYPE.TEMPLATE,
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
+        RESOURCE_TYPE.CLAUSE,
+        RESOURCE_TYPE.CLAUSE_VARIANT,
+        RESOURCE_TYPE.CLAUSE_VERSION,
+      ],
+      scope: { type: "organization", organizationId },
     },
   });
   const dataView = queryView(dataQuery);

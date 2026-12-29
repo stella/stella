@@ -1,5 +1,11 @@
 # @stll/money
 
+## 0.6.0
+
+### Minor Changes
+
+- [#12711](https://github.com/stella/stella/pull/12711) [`4f94d8f`](https://github.com/stella/stella/commit/4f94d8f70dd541f4867bc981452aa8db0be3efa6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the `@stll/money/cents` entry with the amount type and its constructors.
+
 ## 0.5.2
 
 ### Patch Changes

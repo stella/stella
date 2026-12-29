@@ -69,6 +69,7 @@ import {
 } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import {
   identityAnswerPage,
+  type SearchIdentityRole,
   searchIdentityRole,
   withPinnedDecisions,
 } from "@/api/handlers/case-law/decisions/search-identity-role";
@@ -1029,6 +1030,8 @@ export const CASE_LAW_SEARCH_FACETS = DEFAULT_CASE_LAW_SEARCH_FACETS;
 
 type CaseLawSearchPlanOptions = {
   identityIds?: readonly SafeId<"caseLawDecision">[] | undefined;
+  /** Decisions shown above the results: their works are left out of the hits. */
+  pinnedIds?: readonly string[] | undefined;
   match?: "all" | "any";
   body: PostgresSearchBody;
   configs: readonly FtsSearchConfig[];
@@ -1078,6 +1081,7 @@ type CaseLawSearchPlan = {
 export const caseLawSearchPlan = ({
   match = "all",
   identityIds,
+  pinnedIds = [],
   body,
   configs,
   courtWeights,
@@ -1264,6 +1268,34 @@ export const caseLawSearchPlan = ({
       )
   `;
 
+  // Each pin is read by its primary key. The total and the facets keep them:
+  // they describe what the words match, pinned or not.
+  const pinnedFilter =
+    pinnedIds.length === 0
+      ? sql``
+      : sql`AND NOT EXISTS (
+        SELECT 1
+        FROM case_law_published_decisions pin
+        WHERE ${inArray(sql`pin.id`, [...pinnedIds])}
+          AND (
+            pin.id = m.decision_id
+            OR (
+              pin.language_group_key = m.language_group_key
+              AND ${isWorkVersionSql(
+                {
+                  id: sql.raw("pin.id"),
+                  languageGroupKey: sql.raw("pin.language_group_key"),
+                  language: sql.raw("pin.language"),
+                },
+                {
+                  id: sql.raw("m.decision_id"),
+                  language: sql.raw("m.language"),
+                },
+              )}
+            )
+          )
+      )`;
+
   const hitsQuery = sql`
     WITH ${matchedCte}
     SELECT
@@ -1320,6 +1352,7 @@ export const caseLawSearchPlan = ({
     JOIN case_law_sources src ON src.id = d.source_id
     ${bodyPreviewJoin}
     WHERE ${representativeFilter}
+      ${pinnedFilter}
       ${cursorFilter}
     ORDER BY ${match === "any" ? sql`m.term_coverage DESC,` : sql``} m.sort_key DESC, m.decision_id DESC
     LIMIT ${limit + 1}
@@ -1499,6 +1532,8 @@ export const readCaseLawSearchTotal = definePublicLawSharedQuery(
   ): Promise<RawRows> => await tx.execute(plan.total),
 );
 
+const totalOf = (rows: RawRows): number => Number(rows.at(0)?.["total"]) || 0;
+
 export const readCaseLawSearchFacet = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawSearchFacet,
   async (
@@ -1533,6 +1568,8 @@ type PresentPostgresSearchPageOptions = {
   /** The words the search required, as `queryUsed` holds them. */
   queryTerms: readonly CorpusQueryToken[];
   hasMore: boolean;
+  /** Decisions a reference named: nothing was read of the words they hold. */
+  namedIds: ReadonlySet<string>;
   resultRows: RawRows;
   alternatesByGroupKey: Awaited<
     ReturnType<typeof readPublicDecisionLanguageAlternatesByGroup>
@@ -1594,6 +1631,7 @@ const presentPostgresSearchPage = async ({
   sort,
   relaxed,
   hasMore,
+  namedIds,
   resultRows,
   alternatesByGroupKey,
   countResultRaw,
@@ -1626,6 +1664,10 @@ const presentPostgresSearchPage = async ({
     const caseNumberType = primaryReferenceTypeFromStored(
       row["case_number_type"],
     );
+    const wordsHeld = () =>
+      namedIds.has(String(row["decision_id"]))
+        ? NO_HIT_TERMS
+        : allTermsHeld(queryTerms);
     return {
       decisionId: String(row["decision_id"]),
       caseNumber: String(row["case_number"]),
@@ -1681,7 +1723,7 @@ const presentPostgresSearchPage = async ({
       match: relaxed ? ("some_terms" as const) : ("all_terms" as const),
       ...(relaxed
         ? hitTermsFromCoverage(queryTerms, heldTermIndexes(row["term_matches"]))
-        : allTermsHeld(queryTerms)),
+        : wordsHeld()),
       createdAt:
         row["created_at"] instanceof Date
           ? row["created_at"].toISOString()
@@ -1691,10 +1733,7 @@ const presentPostgresSearchPage = async ({
 
   const total =
     describedFacets !== null
-      ? countedSearchTotal(
-          SEARCH_TOTAL_TYPE.EXACT,
-          Number(countResult.at(0)?.["total"]) || 0,
-        )
+      ? countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, totalOf(countResult))
       : SEARCH_TOTAL_NOT_COUNTED;
 
   const sourceBuckets = cappedSourceFacetBuckets(facetBuckets(sourceResultRaw));
@@ -1737,6 +1776,115 @@ const czechCollectionIdentity = (
   intent.kind === "reporter"
     ? intent
     : null;
+
+/** What the entry asks for, read one way whichever path answers it. */
+const searchIntentOf = (
+  body: Pick<SearchDecisionsBody, "country" | "query">,
+) => {
+  const intent = parseDecisionQuery(body.query, {
+    grammar: decisionDocketGrammarForCountry(body.country),
+    reporters: decisionReporterGrammarForJurisdiction(body.country),
+  });
+  return { intent, collection: czechCollectionIdentity(body.country, intent) };
+};
+
+type SearchIdentity =
+  | { role: "none" }
+  | {
+      role: Exclude<SearchIdentityRole, "none">;
+      reference: DecisionIdentity;
+    };
+
+/**
+ * The reference a search looks up and what the decisions it names do to the
+ * answer. Every path takes its reference from here, so an entry that names a
+ * decision on one names it on the other.
+ */
+const searchIdentityOf = (
+  intent: DecisionQueryIntent,
+  { paging }: { paging: boolean },
+): SearchIdentity => {
+  const role = searchIdentityRole(intent, { paging });
+  return intent.type !== "identifier" || role === "none"
+    ? { role: "none" }
+    : { role, reference: intent };
+};
+
+type PlanPostgresSearchOptions = Omit<
+  CaseLawSearchPlanOptions,
+  "identityIds" | "match" | "pinnedIds"
+> & {
+  caseLawDb: CaseLawPublicReadDb;
+  /** A collection citation never falls back to its words. */
+  collection: ReturnType<typeof czechCollectionIdentity>;
+  identityRole: SearchIdentityRole;
+  namedIds: readonly SafeId<"caseLawDecision">[];
+};
+
+type PlannedPostgresSearch = {
+  plan: CaseLawSearchPlan;
+  /** Rows shown above the first page's own, named rather than matched. */
+  pinnedRows: RawRows;
+  /** The decisions a hit of this search was named by a reference for. */
+  namedIds: ReadonlySet<string>;
+};
+
+/**
+ * What a search reads, given the decisions its reference names: those
+ * decisions, or its words with them pinned above. A reference that names
+ * nothing within the filters leaves the words a text search, as on the
+ * corpus index.
+ */
+const planPostgresSearch = async ({
+  caseLawDb,
+  collection,
+  identityRole,
+  namedIds,
+  ...page
+}: PlanPostgresSearchOptions): Promise<PlannedPostgresSearch> => {
+  const textSearch = {
+    plan: caseLawSearchPlan(page),
+    pinnedRows: [],
+    namedIds: new Set<string>(),
+  };
+  if (namedIds.length === 0) {
+    return textSearch;
+  }
+  if (identityRole === "answer") {
+    const plan = caseLawSearchPlan({ ...page, identityIds: namedIds });
+    // Asked of the whole answer and not of this page, so a page past its end
+    // is empty instead of a page of the text search.
+    const inScope =
+      collection !== null ||
+      totalOf(
+        await caseLawDb(async (tx) => await readCaseLawSearchTotal(tx, plan)),
+      ) > 0;
+    return inScope
+      ? { plan, pinnedRows: [], namedIds: new Set(namedIds.map(String)) }
+      : textSearch;
+  }
+  if (page.body.describeOnly === true) {
+    return textSearch;
+  }
+  // Read on every page: a cursor is a position and carries no pins, and each
+  // page leaves out the works the first one pinned.
+  const named = caseLawSearchPlan({
+    ...page,
+    identityIds: namedIds,
+    offset: 0,
+    parsedCursor: null,
+    sort: DEFAULT_SEARCH_SORT,
+  });
+  const pinnedRows = arrayOrEmpty(
+    await caseLawDb(async (tx) => await readCaseLawSearchHits(tx, named)),
+  ).slice(0, page.limit);
+  const pinnedIds = pinnedRows.map((row) => String(row["decision_id"]));
+  return {
+    plan: caseLawSearchPlan({ ...page, pinnedIds }),
+    pinnedRows: decisionPagePlacement(page.body).isFirstPage ? pinnedRows : [],
+    namedIds: new Set(pinnedIds),
+  };
+};
 
 const emptyCollectionPage = (
   body: SearchDecisionsBody,
@@ -1792,10 +1940,7 @@ export const searchPostgresDecisions = async (
   // Resolved here as well as on the corpus branch, through the same helper:
   // which words a search required is a property of the request, not of the
   // engine that answered it, so both providers must answer it identically.
-  const intent = parseDecisionQuery(body.query, {
-    grammar: decisionDocketGrammarForCountry(body.country),
-    reporters: decisionReporterGrammarForJurisdiction(body.country),
-  });
+  const { intent, collection } = searchIntentOf(body);
   const interpretation = interpretDecisionQuery({
     body,
     // Provision-reference grouping is supported only by the corpus index.
@@ -1803,25 +1948,34 @@ export const searchPostgresDecisions = async (
     intent,
   });
 
-  const collection = czechCollectionIdentity(body.country, intent);
-  const identityIds =
-    collection === null
-      ? undefined
+  // A cursor here is a position alone, so the page it opens looks the
+  // reference up again and stays in the result set the first page was of.
+  const identity = searchIdentityOf(intent, { paging: false });
+  const namedIds =
+    identity.role === "none"
+      ? []
       : await findDecisionIdsByIdentity({
           caseLawDb,
           country: body.country,
-          identity: collection,
+          identity: identity.reference,
         });
-  if (identityIds?.length === 0) {
+  if (collection !== null && namedIds.length === 0) {
     return emptyCollectionPage(body, interpretation, 0);
   }
   const configs = await loadPublicFtsSearchConfigs();
   // One registry for both places the statements read it: the tier prior on
   // the decision itself, and the weight each incoming citation carries.
   const courtWeights = await loadPublicCourtWeights();
-  const plan = caseLawSearchPlan({
+  const {
+    plan,
+    pinnedRows,
+    namedIds: shownByName,
+  } = await planPostgresSearch({
     body,
-    identityIds,
+    caseLawDb,
+    collection,
+    identityRole: identity.role,
+    namedIds,
     configs,
     courtWeights,
     excerpt,
@@ -1923,7 +2077,8 @@ export const searchPostgresDecisions = async (
       )
     : strictHitsResult;
   const hasMore = hitsResult.length > limit;
-  const resultRows = hasMore ? hitsResult.slice(0, limit) : hitsResult;
+  // The page's own rows stay last: the cursor is the position of the last one.
+  const resultRows = [...pinnedRows, ...hitsResult.slice(0, limit)];
   const languageGroupKeys = [
     ...new Set(
       resultRows
@@ -1946,6 +2101,7 @@ export const searchPostgresDecisions = async (
     relaxed,
     queryTerms: tokenizeCorpusFreeText(interpretation.queryUsed),
     hasMore,
+    namedIds: shownByName,
     resultRows,
     alternatesByGroupKey,
     countResultRaw,
@@ -4835,12 +4991,7 @@ const answerCorpusIndexSearch = async (
   // the decisions a reference pins above it); a page reached by cursor or by
   // offset is a slice of a set the first page already described.
   const { isFirstPage, offset } = decisionPagePlacement(body);
-  const grammar = decisionDocketGrammarForCountry(body.country);
-  const intent = parseDecisionQuery(body.query, {
-    grammar,
-    reporters: decisionReporterGrammarForJurisdiction(body.country),
-  });
-  const collection = czechCollectionIdentity(body.country, intent);
+  const { intent, collection } = searchIntentOf(body);
   const pageCursor = readCorpusPageCursor(body.cursor, collection);
   if (pageCursor.type === "invalid") {
     return {
@@ -5091,9 +5242,7 @@ const answerCorpusIndexSearch = async (
   // never returns. A reference among other words leaves those words a text
   // search; the decisions it names are pinned above that search's results,
   // never in place of them (`searchIdentityRole`).
-  const identityRole = searchIdentityRole(intent, {
-    paging: parsedCursor !== null,
-  });
+  const identity = searchIdentityOf(intent, { paging: parsedCursor !== null });
   // The pinned decisions are a page of what the reference names, the same
   // set on the first page and on every offset page: the first shows them,
   // and the text scan of each starts out leaving their works out, which a
@@ -5103,7 +5252,7 @@ const answerCorpusIndexSearch = async (
   let pinned: readonly RankedHit[] = [];
   let scanStartGroups: string[] | undefined;
   let namedCopies: KeyJudgedCopies = new Map();
-  if (intent.type === "identifier" && identityRole !== "none") {
+  if (identity.role !== "none") {
     trace.phase = "identity";
     // A call naming several decisions reads them together: every phrasing
     // resumes from the same shared reads, so each step below is one
@@ -5114,7 +5263,7 @@ const answerCorpusIndexSearch = async (
         const found = await findDecisionIdsByIdentity({
           caseLawDb,
           country: body.country,
-          identity: intent,
+          identity: identity.reference,
           timeDbRead: async (run) =>
             await dbTimer.time(CASE_LAW_SEARCH_DB_READ.identity, run),
           readTogether: callScope.rows.identityHits,
@@ -5188,7 +5337,7 @@ const answerCorpusIndexSearch = async (
             generation,
             hydrated: namedHydrated,
             groups,
-            carryGroups: identityRole === "pin",
+            carryGroups: identity.role === "pin",
             readGroupsTogether: callScope.rows.alternates,
             timeGroupsRead: async (run) =>
               await dbTimer.time(CASE_LAW_SEARCH_DB_READ.alternates, run),
@@ -5205,7 +5354,7 @@ const answerCorpusIndexSearch = async (
         offset,
         ranked: identityRanking.ranked,
       });
-      if (identityRole === "answer" || isFirstPage) {
+      if (identity.role === "answer" || isFirstPage) {
         reportCaseLawIncompleteAnswer({
           surface: "search",
           reason: "identity_row_dropped",
@@ -5217,7 +5366,7 @@ const answerCorpusIndexSearch = async (
           }),
         });
       }
-      if (identityRole === "pin") {
+      if (identity.role === "pin") {
         const pinSet = identityRanking.ranked.slice(0, limit);
         scanStartGroups = pinnedWorkGroups(pinSet, namedHydrated, groups);
         pinned = isFirstPage ? pinSet : [];

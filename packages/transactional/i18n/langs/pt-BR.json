@@ -22,7 +22,7 @@
   },
   "newDeviceLogin": {
     "action": "Revisar dispositivos conectados",
-    "actionNote": "O botão abre Configurações › Segurança neste acesso.",
+    "actionNote": "O botão abre Configurações › Login neste acesso.",
     "body": "Alguém acabou de entrar na sua conta a partir de um novo dispositivo ou local.",
     "device": "Dispositivo",
     "deviceName": {
@@ -50,21 +50,21 @@
     "announcement": "Comunicado",
     "assignedBy": "Atribuída por",
     "chat": "Chat",
+    "commentBy": "Comentário de",
     "item": "Item",
     "matter": "Caso",
     "mentionedBy": "Mencionado por",
     "report": "Relatório",
-    "task": "Tarefa",
-    "workflow": "Fluxo de trabalho"
+    "sharedBy": "Compartilhado por",
+    "task": "Tarefa"
   },
   "notificationEmail": {
     "action": "Abrir no stella",
     "detailsNotice": "Sua organização inclui detalhes nos e-mails de notificação. Um administrador pode desativá-los nas configurações da organização.",
     "line": {
       "announcement": "Abra o stella para lê-lo.",
-      "flowRunAwaitingApproval": "Abra o stella para revisar a etapa e aprová-la.",
-      "flowRunCompleted": "Abra o stella para ver o resultado.",
-      "flowRunFailed": "Abra o stella para ver o que deu errado.",
+      "chatShared": "Abra o stella para ler o chat.",
+      "inboxItem": "Abra o stella para ver os detalhes.",
       "localRunLimitReset": "Abra o stella para continuar o chat.",
       "mention": "Abra o stella para ler o comentário.",
       "taskAssigned": "Abra o stella para ver a tarefa."
@@ -92,11 +92,15 @@
   },
   "pushAlert": {
     "announcement": "Sua organização publicou um comunicado",
-    "flowRunAwaitingApproval": "Um fluxo de trabalho aguarda sua aprovação",
-    "flowRunCompleted": "Um fluxo de trabalho foi concluído",
-    "flowRunFailed": "Um fluxo de trabalho falhou",
-    "localRunLimitReset": "O agente de programação do seu computador pode continuar sua conversa",
+    "chatComment": "Há um novo comentário em um chat",
+    "chatShared": "Um chat foi compartilhado com você",
+    "comment": "Há um novo comentário em uma tarefa",
+    "inboxItemPassedOn": "Um item foi repassado a você",
+    "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
     "mention": "Você foi mencionado em um comentário",
+    "requestAccepted": "Sua solicitação foi aceita",
+    "requestDeclined": "Sua solicitação foi recusada",
+    "requestReopened": "Sua solicitação está aberta novamente",
     "taskAssigned": "Uma tarefa foi atribuída a você"
   },
   "reportExportStatus": {
@@ -113,7 +117,7 @@
   },
   "securityAlert": {
     "action": "Revisar configurações de segurança",
-    "actionNote": "O botão abre Configurações › Segurança.",
+    "actionNote": "O botão abre Configurações › Login.",
     "guidance": "Se você fez esta alteração, não precisa fazer nada. Caso contrário, abra o stella e revise suas configurações de segurança imediatamente.",
     "organizationRoleElevated": {
       "body": "Sua função em {organizationName} foi alterada para {role, select, owner {proprietário} other {administrador}}.",

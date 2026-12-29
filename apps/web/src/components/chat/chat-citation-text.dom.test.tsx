@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
 import { toSafeId } from "@stll/api-contract/safe-id";
@@ -358,7 +358,7 @@ describe("citation text", () => {
   test("never repeats the court word and never leaves a loose bracket", async () => {
     await assertProperty(
       "never repeats the court word and never leaves a loose bracket",
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(
           fc
             .constantFrom(...ABSORBED_ABBREVIATION_LEAD_INS)

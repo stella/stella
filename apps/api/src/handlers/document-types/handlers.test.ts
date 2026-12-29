@@ -21,6 +21,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createOrganizationScopedTestDb } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -151,7 +152,7 @@ const readOrgRows = async (
     })
     .from(documentTypes)
     .where(eq(documentTypes.organizationId, organizationId))
-    .orderBy(asc(documentTypes.sortOrder));
+    .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.key));
 
 const readRow = async (
   documentTypeId: SafeId<"documentType">,
@@ -187,23 +188,31 @@ describe("document-types write handlers", () => {
     const foreign = await createType(orgB, "Foreign type");
 
     await runHandler(reorderDocumentTypes, orgA, {
-      body: { orderedIds: [second.id, first.id] },
+      body: {
+        expectedOrder: (await readOrgRows(ids.orgA))
+          .map((row) => row.id)
+          .join(","),
+        orderedIds: [second.id, first.id],
+      },
     });
-    const result = await runHandler(listDocumentTypes, orgA, {});
-
-    expect(result).toEqual({
-      items: [
-        expect.objectContaining({ id: second.id, sortOrder: 0 }),
-        expect.objectContaining({ id: first.id, sortOrder: 1 }),
-      ],
-    });
-    expect(result).not.toEqual(
-      expect.objectContaining({
-        items: expect.arrayContaining([
-          expect.objectContaining({ id: foreign.id }),
-        ]),
-      }),
+    const { items } = asTestRaw<{ items: DocumentTypeRow[] }>(
+      await runHandler(listDocumentTypes, orgA, {}),
     );
+
+    // The other tests add types to this organization too.
+    const own = await readOrgRows(ids.orgA);
+    expect(new Set(items.map(({ id }) => id))).toEqual(
+      new Set(own.map(({ id }) => id)),
+    );
+    expect(items.map(({ id }) => id)).not.toContain(foreign.id);
+    expect(
+      items
+        .filter(({ id }) => id === first.id || id === second.id)
+        .map(({ id, sortOrder }) => ({ id, sortOrder })),
+    ).toEqual([
+      { id: second.id, sortOrder: 0 },
+      { id: first.id, sortOrder: 1 },
+    ]);
   });
 
   test("create: same label twice yields distinct keys and increasing sortOrder", async () => {
@@ -261,13 +270,25 @@ describe("document-types write handlers", () => {
       positions: { version: 3, items: [] },
     });
 
+    const audited: unknown[] = [];
     const result = await runHandler(deleteDocumentType, context, {
       params: { documentTypeId: created.id },
+      recordAuditEvent: auditRecorderDouble((events) => {
+        audited.push(...events);
+      }),
     });
 
-    expect(getStatusCode(result)).toBe(409);
+    expect(result).toEqual({
+      code: 409,
+      response: {
+        message:
+          "In use by 1 playbook(s): Distribution review. Reassign them first.",
+        retryable: false,
+      },
+    });
+    expect(audited).toEqual([]);
     // The row is left in place so the user can reassign the playbook first.
-    expect(await readRow(created.id)).toBeDefined();
+    expect(await readRow(created.id)).toEqual(created);
   });
 
   test("reorder: sortOrder follows array position; foreign ids are ignored", async () => {
@@ -284,7 +305,12 @@ describe("document-types write handlers", () => {
     );
 
     const result = await runHandler(reorderDocumentTypes, context, {
-      body: { orderedIds: [c.id, a.id, b.id, foreign.id] },
+      body: {
+        expectedOrder: (await readOrgRows(ids.orgA))
+          .map((row) => row.id)
+          .join(","),
+        orderedIds: [c.id, a.id, b.id, foreign.id],
+      },
     });
 
     expect(getStatusCode(result)).toBeNull();

@@ -44,7 +44,9 @@ export type KeptPiece =
   /** Transcribed already. */
   | { readonly type: "text"; readonly text: string }
   /** The recording still to transcribe: a file in the dictation's folder. */
-  | { readonly type: "audio"; readonly file: string };
+  | { readonly type: "audio"; readonly file: string }
+  /** Something may have been said that no recording holds. */
+  | { readonly type: "lost" };
 
 /** Why a refused dictation waits, where the person can do more than retry. */
 const KEPT_REFUSALS = ["model"] as const;
@@ -66,8 +68,24 @@ type KeptState =
       readonly text: string;
       /** The matter's names it was transcribed with, for how it is pasted. */
       readonly names: readonly string[];
+      /** Whether something said is missing from it. */
+      readonly partly: boolean;
       readonly recoveredAt: number;
+    }
+  /** No words came of it, which no field has told the person yet. */
+  | {
+      readonly type: "nothing";
+      readonly notice: NothingNotice;
+      readonly endedAt: number;
     };
+
+/**
+ * `silent`: nothing was said; `failed`: something was, and is gone. A field
+ * shows one notice, so they are told in this order: the graver one stays.
+ */
+export const NOTHING_NOTICES = ["silent", "failed"] as const;
+
+export type NothingNotice = (typeof NOTHING_NOTICES)[number];
 
 /**
  * A kept dictation with what it is transcribed with, as when it was
@@ -98,6 +116,7 @@ const pieceSchema = v.variant("type", [
     // A file name inside the dictation's own folder, never a path.
     file: v.pipe(v.string(), v.regex(/^[\w.-]+$/u)),
   }),
+  v.object({ type: v.literal("lost") }),
 ]);
 
 export const keptDictationSchema = v.object({
@@ -134,7 +153,14 @@ export const keptDictationSchema = v.object({
       type: v.literal("recovered"),
       text: v.string(),
       names: v.array(v.string()),
+      // Kept before this was: nothing known to be missing.
+      partly: v.optional(v.boolean(), false),
       recoveredAt: v.number(),
+    }),
+    v.object({
+      type: v.literal("nothing"),
+      notice: v.picklist(NOTHING_NOTICES),
+      endedAt: v.number(),
     }),
   ]),
 });
@@ -210,10 +236,26 @@ const LONGEST_RETRY_MS = 10 * 60 * 1000;
 export const retryDelayMs = (failures: number): number =>
   Math.min(FIRST_RETRY_MS * 2 ** Math.max(0, failures - 1), LONGEST_RETRY_MS);
 
-/** Whether a recovered text is still offered at `now`. */
-export const stillOffered = (kept: KeptDictation, now: number): boolean =>
-  kept.state.type === "recovered" &&
-  now - kept.state.recoveredAt < RECOVERED_OFFER_MS;
+/**
+ * When a kept dictation goes by itself: a recovered text no one pasted, or
+ * word that nothing was said. Null for one that stays until the person has
+ * its text, discards it, or has heard that words are gone.
+ */
+export const expiryOf = ({ state }: KeptDictation): number | null => {
+  switch (state.type) {
+    case "waiting":
+      return null;
+    case "recovered":
+      return state.recoveredAt + RECOVERED_OFFER_MS;
+    case "nothing":
+      return state.notice === "silent"
+        ? state.endedAt + RECOVERED_OFFER_MS
+        : null;
+    default:
+      state satisfies never;
+      return panic("A kept dictation is in no known state");
+  }
+};
 
 /** The recordings of a waiting dictation still to transcribe, in spoken order. */
 export const recordingsToTranscribe = (
@@ -230,7 +272,7 @@ export const withTranscribed = (
   texts: ReadonlyMap<string, string>,
 ): KeptPiece[] =>
   pieces.map((piece) => {
-    if (piece.type === "text") {
+    if (piece.type !== "audio") {
       return piece;
     }
     const text = texts.get(piece.file);
@@ -246,7 +288,13 @@ export const transcribedTexts = (
     if (piece.type === "audio") {
       return null;
     }
-    texts.push(piece.text);
+    if (piece.type === "text") {
+      texts.push(piece.text);
+    }
   }
   return texts;
 };
+
+/** Whether something said is in none of the pieces. */
+export const lacksPiece = (pieces: readonly KeptPiece[]): boolean =>
+  pieces.some(({ type }) => type === "lost");

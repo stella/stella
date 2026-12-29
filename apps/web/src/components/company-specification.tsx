@@ -7,7 +7,6 @@ import {
   isBusinessRegistryExplicitOnly,
 } from "@stll/api-contract";
 import {
-  BUSINESS_REGISTRY_FORMAT_CAPABILITIES,
   parseRegistryFormatMarkdown,
   stripRegistryFormatMarkdown,
 } from "@stll/business-registries/default-formats";
@@ -15,14 +14,18 @@ import { Button } from "@stll/ui/button";
 import { useDebouncedValue } from "@stll/ui/effects";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
 import { Settings2Icon } from "@stll/ui/icons";
-import { Skeleton } from "@stll/ui/skeleton";
 import { Textarea } from "@stll/ui/textarea";
+import { cn } from "@stll/ui/utils";
 
 import {
   CompanyFormatLibrary,
   CompanyFormatPicker,
   useCompanyFormatLibrary,
 } from "@/components/company-format-library";
+import {
+  CompanySpecificationCard,
+  CompanySpecificationTextPending,
+} from "@/components/company-registry-preview.pending";
 import {
   canCopyCompanySpecification,
   COMPANY_SPECIFICATION_FORMAT_MAX_LENGTH,
@@ -66,23 +69,23 @@ const CompanySpecificationError = ({
 };
 
 type CompanySpecificationProps = {
+  page?: boolean | undefined;
   registry: LookupRegistryOption["slug"];
   companyId: string;
-  initialSettingsVisibility?: "closed" | "open";
 };
 
 /** Editable legal-description format backed by the document-template engine. */
 export const CompanySpecification = ({
   registry,
   companyId,
-  initialSettingsVisibility = "closed",
+  page,
 }: CompanySpecificationProps) => {
   const { activeOrganizationId } = useAuthenticatedUser();
   return (
     <CompanySpecificationEditor
       key={`${activeOrganizationId}:${registry}:${companyId}`}
+      page={page}
       companyId={companyId}
-      initialSettingsVisibility={initialSettingsVisibility}
       registry={registry}
     />
   );
@@ -91,7 +94,7 @@ export const CompanySpecification = ({
 const CompanySpecificationEditor = ({
   registry,
   companyId,
-  initialSettingsVisibility = "closed",
+  page,
 }: CompanySpecificationProps) => {
   const t = useTranslations();
   const { activeOrganizationId } = useAuthenticatedUser();
@@ -99,7 +102,7 @@ const CompanySpecificationEditor = ({
   const settingsId = useId();
   const [settingsVisibility, setSettingsVisibility] = useState<
     "open" | "closed"
-  >(initialSettingsVisibility);
+  >("closed");
   const [draftFormat, setFormat] = useState<string | null>(null);
   const library = useCompanyFormatLibrary({
     registry,
@@ -157,8 +160,111 @@ const CompanySpecificationEditor = ({
     });
   };
 
+  const copy = (
+    <CopyControl
+      label={page ? t("search.registryDetails.copyWording") : undefined}
+      disabled={
+        !canCopyCompanySpecification({
+          rendered: data?.rendered,
+          isPending,
+          format,
+          debouncedFormat,
+        })
+      }
+      text={
+        data === undefined ? "" : stripRegistryFormatMarkdown(data.rendered)
+      }
+    />
+  );
   return (
     <section className="flex flex-col gap-3">
+      <CompanySpecificationCard
+        action={page ? copy : undefined}
+        controls={
+          <>
+            <CompanyFormatPicker library={library} />
+            <Button
+              aria-label={page ? undefined : t("templates.fieldLookupFormats")}
+              title={page ? undefined : t("templates.fieldLookupFormats")}
+              aria-controls={settingsId}
+              aria-expanded={settingsVisibility === "open"}
+              size={page ? "sm" : "icon-sm"}
+              variant="ghost"
+              onClick={() =>
+                setSettingsVisibility(
+                  settingsVisibility === "open" ? "closed" : "open",
+                )
+              }
+            >
+              <Settings2Icon />
+              {page && t("search.registryDetails.editFormat")}
+            </Button>
+            <div className="ms-auto flex items-center gap-2">
+              {explicit ? (
+                <Button
+                  disabled={!readyToPreview || isFetching}
+                  disabledReason={t("common.loading")}
+                  onClick={() =>
+                    detached(refetch(), "company-specification.preview")
+                  }
+                  variant="outline"
+                >
+                  {t("common.preview")}
+                </Button>
+              ) : null}
+              {!page && copy}
+            </div>
+          </>
+        }
+      >
+        {isPending && !library.saved.isError && (!explicit || isFetching) ? (
+          <CompanySpecificationTextPending />
+        ) : null}
+        {library.saved.error && (
+          <div className="space-y-2" role="alert">
+            <p className="text-destructive text-sm">
+              {userErrorFromThrown(
+                library.saved.error,
+                t("common.somethingWentWrong"),
+              )}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                detached(library.saved.refetch(), "company-formats.retry")
+              }
+            >
+              {t("common.retry")}
+            </Button>
+          </div>
+        )}
+        {error ? (
+          <CompanySpecificationError error={error} registry={registry} />
+        ) : null}
+        {data ? (
+          <p
+            className={cn(
+              page
+                ? "text-xl leading-8 wrap-anywhere whitespace-pre-wrap lining-nums select-text"
+                : "text-base leading-7 whitespace-pre-wrap select-text sm:text-lg sm:leading-8",
+            )}
+            dir="auto"
+          >
+            {parseRegistryFormatMarkdown(data.rendered).map(
+              ({ text: runText, style, start }) => {
+                if (style === "bold") {
+                  return <strong key={start}>{runText}</strong>;
+                }
+                if (style === "italic") {
+                  return <em key={start}>{runText}</em>;
+                }
+                return <span key={start}>{runText}</span>;
+              },
+            )}
+          </p>
+        ) : null}
+      </CompanySpecificationCard>
       <div id={settingsId} hidden={settingsVisibility === "closed"}>
         <div className="space-y-3 pt-2">
           <CompanyFormatLibrary library={library} />
@@ -196,105 +302,6 @@ const CompanySpecificationEditor = ({
           </div>
         </div>
       </div>
-      <div className="bg-muted/40 rounded-lg p-3 shadow-sm">
-        {isPending && !library.saved.isError && (!explicit || isFetching) ? (
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-4/5" />
-          </div>
-        ) : null}
-        {library.saved.error && (
-          <div className="space-y-2" role="alert">
-            <p className="text-destructive text-sm">
-              {userErrorFromThrown(
-                library.saved.error,
-                t("common.somethingWentWrong"),
-              )}
-            </p>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                detached(library.saved.refetch(), "company-formats.retry")
-              }
-            >
-              {t("common.retry")}
-            </Button>
-          </div>
-        )}
-        {error ? (
-          <CompanySpecificationError error={error} registry={registry} />
-        ) : null}
-        {data ? (
-          <p className="text-sm leading-6 whitespace-pre-wrap" dir="auto">
-            {parseRegistryFormatMarkdown(data.rendered).map(
-              ({ text: runText, style, start }) => {
-                if (style === "bold") {
-                  return <strong key={start}>{runText}</strong>;
-                }
-                if (style === "italic") {
-                  return <em key={start}>{runText}</em>;
-                }
-                return <span key={start}>{runText}</span>;
-              },
-            )}
-          </p>
-        ) : null}
-        <div className="mt-1 flex items-center justify-end gap-1">
-          {explicit ? (
-            <Button
-              disabled={!readyToPreview || isFetching}
-              disabledReason={t("common.loading")}
-              onClick={() =>
-                detached(refetch(), "company-specification.preview")
-              }
-              size="sm"
-              variant="outline"
-            >
-              {t("common.preview")}
-            </Button>
-          ) : null}
-          <CompanyFormatPicker library={library} />
-          <Button
-            aria-label={t("templates.fieldLookupFormats")}
-            title={t("templates.fieldLookupFormats")}
-            aria-controls={settingsId}
-            aria-expanded={settingsVisibility === "open"}
-            className="size-11"
-            size="icon"
-            variant="ghost"
-            onClick={() =>
-              setSettingsVisibility(
-                settingsVisibility === "open" ? "closed" : "open",
-              )
-            }
-          >
-            <Settings2Icon className="size-4" />
-          </Button>
-        </div>
-      </div>
-
-      <CopyControl
-        className="w-full"
-        disabled={
-          !canCopyCompanySpecification({
-            rendered: data?.rendered,
-            isPending,
-            format,
-            debouncedFormat,
-          })
-        }
-        iconClassName="size-4"
-        label={t(
-          BUSINESS_REGISTRY_FORMAT_CAPABILITIES[registry].type ===
-            "company-specification"
-            ? "templates.copyCompanySpecification"
-            : "templates.copyRegistryResult",
-        )}
-        text={
-          data === undefined ? "" : stripRegistryFormatMarkdown(data.rendered)
-        }
-      />
     </section>
   );
 };

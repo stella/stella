@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -779,6 +779,8 @@ if (!databaseUrl || !runPostgresTests) {
         expect(readers.map(({ name }) => name)).toEqual([
           // Refuses to restore a redacted payload; returns NEW as it came.
           "fence_legacy_case_law_redaction",
+          // Refuses payload or address writes on erased rows; returns NEW as it came.
+          "guard_erased_case_law_decision",
           // Clears the parse proof only.
           "invalidate_case_law_parsed_source",
           CASE_LAW_STRUCTURE_CHANGE_FUNCTION,
@@ -823,7 +825,7 @@ if (!databaseUrl || !runPostgresTests) {
         );
         await assertProperty(
           "the stamp moves exactly when a content column's value changed",
-          fc.asyncProperty(
+          fc.property(
             fc.array(writeStep, { minLength: 1, maxLength: 8 }),
             async (writes) => {
               await rolledBack(db, async (tx) => {
@@ -1090,7 +1092,7 @@ if (!databaseUrl || !runPostgresTests) {
         const { db } = openClient();
         await assertProperty(
           "the stamp and the parse proof follow content, not its storage",
-          fc.asyncProperty(
+          fc.property(
             fc.array(payloadStep, { minLength: 1, maxLength: 8 }),
             async (steps) => {
               await rolledBack(db, async (tx) => {

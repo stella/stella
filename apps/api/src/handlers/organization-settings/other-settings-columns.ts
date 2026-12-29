@@ -12,6 +12,7 @@ export const OTHER_ORGANIZATION_SETTINGS_COLUMNS = [
   "invoiceLanguage", // Invoice language belongs to invoicing settings.
   "sanctionsMonitoringMode", // Sanctions policy belongs to general settings.
   "matterNumberingEnabled", // Matter numbering belongs to general settings.
+  "protectAiActivity", // Activity visibility belongs to usage settings.
   "notificationDetailsHidden", // Notification privacy belongs to general settings.
   "matterNumberPattern", // Matter numbering belongs to general settings.
   "matterNumberPadding", // Matter numbering belongs to general settings.
@@ -36,6 +37,7 @@ export const OTHER_ORGANIZATION_SETTINGS_COLUMNS = [
   "managedAIResidency", // AI policy belongs to general settings.
   "promptCachingEnabled", // AI policy belongs to general settings.
   "verificationDecisionModelEnabled", // AI policy belongs to the AI settings.
+  "lawSuggestionsEnabledAt", // AI policy belongs to the AI settings.
   "aiInstructions", // AI policy belongs to general settings.
   "sharepointConnectionEnabled", // Connection policy belongs to general settings.
   "microsoft365CalendarReadEnabled", // Connection policy belongs to SharePoint settings.

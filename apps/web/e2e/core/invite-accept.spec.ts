@@ -35,16 +35,18 @@ test(
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const email = `ludmila.horska-${randomUUID().slice(0, 8)}@stella.dev`;
     const membersPage = "/settings/organization/members";
-    const invitedRow = page.getByRole("row").filter({ hasText: email });
+    const invitedRow = page.getByRole("listitem").filter({ hasText: email });
 
     await page.goto(membersPage, { waitUntil: "commit" });
     await page
       .getByRole("button", { name: "Invite", exact: true })
       .first()
       .click(ready);
-    const dialog = page.getByRole("dialog", { name: "Invite member" });
-    await dialog.getByRole("textbox", { name: "Email address" }).fill(email);
-    await dialog.getByRole("combobox", { name: "Role" }).click(ready);
+    const dialog = page.getByRole("dialog", { name: "Invite people" });
+    await dialog.getByRole("textbox", { name: "Email addresses" }).fill(email);
+    await dialog
+      .getByRole("combobox", { name: "Role for everyone on the list" })
+      .click(ready);
     await page
       .getByRole("option", { name: "Intern", exact: true })
       .click(ready);

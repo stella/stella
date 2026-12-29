@@ -245,6 +245,12 @@ export const TRACKED_SUPPRESSION_RULES = [
       "throw assertions that pin no error, so any unrelated failure keeps them green",
   },
   {
+    rule: "no-source-text-assertion/no-source-text-assertion",
+    tier: "test-integrity",
+    guards:
+      "tests that search one source file's text instead of running the code",
+  },
+  {
     rule: "no-internal-module-mock/no-internal-module-mock",
     tier: "test-integrity",
     guards:

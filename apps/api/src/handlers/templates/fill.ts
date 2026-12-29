@@ -15,8 +15,16 @@ import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { fileDeliveryRestTextQuery } from "@/api/lib/file-delivery/delivery";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
-import { convertToPdf } from "@/api/lib/files/gotenberg";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import {
+  createRequestBudget,
+  type RequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedResponse } from "@/api/lib/observability/server-error-answer";
@@ -30,6 +38,10 @@ import {
   deliverTemplateFill,
   type RenderedTemplateFill,
 } from "@/api/lib/templates/fill-delivery";
+import {
+  convertFilledDocument,
+  webFillTime,
+} from "@/api/lib/templates/fill-request-time";
 import { recordTemplateFill } from "@/api/lib/templates/record-use";
 import {
   scanTemplateUpload,
@@ -64,6 +76,8 @@ type FillProps = {
   userId: SafeId<"user">;
   body: { file: File; values: string };
   query: { format?: "docx" | "pdf"; applyLetterhead?: "true" | "false" };
+  /** The request's time, which the fill's model work and its document share. */
+  budget: RequestBudget;
 };
 
 const TEMPLATE_FILL_FAILED = failureSink({
@@ -101,6 +115,7 @@ export const fillHandler = async ({
   userId,
   body: { file, values: valuesJson },
   query: { format = "docx", applyLetterhead },
+  budget,
 }: FillProps): Promise<Response | RenderedTemplateFill> => {
   if (file.type !== DOCX_MIME_TYPE) {
     return new Response(
@@ -158,24 +173,34 @@ export const fillHandler = async ({
   }
   const sourceName = sanitizeFilenamePreservingExtension(file.name);
 
-  const result = await fillTemplateDocx({
-    source: { name: sourceName, fileName: sourceName, file: scanned.value },
-    values: parsed,
-    applyLetterhead: applyLetterhead !== "false",
-    scopedDb,
+  const { aiFill, ranOn } = buildTemplateFillAiWiring({
     organizationId,
-    thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
-    // A required, user-entered field left absent or empty must never download
-    // as an invented value or a raw `{{marker}}`.
-    requiredFields: "enforce",
-    ...buildTemplateFillAiWiring({
-      organizationId,
-      userId,
-      safeDb,
-      scopedDb,
-      feature: "templates.fill",
-    }),
+    userId,
+    safeDb,
+    scopedDb,
+    feature: "templates.fill",
+    modelTime: webFillTime(budget, format),
   });
+  const outcome = await budget.read(async () =>
+    Result.ok(
+      await fillTemplateDocx({
+        source: { name: sourceName, fileName: sourceName, file: scanned.value },
+        values: parsed,
+        applyLetterhead: applyLetterhead !== "false",
+        scopedDb,
+        organizationId,
+        thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+        // A required, user-entered field left absent or empty must never download
+        // as an invented value or a raw `{{marker}}`.
+        requiredFields: "enforce",
+        aiFill,
+      }),
+    ),
+  );
+  if (Result.isError(outcome)) {
+    return handlerRejectionResponse(outcome.error);
+  }
+  const result = outcome.value;
 
   if ("requiredFieldsRejection" in result) {
     return new Response(
@@ -209,30 +234,36 @@ export const fillHandler = async ({
   // event (there is no resource to audit against).
   // loss-ok: the row only counts a fill; the person already has the filled
   // document
-  detached(
-    async () =>
-      scopedDb(
-        async (tx) =>
-          await recordTemplateFill({
-            tx,
-            templateId: null,
-            organizationId,
-            userId,
-            format,
-            diagnostics,
-          }),
-      ).catch((error: unknown) => {
-        captureError(
-          error,
-          handlerErrorContext("templates.fillHandler", {
-            operation: "template_fill_analytics",
-            organizationId,
-            userId,
-          }),
-        );
-      }),
-    "template-fill.record-analytics",
-  );
+  detached(async () => {
+    const recorded = await budget.finish(
+      async () =>
+        await Result.tryPromise({
+          try: async () =>
+            await scopedDb(
+              async (tx) =>
+                await recordTemplateFill({
+                  tx,
+                  templateId: null,
+                  organizationId,
+                  userId,
+                  format,
+                  diagnostics,
+                }),
+            ),
+          catch: (error) => error,
+        }),
+    );
+    if (Result.isError(recorded)) {
+      captureError(
+        recorded.error,
+        handlerErrorContext("templates.fillHandler", {
+          operation: "template_fill_analytics",
+          organizationId,
+          userId,
+        }),
+      );
+    }
+  }, "template-fill.record-analytics");
 
   // PDF conversion via Gotenberg
   if (format === "pdf") {
@@ -257,8 +288,11 @@ export const fillHandler = async ({
         },
       );
     }
-    const pdfResult = await convertToPdf(scannedOutput.value);
+    const pdfResult = await convertFilledDocument(budget, scannedOutput.value);
     if (Result.isError(pdfResult)) {
+      if (pdfResult.error instanceof RequestOutOfTimeError) {
+        return handlerRejectionResponse(pdfResult.error);
+      }
       return observedResponse(
         { sink: TEMPLATE_FILL_FAILED, cause: pdfResult.error },
         JSON.stringify({ error: "PDF conversion failed" }),
@@ -274,6 +308,7 @@ export const fillHandler = async ({
       contentType: PDF_MIME_TYPE,
       diagnostics,
       fileName: sanitizeFilenamePreservingExtension(`filled-${pdfName}`),
+      ranOn: ranOn(),
     };
   }
 
@@ -282,6 +317,7 @@ export const fillHandler = async ({
     contentType: DOCX_MIME_TYPE,
     diagnostics,
     fileName: sanitizeFilenamePreservingExtension(`filled-${sourceName}`),
+    ranOn: ranOn(),
   };
 };
 
@@ -304,6 +340,7 @@ const config = {
     "The filled document goes back to the caller and the uploaded template is not stored.",
   ),
   access: "write",
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   mcp: { type: "tool", name: "fill_template" },
   transport: {
     type: "file-input",
@@ -330,6 +367,10 @@ function assertFillRefusal(
 const fillTemplateHandler = createSafeRootHandler(
   config,
   async function* ({ safeDb, scopedDb, session, user, body, query, request }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     const result = yield* Result.await(
       Result.tryPromise({
         try: async () =>
@@ -340,6 +381,7 @@ const fillTemplateHandler = createSafeRootHandler(
             userId: user.id,
             body,
             query,
+            budget,
           }),
         catch: (cause) =>
           new HandlerError({
@@ -356,17 +398,20 @@ const fillTemplateHandler = createSafeRootHandler(
       result instanceof Response
         ? result
         : yield* Result.await(
-            deliverTemplateFill({
-              filled: result,
-              organizationId: session.activeOrganizationId,
-              readSessionAuthority: ownerSyntheticSessionAuthorityReader,
-              scopedDb,
-              signal: request.signal,
-              source: callerDownloadSource(session),
-              userId: user.id,
-              includeText: query.includeText,
-              textCursor: query.textCursor,
-            }),
+            budget.store(
+              async () =>
+                await deliverTemplateFill({
+                  filled: result,
+                  organizationId: session.activeOrganizationId,
+                  readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+                  scopedDb,
+                  signal: budget.signal,
+                  source: callerDownloadSource(session),
+                  userId: user.id,
+                  includeText: query.includeText,
+                  textCursor: query.textCursor,
+                }),
+            ),
           ),
     );
   },

@@ -1,7 +1,7 @@
 import { needsRuntimeDiscovery } from "@better-auth/sso";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -205,9 +205,9 @@ const VALID_SAML = {
 };
 
 describe("stored OIDC configuration", () => {
-  test("reads and writes exactly what the key-by-key OIDC admission did", () => {
+  test("reads and writes exactly what the key-by-key OIDC admission did", async () => {
     const seen = new Set<string>();
-    assertProperty(
+    await assertProperty(
       "reads and writes exactly what the key-by-key OIDC admission did",
       fc.property(storedText(VALID_OIDC), (json) => {
         const readRefusal = legacy.oidcRead(json);
@@ -235,6 +235,13 @@ describe("stored OIDC configuration", () => {
           );
         }
       }),
+      {
+        examples: [
+          [JSON.stringify(VALID_OIDC)],
+          [JSON.stringify({ ...VALID_OIDC, jwksEndpoint: "" })],
+          ["not json"],
+        ],
+      },
     );
     expect([...seen].toSorted()).toEqual([
       "endpoints_missing",
@@ -243,13 +250,13 @@ describe("stored OIDC configuration", () => {
     ]);
   });
 
-  test("lacking endpoints means what the plugin's runtime discovery decides", () => {
+  test("lacking endpoints means what the plugin's runtime discovery decides", async () => {
     const endpoint = fc.oneof(
       fc.constant(undefined),
       fc.constant(""),
       fc.webUrl(),
     );
-    assertProperty(
+    await assertProperty(
       "lacking endpoints means what the plugin's runtime discovery decides",
       fc.property(
         fc.record({
@@ -357,9 +364,9 @@ describe("stored OIDC configuration", () => {
 });
 
 describe("stored SAML configuration", () => {
-  test("reads and writes exactly what the key-by-key SAML admission did", () => {
+  test("reads and writes exactly what the key-by-key SAML admission did", async () => {
     const seen = new Set<string>();
-    assertProperty(
+    await assertProperty(
       "reads and writes exactly what the key-by-key SAML admission did",
       fc.property(storedText(VALID_SAML), (json) => {
         const readRefusal = legacy.samlRead(json);
@@ -376,6 +383,13 @@ describe("stored SAML configuration", () => {
           writeRefusal,
         );
       }),
+      {
+        examples: [
+          [JSON.stringify(VALID_SAML)],
+          [JSON.stringify({ ...VALID_SAML, identifierFormat: undefined })],
+          ["not json"],
+        ],
+      },
     );
     expect([...seen].toSorted()).toEqual(["read only", "refused", "writable"]);
   });

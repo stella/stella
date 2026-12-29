@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
+  INVOICE_HOUR_UNIT,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
   INVOICE_LINE_SOURCE,
@@ -97,7 +98,12 @@ export const tVatTreatment = v.picklist([
  * whitespace-only value cannot stand in for the basis finalize requires.
  */
 export const tExemptionReason = v.nullable(
-  v.pipe(v.string(), v.minLength(1), v.maxLength(500), v.regex(/\S/u)),
+  v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(INVOICE_LINE_INPUT_LIMITS.exemptionReasonMaxChars),
+    v.regex(/\S/u),
+  ),
 );
 
 true satisfies [VatTreatment] extends [v.InferOutput<typeof tVatTreatment>]
@@ -256,7 +262,7 @@ export const timeEntryLineDraft = (
   ),
   recordedDescription: lineDescription(entry.invoiceNarrative, entry.narrative),
   quantity: hoursQuantity(entry.billedMinutes),
-  unit: "h",
+  unit: INVOICE_HOUR_UNIT,
   unitPrice: entry.noCharge ? cents(0) : entry.rateAtEntry,
   netAmount: timeEntryAmount(entry),
   ...vat,
@@ -875,12 +881,7 @@ export const lockDraftInvoiceForLines = async (
     return Result.err(materialised.error);
   }
   if (materialised.value > 0) {
-    const totals = await recalculateInvoiceTotals(
-      tx,
-      scope,
-      new Date(),
-      recordAuditEvent,
-    );
+    const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
     if (totals.isErr()) {
       return Result.err(totals.error);
     }
@@ -1075,6 +1076,29 @@ export const readInvoiceDocumentLines = (invoice: InvoiceForDocumentLines) => {
 export const readInvoiceTotals = (invoice: InvoiceForReadTotals) =>
   readInvoiceAmounts(invoice).totals;
 
+type StoredLineInput = LineAmountInput &
+  Pick<typeof invoiceLines.$inferSelect, "id" | "position" | "workspaceId">;
+
+/**
+ * The line a refused credit note names an amount for: the one the request
+ * changed, or the last. Lines of several matters are stored matter by matter,
+ * so their last is not the last the request stated, and none is named.
+ */
+export const limitedLine = (
+  stored: readonly StoredLineInput[],
+  changedLineId: SafeId<"invoiceLine"> | undefined,
+) => {
+  const ordered = stored.toSorted((a, b) => a.position - b.position);
+  const lines = ordered.map(toLineInput);
+  const changedIndex = ordered.findIndex(({ id }) => id === changedLineId);
+  if (changedIndex !== -1) {
+    return { lines, index: changedIndex, line: "changed" } as const;
+  }
+  return new Set(ordered.map((line) => line.workspaceId)).size === 1
+    ? ({ lines, index: lines.length - 1, line: "last" } as const)
+    : undefined;
+};
+
 /**
  * Recomputes the invoice's stored totals from all of its lines (a voided
  * invoice keeps its released lines, and its document keeps their totals).
@@ -1087,8 +1111,9 @@ export const recalculateInvoiceTotals = async (
   tx: Transaction,
   scope: Omit<InvoiceScope, "organizationId"> & {
     lineChange?: "changed" | "unchanged";
+    /** The one line the request changed, which a refusal is then about. */
+    changedLineId?: SafeId<"invoiceLine">;
   },
-  now: Date,
   recordAuditEvent: AuditRecorder,
 ): Promise<Result<InvoiceTotals, HandlerError>> => {
   const invoiceScope = and(
@@ -1154,13 +1179,17 @@ export const recalculateInvoiceTotals = async (
   }
   const lines = await tx
     .select({
+      id: invoiceLines.id,
+      position: invoiceLines.position,
+      workspaceId: invoiceLines.workspaceId,
       description: invoiceLines.description,
       netAmount: invoiceLines.netAmount,
       vatRateBps: invoiceLines.vatRateBps,
       vatTreatment: invoiceLines.vatTreatment,
     })
     .from(invoiceLines)
-    .where(and(eq(invoiceLines.invoiceId, scope.invoiceId)));
+    .where(eq(invoiceLines.invoiceId, scope.invoiceId));
+  const lineInputs = lines.map(toLineInput);
   const deductionRead = await readBounded(
     tx
       .select({
@@ -1189,7 +1218,7 @@ export const recalculateInvoiceTotals = async (
   // lines is refused here rather than stored as a negative bucket.
   const calculated = calculateDocumentTotals({
     documentType: stored.documentType,
-    lines: lines.map(toLineInput),
+    lines: lineInputs,
     advanceDeductions: deductions.map(deductionAmountsOf),
   });
   if (calculated.isErr()) {
@@ -1210,6 +1239,7 @@ export const recalculateInvoiceTotals = async (
     originalInvoiceId: stored.originalInvoiceId,
     currency: stored.currency,
     totalAmount: totals.grossAmountMinor,
+    limited: limitedLine(lines, scope.changedLineId),
   });
   if (valid.isErr()) {
     return Result.err(valid.error);
@@ -1231,10 +1261,7 @@ export const recalculateInvoiceTotals = async (
   if (scope.lineChange === "unchanged" && changeEntries.size === 0) {
     return Result.ok(totals);
   }
-  await tx
-    .update(invoices)
-    .set({ ...next, updatedAt: now })
-    .where(invoiceScope);
+  await tx.update(invoices).set(next).where(invoiceScope);
   const changes: FieldDiffs = Object.fromEntries(changeEntries);
   if (changeEntries.size > 0) {
     await recordAuditEvent(tx, {

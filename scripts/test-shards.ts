@@ -38,6 +38,10 @@ export const TEST_SHARD_IDS = [
   "api-6",
   "api-7",
   "api-8",
+  "api-9",
+  "api-10",
+  "api-11",
+  "api-12",
   "rest",
   "web",
 ] as const;
@@ -53,6 +57,10 @@ export const TEST_JOB_SHARDS = {
   "api-6": ["api-6"],
   "api-7": ["api-7"],
   "api-8": ["api-8"],
+  "api-9": ["api-9"],
+  "api-10": ["api-10"],
+  "api-11": ["api-11"],
+  "api-12": ["api-12"],
   rest: ["rest"],
   web: ["web"],
 } as const satisfies Record<string, readonly TestShardId[]>;
@@ -72,6 +80,10 @@ export const TEST_SHARD_PACKAGES = {
   "api-6": ["@stll/api"],
   "api-7": ["@stll/api"],
   "api-8": ["@stll/api"],
+  "api-9": ["@stll/api"],
+  "api-10": ["@stll/api"],
+  "api-11": ["@stll/api"],
+  "api-12": ["@stll/api"],
   rest: null,
   web: ["@stll/web"],
 } as const satisfies Record<TestShardId, readonly string[] | null>;
@@ -208,6 +220,54 @@ export const assertApiShardExecuted = ({
   }
 };
 
+const TEAR_RUNNER = "../../scripts/run-tear.ts";
+
+/**
+ * The Tear models the API's `test:tear` script names. The workspace test
+ * gating check fails when the script leaves out a model.
+ */
+export const apiTearModels = (): readonly string[] => {
+  const manifest: PackageManifest = JSON.parse(
+    readFileSync(path.join(REPO_ROOT, "apps/api/package.json"), "utf-8"),
+  );
+  const words = String(manifest.scripts?.["test:tear"]).split(/\s+/u);
+  const runner = words.indexOf(TEAR_RUNNER);
+  return runner === -1 ? [] : words.slice(runner + 1);
+};
+
+type AssertApiModelsExecutedOptions = Pick<
+  AssertApiShardExecutedOptions,
+  "shard" | "taskIds" | "output"
+> & { models: readonly string[] };
+
+/**
+ * The first API shard runs the Tear models for all of them, so its log has to
+ * show that each one ran and passed.
+ */
+export const assertApiModelsExecuted = ({
+  shard,
+  taskIds,
+  output,
+  models,
+}: AssertApiModelsExecutedOptions): void => {
+  if (shard !== API_TEST_SHARD_IDS[0] || !taskIds.includes("@stll/api#test")) {
+    return;
+  }
+  const passed = new Set(
+    [
+      ...Bun.stripANSI(output).matchAll(
+        /^@stll\/api:test:tear: PASS test \S+ \((?<file>[^)]+)\) \S+ (?<runs>[1-9]\d*)\/\k<runs> passed, 0 failed/gmu,
+      ),
+    ].map(({ groups }) => groups?.["file"]),
+  );
+  const missing = models.filter((model) => !passed.has(model));
+  if (models.length === 0 || missing.length > 0) {
+    panic(
+      `${shard} did not run every API Tear model: ${missing.join(", ") || "none was found"}`,
+    );
+  }
+};
+
 const TASK_WARNING = /^\S+:test: (::warning title=.+)$/gmu;
 
 /**
@@ -239,11 +299,13 @@ if (import.meta.main) {
     for (const warning of taskWarnings(output)) {
       process.stdout.write(`${warning}\n`);
     }
-    assertApiShardExecuted({
+    const taskIds = plan.tasks.map(({ taskId }) => taskId);
+    assertApiShardExecuted({ shard, count, taskIds, output });
+    assertApiModelsExecuted({
       shard,
-      count,
-      taskIds: plan.tasks.map(({ taskId }) => taskId),
+      taskIds,
       output,
+      models: apiTearModels(),
     });
   } else {
     process.stdout.write(

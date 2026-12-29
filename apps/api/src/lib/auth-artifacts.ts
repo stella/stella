@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, ne, not, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgTable, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
@@ -16,6 +16,7 @@ import {
   session as sessionTable,
   verification,
 } from "@/api/db/auth-schema";
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import { anyOf } from "@/api/db/predicates";
 import {
   desktopEditHandoffs,
@@ -39,13 +40,18 @@ import { lockAccountRow, shareAccountRow } from "@/api/lib/db/account-row";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
 import { releaseRevokedRunners } from "@/api/lib/desktop-runner/store";
+import { limitTokenRevocations } from "@/api/lib/idempotency/owed-work";
 import { MACHINE_API_KEY_CONFIG_ID } from "@/api/lib/machine-api-key-config";
 import { machineApiKeyOrganizationScope } from "@/api/lib/machine-api-key-scope";
+import { removeMcpConnections } from "@/api/lib/mcp-upstream/connection-removal";
 import {
   isSyntheticPrincipal,
   SYNTHETIC_SESSION_PREFIX,
 } from "@/api/lib/synthetic-principal/constants";
-import { pdfSigningSessionHeld } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  desktopEditHandoffHeld,
+  pdfSigningSessionHeld,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 /** A statement that is awaited for its effect; no caller here reads the rows. */
 type ExecutableWhereStep = {
@@ -80,8 +86,24 @@ type MemberCredentialScope = {
   userId: SafeId<"user">;
 };
 
+/**
+ * End the handoffs a departure keeps for a hold: the rows of `scope` its
+ * delete left stay as the record, and their tokens open nothing.
+ */
+export const expireDesktopEditHandoffs = async (
+  tx: Transaction,
+  scope: SQL | undefined,
+): Promise<void> => {
+  const now = new Date();
+  // audit: skip - the departure that calls this records the revocation.
+  await tx
+    .update(desktopEditHandoffs)
+    .set({ expiresAt: now, updatedAt: now })
+    .where(and(scope, gt(desktopEditHandoffs.expiresAt, now)));
+};
+
 type RevokeMemberCredentials = (
-  tx: AuthArtifactTransaction,
+  tx: Transaction,
   scope: MemberCredentialScope,
 ) => Promise<void>;
 
@@ -216,27 +238,34 @@ const MEMBER_CREDENTIAL_REVOCATION = {
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
-    await tx
-      .delete(mcpUserConnections)
-      .where(
-        and(
-          eq(mcpUserConnections.organizationId, organizationId),
-          eq(mcpUserConnections.userId, userId),
-        ),
-      );
+    await removeMcpConnections(tx, {
+      scope: "member",
+      organizationId,
+      userId,
+    });
   },
   mcpOAuthState: async (
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
-    await tx
-      .delete(mcpOAuthState)
-      .where(
-        and(
-          eq(mcpOAuthState.organizationId, organizationId),
-          eq(mcpOAuthState.userId, userId),
-        ),
-      );
+    const ended = tx.$with("ended_mcp_oauth_states").as(
+      tx
+        .delete(mcpOAuthState)
+        .where(
+          and(
+            eq(mcpOAuthState.organizationId, organizationId),
+            eq(mcpOAuthState.userId, userId),
+          ),
+        )
+        .returning({ connectorId: mcpOAuthState.connectorId }),
+    );
+    // After `mcpUserConnection`, whose tokens may wait for revocation: the same
+    // statement limits how long they are kept.
+    await limitTokenRevocations(tx.with(ended), {
+      by: "member",
+      organizationId,
+      userId,
+    });
   },
   sharepointConnection: async (
     tx,
@@ -268,17 +297,17 @@ const MEMBER_CREDENTIAL_REVOCATION = {
     tx,
     { organizationId, userId }: MemberCredentialScope,
   ) => {
+    const owned = and(
+      eq(desktopEditHandoffs.createdBy, userId),
+      inArray(
+        desktopEditHandoffs.workspaceId,
+        workspaceIdsForOrganization(organizationId),
+      ),
+    );
     await tx
       .delete(desktopEditHandoffs)
-      .where(
-        and(
-          eq(desktopEditHandoffs.createdBy, userId),
-          inArray(
-            desktopEditHandoffs.workspaceId,
-            workspaceIdsForOrganization(organizationId),
-          ),
-        ),
-      );
+      .where(and(owned, not(desktopEditHandoffHeld)));
+    await expireDesktopEditHandoffs(tx, owned);
   },
   desktopEditSession: async (
     tx,
@@ -291,7 +320,7 @@ const MEMBER_CREDENTIAL_REVOCATION = {
       .where(
         and(
           eq(desktopEditSessions.createdBy, userId),
-          eq(desktopEditSessions.status, "open"),
+          lifecycleIs(desktopEditSessions.status, "open"),
           inArray(
             desktopEditSessions.workspaceId,
             workspaceIdsForOrganization(organizationId),
@@ -397,7 +426,7 @@ export const memberCredentialRevocationTables = {
  * caller's transaction so the membership row and its credentials go together.
  */
 export const revokeOrganizationMemberAuthArtifacts = async (
-  tx: AuthArtifactTransaction,
+  tx: Transaction,
   scope: MemberCredentialScope,
 ): Promise<void> => {
   for (const revoke of Object.values(MEMBER_CREDENTIAL_REVOCATION)) {
@@ -411,7 +440,7 @@ type RemoveOrganizationMemberScope = MemberCredentialScope & {
 
 /** The caller's transaction commits membership and credential cleanup together. */
 export const removeOrganizationMemberWithAuthArtifacts = async (
-  tx: AuthArtifactTransaction,
+  tx: Transaction,
   { memberId, organizationId, userId }: RemoveOrganizationMemberScope,
 ): Promise<void> => {
   await tx

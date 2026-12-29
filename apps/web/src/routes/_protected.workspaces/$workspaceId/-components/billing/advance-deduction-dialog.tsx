@@ -54,6 +54,7 @@ import {
 } from "@/lib/workspaces/queries/invoices";
 
 import {
+  advanceBalance,
   type AdvanceDeductionChoice,
   type AdvanceDeductionInput,
   advanceDeductionsOf,
@@ -77,6 +78,8 @@ type DeductingInvoice = {
   id: string;
   currency: string;
   advanceDeductions: readonly CurrentDeduction[];
+  totalAmount: number;
+  totals: { grossAmountMinor: number };
 };
 
 const CHOICE_LABELS = {
@@ -180,6 +183,13 @@ const AdvanceDeductionForm = ({
   const money = (amount: number) =>
     formatCurrencyAmount(amount, invoice.currency);
 
+  const removesUnlisted = invoice.advanceDeductions.some(
+    ({ advanceInvoiceId }) => !initial.has(advanceInvoiceId),
+  );
+  const balance =
+    !removesUnlisted && result.type === "ok"
+      ? advanceBalance(invoice, result.deductions)
+      : null;
   const saveDeductions = resourceMutation({
     mutation: "deductInvoiceAdvances",
     queryClient,
@@ -227,7 +237,7 @@ const AdvanceDeductionForm = ({
   });
 
   const submitDeductions = async () => {
-    if (result.type === "ok") {
+    if (result.type === "ok" && balance?.kind !== "excess") {
       const submitted = await Result.tryPromise(
         async () =>
           await save.mutateAsync({
@@ -258,20 +268,6 @@ const AdvanceDeductionForm = ({
     onSubmit: submitDeductions,
   });
 
-  const disabledReason = (() => {
-    if (readFailed) {
-      return t("common.loadFailed");
-    }
-    if (!ready || submission.pending || result.type === "ok") {
-      return t("common.loading");
-    }
-    return t(PROBLEM_LABELS[result.problem], {
-      amount: money(
-        advances.find((advance) => advance.id === result.advanceInvoiceId)
-          ?.deductibleAmount ?? 0,
-      ),
-    });
-  })();
   return (
     <>
       <DialogHeader>
@@ -304,7 +300,12 @@ const AdvanceDeductionForm = ({
             />
           </div>
         )}
-        {!readFailed && advances.length === 0 && (
+        {ready && removesUnlisted && (
+          <p className="mx-6 mb-6 text-sm" role="alert">
+            {t("billing.invoices.deduction.unlisted")}
+          </p>
+        )}
+        {!readFailed && !removesUnlisted && advances.length === 0 && (
           <p className="text-muted-foreground mx-6 mb-6 text-sm">
             {t("billing.invoices.deduction.none")}
           </p>
@@ -404,6 +405,76 @@ const AdvanceDeductionForm = ({
           </ul>
         )}
       </BlockingFields>
+      <DeductionFooter
+        advances={advances}
+        balance={balance}
+        money={money}
+        onClose={onClose}
+        readFailed={readFailed}
+        ready={ready}
+        result={result}
+        submission={submission}
+      />
+    </>
+  );
+};
+
+const DeductionFooter = ({
+  advances,
+  balance,
+  money,
+  onClose,
+  readFailed,
+  ready,
+  result,
+  submission,
+}: {
+  advances: readonly ListedAdvance[];
+  balance: ReturnType<typeof advanceBalance>;
+  money: (amount: number) => string;
+  onClose: () => void;
+  readFailed: boolean;
+  ready: boolean;
+  result: ReturnType<typeof advanceDeductionsOf>;
+  submission: Pick<
+    ReturnType<typeof useBlockingSubmission>,
+    "pending" | "submit"
+  >;
+}) => {
+  const t = useTranslations();
+  const excess =
+    balance?.kind === "excess"
+      ? t("billing.invoices.deduction.overTotal", {
+          amount: money(balance.amount),
+        })
+      : null;
+  const disabledReason = (() => {
+    if (readFailed) {
+      return t("common.loadFailed");
+    }
+    if (ready && !submission.pending && excess !== null) {
+      return excess;
+    }
+    if (!ready || submission.pending || result.type === "ok") {
+      return t("common.loading");
+    }
+    return t(PROBLEM_LABELS[result.problem], {
+      amount: money(
+        advances.find((advance) => advance.id === result.advanceInvoiceId)
+          ?.deductibleAmount ?? 0,
+      ),
+    });
+  })();
+  return (
+    <>
+      {ready && !submission.pending && balance !== null && (
+        <p role="status" className="mx-6 mb-4 text-sm tabular-nums">
+          {excess ??
+            t("billing.invoices.deduction.projected", {
+              amount: money(balance.amount),
+            })}
+        </p>
+      )}
       <DialogFooter>
         <Button
           disabled={submission.pending}
@@ -415,7 +486,12 @@ const AdvanceDeductionForm = ({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={!ready || result.type !== "ok" || submission.pending}
+          disabled={
+            !ready ||
+            result.type !== "ok" ||
+            excess !== null ||
+            submission.pending
+          }
           disabledReason={disabledReason}
           loading={submission.pending}
           onClick={submission.submit}

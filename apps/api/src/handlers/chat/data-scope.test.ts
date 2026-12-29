@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   RESOURCE_TYPE,
@@ -350,8 +350,8 @@ describe("extractAssistantWorkspaceIds", () => {
     expect(extractAssistantWorkspaceIds(parts)).toEqual([wsA]);
   });
 
-  test("accepts every nonempty opaque matterRef", () => {
-    assertProperty(
+  test("accepts every nonempty opaque matterRef", async () => {
+    await assertProperty(
       "accepts every nonempty opaque matterRef",
       fc.property(fc.string({ minLength: 1, maxLength: 64 }), (id) => {
         const workspaceId = toSafeId<"workspace">(id);
@@ -678,8 +678,8 @@ describe("the matters of a thread whose history is rewritten", () => {
   const namedIn = (messages: readonly Written[]) =>
     new Set(messages.flatMap(({ names }) => names));
 
-  test("a matter no removed message named stays on the thread's list", () => {
-    assertProperty(
+  test("a matter no removed message named stays on the thread's list", async () => {
+    await assertProperty(
       "a matter no removed message named stays on the thread's list",
       fc.property(
         rewrite,
@@ -710,8 +710,8 @@ describe("the matters of a thread whose history is rewritten", () => {
     );
   });
 
-  test("an edit removes only matters its removed messages named", () => {
-    assertProperty(
+  test("an edit removes only matters its removed messages named", async () => {
+    await assertProperty(
       "an edit removes only matters its removed messages named",
       fc.property(
         rewrite,

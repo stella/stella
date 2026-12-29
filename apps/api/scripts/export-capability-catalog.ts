@@ -129,6 +129,11 @@ import {
   assertFeatureAccessDeclarations,
   type ModuleSummaryStore,
 } from "./lib/feature-access-declarations";
+import {
+  EMPTY_CAPABILITY_BINDINGS,
+  hidePreviousRuntime,
+  withoutPreviousRuntime,
+} from "./lib/previous-capability-runtime";
 import { relativePathWithin, toPosixPath } from "./lib/repo-relative-path";
 import { writeCapabilityRuntime } from "./lib/write-capability-runtime";
 
@@ -195,14 +200,11 @@ const DOMAIN_SCOPE: Record<string, string> = {
   "entity-views": "stella:matters_write",
   expenses: "stella:billing_write",
   fields: "stella:matters_write",
-  // Workflow (flow) definition CRUD plus run start/cancel/review: org-scoped
-  // automations that read and write workspace matter content, so they reuse the
-  // workspace write bucket rather than a dedicated read scope.
-  flows: "stella:matters_write",
   // A transcription reads a recording in the matter and writes its
   // transcript back as a new document, like a translation run.
   "recording-transcriptions": "stella:matters_write",
   signals: "stella:matters_write",
+  inbox: "stella:matters_write",
   // Now carries invoice create/delete/transition capabilities, not just the
   // read tool, so it reuses the billing write bucket.
   invoices: "stella:billing_write",
@@ -1115,7 +1117,11 @@ const collectClassGuardErrors = ({
   return errors;
 };
 
-const readFeatureDeclarationSources = () => {
+const readFeatureDeclarationSources = ({
+  generating,
+}: {
+  generating: boolean;
+}) => {
   const featureSources = new Map<string, string>();
   for (const file of new Bun.Glob(
     "apps/api/{src,scripts}/**/*.{ts,tsx}",
@@ -1132,7 +1138,7 @@ const readFeatureDeclarationSources = () => {
       readFileSync(path.join(REPO_ROOT, repoFile), "utf-8"),
     );
   }
-  return featureSources;
+  return generating ? withoutPreviousRuntime(featureSources) : featureSources;
 };
 
 type GeneratedFeatureDeclarationOptions = Parameters<
@@ -1180,7 +1186,9 @@ const buildCatalog = async (
 ): Promise<BuildResult> => {
   const { endpoints, files, importErrors } = await discoverSafeHandlers();
   const errors: string[] = [];
-  const featureSources = readFeatureDeclarationSources();
+  const featureSources = readFeatureDeclarationSources({
+    generating: summaryStore !== undefined,
+  });
   const { invoiceSendManagementRoute } =
     await import("../src/handlers/invoices/routes");
   const { classifyRouteGate: classifyManagementGate } =
@@ -1890,7 +1898,7 @@ const computeCliCommandPaths = async (
 };
 
 // Discovery imports descriptor helpers that consume these bindings. Seed only
-// the absent module; the runtime generator replaces it with the real bindings.
+// the absent module, which resolution needs; generation replaces it.
 const buildRepositoryCatalog = async (summaryStore?: ModuleSummaryStore) => {
   const bindings = new URL(
     "../src/mcp/generated/capability-feature-bindings.ts",
@@ -1898,10 +1906,11 @@ const buildRepositoryCatalog = async (summaryStore?: ModuleSummaryStore) => {
   );
   if (!(await Bun.file(bindings).exists())) {
     await mkdir(new URL("./", bindings), { recursive: true });
-    await Bun.write(
-      bindings,
-      "export const CAPABILITY_FEATURE_BINDINGS = new Map<string, string>();\n",
-    );
+    await Bun.write(bindings, EMPTY_CAPABILITY_BINDINGS);
+  }
+  // Only generation passes a summary store; guards read the current outputs.
+  if (summaryStore !== undefined) {
+    hidePreviousRuntime();
   }
   return buildCatalog(summaryStore);
 };

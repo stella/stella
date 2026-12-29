@@ -995,9 +995,7 @@ const ScopeHeader = ({
       )}
       <div className="min-w-0 flex-1">
         {title === undefined ? null : (
-          <p className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
-            {title}
-          </p>
+          <p className="text-muted-foreground text-2xs font-medium">{title}</p>
         )}
         {subtitle === undefined ? null : (
           <div className="min-w-0 overflow-hidden text-sm">{subtitle}</div>

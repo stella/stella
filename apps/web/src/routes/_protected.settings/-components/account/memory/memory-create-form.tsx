@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useRef } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { MEMORY_CONTENT_MAX_CHARS } from "@stll/api-contract/memory-search";
 import { Button } from "@stll/ui/button";
+import { FlutedGlass } from "@stll/ui/fluted-glass";
 import { Form } from "@stll/ui/form";
-import { RowsPanel, RowsSection } from "@stll/ui/rows";
+import { PlusIcon } from "@stll/ui/icons";
 import {
   Select,
   SelectItem,
@@ -14,18 +16,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
+import { EmptyScreenShell } from "@/components/empty-screen";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import {
   createFirmMemory,
   createMemory as createMemoryRequest,
 } from "@/lib/memory-api";
-import { MEMORY_COMPOSER_CLASS } from "@/routes/_protected.settings/-components/account/memory/memory-panel.pending";
+import { useMemoryDraft } from "@/routes/_protected.settings/-components/account/memory/memory-drafts";
 import { invalidateMemories } from "@/routes/_protected.settings/-queries/memories";
 import type { MemoryScope } from "@/routes/_protected.settings/-queries/memories";
 
@@ -47,7 +50,10 @@ const KINDS_BY_SCOPE = {
   workspace: ["preference", "instruction", "fact", "decision", "relationship"],
 } as const satisfies Record<MemoryScope, readonly MemoryKind[]>;
 
-export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
+export const MemoryCreateForm = (
+  props: MemoryCreateFormProps & { examples?: boolean },
+) => {
+  const editor = useRef<HTMLTextAreaElement>(null);
   const { scope } = props;
   const t = useTranslations("memory");
   const tRoot = useTranslations();
@@ -61,10 +67,13 @@ export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
   });
 
   const kinds = KINDS_BY_SCOPE[scope];
-  const [kind, setKind] = useState<MemoryKind>(kinds[0]);
-  const [content, setContent] = useState("");
+  const { draft, write, clear } = useMemoryDraft(
+    `create:${scope}:${props.workspaceId ?? ""}`,
+  );
+  const kind = draft?.kind ?? kinds[0];
+  const content = draft?.content ?? "";
+  const setContent = (value: string) => write({ content: value, kind });
 
-  const submitIntent = useIdempotentSubmit();
   const createMemory = useMutation({
     mutationFn: async () => {
       const trimmed = content.trim();
@@ -76,25 +85,20 @@ export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
       }
 
       return props.scope === "workspace"
-        ? await submitIntent.run({
-            operation: "memories.create",
-            body: {
-              content: trimmed,
-              kind,
-              scope: props.scope,
-              workspaceId: props.workspaceId,
-            },
-            send: createMemoryRequest,
+        ? await createMemoryRequest({
+            content: trimmed,
+            kind,
+            scope: props.scope,
+            workspaceId: props.workspaceId,
           })
-        : await submitIntent.run({
-            operation: "memories.create",
-            body: { content: trimmed, kind, scope: props.scope },
-            send: createMemoryRequest,
+        : await createMemoryRequest({
+            content: trimmed,
+            kind,
+            scope: props.scope,
           });
     },
     onSuccess: async (result) => {
-      setContent("");
-      setKind(kinds[0]);
+      clear();
       await invalidateMemories(queryClient, activeOrganizationId);
       let toastKey: MemoryToastKey = "createdToast";
       if (result.type === "existing") {
@@ -116,66 +120,149 @@ export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
 
   const canSubmit = content.trim().length > 0 && !createMemory.isPending;
 
+  const writing = content.length > 0;
   return (
-    <RowsSection>
-      <RowsPanel>
-        <Form
-          density="compact"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (canSubmit) {
-              createMemory.mutate();
-            }
-          }}
-        >
-          <div className={MEMORY_COMPOSER_CLASS}>
-            <Select
-              disabled={createMemory.isPending}
-              onValueChange={(value) => {
-                if (isMemoryKind(value)) {
-                  setKind(value);
-                }
-              }}
-              value={kind}
-            >
-              <SelectTrigger
-                aria-label={commonT("type")}
-                className="w-40 shrink-0 max-sm:w-full"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                {kinds.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {tRoot(MEMORY_KIND_KEYS[option])}
-                  </SelectItem>
+    <div className="flex flex-col gap-4">
+      {props.examples && !writing && (
+        <EmptyScreenShell
+          compactExampleLabel={t("examples")}
+          description={t("intro")}
+          preview={
+            <>
+              <FlutedGlass />
+              <div className="bg-card relative mx-auto max-w-md divide-y rounded-xl px-3 shadow-md">
+                {[t("exampleEmail"), t("exampleDate")].map((example) => (
+                  <Button
+                    key={example}
+                    type="button"
+                    variant="ghost"
+                    size="inline"
+                    className="block w-full"
+                    onClick={() => {
+                      setContent(example);
+                      editor.current?.focus();
+                    }}
+                  >
+                    <span className="flex w-full items-center justify-between gap-3 py-4 text-start text-sm">
+                      <span>{example}</span>
+                      <PlusIcon
+                        aria-hidden="true"
+                        className="size-4 shrink-0"
+                      />
+                    </span>
+                  </Button>
                 ))}
-              </SelectPopup>
-            </Select>
-            <Textarea
-              aria-label={t("addPlaceholder")}
-              disabled={createMemory.isPending}
-              onChange={(event) => setContent(event.target.value)}
-              placeholder={t("addPlaceholder")}
-              size="sm"
-              value={content}
-            />
-          </div>
-          <Button
-            className="self-start"
-            disabled={!canSubmit}
-            disabledReason={
-              createMemory.isPending ? commonT("creating") : t("enterMemory")
-            }
-            loading={createMemory.isPending}
-            size="sm"
-            type="submit"
+              </div>
+            </>
+          }
+        >
+          {null}
+        </EmptyScreenShell>
+      )}
+      <SettingsSection>
+        <SettingsPanel>
+          <Form
+            density="compact"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (canSubmit) {
+                createMemory.mutate();
+              }
+            }}
           >
-            {commonT("add")}
-          </Button>
-        </Form>
-      </RowsPanel>
-    </RowsSection>
+            <div className="flex items-start gap-2">
+              {!writing && (
+                <PlusIcon
+                  aria-hidden="true"
+                  className="text-muted-foreground mt-1 size-4 shrink-0"
+                />
+              )}
+              <Textarea
+                ref={editor}
+                rows={1}
+                maxRows={12}
+                maxLength={MEMORY_CONTENT_MAX_CHARS}
+                inline
+                aria-label={t("addPlaceholder")}
+                disabled={createMemory.isPending}
+                onChange={(event) => setContent(event.target.value)}
+                placeholder={t("addPlaceholder")}
+                value={content}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    if (canSubmit) {
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }
+                }}
+              />
+            </div>
+            {writing && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Select
+                    disabled={createMemory.isPending}
+                    onValueChange={(value) => {
+                      if (isMemoryKind(value)) {
+                        write({ content, kind: value });
+                      }
+                    }}
+                    value={kind}
+                  >
+                    <SelectTrigger aria-label={commonT("type")} size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup>
+                      {kinds.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {tRoot(MEMORY_KIND_KEYS[option])}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+
+                  <div className="ms-auto flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={createMemory.isPending}
+                      disabledReason={commonT("saving")}
+                      onClick={clear}
+                    >
+                      {commonT("cancel")}
+                    </Button>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={!canSubmit}
+                      disabledReason={
+                        createMemory.isPending
+                          ? commonT("saving")
+                          : t("enterMemory")
+                      }
+                      loading={createMemory.isPending}
+                    >
+                      {commonT("save")}
+                    </Button>
+                  </div>
+                </div>
+                {scope === "organization" && kind === "instruction" && (
+                  <p className="text-muted-foreground text-sm">
+                    {t("firmInstruction")}
+                  </p>
+                )}
+              </>
+            )}
+          </Form>
+        </SettingsPanel>
+      </SettingsSection>
+    </div>
   );
 };
 

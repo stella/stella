@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -88,8 +88,8 @@ describe("judgeScoreGrowth", () => {
     expect(rows.every(isFailingRow)).toBe(true);
   });
 
-  test("the verdict follows the ratio and never the size", () => {
-    assertProperty(
+  test("the verdict follows the ratio and never the size", async () => {
+    await assertProperty(
       "the verdict follows the ratio and never the size",
       fc.property(
         fc.integer({ min: SMALLEST_COUNT, max: 10_000 }),

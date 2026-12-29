@@ -1,3 +1,11 @@
+import { advanceDeductionTotals } from "../advance-deduction";
+import {
+  invoicePaymentAmounts,
+  invoicePaymentEvidence,
+  type InvoicePaymentSource,
+  paidAmountOf,
+  signedInvoicePayment,
+} from "../invoice-payment-amounts";
 import {
   countryCodeOf,
   czechVatBandOf,
@@ -57,6 +65,22 @@ const LABELS = {
     variableSymbol: "Variable symbol",
     originalNumber: "Corrects invoice",
     reference: "Reference",
+    deductedAdvances: "Deducted advances",
+    deductedNet: "Net deducted",
+    deductedVat: "VAT deducted",
+    deductedGross: "Total deducted",
+    settlement: "Current settlement",
+    cash: "Payments (+) / refunds (−)",
+    credited: "Credits applied",
+    outstanding: "Receivable from client",
+    excess: "Overpayment on document",
+    settlements: {
+      open: "Open",
+      paid: "Settled",
+      credited: "Credited",
+      overpaid: "Overpaid",
+      unknown: "Unverified",
+    },
     position: "Line",
     description: "Description",
     quantity: "Quantity",
@@ -99,6 +123,22 @@ const LABELS = {
     variableSymbol: "Variabilní symbol",
     originalNumber: "Opravuje fakturu",
     reference: "Reference",
+    deductedAdvances: "Odečtené zálohy",
+    deductedNet: "Odečteno bez DPH",
+    deductedVat: "Odečtená DPH",
+    deductedGross: "Odečteno celkem",
+    settlement: "Aktuální vypořádání",
+    cash: "Úhrady (+) / vratky (−)",
+    credited: "Uplatněné dobropisy",
+    outstanding: "Pohledávka za klientem",
+    excess: "Přeplatek na dokladu",
+    settlements: {
+      open: "Otevřeno",
+      paid: "Vyrovnáno",
+      credited: "Dobropisováno",
+      overpaid: "Přeplaceno",
+      unknown: "Neověřeno",
+    },
     position: "Řádek",
     description: "Popis",
     quantity: "Množství",
@@ -123,12 +163,228 @@ const LABELS = {
   },
 } as const;
 
-/** One row per invoice, with its parties, dates and totals. */
-export const buildInvoiceSummaryTable = (
-  records: readonly InvoiceExportRecord[],
+// A paid advance can span several VAT bands. Name it once, count each
+// band and keep these amounts off the individual matters' work lines.
+const advanceCells = ({ advanceDeductions, currency }: InvoiceExportRecord) => {
+  const references = new Set(
+    advanceDeductions.map(
+      ({ advanceNumber, advanceIssueDate }) =>
+        `${advanceNumber} (${advanceIssueDate})`,
+    ),
+  );
+  const totals = advanceDeductionTotals(advanceDeductions);
+  return [
+    textCell([...references].join(", ")),
+    amountCell(totals.netAmountMinor, currency),
+    amountCell(totals.vatAmountMinor, currency),
+    amountCell(totals.grossAmountMinor, currency),
+  ];
+};
+
+type InvoiceLedgerEntry = {
+  payments: Parameters<typeof paidAmountOf>[0];
+  creditedAmount: number;
+};
+
+type PaymentDocument = Pick<
+  InvoiceExportRecord,
+  | "id"
+  | "number"
+  | "documentType"
+  | "issueDate"
+  | "reference"
+  | "originalNumber"
+  | "currency"
+  | "status"
+> & {
+  seller: Pick<InvoiceExportRecord["seller"], "name">;
+  buyer: Pick<InvoiceExportRecord["buyer"], "name">;
+  totals: Pick<InvoiceExportRecord["totals"], "grossAmountMinor">;
+};
+
+// A paid mark on its own proves neither a receipt nor an outstanding balance.
+const unverifiedPayment = (
+  record: PaymentDocument,
+  entry: InvoiceLedgerEntry,
+) =>
+  record.status === "paid" &&
+  record.totals.grossAmountMinor !== 0 &&
+  entry.creditedAmount === 0 &&
+  paidAmountOf(entry.payments) === 0;
+
+type SettlementCellsOptions = {
+  record: InvoiceExportRecord;
+  entry: InvoiceLedgerEntry | undefined;
+  lang: InvoiceTableLanguage;
+};
+
+const settlementCells = ({ record, entry, lang }: SettlementCellsOptions) => {
+  const { currency, status, documentType, totals } = record;
+  const labels = LABELS[lang].settlements;
+  const totalAmount = totals.grossAmountMinor;
+  if (!entry || status === "void" || unverifiedPayment(record, entry)) {
+    return [
+      textCell(labels.unknown),
+      textCell(""),
+      textCell(""),
+      textCell(""),
+      textCell(""),
+    ];
+  }
+  const paidAmount = paidAmountOf(entry.payments);
+  const { settlement, outstandingAmount } = invoicePaymentAmounts({
+    totalAmount,
+    status,
+    paidAmount,
+    creditedAmount: entry.creditedAmount,
+  });
+  // As in the monthly report, refunds reduce receipts and credit notes
+  // never create a receivable from the client.
+  const creditNote = documentType === "credit_note";
+  return [
+    textCell(labels[settlement.kind]),
+    amountCell(signedInvoicePayment(documentType, paidAmount), currency),
+    amountCell(entry.creditedAmount, currency),
+    amountCell(creditNote ? 0 : outstandingAmount, currency),
+    amountCell(
+      settlement.kind === "overpaid" ? settlement.refundAmount : 0,
+      currency,
+    ),
+  ];
+};
+
+const PAYMENT_LABELS = {
+  en: {
+    seller: "Seller",
+    paymentDay: "Payment date",
+    paymentSource: "Payment evidence",
+    recorded: "Recorded",
+    legacy: "Legacy settlement",
+    method: "Payment method",
+    methods: {
+      bank_transfer: "Bank transfer",
+      card: "Card",
+      cash: "Cash",
+      other: "Other",
+    },
+  },
+  cs: {
+    seller: "Dodavatel",
+    paymentDay: "Datum úhrady",
+    paymentSource: "Doklad o úhradě",
+    recorded: "Evidovaná platba",
+    legacy: "Převzaté vypořádání",
+    method: "Způsob úhrady",
+    methods: {
+      bank_transfer: "Bankovní převod",
+      card: "Karta",
+      cash: "Hotovost",
+      other: "Jiné",
+    },
+  },
+} as const;
+
+type ExportPayment = InvoicePaymentSource & {
+  amount: number;
+  voidedAt: Date | null;
+};
+
+type InvoicePaymentsInput = {
+  records: readonly PaymentDocument[];
+  ledger: ReadonlyMap<
+    string,
+    { payments: readonly ExportPayment[]; creditedAmount: number }
+  >;
+};
+
+/** One row per active movement, including equal payments on the same day.
+ * A repaired settlement carries an amount but no witnessed day or method. */
+export const buildInvoicePaymentsTable = (
+  { records, ledger }: InvoicePaymentsInput,
   lang: InvoiceTableLanguage,
 ): InvoiceTable => {
   const t = LABELS[lang];
+  const labels = PAYMENT_LABELS[lang];
+  const rows: InvoiceTableCell[][] = [];
+  for (const record of records) {
+    if (record.status === "void") {
+      continue;
+    }
+    const prefix = [
+      textCell(record.number),
+      textCell(t.documentTypes[record.documentType]),
+      textCell(record.issueDate),
+      textCell(record.seller.name),
+      textCell(record.buyer.name),
+      textCell(variableSymbolOf(record)),
+      textCell(record.originalNumber),
+      textCell(record.currency),
+    ];
+    const entry = ledger.get(record.id);
+    if (!entry || unverifiedPayment(record, entry)) {
+      rows.push([
+        ...prefix,
+        textCell(t.settlements.unknown),
+        textCell(""),
+        textCell(""),
+        textCell(""),
+      ]);
+      continue;
+    }
+    for (const payment of entry.payments) {
+      if (payment.voidedAt !== null) {
+        continue;
+      }
+      const evidence = invoicePaymentEvidence(payment);
+      rows.push([
+        ...prefix,
+        textCell(
+          evidence.kind === "recorded" ? labels.recorded : labels.legacy,
+        ),
+        textCell(evidence.kind === "recorded" ? evidence.paidOn : ""),
+        textCell(
+          evidence.kind === "recorded" ? labels.methods[evidence.method] : "",
+        ),
+        amountCell(
+          signedInvoicePayment(record.documentType, payment.amount),
+          record.currency,
+        ),
+      ]);
+    }
+  }
+  return {
+    headers: [
+      t.number,
+      t.documentType,
+      t.issueDate,
+      labels.seller,
+      t.buyer,
+      t.variableSymbol,
+      t.originalNumber,
+      t.currency,
+      labels.paymentSource,
+      labels.paymentDay,
+      labels.method,
+      t.cash,
+    ],
+    rows,
+  };
+};
+
+type InvoiceSummaryInput =
+  | readonly InvoiceExportRecord[]
+  | {
+      records: readonly InvoiceExportRecord[];
+      ledger: ReadonlyMap<string, InvoiceLedgerEntry>;
+    };
+
+/** Include current settlement only when exporting with the payment ledger. */
+export const buildInvoiceSummaryTable = (
+  input: InvoiceSummaryInput,
+  lang: InvoiceTableLanguage,
+): InvoiceTable => {
+  const t = LABELS[lang];
+  const records = "ledger" in input ? input.records : input;
   return {
     headers: [
       t.number,
@@ -150,6 +406,13 @@ export const buildInvoiceSummaryTable = (
       t.variableSymbol,
       t.originalNumber,
       t.reference,
+      t.deductedAdvances,
+      t.deductedNet,
+      t.deductedVat,
+      t.deductedGross,
+      ...("ledger" in input
+        ? [t.settlement, t.cash, t.credited, t.outstanding, t.excess]
+        : []),
     ],
     rows: records.map((record) => [
       textCell(record.number),
@@ -179,6 +442,10 @@ export const buildInvoiceSummaryTable = (
       textCell(variableSymbolOf(record)),
       textCell(record.originalNumber),
       textCell(record.reference),
+      ...advanceCells(record),
+      ...("ledger" in input
+        ? settlementCells({ record, entry: input.ledger.get(record.id), lang })
+        : []),
     ]),
   };
 };

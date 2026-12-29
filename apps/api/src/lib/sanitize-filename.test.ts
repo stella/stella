@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
 import type { SanitizedFileName } from "./sanitize-filename";
 import {
   DOCX_EXT_RE,
+  docxFileName,
+  fileNameWithExtension,
   sanitizeFilename,
   sanitizeFilenamePreservingExtension,
   stripInvisibleFormatting,
@@ -71,6 +73,12 @@ describe("sanitizeFilename", () => {
     expect(fileName.endsWith(".docx")).toBe(true);
   });
 
+  test("keeps the extension of a long name cut right after a dot", () => {
+    expect<string>(
+      sanitizeFilenamePreservingExtension(`${"a".repeat(249)}.yyyy.docx`),
+    ).toBe(`${"a".repeat(249)}.docx`);
+  });
+
   test("removes format characters and keeps letters", () => {
     expect<string>(sanitizeFilename("a\u202Etxt.pdf")).toBe("atxt.pdf");
     expect<string>(
@@ -83,8 +91,49 @@ describe("sanitizeFilename", () => {
   });
 
   test("checks traversal after format characters are gone", () => {
-    expect<string>(sanitizeFilename("a.\u202E.b")).toBe("a__b");
+    expect<string>(sanitizeFilename("a.\u202E./b")).toBe("a___b");
   });
+
+  test.each([
+    ["Alfa s.r.o..docx", "Alfa s.r.o.docx"],
+    ["Smlouva č. 5..pdf", "Smlouva č. 5.pdf"],
+    ["Report .docx", "Report.docx"],
+    ["Alfa s.r.o.\u200B.pdf", "Alfa s.r.o.pdf"],
+    ["../..pdf", "___.pdf"],
+    ["..docx", "_.docx"],
+    [`${"a".repeat(249)}.yyyy.docx`, `${"a".repeat(249)}.docx`],
+    [`${"a".repeat(249)}😀.docx`, `${"a".repeat(249)}.docx`],
+  ])("keeps the extension of %s whole", (name, fileName) => {
+    expect<string>(sanitizeFilename(name)).toBe(fileName);
+    expect<string>(sanitizeFilenamePreservingExtension(name)).toBe(fileName);
+  });
+
+  test.each([
+    ["Smlouva č. 5", "Smlouva č. 5"],
+    ["Dodatek 2.1", "Dodatek 2.1"],
+    ["Dodatek 2 .1", "Dodatek 2 .1"],
+    ["verze 1. 2", "verze 1. 2"],
+    ["Alfa s.r.o", "Alfa s.r.o"],
+    ["Alfa s.r.o.", "Alfa s.r.o_"],
+    ["archive.tar.gz", "archive.tar.gz"],
+    [".gitignore", "_gitignore"],
+  ])("reads no other extension into %s", (name, fileName) => {
+    expect<string>(sanitizeFilename(name)).toBe(fileName);
+  });
+
+  test.each([
+    ["A .b.1", "A .b.1"],
+    [`${"a".repeat(250)} .b-x.1`, `${"a".repeat(250)} .b.1`],
+    [".docx", "file.docx"],
+  ])(
+    "the extension-preserving form shortens only the base of %s",
+    (name, fileName) => {
+      expect<string>(sanitizeFilenamePreservingExtension(name)).toBe(fileName);
+      expect<string>(sanitizeFilenamePreservingExtension(fileName)).toBe(
+        fileName,
+      );
+    },
+  );
 
   test("falls back when only format characters remain", () => {
     expect<string>(sanitizeFilename("\u202E\u200F")).toBe("file");
@@ -101,8 +150,8 @@ describe("sanitizeFilename", () => {
     ).toBe(`${"a".repeat(250)}.docx`);
   });
 
-  test("no format character but a joiner survives either form", () => {
-    assertProperty(
+  test("no format character but a joiner survives either form", async () => {
+    await assertProperty(
       "no format character but a joiner survives either form",
       fc.property(fc.string({ unit: "binary" }), (name) => {
         for (const sanitized of [
@@ -115,6 +164,74 @@ describe("sanitizeFilename", () => {
         }
       }),
     );
+  });
+});
+
+describe("fileNameWithExtension", () => {
+  test.each([
+    { name: "Alfa s.r.o.", fileName: "Alfa s.r.o.xlsx" },
+    { name: "Alfa a.s.", fileName: "Alfa a.s.xlsx" },
+    { name: "A .b", fileName: "A .b.xlsx" },
+    { name: "Alfa spol. s r.o.", fileName: "Alfa spol. s r.o.xlsx" },
+    { name: " Alfa s.r.o. ", fileName: "Alfa s.r.o.xlsx" },
+    { name: "Alfa s.r.o.\u200B", fileName: "Alfa s.r.o.xlsx" },
+    { name: "...", fileName: "file.xlsx" },
+    { name: "", fileName: "file.xlsx" },
+    { name: "../Q1/2027", fileName: "___Q1_2027.xlsx" },
+    {
+      name: `${"a".repeat(249)}.bc`,
+      fileName: `${"a".repeat(249)}.xlsx`,
+    },
+    {
+      name: `${"a".repeat(249)}😀`,
+      fileName: `${"a".repeat(249)}.xlsx`,
+    },
+  ])("names a file after $name", ({ name, fileName }) => {
+    expect<string>(fileNameWithExtension({ name, extension: ".xlsx" })).toBe(
+      fileName,
+    );
+  });
+
+  test("keeps an extension of two parts", () => {
+    expect<string>(
+      fileNameWithExtension({ name: "Alfa s.r.o.", extension: ".tar.gz" }),
+    ).toBe("Alfa s.r.o.tar.gz");
+  });
+
+  test("the extension stays whole behind any name", async () => {
+    await assertProperty(
+      "the extension stays whole behind any name",
+      fc.property(
+        fc.array(fc.constantFrom(".", " ", "a", "/", "😀", "\u202E"), {
+          maxLength: 12,
+        }),
+        fc.nat({ max: 260 }),
+        fc.constantFrom(".pdf" as const, ".xlsx" as const),
+        (end, letters, extension) => {
+          const fileName = fileNameWithExtension({
+            name: "a".repeat(letters) + end.join(""),
+            extension,
+          });
+          expect(fileName.length).toBeLessThanOrEqual(255);
+          expect(fileName.endsWith(extension)).toBe(true);
+          expect(fileName.slice(0, -extension.length)).toMatch(/[^.\s]$/u);
+        },
+      ),
+    );
+  });
+});
+
+describe("docxFileName", () => {
+  test.each([
+    ["Lease", "Lease.docx"],
+    [".docx", "file.docx"],
+    ["Lease.DOCX ", "Lease.DOCX"],
+    ["Alfa s.r.o.", "Alfa s.r.o.docx"],
+    ["Alfa s.r.o..docx", "Alfa s.r.o.docx"],
+    ["a".repeat(255), `${"a".repeat(250)}.docx`],
+  ])("names a Word document after %s", (name, fileName) => {
+    expect<string>(docxFileName(name)).toBe(fileName);
+    expect<string>(docxFileName(fileName)).toBe(fileName);
   });
 });
 

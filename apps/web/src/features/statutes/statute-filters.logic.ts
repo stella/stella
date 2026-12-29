@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { lawYearSearchSchema } from "@stll/api-contract/law-year";
 import { LEGISLATION_LIST_VALIDITIES } from "@stll/api-contract/legislation-status";
 
-import type { StatutesIndexSearch } from "./statute-index-search.logic";
+import type { StatutesIndexSearch } from "./statute-index-search.schema";
 
 /**
  * What the statute list may be narrowed by, as the URL names it. Kept apart

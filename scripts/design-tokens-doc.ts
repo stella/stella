@@ -82,14 +82,18 @@ const readBlock = (css: string, selector: string): Map<string, string> => {
 };
 
 const COLOR_VARIABLE = /^var\(--(?:color-)?([\w-]+)\)$/u;
+const HEX_COLOR = /^#[\da-f]{6}$/u;
 const ALPHA = /^--alpha\((\S+) \/ (\d+%)\)$/u;
 const COLOR_MIX = /^color-mix\(in srgb, (\S+) (\d+%), (\S+)\)$/u;
 
 // Tailwind-palette shorthand for a token value: `var(--color-neutral-800)` is
 // `neutral-800`, `--alpha(black / 4%)` is `black / 4%`, and a
-// `color-mix(in srgb, a 90%, b)` is `a / 90% b blend`. A shape this does not
+// `color-mix(in srgb, a 90%, b)` is `a / 90% b blend`. A palette hex stands as it is. A shape this does not
 // know fails the generator rather than documenting raw CSS.
 const describeValue = (value: string): string => {
+  if (HEX_COLOR.test(value)) {
+    return value;
+  }
   const variable = COLOR_VARIABLE.exec(value);
   if (variable?.[1] !== undefined) {
     return variable[1];

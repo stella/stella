@@ -188,7 +188,12 @@ export const partitionTestFiles = ({
       return invalid("Test shard bins must exist");
     }
     for (const candidate of bins) {
-      if (candidate.seconds < bin.seconds) {
+      // Files recorded at zero seconds leave a bin as light as an empty one.
+      if (
+        candidate.seconds < bin.seconds ||
+        (candidate.seconds === bin.seconds &&
+          candidate.files.size < bin.files.size)
+      ) {
         bin = candidate;
       }
     }

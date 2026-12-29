@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import english from "@/i18n/langs/en.json";
 import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
@@ -87,6 +88,16 @@ test("the header strip names the table's body rows and columns", () => {
   expect(single.container.textContent).toContain("1 row · 1 column");
 });
 
+test("the table actions can be opened and closed without hovering", () => {
+  const view = mount();
+  const trigger = view.getByRole("button", { name: english.common.actions });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+});
+
 test("a streaming table counts only what has arrived and holds its actions", () => {
   const view = mount(
     "| Month | Hours |\n| --- | --- |\n| June | 12 |\n| July | 8 |\n| Aug",
@@ -97,16 +108,13 @@ test("a streaming table counts only what has arrived and holds its actions", () 
   for (const name of ["Copy table", "Download table", "Open full screen"]) {
     const control = view.getByRole("button", { name });
     // Disabled controls with a tooltip stay focusable, so they say so in ARIA.
-    expect(
-      control.hasAttribute("disabled") ||
-        control.getAttribute("aria-disabled") === "true",
-    ).toBe(true);
+    expect(isDisabledControl(control)).toBe(true);
   }
   // The same table once settled offers its actions.
   cleanup();
   const settled = mount("| Month | Hours |\n| --- | --- |\n| June | 12 |");
   const copy = settled.getByRole("button", { name: "Copy table" });
-  expect(copy.hasAttribute("disabled")).toBe(false);
+  expect(isDisabledControl(copy)).toBe(false);
   expect(copy.getAttribute("aria-disabled")).toBeNull();
 });
 

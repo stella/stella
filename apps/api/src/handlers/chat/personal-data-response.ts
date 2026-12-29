@@ -291,6 +291,13 @@ const UNEXPORTED_QUEUED_CHAT_MESSAGE_COLUMNS = [
   // Which revision a running turn was handed as a steer: bookkeeping until
   // the run reports on it.
   "steeredRevision",
+  // How long the message has waited for the member's computer: internal
+  // bookkeeping of when the queue stops sending it by itself.
+  "computerWaitStartedAt",
+  "computerWaitEndedAt",
+  // The level the message was accepted at: internal bookkeeping of what its
+  // turn may do.
+  "acceptedApprovals",
 ] as const satisfies readonly (keyof QueuedChatMessageExportRow)[];
 
 type MissingExportedQueuedChatMessageColumn = UnprojectedColumns<

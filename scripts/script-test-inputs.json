@@ -4,7 +4,10 @@
     "scripts/api-suite-checkout.test.ts": [".github/workflows/**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
-    "scripts/api-test-memory-workflow.test.ts": [".github/workflows/**"],
+    "scripts/api-test-memory-workflow.test.ts": [
+      ".github/workflows/**",
+      "scripts/gh-retry.sh"
+    ],
     "scripts/api-test-preloads.test.ts": ["**"],
     "scripts/api-test-timeout-guard.test.ts": ["**"],
     "scripts/api-worker-imports.test.ts": ["**"],
@@ -83,15 +86,32 @@
     ],
     "scripts/check-gh-retry.test.ts": ["**"],
     "scripts/check-grant-release-order.test.ts": ["**"],
+    "scripts/check-hadolint.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/check-hadolint.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
+      "scripts/retry.sh"
+    ],
     "scripts/check-instruction-enforcement.test.ts": ["**"],
     "scripts/check-instruction-references.test.ts": ["**"],
     "scripts/check-journeys.test.ts": ["**"],
+    "scripts/check-kotlin.test.sh": [
+      "packages/scripts/src/git-tracked-paths.ts",
+      "scripts/check-kotlin.sh",
+      "scripts/ci/source-tools.sh",
+      "scripts/git-path-list.ts",
+      "scripts/retry.sh"
+    ],
     "scripts/check-local-skill-overrides.test.sh": ["**"],
     "scripts/check-lockfile-release-ages.test.ts": ["**"],
     "scripts/check-marketing-content.test.ts": ["**"],
     "scripts/check-marketing-recordings.test.ts": ["**"],
     "scripts/check-mcp-generated-tracking.test.ts": ["**"],
-    "scripts/check-mcp-surface-compat.test.ts": ["**"],
+    "scripts/check-mcp-surface-compat.test.ts": [
+      "scripts/check-mcp-surface-compat.sh",
+      "scripts/gh-retry.sh"
+    ],
     "scripts/check-merge-group-hold.test.ts": ["**"],
     "scripts/check-migration-baseline.test.ts": ["**"],
     "scripts/check-migration-index-builds.test.ts": ["**"],
@@ -147,6 +167,10 @@
     "scripts/check-split-buttons.test.ts": ["**"],
     "scripts/check-staged-secrets.test.ts": ["**"],
     "scripts/check-staging-deploy-decision.test.ts": ["**"],
+    "scripts/check-sources.test.sh": [
+      "scripts/ci/check-sources.sh",
+      "scripts/ci/tracked-sources.ts"
+    ],
     "scripts/check-standalone-lockfiles.test.ts": ["**"],
     "scripts/check-standalone-negated-shell.test.ts": ["**"],
     "scripts/check-stll-quarantine-excludes.test.ts": ["**"],
@@ -219,6 +243,7 @@
     "scripts/ci-postgres-test-plan.test.ts": ["**"],
     "scripts/ci-pr-depth-workflow.test.ts": ["**"],
     "scripts/ci-pr-pilot.test.ts": ["**"],
+    "scripts/ci-pre-install-scripts.test.ts": ["**"],
     "scripts/ci-result-supersession.test.ts": ["**"],
     "scripts/ci-root-check-inputs.test.ts": ["**"],
     "scripts/ci-root-checks.test.ts": ["**"],
@@ -279,6 +304,7 @@
       "apps/web/src/**"
     ],
     "scripts/design-lint-baseline.test.ts": ["**"],
+    "scripts/derived-output-changes.test.ts": ["**"],
     "scripts/desktop-release-artifacts.test.ts": ["**"],
     "scripts/desktop-release-step.test.ts": ["**"],
     "scripts/detect-desktop-release-changes.test.sh": ["**"],
@@ -328,6 +354,7 @@
     "scripts/flake-gate-rust-census.test.ts": ["**"],
     "scripts/flake-gate-rust.test.ts": ["**"],
     "scripts/flake-gate.test.ts": ["**"],
+    "scripts/flaky-test-evidence.test.ts": ["**"],
     "scripts/flaky-test-history.test.ts": ["**"],
     "scripts/flaky-test-quarantine-action.test.ts": ["**"],
     "scripts/flaky-test-quarantine-preload.test.ts": ["**"],
@@ -367,12 +394,14 @@
     "scripts/install-packed-cli.test.ts": ["**"],
     "scripts/isolated-cluster-test-timeouts.test.ts": ["**"],
     "scripts/journey-coverage.test.ts": ["**"],
-    "scripts/journey-free-surfaces.test.ts": ["**"],
     "scripts/knip-exports-ratchet.test.ts": ["**"],
     "scripts/landing-deploy-scope.test.ts": ["**"],
+    "scripts/language-coverage.test.ts": ["**"],
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
+    "scripts/legislation-window-readers.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
+    "scripts/load-verdict-tables.test.ts": ["**"],
     "scripts/local-readiness-curl.test.ts": ["**"],
     "scripts/local-run-e2e-workflow.test.ts": ["**"],
     "scripts/lockfile-workspace-versions.test.ts": ["**"],
@@ -423,6 +452,7 @@
     "scripts/oxlint-idle-scheduler.test.ts": ["**"],
     "scripts/oxlint-override-union.test.ts": ["**"],
     "scripts/oxlint-plugin-test-coverage.test.ts": ["**"],
+    "scripts/oxlint-public-import-boundaries.test.ts": ["**"],
     "scripts/oxlint-rule-decisions.test.ts": ["**"],
     "scripts/oxlint-safe-fixers.test.ts": ["**"],
     "scripts/oxlint-tailwind-design-system.test.ts": ["**"],
@@ -475,9 +505,8 @@
     "scripts/published-export-guards.test.ts": ["**"],
     "scripts/publisher-fetch.test.ts": ["**"],
     "scripts/publisher-gate-scripts.test.ts": [
-      ".claude/mcp/**",
-      ".github/ci-event-policy.json",
-      ".github/ci-job-classification-sources.json",
+      ".claude/**",
+      ".github/**",
       ".gitignore",
       ".oxlint-plugins/**",
       "apps/**",
@@ -497,6 +526,9 @@
     "scripts/ratchet-scan.test.ts": ["**"],
     "scripts/realtime-invalidation-census.test.ts": ["**"],
     "scripts/refresh-pr-decision.test.sh": ["**"],
+    "scripts/refresh-rust-toolchain.test.sh": [
+      "scripts/ci/refresh-rust-toolchain.sh"
+    ],
     "scripts/refresh-upstream-pins.test.ts": [
       ".github/workflows/refresh-upstream-pins.yml",
       "packages/deadlines/scripts/export-holidays.py",
@@ -546,6 +578,11 @@
       "scripts/render-web-build-args.sh"
     ],
     "scripts/report-dependency-malware-failure.test.ts": ["**"],
+    "scripts/request-wait-census.test.ts": [
+      "apps/api/src/**",
+      "apps/web/src/**",
+      "packages/**"
+    ],
     "scripts/require-hook-deps.test.ts": ["**"],
     "scripts/require-json-import-attribute.test.ts": ["**"],
     "scripts/resolution-ranges.test.ts": ["**"],
@@ -576,6 +613,8 @@
     "scripts/sha256-migration-ledger.test.ts": ["**"],
     "scripts/sha256-storage-parity.test.ts": ["**"],
     "scripts/shared-json-ledgers.test.ts": ["**"],
+    "scripts/sky-palette.test.ts": ["**"],
+    "scripts/slow-tests.test.ts": ["**"],
     "scripts/source-fingerprint-baseline.test.ts": ["**"],
     "scripts/source-globs.test.ts": ["**"],
     "scripts/sparse-checkout-dependencies.test.ts": ["**"],
@@ -639,20 +678,16 @@
       "apps/api/src/bullmq-queue-identities.ts",
       "packages/redis-config/**"
     ],
-    "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
+    "scripts/valkey-acl-reachability.test.ts": ["**"],
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
-    "scripts/verify-fast.test.ts": [
-      "packages/scripts/src/generated-files.ts",
-      "scripts/generated-files.ts",
-      "scripts/verify-fast.ts",
-      "scripts/verify-error.ts"
-    ],
+    "scripts/verify-fast.test.ts": ["**"],
     "scripts/verify-release-candidate-tree.test.ts": ["**"],
     "scripts/verify-release-tree-proof.test.ts": ["**"],
     "scripts/verify-step.test.sh": ["**"],
     "scripts/verify-workflow.test.ts": ["**"],
     "scripts/verify.test.ts": ["**"],
     "scripts/visual-preview-scope.test.ts": ["**"],
+    "scripts/waits-inside-act.test.ts": ["**"],
     "scripts/wasm-container-toolchain.test.ts": ["**"],
     "scripts/web-browser-api-check.test.ts": [
       "apps/web/src/i18n/namespaces/**",
@@ -685,9 +720,9 @@
   },
   "noTrackedInputs": {
     "scripts/borrowed-dependencies.test.ts": "Builds all manifests, workspace sources and dependency links in temporary fixtures; uses only its static import closure.",
+    "scripts/bounded-child.test.ts": "Runs shell commands in a temporary directory; uses only its static import closure.",
     "scripts/bundle-startup-build.test.ts": "Builds its route files, chunks, sourcemaps and Start manifest in a temporary fixture; uses only its static import closure.",
     "scripts/bundle-startup-sourcemap.test.ts": "Builds its chunk and sourcemap from modules written to a temporary fixture; uses only its static import closure.",
-    "scripts/check-mcp-surface-compat.test.ts": "Compares in-memory surface fixtures through the pure comparison; reads no files.",
     "scripts/env-dependency-readers.test.ts": "Builds Cargo.lock files and crate sources in temporary fixtures; uses only its static import closure.",
     "scripts/env-source-readers.test.ts": "Checks reader and schema sources held in memory; uses only its static import closure.",
     "scripts/local-run-capabilities.test.ts": "Compares capability tables held in memory; uses only its static import closure.",

@@ -1,0 +1,391 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+
+import { newNotificationRealtimeEvent } from "@stll/api-contract";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
+
+const eventStreams: EventTarget[] = [];
+/** The user's event stream, opened by the app shell's hook. */
+class FakeEventSource extends EventTarget {
+  static readonly CLOSED = 2;
+  readonly readyState = 1;
+  constructor() {
+    super();
+    eventStreams.push(this);
+  }
+  close() {
+    return undefined;
+  }
+}
+Object.assign(globalThis, { EventSource: FakeEventSource });
+
+const originalFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(async () => Response.json(null), {
+  preconnect: () => undefined,
+});
+
+const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { stellaToast } = await import("@stll/ui/toast");
+const { useInspectorCommandStore } =
+  await import("@/components/inspector/inspector-command-store");
+const { useUserEventRefreshes } = await import("@/lib/user-events-sse");
+const { TaskComments } = await import("./task-comments");
+
+const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
+const WORKSPACE = "00000000-0000-7000-8000-00000000f002";
+const TASK = "00000000-0000-7000-8000-00000000f003";
+const USER = "00000000-0000-7000-8000-0000000000ff";
+const COMMENTS = `/v1/tasks/${WORKSPACE}/${TASK}/comments`;
+
+const MUTE_STATE = `/v1/tasks/${WORKSPACE}/${TASK}/mute-state`;
+
+const clients: InstanceType<typeof QueryClient>[] = [];
+afterEach(() => {
+  cleanup();
+  mock.restore();
+  for (const client of clients) {
+    client.clear();
+  }
+  clients.length = 0;
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => await unregisterDomEnvironment());
+
+const stored = {
+  id: "00000000-0000-7000-8000-00000000f010",
+  authorId: USER,
+  authorImage: null,
+  authorName: "Owner",
+  body: "Ask @Eva Nova first",
+  createdAt: "2026-01-01T10:00:00.000Z",
+  editedAt: null,
+  mentions: [{ userId: "eva", start: 4, end: 13 }],
+  mine: true,
+};
+
+type Answer = (
+  request: Request,
+) => Promise<Response | undefined> | Response | undefined;
+
+const show = (answer: Answer) => {
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      // Reads outside the test stay pending.
+      (await answer(new Request(input, init))) ??
+      (await new Promise<Response>(() => {})),
+    { preconnect: () => undefined },
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  clients.push(client);
+  client.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    user: { ...MEMBER_SESSION.user, id: USER },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: USER,
+      activeOrganizationId: ORGANIZATION,
+    },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider
+            user={{
+              activeOrganizationId: ORGANIZATION,
+              email: "owner@example.test",
+              id: USER,
+              image: null,
+              name: "Owner",
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <TaskComments taskId={TASK} workspaceId={WORKSPACE} />
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  return client;
+};
+
+const refused = () => Response.json({ message: "Refused" }, { status: 409 });
+
+test("comments that cannot be read are said to be missing, and come back on retry", async () => {
+  let readable = false;
+  show(({ method, url }) => {
+    if (method !== "GET" || new URL(url).pathname !== COMMENTS) {
+      return undefined;
+    }
+    return readable
+      ? Response.json({
+          items: [stored],
+          nextCursor: null,
+        })
+      : refused();
+  });
+  await screen.findByText(messages.tasks.commentsLoadFailed);
+  readable = true;
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.retry }),
+    );
+  });
+  await waitFor(() => expect(document.body.textContent).toContain("Eva Nova"));
+  expect(screen.queryByText(messages.tasks.commentsLoadFailed)).toBeNull();
+});
+
+test("a refused edit keeps the box and its words, and a saved one closes it", async () => {
+  let accepts = false;
+  show(({ method, url }) => {
+    const { pathname } = new URL(url);
+    if (method === "GET" && pathname === COMMENTS) {
+      return Response.json({
+        items: [stored],
+        nextCursor: null,
+      });
+    }
+    if (method === "PATCH" && pathname === `${COMMENTS}/${stored.id}`) {
+      return accepts ? Response.json({ id: stored.id }) : refused();
+    }
+    return undefined;
+  });
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    const editLabel = messages.legalReader.annotations.editComment;
+    fireEvent.click(await screen.findByRole("button", { name: editLabel }));
+    const save = await screen.findByRole("button", {
+      name: messages.common.save,
+    });
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await waitFor(() =>
+      expect(toasts.mock.calls.some(([toast]) => toast.type === "error")).toBe(
+        true,
+      ),
+    );
+    expect(
+      screen.getByRole("textbox", { name: editLabel }).textContent,
+    ).toContain("Eva Nova");
+
+    accepts = true;
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: messages.common.save }),
+      );
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: editLabel }) === null).toBe(
+        true,
+      ),
+    );
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a notification's comment is found on a later page, brought into view and marked", async () => {
+  const landing = "019a0000-0000-7000-8000-00000000c0de";
+  const scrolled: string[] = [];
+  spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
+    function scroll(this: HTMLElement) {
+      scrolled.push(this.textContent);
+    },
+  );
+  useInspectorCommandStore
+    .getState()
+    .requestCommentFocus({ tabId: TASK, commentId: landing });
+  show(({ method, url }) => {
+    const { pathname, searchParams } = new URL(url);
+    if (method !== "GET" || pathname !== COMMENTS) {
+      return undefined;
+    }
+    return searchParams.has("cursor")
+      ? Response.json({
+          items: [
+            {
+              ...stored,
+              id: landing,
+              body: "The newest one",
+              mentions: [],
+            },
+          ],
+          nextCursor: null,
+        })
+      : Response.json({
+          items: [stored],
+          nextCursor: stored.id,
+        });
+  });
+  const newest = await screen.findByText("The newest one");
+  await waitFor(() => expect(scrolled).toHaveLength(1));
+  expect(scrolled.at(0)).toContain("The newest one");
+  expect(newest.closest("li")?.getAttribute("aria-current")).toBe("true");
+  expect(useInspectorCommandStore.getState().pendingCommentFocus).toBeNull();
+});
+
+test("a page that cannot be read stops the search for a notification's comment until it is retried", async () => {
+  const landing = "019a0000-0000-7000-8000-00000000c0de";
+  spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
+    () => undefined,
+  );
+  useInspectorCommandStore
+    .getState()
+    .requestCommentFocus({ tabId: TASK, commentId: landing });
+  const pageReads: PromiseWithResolvers<Response>[] = [];
+  show(async ({ method, url }) => {
+    const { pathname, searchParams } = new URL(url);
+    if (method !== "GET" || pathname !== COMMENTS) {
+      return undefined;
+    }
+    if (!searchParams.has("cursor")) {
+      return Response.json({ items: [stored], nextCursor: stored.id });
+    }
+    const read = Promise.withResolvers<Response>();
+    pageReads.push(read);
+    return await read.promise;
+  });
+  await waitFor(() => expect(pageReads).toHaveLength(1));
+  await act(async () => pageReads.at(0)?.resolve(refused()));
+  await screen.findByText(messages.tasks.commentsLoadFailed);
+  expect(pageReads).toHaveLength(1);
+
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.retry }),
+    );
+  });
+  expect(pageReads).toHaveLength(2);
+  await act(async () =>
+    pageReads.at(1)?.resolve(
+      Response.json({
+        items: [
+          { ...stored, id: landing, body: "The newest one", mentions: [] },
+        ],
+        nextCursor: null,
+      }),
+    ),
+  );
+  const newest = await screen.findByText("The newest one");
+  expect(newest.closest("li")?.getAttribute("aria-current")).toBe("true");
+  expect(screen.queryByText(messages.tasks.commentsLoadFailed)).toBeNull();
+});
+
+test("a notification's comment that was deleted ends the search", async () => {
+  useInspectorCommandStore.getState().requestCommentFocus({
+    tabId: TASK,
+    commentId: "019a0000-0000-7000-8000-00000000dead",
+  });
+  show(({ method, url }) =>
+    method === "GET" && new URL(url).pathname === COMMENTS
+      ? Response.json({
+          items: [stored],
+          nextCursor: null,
+        })
+      : undefined,
+  );
+  await waitFor(() =>
+    expect(useInspectorCommandStore.getState().pendingCommentFocus).toBeNull(),
+  );
+});
+
+test("muting shows on the task once the server holds it, and is taken back the same way; a refused one is said", async () => {
+  let muteState = "unmuted";
+  let accepts = false;
+  const asked: string[] = [];
+  show(({ method, url }) => {
+    const { pathname } = new URL(url);
+    if (method === "GET" && pathname === COMMENTS) {
+      return Response.json({ items: [stored], nextCursor: null });
+    }
+    if (method === "GET" && pathname === MUTE_STATE) {
+      return Response.json({ muteState });
+    }
+    if (method === "PATCH" && pathname === MUTE_STATE) {
+      if (!accepts) {
+        return refused();
+      }
+      muteState = muteState === "muted" ? "unmuted" : "muted";
+      asked.push(muteState);
+      return Response.json({ muteState });
+    }
+    return undefined;
+  });
+  const { mute, unmute } = messages.notifications.mute;
+  const press = async (name: string) => {
+    const button = await screen.findByRole("button", { name });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+  };
+  const toasts = spyOn(stellaToast, "add");
+  await press(mute);
+  await waitFor(() =>
+    expect(toasts.mock.calls.some(([toast]) => toast.type === "error")).toBe(
+      true,
+    ),
+  );
+  expect(screen.queryByRole("button", { name: unmute })).toBeNull();
+
+  accepts = true;
+  await press(mute);
+  await press(unmute);
+  await screen.findByRole("button", { name: mute });
+  expect(asked).toEqual(["muted", "unmuted"]);
+});
+
+test("a mute changed on another device shows on the open task, without reading its comments again", async () => {
+  let muteState = "unmuted";
+  const reads = { comments: 0, muteState: 0 };
+  const client = show(({ method, url }) => {
+    const { pathname } = new URL(url);
+    if (method === "GET" && pathname === COMMENTS) {
+      reads.comments += 1;
+      return Response.json({ items: [stored], nextCursor: null });
+    }
+    if (method === "GET" && pathname === MUTE_STATE) {
+      reads.muteState += 1;
+      return Response.json({ muteState });
+    }
+    return undefined;
+  });
+  const { mute, unmute } = messages.notifications.mute;
+  await screen.findByRole("button", { name: mute });
+  renderHook(
+    () => useUserEventRefreshes({ organizationId: ORGANIZATION, userId: USER }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  muteState = "muted";
+  await act(async () => {
+    eventStreams.at(0)?.dispatchEvent(
+      new MessageEvent("message", {
+        data: JSON.stringify(newNotificationRealtimeEvent()),
+      }),
+    );
+  });
+  await screen.findByRole("button", { name: unmute });
+  expect(reads).toEqual({ comments: 1, muteState: 2 });
+});

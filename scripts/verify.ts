@@ -28,6 +28,10 @@ import {
   createFastPreflightRunner,
   formatFastPreflightPlan,
   planFastPreflightSteps,
+  planShellFormat,
+  readCiShfmtVersion,
+  readLocalShfmtVersion,
+  readRepositoryCheckGap,
   runFastPreflightSteps,
   uncheckedFamilies,
 } from "./verify-fast";
@@ -882,23 +886,33 @@ if (import.meta.main) {
     const options = parseVerifyArgs(args);
     if (options.fast) {
       const diff = collectFastPreflightDiff(repo, options.base);
-      const steps = planFastPreflightSteps(
-        diff.changedFiles,
-        diff.base,
-        diff.context,
-      );
+      const shellFormat = planShellFormat({
+        changedFiles: diff.changedFiles,
+        missingFiles: diff.context.missingFiles,
+        readCiVersion: () => readCiShfmtVersion(repo),
+        readLocalVersion: readLocalShfmtVersion,
+      });
+      const steps = [
+        ...planFastPreflightSteps(diff.changedFiles, diff.base, diff.context),
+        ...shellFormat.steps,
+      ];
+      const gaps = [
+        ...shellFormat.gaps,
+        ...(steps.length === 0 ? [] : [readRepositoryCheckGap(repo, steps)]),
+      ];
       const unchecked = uncheckedFamilies(
         queryAffectedFamilies(diff.changedFiles),
         steps,
       );
       if (options.mode === "list") {
-        for (const line of formatFastPreflightPlan(steps, unchecked)) {
+        for (const line of formatFastPreflightPlan(steps, unchecked, gaps)) {
           console.log(line);
         }
       } else {
         process.exitCode = await runFastPreflightSteps({
           steps,
           unchecked,
+          gaps,
           run: createFastPreflightRunner(repo),
           concurrency: options.concurrency ?? defaultVerifyConcurrency(),
         });

@@ -31,6 +31,7 @@ import { detached } from "@/lib/detached";
 import {
   CapabilityAction,
   CapabilityActionChrome,
+  useActionCapabilities,
 } from "@/lib/organization/feature-access/capability-actions";
 
 const MENU_ESTIMATED_HEIGHT_PX = 200;
@@ -221,7 +222,7 @@ export const SelectionCopyMenu = ({
   );
 };
 
-type SelectionAIActionsProps = {
+type SelectionAIButtonProps = {
   /** Hands the passage to the chat; the reader types the question. */
   onAsk: () => void;
   /** Explains the passage at once. */
@@ -235,50 +236,65 @@ type SelectionAIActionsProps = {
   explainRefusal?: string | undefined;
 };
 
+type SelectionAIActionsProps = SelectionAIButtonProps & {
+  /** What the chat `onAsk` hands the passage to needs for a turn. */
+  askCapability: "chat" | "cloudChat";
+  /** What `onExplain`'s own answer needs. */
+  explainCapability: "chat" | "cloudChat";
+};
+
 /**
  * The one AI button over selected words, behind the AI capability: a press
  * explains the passage, and its chevron opens the other ways to put it to the
  * AI. Every selection surface draws it from here and adds none beside it; a
  * passage that cannot be explained can still be asked about, so a refusal
- * stops the press and never the menu.
+ * stops the press and never the menu. While only the chat can take a turn,
+ * asking is all the button does.
  */
 export const SelectionAIActions = ({
+  askCapability,
+  explainCapability,
   explainOptions,
   explainRefusal,
   onAsk,
   onExplain,
-}: SelectionAIActionsProps) => (
-  <>
-    <CapabilityActionChrome
-      action={{ capability: "ai", actionKind: "chat.send" }}
-    >
-      <span className="bg-border mx-1 h-4 w-px first:hidden" />
-    </CapabilityActionChrome>
-    <CapabilityAction
-      action={{ capability: "ai", actionKind: "chat.send" }}
-      surface="control"
-    >
-      {(capabilityProps) => (
-        <SelectionAIButton
-          explainOptions={explainOptions}
-          explainRefusal={explainRefusal}
-          onAsk={onAsk}
-          onExplain={onExplain}
-          {...capabilityProps}
-        />
-      )}
-    </CapabilityAction>
-    {explainRefusal !== undefined && (
-      <CapabilityActionChrome
-        action={{ capability: "ai", actionKind: "chat.send" }}
-      >
-        <span className="text-muted-foreground px-2 text-xs">
-          {explainRefusal}
-        </span>
+}: SelectionAIActionsProps) => {
+  const { capabilities } = useActionCapabilities({
+    capability: explainCapability,
+  });
+  const isAskOnly =
+    capabilities[askCapability].type === "available" &&
+    capabilities[explainCapability].type !== "available";
+  return (
+    <>
+      <CapabilityActionChrome action={{ capability: askCapability }}>
+        <span className="bg-border mx-1 h-4 w-px first:hidden" />
       </CapabilityActionChrome>
-    )}
-  </>
-);
+      <CapabilityAction
+        action={{ capability: askCapability }}
+        surface="control"
+      >
+        {(capabilityProps) => (
+          <SelectionAIButton
+            explainOptions={explainOptions}
+            explainRefusal={explainRefusal}
+            isAskOnly={isAskOnly}
+            onAsk={onAsk}
+            onExplain={onExplain}
+            {...capabilityProps}
+          />
+        )}
+      </CapabilityAction>
+      {!isAskOnly && explainRefusal !== undefined && (
+        <CapabilityActionChrome action={{ capability: askCapability }}>
+          <span className="text-muted-foreground px-2 text-xs">
+            {explainRefusal}
+          </span>
+        </CapabilityActionChrome>
+      )}
+    </>
+  );
+};
 
 type CapabilityProps = Parameters<
   ComponentProps<typeof CapabilityAction>["children"]
@@ -293,11 +309,20 @@ type CapabilityProps = Parameters<
 const SelectionAIButton = ({
   explainOptions,
   explainRefusal,
+  isAskOnly,
   onAsk,
   onExplain,
   ...capabilityProps
-}: SelectionAIActionsProps & CapabilityProps) => {
+}: SelectionAIButtonProps & { isAskOnly: boolean } & CapabilityProps) => {
   const t = useTranslations();
+  if (isAskOnly) {
+    return (
+      <Button size="sm" variant="ghost" onClick={onAsk} {...capabilityProps}>
+        <MessageSquareTextIcon aria-hidden="true" className="size-3.5" />
+        {t("common.askInChat")}
+      </Button>
+    );
+  }
   const face = (
     <>
       <SparklesIcon className="size-3.5" />

@@ -22,6 +22,60 @@ type LibrarySectionAnnotationsResponse =
 type LibrarySectionCitationsResponse =
   WebRoutes["v1"]["library"]["editions"][":editionId"]["sections"][":sectionId"]["citations"]["get"]["response"][200];
 
+type CataloguePackListResponse =
+  WebRoutes["v1"]["public"]["knowledge"]["template-packs"]["get"]["response"][200];
+type CataloguePackResponse =
+  WebRoutes["v1"]["public"]["knowledge"]["template-packs"][":packId"]["get"]["response"][200];
+type CatalogueTemplatePreviewResponse =
+  WebRoutes["v1"]["public"]["knowledge"]["template-packs"][":packId"]["templates"][":templateId"]["preview"]["get"]["response"][200];
+
+const cataloguePackMetadata = {
+  id: "docked-chat-pack",
+  name: "Docked chat pack fixture",
+  version: "1.0.0",
+  description: "One template for docked chat geometry.",
+  license: "CC0-1.0",
+  licenseUrl: null,
+  source: null,
+  authors: [],
+  jurisdictions: [],
+  languages: ["en"],
+  legalAreas: [],
+  lastReviewedAt: null,
+  disclaimer: null,
+  templateCount: 1,
+};
+
+/** The catalogue template the page fixtures serve; the stack bundles none. */
+export const DOCKED_CHAT_CATALOGUE_TEMPLATE = {
+  id: "docked-chat-template",
+  title: "Docked chat template fixture",
+  jurisdictions: [],
+  languages: ["en"],
+  legalArea: null,
+  license: "CC0-1.0",
+  fields: ["party_name"],
+  sha256: "0".repeat(64),
+};
+
+export const DOCKED_CHAT_CATALOGUE_PACK = {
+  ...cataloguePackMetadata,
+  templates: [DOCKED_CHAT_CATALOGUE_TEMPLATE],
+} satisfies CataloguePackResponse;
+
+export const DOCKED_CHAT_CATALOGUE_PACKS = {
+  items: [cataloguePackMetadata],
+} satisfies CataloguePackListResponse;
+
+export const DOCKED_CHAT_CATALOGUE_PREVIEW = {
+  paragraphs: [
+    { index: 0, text: "Template content for docked chat geometry." },
+  ],
+  charCount: 42,
+  structureErrors: [],
+  clauseSlots: [],
+} satisfies CatalogueTemplatePreviewResponse;
+
 type DockedChatPageFixtureOptions = {
   workspaceId: string;
   /** The world fixture's uploaded document id; also names these HTTP-only records. */
@@ -92,10 +146,14 @@ export const dockedChatPagePayloads = ({
     originalInvoice: null,
     correctedInvoice: null,
     creditNotes: { type: "complete", rows: [] },
+    creditNoteFinal: false,
     advanceDeductions: [],
     deductibleAdvances: { type: "complete", rows: [] },
     deductedBy: { type: "complete", rows: [] },
     removal: { type: "deletable-draft" },
+    workOnRemoval: { type: "freed" },
+    replacementIssue: null,
+    creditNoteReplacement: null,
     sentAt: null,
     paidAt: null,
     finalizedAt: null,
@@ -105,6 +163,7 @@ export const dockedChatPagePayloads = ({
   const report = {
     status: "completed" as const,
     error: null,
+    errorCode: null,
     resultEntityId: toSafeId<"entity">(resourceId),
     resultFieldId: null,
     downloadUrl: null,

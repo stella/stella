@@ -64,7 +64,11 @@ testRlsWriteWorkflow(
         own: await offered("owner"),
         elsewhere: await offered("stranger"),
         documents: await testDb
-          .select({ id: templates.id, sizeBytes: templates.sizeBytes })
+          .select({
+            id: templates.id,
+            fileName: templates.fileName,
+            sizeBytes: templates.sizeBytes,
+          })
           .from(templates)
           .where(eq(templates.kind, "report")),
         files: Array.from(store.objects.values(), ({ bytes }) =>
@@ -74,6 +78,17 @@ testRlsWriteWorkflow(
       });
       await expectRefusals(cloneReport, read, [
         { input: input("intern"), refusal: FORBIDDEN },
+        {
+          input: input("lawyer", "table-report"),
+          refusal: {
+            code: 400,
+            response: {
+              code: "validation_error",
+              message:
+                'Built-in report template "table-report" cannot be customized.',
+            },
+          },
+        },
       ]);
       const bytes = new Uint8Array(await builtin.loadBuffer());
       await verify({
@@ -88,7 +103,10 @@ testRlsWriteWorkflow(
         refused: input("lawyer", "missing"),
         refusal: {
           code: 400,
-          response: { message: "Unknown built-in report template: missing" },
+          response: {
+            code: "validation_error",
+            message: "Unknown built-in report template: missing",
+          },
         },
         retry: () => input("lawyer"),
         replay: "stored-response",
@@ -100,7 +118,13 @@ testRlsWriteWorkflow(
         created: (id) => ({
           own: [{ id, name: `${builtin.name} (copy)` }],
           elsewhere: [],
-          documents: [{ id, sizeBytes: bytes.byteLength }],
+          documents: [
+            {
+              id,
+              fileName: `${builtin.name} (copy).docx`,
+              sizeBytes: bytes.byteLength,
+            },
+          ],
           files: [Bun.hash(bytes)],
           events: new Set([
             {

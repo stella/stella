@@ -7,12 +7,12 @@ Keep arbitraries beside the code under test.
 
 ```ts
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-test("normalization is idempotent", () => {
-  assertProperty(
+test("normalization is idempotent", async () => {
+  await assertProperty(
     "normalization is idempotent",
     fc.property(arbitrary, (value) => {
       expect(normalize(normalize(value))).toBe(normalize(value));
@@ -23,10 +23,10 @@ test("normalization is idempotent", () => {
 ```
 
 Use an explicit stable id matching the literal test title so `bun test -t`
-selects the property. Async properties return a promise: await it or return it
-from the test. Custom reporters are unsupported because this API owns failure
-reporting. Pass raw run parameters to `assertProperty`: it applies
-`propertyConfig` once internally. Do not wrap its parameters in `propertyConfig`.
+selects the property. Every run returns a promise: await it or return it from
+the test. This API owns failure reporting. Pass raw run parameters to
+`assertProperty`: it applies `propertyConfig` once internally. Do not wrap its
+parameters in `propertyConfig`.
 `no-raw-property-assert` confines fast-check's `assert` export to this runner.
 
 Every workspace with properties needs a `test:property` script preloading
@@ -34,7 +34,7 @@ Every workspace with properties needs a `test:property` script preloading
 `assertProperty`; the convention guard checks workspace/script agreement. A
 workspace whose unit run isolates its test files isolates its property run too.
 
-Low-level `fc.check` calls that inspect run details must pass parameters through
+`runDetails` calls, which return a run's details without failing the test, must pass parameters through
 `propertyConfig`, directly or through a configured helper. The convention guard
 checks each call, including files that already import the configuration helper.
 
@@ -42,6 +42,12 @@ checks each call, including files that already import the configuration helper.
 seed in PR CI and `undefined` during the nightly sweep, so fast-check draws
 its own. Callers do not need to pass `propertySeed()` themselves. An explicitly
 supplied seed is preserved.
+
+A generator with a stated maximum (`maxLength`, `maxKeys`, `maxDepth`) draws up
+to it, so state the length the code has to cope with and no more. Without a
+maximum fast-check keeps values short; a generator's own `size` overrides both. A run with `PROPERTY_TEST_NUM_RUNS_FACTOR`
+draws equally long values from a new seed, more of them; a limit found that way
+belongs in the test as an example.
 
 `PROPERTY_TEST_SEED` controls the default seed in every environment, sweep or
 not. A non-integer value throws rather than being silently ignored. A seed
@@ -87,14 +93,21 @@ a scheduler cannot observe work that has not issued a held request yet.
 
 `assertProperty` first replays every entry under `<repo-relative file>::<id>`
 in `property-seeds.json`, then runs the ordinary `propertyConfig` pass with
-`propertySeed()`. Replays clear examples so recorded paths remain stable and
-ignore nightly time limits. PR and merge-queue runs use the fixed seed
+`propertySeed()`; with a replay path, that pass goes first. A reported path counts drawn values only, not the property's
+`examples`, and a replay runs without them, so recorded paths remain stable when
+examples change. Pinned replays ignore nightly time limits. A failing example has
+nothing to pin: the ordinary pass starts with the examples. PR and merge-queue runs use the fixed seed
 `20_260_901` plus pinned seeds. No per-commit random seed is used in PR CI.
 The private nightly tier uses factor 10 and an explicit exploratory seed (or
 fast-check's random seed when none is supplied).
 
-Failures throw fast-check's report followed by a shell-quoted `Replay:` command
-(run it from the repository root) and a `Pin:` JSON hint (fill its date after the fix merges). For example:
+Failures throw fast-check's report followed by a `Pin:` JSON hint (fill its date
+after the fix merges) and, as the last line, a shell-quoted `Replay:` command (run
+it from the repository root). Shrinking ends two seconds after the first failure,
+times the run factor. The last line then says that the value may not be the
+smallest. The replay of a drawn value starts at that value, before any pin, and
+shrinks on; the replay of a failing example is an ordinary run.
+For example:
 
 ```sh
 PROPERTY_TEST_SEED=1234 PROPERTY_TEST_PATH='0:1' bun run --cwd 'packages/example' test:property './src/normalize.property.test.ts' -t 'normalization is idempotent'

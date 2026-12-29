@@ -11,10 +11,11 @@ import { EditorState } from "@tiptap/pm/state";
 import type { Command } from "@tiptap/pm/state";
 import { getSchema } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/react";
-import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import { describe, expect, expectTypeOf, test } from "bun:test";
+import * as fc from "fast-check";
 
 import { CLAUSE_NUMBERING_LEVEL_LIMITS } from "@stll/api-contract";
+import type { FolioAIEditOperation } from "@stll/folio-core";
 import { assertProperty } from "@stll/property-testing";
 import { assertNever } from "@stll/template-conditions";
 
@@ -205,7 +206,7 @@ describe("clause body ⇄ TipTap round-trip", () => {
     expect(tipTapToClauseBody(clauseBodyToTipTap(body))).toEqual(body);
   });
 
-  test("every text, blank or not, comes back from the editor as it was", () => {
+  test("every text, blank or not, comes back from the editor as it was", async () => {
     const text = fc.oneof(fc.constant(""), fc.string({ maxLength: 12 }));
     const runs = fc.array(
       fc.record(
@@ -231,7 +232,7 @@ describe("clause body ⇄ TipTap round-trip", () => {
         runs: parts,
       })),
     );
-    assertProperty(
+    await assertProperty(
       "every text, blank or not, comes back from the editor as it was",
       fc.property(
         fc.array(paragraph, { minLength: 1, maxLength: 6 }),
@@ -943,4 +944,18 @@ describe("review resolution → persist gating", () => {
 
     expect(failures).toEqual([]);
   });
+});
+
+test("persisted clause numbering agrees with Folio paragraph edits", () => {
+  type ParagraphEdit = Extract<
+    FolioAIEditOperation,
+    { type: "setBlockParagraphProperties" }
+  >;
+  type FolioLevel = Extract<
+    ParagraphEdit["properties"]["numbering"],
+    { kind: "levelOnly" }
+  >;
+  type ClauseLevel = NonNullable<ClauseParagraph["numbering"]>;
+  expectTypeOf<ClauseLevel>().toExtend<FolioLevel>();
+  expectTypeOf<FolioLevel>().toExtend<ClauseLevel>();
 });

@@ -10,7 +10,6 @@
     "contacts.fields.registrationNumber",
     "contacts.type.organization",
     "contacts.type.person",
-    "flows.runs.review.approve",
     "flows.status.failed",
     "flows.status.running",
     "folio.comments.cancel",
@@ -25,7 +24,6 @@
     "folio.somethingWentWrong",
     "folio.undo",
     "internalLibrary.filterAll",
-    "internalLibrary.findAction",
     "internalLibrary.footnotesHeading",
     "internalLibrary.notesTab",
     "internalLibrary.organizationVisibility",
@@ -34,7 +32,6 @@
     "knowledge.playbooks.approval.approve",
     "knowledge.playbooks.optionsLabel",
     "onboarding.stepTeam",
-    "organization.invitations.emailAddressLabel",
     "publicTools.contribute.form.slugLabel",
     "publicTools.documentation",
     "search.kinds.matter",
@@ -54,6 +51,7 @@
     "templates.studio.filledByPerson",
     "workspaces.properties.optionsLabel",
     "workspaces.properties.person",
+    "workspaces.reference",
     "workspaces.views.filter"
   ],
   "duplicateValues": [
@@ -65,7 +63,6 @@
     "avt.mode.review",
     "avt.review.status.reviewed",
     "avt.verification.documentView.original",
-    "billing.approval.title",
     "billing.codes.activity",
     "billing.codes.codeLabelField",
     "billing.codes.task",
@@ -103,7 +100,6 @@
     "chat.pastedText.fromPromptFallback",
     "chat.share.shared",
     "chat.stopResponse",
-    "chat.subagentTask.effort.standard",
     "chat.suggestionStatus.rejected",
     "chat.tool.delete_clause",
     "chat.tool.delete_contact",
@@ -137,39 +133,26 @@
     "filters.contains",
     "filters.eq",
     "filters.neq",
-    "flows.fileUpload.allWorkspaces",
-    "flows.runs.review.approved",
-    "flows.runs.review.reject",
-    "flows.runs.review.rejected",
     "flows.status.cancelled",
     "flows.status.completed",
-    "flows.status.pending",
-    "flows.status.skipped",
-    "flows.steps.createDocument",
     "flows.trigger.manual",
     "folio.comments.unknownAuthor",
     "folio.comments.visibility",
     "folio.deleted",
     "folio.loadingEditor",
     "folio.markupView.original",
-    "guides.status.skipped",
     "inbox.view.new",
     "inspector.anonymization.deleteAction",
-    "inspector.anonymization.labelPickerAriaLabel",
-    "inspector.anonymization.labelPickerEmpty",
     "inspector.anonymization.labelPickerPlaceholder",
     "inspector.facet.anonymization",
-    "inspector.matterPicker.allMatters",
     "inspector.metadata.documentProperties.keys.createdAt",
     "inspector.metadata.documentProperties.keys.description",
     "inspector.metadata.documentProperties.keys.template",
     "inspector.metadata.documentProperties.keys.title",
     "inspector.review.decision",
     "inspector.review.decisions.accepted",
-    "inspector.review.playbookSection",
     "inspector.review.presence.absent",
     "inspector.review.presence.present",
-    "inspector.review.standardColumn",
     "internalLibrary.caseLawHeading",
     "internalLibrary.chooseFiles",
     "internalLibrary.commentariesTab",
@@ -181,7 +164,6 @@
     "internalLibrary.importing",
     "internalLibrary.jurisdictionLabel",
     "internalLibrary.optionalPlaceholder",
-    "internalLibrary.searchTab",
     "internalLibrary.statutesHeading",
     "internalLibrary.titleLabel",
     "internalLibrary.workTitleLabel",
@@ -191,7 +173,6 @@
     "knowledge.agentSkills.newFolder",
     "knowledge.library.draft",
     "knowledge.library.integrations.title",
-    "knowledge.library.kinds.playbooks.item",
     "knowledge.library.kinds.skills.item",
     "knowledge.library.kinds.templates.emptyAction",
     "knowledge.library.kinds.templates.item",
@@ -208,7 +189,6 @@
     "knowledge.playbooks.extractionAuto",
     "knowledge.playbooks.extractionManual",
     "knowledge.playbooks.review.fixAccepted",
-    "knowledge.playbooks.review.playbookLabel",
     "knowledge.playbooks.review.reject",
     "knowledge.playbooks.review.run",
     "knowledge.playbooks.versions.restoredToast",
@@ -218,9 +198,7 @@
     "knowledge.sections.tools.title",
     "memory.kinds.decision",
     "navigation.chat",
-    "navigation.search",
     "navigation.templates",
-    "notifications.preferences.kinds.flowRunAwaitingApproval.title",
     "onboarding.catalogueDetailCost",
     "onboarding.catalogueDetailJurisdictions",
     "onboarding.catalogueDetailLicense",
@@ -233,7 +211,6 @@
     "organization.aiConfig.roles.chat",
     "organization.aiConfig.roles.reasoning",
     "organization.invitations.statuses.accepted",
-    "organization.invitations.statuses.pending",
     "organization.invitations.statuses.rejected",
     "organization.members.noMembersFound",
     "publicTools.contribute.form.costLabel",
@@ -254,9 +231,6 @@
     "settings.account.title",
     "settings.connections.cliLoginLabel",
     "settings.organization.anonymization.deleteAction",
-    "settings.organization.anonymization.labelPickerAriaLabel",
-    "settings.organization.anonymization.labelPickerEmpty",
-    "settings.organization.anonymization.labelPickerPlaceholder",
     "settings.organization.anonymization.title",
     "settings.organization.auditLogsPerformerPeople",
     "settings.organization.auditResourceKinds.property",
@@ -295,7 +269,6 @@
     "templates.studio.namePlaceholder",
     "templates.studio.slashEmpty",
     "templates.tags",
-    "translate.settings.apiKeyLabel",
     "translate.settings.tierFree",
     "workspaces.deleteWorkspace",
     "workspaces.filters.date.last30d",
@@ -341,13 +314,6 @@
       "pl",
       "pt-BR",
       "sk"
-    ],
-    "appearance.neutral": [
-      "de"
-    ],
-    "appearance.palette": [
-      "de",
-      "fr"
     ],
     "appearance.system": [
       "de"
@@ -400,7 +366,7 @@
       "pt-BR",
       "sk"
     ],
-    "billing.decimalHours": [
+    "billing.invoiceComposer.aiNote.chat": [
       "it"
     ],
     "billing.total": [
@@ -429,9 +395,6 @@
     ],
     "catalogue.setup.account": [
       "it"
-    ],
-    "chat.contextMeter.conversation": [
-      "fr"
     ],
     "chat.contextMeter.tools": [
       "de"
@@ -506,10 +469,6 @@
     "common.clauses": [
       "fr"
     ],
-    "common.colorPicker.colors.cyan": [
-      "de",
-      "fr"
-    ],
     "common.colorPicker.colors.fuchsia": [
       "de",
       "fr"
@@ -568,6 +527,9 @@
     "common.name": [
       "de"
     ],
+    "common.note": [
+      "fr"
+    ],
     "common.notes": [
       "fr"
     ],
@@ -608,8 +570,9 @@
       "de",
       "fr"
     ],
-    "common.workflows": [
-      "de"
+    "consent.summaryChat": [
+      "es",
+      "pt-BR"
     ],
     "contacts.communication.emailPlaceholder": [
       "ar",
@@ -676,13 +639,6 @@
       "pl",
       "pt-BR"
     ],
-    "flows.steps.prompt": [
-      "cs",
-      "de",
-      "it",
-      "pl",
-      "sk"
-    ],
     "flows.trigger.manual": [
       "es",
       "pt-BR"
@@ -717,21 +673,7 @@
     "inspector.review.passagesToggle": [
       "fr"
     ],
-    "inspector.review.playbookSection": [
-      "cs",
-      "es",
-      "fr",
-      "hu",
-      "it",
-      "pl",
-      "pt-BR",
-      "sk"
-    ],
     "inspector.review.presence.absent": [
-      "it"
-    ],
-    "inspector.review.standardColumn": [
-      "cs",
       "it"
     ],
     "inspector.review.standardColumnFrom": [
@@ -916,9 +858,6 @@
     "memory.kinds.preference": [
       "cs"
     ],
-    "memory.suggestionsTitle": [
-      "fr"
-    ],
     "navigation.chat": [
       "cs",
       "de",
@@ -986,9 +925,6 @@
       "it",
       "pt-BR",
       "sk"
-    ],
-    "organization.invitations.emailAddressPlaceholder": [
-      "ar"
     ],
     "publicTools.contribute.form.directoryPlaceholder": [
       "ar",
@@ -1060,6 +996,10 @@
       "es",
       "pt-BR"
     ],
+    "search.registryDetails.register": [
+      "de",
+      "et"
+    ],
     "settings.account.desktop": [
       "de",
       "it"
@@ -1098,6 +1038,15 @@
     ],
     "settings.organization.dictation.exportFileName": [
       "it"
+    ],
+    "settings.organization.logo": [
+      "cs",
+      "de",
+      "et",
+      "fr",
+      "it",
+      "pl",
+      "sk"
     ],
     "settings.organization.sso.active.providerDomains": [
       "de"
@@ -1386,9 +1335,6 @@
       "de",
       "fr",
       "pl"
-    ],
-    "common.note": [
-      "fr"
     ]
   },
   "unusedKeys": []

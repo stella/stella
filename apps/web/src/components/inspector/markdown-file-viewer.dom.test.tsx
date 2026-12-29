@@ -1,13 +1,19 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import type { LeaveAnswer, LeaveQuestion } from "@/hooks/open-work";
@@ -52,10 +58,42 @@ const { IntlProvider, useTranslations } = await import("use-intl");
 const { useInspectorTabsStore } = await import("./inspector-tabs-store");
 const originalFetch = globalThis.fetch;
 const requests: {
+  expectedFieldId: FormDataEntryValue | null;
   file: File;
   answer: ReturnType<typeof Promise.withResolvers<Response>>;
 }[] = [];
 let publishedText = "Server text";
+let theirMimeType: string = MARKDOWN_MIME_TYPE;
+/** The document after someone else saved it, as a refused save reads it. */
+const entityAnswer = () =>
+  ({
+    hasUnsavedCopies: false,
+    entityId: toSafeId<"entity">("entity"),
+    kind: "document",
+    name: "original.md",
+    currentVersionId: toSafeId<"entityVersion">("their-version"),
+    currentVersionCreatedAt: "2026-01-01T00:00:00.000Z",
+    currentVersionReference: null,
+    extractionFileFieldId: null,
+    emailFilingRefusal: null,
+    fields: [
+      {
+        id: toSafeId<"field">("their-field"),
+        propertyId: toSafeId<"property">("property"),
+        content: {
+          type: "file",
+          version: 1,
+          id: "their-file",
+          fileName: "original.md",
+          mimeType: theirMimeType,
+          sizeBytes: 10,
+          sha256Hex: "",
+          encrypted: false,
+          pdfFileId: null,
+        },
+      },
+    ],
+  }) satisfies ApiAnswer<ReturnType<EntityRoutes["entity"]>["get"]>;
 let storageFails = false;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -69,7 +107,11 @@ globalThis.fetch = Object.assign(
         throw new TypeError("Expected a Markdown file");
       }
       const answer = Promise.withResolvers<Response>();
-      requests.push({ file, answer });
+      requests.push({
+        expectedFieldId: init.body.get("expectedFieldId"),
+        file,
+        answer,
+      });
       return await answer.promise;
     }
     if (url.includes("/rename")) {
@@ -82,6 +124,9 @@ globalThis.fetch = Object.assign(
         name,
         file: { fieldId: toSafeId<"field">("field"), fileName: name },
       } satisfies ApiAnswer<EntityRoutes["rename"]["patch"]>);
+    }
+    if (url.endsWith("/entity/entity")) {
+      return Response.json(entityAnswer());
     }
     if (url.includes("/url/")) {
       return Response.json(
@@ -103,8 +148,12 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
-const { hasMarkdownDraft, keepMarkdownDraft, markdownDraft } =
-  await import("./markdown-drafts");
+const {
+  dropMarkdownDraft,
+  hasMarkdownDraft,
+  keepMarkdownDraft,
+  markdownDraft,
+} = await import("./markdown-drafts");
 const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
 const { pageWorkUnderWay } = await import("@/lib/account/page-work");
@@ -322,6 +371,8 @@ afterEach(async () => {
   await act(async () => cleanup());
   requests.length = 0;
   publishedText = "Server text";
+  theirMimeType = MARKDOWN_MIME_TYPE;
+  dropMarkdownDraft("their-field");
   storageFails = false;
   useInspectorTabsStore.setState({ tabs: [], activeId: null });
   localArea().clear();
@@ -453,15 +504,15 @@ test.each([true, false])(
       );
       await advance(0);
       expect(
-        view.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+        isDisabledControl(view.getByRole("button", { name: "Save" })),
       ).toBe(false);
     }
     edit(view.container, "Draft C");
     await advance(400);
     expect(view.container.textContent).toContain("Draft C");
-    expect(
-      view.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
-    ).toBe(false);
+    expect(isDisabledControl(view.getByRole("button", { name: "Save" }))).toBe(
+      false,
+    );
   },
 );
 
@@ -565,7 +616,7 @@ test("publication settlement preserves metadata confirmed while it was pending",
 test("editor resets are fixed points for source and pending notifications", async () => {
   await assertProperty(
     "editor resets are fixed points for source and pending notifications",
-    fc.asyncProperty(fc.string(), async (source) => {
+    fc.property(fc.string(), async (source) => {
       const handle = React.createRef<MarkdownHybridEditorHandle>();
       const changes: string[] = [];
       const view = render(
@@ -652,6 +703,87 @@ test("text typed during the upload stays unsaved over the new version", async ()
   expect(hasMarkdownDraft("field")).toBe(false);
   expect(markdownDraft("next-field")).toBe("Draft C");
 });
+
+test("a refused save keeps the text, compared with the file someone else saved", async () => {
+  const view = await mount();
+  edit(view.container, "Draft B");
+  await advance(400);
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await startTransport();
+  expect(requests.at(0)?.expectedFieldId).toBe("field");
+  restoreRealTimersWithPendingRequest();
+
+  publishedText = "Their text";
+  await act(async () => {
+    requests.at(0)?.answer.resolve(
+      Response.json(
+        {
+          code: API_VERSION_CONFLICT_ERROR_CODE,
+          message: "Document changed while you were editing.",
+        },
+        { status: 409 },
+      ),
+    );
+  });
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs.at(0)?.id).toBe("their-field"),
+  );
+  expect(hasMarkdownDraft("field")).toBe(false);
+  expect(markdownDraft("their-field")).toBe("Draft B");
+  await waitFor(() => {
+    expect(view.container.textContent).toContain("Draft B");
+    expect(view.container.textContent).toContain("Their text");
+  });
+
+  await waitFor(() =>
+    expect(isDisabledControl(view.getByRole("button", { name: "Save" }))).toBe(
+      false,
+    ),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests.at(1)?.expectedFieldId).toBe("their-field");
+  expect(await requests.at(1)?.file.text()).toBe("Draft B");
+});
+
+test.each(["a draft of its own", "another format"])(
+  "a refused save leaves the text where it is when the newer file has %s",
+  async (obstacle) => {
+    const view = await mount();
+    if (obstacle === "another format") {
+      theirMimeType = PDF_MIME_TYPE;
+    } else {
+      keepMarkdownDraft("their-field", "Draft over theirs");
+    }
+    edit(view.container, "Draft B");
+    await advance(400);
+    fireEvent.click(view.getByRole("button", { name: "Save" }));
+    await startTransport();
+    restoreRealTimersWithPendingRequest();
+    await act(async () => {
+      requests.at(0)?.answer.resolve(
+        Response.json(
+          {
+            code: API_VERSION_CONFLICT_ERROR_CODE,
+            message: "Document changed while you were editing.",
+          },
+          { status: 409 },
+        ),
+      );
+    });
+    await waitFor(() =>
+      expect(
+        isDisabledControl(view.getByRole("button", { name: "Save" })),
+      ).toBe(false),
+    );
+
+    expect(useInspectorTabsStore.getState().tabs.at(0)?.id).toBe("field");
+    expect(markdownDraft("field")).toBe("Draft B");
+    expect(markdownDraft("their-field")).toBe(
+      obstacle === "another format" ? undefined : "Draft over theirs",
+    );
+  },
+);
 
 test("a save without a connection is sent at once instead of waiting", async () => {
   const view = await mount();

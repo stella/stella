@@ -114,6 +114,7 @@ const FORMAT_SCOPE_EXCLUSION =
 const TABLE_CLASSIFICATIONS = {
   accountAuditLogs: FORMAT_SCOPE_EXCLUSION,
   accountDeletionEffectChunks: FORMAT_SCOPE_EXCLUSION,
+  accountDeletionRemainders: FORMAT_SCOPE_EXCLUSION,
   accountDeletionRequests: FORMAT_SCOPE_EXCLUSION,
   accountExports: FORMAT_SCOPE_EXCLUSION,
   actionCostCalls: FORMAT_SCOPE_EXCLUSION,
@@ -122,7 +123,9 @@ const TABLE_CLASSIFICATIONS = {
   agentSkillComments: FORMAT_SCOPE_EXCLUSION,
   agentSkillDraftFiles: FORMAT_SCOPE_EXCLUSION,
   agentSkillDrafts: FORMAT_SCOPE_EXCLUSION,
+  agentSkillLawCallDays: FORMAT_SCOPE_EXCLUSION,
   agentSkillLawJobs: FORMAT_SCOPE_EXCLUSION,
+  agentSkillLawMemberSettings: FORMAT_SCOPE_EXCLUSION,
   agentSkillOriginalCleanupRequests: FORMAT_SCOPE_EXCLUSION,
   agentSkillProposals: FORMAT_SCOPE_EXCLUSION,
   agentSkillResources: FORMAT_SCOPE_EXCLUSION,
@@ -132,6 +135,7 @@ const TABLE_CLASSIFICATIONS = {
   aiMemories: FORMAT_SCOPE_EXCLUSION,
   anonymizationAllowlistEntries: FORMAT_SCOPE_EXCLUSION,
   anonymizationBlacklistEntries: FORMAT_SCOPE_EXCLUSION,
+  chatRunOnUserChoices: FORMAT_SCOPE_EXCLUSION,
   citationStyleUserChoices: FORMAT_SCOPE_EXCLUSION,
   dictationVocabularyTerms: FORMAT_SCOPE_EXCLUSION,
   auditLogs: FORMAT_SCOPE_EXCLUSION,
@@ -212,6 +216,8 @@ const TABLE_CLASSIFICATIONS = {
   caseLawRankingSignalChanges: RESEARCH_CORPUS_EXCLUSION,
   caseLawDroppedCopies: RESEARCH_CORPUS_EXCLUSION,
   caseLawSavedStates: RESEARCH_CORPUS_EXCLUSION,
+  caseLawRereadRuns: RESEARCH_CORPUS_EXCLUSION,
+  caseLawRereadItems: RESEARCH_CORPUS_EXCLUSION,
   caseLawRawSweeps: RESEARCH_CORPUS_EXCLUSION,
   caseLawReconciliationItems: RESEARCH_CORPUS_EXCLUSION,
   caseLawReconciliationWalkPages: RESEARCH_CORPUS_EXCLUSION,
@@ -264,9 +270,11 @@ const TABLE_CLASSIFICATIONS = {
   chatSubagentRuns: FORMAT_SCOPE_EXCLUSION,
   chatThreadCompactions: FORMAT_SCOPE_EXCLUSION,
   chatThreadNames: FORMAT_SCOPE_EXCLUSION,
+  chatThreadPlaceholders: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchPreviewPassages: FORMAT_SCOPE_EXCLUSION,
   chatThreadReaderStates: FORMAT_SCOPE_EXCLUSION,
+  chatFileDocuments: FORMAT_SCOPE_EXCLUSION,
   chatThreadShares: FORMAT_SCOPE_EXCLUSION,
   chatThreads: FORMAT_SCOPE_EXCLUSION,
   chatToolGrants: FORMAT_SCOPE_EXCLUSION,
@@ -317,6 +325,7 @@ const TABLE_CLASSIFICATIONS = {
   desktopRunnerAppCalls: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerCommands: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerEvents: FORMAT_SCOPE_EXCLUSION,
+  desktopRunnerDocumentCalls: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerFolderRestores: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerRuns: FORMAT_SCOPE_EXCLUSION,
   desktopRunnerToolGrants: FORMAT_SCOPE_EXCLUSION,
@@ -371,6 +380,7 @@ const TABLE_CLASSIFICATIONS = {
   hostedCheckoutClaims: FORMAT_SCOPE_EXCLUSION,
   hostedCustomerErasures: FORMAT_SCOPE_EXCLUSION,
   hostedUsageWebhookEvents: FORMAT_SCOPE_EXCLUSION,
+  inboxItemMarks: FORMAT_SCOPE_EXCLUSION,
   infoSoudTrackedCases: FORMAT_SCOPE_EXCLUSION,
   invoiceLines: "included",
   invoicePayments: "included",
@@ -391,6 +401,9 @@ const TABLE_CLASSIFICATIONS = {
   legalListGenerationCandidates: FORMAT_SCOPE_EXCLUSION,
   legalListGenerationRuns: FORMAT_SCOPE_EXCLUSION,
   legalListGenerationSources: FORMAT_SCOPE_EXCLUSION,
+  commentMentions: FORMAT_SCOPE_EXCLUSION,
+  documentCommentMentions: FORMAT_SCOPE_EXCLUSION,
+  comments: FORMAT_SCOPE_EXCLUSION,
   legalListItemComments: FORMAT_SCOPE_EXCLUSION,
   legalListItemReviews: FORMAT_SCOPE_EXCLUSION,
   legalListItemSourceDecisions: LIST_REVIEW_EXCLUSION,
@@ -440,6 +453,7 @@ const TABLE_CLASSIFICATIONS = {
   mcpUserConnections: FORMAT_SCOPE_EXCLUSION,
   mcpWebHandoff: FORMAT_SCOPE_EXCLUSION,
   modelRunBudgets: FORMAT_SCOPE_EXCLUSION,
+  notificationMutes: FORMAT_SCOPE_EXCLUSION,
   notifications: FORMAT_SCOPE_EXCLUSION,
   numberSeries: FORMAT_SCOPE_EXCLUSION,
   numberSeriesAllocations: FORMAT_SCOPE_EXCLUSION,
@@ -460,6 +474,7 @@ const TABLE_CLASSIFICATIONS = {
   organizationProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   organizationSettings: FORMAT_SCOPE_EXCLUSION,
   outboundActions: FORMAT_SCOPE_EXCLUSION,
+  owedWork: FORMAT_SCOPE_EXCLUSION,
   pdfHiddenTextChecks: FORMAT_SCOPE_EXCLUSION,
   pdfSigningSessions: FORMAT_SCOPE_EXCLUSION,
   pendingUploads: FORMAT_SCOPE_EXCLUSION,
@@ -508,6 +523,7 @@ const TABLE_CLASSIFICATIONS = {
   sharepointOAuthState: FORMAT_SCOPE_EXCLUSION,
   sharepointPushAttempts: FORMAT_SCOPE_EXCLUSION,
   sharepointSyncConflicts: FORMAT_SCOPE_EXCLUSION,
+  sharepointWriteRuns: FORMAT_SCOPE_EXCLUSION,
   signalEvents: FORMAT_SCOPE_EXCLUSION,
   signals: FORMAT_SCOPE_EXCLUSION,
   aiExecutionRecords: FORMAT_SCOPE_EXCLUSION,
@@ -539,6 +555,8 @@ const TABLE_CLASSIFICATIONS = {
   timeTimerConfirmations: FORMAT_SCOPE_EXCLUSION,
   timeTimers: FORMAT_SCOPE_EXCLUSION,
   timerActivityDevices: FORMAT_SCOPE_EXCLUSION,
+  unsavedDocumentCopies:
+    "Private recovery drafts are visible only to their author, outside the organization archive.",
   usageAllocations: FORMAT_SCOPE_EXCLUSION,
   usageEntitlements: FORMAT_SCOPE_EXCLUSION,
   usageEvents: FORMAT_SCOPE_EXCLUSION,
@@ -714,6 +732,7 @@ type ArchiveRows = {
 const readArchiveRows = async (
   zip: ZipArchive,
   part: PartManifest,
+  userId: DataExportCompletenessFixture["userId"],
 ): Promise<ArchiveRows> => {
   const organization = required(
     part.organizationRecords,
@@ -767,6 +786,21 @@ const readArchiveRows = async (
   const versions = documents.flatMap((document) => document.versions);
   const fileRefs = versions.flatMap((version) => version.files);
   const clauses = organizationRows.clauses;
+  const attributedClause = required(
+    clauses.find((row) => row["title"] === "Categorized clause"),
+    "clause with an attributed edit",
+  );
+  expect(attributedClause).toMatchObject({
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: "2026-01-02T10:00:00.000Z",
+  });
+  const history = nestedRows([attributedClause], "versions");
+  expect(history.find((row) => row["version"] === -1)).toMatchObject({
+    kind: "autosave",
+    bodyUpdatedBy: userId,
+    bodyUpdatedAt: "2026-01-02T09:00:00.000Z",
+    body: [{ text: "Earlier working text" }],
+  });
   const templates = organizationRows.templates;
   const taskAssignees = nestedRows(taskRows, "assignees");
   const matterContacts = matters.flatMap(
@@ -1324,7 +1358,7 @@ describe("database-backed export archive completeness", () => {
       firstPlannedPart.matterIds.toSorted(),
     );
     const [archiveRows, databaseRows] = await Promise.all([
-      readArchiveRows(zip, part),
+      readArchiveRows(zip, part, activeFixture.userId),
       readDatabaseRows(testDb, activeFixture),
     ]);
     assertArchiveCompleteness({

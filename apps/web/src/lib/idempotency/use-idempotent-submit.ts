@@ -9,17 +9,27 @@ import { clientKeyedState } from "@/lib/account/query-client-state";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   createSubmitState,
+  datedRequest,
   runDatedSubmit,
   runSubmit,
 } from "@/lib/idempotency/idempotent-submit.logic";
 import type {
+  DatedSend,
   DatedSubmitRunOptions,
+  RepeatableSend,
+  SubmitDay,
   SubmitOptions,
   SubmitRunOptions,
+  TakesRequest,
 } from "@/lib/idempotency/idempotent-submit.logic";
+import { SubmissionFingerprint } from "@/lib/idempotency/submission-fingerprint";
+import type { FileFree } from "@/lib/idempotency/submission-fingerprint";
 import { createUuid } from "@/lib/uuid";
 
 export type IdempotentRequest = { headers: { "Idempotency-Key": string } };
+
+/** A submission that gets its key at once, so it holds no file to read. */
+type FileFreeSubmit<TBody> = SubmitOptions<TBody & FileFree<TBody>>;
 
 const newSubmitState = () => createSubmitState(createUuid);
 const sharedSubmitState = clientKeyedState(newSubmitState);
@@ -48,14 +58,39 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
   const state = submitState();
   const sentDays = useStore(state.sentDays);
   return {
-    prepare: <TBody>({ body, operation }: SubmitOptions<TBody>) =>
-      state.prepare({ body, operation: scopeOperation(operation) }).request,
-    run: async <TBody, TResult>({
+    /** Check whether the next attempt will reuse a request, without allocating a key. */
+    hasRequest: <TBody>({ body, operation }: FileFreeSubmit<TBody>) =>
+      state
+        .intentOf(scopeOperation(operation))
+        ?.has(SubmissionFingerprint.ofFileFree<TBody>(body).value) ?? false,
+    prepare: <TBody>({ body, operation }: FileFreeSubmit<TBody>) =>
+      state.prepare({
+        fingerprint: SubmissionFingerprint.ofFileFree<TBody>(body),
+        operation: scopeOperation(operation),
+      }).request,
+    /**
+     * The one request of a submission that is sent later or more than once.
+     * A body with unread files answers once they are read.
+     */
+    capture: ({
+      body,
+      operation,
+    }: SubmitOptions<unknown>):
+      IdempotentRequest | Promise<IdempotentRequest> => {
+      const scoped = scopeOperation(operation);
+      const prepare = (fingerprint: SubmissionFingerprint) =>
+        state.prepare({ fingerprint, operation: scoped }).request;
+      const read = SubmissionFingerprint.of(body);
+      return read instanceof Promise ? read.then(prepare) : prepare(read);
+    },
+    run: async <TBody, TResult, TSend extends RepeatableSend<TBody, TResult>>({
       body,
       operation,
       request,
       send,
-    }: SubmitRunOptions<TBody, TResult>) =>
+    }: SubmitRunOptions<TBody, TResult> & {
+      send: TSend & TakesRequest<TSend>;
+    }) =>
       await runSubmit({
         state,
         body,
@@ -68,12 +103,14 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
      * the picked one, or for an automatic day the one the same request was
      * first sent with while it is unconfirmed, and today otherwise.
      */
-    runDated: async <TBody, TResult>({
+    runDated: async <TBody, TResult, TSend extends DatedSend<TBody, TResult>>({
       body,
       day,
       operation,
       send,
-    }: DatedSubmitRunOptions<TBody, TResult>) =>
+    }: DatedSubmitRunOptions<TBody, TResult> & {
+      send: TSend & TakesRequest<TSend>;
+    }) =>
       await runDatedSubmit({
         state,
         body,
@@ -81,14 +118,21 @@ export const useIdempotentSubmit = (shared?: QueryKey) => {
         operation: scopeOperation(operation),
         send,
       }),
-    /**
-     * The day `runDated` keeps for this request while it is unconfirmed, or
-     * null when it would be sent with today. A form shows it as its date.
-     */
-    sentDay: <TBody>({ body, operation }: SubmitOptions<TBody>) =>
-      sentDays.get(
-        state.undatedRequest({ body, operation: scopeOperation(operation) }),
-      )?.day ?? null,
+    /** Only an unconfirmed request with the same body and day is a retry. */
+    sentDay: <TBody>({
+      body,
+      operation,
+      day,
+    }: FileFreeSubmit<TBody> & { day: SubmitDay }) => {
+      const match = datedRequest({
+        state,
+        day,
+        sentDays,
+        fingerprint: SubmissionFingerprint.ofFileFree<TBody>(body),
+        operation: scopeOperation(operation),
+      });
+      return match.unconfirmed ? match.sentDay : null;
+    },
     reset: state.reset,
   };
 };

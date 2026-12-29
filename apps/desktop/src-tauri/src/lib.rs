@@ -102,7 +102,11 @@ mod dictation_retype;
 mod dictation_sounds;
 mod dictation_spelling;
 #[cfg(dictation)]
+mod dictation_stall;
+#[cfg(dictation)]
 mod dictation_stream_format;
+#[cfg(test)]
+mod dictation_test_sounds;
 mod dictation_trace;
 mod dictation_voice_commands;
 mod dictation_words;
@@ -155,6 +159,7 @@ mod presence;
 mod proxy_notice;
 mod recording_cleanup;
 mod registry;
+mod remote_refusal;
 mod runner_protocol;
 mod server_answer;
 mod session_manager;

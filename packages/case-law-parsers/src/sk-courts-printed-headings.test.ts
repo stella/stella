@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { readPdfTextPages } from "@stll/case-law-parsers/court-pdf-text";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -93,41 +93,52 @@ const REASONS_HEADINGS = [
 ] as const;
 
 describe("numbered reasons", () => {
-  test("every number is the paragraph's own whatever type it is printed in", async () => {
-    await assertProperty(
-      "every number is the paragraph's own whatever type it is printed in",
-      fc.asyncProperty(
-        fc.constantFrom(...REASONS_HEADINGS),
-        fc.boolean(),
-        fc.array(fc.integer({ min: 1, max: 4 }), {
-          minLength: 3,
-          maxLength: 8,
-        }),
-        async (heading, boldNumber, lengths) => {
-          const paragraphs = lengths.map(paragraphLines);
-          const blocks = await blocksOf([
-            ...RULING,
-            { bold: heading },
-            ...paragraphs.flatMap(([first = "", ...rest], index) => {
-              const label = `${String(index + 1)}.`;
-              return [
-                boldNumber
-                  ? { bold: label, plain: first }
-                  : { plain: `${label} ${first}` },
-                ...rest.map((plain) => ({ plain })),
-              ];
-            }),
-          ]);
-          expect(paragraphsOf(blocks).slice(-paragraphs.length)).toEqual(
-            paragraphs.map((lines, index) => ({
-              number: index + 1,
-              text: lines.join(" "),
-            })),
-          );
-        },
-      ),
-    );
-  });
+  // Each run lays out and reads a PDF, so every printed form has its own test
+  // and its own time limit; the generated part is only the paragraph lengths.
+  test.each(
+    REASONS_HEADINGS.flatMap((heading) =>
+      (["bold", "plain"] as const).map((numberType) => ({
+        heading,
+        numberType,
+      })),
+    ),
+  )(
+    "every number is the paragraph's own: $numberType numbers under $heading",
+    async ({ heading, numberType }) => {
+      await assertProperty(
+        "every number is the paragraph's own: $numberType numbers under $heading",
+        fc.property(
+          fc.array(fc.integer({ min: 1, max: 4 }), {
+            minLength: 3,
+            maxLength: 8,
+          }),
+          async (lengths) => {
+            const paragraphs = lengths.map(paragraphLines);
+            const blocks = await blocksOf([
+              ...RULING,
+              { bold: heading },
+              ...paragraphs.flatMap(([first = "", ...rest], index) => {
+                const label = `${String(index + 1)}.`;
+                return [
+                  numberType === "bold"
+                    ? { bold: label, plain: first }
+                    : { plain: `${label} ${first}` },
+                  ...rest.map((plain) => ({ plain })),
+                ];
+              }),
+            ]);
+            expect(paragraphsOf(blocks).slice(-paragraphs.length)).toEqual(
+              paragraphs.map((lines, index) => ({
+                number: index + 1,
+                text: lines.join(" "),
+              })),
+            );
+          },
+        ),
+        { numRuns: 20 },
+      );
+    },
+  );
 
   test("the numbers a quotation of another decision prints stay in its text", async () => {
     const own = [1, 2, 3].map((number) => ({

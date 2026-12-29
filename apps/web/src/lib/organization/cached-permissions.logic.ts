@@ -9,11 +9,30 @@ import { newestCachedData } from "@/components/pending-cache-reads.logic";
 import { rootKeys } from "@/lib/account/auth-query-keys.logic";
 import { callerFeatureEnabled } from "@/lib/organization/feature-access/access.logic";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
+import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 import { organizationSettingsKeys } from "@/queries/organization-settings-keys.logic";
 
 const isRoleName = (value: unknown): value is OrganizationRoleName =>
   ORGANIZATION_ROLE_NAMES.some((name) => name === value);
+
+const cachedRole = (
+  queryClient: QueryClient,
+): OrganizationRoleName | undefined => {
+  const role = newestCachedData(
+    queryClient,
+    queryClient.getQueriesData<string>({
+      exact: true,
+      queryKey: rootKeys.role,
+    }),
+  );
+  return isRoleName(role) ? role : undefined;
+};
+
+/** Whether the role the cache already holds opens the organization's settings,
+ *  for a loading view; fails closed like `cachedRoleGrants`. */
+export const cachedManagementAccess = (queryClient: QueryClient): boolean =>
+  hasOrganizationManagementAccess(cachedRole(queryClient));
 
 /**
  * Whether the role the cache already holds grants `permissions`, for a
@@ -27,15 +46,9 @@ export const cachedRoleGrants = (
   queryClient: QueryClient,
   permissions: PermissionInput,
 ): boolean => {
-  const role = newestCachedData(
-    queryClient,
-    queryClient.getQueriesData<string>({
-      exact: true,
-      queryKey: rootKeys.role,
-    }),
-  );
+  const role = cachedRole(queryClient);
   return (
-    isRoleName(role) &&
+    role !== undefined &&
     memberHasPermissions({ role, billingAccess: false, permissions })
   );
 };
@@ -43,7 +56,7 @@ export const cachedRoleGrants = (
 // The cached session's caller (its member and active organization), read
 // structurally: the session read is the auth client's, which a loading view
 // does not load.
-const cachedSessionCaller = (
+export const cachedSessionCaller = (
   queryClient: QueryClient,
 ): { organizationId: string; userId: string } | undefined => {
   const session: unknown = newestCachedData(
@@ -77,6 +90,30 @@ const cachedSessionCaller = (
     : undefined;
 };
 
+// The active organization's settings as the cache holds them for the
+// signed-in member; another organization's never count.
+const cachedOrganizationSettings = (
+  queryClient: QueryClient,
+): OrganizationSettings | undefined => {
+  const caller = cachedSessionCaller(queryClient);
+  return caller === undefined
+    ? undefined
+    : newestCachedData(
+        queryClient,
+        queryClient.getQueriesData<OrganizationSettings>({
+          exact: true,
+          queryKey: organizationSettingsKeys.byCaller(caller),
+        }),
+      );
+};
+
+/** The countries the active organization practises in, for a loading view;
+ *  `undefined` while the cache does not hold them. */
+export const cachedPracticeJurisdictions = (
+  queryClient: QueryClient,
+): OrganizationSettings["practiceJurisdictions"] | undefined =>
+  cachedOrganizationSettings(queryClient)?.practiceJurisdictions;
+
 /**
  * Whether the active organization's settings, as the cache already holds them
  * for the signed-in member, admit a caller feature (named as
@@ -89,19 +126,8 @@ const cachedSessionCaller = (
 export const cachedCallerFeatureEnabled = (
   queryClient: QueryClient,
   feature: keyof typeof CALLER_FEATURE,
-): boolean => {
-  const caller = cachedSessionCaller(queryClient);
-  if (caller === undefined) {
-    return false;
-  }
-  return callerFeatureEnabled(
-    newestCachedData(
-      queryClient,
-      queryClient.getQueriesData<OrganizationSettings>({
-        exact: true,
-        queryKey: organizationSettingsKeys.byCaller(caller),
-      }),
-    ),
+): boolean =>
+  callerFeatureEnabled(
+    cachedOrganizationSettings(queryClient),
     CALLER_FEATURE[feature],
   );
-};

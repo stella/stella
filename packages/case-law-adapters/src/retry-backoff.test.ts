@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -395,11 +395,11 @@ describe("publisher throttling and transient failures", () => {
           random: () => 0.5,
         }),
       );
-      expect(cause).toBeInstanceOf(AdapterFetchError);
-      expect(cause).toMatchObject({
-        cause: timeout,
-        stopKind: "source_unreachable",
-      });
+      if (!(cause instanceof AdapterFetchError)) {
+        expect.unreachable("Exhausted attempts must fail as an adapter fetch");
+      }
+      expect(cause.cause).toBe(timeout);
+      expect(cause.stopKind).toBe("source_unreachable");
       expect(requests).toBe(6);
       expect(waits).toEqual([1000, 2000, 4000, 8000, 16_000]);
     });
@@ -445,7 +445,9 @@ describe("publisher throttling and transient failures", () => {
       random: () => 0.5,
     });
     expect(await rejectionOf(pending)).toBeInstanceOf(AdapterFetchError);
-    expect(await rejectionOf(pending)).toMatchObject({ cause: reason });
+    expect(await rejectionOf(pending)).toEqual(
+      expect.objectContaining({ cause: reason }),
+    );
     expect(requests).toBe(1);
   });
 });
@@ -461,8 +463,8 @@ describe("bounded full jitter and publisher minimum waits", () => {
     expect(delay(20, 0.999)).toBe(299_700);
   });
 
-  test("every wait honors a bounded Retry-After and total waits remain bounded", () => {
-    assertProperty(
+  test("every wait honors a bounded Retry-After and total waits remain bounded", async () => {
+    await assertProperty(
       "every wait honors a bounded Retry-After and total waits remain bounded",
       fc.property(
         fc.array(
@@ -495,8 +497,8 @@ describe("bounded full jitter and publisher minimum waits", () => {
     );
   });
 
-  test("without Retry-After every jittered wait remains within the exponential cap", () => {
-    assertProperty(
+  test("without Retry-After every jittered wait remains within the exponential cap", async () => {
+    await assertProperty(
       "without Retry-After every jittered wait remains within the exponential cap",
       fc.property(
         fc.integer({ min: 0, max: 40 }),

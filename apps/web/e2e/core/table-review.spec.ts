@@ -23,6 +23,7 @@ const AGENT_ANSWER = "Ninety days written notice to the registered office.";
 
 type EntityResponse = {
   fields: {
+    id: string;
     propertyId: string;
     content: { type: string; value?: string };
   }[];
@@ -85,14 +86,15 @@ test(
       },
     });
 
-    const readCellValue = async (entityId: string) => {
+    const readCell = async (entityId: string) => {
       const entity = await apiGet<EntityResponse>(
         request,
         `/entities/${matter.id}/entity/${entityId}`,
       );
-      const field = entity.fields.find(
-        ({ propertyId }) => propertyId === property.id,
-      );
+      return entity.fields.find(({ propertyId }) => propertyId === property.id);
+    };
+    const readCellValue = async (entityId: string) => {
+      const field = await readCell(entityId);
       return field?.content.type === "text" ? field.content.value : undefined;
     };
 
@@ -180,6 +182,8 @@ test(
       params: { workspaceId: matter.id },
       body: {
         entityId: third.entityId,
+        expectedFieldId:
+          (await readCell(third.entityId))?.id ?? panic("Missing third cell"),
         propertyId: property.id,
         content: { version: 1, type: "text", value: AGENT_ANSWER },
       },
@@ -284,5 +288,9 @@ test(
       firstRow.getByText(CORRECTED_ANSWER, { exact: true }),
       "manually corrected cell must survive a column rerun",
     ).toBeVisible(ready);
+    expect(
+      await readCellValue(first.entityId),
+      "the corrected answer is stored after the last reload",
+    ).toBe(CORRECTED_ANSWER);
   },
 );

@@ -1,6 +1,6 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   SHAREPOINT_REFUSAL_CODE,
@@ -63,6 +63,7 @@ const write = async (
   graph: FakeGraph,
   bytes: Uint8Array,
   fetch: typeof globalThis.fetch = graph.fetch,
+  signal: AbortSignal | null = null,
 ) =>
   await withOutboundTestFetch(fetch, async () =>
     uploadDriveItemContent({
@@ -71,6 +72,7 @@ const write = async (
       itemId: ITEM_ID,
       bytes,
       ifMatch: ORIGINAL.eTag,
+      signal,
     }),
   );
 
@@ -414,6 +416,65 @@ describe("writing a linked file to SharePoint", () => {
     expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(EDITED_ELSEWHERE.eTag);
   });
 
+  /** Stops the write as `fragment` is sent, before or after Graph takes it. */
+  const stoppedAt = async (
+    graph: FakeGraph,
+    { fragment, taken }: { fragment: number; taken: boolean },
+  ) => {
+    const stop = new AbortController();
+    let sent = 0;
+    const stopping: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        if (init?.method !== "PUT") {
+          return await graph.fetch(input, init);
+        }
+        sent += 1;
+        if (sent !== fragment) {
+          return await graph.fetch(input, init);
+        }
+        if (taken) {
+          await graph.fetch(input, init);
+        }
+        stop.abort();
+        stop.signal.throwIfAborted();
+        return panic("The aborted upload went on");
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    return await write(
+      graph,
+      fileOf(2 * UPLOAD_FRAGMENT_BYTES),
+      stopping,
+      stop.signal,
+    );
+  };
+
+  test("a write stopped before its last fragment sends no more and leaves the file as it was", async () => {
+    const graph = driveWith();
+
+    const result = await stoppedAt(graph, { fragment: 1, taken: true });
+
+    expect(failureOf(result)).toBe(UPLOAD_FAILURE.refused);
+    expect(fragmentRanges(graph)).toHaveLength(1);
+    expect(cancels(graph)).toHaveLength(1);
+    expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(ORIGINAL.eTag);
+  });
+
+  test.each([true, false])(
+    "a write stopped at its last fragment is unconfirmed (landed: %p)",
+    async (taken) => {
+      const graph = driveWith();
+
+      const result = await stoppedAt(graph, { fragment: 2, taken });
+
+      expect(failureOf(result)).toBe(UPLOAD_FAILURE.unconfirmed);
+      expect(graph.writes()).toBe(taken ? 1 : 0);
+    },
+  );
+
   test("an upload URL off Microsoft's file hosts is refused, and nothing is sent to it", async () => {
     const graph = driveWith();
     graph.setUploadOrigin("https://uploads.lease-archive.example");
@@ -533,7 +594,7 @@ describe("writing a linked file to SharePoint", () => {
   test("a write lands whole or not at all, and never sends the token off Graph", async () => {
     await assertProperty(
       "a write lands whole or not at all, and never sends the token off Graph",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...LENGTHS),
         fc.array(faultArbitrary, { maxLength: 4 }),
         async (length, faults) => {
@@ -600,6 +661,7 @@ const create = async (
       parentItemId,
       fileName: FILE_NAME,
       bytes,
+      signal: null,
     }),
   );
 

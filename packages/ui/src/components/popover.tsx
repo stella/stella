@@ -1,16 +1,21 @@
 "use client";
 
 import type * as React from "react";
-import type { ComponentProps } from "react";
+import { type ComponentProps, createContext, useContext } from "react";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
+import {
+  FIELD_TRIGGER_CLASS_NAME,
+  ROW_TRIGGER_CLASS_NAME,
+} from "../lib/field-trigger";
 import {
   OVERLAY_COLLISION_PADDING,
   OVERLAY_LAYER_CLASS_NAMES,
   type OverlayLayer,
 } from "../lib/overlay-layer";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
+import { POPOVER_SURFACE_CLASS_NAME } from "../lib/popover-surface";
 import {
   CONTENT_SIZED_POSITIONER_CLASS_NAME,
   IN_FLOW_POPUP_CLASS_NAME,
@@ -22,7 +27,23 @@ import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
 const PopoverCreateHandle = PopoverPrimitive.createHandle;
 
-const Popover = PopoverPrimitive.Root;
+/** Whether this popover's own surface is already around the content. */
+const PopoverSurfaceContext = createContext(false);
+
+const Popover: typeof PopoverPrimitive.Root = (props) => (
+  <PopoverSurfaceContext value={false}>
+    <PopoverPrimitive.Root {...props} />
+  </PopoverSurfaceContext>
+);
+
+const POPOVER_TRIGGER_CLASS_NAME = {
+  default: undefined,
+  caption: cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS),
+  field: FIELD_TRIGGER_CLASS_NAME,
+  row: ROW_TRIGGER_CLASS_NAME,
+} as const;
+
+type PopoverTriggerAppearance = keyof typeof POPOVER_TRIGGER_CLASS_NAME;
 
 function PopoverTrigger({
   appearance = "default",
@@ -30,13 +51,11 @@ function PopoverTrigger({
   tooltip,
   ...props
 }: PopoverPrimitive.Trigger.Props & {
-  appearance?: "default" | "caption";
+  /** `field`: the box of a form field that opens the popover. */
+  appearance?: PopoverTriggerAppearance;
   tooltip?: React.ReactNode;
 }) {
-  const appearanceClassName =
-    appearance === "caption"
-      ? cn(COMPOSER_PICKER_TRIGGER_CLASS, "relative", TOUCH_TARGET_CLASS)
-      : undefined;
+  const appearanceClassName = POPOVER_TRIGGER_CLASS_NAME[appearance];
   return renderTooltipTrigger({
     tooltip,
     trigger: (
@@ -67,7 +86,30 @@ const POPOVER_PADDING = {
 
 type PopoverPadding = keyof typeof POPOVER_PADDING;
 
-const PopoverPopup = ({
+type PopoverPopupProps = PopoverPrimitive.Popup.Props & {
+  padding?: PopoverPadding;
+  side?: PopoverPrimitive.Positioner.Props["side"];
+  align?: PopoverPrimitive.Positioner.Props["align"];
+  sideOffset?: PopoverPrimitive.Positioner.Props["sideOffset"];
+  alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"];
+  anchor?: PopoverPrimitive.Positioner.Props["anchor"];
+  layer?: OverlayLayer;
+  tooltipStyle?: boolean;
+};
+
+/**
+ * The popover's surface. A popover has one: a second `PopoverPopup` or
+ * `PopoverPanel` inside it adds only its content, because the primitive would
+ * register the popup as its own parent and never finish walking its children.
+ */
+const PopoverPopup = (props: PopoverPopupProps) =>
+  useContext(PopoverSurfaceContext) ? (
+    <PopoverSurfaceContext value>{props.children}</PopoverSurfaceContext>
+  ) : (
+    <PopoverSurface {...props} />
+  );
+
+const PopoverSurface = ({
   children,
   className,
   side = "bottom",
@@ -79,16 +121,7 @@ const PopoverPopup = ({
   anchor,
   layer = "default",
   ...props
-}: PopoverPrimitive.Popup.Props & {
-  padding?: PopoverPadding;
-  side?: PopoverPrimitive.Positioner.Props["side"];
-  align?: PopoverPrimitive.Positioner.Props["align"];
-  sideOffset?: PopoverPrimitive.Positioner.Props["sideOffset"];
-  alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"];
-  anchor?: PopoverPrimitive.Positioner.Props["anchor"];
-  layer?: OverlayLayer;
-  tooltipStyle?: boolean;
-}) => (
+}: PopoverPopupProps) => (
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Positioner
       align={align}
@@ -106,7 +139,8 @@ const PopoverPopup = ({
       <PopoverPrimitive.Popup
         className={cn(
           IN_FLOW_POPUP_CLASS_NAME,
-          "bg-popover text-popover-foreground flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-lg border shadow-lg/5 transition-[width,height,scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+          POPOVER_SURFACE_CLASS_NAME,
+          "flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) transition-[width,height,scale,opacity] data-starting-style:opacity-0",
           ANCHORED_POPUP_MOTION.enter,
           tooltipStyle &&
             "w-fit rounded-md text-xs text-balance shadow-md/5 before:rounded-[calc(var(--radius-md)-1px)]",
@@ -127,7 +161,7 @@ const PopoverPopup = ({
           )}
           data-slot="popover-viewport"
         >
-          {children}
+          <PopoverSurfaceContext value>{children}</PopoverSurfaceContext>
         </PopoverPrimitive.Viewport>
       </PopoverPrimitive.Popup>
     </PopoverPrimitive.Positioner>

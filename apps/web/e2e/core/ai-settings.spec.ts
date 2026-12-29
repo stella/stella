@@ -1,11 +1,16 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
-import { apiGet } from "../helpers/api";
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
+import { apiGet, apiPost } from "../helpers/api";
 import { test } from "../helpers/own-organization-test";
+import { apiAnswer } from "../helpers/people";
+import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { CORE_WORKFLOW } from "./workflows";
+
+const { lawSuggestions } = messages.settings.organization;
 
 const PROTECTED_TERM = "Kestrel Holdings";
 const VERIFIED_REPLY = "Anonymized request verified with no protected name.";
@@ -16,12 +21,42 @@ test(
   async ({ page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 
+    // Law suggestions need the organization's own AI key, or members'
+    // computers: without either the switch says so and the server refuses to
+    // turn it on.
+    await apiPost(request, "/organization-settings/desktop-ai-actions", {
+      policy: "off",
+    });
+    await page.goto("/settings/organization/models", { waitUntil: "commit" });
+    const lawSwitch = page.getByRole("switch", { name: lawSuggestions.title });
+    await expect(lawSwitch).toBeVisible(ready);
+    await expect(lawSwitch).toBeDisabled();
+    await expect(
+      page.getByText(lawSuggestions.unavailable, { exact: true }),
+    ).toBeVisible();
+    expectRefused({
+      call: "turning on law suggestions without a key or computers",
+      answer: await apiAnswer(request, {
+        method: "POST",
+        path: "/organization-settings/law-suggestions",
+        data: { enabled: true },
+      }),
+      status: 403,
+    });
+    const aiConfig = await apiGet<
+      ApiOk<"v1/organization-settings/ai-config", "get">
+    >(request, "/organization-settings/ai-config");
+    expect(aiConfig.lawSuggestions).toEqual({
+      enabled: false,
+      available: false,
+      writer: null,
+      usedUpToday: null,
+    });
+
     await page.goto("/settings/organization/anonymization", {
       waitUntil: "commit",
     });
-    const termInput = page.getByPlaceholder(
-      "Term to always mask (e.g. team name)",
-    );
+    const termInput = page.getByPlaceholder("Name or word", { exact: true });
     await expect(termInput).toBeVisible(ready);
     await termInput.fill(PROTECTED_TERM);
     await page.getByRole("button", { name: "Add", exact: true }).click(ready);

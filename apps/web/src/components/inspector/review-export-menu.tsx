@@ -184,7 +184,7 @@ export const ReviewExportMenu = ({
               aria-label={t("clauses.export")}
               disabled={pending !== null}
               disabledReason={t("inspector.review.export.exporting")}
-              size="icon-xs"
+              size="icon-sm"
               title={t("clauses.export")}
               variant="ghost"
             />
@@ -193,8 +193,7 @@ export const ReviewExportMenu = ({
               aria-busy={pending !== null}
               disabled={pending !== null}
               disabledReason={t("inspector.review.export.exporting")}
-              size="xs"
-              variant="outline"
+              size="sm"
             />
           )
         }

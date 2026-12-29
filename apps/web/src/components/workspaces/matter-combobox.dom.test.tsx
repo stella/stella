@@ -154,6 +154,7 @@ const openCombobox = (
               createdAt: updatedAt,
               decision: null,
               id: `thread-${workspaceId}`,
+              hasSentMessages: true,
               origin: "original" as const,
               pinState: "unpinned" as const,
               readState: "read" as const,

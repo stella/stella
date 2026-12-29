@@ -25,10 +25,12 @@ const completeEntity = (
   const totalKey = arg(args, 5);
   const transitionalCompletedKey = arg(args, 6);
   const setModeKey = arg(args, 7);
-  const activeRequestId = arg(args, 8);
-  const transitionalRunningLockValue = arg(args, 9);
-  const entityId = arg(args, 10);
-  const runStateTtlSec = Number(arg(args, 11));
+  const readVersionsKey = arg(args, 8);
+  const activeRequestId = arg(args, 9);
+  const transitionalRunningLockValue = arg(args, 10);
+  const entityId = arg(args, 11);
+  const runStateTtlSec = Number(arg(args, 12));
+  const readVersionId = arg(args, 13);
 
   if (
     state.strings.get(requestIdKey) !== activeRequestId ||
@@ -46,6 +48,12 @@ const completeEntity = (
   completed.add(entityId);
   state.sets.set(completedEntitiesKey, completed);
   state.ttlSec.set(completedEntitiesKey, runStateTtlSec);
+  if (readVersionId !== "") {
+    const readVersions = state.sets.get(readVersionsKey) ?? new Set<string>();
+    readVersions.add(readVersionId);
+    state.sets.set(readVersionsKey, readVersions);
+    state.ttlSec.set(readVersionsKey, runStateTtlSec);
+  }
   let completedCount = completed.size;
   if (state.strings.has(setModeKey)) {
     state.ttlSec.set(setModeKey, runStateTtlSec);

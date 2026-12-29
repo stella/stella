@@ -22,6 +22,8 @@ import type { TimerActivityProps } from "@stll/api-contract/timer-activity";
 
 import { LIVE_ACTIVITIES } from "@/env";
 
+export { addPushToStartTokenListener } from "expo-widgets";
+
 /**
  * A running timer on the Lock Screen and in the Dynamic Island, as t3code
  * shows a working agent: what is being timed, its matter, and the clock,

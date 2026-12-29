@@ -39,9 +39,6 @@ export const AGENT_CLAIM_CODE_MAX_LENGTH = 32;
  */
 export const TIME_ENTRIES_APPROVAL_BATCH_MAX = 200;
 
-/** Max input documents a single flow run may be launched against. */
-export const FLOW_RUN_INPUT_ENTITIES_MAX = 50;
-
 /**
  * Zero-based list nesting levels a clause paragraph's numbering may carry.
  * OOXML numbering defines nine levels (`w:ilvl` 0..8). The API rejects a level

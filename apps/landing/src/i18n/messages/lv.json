@@ -165,7 +165,7 @@
           "title": "Lasa jūsu failus"
         },
         "2": {
-          "body": "Piekļūstiet uzņēmumu reģistriem un citiem pievienotajiem avotiem, nepametot sarunu.",
+          "body": "Piekļūstiet uzņēmumu reģistriem un citiem pievienotajiem avotiem, nepametot tērzēšanu.",
           "title": "Pievienotie rīki"
         },
         "3": {
@@ -190,7 +190,7 @@
           "question": "Vai AI aģents rīkojas patstāvīgi?"
         },
         "1": {
-          "answer": "Ar prasmēm (atkārtoti izmantojamām instrukcijām un rīkiem) un ar MCP saderīgiem ārējiem savienotājiem. Abi paplašina to, ko AI aģents var sasniegt, nemainot pašu sarunu.",
+          "answer": "Ar prasmēm (atkārtoti izmantojamām instrukcijām un rīkiem) un ar MCP saderīgiem ārējiem savienotājiem. Abi paplašina to, ko AI aģents var sasniegt, nemainot pašu tērzēšanu.",
           "question": "Kā pievienot jaunas iespējas?"
         },
         "2": {
@@ -207,7 +207,7 @@
       "sections": {
         "0": {
           "bullets": {
-            "0": "Sarunājieties par lietām, dokumentiem un kontaktiem vienā sarunā",
+            "0": "Lietas, dokumenti un kontakti vienā tērzēšanā",
             "1": "Ienesiet uzņēmumu un reģistru datus tajā pašā pavedienā",
             "2": "Nododiet tabulāro pārskatīšanu AI aģentam papildu jautājumiem"
           },
@@ -225,7 +225,7 @@
           "bullets": {
             "0": "Prasmes ir instrukcijas un rīki, ko izmantot dažādās lietās",
             "1": "Ārējie savienotāji ir saderīgi ar MCP, tāpēc AI aģents sasniedz vairāk rīku",
-            "2": "Pievienojiet iespējas, nemainot sarunas darbību"
+            "2": "Pievienojiet iespējas, nemainot tērzēšanas darbību"
           },
           "heading": "Paplašiniet to ar prasmēm un savienotājiem"
         }
@@ -252,15 +252,15 @@
           "title": "Identificējošā informācija paliek ārpusē"
         },
         "1": {
-          "body": "Darbojas tieši sarunā un dokumentu pārskatīšanā, nevis atsevišķā rīkā.",
+          "body": "Darbojas tieši tērzēšanā un dokumentu pārskatīšanā, nevis atsevišķā rīkā.",
           "title": "Darbojas tērzēšanā un pārskatīšanā"
         },
         "2": {
-          "body": "Pievienojiet savas organizācijas terminus un vārdu sarakstus, lai jums svarīgie vārdi vienmēr tiktu atrasti.",
+          "body": "Pievienojiet vārdus un nosaukumus, lai stella tos vienmēr meklētu.",
           "title": "Ar jūsu pašu terminiem"
         },
         "3": {
-          "body": "Parāda aizklāto dokumentu kontekstā, tāpēc jūs apstiprināt, kas atstāj lietu.",
+          "body": "Anonimizēto dokumentu varat pārskatīt pirms nosūtīšanas. Precizitāte nav simtprocentīga.",
           "title": "Rezultāts, ko varat pārbaudīt"
         }
       },
@@ -877,10 +877,10 @@
     "controlBody": "stella ir <gh>atvērtā pirmkoda</gh> juridiskā programmatūra, ko varat izvietot savā infrastruktūrā: pārbaudiet kodu, darbiniet to pēc saviem noteikumiem un eksportējiet visu standarta formātos.",
     "controlTitle": "Tehnoloģija paliek jūsu rokās.",
     "dataBody": "Lasiet Čehijas tiesu praksi ar AI piezīmēm par tiesību jautājumiem, izcēlumiem, pasvītrojumiem, jurista komentāriem un atbildēm ar atsaucēm uz avotiem. Meklējiet uzņēmumus pievienotajos oficiālajos reģistros un atsaucieties uz avotiem no lietas.",
-    "dataConstitutionalAlt": "Čehijas Konstitucionālās tiesas nolēmums IV.ÚS 1394/24 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un sarunu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
+    "dataConstitutionalAlt": "Čehijas Konstitucionālās tiesas nolēmums IV.ÚS 1394/24 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un tērzēšanu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
     "dataEyebrow": "Juridiskie dati",
-    "dataMainAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 59/2022 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un sarunu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
-    "dataSupremeAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 1525/2025 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un sarunu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
+    "dataMainAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 59/2022 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un tērzēšanu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
+    "dataSupremeAlt": "Čehijas Augstākās tiesas nolēmums 27 Cdo 1525/2025 ar numurētām rindkopām, AI piezīmi par tiesību jautājumu, izcēlumu, pasvītrojumu, jurista komentāru un tērzēšanu ar diviem jautājumiem un atbildēm ar atsaucēm uz avotiem.",
     "dataTitle": "Tiesu prakse un reģistri pa rokai.",
     "exploreAgent": "Iepazīt AI aģentu",
     "exploreAnonymization": "Iepazīt anonimizāciju",

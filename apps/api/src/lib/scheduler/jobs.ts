@@ -12,7 +12,6 @@ import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/coverage-refresh-interval";
 import { SOURCE_ARRIVALS_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/source-arrivals-window";
-import type { AggregateIdentities } from "@/api/lib/db/aggregate-lock-entries/identities.gen";
 import type { ScheduledJobReads } from "@/api/lib/db/read-budgets";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { resolveEmailEvents } from "@/api/lib/email/deliverability-config";
@@ -29,12 +28,11 @@ import {
   SCHEDULER_BACKFILL_IDS,
   SCHEDULER_REPAIR_BACKFILL_IDS,
 } from "@/api/lib/scheduler/backfill-config";
-import { RECONCILE_FLOW_SCHEDULES_TASK } from "@/api/lib/scheduler/flow-schedule-identity";
-import { reconcileFlowSchedule } from "@/api/lib/scheduler/reconcile-flow-schedule";
 import type { RegisteredSchedulerTaskName } from "@/api/lib/scheduler/registry";
 import { RETIRED_SCHEDULER_TASK_NAMES } from "@/api/lib/scheduler/retired-tasks";
 import type { RetiredSchedulerTaskName } from "@/api/lib/scheduler/retired-tasks";
 import { computeNextRunAt, sameSchedule } from "@/api/lib/scheduler/schedule";
+import { FINISH_ACCOUNT_DELETIONS_TASK } from "@/api/lib/scheduler/tasks/account-deletion-finish";
 import { SWEEP_ACTION_COSTS_TASK } from "@/api/lib/scheduler/tasks/action-cost-retention";
 import { BACKFILL_AGENT_CLIENT_STORAGE_TASK } from "@/api/lib/scheduler/tasks/agent-client-storage-backfill";
 import { CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK } from "@/api/lib/scheduler/tasks/agent-skill-original-cleanup";
@@ -91,7 +89,10 @@ import { RECONCILE_DOCUMENT_REVIEW_RUNS_TASK } from "@/api/lib/scheduler/tasks/d
 import { RECEIVE_EMAIL_DELIVERABILITY_TASK } from "@/api/lib/scheduler/tasks/email-deliverability-receive";
 import { SWEEP_FILE_COMPARISON_UPLOADS_TASK } from "@/api/lib/scheduler/tasks/file-comparison-sweep";
 import { REPAIR_FILE_DERIVATIVES_TASK } from "@/api/lib/scheduler/tasks/file-derivative-repair";
-import { RECONCILE_FLOW_RUN_ORPHANS_TASK } from "@/api/lib/scheduler/tasks/flow-run-orphan-reconcile";
+import {
+  BACKFILL_HELD_UPLOADS_TASK,
+  HELD_UPLOAD_BACKFILL_DELAY_MS,
+} from "@/api/lib/scheduler/tasks/held-upload-backfill";
 import { ERASE_HOSTED_CUSTOMERS_TASK } from "@/api/lib/scheduler/tasks/hosted-customer-erasure";
 import { REDACT_HOSTED_USAGE_WEBHOOK_EVENTS_TASK } from "@/api/lib/scheduler/tasks/hosted-usage-webhook-retention";
 import { RECEIVE_INBOUND_MAIL_TASK } from "@/api/lib/scheduler/tasks/inbound-mail-receive";
@@ -106,6 +107,7 @@ import { MEMORY_CURATOR_TASK } from "@/api/lib/scheduler/tasks/memory-curator";
 import { MEMORY_EXTRACTOR_TASK } from "@/api/lib/scheduler/tasks/memory-extractor";
 import { RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK } from "@/api/lib/scheduler/tasks/organization-access-state-reconcile";
 import { RECONCILE_ORGANIZATION_FILE_RESERVATIONS_TASK } from "@/api/lib/scheduler/tasks/organization-file-reservation-reconcile";
+import { RUN_OWED_WORK_TASK } from "@/api/lib/scheduler/tasks/owed-work";
 import { REFRESH_REFERENCE_RATES_TASK } from "@/api/lib/scheduler/tasks/reference-rates-refresh";
 import { SWEEP_REGISTRATIONS_TASK } from "@/api/lib/scheduler/tasks/registration-retention";
 import { RECONCILE_REPORT_EXPORTS_TASK } from "@/api/lib/scheduler/tasks/report-export-reconcile";
@@ -122,6 +124,7 @@ import {
   SHAREPOINT_SYNC_POLL,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import { RECONCILE_SHAREPOINT_WRITE_RUNS_TASK } from "@/api/lib/scheduler/tasks/sharepoint-write-run-reconcile";
 import { RECONCILE_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
 import { SWEEP_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-retention";
 import { SKILL_LAW_WATCH_TASK } from "@/api/lib/scheduler/tasks/skill-law-watch";
@@ -150,18 +153,26 @@ type SchedulerJobDefinition = {
    * When a job's row is first created. `after-interval` (the default) waits
    * one full interval; `on-registration` is due at once, for a job whose
    * output readers depend on (a snapshot) and which must not leave a fresh
-   * deployment without it for a whole interval. Either way the runner's claim
-   * decides which replica runs it, so only one does.
+   * deployment without it for a whole interval; `afterMs` waits that long, for
+   * a job that must outwait a rollout. Either way the runner's claim decides
+   * which replica runs it, so only one does.
    */
-  firstRun?: "after-interval" | "on-registration";
+  firstRun?: "after-interval" | "on-registration" | { afterMs: number };
 };
 
 /** The `nextRunAt` a job row is created with. */
 export const initialNextRunAt = (
-  { firstRun = "after-interval", schedule }: SchedulerJobDefinition,
+  {
+    firstRun = "after-interval",
+    schedule,
+  }: Pick<SchedulerJobDefinition, "firstRun" | "schedule">,
   now: Date,
-): Date =>
-  firstRun === "on-registration" ? now : computeNextRunAt(schedule, now);
+): Date => {
+  if (typeof firstRun === "object") {
+    return new Date(now.getTime() + firstRun.afterMs);
+  }
+  return firstRun === "on-registration" ? now : computeNextRunAt(schedule, now);
+};
 
 /**
  * Ends every pause beyond the 72-hour maximum at the maximum and clears a
@@ -259,18 +270,9 @@ export const upsertSchedulerJob = async (
     });
 };
 
-/** Reconcile one committed definition without exposing the scheduler connection. */
-export const reconcileCommittedFlowSchedule = async (
-  identity: AggregateIdentities["definition"],
-): Promise<void> =>
-  await reconcileFlowSchedule(identity, {
-    database: rootDb,
-    upsert: upsertSchedulerJob,
-  });
-
 type OneShotSchedulerJob = Pick<
   SchedulerJobDefinition,
-  "description" | "id" | "payload" | "schedule"
+  "description" | "firstRun" | "id" | "payload" | "schedule"
 > & { task: string; replaces?: readonly string[] };
 
 /**
@@ -282,6 +284,7 @@ type OneShotSchedulerJob = Pick<
  */
 export const ensureOneShotSchedulerJob = async ({
   description,
+  firstRun,
   id,
   payload = null,
   replaces,
@@ -292,7 +295,10 @@ export const ensureOneShotSchedulerJob = async ({
     description,
     enabled: true,
     id,
-    nextRunAt: computeNextRunAt(schedule),
+    nextRunAt: initialNextRunAt(
+      { schedule, ...(firstRun !== undefined && { firstRun }) },
+      new Date(),
+    ),
     payload,
     schedule,
     task,
@@ -830,6 +836,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     enabled: true,
     id: "agentSkills.watchLawChanges.minutely",
     mode: "recurring",
+    payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 60_000 },
     task: SKILL_LAW_WATCH_TASK,
     reads: { budget: "scheduled.agentSkills.watchLawChanges" },
@@ -862,23 +869,6 @@ export const DECLARED_SCHEDULER_JOBS = [
     reads: "unmeasured",
   },
   {
-    description: "Re-enqueue flow-run steps no queued job owns anymore",
-    id: "flows.reconcileOrphanRuns.fiveMinute",
-    mode: "recurring",
-    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
-    task: RECONCILE_FLOW_RUN_ORPHANS_TASK,
-    reads: "unmeasured",
-  },
-  {
-    description: "Bring every flow's schedule in line with the flow",
-    id: "flows.reconcileSchedules.fifteenMinute",
-    mode: "recurring",
-    payloadUpdate: "preserve",
-    schedule: { type: "interval", everyMs: 15 * 60 * 1000 },
-    task: RECONCILE_FLOW_SCHEDULES_TASK,
-    reads: { budget: "scheduled.flows.reconcileSchedules" },
-  },
-  {
     description: "Re-drive file derivatives no queued job owns anymore",
     id: "files.repairDerivatives.fiveMinute",
     mode: "recurring",
@@ -886,6 +876,25 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: REPAIR_FILE_DERIVATIVES_TASK,
     reads: "unmeasured",
+  },
+  {
+    description: "Do the work committed writes still owe",
+    id: "owedWork.run.minute",
+    mode: "recurring",
+    payloadUpdate: "preserve",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: RUN_OWED_WORK_TASK,
+    reads: { budget: "scheduled.owedWork.run" },
+  },
+  {
+    description: "Owe the keeping of uploads already open in held matters",
+    id: SCHEDULER_BACKFILL_IDS.heldUploads,
+    mode: "oneShot",
+    payloadUpdate: "preserve",
+    firstRun: { afterMs: HELD_UPLOAD_BACKFILL_DELAY_MS },
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
+    task: BACKFILL_HELD_UPLOADS_TASK,
+    reads: "load-governed",
   },
   {
     description: "End chat turns whose owner stopped renewing its lease",
@@ -1003,6 +1012,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
     task: FINISH_MATTER_DELETIONS_TASK,
     reads: { budget: "scheduled.legalHolds.finishMatterDeletions" },
+  },
+  {
+    description:
+      "Delete the content of deleted accounts that no legal hold retains any more",
+    id: "legalHolds.finishAccountDeletions.hourly",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    task: FINISH_ACCOUNT_DELETIONS_TASK,
+    reads: { budget: "scheduled.legalHolds.finishAccountDeletions" },
   },
   {
     description:
@@ -1220,6 +1238,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     },
     task: SHAREPOINT_SYNC_POLL_TASK,
     reads: { budget: "scheduled.sharepoint.syncPoll" },
+  },
+  {
+    description:
+      "Close writes to SharePoint that lost their worker, re-drive the ones no queued job owns anymore, and delete ended ones past their retention",
+    id: "sharepoint.reconcileWriteRuns.fiveMinute",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
+    task: RECONCILE_SHAREPOINT_WRITE_RUNS_TASK,
+    reads: { budget: "scheduled.sharepoint.reconcileWriteRuns" },
   },
   {
     description:

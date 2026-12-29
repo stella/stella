@@ -6,7 +6,7 @@ One line per column: `table.column  builder  flags  file:line  first sentence of
 
 ## security_email_log · `securityEmailLog` · security-email-log.ts:25 · rls
 
-Metadata-only log of security emails Stella dispatched for an account holder, so the user can independently verify in Settings › Security whether a security em…
+Metadata-only log of security emails Stella dispatched for an account holder, so the user can independently verify in Settings › Sign-in whether a security ema…
 
 ```text
 security_email_log.id                   text         pk,not null       security-email-log.ts:28

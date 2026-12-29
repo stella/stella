@@ -32,6 +32,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { analysisSentinel } from "@/api/lib/case-law/stored-analysis";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import type { sendRecordedCorpusDeletes } from "@/api/lib/legal-search/corpus-address-holds";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
@@ -118,6 +119,7 @@ const rowOf = async (documentId: string) => {
     await db
       .select({
         id: caseLawDecisions.id,
+        analysis: caseLawDecisions.analysis,
         fulltext: caseLawDecisions.fulltext,
         textS3Key: caseLawDecisions.textS3Key,
         textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
@@ -318,6 +320,15 @@ test("corpus pointers moved between the mark and the emptying are kept", async (
 
 test("the row is emptied and its object held before the delete is sent", async () => {
   const stored = await storedWithObject("emptying-3");
+  await db
+    .update(caseLawDecisions)
+    .set({
+      analysis: analysisSentinel(
+        "f".repeat(64),
+        new Date("2026-09-01T12:00:00.000Z"),
+      ),
+    })
+    .where(eq(caseLawDecisions.id, stored.id));
   const seen: unknown[] = [];
 
   const withdrawal = await withdrawWith(stored.id, {
@@ -334,6 +345,7 @@ test("the row is emptied and its object held before the delete is sent", async (
   });
   expect(seen).toEqual([{ textS3Key: null, held: [stored.key] }]);
   const row = await rowOf("emptying-3");
+  expect(row.analysis).toBeNull();
   expect(row.textWithdrawnAt).not.toBeNull();
   expect(row.textS3Key).toBeNull();
 });

@@ -4,7 +4,12 @@ import type { ReactNode, RefObject } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import {
+  RESOURCE_TYPE,
+  resourceSetUpdatedRealtimeEvent,
+} from "@stll/api-contract";
 import { DOCUMENT_OCR_AVAILABILITY } from "@stll/api-contract/document-ocr-availability";
+import { READER_ANNOTATION_VISIBILITIES } from "@stll/api-contract/legal-reader-annotations";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type {
@@ -49,6 +54,10 @@ const { documentAnnotationsOptions } =
   await import("@/components/pdf/annotations/document-annotations-query");
 const { useDocumentMarks } =
   await import("@/components/pdf/annotations/use-document-marks");
+const { getWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-realtime");
+const { applyWorkspaceRealtimeQueryActions } =
+  await import("@/lib/workspace-sse");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 
@@ -191,7 +200,6 @@ const libpdfPage = (text: string) => ({
   ),
   sha256: "page-digest",
   text,
-  lineOrder: null,
 });
 
 test("a selection in the text layer becomes offsets into the page's extracted text", async () => {
@@ -271,7 +279,7 @@ test("the selection bar hands a highlight or a comment on the passage to the mar
     );
 
   await select();
-  fireEvent.click(await view.findByRole("button", { name: "Green" }));
+  fireEvent.click(await view.findByRole("button", { name: "Teal" }));
   expect(highlights.map(({ color }) => color)).toEqual(["green"]);
   expect(highlights.at(0)?.passage.layers.map((layer) => layer.text)).toEqual([
     `${LINE_ONE}\n${LINE_TWO}`,
@@ -413,6 +421,81 @@ test("a PDF comment keeps its panel and passage until the write succeeds", async
   });
   expect(closed).toBe(1);
 });
+
+test.each([...READER_ANNOTATION_VISIBILITIES])(
+  "a PDF draft can stay private after the other comment becomes %s",
+  async (visibility) => {
+    const mark = markOn({ groupId: "private-group" });
+    const detached = markOn({
+      id: toSafeId<"legalReaderAnnotation">("lost-page"),
+      pageNumber: 2,
+      groupId: mark.groupId,
+      body: null,
+      placement: { type: "detached", reason: DETACHED_REASON.textChanged },
+    });
+    const created: unknown[] = [];
+    const updates: unknown[] = [];
+    const panel = (current: DocumentMark) => (
+      <Providers>
+        <DocumentMarksPanel
+          activeId={null}
+          composing={null}
+          onActivate={() => undefined}
+          onClose={() => undefined}
+          onComposed={() => undefined}
+          marks={{
+            available: true,
+            marks: [current, detached],
+            create: async (input) => created.push(input),
+            update: async (input) => updates.push(input),
+            remove: async () => undefined,
+            locate: async () => ({ type: "located" as const, spans: [] }),
+          }}
+        />
+      </Providers>
+    );
+    const view = render(panel(mark));
+    fireEvent.click(
+      view.getByRole("button", {
+        name: messages.legalReader.annotations.editComment,
+      }),
+    );
+    fireEvent.change(
+      view.getByRole("textbox", { name: messages.folio.comment }),
+      { target: { value: "Private copy" } },
+    );
+    view.rerender(
+      panel({
+        ...mark,
+        visibility,
+        body: "Later",
+        updatedAt: "2026-10-20T09:05:00.000Z",
+      }),
+    );
+    expect(
+      view.queryByRole("button", { name: messages.clauses.keepMyText }),
+    ).toBeNull();
+    if (visibility === "shared") {
+      expect(view.getByRole("alert").textContent).toContain(
+        messages.clauses.commentNowMatter,
+      );
+      expect(
+        view.getByRole("button", { name: messages.clauses.keepAndShare }),
+      ).toBeTruthy();
+    }
+    fireEvent.click(
+      view.getByRole("button", { name: messages.clauses.savePrivateComment }),
+    );
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({
+      kind: "comment",
+      body: "Private copy",
+      visibility: "private",
+      spans: [{ pageNumber: mark.pageNumber, quote: mark.quote }],
+    });
+    expect(updates).toHaveLength(0);
+  },
+);
 
 test("a placed mark is drawn on its page, a detached one is listed with its quote, and the author removes a comment", async () => {
   const placed = markOn({});
@@ -695,6 +778,65 @@ const StoredMarks = ({ surface }: { surface: MarkSurface }) => {
     </>
   );
 };
+
+test.each(MARK_SURFACES)(
+  "a mark shared elsewhere appears on the $surface while the file is open",
+  async ({ surface }) => {
+    const { placement: _placement, ...row } = markOn({
+      fieldId: DOCUMENT.fieldId,
+      id: toSafeId<"legalReaderAnnotation">(
+        "0199a3c4-5b6d-7e8f-9a0b-000000001005",
+      ),
+    });
+    const methods: string[] = [];
+    spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          methods.push(new Request(input, init).method);
+          return Response.json({ items: [row], limit: 100, nextCursor: null });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const client = new QueryClient();
+    client.setQueryData(
+      documentAnnotationsOptions({
+        ...DOCUMENT,
+        viewer: {
+          organizationId: READER.activeOrganizationId,
+          userId: READER.id,
+        },
+      }).queryKey,
+      [],
+    );
+    const view = render(
+      <Providers client={client}>
+        <AuthenticatedUserProvider user={READER}>
+          <StoredMarks surface={surface} />
+        </AuthenticatedUserProvider>
+      </Providers>,
+    );
+    expect(
+      view.queryByRole("button", { name: messages.common.delete }) === null,
+    ).toBe(true);
+    act(() => {
+      applyWorkspaceRealtimeQueryActions(
+        client,
+        getWorkspaceRealtimeQueryActions(
+          resourceSetUpdatedRealtimeEvent(
+            RESOURCE_TYPE.LEGAL_READER_ANNOTATION,
+          ),
+          { queryClient: client, workspaceId: DOCUMENT.workspaceId },
+        ),
+      );
+    });
+    expect(
+      await view.findByRole("button", { name: messages.common.delete }),
+    ).toBeTruthy();
+    expect(methods).toEqual(["GET"]);
+    client.clear();
+  },
+);
 
 test.each(MARK_SURFACES)(
   "a comment whose delete failed is back on the $surface, with a message that says so",

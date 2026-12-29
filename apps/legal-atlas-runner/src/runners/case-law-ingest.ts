@@ -284,6 +284,8 @@ const CADENCE_ENTRY_MESSAGE = {
   [CYCLE_CADENCE.CAUGHT_UP]: "Caught up; switching to daily polling",
   [CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF]:
     "Re-fetching stored decisions without writing any; switching to hourly polling",
+  [CYCLE_CADENCE.WALK_RESTART]:
+    "Read the rolling window to its end; waiting before the next pass",
 } as const satisfies Record<CycleCadence, string>;
 
 // Liveness watchdog. A self-scheduling timer measures how late it fires

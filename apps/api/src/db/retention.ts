@@ -20,7 +20,11 @@ export const TABLE_RETENTION = {
   },
   time_timers: {
     boundedBy:
-      "Member timers are removed on confirmation or discard and cascade-deleted with the account or organization.",
+      "Member timers are removed on confirmation or discard, or when the member leaves, and cascade-deleted with the account or organization.",
+  },
+  time_timer_confirmations: {
+    boundedBy:
+      "One receipt per timer that became a time entry; cascade-deleted with the account or organization.",
   },
   time_entries: {
     boundedBy: "Matter-owned billing history, deleted with its matter.",
@@ -40,6 +44,10 @@ export const TABLE_RETENTION = {
   chat_subagent_runs: {
     ttlColumn: "updated_at",
     sweeper: "chat.sweepSubagentRuns",
+  },
+  sharepoint_write_runs: {
+    ttlColumn: "finished_at",
+    sweeper: "sharepoint.reconcileWriteRuns",
   },
   chat_thread_search_documents: {
     boundedBy:
@@ -84,6 +92,10 @@ export const TABLE_RETENTION = {
   desktop_runner_tool_grants: {
     boundedBy:
       "One row per approval request of a run, whose stored messages DESKTOP_RUNNER_LIMITS bounds, cascade-deleted when pruneEndedRuns deletes the ended run.",
+  },
+  desktop_runner_document_calls: {
+    boundedBy:
+      "At most MAX_DOCUMENT_CALLS_PER_RUN rows per run, each within the tool's input limits, cascade-deleted when pruneEndedRuns deletes the ended run and with the run's thread.",
   },
   desktop_runner_folder_restores: {
     boundedBy:
@@ -174,6 +186,10 @@ export const TABLE_RETENTION = {
     ttlColumn: "occurred_at",
     sweeper: "library.recountUsage",
   },
+  owed_work: {
+    boundedBy:
+      "One row per piece of work a committed write still owes: deleted when the work is done or its attempts are used up, and with the organization; the tokens of a person who left or was deleted, or of a removed connector, stay for 24 hours at most, and the keeping of a held upload until its object would expire.",
+  },
   clipboard_pin_envelopes: {
     boundedBy:
       "One encrypted envelope per organization and user, replaced on explicit sync and deleted on organization offboarding, account deletion or organization deletion.",
@@ -201,12 +217,20 @@ export const TABLE_RETENTION = {
     boundedBy:
       "Organization-owned reference counters and organization deletion.",
   },
+  unsaved_document_copies: {
+    boundedBy:
+      "Text its author has yet to decide about: at most MAX_UNSAVED_COPIES_PER_DOCUMENT per person and document, ended by their choice or by a draft that holds it, and deleted with the document, matter or account unless held. It never expires by itself.",
+  },
   document_types: {
     boundedBy: "Organization-owned document configuration and deletion.",
   },
   document_citations: {
     boundedBy:
       "One set of citation occurrences per indexed document, replaced on reindex and cascade-deleted with its source version, document or matter.",
+  },
+  chat_file_documents: {
+    boundedBy:
+      "At most one row per chat file and matter; deleting the chat file, the document or the matter cascades it.",
   },
   waiting_extraction_starts: {
     boundedBy:
@@ -219,6 +243,10 @@ export const TABLE_RETENTION = {
   agent_skill_original_cleanup_requests: {
     boundedBy:
       "Durable erasure queue of skill file originals; agentSkills.cleanOriginalObjects deletes each row once its objects are erased.",
+  },
+  account_deletion_remainders: {
+    boundedBy:
+      "One row per deleted account and organization with content a legal hold retains; legalHolds.finishAccountDeletions deletes it with the last of that content.",
   },
   matter_deletion_remainders: {
     boundedBy:
@@ -286,6 +314,9 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One tier per organization, skill scope and grantee. Deleting the organization, skill, group or target membership removes its grants.",
   },
+  organization_settings: {
+    boundedBy: "One row per organization, deleted with it.",
+  },
   organization_groups: {
     boundedBy:
       "One row per distinct group name in the organization, deleted with its group or organization.",
@@ -322,6 +353,14 @@ export const TABLE_RETENTION = {
   },
   usage_seat_assignments: {
     boundedBy: "Organization-owned seat configuration and deletion.",
+  },
+  agent_skill_law_member_settings: {
+    boundedBy:
+      "One answer per organization and member, deleted with the membership, the organization or the account.",
+  },
+  chat_run_on_user_choices: {
+    boundedBy:
+      "One preference row per organization and user, deleted with either.",
   },
   citation_style_user_choices: {
     boundedBy:

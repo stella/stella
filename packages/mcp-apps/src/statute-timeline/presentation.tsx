@@ -14,7 +14,7 @@ import type {
 import type MCP_APP_MESSAGES from "@stll/api-contract/mcp-app-messages";
 import { cn } from "@stll/ui/utils";
 
-import { timelineWindows } from "./model";
+import { timelineWindows, windowLabel } from "./model";
 import type { ProvisionVersion, StatuteTimelineHistory } from "./parse";
 
 type MessageKey = keyof typeof MCP_APP_MESSAGES.en;
@@ -67,6 +67,19 @@ export const TimelineEmpty = ({
   return history.nextCursor === null ? <p>{t("timelineEmpty")}</p> : null;
 };
 
+export const useVersionLabel = () => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const date = (value: string) =>
+    format.dateTime(new Date(value), {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  return (version: ProvisionVersion) => windowLabel(version, { date, t });
+};
+
 export const TimelineChart = ({
   history,
   today,
@@ -78,6 +91,7 @@ export const TimelineChart = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const versionLabel = useVersionLabel();
   const definition = useMemo(() => {
     const windows = timelineWindows(history.items, today);
     return defineChart({
@@ -151,6 +165,12 @@ export const TimelineChart = ({
       keyboard: true,
     });
   }, [history.items, today, format]);
+  const descriptions = history.items.map((version) => {
+    const description = versionDescription(version, t);
+    return version.windowEnd.type === "stated-until"
+      ? `${versionLabel(version)} · ${description}`
+      : description;
+  });
   return (
     <div
       data-testid="statute-timeline-chart"
@@ -160,7 +180,7 @@ export const TimelineChart = ({
         definition={definition}
         height={Math.max(140, history.items.length * 36 + 48)}
         initialWidth={640}
-        ariaLabel={`${t("timelineTitle")}: ${history.items.map((version) => versionDescription(version, t)).join("; ")}`}
+        ariaLabel={`${t("timelineTitle")}: ${descriptions.join("; ")}`}
         onSelect={(point) => {
           if (point !== null) {
             onSelect(point.datum.id);

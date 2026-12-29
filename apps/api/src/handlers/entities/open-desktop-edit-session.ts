@@ -1,5 +1,6 @@
-import { Result } from "better-result";
-import { and, eq, not, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { eq, not, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -10,8 +11,8 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   bufferObjectCleanupIntents,
   desktopEditSessions,
+  entities,
   entityVersions,
-  folioCollabRooms,
 } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -21,31 +22,42 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { lockDesktopEditSession } from "@/api/lib/db/aggregate-lock";
+import {
+  lockDesktopEditSession,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
+import { TRANSITIONS } from "@/api/lib/db/transition-specs";
+import { transition } from "@/api/lib/db/transitions";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import {
   expiredOwnDesktopEditSessionTargetPredicates,
   liveDesktopEditSessionPredicates,
+  openOwnDesktopEditSessionTargetPredicates,
   recoverableDocxDraft,
   resumableEditSession,
   resumableOwnDesktopEditSessionTargetPredicates,
 } from "@/api/lib/desktop-edit-session-predicates";
 import {
+  canMemberStillEdit,
   computeTokenExpiresAt,
   createDesktopEditSessionToken,
   hashDesktopEditSessionToken,
 } from "@/api/lib/desktop-edit-sessions";
 import { readHeldSuggestions } from "@/api/lib/docx/suggestion-draft";
+import { SHARED_EDIT_REFUSAL_MESSAGES } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
-  lockDesktopEditTarget,
   presignDesktopEditDownloadFromFileId,
   presignDesktopEditFileDownload,
   readCurrentDesktopEditTarget,
   readVersionDesktopEditTarget,
 } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
+import {
+  decideFolioCollabRoomsOnReplace,
+  lockDocumentFolioCollabRooms,
+  readSavedFolioCollabRooms,
+} from "@/api/lib/folio-collab-rooms";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
@@ -62,6 +74,8 @@ const openDesktopEditSessionBodySchema = v.object({
 
 type OpenDesktopEditSessionResponse = {
   baseVersionNumber: number;
+  /** The current version, when the resumed edit started from an older one. */
+  newerVersionNumber: number | null;
   downloadUrl: string;
   fileName: string;
   fileType: DesktopEditFileType;
@@ -196,39 +210,166 @@ const expireStaleOwnDesktopEditSessions = async ({
   );
 };
 
-const hasActiveFolioCollabRoom = async ({
-  entityId,
-  propertyId,
-  tx,
-  workspaceId,
-}: {
+type EditTarget = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   propertyId: SafeId<"property">;
-  tx: Transaction;
-  workspaceId: SafeId<"workspace">;
-}) => {
-  const rooms = await tx
-    .select({ id: folioCollabRooms.id })
-    .from(folioCollabRooms)
-    .where(
-      and(
-        eq(folioCollabRooms.entityId, entityId),
-        eq(folioCollabRooms.propertyId, propertyId),
-        eq(folioCollabRooms.workspaceId, workspaceId),
-        sql`${folioCollabRooms.lastActivityAt} > now() - (${FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS} * interval '1 millisecond')`,
-      ),
-    )
-    .limit(1);
+  userId: SafeId<"user">;
+};
 
-  return rooms.at(0) !== undefined;
+/**
+ * Locks what an edit session opens over, in the order of a version writer:
+ * the matter's key, which the new session's row needs anyway, then the edit
+ * locks and the document's rooms, then the session the request goes on with.
+ * Null when the person's access ended while the request waited for them.
+ */
+const lockEditTarget = async (
+  tx: Transaction,
+  { organizationId, workspaceId, entityId, propertyId, userId }: EditTarget,
+  sessionPredicates: Parameters<typeof allOf>[0],
+) => {
+  await withAggregateLock({
+    tx,
+    aggregate: "workspace",
+    id: { id: workspaceId, organizationId },
+    mode: "key share",
+  });
+  const rooms = await lockDocumentFolioCollabRooms(tx, {
+    workspaceId,
+    entityId,
+    filePropertyId: propertyId,
+  });
+  const session = await lockDesktopEditSession(tx, allOf(sessionPredicates));
+  return (await canMemberStillEdit(tx, { organizationId, userId, workspaceId }))
+    ? { rooms, session }
+    : null;
+};
+
+const SHARED_EDIT_REFUSALS = {
+  editing: SHARED_EDIT_REFUSAL_MESSAGES["edit-session-open"],
+  unsaved: SHARED_EDIT_REFUSAL_MESSAGES["unsaved-shared-edit"],
+};
+
+type SharedEditRefusalOptions = Parameters<
+  typeof decideFolioCollabRoomsOnReplace
+>[0];
+
+/** The version a session ends with must not leave a shared edit's text behind. */
+const sharedEditRefusal = (options: SharedEditRefusalOptions) => {
+  const outcome = decideFolioCollabRoomsOnReplace(options);
+  return outcome.type === "replaceable"
+    ? null
+    : ({
+        error: {
+          code: "edit_session_open",
+          message: SHARED_EDIT_REFUSALS[outcome.type],
+          statusCode: 409,
+        },
+      } as const);
 };
 
 type ExistingOpenDesktopEditSession = NonNullable<
   Awaited<ReturnType<typeof readExistingOpenDesktopEditSession>>
 >;
 
+/** What an open edit started from, and what is current by now. */
+const readSessionVersions = async (
+  tx: Transaction,
+  { baseVersionId, entityId }: ExistingOpenDesktopEditSession,
+) => {
+  const base = alias(entityVersions, "base_version");
+  const rows = await tx
+    .select({
+      baseVersionNumber: base.versionNumber,
+      newerVersionNumber: sql<
+        number | null
+      >`nullif(${entityVersions.versionNumber}, ${base.versionNumber})`,
+    })
+    .from(entities)
+    .innerJoin(entityVersions, eq(entityVersions.id, entities.currentVersionId))
+    .innerJoin(base, eq(base.id, baseVersionId))
+    .where(eq(entities.id, entityId))
+    .limit(1);
+  return rows.at(0);
+};
+
+type SessionVersions = Awaited<ReturnType<typeof readSessionVersions>>;
+
+/**
+ * An edit that saved nothing would only end in a conflict once a newer version
+ * is current. It ends here, and the next one gets its own id: a copy on a
+ * computer belongs to one id, so changes made to the older version there never
+ * continue on top of the newer one.
+ */
+const endSupersededSession = async ({
+  tx,
+  session,
+  now,
+  recordAuditEvent,
+}: {
+  tx: Transaction;
+  session: ExistingOpenDesktopEditSession;
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+}): Promise<void> => {
+  const ended = await transition({
+    tx,
+    spec: TRANSITIONS.desktopEditSessions,
+    id: session.id,
+    options: { from: ["open"], to: "cancelled", set: { closedAt: now } },
+    recordTransitionAuditEvent: async (auditTx) =>
+      await recordAuditEvent(auditTx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+        resourceId: session.id,
+        changes: { status: { old: session.status, new: "cancelled" } },
+        metadata: { reason: "superseded_without_checkpoint" },
+      }),
+  });
+  if (ended.type !== "transitioned") {
+    panic("Locked desktop edit session failed to close");
+  }
+};
+
+type OwnSession =
+  | { type: "none" }
+  | { type: "superseded"; endedSessionId: SafeId<"desktopEditSession"> }
+  | {
+      type: "open";
+      session: ExistingOpenDesktopEditSession;
+      versions: SessionVersions;
+    };
+
+/** The person's own edit to continue, once those that cannot go on ended. */
+const takeUpOwnSession = async (
+  params: Parameters<typeof expireStaleOwnDesktopEditSessions>[0],
+): Promise<OwnSession> => {
+  const { entityId, now, propertyId, recordAuditEvent, tx } = params;
+  await expireStaleOwnDesktopEditSessions(params);
+  const session = await readExistingOpenDesktopEditSession({
+    entityId,
+    now: new Date(),
+    propertyId,
+    tx,
+    userId: params.userId,
+    workspaceId: params.workspaceId,
+  });
+  if (session === null) {
+    return { type: "none" };
+  }
+  const versions = await readSessionVersions(tx, session);
+  const newerVersionNumber = versions?.newerVersionNumber ?? null;
+  if (session.checkpointUpdatedAt !== null || newerVersionNumber === null) {
+    return { type: "open", session, versions };
+  }
+  await endSupersededSession({ tx, session, now, recordAuditEvent });
+  return { type: "superseded", endedSessionId: session.id };
+};
+
 const buildExistingOpenDesktopEditSessionResponse = async ({
   existingSession,
+  versions,
   onExpiry,
   userId,
   organizationId,
@@ -241,6 +382,7 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   workspaceId,
 }: {
   existingSession: ExistingOpenDesktopEditSession;
+  versions: SessionVersions;
   onExpiry: ExistingOpenDesktopEditSession["onExpiry"];
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
@@ -275,16 +417,7 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
       },
     } as const;
   }
-  const baseVersionRows = await tx
-    .select({
-      versionNumber: entityVersions.versionNumber,
-    })
-    .from(entityVersions)
-    .where(eq(entityVersions.id, existingSession.baseVersionId))
-    .limit(1);
-  const baseVersion = baseVersionRows.at(0);
-
-  if (!baseVersion) {
+  if (!versions) {
     return {
       error: {
         message: "Desktop edit session is missing its base version.",
@@ -326,7 +459,8 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
 
   if (existingSession.checkpointUpdatedAt) {
     return {
-      baseVersionNumber: baseVersion.versionNumber,
+      baseVersionNumber: versions.baseVersionNumber,
+      newerVersionNumber: versions.newerVersionNumber,
       downloadUrl: await presignDesktopEditDownloadFromFileId({
         readSessionAuthority: ownerSyntheticSessionAuthorityReader,
         userId,
@@ -366,7 +500,8 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   }
 
   return {
-    baseVersionNumber: baseVersion.versionNumber,
+    baseVersionNumber: versions.baseVersionNumber,
+    newerVersionNumber: versions.newerVersionNumber,
     downloadUrl: await presignDesktopEditFileDownload({
       readSessionAuthority: ownerSyntheticSessionAuthorityReader,
       userId,
@@ -402,44 +537,27 @@ export const openDesktopEditSessionHandler = async function* ({
     organizationId,
   });
   const sessionTokenHash = hashDesktopEditSessionToken(sessionToken);
+  const target = { organizationId, workspaceId, entityId, propertyId, userId };
 
   // Force-takeover: reassign one open session to the current user by
   // updating createdBy + session token. The previous user's next
   // checkpoint/finalize will get a 409 "taken over" response; their
   // local copy is preserved. The new user resumes from the latest
-  // checkpoint. Uses SELECT + UPDATE-by-ID to avoid updating multiple
-  // sessions if duplicates exist.
+  // checkpoint. Locks one session and updates it by ID to avoid updating
+  // multiple sessions if duplicates exist.
   if (force && onExpiry === "expire") {
     const takenOverSessionId = yield* Result.await(
       safeDb(async (tx) => {
-        await lockDesktopEditTarget({
-          entityId,
-          propertyId,
-          tx,
-          workspaceId,
-        });
-
-        const takeoverDecisionAt = new Date();
-        const existing = await tx
-          .select({
-            id: desktopEditSessions.id,
-            createdBy: desktopEditSessions.createdBy,
-          })
-          .from(desktopEditSessions)
-          .where(
-            allOf([
-              eq(desktopEditSessions.entityId, entityId),
-              eq(desktopEditSessions.propertyId, propertyId),
-              eq(desktopEditSessions.workspaceId, workspaceId),
-              eq(desktopEditSessions.onExpiry, "expire"),
-              ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
-            ]),
-          )
-          .orderBy(desktopEditSessions.createdAt)
-          .limit(1);
-
-        const target = existing.at(0);
-        if (!target) {
+        const locked = await lockEditTarget(tx, target, [
+          eq(desktopEditSessions.entityId, entityId),
+          eq(desktopEditSessions.propertyId, propertyId),
+          eq(desktopEditSessions.workspaceId, workspaceId),
+          eq(desktopEditSessions.onExpiry, "expire"),
+          ...liveDesktopEditSessionPredicates(new Date()),
+        ]);
+        // The opening below answers for access that ended meanwhile.
+        const takenOver = locked?.session;
+        if (!takenOver) {
           return null;
         }
 
@@ -455,9 +573,10 @@ export const openDesktopEditSessionHandler = async function* ({
           })
           .where(
             allOf([
-              eq(desktopEditSessions.id, target.id),
+              eq(desktopEditSessions.id, takenOver.id),
               eq(desktopEditSessions.onExpiry, "expire"),
-              ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
+              // It may have lapsed while the request waited.
+              ...liveDesktopEditSessionPredicates(new Date()),
             ]),
           )
           .returning({ id: desktopEditSessions.id });
@@ -468,14 +587,14 @@ export const openDesktopEditSessionHandler = async function* ({
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-          resourceId: target.id,
+          resourceId: takenOver.id,
           changes: {
-            createdBy: { old: target.createdBy, new: userId },
+            createdBy: { old: takenOver.createdBy, new: userId },
           },
           metadata: { reason: "force_takeover" },
         });
 
-        return target.id;
+        return takenOver.id;
       }),
     );
     if (takenOverSessionId !== null) {
@@ -483,10 +602,25 @@ export const openDesktopEditSessionHandler = async function* ({
     }
   }
 
+  const savedRooms = yield* Result.await(
+    readSavedFolioCollabRooms({
+      safeDb,
+      organizationId,
+      workspaceId,
+      entityId,
+    }),
+  );
+
   type RunOpenSessionResult = Result<
     | OpenDesktopEditSessionResponse
     | null
-    | { error: { message: string; statusCode: 400 | 409 } },
+    | {
+        error: {
+          code?: "edit_session_open" | "forbidden";
+          message: string;
+          statusCode: 400 | 403 | 409;
+        };
+      },
     SafeDbError | HandlerError<409>
   >;
 
@@ -495,16 +629,28 @@ export const openDesktopEditSessionHandler = async function* ({
   }: {
     allowInsert: boolean;
   }): Promise<RunOpenSessionResult> => {
+    const endedSessionIds: SafeId<"desktopEditSession">[] = [];
     const result = await safeDb(async (tx) => {
-      await lockDesktopEditTarget({
-        entityId,
-        propertyId,
+      const locked = await lockEditTarget(
         tx,
-        workspaceId,
-      });
+        target,
+        openOwnDesktopEditSessionTargetPredicates(target),
+      );
+      if (locked === null) {
+        return {
+          value: {
+            error: {
+              code: "forbidden" as const,
+              message: "Desktop edit permission was revoked.",
+              statusCode: 403 as const,
+            },
+          },
+        };
+      }
 
+      const { rooms } = locked;
       const now = new Date();
-      await expireStaleOwnDesktopEditSessions({
+      const own = await takeUpOwnSession({
         entityId,
         now,
         organizationId,
@@ -515,20 +661,28 @@ export const openDesktopEditSessionHandler = async function* ({
         workspaceId,
       });
 
-      const existingSession = await readExistingOpenDesktopEditSession({
-        entityId,
-        now: new Date(),
-        propertyId,
-        tx,
-        userId,
-        workspaceId,
-      });
-
-      if (existingSession) {
+      if (own.type === "superseded") {
+        endedSessionIds.push(own.endedSessionId);
+      } else if (own.type === "open") {
+        const { session: existingSession, versions } = own;
+        // While a session is live nobody types in the shared edit. Once it
+        // lapsed they may, and that text is theirs to save first.
+        const refusal =
+          existingSession.tokenExpiresAt > now
+            ? null
+            : sharedEditRefusal({
+                rooms,
+                saved: savedRooms,
+                currentVersionId: existingSession.baseVersionId,
+              });
+        if (refusal !== null) {
+          return { value: refusal };
+        }
         return {
           value: await buildExistingOpenDesktopEditSessionResponse({
             userId,
             existingSession,
+            versions,
             onExpiry,
             organizationId,
             propertyId,
@@ -568,22 +722,13 @@ export const openDesktopEditSessionHandler = async function* ({
         } as const;
       }
 
-      if (
-        await hasActiveFolioCollabRoom({
-          entityId,
-          propertyId,
-          tx,
-          workspaceId,
-        })
-      ) {
-        return {
-          value: {
-            error: {
-              message: "This document has active browser collaborators.",
-              statusCode: 409 as const,
-            },
-          },
-        } as const;
+      const refusal = sharedEditRefusal({
+        rooms,
+        saved: savedRooms,
+        currentVersionId: currentTarget.baseVersionId,
+      });
+      if (refusal !== null) {
+        return { value: refusal };
       }
 
       const sessionId = createSafeId<"desktopEditSession">();
@@ -625,6 +770,7 @@ export const openDesktopEditSessionHandler = async function* ({
       return {
         value: {
           baseVersionNumber: currentTarget.baseVersionNumber,
+          newerVersionNumber: null,
           downloadUrl: await presignDesktopEditFileDownload({
             readSessionAuthority: ownerSyntheticSessionAuthorityReader,
             userId,
@@ -675,6 +821,9 @@ export const openDesktopEditSessionHandler = async function* ({
       return Result.err(result.error);
     }
 
+    for (const sessionId of endedSessionIds) {
+      closeSessionConnections(sessionId);
+    }
     return Result.ok(result.value.value);
   };
 
@@ -722,6 +871,7 @@ export const openDesktopEditSessionHandler = async function* ({
     return Result.err(
       new HandlerError({
         status: result.error.statusCode,
+        code: result.error.code,
         message: result.error.message,
       }),
     );

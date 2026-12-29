@@ -16,10 +16,12 @@ import { useAppColors } from "@/theme";
  */
 const ThreadScreen = () => {
   const colors = useAppColors();
-  const t = useTranslations("chat");
+  const t = useTranslations("tabs");
   const { state } = useSession();
-  const { dictated, fresh, matterId, shareId, threadId, title } =
+  const { commentId, dictated, fresh, matterId, shareId, threadId, title } =
     useLocalSearchParams<{
+      /** The comment a notification opened the chat at. */
+      commentId?: string;
       /** Dictated text the new conversation's message starts with. */
       dictated?: string;
       fresh?: string;
@@ -43,7 +45,7 @@ const ThreadScreen = () => {
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,
           headerTitleStyle: { color: colors.text },
-          title: title ?? t("threadTitle"),
+          title: title ?? t("chat"),
         }}
       />
       <KeyboardAvoidingPane>
@@ -54,6 +56,7 @@ const ThreadScreen = () => {
             matterId={matterId}
             shareId={shareId}
             shareInHeader
+            soughtCommentId={commentId}
             source={state.source}
             threadId={threadId}
           />

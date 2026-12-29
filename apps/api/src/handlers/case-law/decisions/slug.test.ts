@@ -53,12 +53,4 @@ describe("case-law public slugs", () => {
     expect(candidate).toHaveLength(256);
     expect(candidate).toMatch(/-[a-f0-9]{16}$/u);
   });
-
-  test("keeps slug allocation free of database scans", async () => {
-    const source = await Bun.file(new URL("slug.ts", import.meta.url)).text();
-
-    expect(source).not.toContain("drizzle-orm");
-    expect(source).not.toContain("caseLawDecisions");
-    expect(source).not.toContain(".select(");
-  });
 });

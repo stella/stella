@@ -82,9 +82,10 @@ test.describe("Template Studio", () => {
       if (!closedViewport) {
         throw new Error("Template viewport did not mount");
       }
-      await page.getByTestId("toolbar-outline-toggle").click();
+      await page.getByRole("button", { name: "More formatting" }).click();
+      await page.getByRole("button", { name: "Contents", exact: true }).click();
       await expect(
-        page.getByTestId("folio-outline").locator("select"),
+        page.getByTestId("folio-outline").getByRole("combobox"),
       ).toBeVisible();
       await expect
         .poll(async () => (await viewport.boundingBox())?.width)
@@ -153,8 +154,9 @@ test.describe("Template Studio", () => {
           historyLengthBeforeOpen,
         );
 
+        const sentence = "Stella E2E test document.";
         const fixtureText = page.locator(".layout-run-text", {
-          hasText: "Stella E2E test document.",
+          hasText: sentence,
         });
         await expect(fixtureText).toBeVisible({
           timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
@@ -163,16 +165,21 @@ test.describe("Template Studio", () => {
         const documentEditor = page.getByRole("textbox", {
           name: "Document content",
         });
+        // The layout run receives the click in the middle of the sentence.
+        await expect(documentEditor).toBeFocused();
+        await page.keyboard.press("End");
         await page.keyboard.type(" /signer");
+        await expect(documentEditor).toContainText(`${sentence} /signer`);
         const slashMenu = page
           .getByRole("listbox")
           .filter({ hasText: "Esc to close" });
         await expect(
           slashMenu.getByRole("option", { name: "Make field", selected: true }),
         ).toBeVisible();
+        await expect(documentEditor).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(slashMenu).toBeHidden();
-        await expect(documentEditor).toContainText("{{ signer }}");
+        await expect(documentEditor).toContainText(`${sentence} {{ signer }}`);
         await expect(documentEditor).not.toContainText("/signer");
 
         await page.keyboard.press("End");

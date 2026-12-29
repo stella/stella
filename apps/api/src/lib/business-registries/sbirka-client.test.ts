@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   isSbirkaAttachmentId,
@@ -385,7 +385,7 @@ test("sbirka-redirect-cannot-leave-approved-download-route", async () => {
   );
   await assertProperty(
     "sbirka-redirect-cannot-leave-approved-download-route",
-    fc.asyncProperty(unapprovedRedirects, async (location) => {
+    fc.property(unapprovedRedirects, async (location) => {
       const { client, reserved, requests } = setup(
         new Response(null, { status: 302, headers: { Location: location } }),
       );

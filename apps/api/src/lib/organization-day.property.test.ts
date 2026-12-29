@@ -1,15 +1,15 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { parseTimeZoneId, Temporal } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
-import type { SafeDb } from "@/api/db/safe-db";
-import { BILLING_STATUS } from "@/api/db/schema";
+import { BILLING_STATUS, organizationSettings } from "@/api/db/schema";
 import type { PracticeJurisdiction } from "@/api/db/schema";
-import { settingsSelectFixture } from "@/api/handlers/organization-settings/settings-select.fixture";
+import { createSafeDb } from "@/api/db/scoped";
 import { updateOrganizationSettingsHandler } from "@/api/handlers/organization-settings/update";
 import type { TimeEntryExportData } from "@/api/handlers/time-entries/export-query";
 import { renderLedes } from "@/api/handlers/time-entries/ledes/export";
@@ -18,7 +18,14 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { daysUntilDate } from "@/api/lib/scouts/work-attention.logic";
 import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // Every path that decides "which day is it" for an organization must answer
 // with the calendar day in the organization's zone, including the hours after
@@ -42,7 +49,6 @@ const ZONES = [
 const zoneId = (zone: string): TimeZoneId =>
   parseTimeZoneId(zone) ?? panic(`Runtime does not know ${zone}`);
 
-const organizationId = toSafeId<"organization">("org_property");
 const workspaceId = toSafeId<"workspace">("ws_property");
 
 // Independent oracle: ICU's calendar fields for the zone, not Temporal.
@@ -132,22 +138,35 @@ type SettingsRow = {
   practiceJurisdictions: PracticeJurisdiction[];
 };
 
-/** A transaction whose settings reads return `row`; writes are accepted. */
-const settingsTx = (row: SettingsRow) =>
-  transactionDouble({
-    select: settingsSelectFixture(() => [{ organizationId, ...row }]),
-    insert: () => ({
-      values: () => ({
-        onConflictDoNothing: async () => {},
-        onConflictDoUpdate: async () => {},
-      }),
-    }),
-  });
+let database: TestDatabase;
+let ids: TestIds;
 
-const settingsDb =
-  (row: SettingsRow): SafeDb =>
-  async (operation) =>
-    Result.ok(await operation(settingsTx(row)));
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  ids = createTestIds();
+  await setupRlsTestData(database, ids);
+}, 120_000);
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+const ownSettings = () => eq(organizationSettings.organizationId, ids.orgA);
+
+/** Stores the organization's settings; answers a member's connection to them. */
+const settingsDb = async (row: SettingsRow) => {
+  await database
+    .update(organizationSettings)
+    .set({ ...row, timeLockedThroughMonth: null })
+    .where(ownSettings());
+  return createSafeDb(
+    applicationRoleDatabase(database),
+    [ids.wsA1],
+    ids.orgA,
+    ids.userA1,
+  );
+};
 
 const lastDayOfMonth = (date: Temporal.PlainDate) =>
   date.with({ day: date.daysInMonth });
@@ -158,7 +177,7 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "the lock-month check closes a month once the organization's day has left it",
-        fc.asyncProperty(
+        fc.property(
           moment,
           fc.boolean(),
           async ({ zone, at, oracle }, previous) => {
@@ -166,22 +185,30 @@ describe("organization day (properties)", () => {
             const lockedThrough = lastDayOfMonth(
               previous ? today.subtract({ days: 1 }) : today,
             );
+            const safeDb = await settingsDb({
+              timeZone: zone,
+              practiceJurisdictions: [],
+            });
             const result = await Result.gen(() =>
               updateOrganizationSettingsHandler({
                 body: { timeLockedThroughMonth: lockedThrough.toString() },
-                organizationId,
+                organizationId: ids.orgA,
                 recordAuditEvent: async () => {},
-                safeDb: settingsDb({
-                  timeZone: zone,
-                  practiceJurisdictions: [],
-                }),
+                safeDb,
                 now: at,
               }),
             );
             const closed = Temporal.PlainDate.compare(lockedThrough, today) < 0;
             expect(Result.isOk(result)).toBe(closed);
+            expect(
+              await database
+                .select({ locked: organizationSettings.timeLockedThroughMonth })
+                .from(organizationSettings)
+                .where(ownSettings()),
+            ).toEqual([{ locked: closed ? lockedThrough.toString() : null }]);
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -189,8 +216,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the LEDES invoice is dated on the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the LEDES invoice is dated on the organization's day",
         fc.property(moment, ({ zone, at, oracle }) => {
           const ledes = renderLedes({
@@ -201,6 +228,7 @@ describe("organization day (properties)", () => {
           const invoiceDate = ledes.split("\n").at(2)?.split("|").at(0);
           expect(invoiceDate).toBe(oracle.replaceAll("-", ""));
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -208,8 +236,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the PDF timesheet is generated on the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the PDF timesheet is generated on the organization's day",
         fc.property(moment, ({ zone, at, oracle }) => {
           const pdf = renderTimesheetPdf({
@@ -221,6 +249,7 @@ describe("organization day (properties)", () => {
             `Generated: ${oracle}`,
           );
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -231,15 +260,19 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "work without an asOf is due on the organization's day",
-        fc.asyncProperty(moment, async ({ zone, at, oracle }) => {
+        fc.property(moment, async ({ zone, at, oracle }) => {
           const asOf = await resolveWorkAsOf({
             asOf: undefined,
-            safeDb: settingsDb({ timeZone: zone, practiceJurisdictions: [] }),
-            organizationId,
+            safeDb: await settingsDb({
+              timeZone: zone,
+              practiceJurisdictions: [],
+            }),
+            organizationId: ids.orgA,
             at,
           });
           expect(asOf.unwrap()).toBe(oracle);
         }),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -247,8 +280,8 @@ describe("organization day (properties)", () => {
 
   test(
     "the attention scout counts deadline days from the organization's day",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         "the attention scout counts deadline days from the organization's day",
         fc.property(
           moment,
@@ -261,6 +294,7 @@ describe("organization day (properties)", () => {
             expect(daysUntilDate({ date, now, zone })).toBe(shift);
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),
@@ -271,20 +305,20 @@ describe("organization day (properties)", () => {
     async () => {
       await assertProperty(
         "an organization without a stored zone takes its primary jurisdiction's day",
-        fc.asyncProperty(
+        fc.property(
           moment,
           fc.constantFrom("CZ", "SK", "DE", "US", "GB", "PL"),
           async ({ at }, countryCode) => {
             const asOf = await resolveWorkAsOf({
               asOf: undefined,
-              safeDb: settingsDb({
+              safeDb: await settingsDb({
                 timeZone: null,
                 practiceJurisdictions: [
                   { countryCode: "AT", isPrimary: false },
                   { countryCode, isPrimary: true },
                 ],
               }),
-              organizationId,
+              organizationId: ids.orgA,
               at,
             });
             const expectedZone =
@@ -296,6 +330,7 @@ describe("organization day (properties)", () => {
             );
           },
         ),
+        { numRuns: 100 },
       );
     },
     propertyTestTimeout(20_000),

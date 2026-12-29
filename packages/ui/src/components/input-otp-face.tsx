@@ -1,11 +1,21 @@
 import { cn } from "../lib/utils";
 
+const GROUP_SIZE_CLASS_NAMES = {
+  default: "",
+  /** Fills its column, as tall as a large field. */
+  field:
+    "w-full *:data-[slot=input-otp-slot]:h-12 *:data-[slot=input-otp-slot]:w-auto *:data-[slot=input-otp-slot]:flex-1 *:data-[slot=input-otp-slot]:bg-background *:data-[slot=input-otp-slot]:text-base",
+} as const;
+
 const InputOTPGroup = ({
   className,
+  size = "default",
   ...props
-}: React.ComponentProps<"div">) => (
+}: React.ComponentProps<"div"> & {
+  size?: keyof typeof GROUP_SIZE_CLASS_NAMES;
+}) => (
   <div
-    className={cn("flex items-center", className)}
+    className={cn("flex items-center", GROUP_SIZE_CLASS_NAMES[size], className)}
     data-slot="input-otp-group"
     {...props}
   />

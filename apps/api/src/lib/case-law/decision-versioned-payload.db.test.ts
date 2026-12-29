@@ -4,7 +4,10 @@ import { sql } from "drizzle-orm";
 import { getViewConfig } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { publishedCaseLawDecisions } from "@/api/db/schema";
+import {
+  caseLawDecisionAliases,
+  publishedCaseLawDecisions,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
@@ -36,6 +39,9 @@ test("stored decision versions retain microseconds across payload reads and same
     );
     await db.execute(
       sql`CREATE TABLE ${sql.identifier(getViewConfig(publishedCaseLawDecisions).name)} (${definition})`,
+    );
+    await db.execute(
+      sql`CREATE TABLE ${caseLawDecisionAliases} (${sql.identifier(caseLawDecisionAliases.retiredDecisionId.name)} ${sql.raw(caseLawDecisionAliases.retiredDecisionId.getSQLType())} PRIMARY KEY)`,
     );
     const id = createSafeId<"caseLawDecision">();
     await db.execute(sql`INSERT INTO case_law_published_decisions

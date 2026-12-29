@@ -67,6 +67,7 @@ const stubSafeDb = () => {
 describe("createTemplateTools", () => {
   test("registers list, describe, read and fill template tools", () => {
     const tools = createTemplateTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       scopedDb: stubScopedDb([]),
@@ -87,6 +88,7 @@ describe("createTemplateTools", () => {
   // `suggest_template_fields` belongs to `createTemplateAuthoringTools` instead.
   test("does not register the authoring-only suggest tool", () => {
     const tools = createTemplateTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       scopedDb: stubScopedDb([]),
@@ -106,6 +108,7 @@ describe("createTemplateTools", () => {
     ];
     let findManyOptions: unknown;
     const tools = createTemplateTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       scopedDb: stubScopedDb(rows, (options) => {
@@ -138,6 +141,7 @@ describe("read_template", () => {
       query: { templates: { findFirst } },
     });
     const tools = createTemplateTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu",
       scopedDb,
@@ -304,6 +308,7 @@ describe("fill_template grades the fill", () => {
         }),
       });
       const tools = createTemplateTools({
+        workspaceId: null,
         orgAIConfig: null,
         managedAIResidency: "eu" as const,
         scopedDb,
@@ -372,6 +377,7 @@ describe("fill_template grades the fill", () => {
       organizationId: orgId,
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
 
@@ -403,6 +409,7 @@ describe("fill_template grades the fill", () => {
 describe("createTemplateAuthoringTools", () => {
   test("registers the suggest-fields authoring tool", () => {
     const tools = createTemplateAuthoringTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       safeDb: stubSafeDb,
@@ -436,10 +443,12 @@ describe("createTemplateAuthoringTools", () => {
       organizationId: orgId,
       scopedDb: createScopedDbMock({}).scopedDb,
       sendMode: CHAT_SEND_MODE.anonymized,
+      placeholderStore: { type: "none" },
       threadRestorations: [],
     });
     const sentTexts: string[] = [];
     const tools = createTemplateAuthoringTools({
+      workspaceId: null,
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
       safeDb: stubSafeDb,

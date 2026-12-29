@@ -18,7 +18,7 @@ type PdfViewerState = {
   activePropertyId: string | null;
   pendingAnonymizeEntityId: number | null;
   scaleOffset: number;
-  sidebar: "none" | "entity" | "anonymize" | "versions";
+  sidebar: "none" | "entity" | "anonymize";
 };
 
 type State = {

@@ -119,6 +119,42 @@ export type HandlerErrorAttachment = {
   fileName: string;
 };
 
+/**
+ * Stored text of a document that no version holds, so a client can say whose
+ * it is and what to do about it in its own language.
+ */
+export type HandlerErrorUnsavedText = {
+  entityId: string;
+  /** Names the document inside a folder the caller asked about. */
+  documentName: string;
+} & (
+  | { kind: "own-draft" | "own-desktop-edit" | "shared-edit" }
+  /** `editorName` is null when the editor is no longer a member. */
+  | { kind: "colleague-draft"; editorName: string | null }
+  /** `columnName` is the file column the other matter lacks. */
+  | { kind: "recovery-draft"; columnName: string }
+);
+
+/**
+ * The task links a move would remove. A client asks the person and repeats the
+ * move with this number.
+ */
+export type HandlerErrorTaskLinks = {
+  count: number;
+};
+
+/**
+ * What a credit note over its original's total could still credit: the
+ * largest net amount of one of its lines, the others unchanged; 0 when none
+ * fits. The line is the one the request changed, or the note's last.
+ */
+export const creditLimitSchema = v.object({
+  line: v.picklist(["changed", "last"]),
+  netAmountMinor: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  currency: v.string(),
+});
+export type HandlerErrorCreditLimit = v.InferOutput<typeof creditLimitSchema>;
+
 /** A rejected input and its field path. */
 export type HandlerErrorValidationIssue = {
   path: string;
@@ -188,6 +224,18 @@ export type SafeErrorBody = {
   /** The files a request must choose between (see HandlerErrorAttachment).
    *  Optional everywhere. */
   attachments?: HandlerErrorAttachment[];
+  /** The text a request would have removed (see HandlerErrorUnsavedText).
+   *  Optional everywhere. */
+  unsavedText?: HandlerErrorUnsavedText;
+  /** The task links a move would remove (see HandlerErrorTaskLinks).
+   *  Optional everywhere. */
+  taskLinks?: HandlerErrorTaskLinks;
+  /** Why AI providers turned down the settings a save tried, one entry per
+   *  provider, without the credentials it was given. Optional everywhere. */
+  providerRefusals?: ProviderDiagnostic[];
+  /** What a credit note could still credit (see HandlerErrorCreditLimit).
+   *  Optional everywhere. */
+  creditLimit?: HandlerErrorCreditLimit;
 };
 
 export const safeHandlerErrorResponseSchema = v.looseObject({

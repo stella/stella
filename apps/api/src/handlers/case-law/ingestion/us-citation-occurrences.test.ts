@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { docketReaderEntryArbitrary } from "@stll/api-contract/decision-docket-identity.fixtures";
 import { parseUsReporterReference } from "@stll/api-contract/us-reporter-citation";
@@ -74,11 +74,15 @@ type TestCitationScope = Omit<CitationOpinionScope, "boundaries"> & {
 const extract = (
   blocks: Block[],
   citationScopes?: readonly TestCitationScope[],
+  furtherEditions?: NonNullable<DocumentAst["furtherEditions"]>,
 ): DecisionCitationExtraction => {
   const result = extractDecisionCitations({
     country: "USA",
     sections: blocks.map((block, index) => ({ index, text: block.plainText })),
-    documentAst: documentOf(blocks),
+    documentAst: {
+      ...documentOf(blocks),
+      ...(furtherEditions && { furtherEditions }),
+    },
     citationScopes: citationScopes?.map((scope) => ({
       ...scope,
       boundaries: scope.boundaries ?? "proven",
@@ -165,8 +169,8 @@ const contextualPin = (
   citedDecisionDate: null,
 });
 
-test("retained citation fallback covers typed main docket fixtures", () => {
-  assertProperty(
+test("retained citation fallback covers typed main docket fixtures", async () => {
+  await assertProperty(
     "retained citation fallback covers typed main docket fixtures",
     fc.property(
       docketReaderEntryArbitrary,
@@ -952,8 +956,8 @@ describe("case captions", () => {
     ).toBe("missing-antecedent");
   });
 
-  test("prose particles before government parties preserve repeated captions", () => {
-    assertProperty(
+  test("prose particles before government parties preserve repeated captions", async () => {
+    await assertProperty(
       "prose particles before government parties preserve repeated captions",
       fc.property(
         fc.constantFrom("de", "la", "du", "von", "van"),
@@ -1228,8 +1232,8 @@ const unsupportedAuthority = fc.oneof(
 const separator = fc.constantFrom(". ", "; ", "; see ");
 
 describe("occurrences (properties)", () => {
-  test("any unsupported authority between a case and Id. stops it", () => {
-    assertProperty(
+  test("any unsupported authority between a case and Id. stops it", async () => {
+    await assertProperty(
       "any unsupported authority between a case and Id. stops it",
       fc.property(
         reference,
@@ -1254,8 +1258,8 @@ describe("occurrences (properties)", () => {
     );
   });
 
-  test("spacing and spelling variants read as the same bases", () => {
-    assertProperty(
+  test("spacing and spelling variants read as the same bases", async () => {
+    await assertProperty(
       "spacing and spelling variants read as the same bases",
       fc.property(
         fc.array(reference, { minLength: 1, maxLength: 4 }),
@@ -1277,8 +1281,8 @@ describe("occurrences (properties)", () => {
     );
   });
 
-  test("a pin never changes what a reference names", () => {
-    assertProperty(
+  test("a pin never changes what a reference names", async () => {
+    await assertProperty(
       "a pin never changes what a reference names",
       fc.property(reference, pinText, ({ printed }, pin) => {
         const bare = targetsOf([paragraph("p", `${printed}. Id.`)]);
@@ -1291,8 +1295,8 @@ describe("occurrences (properties)", () => {
     );
   });
 
-  test("renaming an opinion never links across opinions", () => {
-    assertProperty(
+  test("renaming an opinion never links across opinions", async () => {
+    await assertProperty(
       "renaming an opinion never links across opinions",
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z]{1,6}$/u), {
@@ -1319,8 +1323,8 @@ describe("occurrences (properties)", () => {
     );
   });
 
-  test("repeating a reference or its short forms adds occurrences, never edges", () => {
-    assertProperty(
+  test("repeating a reference or its short forms adds occurrences, never edges", async () => {
+    await assertProperty(
       "repeating a reference or its short forms adds occurrences, never edges",
       fc.property(
         reference,
@@ -1346,4 +1350,52 @@ describe("occurrences (properties)", () => {
       { numRuns: 100, seed: propertySeed() },
     );
   });
+});
+
+test.each(["123-html-columbia", "124"])(
+  "printing %s adds only new citations",
+  (sourceRowId) => {
+    const text = "We distinguish 410 U.S. 113.";
+    const result = extract([paragraph("p", text)], undefined, [
+      {
+        sourceRowId,
+        blocks: [
+          paragraph("q", text),
+          paragraph("r", "347 U.S. 483. See 410 U.S. 113."),
+        ],
+      },
+    ]);
+    expect(result.citations.map(({ sectionIndex }) => sectionIndex)).toEqual([
+      0,
+      null,
+    ]);
+    expect(result.occurrences.map(({ blockId }) => blockId)).toEqual([
+      "p",
+      "r",
+    ]);
+  },
+);
+
+test("reprinting the primary does not exhaust its occurrence allowance", () => {
+  const text = `410 U.S. 113. ${"Id. ".repeat(US_CITATION_OCCURRENCE_LIMIT / 2)}`;
+  const result = extract(
+    [paragraph("p", text)],
+    [{ opinionId: "o", blockIds: ["p", "q"] }],
+    [{ sourceRowId: "124", blocks: [paragraph("q", text)] }],
+  );
+  expect(result.occurrences).toHaveLength(US_CITATION_OCCURRENCE_LIMIT / 2 + 1);
+});
+
+test("parallel authorities are independent of printing order", () => {
+  const primary = [paragraph("p", "347 U.S. 483")];
+  const bundle = paragraph("a", "347 U.S. 483, 74 S. Ct. 686");
+  const editions = [
+    { sourceRowId: "124", blocks: [bundle] },
+    { sourceRowId: "125", blocks: [paragraph("b", "74 S. Ct. 686")] },
+  ];
+  for (const order of [editions, editions.toReversed()]) {
+    const result = extract(primary, undefined, order);
+    expect(result.citations).toHaveLength(1);
+    expect(result.occurrences).toHaveLength(1);
+  }
 });

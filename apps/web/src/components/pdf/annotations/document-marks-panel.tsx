@@ -87,6 +87,39 @@ const detachedRows = (marks: readonly DocumentMark[]): DetachedRow[] => {
   );
 };
 
+const privateCommentOnPassage = (marks: DocumentMarks, mark: DocumentMark) => {
+  if (!mark.pageTextSha256) {
+    return undefined;
+  }
+  // Anchor the new private comment only to passages still present in this version.
+  return async (body: string) => {
+    const spans: PlacedSpan[] = [];
+    for (const row of marks.marks) {
+      if (
+        row.id !== mark.id &&
+        (mark.groupId === null || row.groupId !== mark.groupId)
+      ) {
+        continue;
+      }
+      if (row.placement.type === "detached" || !row.pageTextSha256) {
+        continue;
+      }
+      spans.push({
+        pageNumber: row.pageNumber,
+        pageTextSha256: row.pageTextSha256,
+        quote: row.quote,
+        startOffset: row.startOffset,
+        endOffset: row.endOffset,
+      });
+    }
+    return (
+      await Result.tryPromise(async () =>
+        marks.create({ kind: "comment", body, visibility: "private", spans }),
+      )
+    ).map(() => undefined);
+  };
+};
+
 const commentItem = (
   marks: DocumentMarks,
   mark: DocumentMark,
@@ -100,6 +133,7 @@ const commentItem = (
     type: "permanent",
     run: async () => await marks.remove(mark.id),
   },
+  onSavePrivate: privateCommentOnPassage(marks, mark),
   onEdit: async (edit) =>
     saveCommentEdit({
       comment: {

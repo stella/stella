@@ -27,7 +27,7 @@ import {
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
-import { Form } from "@stll/ui/form";
+import { focusDateDraft, Form } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
 import {
   AiActionIcon,
@@ -94,8 +94,10 @@ import type {
 } from "@/components/templates/template-discover-types";
 import type { LookupRegistry } from "@/components/templates/template-field-manifest";
 import {
+  aiFieldsFailureCode,
   arrayIndexKey,
   buildInitialValues,
+  fillRanOnLine,
   getDefaultValue,
   groupFieldsByPrefix,
   isFieldVisible,
@@ -106,13 +108,18 @@ import {
 import type { FormValues } from "@/components/templates/template-form.logic";
 import Tooltip from "@/components/tooltip";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import type { RanOnLine } from "@/lib/ai-execution/ran-on-line";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  apiCodeMessage,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
@@ -888,10 +895,13 @@ const FieldRenderer = ({
           required={required}
         />
         <DatePickerPopover
+          dateInputLabel={label}
           day="personal"
           locale={locale}
           onChange={(v) => onChange(field.path, v ?? "")}
           value={typeof value === "string" ? value : ""}
+          yearlessDate="nearest"
+          variant="field"
         />
         <DateQuickChips
           onPick={(iso) => {
@@ -1471,6 +1481,23 @@ const templateSubmissionState = ({
   };
 };
 
+/** The line under a filled document its texts came from a computer for. */
+const ranOnText = (
+  t: ReturnType<typeof useTranslations<"ai">>,
+  line: RanOnLine | null,
+): string | undefined => {
+  if (line === null) {
+    return undefined;
+  }
+  return line.key === "ai.ranOnYourComputer"
+    ? t("ranOnYourComputer", line.values)
+    : t("ranPartlyOnYourComputer", line.values);
+};
+
+/** What the notice of undrafted AI fields says about the reason, if known. */
+const aiFieldsReason = (code: string | null): string | undefined =>
+  code === null ? undefined : apiCodeMessage(code);
+
 export const TemplateForm = ({
   fields: allFields,
   conditions,
@@ -1489,6 +1516,7 @@ export const TemplateForm = ({
   const idempotentSubmit = useIdempotentSubmit();
   const validationToastId = `template-form-validation-errors:${useId()}`;
   const t = useTranslations();
+  const tAi = useTranslations("ai");
   const queryClient = useQueryClient();
   // Fields whose marker appears nowhere (count 0) are asked only
   // when something still consumes the answer: condition questions
@@ -2023,7 +2051,7 @@ export const TemplateForm = ({
         return;
       }
 
-      const { download, diagnostics } = response.data;
+      const { download, diagnostics, ranOn } = response.data;
       const bytes = await fetchStorageArrayBuffer(download.downloadUrl, {
         signal: AbortSignal.timeout(FILL_DOWNLOAD_TIMEOUT_MS),
         purpose: "download",
@@ -2033,6 +2061,10 @@ export const TemplateForm = ({
         download.fileName,
       );
 
+      const ranOnTitle = ranOnText(tAi, fillRanOnLine(ranOn));
+      if (ranOnTitle !== undefined) {
+        stellaToast.add({ type: "info", title: ranOnTitle });
+      }
       if (diagnostics.aiFieldErrors.length > 0) {
         stellaToast.add({
           type: "warning",
@@ -2041,6 +2073,9 @@ export const TemplateForm = ({
               .map(({ fieldPath }) => fieldPath)
               .join(", "),
           }),
+          description: aiFieldsReason(
+            aiFieldsFailureCode(diagnostics.aiFieldErrors),
+          ),
         });
       }
       if (diagnostics.undecidedConditions.length > 0) {
@@ -2073,6 +2108,7 @@ export const TemplateForm = ({
       file,
       templateId,
       t,
+      tAi,
       onDone,
       validateAll,
       confirmEmptyFields,
@@ -2151,10 +2187,17 @@ export const TemplateForm = ({
                 parentId: toSafeId<"entity">(parentId),
               }),
             },
-            send: async (body) =>
+            send: async (body, replay) =>
               await invokeCapability(
                 "templates.fills.create",
-                async (request) => fillTo({ workspaceId }).post(body, request),
+                async (request) =>
+                  fillTo({ workspaceId }).post(body, {
+                    ...request,
+                    headers: {
+                      "Idempotency-Key": replay.headers["Idempotency-Key"],
+                      ...request.headers,
+                    },
+                  }),
               ),
           }),
         );
@@ -2195,12 +2238,14 @@ export const TemplateForm = ({
           stellaToast.add({
             type: "success",
             title: t("success.documentCreated"),
+            description: ranOnText(tAi, notice.ranOn),
           });
           break;
         case "createdIncomplete":
           stellaToast.add({
             type: "warning",
             title: t("templates.documentCreatedIncomplete"),
+            description: ranOnText(tAi, notice.ranOn),
           });
           break;
         case "unmatchedPlaceholders":
@@ -2215,6 +2260,7 @@ export const TemplateForm = ({
           stellaToast.add({
             type: "warning",
             title: t("templates.aiFieldsNotDrafted", { list: notice.list }),
+            description: aiFieldsReason(notice.code),
           });
           break;
         case "aiConditionsUndecided":
@@ -2306,9 +2352,15 @@ export const TemplateForm = ({
     );
   };
 
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const datesReady = () => !focusDateDraft(fieldsRef.current);
+
   /** "Move to matter": validate first so the picker only opens over a
    *  submittable form. */
   const handleChooseMatter = () => {
+    if (!datesReady()) {
+      return;
+    }
     if (!validateAll(values)) {
       notifyUserProblem("expected", t("templates.validationErrors"), {
         id: validationToastId,
@@ -2344,6 +2396,7 @@ export const TemplateForm = ({
   };
 
   const submission = useBlockingSubmission({
+    validate: datesReady,
     onSubmit: async () => {
       if (letterheadDisabledReason === null) {
         await createDocument();
@@ -2456,7 +2509,7 @@ export const TemplateForm = ({
       onSubmit={submission.submit}
     >
       <BlockingFields pending={loading}>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={fieldsRef} className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-2xl p-6">
             {/* Transient (upload) fill shows the form header + "upload different";
             server-side fill is embedded in the Studio's Fill tab, which labels

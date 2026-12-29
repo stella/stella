@@ -99,6 +99,8 @@ type SeedRun = {
   status: "queued" | "running" | "failed";
   /** How long ago the row was queued, or claimed when it is running. */
   age?: string;
+  /** The member who asked for it is gone. */
+  memberGone?: true;
 };
 
 type RunState = { status: string; errorCode: string | null } | undefined;
@@ -139,12 +141,18 @@ type RecordingQueue = ReturnType<typeof recordingQueue>["queue"];
 type QueueDriver = {
   seed: (options: SeedRun) => Promise<string>;
   read: (runId: string) => Promise<RunState>;
-  process: (runId: string, execute: StubExecute) => Promise<void>;
+  process: (
+    runId: string,
+    execute: StubExecute,
+    signal?: AbortSignal,
+  ) => Promise<void>;
   reconcileStuck: () => Promise<number>;
   reconcileQueued: (
     queue: RecordingQueue,
   ) => Promise<ReconcileQueuedRunsResult>;
   limits: unknown;
+  /** The code a queued run without a member ends with. */
+  memberGoneCode: string;
 };
 
 /** The lifecycle columns a row in `status` carries; a terminal row carries
@@ -166,7 +174,7 @@ const verificationDriver: QueueDriver = {
       id,
       organizationId: ids.orgA,
       workspaceId: ids.wsA1,
-      requestedBy: ids.userA1,
+      requestedBy: options.memberGone === true ? null : ids.userA1,
       entityId: ids.entityA1,
       // At most one active run per document: each run pins its own field.
       fileFieldId: createSafeId<"field">(),
@@ -196,7 +204,7 @@ const verificationDriver: QueueDriver = {
           ),
         )
     ).at(0),
-  process: async (runId, execute) =>
+  process: async (runId, execute, signal) =>
     await listVerificationRunQueue.processRun({
       actor: createRootRunActor(
         {
@@ -210,6 +218,7 @@ const verificationDriver: QueueDriver = {
       ),
       admission: testModelAdmission(ids.orgA),
       execute,
+      ...(signal === undefined ? {} : { signal }),
     }),
   reconcileStuck: async () =>
     await listVerificationRunQueue.reconcileStuck({
@@ -227,6 +236,7 @@ const verificationDriver: QueueDriver = {
       })
     ).unwrap(),
   limits: listVerificationRunQueue.limits,
+  memberGoneCode: "access_revoked",
 };
 
 const REVIEW_BASIS: DocumentReviewRunBasis = {
@@ -252,7 +262,7 @@ const reviewDriver: QueueDriver = {
       id,
       organizationId: ids.orgA,
       workspaceId: ids.wsA1,
-      requestedBy: ids.userA1,
+      requestedBy: options.memberGone === true ? null : ids.userA1,
       entityId: ids.entityA1,
       // At most one active run per document: each run pins its own field.
       fileFieldId: createSafeId<"field">(),
@@ -276,7 +286,7 @@ const reviewDriver: QueueDriver = {
           eq(documentReviewRuns.id, brandPersistedDocumentReviewRunId(runId)),
         )
     ).at(0),
-  process: async (runId, execute) =>
+  process: async (runId, execute, signal) =>
     await documentReviewRunQueue.processRun({
       actor: createRootRunActor(
         {
@@ -290,6 +300,7 @@ const reviewDriver: QueueDriver = {
       ),
       admission: testModelAdmission(ids.orgA),
       execute,
+      ...(signal === undefined ? {} : { signal }),
     }),
   reconcileStuck: async () =>
     await documentReviewRunQueue.reconcileStuck({
@@ -307,6 +318,7 @@ const reviewDriver: QueueDriver = {
       })
     ).unwrap(),
   limits: documentReviewRunQueue.limits,
+  memberGoneCode: "internal",
 };
 
 const QUEUES: [string, QueueDriver][] = [
@@ -378,6 +390,38 @@ describe.each(QUEUES)("the %s run queue", (_name, driver) => {
     expect(await driver.read(runId)).toEqual({
       status: "failed",
       errorCode: "internal",
+    });
+  });
+
+  test("stops a run whose job lost its background slot", async () => {
+    const runId = await driver.seed({ status: "queued" });
+    const slot = new AbortController();
+
+    await driver.process(
+      runId,
+      async ({ deadline }) => {
+        const signal = deadline();
+        slot.abort();
+        signal.throwIfAborted();
+        return null;
+      },
+      slot.signal,
+    );
+
+    expect(await driver.read(runId)).toEqual({
+      status: "failed",
+      errorCode: "internal",
+    });
+  });
+
+  test("fails a queued run whose member is gone in the next sweep", async () => {
+    const runId = await driver.seed({ status: "queued", memberGone: true });
+
+    await driver.reconcileStuck();
+
+    expect(await driver.read(runId)).toEqual({
+      status: "failed",
+      errorCode: driver.memberGoneCode,
     });
   });
 

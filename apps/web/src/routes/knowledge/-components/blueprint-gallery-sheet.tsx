@@ -164,8 +164,8 @@ const BlueprintGallerySheetBody = ({
       const response = await submitIntent.run({
         operation: "skills.from-blueprint",
         body: { scope, blueprintId: id, ...bindingFields },
-        send: async (body) => {
-          const reply = await api.skills["from-blueprint"].post(body);
+        send: async (body, replay) => {
+          const reply = await api.skills["from-blueprint"].post(body, replay);
           unwrapApiResponse(reply);
           return reply;
         },
@@ -219,7 +219,7 @@ const BlueprintGallerySheetBody = ({
               }}
               value={scope}
             >
-              <SelectTrigger className="w-52" id="blueprint-scope">
+              <SelectTrigger className="w-fit min-w-52" id="blueprint-scope">
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
@@ -227,7 +227,7 @@ const BlueprintGallerySheetBody = ({
                   {t("knowledge.skills.form.scopePrivate")}
                 </SelectItem>
                 <SelectItem value="team">
-                  {t("knowledge.skills.form.scopeTeam")}
+                  {t("knowledge.agentSkills.settingsPage.whoTeam")}
                 </SelectItem>
               </SelectPopup>
             </Select>

@@ -6,6 +6,7 @@ import { apiDownloadFileField, apiGet, apiPut } from "../helpers/api";
 import { enterMailedCode, requestCode } from "../helpers/auth-pages";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { readDocumentHistory } from "../helpers/docx";
+import { matterAgenda } from "../helpers/matter-page";
 import {
   readOrganizationMembers,
   readOrganizationSession,
@@ -87,14 +88,7 @@ test(
       from.locator('[data-slot="inspector-dock-pane"]');
     const openTask = async (from: Page, name: string) => {
       await from.goto(`/workspaces/${matter.id}`, { waitUntil: "commit" });
-      await from
-        .locator("section")
-        .filter({
-          has: from.getByRole("heading", {
-            name: "Upcoming agenda",
-            exact: true,
-          }),
-        })
+      await matterAgenda(from)
         // The row's button also names the assignee and the due date.
         .getByRole("button")
         .filter({ has: from.getByText(name, { exact: true }) })
@@ -111,9 +105,10 @@ test(
     });
     const theirs = colleague.page;
     try {
-      const nameField = paneOf(theirs).locator(
-        '[data-slot="inline-rename-input"]',
-      );
+      const nameField = paneOf(theirs).getByRole("textbox", {
+        name: "Name",
+        exact: true,
+      });
       const startRename = async (from: string, to: string) => {
         await paneOf(theirs)
           .locator('[data-slot="inspector-title"]')
@@ -134,9 +129,13 @@ test(
       await page.goto("/settings/organization/members", {
         waitUntil: "commit",
       });
-      const memberRow = page.getByRole("row").filter({ hasText: email });
+      const memberRow = page.getByRole("listitem").filter({ hasText: email });
       await memberRow
-        .getByRole("button", { name: "Actions", exact: true })
+        .getByRole("button")
+        .filter({ hasText: email })
+        .click(ready);
+      await memberRow
+        .getByRole("button", { name: "More actions", exact: true })
         .click(ready);
       await page
         .getByRole("menuitem", { name: "Remove member", exact: true })

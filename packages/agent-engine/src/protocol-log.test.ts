@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -312,8 +312,8 @@ const ALL_LEAVES = PROTOCOL_CHANNELS.flatMap((channel) =>
 );
 
 describe("protocol log redaction", () => {
-  test("content at any kept path never reaches the line", () => {
-    assertProperty(
+  test("content at any kept path never reaches the line", async () => {
+    await assertProperty(
       "content at any kept path never reaches the line",
       fc.property(contentSample, ({ value, needles }) => {
         for (const { channel, direction, leaf } of ALL_LEAVES) {
@@ -327,8 +327,8 @@ describe("protocol log redaction", () => {
     );
   });
 
-  test("no content string of any message reaches the line", () => {
-    assertProperty(
+  test("no content string of any message reaches the line", async () => {
+    await assertProperty(
       "no content string of any message reaches the line",
       fc.property(messageSample, ({ channel, direction, sample }) => {
         const line = redact({ channel, direction, message: sample.value });
@@ -616,6 +616,22 @@ describe("protocol log redaction", () => {
       expect(line).toBe(
         `type=result subtype=success is_error=false num_turns=3 total_cost_usd=0.042 result=str:32-63 unlisted=1`,
       );
+    });
+
+    test("a refused result names the refusal this code knows, any other by size and fingerprint", () => {
+      const refused = (apiError: unknown) =>
+        redact({
+          channel: "claude-code",
+          direction: "in",
+          message: { type: "result", api_error: apiError },
+        });
+      expect(refused("model_requires_usage_credits")).toBe(
+        "type=result api_error=model_requires_usage_credits",
+      );
+      expect(refused(prompt)).toMatch(
+        new RegExp(`^type=result api_error=${OPAQUE}$`, "u"),
+      );
+      expect(refused({ message: prompt })).toBe("type=result api_error=obj:1");
     });
 
     test("system init keeps the model and version, not the folder", () => {

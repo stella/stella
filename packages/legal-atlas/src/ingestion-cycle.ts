@@ -1,5 +1,6 @@
 // parser-output-unchanged: held checkpoint metadata reports cycle progress without changing parsed decisions.
 // parser-output-unchanged: Stop dispositions classify cycle failures; parsed decision output is unchanged.
+// parser-output-unchanged: a cycle may name the walk it read to its end; parsed decision output is unchanged.
 import type { UnusableAnswer } from "./unusable-answer";
 
 /**
@@ -98,6 +99,8 @@ type IngestionPipelineCounts = {
   pagesProcessed: number;
   /** The cycle advanced only by escalating a listing with a failed document read. */
   escalatedListingStopKind?: IngestionStopKind | undefined;
+  /** The walk the cycle read to its end; `nextCursor` is at its start. */
+  restartedWalk?: string | undefined;
   nextCursor: string | null;
 };
 

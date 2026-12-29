@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Root } from "hast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { Streamdown } from "streamdown";
@@ -123,8 +123,8 @@ const markdown = fc
       .join("\n\n"),
   );
 
-test("every generated rendered markdown leaf maps to the same stripped source text", () => {
-  assertProperty(
+test("every generated rendered markdown leaf maps to the same stripped source text", async () => {
+  await assertProperty(
     "every generated rendered markdown leaf maps to the same stripped source text",
     fc.property(markdown, (source) => {
       const root = renderMarkdown(source);
@@ -247,6 +247,38 @@ test("refuses transformed math, code and restored placeholder text without sourc
     root.append(rendered);
     const range = document.createRange();
     range.selectNodeContents(rendered);
+    expect(mapMarkdownSelection({ root, source, range }).status).toBe(
+      "unsupported",
+    );
+  }
+});
+
+test("text around a code block that opens with an empty line maps to its own source", () => {
+  for (const source of [
+    "Before `it`\n\n```\n\ncode\n```\n\nafter it",
+    "- Before `it`\n\n  ```js\n\n\n  code\n  ```\n\n  after it",
+  ]) {
+    const root = renderMarkdown(source);
+    const leaves = [...root.querySelectorAll("[data-src-start]")];
+    // A code block carries no anchors, so its text is never selectable source.
+    expect(root.querySelectorAll("pre [data-src-start]")).toHaveLength(0);
+    expect(
+      leaves.map((leaf) => {
+        const range = document.createRange();
+        range.selectNodeContents(leaf);
+        const mapped = mapMarkdownSelection({ root, source, range });
+        return mapped.status === "mapped"
+          ? source.slice(mapped.start, mapped.end)
+          : mapped.status;
+      }),
+    ).toEqual(["Before ", "it", "after it"]);
+    const code = root.querySelector("pre code");
+    if (code === null) {
+      panic("Markdown selection fixture must contain a code block");
+    }
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    expect(range.toString()).toContain("code");
     expect(mapMarkdownSelection({ root, source, range }).status).toBe(
       "unsupported",
     );

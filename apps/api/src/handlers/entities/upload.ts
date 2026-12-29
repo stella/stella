@@ -21,12 +21,8 @@ import {
   fileChatThreads,
   workspaces,
 } from "@/api/db/schema";
-import {
-  UPLOAD_ENTITY_ORIGIN,
-  uploadTriggeredFlowPolicy,
-} from "@/api/handlers/entities/upload-origin";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { captureError, detached } from "@/api/lib/analytics/capture";
+import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -81,7 +77,6 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { storedDocumentBytes } from "@/api/lib/files/stored-document-bytes";
 import { createFileKey } from "@/api/lib/files/utils";
-import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -132,9 +127,7 @@ type UploadEntityHandlerProps = {
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
-  body: v.InferOutput<typeof uploadEntityBodySchema> & {
-    origin: (typeof UPLOAD_ENTITY_ORIGIN)[keyof typeof UPLOAD_ENTITY_ORIGIN];
-  };
+  body: v.InferOutput<typeof uploadEntityBodySchema>;
   generatedDraft?:
     | {
         messageId: SafeId<"chatMessage">;
@@ -183,7 +176,7 @@ type GeneratedDocumentDraftThreadLink = {
   workspaceId: SafeId<"workspace">;
 };
 
-export const resolveGeneratedDocumentDraftThreadScope = ({
+const resolveGeneratedDocumentDraftThreadScope = ({
   destinationWorkspaceId,
   threadWorkspaceId,
 }: {
@@ -192,7 +185,7 @@ export const resolveGeneratedDocumentDraftThreadScope = ({
 }): "already-scoped" | "promote" =>
   threadWorkspaceId === destinationWorkspaceId ? "already-scoped" : "promote";
 
-export const hasExactGeneratedDocumentDraftThreadLink = ({
+const hasExactGeneratedDocumentDraftThreadLink = ({
   existingLinks,
   expected,
 }: {
@@ -218,7 +211,7 @@ export const hasExactGeneratedDocumentDraftThreadLink = ({
   );
 };
 
-export const resolveGeneratedDocumentDraftThreadLinkPreflight = ({
+const resolveGeneratedDocumentDraftThreadLinkPreflight = ({
   hasExistingLink,
 }: {
   hasExistingLink: boolean;
@@ -750,7 +743,7 @@ export const uploadEntityHandler = async function* ({
   userId,
   recordAuditEvent,
   generatedDraft,
-  body: { file, name: rawName, origin, propertyId },
+  body: { file, name: rawName, propertyId },
 }: UploadEntityHandlerProps) {
   const name = sanitizeFilename(rawName);
 
@@ -1266,27 +1259,6 @@ export const uploadEntityHandler = async function* ({
       ),
     );
 
-    if (uploadTriggeredFlowPolicy(origin) === "start") {
-      detached(
-        async () =>
-          maybeStartUploadTriggeredFlows({
-            entityId,
-            workspaceId,
-            organizationId,
-            fileName: fileName.value,
-          }).catch((error: unknown) => {
-            captureError(
-              error,
-              handlerErrorContext("entityUpload.startFlows", {
-                entityId,
-                workspaceId,
-              }),
-            );
-          }),
-        "entities-upload.maybe-start-upload-triggered-flows",
-      );
-    }
-
     const storedFile = {
       encrypted,
       entityId,
@@ -1357,8 +1329,8 @@ const config = {
     "Upload a file as a new document in the current matter over a multipart " +
     "request: the file, a name, and the propertyId of the matter's file " +
     "column. The bytes are scanned before they are stored and a rejected " +
-    "file fails the call; text extraction, PDF and thumbnail derivatives, " +
-    "and any upload-triggered flows start afterwards. An agent surface " +
+    "file fails the call; text extraction and PDF and thumbnail derivatives " +
+    "start afterwards. An agent surface " +
     "cannot send multipart: use uploads.create with purpose entity_create " +
     "and then uploads.update.",
   permissions: { entity: ["create"] },
@@ -1397,7 +1369,7 @@ const uploadEntity = createSafeHandler(
       workspaceId,
       userId: user.id,
       recordAuditEvent,
-      body: { ...body, origin: UPLOAD_ENTITY_ORIGIN.USER },
+      body,
     });
   },
 );
@@ -1444,7 +1416,6 @@ export const uploadGeneratedDocument = createSafeHandler(
       body: {
         file: body.file,
         name: body.name,
-        origin: UPLOAD_ENTITY_ORIGIN.GENERATED_DOCUMENT,
         propertyId: body.propertyId,
       },
     });

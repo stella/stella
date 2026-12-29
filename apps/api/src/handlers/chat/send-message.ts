@@ -22,6 +22,7 @@ import {
   isLocallySynthesizedConsult,
 } from "@stll/api-contract/chat-consult";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import type { ChatLocalRunDocument } from "@stll/api-contract/chat-local-run-document-call";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
@@ -148,6 +149,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type {
   ChatTurnExecution,
+  ChatTurnLoss,
   ChatTurnSource,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import {
@@ -189,6 +191,7 @@ import { ChatError } from "@/api/handlers/chat/errors";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import {
   chatMessageExistsForThread,
+  readThreadPlaceholders,
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import type { TruncationTarget } from "@/api/handlers/chat/history-window";
@@ -201,11 +204,14 @@ import type {
   LocalChatRun,
   LocalRunAppIssuer,
 } from "@/api/handlers/chat/local-run-chunks";
+import { openDocumentForLocalRun } from "@/api/handlers/chat/local-run-open-document";
 import { openFileForLocalRun } from "@/api/handlers/chat/local-run-open-file";
 import type { LocalRunOpenFile } from "@/api/handlers/chat/local-run-open-file";
 import {
+  refuseAnswerAgainOnComputer,
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
+  resolveLocalRunControl,
 } from "@/api/handlers/chat/local-run-plan";
 import { loadLocalRunMcpTools } from "@/api/handlers/chat/local-run-skills";
 import { isExternalMcpToolPart } from "@/api/handlers/chat/mcp-tool-parts";
@@ -218,9 +224,15 @@ import {
   loadClientMessages,
   servedHistoryReader,
 } from "@/api/handlers/chat/message-page";
+import { holdSendWhileComputerAway } from "@/api/handlers/chat/offline-hold";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import type { PromptSection } from "@/api/handlers/chat/prompt-sections";
+import {
+  type QueuedSendAnswer,
+  queuedSendAnswerSchema,
+} from "@/api/handlers/chat/queue/chat-queue-store";
+import { chatThreadNotFound } from "@/api/handlers/chat/queue/shared";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
   chatSkillUseOperationKey,
@@ -242,6 +254,7 @@ import {
 import {
   loadThread,
   readThreadValidationState,
+  refuseUnshownPlace,
 } from "@/api/handlers/chat/send-message-thread";
 import type { ChatThreadState } from "@/api/handlers/chat/send-message-thread";
 import {
@@ -264,10 +277,7 @@ import {
   streamChat,
 } from "@/api/handlers/chat/stream-chat";
 import type { StoredHistory } from "@/api/handlers/chat/stream-message-identity";
-import {
-  createChatThirdPartyBoundary,
-  storedRestorationsOf,
-} from "@/api/handlers/chat/third-party-boundary";
+import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
   createToolReadScopeRecorder,
   recordToolReadScope,
@@ -358,13 +368,18 @@ import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
 import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import type { ResponseHeaders } from "@/api/http/context";
 import { HTTP_FAILURE } from "@/api/http/errors";
+import type { HttpStatusResponse } from "@/api/http/status";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
 import { captureError, detached } from "@/api/lib/analytics/capture";
-import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type {
+  HandlerConfig,
+  SafeHandlerGenerator,
+} from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { CONTENT_DELIVERY_AUDIT_ACTION } from "@/api/lib/audited-download";
@@ -383,6 +398,8 @@ import {
   hasPersistedGeneratedDocumentActiveDraftContext,
 } from "@/api/lib/chat/active-draft-context";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import { announceChatCommentsChange } from "@/api/lib/chat/comment-announcement";
+import type { AnnounceChatCommentsChange } from "@/api/lib/chat/comment-announcement";
 import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
 import {
@@ -401,6 +418,7 @@ import {
   resolveChatRefInputState,
 } from "@/api/lib/chat/ref-token";
 import { turnRunTarget } from "@/api/lib/chat/run-target";
+import type { TurnPlacement } from "@/api/lib/chat/run-target";
 import { headOf } from "@/api/lib/chat/text-head";
 import {
   refuseComputerWhileCoworking,
@@ -517,6 +535,8 @@ const config = {
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
   responseMediaType: SSE_MEDIA_TYPE,
+  // Beside the turn's stream: a message that waits for the member's computer.
+  response: { 202: queuedSendAnswerSchema },
   mcp: { type: "internal", reason: "realtime_stream" },
   // Its turn's place decides whether the send spends a budget
   // (`decideChatTurnPlace`), so the wrapper meters none.
@@ -740,6 +760,13 @@ const CHECKPOINT_RESTORATION_FAILED = failureSink({
 const CHAT_SEND_ACTION_KIND = "chat.send";
 
 /**
+ * What failing a turn before its run started left: the stored failure, the
+ * wait on the member it goes back to, a failure still to store (`cleanup`
+ * tries again), or nothing, as the turn was lost.
+ */
+type FailedPreflightEnd = "awaiting-user" | "pending" | "stored" | ChatTurnLoss;
+
+/**
  * Owns every resource that must be settled when a send stops before its run
  * starts. Starting the run hands the claimed turn over for good.
  */
@@ -898,10 +925,14 @@ export class ChatSendLifecycle {
           }),
       cause: error,
     });
-    if (
-      this.claimedTurn.status === "preflight" &&
-      !(await this.restorePreExecutionCheckpoint())
-    ) {
+    if (this.claimedTurn.status !== "preflight") {
+      return Result.err(refusal);
+    }
+    const restored = await this.restorePreExecutionCheckpoint();
+    if (restored === "chat-gone") {
+      return Result.err(chatThreadNotFound());
+    }
+    if (restored === "not-restorable") {
       const settled = await this.refuseCurrentTurn(refusal);
       if (Result.isError(settled)) {
         return settled;
@@ -910,18 +941,38 @@ export class ChatSendLifecycle {
     return Result.err(refusal);
   }
 
-  private async restorePreExecutionCheckpoint(): Promise<boolean> {
+  /**
+   * How the turn was lost, if `error` says that settling it found it no longer
+   * this send's: another owner's outcome stands, or the turn went with its
+   * chat. The send then lets go of it, with nothing left to store or report.
+   */
+  private releaseLostTurn(error: unknown): ChatTurnLoss | undefined {
+    if (!ChatTurnNotOwnedError.is(error)) {
+      return undefined;
+    }
+    this.claimedTurn = { status: "unclaimed" };
+    return error.loss;
+  }
+
+  /**
+   * Put a continuation that lost its admission back to the wait on the member
+   * it answered, and say what became of the turn; `not-restorable` for any
+   * other turn, which is still to be settled.
+   */
+  private async restorePreExecutionCheckpoint(): Promise<
+    Exclude<FailedPreflightEnd, "stored"> | "not-restorable"
+  > {
     if (
       (this.claimedTurn.status !== "preflight" &&
         this.claimedTurn.status !== "failure-pending") ||
       !this.admission?.signal.aborted ||
       this.checkpoint === undefined
     ) {
-      return false;
+      return "not-restorable";
     }
     const interaction = memberWaitsOf(this.checkpoint).at(0);
     if (interaction === undefined) {
-      return false;
+      return "not-restorable";
     }
     // No tools have executed before handoff. Restore only this original
     // awaiting snapshot, through the same execution fence as normal settlement.
@@ -941,18 +992,22 @@ export class ChatSendLifecycle {
         },
       },
     );
-    if (Result.isError(restored)) {
-      observeFailure(restored.error, {
-        sink: CHECKPOINT_RESTORATION_FAILED,
-        ctx: {
-          source: "chat-admission-checkpoint-restoration",
-          threadId: this.options.threadId,
-        },
-      });
-    } else {
+    if (Result.isOk(restored)) {
       this.claimedTurn = { status: "unclaimed" };
+      return "awaiting-user";
     }
-    return true;
+    const loss = this.releaseLostTurn(restored.error);
+    if (loss !== undefined) {
+      return loss;
+    }
+    observeFailure(restored.error, {
+      sink: CHECKPOINT_RESTORATION_FAILED,
+      ctx: {
+        source: "chat-admission-checkpoint-restoration",
+        threadId: this.options.threadId,
+      },
+    });
+    return "pending";
   }
 
   /**
@@ -998,15 +1053,17 @@ export class ChatSendLifecycle {
     return run;
   }
 
+  /** Store the claimed turn as failed, and say what became of it. */
   async failCurrentTurn(
     code: ChatTurnFailureCode,
     retryable: boolean,
-  ): Promise<void> {
+  ): Promise<FailedPreflightEnd> {
     if (this.claimedTurn.status !== "preflight") {
       panic("Cannot fail a chat turn this send does not hold");
     }
-    if (await this.restorePreExecutionCheckpoint()) {
-      return;
+    const restored = await this.restorePreExecutionCheckpoint();
+    if (restored !== "not-restorable") {
+      return restored;
     }
     const failureResult = await persistFailedChatTurn({
       code,
@@ -1023,6 +1080,10 @@ export class ChatSendLifecycle {
     });
     this.countPreflightSettlement("failed", code, failureResult);
     if (Result.isError(failureResult)) {
+      const loss = this.releaseLostTurn(failureResult.error);
+      if (loss !== undefined) {
+        return loss;
+      }
       this.claimedTurn = {
         status: "failure-pending",
         execution: this.claimedTurn.execution,
@@ -1039,9 +1100,10 @@ export class ChatSendLifecycle {
           threadId: this.options.threadId,
         }),
       );
-      return;
+      return "pending";
     }
     this.claimedTurn = { status: "unclaimed" };
+    return "stored";
   }
 
   async refuseCurrentTurn(
@@ -1084,13 +1146,19 @@ export class ChatSendLifecycle {
       flushSearchRepairs: this.options.flushSearchRepairs,
     });
     if (Result.isError(settled)) {
-      return Result.err(
-        new HandlerError({
-          status: 500,
-          message: "Failed to store the refused chat turn",
-          cause: settled.error,
-        }),
-      );
+      const loss = this.releaseLostTurn(settled.error);
+      if (loss === "chat-gone") {
+        return Result.err(chatThreadNotFound());
+      }
+      if (loss === undefined) {
+        return Result.err(
+          new HandlerError({
+            status: 500,
+            message: "Failed to store the refused chat turn",
+            cause: settled.error,
+          }),
+        );
+      }
     }
     this.claimedTurn = { status: "unclaimed" };
     return Result.ok(undefined);
@@ -1115,6 +1183,8 @@ export class ChatSendLifecycle {
     if (Result.isOk(settlementResult)) {
       this.countPreflightSettlement("cancelled", null, settlementResult);
       this.claimedTurn = { status: "unclaimed" };
+    } else {
+      this.releaseLostTurn(settlementResult.error);
     }
     return settlementResult;
   }
@@ -1123,7 +1193,7 @@ export class ChatSendLifecycle {
     if (this.claimedTurn.status !== "preflight") {
       return panic("Cannot interrupt a chat turn this send does not hold");
     }
-    if (await this.restorePreExecutionCheckpoint()) {
+    if ((await this.restorePreExecutionCheckpoint()) !== "not-restorable") {
       return Result.ok(undefined);
     }
     const settlementResult = await persistInterruptedChatTurn({
@@ -1140,11 +1210,17 @@ export class ChatSendLifecycle {
     if (Result.isOk(settlementResult)) {
       this.countPreflightSettlement("interrupted", null, settlementResult);
       this.claimedTurn = { status: "unclaimed" };
+      return Result.ok(undefined);
     }
-    // The request answers a settlement refusal as the unhandled failure it
-    // reached the handler as before the refusal was typed.
-    return settlementResult.mapError((error) =>
-      ChatTurnNotOwnedError.is(error) || ChatTurnStopRequestedError.is(error)
+    const { error } = settlementResult;
+    if (ChatTurnNotOwnedError.is(error)) {
+      this.releaseLostTurn(error);
+      return Result.ok(undefined);
+    }
+    // The request answers a refused stop as the unhandled failure it reached
+    // the handler as before the refusal was typed.
+    return Result.err(
+      ChatTurnStopRequestedError.is(error)
         ? new UnhandledException({ cause: error })
         : error,
     );
@@ -1155,7 +1231,7 @@ export class ChatSendLifecycle {
       const failureToPersist = await (async () => {
         // Admission can be lost while a failed settlement write is in flight.
         // Its original pending interaction still owns the turn in that case.
-        if (await this.restorePreExecutionCheckpoint()) {
+        if ((await this.restorePreExecutionCheckpoint()) !== "not-restorable") {
           return undefined;
         }
         switch (this.claimedTurn.status) {
@@ -1200,7 +1276,10 @@ export class ChatSendLifecycle {
           failureToPersist.failure.code,
           failureResult,
         );
-        if (Result.isError(failureResult)) {
+        if (
+          Result.isError(failureResult) &&
+          this.releaseLostTurn(failureResult.error) === undefined
+        ) {
           captureError(
             failureResult.error,
             handlerErrorContext("chat.cleanup.failureResult_error", {
@@ -1242,6 +1321,16 @@ export class ChatSendLifecycle {
   }
 }
 
+/** Answers a send whose turn was lost before its run started. */
+const lostTurnRefusal = (end: FailedPreflightEnd): HandlerError<404 | 409> =>
+  end === "chat-gone"
+    ? chatThreadNotFound()
+    : new HandlerError({
+        code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
+        status: 409,
+        message: "Chat turn lost its durable execution owner",
+      });
+
 /**
  * Establish durable run ownership before pre-dispatch work, then recheck the
  * connection and execution owner immediately before streaming. A stop during
@@ -1261,7 +1350,7 @@ const prepareDispatch = async ({
   lifecycle: ChatSendLifecycle;
   runId: string;
   safeDb: SafeDb;
-}): Promise<Result<void, HandlerError<400 | 409 | 500>>> => {
+}): Promise<Result<void, HandlerError<400 | 404 | 409 | 500>>> => {
   if (isClientConnectionAborted()) {
     await lifecycle.failCurrentTurn("internal", true);
     return Result.err(
@@ -1296,6 +1385,9 @@ const prepareDispatch = async ({
     case "stop-requested": {
       const stopped = await lifecycle.stopCurrentTurn();
       if (Result.isError(stopped)) {
+        if (ChatTurnNotOwnedError.is(stopped.error)) {
+          return Result.err(lostTurnRefusal(stopped.error.loss));
+        }
         await lifecycle.failCurrentTurn("internal", true);
         return Result.err(
           new HandlerError({
@@ -1314,12 +1406,8 @@ const prepareDispatch = async ({
       );
     }
     case "lost":
-      await lifecycle.failCurrentTurn("internal", true);
       return Result.err(
-        new HandlerError({
-          status: 409,
-          message: "Chat turn lost its durable execution owner",
-        }),
+        lostTurnRefusal(await lifecycle.failCurrentTurn("internal", true)),
       );
     case "run-taken":
       await lifecycle.failCurrentTurn("internal", false);
@@ -1362,26 +1450,23 @@ const answeredApprovalToolNamesOf = ({
       : null,
   );
 
-type CreateTurnVisualOriginOptions = {
+type ContinuedAnswerOptions = {
   incomingMessage: Pick<PersistableChatMessage, "id" | "role">;
   persistedMessage: ThreadValidationState["persistedMessage"];
 };
 
-const createTurnVisualOrigin = ({
+/** What the turn this request goes on with has stored of its answer. */
+const continuedAnswer = ({
   incomingMessage,
   persistedMessage,
-}: CreateTurnVisualOriginOptions) =>
-  createVisualResourceOrigin({
-    persistedParts:
-      incomingMessage.role === "assistant" &&
-      persistedMessage?.role === "assistant"
-        ? chatMessageFromPersisted({
-            content: persistedMessage.content,
-            id: incomingMessage.id,
-            role: persistedMessage.role,
-          }).parts
-        : [],
-  });
+}: ContinuedAnswerOptions) =>
+  incomingMessage.role === "assistant" && persistedMessage?.role === "assistant"
+    ? chatMessageFromPersisted({
+        content: persistedMessage.content,
+        id: incomingMessage.id,
+        role: persistedMessage.role,
+      })
+    : undefined;
 
 type MemberCommandRequest = {
   headers: Readonly<Record<string, string>>;
@@ -1560,7 +1645,10 @@ type AcceptIncomingTurnOptions = {
   answerAgain: AnswerAgain | null;
   accessibleSet: ReadonlySet<string>;
   accessibleWorkspaceIds: SafeId<"workspace">[];
-  body: ChatSendRequest;
+  /** The request, with where its turn runs. */
+  body: ChatSendRequest & { runTarget: ChatRunTarget };
+  /** What `body.runTarget` rests on: the request, or its thread. */
+  placement: TurnPlacement;
   effectiveContextMatterIds: SafeId<"workspace">[];
   lifecycle: ChatSendLifecycle;
   organizationId: SafeId<"organization">;
@@ -1576,6 +1664,7 @@ type AcceptIncomingTurnOptions = {
   threadSettings: SendThreadSettings;
   validationThreadState: ThreadValidationState;
   workspaceId: SafeId<"workspace"> | null;
+  announceCommentsChange: AnnounceChatCommentsChange;
   flushSearchRepairs: FlushChatSearchRepairs;
   /** The member's command the request carries, its receipt already read. */
   command: ChatCommand | undefined;
@@ -1665,6 +1754,7 @@ const acceptIncomingTurn = async ({
   lifecycle,
   organizationId,
   place,
+  placement,
   recordAuditEvent,
   answeredInterrupts,
   safeDb,
@@ -1674,6 +1764,7 @@ const acceptIncomingTurn = async ({
   userId,
   validationThreadState,
   workspaceId,
+  announceCommentsChange,
   flushSearchRepairs,
   command,
 }: AcceptIncomingTurnOptions) =>
@@ -1844,6 +1935,7 @@ const acceptIncomingTurn = async ({
         ? undefined
         : createChatTurnAcceptance({
             organizationId,
+            placement,
             source,
             threadId: body.threadId,
             userId,
@@ -1930,6 +2022,7 @@ const acceptIncomingTurn = async ({
           incomingMessageId: parsedMessage.message.id,
           incomingMessageRole: parsedMessage.message.role,
           organizationId,
+          runTarget: body.runTarget,
           threadId: body.threadId,
           userId,
           workspaceId,
@@ -1957,6 +2050,7 @@ const acceptIncomingTurn = async ({
               incomingMessageId: parsedMessage.message.id,
               incomingMessageRole: parsedMessage.message.role,
               organizationId,
+              runTarget: body.runTarget,
               threadId: body.threadId,
               userId,
               workspaceId,
@@ -2008,6 +2102,14 @@ const acceptIncomingTurn = async ({
         );
       }
       ({ execution: turnExecution, superseded } = accepted.value);
+      if (deleteMessageIdsBeforeLatest.length > 0) {
+        // People's comments on them stay, and stand elsewhere now.
+        announceCommentsChange({
+          organizationId,
+          threadId: body.threadId,
+          userId,
+        });
+      }
     }
     if (
       turnAcceptance !== undefined &&
@@ -2450,12 +2552,31 @@ const prepareValidatedIncomingMessage = async ({
       accessibleWorkspaceIds,
     });
 
+    const threadPlaceholders =
+      body.sendMode === CHAT_SEND_MODE.anonymized
+        ? yield* Result.await(
+            readThreadPlaceholders({
+              history: {
+                messages: thread.data.messages,
+                snapshot: thread.data.historySnapshot,
+              },
+              safeDb,
+              threadId: thread.data.id,
+            }),
+          )
+        : { listed: [], stored: [] };
     const thirdPartyBoundary = createChatThirdPartyBoundary({
       anonymizationScopeId: workspaceId ?? body.threadId,
       organizationId,
+      placeholderStore: {
+        type: "thread",
+        safeDb,
+        stored: threadPlaceholders.stored,
+        threadId: thread.data.id,
+      },
       scopedDb,
       sendMode: body.sendMode,
-      threadRestorations: storedRestorationsOf(thread.data.messages),
+      threadRestorations: threadPlaceholders.listed,
       workspaceId: workspaceId ?? undefined,
     });
 
@@ -2513,6 +2634,7 @@ const prepareValidatedIncomingMessage = async ({
       answeredInterrupts: validatedMessage.answeredInterrupts,
       thirdPartyBoundary,
       thread,
+      uploadedFiles: uploadResult.value.uploadedFiles,
       uploadedMessage: uploadResult.value.message,
       webSearchProviders,
     });
@@ -2600,6 +2722,7 @@ export type SendMessageDependencies = {
   startAdmission?: typeof startExecutionAdmission;
   compactMessagesForContext: typeof compactMessagesForContext;
   createRefRegistry: typeof createChatRefRegistry;
+  announceCommentsChange: AnnounceChatCommentsChange;
   flushSearchRepairs: FlushChatSearchRepairs;
   loadExternalMcpTools: typeof loadExternalMcpToolsForUser;
   loadWebSearchProviders: typeof loadWebSearchProvidersForOrg;
@@ -2632,6 +2755,7 @@ export type SendMessageDependencies = {
 export const SEND_MESSAGE_DEPENDENCIES: SendMessageDependencies = {
   compactMessagesForContext,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: announceChatCommentsChange,
   flushSearchRepairs: flushChatThreadSearchRepairs,
   loadExternalMcpTools: loadExternalMcpToolsForUser,
   loadWebSearchProviders: loadWebSearchProvidersForOrg,
@@ -2677,14 +2801,22 @@ const currentExecutionContextReader = (dependencies: SendMessageDependencies) =>
   dependencies.resolveCurrentExecutionContext ??
   resolveCredentialMemberExecutionContext;
 
-type LoadTurnPromptTargetOptions = Parameters<
-  typeof loadLocalRunMcpTools
->[0] & {
+type LoadTurnPromptTargetOptions = Omit<
+  Parameters<typeof loadLocalRunMcpTools>[0],
+  "openDocument"
+> & {
   /** The chat tools a turn on stella's models registers. */
   cloudTools: () => ChatToolAvailability;
   consult: ChatConsultRequest | undefined;
   loadMcpTools: typeof loadLocalRunMcpTools;
+  /** The document a run on the computer may suggest changes to. */
+  loadOpenDocument: () => ReturnType<typeof openDocumentForLocalRun>;
   runTarget: ChatRunTarget | undefined;
+};
+
+type TurnPromptTarget = {
+  openDocument: ChatLocalRunDocument | null;
+  promptTarget: ChatPromptTarget;
 };
 
 /**
@@ -2700,35 +2832,50 @@ const loadTurnPromptTarget = async ({
   cloudTools,
   consult,
   loadMcpTools,
+  loadOpenDocument,
   runTarget,
   ...run
 }: LoadTurnPromptTargetOptions): Promise<
-  Result<ChatPromptTarget, HandlerError<500>>
+  Result<TurnPromptTarget, HandlerError<500> | SafeDbError>
 > => {
   if (consult !== undefined) {
     return Result.ok({
-      type: "consult_answer",
-      writtenOn: isLocallySynthesizedConsult(consult) ? "computer" : "stella",
+      openDocument: null,
+      promptTarget: {
+        type: "consult_answer",
+        writtenOn: isLocallySynthesizedConsult(consult) ? "computer" : "stella",
+      },
     });
   }
   if (
     runTarget === undefined ||
     runTarget.kind === CHAT_RUN_TARGET_KIND.cloud
   ) {
-    return Result.ok({ type: "cloud", tools: cloudTools() });
+    return Result.ok({
+      openDocument: null,
+      promptTarget: { type: "cloud", tools: cloudTools() },
+    });
   }
-  const served = await loadMcpTools(run);
+  const opened = await loadOpenDocument();
+  if (Result.isError(opened)) {
+    return Result.err(opened.error);
+  }
+  const openDocument = opened.value;
+  const served = await loadMcpTools({ ...run, openDocument });
   return served.map((tools) => ({
-    type: "local_run",
-    ...tools,
-    webSearch:
-      CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
-        runTarget.approvals
-      ],
-    stellaWrites:
-      CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
-        runTarget.approvals
-      ],
+    openDocument,
+    promptTarget: {
+      type: "local_run",
+      ...tools,
+      webSearch:
+        CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS[runTarget.harness][
+          runTarget.approvals
+        ],
+      stellaWrites:
+        CHAT_LOCAL_RUN_STELLA_WRITES_BY_HARNESS[runTarget.harness][
+          runTarget.approvals
+        ],
+    },
   }));
 };
 
@@ -2743,12 +2890,23 @@ const interfaceLanguageOf = (userContext: IncomingUserContext | undefined) =>
     ? undefined
     : (resolveUiLocale(userContext.locale) ?? undefined);
 
-const localRunForTurn = (
-  localRun: LocalChatRun | undefined,
-  attachments: readonly LocalRunAttachment[],
-  origin: LocalRunAppIssuer,
-): LocalChatRun | undefined =>
-  localRun?.withAttachments(attachments).withResourceOrigin(origin);
+type LocalRunForTurnOptions = {
+  attachments: readonly LocalRunAttachment[];
+  localRun: LocalChatRun | undefined;
+  openDocument: ChatLocalRunDocument | null;
+  origin: LocalRunAppIssuer;
+};
+
+const localRunForTurn = ({
+  attachments,
+  localRun,
+  openDocument,
+  origin,
+}: LocalRunForTurnOptions): LocalChatRun | undefined =>
+  localRun
+    ?.withAttachments(attachments)
+    .withOpenDocument(openDocument)
+    .withResourceOrigin(origin);
 
 const validateConsultTurn = ({
   consult,
@@ -2785,6 +2943,30 @@ const SHAREPOINT_REFRESH_FAILED = failureSink({
 const SHAREPOINT_REFRESH_PERMISSIONS = {
   entity: ["update"],
 } as const satisfies PermissionInput;
+
+/**
+ * How this turn's changes to the open document are made. A run on the member's
+ * computer always leaves them for review, whatever the send says: it never
+ * writes a version, so nothing is pulled or bound for one. An approval response
+ * on `suggest_changes` pins the turn to auto: only the apply variant requests
+ * approval, and the composer selection may have changed since the call was
+ * issued.
+ */
+const turnEditApplyMode = ({
+  editApplyMode,
+  message,
+  runTarget,
+}: Pick<
+  ChatSendRequest,
+  "editApplyMode" | "message" | "runTarget"
+>): NonNullable<ChatToolsInput["editApplyMode"]> => {
+  if (runTarget?.kind === CHAT_RUN_TARGET_KIND.local) {
+    return CHAT_EDIT_APPLY_MODE.manual;
+  }
+  return hasSuggestChangesApprovalResponse(message.parts)
+    ? CHAT_EDIT_APPLY_MODE.auto
+    : (editApplyMode ?? DEFAULT_CHAT_EDIT_APPLY_MODE);
+};
 
 type RefreshAutomaticEditTargetOptions = Omit<
   Parameters<typeof resolveRegisteredDocxEditMode>[0],
@@ -2861,6 +3043,34 @@ const refreshAutomaticEditTarget = async ({
   }
 };
 
+const sendThreadSettingsOf = ({
+  matters,
+  requestedRunTarget,
+  resumed,
+  thread,
+}: {
+  matters: SendThreadSettings["matters"];
+  requestedRunTarget: ChatSendRequest["runTarget"];
+  resumed: boolean;
+  thread: AcceptIncomingTurnOptions["thread"];
+}): SendThreadSettings => ({
+  adoption: thread.type === "existing" ? thread.adoption : null,
+  matters,
+  runTarget: {
+    requested: requestedRunTarget,
+    resumed,
+  },
+});
+
+/**
+ * The stored turn a send goes on with. A rewrite starts a turn of its own; any
+ * other send of a message whose turn has not ended goes on with that turn.
+ */
+const continuedTurnOf = (
+  { turnIntent }: Pick<ChatSendRequest, "turnIntent">,
+  { activeTurn }: Pick<ThreadValidationState, "activeTurn">,
+) => (turnIntent === undefined ? activeTurn : null);
+
 export const createSendMessage = (
   dependencies: SendMessageDependencies = SEND_MESSAGE_DEPENDENCIES,
 ) =>
@@ -2882,7 +3092,9 @@ export const createSendMessage = (
       set,
       user,
       getOrgAISettings,
-    }) {
+    }): SafeHandlerGenerator<
+      Response | HttpStatusResponse<202, QueuedSendAnswer>
+    > {
       const requestedBody = transportBody.forwardedProps;
       const parentRunId =
         "parentRunId" in requestedBody ? requestedBody.parentRunId : undefined;
@@ -3059,16 +3271,9 @@ export const createSendMessage = (
       // exclusive `suggest_changes` variants (client-executed queue for
       // manual, server-executed apply for auto) `getChatTools` registers,
       // and (for auto) which redline representation it applies with.
-      // Resolved once and reused for both the validation and streaming tool
-      // sets below, matching every other per-turn setting on this path. An
-      // approval response on `suggest_changes` pins the turn to auto: only
-      // the apply variant requests approval, and the composer selection may
-      // have changed since the call was issued.
-      const editApplyMode = hasSuggestChangesApprovalResponse(
-        requestedBody.message.parts,
-      )
-        ? CHAT_EDIT_APPLY_MODE.auto
-        : (requestedBody.editApplyMode ?? DEFAULT_CHAT_EDIT_APPLY_MODE);
+      // Resolved once (the apply mode by `turnEditApplyMode`, when the turn's
+      // place is known) and reused for both the validation and streaming tool
+      // sets below, matching every other per-turn setting on this path.
       const docxEditRepresentation =
         requestedBody.docxEditRepresentation ??
         DEFAULT_DOCX_EDIT_REPRESENTATION;
@@ -3101,28 +3306,35 @@ export const createSendMessage = (
           workspaceId,
         }),
       );
+      yield* refuseUnshownPlace({
+        shown: requestedBody.shownPlace,
+        settled: validationThreadState.settledRunTarget,
+      });
       // Every decision below reads where the turn runs from here, so a send
-      // that names no target (the phone's, a queued one) runs where its
-      // thread runs, exactly as one that restates it.
-      const body = {
-        ...requestedBody,
-        runTarget: (yield* Result.await(
-          turnRunTarget({
-            serverStarted: session.serverStartedTurn,
-            send: requestedBody,
-            readApprovalCeiling: async () =>
-              await readLocalRunApprovalCeiling(
-                safeDb,
-                session.activeOrganizationId,
-              ),
-            thread: validationThreadState.runTarget,
-          }),
-        )).runTarget,
-      };
+      // that names no target (the phone's) runs where its thread runs, exactly
+      // as one that restates it, and a queued one where the queue placed it.
+      const placement = yield* Result.await(
+        turnRunTarget({
+          continued: continuedTurnOf(requestedBody, validationThreadState),
+          serverStarted: session.serverStartedTurn,
+          send: requestedBody,
+          readApprovalCeiling: async () =>
+            await readLocalRunApprovalCeiling(
+              safeDb,
+              session.activeOrganizationId,
+            ),
+          thread: validationThreadState.runTarget,
+        }),
+      );
+      const body = { ...requestedBody, runTarget: placement.runTarget };
       yield* refuseComputerWhileCoworking(
         body.runTarget,
         validationThreadState.writeAccess,
       );
+      yield* refuseAnswerAgainOnComputer({
+        answersAgain: answerAgain !== null,
+        runTarget: body.runTarget,
+      });
       // Before anything is written: a turn stella's models cannot answer
       // leaves nothing behind, and one on a computer goes on without them.
       const place = yield* Result.await(
@@ -3138,6 +3350,7 @@ export const createSendMessage = (
           userId: user.id,
         }),
       );
+      const editApplyMode = turnEditApplyMode(body);
       await refreshAutomaticEditTarget({
         accessibleWorkspaceIds,
         activeFile,
@@ -3302,6 +3515,7 @@ export const createSendMessage = (
           answeredInterrupts,
           thirdPartyBoundary,
           thread,
+          uploadedFiles,
           uploadedMessage,
           webSearchProviders,
         } = preparedIncomingMessage;
@@ -3376,6 +3590,33 @@ export const createSendMessage = (
               : { runtime: dependencies.localRunRuntime }),
           }),
         );
+        const threadSettings = sendThreadSettingsOf({
+          matters: sendMatters,
+          requestedRunTarget: requestedBody.runTarget,
+          resumed: resume !== undefined,
+          thread,
+        });
+        const held = yield* Result.await(
+          holdSendWhileComputerAway({
+            body: requestedBody,
+            control: resolveLocalRunControl(dependencies.localRunRuntime),
+            lifecycle,
+            localRun,
+            organizationId: session.activeOrganizationId,
+            recordAuditEvent,
+            runTarget: body.runTarget,
+            safeDb,
+            serverStartedTurn: session.serverStartedTurn,
+            threadSettings,
+            uploadedFiles,
+            uploadedMessage,
+            userId: user.id,
+            workspaceId,
+          }),
+        );
+        if (held !== null) {
+          return Result.ok(held);
+        }
         // One decision for the turn: the prompt's browser line and the
         // browser tool offer both read it, so they cannot disagree.
         const turnBrowserExtension = resolveTurnBrowserExtension({
@@ -3404,6 +3645,7 @@ export const createSendMessage = (
         const acceptedTurnResult = await acceptIncomingTurn({
           source: session.serverStartedTurn ?? { type: "member" },
           place,
+          placement,
           accessibleSet,
           accessibleWorkspaceIds,
           body,
@@ -3414,18 +3656,12 @@ export const createSendMessage = (
           safeDb,
           answeredInterrupts,
           thread,
-          threadSettings: {
-            adoption: thread.type === "existing" ? thread.adoption : null,
-            matters: sendMatters,
-            runTarget: {
-              requested: requestedBody.runTarget,
-              resumed: resume !== undefined,
-            },
-          },
+          threadSettings,
           uploadedMessage,
           userId: user.id,
           validationThreadState,
           workspaceId,
+          announceCommentsChange: dependencies.announceCommentsChange,
           flushSearchRepairs: dependencies.flushSearchRepairs,
           command,
           answerAgain,
@@ -3453,6 +3689,7 @@ export const createSendMessage = (
         // stream refused before it opens (`ChatTurnFailureResponse`) gets the
         // header from here too.
         set.headers[CHAT_RESPONSE_HEADER.turnId] = turnExecution.id;
+        set.headers[CHAT_RESPONSE_HEADER.turnLevel] = body.runTarget.approvals;
 
         const skillBindingScope = yield* Result.await(
           settleInternalPreflight(
@@ -3634,15 +3871,16 @@ export const createSendMessage = (
         // catalog and connector tools, which are known only later. Skill
         // availability is decided over the same inputs before the catalog
         // reaches the prompt, so an offered skill always has its tools.
-        const visualOrigin =
+        const storedAnswer =
           answerAgain === null
-            ? createTurnVisualOrigin({
+            ? continuedAnswer({
                 incomingMessage: body.message,
                 persistedMessage: validationThreadState.persistedMessage,
               })
-            : createVisualResourceOrigin({
-                persistedParts: answerAgain.message.parts,
-              });
+            : answerAgain.message;
+        const visualOrigin = createVisualResourceOrigin({
+          persistedParts: arrayOrEmpty(storedAnswer?.parts),
+        });
         const visualTools = {
           origin: visualOrigin,
           preview: async (document: string) =>
@@ -3762,6 +4000,15 @@ export const createSendMessage = (
           consult: body.consult,
           loadMcpTools:
             dependencies.loadLocalRunMcpTools ?? loadLocalRunMcpTools,
+          loadOpenDocument: async () =>
+            await openDocumentForLocalRun({
+              activeFile: boundActiveFile,
+              matterStatus: (matterId) => workspaceStatusById.get(matterId),
+              runWorkspaceIds: toolWorkspaceIds,
+              safeDb,
+              sendMode: body.sendMode,
+              workspaceId,
+            }),
           organizationId: session.activeOrganizationId,
           runId: body.runId,
           runTarget: body.runTarget,
@@ -3772,7 +4019,7 @@ export const createSendMessage = (
           await lifecycle.failCurrentTurn("internal", true);
           return Result.err(promptTargetResult.error);
         }
-        const promptTarget = promptTargetResult.value;
+        const { openDocument, promptTarget } = promptTargetResult.value;
         const promptToolNames = (): ReadonlySet<string> => {
           switch (promptTarget.type) {
             case "cloud":
@@ -3950,6 +4197,7 @@ export const createSendMessage = (
                   sourceScopes,
                   mentionedEntities: chatContext.mentionedEntities,
                   latestUserMessageUrls,
+                  storedAnswer,
                   externalConnectors,
                   modelAdmission,
                   externalTools: externalMcpTools?.tools,
@@ -4254,11 +4502,12 @@ export const createSendMessage = (
                   promptCacheKey: chatContext.promptCacheKey,
                   place: chatStreamPlaceOf({
                     body,
-                    localRun: localRunForTurn(
+                    localRun: localRunForTurn({
+                      attachments: chatContext.localRunAttachments,
                       localRun,
-                      chatContext.localRunAttachments,
-                      visualOrigin,
-                    ),
+                      openDocument,
+                      origin: visualOrigin,
+                    }),
                     participants: () =>
                       chatConsultParticipants({
                         accessibleWorkspaceIds,

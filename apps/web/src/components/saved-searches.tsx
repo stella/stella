@@ -1,6 +1,7 @@
 import { useState, useTransition } from "react";
 
 import {
+  infiniteQueryOptions,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -8,7 +9,10 @@ import {
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  RESOURCE_TYPE,
+} from "@stll/api-contract";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -50,6 +54,7 @@ import {
   shouldShowSavedSearchList,
   toSavedSearchCriteria,
 } from "@/components/saved-searches.logic";
+import type { SavedSearchOwner } from "@/components/saved-searches.logic";
 import type { SearchFilters } from "@/components/search-filters.logic";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -60,6 +65,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const SAVED_SEARCHES_PAGE_SIZE = 25;
 const SAVED_SEARCH_NAME_MAX_LENGTH = 256;
@@ -237,6 +243,30 @@ const SavedSearchNameDialog = ({
   );
 };
 
+const savedSearchesOptions = ({ organizationId, userId }: SavedSearchOwner) =>
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: savedSearchKeys.list({ organizationId, userId }),
+      queryFn: async ({ pageParam, signal }) => {
+        const response = await api["saved-searches"].get({
+          query: {
+            limit: SAVED_SEARCHES_PAGE_SIZE,
+            ...(pageParam !== undefined && { cursor: pageParam }),
+          },
+          fetch: { signal },
+        });
+
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.SAVED_SEARCH],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+
 const SavedSearches = ({
   filters,
   isOpen,
@@ -259,20 +289,7 @@ const SavedSearches = ({
   const hasActiveCriteria = canSaveSearch({ filters, query });
 
   const savedSearchesQuery = useInfiniteQuery({
-    queryKey: savedSearchQueryKey,
-    queryFn: async ({ pageParam, signal }) => {
-      const response = await api["saved-searches"].get({
-        query: {
-          limit: SAVED_SEARCHES_PAGE_SIZE,
-          ...(pageParam !== undefined && { cursor: pageParam }),
-        },
-        fetch: { signal },
-      });
-
-      return unwrapApiResponse(response);
-    },
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    ...savedSearchesOptions({ organizationId: activeOrganizationId, userId }),
     enabled: isOpen,
   });
 
@@ -440,7 +457,7 @@ const SavedSearches = ({
       {showTrigger && (
         <Button
           aria-label={t("search.saveSearch")}
-          className="size-11 shrink-0"
+          className="w-full"
           disabled={!hasActiveCriteria || isMutatingSavedSearch}
           disabledReason={
             isMutatingSavedSearch
@@ -448,11 +465,12 @@ const SavedSearches = ({
               : t("search.savedSearchAddCriteria")
           }
           onClick={() => setDialog({ type: "create", name: "" })}
-          size="icon"
+          size="row"
           title={t("search.saveSearch")}
           variant="ghost"
         >
           <BookmarkPlusIcon className="size-4" />
+          {t("search.saveSearch")}
         </Button>
       )}
 

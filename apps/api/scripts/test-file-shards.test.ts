@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -11,11 +11,13 @@ import {
   selectApiTestFiles,
 } from "./test-file-shards";
 
-test("partitions are complete, deterministic and bounded for every measured workload", () => {
-  assertProperty(
+test("partitions are complete, deterministic and bounded for every measured workload", async () => {
+  await assertProperty(
     "partitions are complete, deterministic and bounded for every measured workload",
     fc.property(
-      fc.array(fc.nat({ max: 10_000 }), { maxLength: 100 }),
+      fc.array(fc.oneof(fc.constant(0), fc.nat({ max: 10_000 })), {
+        maxLength: 100,
+      }),
       fc.integer({ min: 1, max: 12 }),
       (weights, count) => {
         const files = weights.map((_, index) => `file-${index}.test.ts`);
@@ -25,6 +27,10 @@ test("partitions are complete, deterministic and bounded for every measured work
         const bins = partitionTestFiles({ files, durations, count });
         expect(bins.flat().toSorted()).toEqual(files.toSorted());
         expect(new Set(bins.flat()).size).toBe(files.length);
+        // A runner given no file fails, so no bin stays empty needlessly.
+        expect(bins.filter((bin) => bin.length > 0)).toHaveLength(
+          Math.min(count, files.length),
+        );
         expect(partitionTestFiles({ files, durations, count })).toEqual(bins);
         expect(
           partitionTestFiles({

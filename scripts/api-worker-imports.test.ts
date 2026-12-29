@@ -1,6 +1,14 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -28,6 +36,10 @@ import {
   discoverEach,
   mayLaunchWorker,
 } from "./api-worker-discovery.ts";
+import {
+  REVIEWED_PACKAGE_LAUNCHES,
+  unreviewedPackageLaunches,
+} from "./check-package-launches.ts";
 
 const root = path.resolve(import.meta.dir, "..");
 const validators = [
@@ -111,7 +123,7 @@ launch(
   "Staged copy of the migration entrypoint",
   "db/migrate.ts",
 );
-for (const line of [57, 269, 543]) {
+for (const line of [57, 270, 544]) {
   launch(
     `db/online-migration-registry.test.ts:${line}`,
     "Temporary checkout runs the registry generator and Git",
@@ -119,9 +131,15 @@ for (const line of [57, 269, 543]) {
   );
 }
 launch(
-  "db/online-migration-registry.test.ts:425",
+  "db/online-migration-registry.test.ts:426",
   "Temporary checkout runs the legacy revision gate",
   "/scripts/check-online-migration-legacy-revisions.ts",
+);
+launch(
+  "dev/register-local-microsoft.test.ts:224",
+  "Inline probes run after the local test stack's preloads",
+  "dev/register-local-microsoft.ts",
+  "tests/local-stack-fetch.ts",
 );
 for (const line of [47, 81]) {
   launch(
@@ -131,17 +149,22 @@ for (const line of [47, 81]) {
   );
 }
 launch(
+  "handlers/chat/tools/execute/sandbox/script-worker.ts:333",
+  "Bun.main restarts the script worker as its own watchdog: only the main thread starts it, once, and the watchdog thread starts nothing",
+  "handlers/chat/tools/execute/sandbox/script-worker.ts",
+);
+launch(
   "lib/auth/cimd-node-transport.test.ts:140",
   "Generated transport probe imports only external packages",
   "lib/auth/cimd-node-transport.test.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/session.ts:225",
+  "lib/billing/invoice-pdf/typst/renderer-host.ts:30",
   "Renderer resolves a source path or its image bundle",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/worker.ts:37",
+  "lib/billing/invoice-pdf/typst/worker.ts:20",
   "Bun.main restarts the renderer as its own watchdog",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
@@ -165,7 +188,7 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:72",
+  "scripts/image-smoke-workers.ts:75",
   "Image extraction probe resolves the bundled worker",
   "lib/search/extraction-worker.ts",
 );
@@ -180,19 +203,19 @@ launch(
   "lib/files/darkline.ts",
 );
 launch(
-  "scripts/image-smoke.ts:107",
+  "scripts/image-smoke.ts:95",
   "Image model ingress bundle",
   "scripts/image-smoke-model-ingress.ts",
 );
 launch(
-  "scripts/image-smoke.ts:152",
+  "scripts/image-smoke.ts:140",
   "Long-running image entrypoints",
   "server.ts",
   "scripts/document-processing-worker.ts",
   "/apps/legal-atlas-runner/src/index.ts",
 );
 launch(
-  "scripts/image-smoke.ts:219",
+  "scripts/image-smoke.ts:207",
   "Operator scripts emitted by the Docker split build",
   ...scripts.map((file) => `/${file}`),
 );
@@ -202,7 +225,7 @@ launch(
   "tests/helpers/body-resolution-oracle-worker.ts",
 );
 launch(
-  "tests/helpers/chat-thread-invariants.test.ts:161",
+  "tests/helpers/chat-thread-invariants.test.ts:163",
   "Generated mutation runner loads the assertion helper",
   "tests/helpers/chat-thread-invariants.ts",
 );
@@ -217,73 +240,6 @@ launch(
   "tests/publisher-gate-preload.ts",
 );
 
-// These package launchers run platform tools, compiler and fixture commands,
-// or forward argv. Pin how many unresolved sites each file has, including those
-// outside the API: a site's line moves with every edit above it.
-const packageLaunches = {
-  "packages/agent-engine/scripts/build-sidecar.test.ts": 1,
-  "packages/agent-engine/scripts/fake-browser.ts": 1,
-  "packages/agent-engine/scripts/fake-codex-app-server.ts": 1,
-  "packages/agent-engine/scripts/real-claude-code.ts": 1,
-  "packages/agent-engine/scripts/real-codex.ts": 1,
-  "packages/agent-engine/src/harness/acp/antigravity.ts": 1,
-  "packages/agent-engine/src/harness/codex/adapter.test.ts": 2,
-  "packages/agent-engine/src/harness/codex/git-identity.ts": 1,
-  "packages/agent-engine/src/harness/process-tree.ts": 1,
-  "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts": 1,
-  "packages/api-client/src/replay-contract.test.ts": 1,
-  "packages/api-contract/src/operations.artifact.test.ts": 1,
-  "packages/business-registries/src/browser.test.ts": 1,
-  "packages/cli/src/auth/browser-open.ts": 1,
-  "packages/cli/src/commands/update.test.ts": 1,
-  "packages/cli/src/missing-dependency.test.ts": 1,
-  "packages/cli/src/runtime-asset-url.test.ts": 1,
-  "packages/decision-reader/src/reader-outline.test.ts": 3,
-  "packages/errors/src/script-error.test.ts": 1,
-  "packages/invoicing/src/ksef/client.test.ts": 1,
-  "packages/render-probe/src/probe.ts": 4,
-  "packages/runtime-mode/src/index.artifact.test.ts": 1,
-  "packages/sanctions/src/matcher-memory.test.ts": 1,
-  "packages/sanctions/src/process-peak-memory.test.ts": 1,
-  "packages/scripts/src/agent-local-runner.ts": 1,
-  "packages/scripts/src/agent-session.ts": 5,
-  "packages/scripts/src/api-typecheck-cache.test.ts": 3,
-  "packages/scripts/src/api-typecheck-config.test.ts": 2,
-  "packages/scripts/src/api-typecheck-declarations.test.ts": 3,
-  "packages/scripts/src/api-typecheck-inputs.ts": 1,
-  "packages/scripts/src/api-typecheck-projects.test.ts": 2,
-  "packages/scripts/src/api-typecheck-regenerate.ts": 1,
-  "packages/scripts/src/api-typecheck.ts": 1,
-  "packages/scripts/src/chat-matrix-scenarios.test.ts": 1,
-  "packages/scripts/src/dev-docker.test.ts": 1,
-  "packages/scripts/src/dev-docker.ts": 1,
-  "packages/scripts/src/dev-host-admission.ts": 1,
-  "packages/scripts/src/dev-process-groups.ts": 1,
-  "packages/scripts/src/dev-runner.ts": 4,
-  "packages/scripts/src/fixtures/dev-process-tree.ts": 1,
-  "packages/scripts/src/generated-artifact-format.ts": 2,
-  "packages/scripts/src/generated-output-cache.test.ts": 1,
-  "packages/scripts/src/generation-lock.test.ts": 1,
-  "packages/scripts/src/junit-test-cases.test.ts": 1,
-  "packages/scripts/src/model-catalog-benchmarks-gen.test.ts": 1,
-  "packages/scripts/src/model-catalog-capabilities-gen.test.ts": 1,
-  "packages/scripts/src/model-catalog-snapshot.test.ts": 1,
-  "packages/scripts/src/prepared-generated-sources.test.ts": 3,
-  "packages/scripts/src/process-spawn.ts": 2,
-  "packages/scripts/src/require-billing-cap-crossings.test.ts": 1,
-  "packages/scripts/src/require-running-entry-guard.test.ts": 1,
-  "packages/scripts/src/shared-test-postgres.test.ts": 1,
-  "packages/scripts/src/test-event-loop-watchdog.test.ts": 1,
-  "packages/scripts/src/test-fixtures/job-launcher-leader.ts": 2,
-  "packages/scripts/src/test-fixtures/signal-cleanup-child.ts": 1,
-  "packages/scripts/src/test-source-write-census.ts": 1,
-  "packages/scripts/src/tsc-native.ts": 1,
-  "packages/scripts/src/web-generation-cache.test.ts": 3,
-  "packages/scripts/src/workspace-hygiene.ts": 1,
-  "packages/test-state/src/test-state.test.ts": 1,
-  "packages/typescript-config/bun-test-each.test.ts": 1,
-  "packages/ui/src/components/hex-color-picker.tsx": 1,
-};
 // Development commands are assembled as steps before reaching the
 // generic process launcher. Read direct operands and expand API script names.
 const packageTargets = new Set<string>();
@@ -371,7 +327,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:485",
+  "lib/subprocess.ts:500",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );
@@ -388,7 +344,31 @@ test("every dynamic package launcher is reviewed", () => {
     Object.fromEntries(
       Object.entries(sites).map(([file, found]) => [file, found?.length]),
     ),
-  ).toEqual(packageLaunches);
+  ).toEqual(REVIEWED_PACKAGE_LAUNCHES);
+});
+test("a package file alone is held to its reviewed launches", async () => {
+  const [reviewed, count] =
+    Object.entries(REVIEWED_PACKAGE_LAUNCHES).at(0) ??
+    panic("No reviewed package launch");
+  const directory = mkdtempSync(path.join(tmpdir(), "package-launches-"));
+  try {
+    const added = "packages/example/src/run.ts";
+    mkdirSync(path.join(directory, path.dirname(added)), { recursive: true });
+    writeFileSync(
+      path.join(directory, added),
+      "export const run = (tool: string) => Bun.spawn([tool]);\n",
+    );
+    // The new launch has no entry; the reviewed file is gone from this tree.
+    expect(
+      await unreviewedPackageLaunches(directory, [added, reviewed]),
+    ).toEqual([
+      `${added}: 1 process launches to review, 0 reviewed`,
+      `${reviewed}: 0 process launches to review, ${count} reviewed`,
+    ]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+  expect(await unreviewedPackageLaunches(root, [reviewed])).toEqual([]);
 });
 for (const command of CI_GENERATION_COMMANDS) {
   for (const arg of command) {
@@ -626,31 +606,37 @@ const configuredTests = [
   {
     module: "tests/sharepoint/push-settlement-model.ts",
     env: [...database, "env"],
-    site: "tests/sharepoint/push-settlement.postgres.test.ts:10",
+    site: "tests/sharepoint/push-settlement.postgres.test.ts",
     configuration: "inherited",
   },
   {
     module: "tests/helpers/case-law-ingest-crash-child.ts",
     env: database,
-    site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts:490",
+    site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts",
     configuration: "inherited",
+  },
+  {
+    module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts",
+    configuration: "preload",
   },
   {
     module: "tests/case-law/update-adapter-fixtures.ts",
     env: database,
-    site: "scripts/case-law-fleet-activation.test.ts:147",
+    site: "scripts/case-law-fleet-activation.test.ts",
     configuration: "inherited",
   },
   {
     module: "tests/fixtures/review-account.db.fixture.ts",
     env: account,
-    site: "scripts/review-account.db.test.ts:13",
+    site: "scripts/review-account.db.test.ts",
     configuration: "preload",
   },
   {
     module: "tests/helpers/body-resolution-oracle-worker.ts",
     env: [...processing, "env-public-corpus"],
-    site: "tests/helpers/body-resolution-oracle-run.ts:42",
+    site: "tests/helpers/body-resolution-oracle-run.ts",
     configuration: "preload",
   },
 ] as const;
@@ -665,7 +651,12 @@ for (const { module, site, configuration, env } of configuredTests) {
           ? dynamic.get(entry.site)?.modules
           : [entry.worker];
       return targets?.includes(child)
-        ? [{ site: entry.site, configuration: entry.configuration }]
+        ? [
+            {
+              site: entry.site.replace(/:\d+$/u, ""),
+              configuration: entry.configuration,
+            },
+          ]
         : [];
     });
     expect(sites).toEqual([{ site: api + site, configuration }]);
@@ -702,6 +693,10 @@ review(
   "Capability generation enumerates handlers with the API test setup",
   [...processing, "env-public-corpus", "env-db-load-gate"],
   "apps/api/scripts/generate-capability-runtime.ts",
+);
+review(
+  "The tool registry export enumerates tools with the API test setup",
+  [...processing, "env-public-corpus"],
   "apps/api/scripts/export-mcp-tool-registry.ts",
 );
 review(
@@ -761,6 +756,7 @@ review(
   smoke,
   gated,
   "apps/api/scripts/backfill-document-citations.ts",
+  "apps/api/scripts/reread.ts",
   ...[
     "backfill-case-law-slugs",
     "replay-case-law-source",
@@ -967,6 +963,64 @@ test("AWS request signing reaches no runtime configuration", () => {
     panic("No entrypoint reaches AWS request signing");
   }
   expect([...runtimeEnv].filter((file) => imports.has(file))).toEqual([]);
+});
+
+const LOCAL_MICROSOFT = "register-local-microsoft";
+const LOCAL_MICROSOFT_REFERENCES = new Set([
+  ".github/actions/setup-e2e-stack/action.yml",
+  ".oxlint-plugins/README.md",
+  ".oxlint-plugins/__tests__/public-read-transport-ownership.test.ts",
+  ".oxlint-plugins/public-law-read-boundary.ts",
+  // Lists every API test file by path.
+  "apps/api/scripts/test-peak-rss.json",
+  `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
+  "knip.json",
+  "scripts/api-worker-imports.test.ts",
+]);
+
+const LOCAL_STACK_FETCH = "local-stack-fetch";
+const LOCAL_STACK_FETCH_REFERENCES = new Set([
+  ".github/actions/setup-e2e-stack/action.yml",
+  "apps/api/scripts/test-preloads.ts",
+  `${api}dev/local-stack-refusals.ts`,
+  `${api}dev/${LOCAL_MICROSOFT}.test.ts`,
+  `${api}dev/${LOCAL_MICROSOFT}.ts`,
+  "knip.json",
+  "scripts/api-worker-imports.test.ts",
+]);
+
+test.each([
+  `${api}dev/${LOCAL_MICROSOFT}.ts`,
+  `${api}tests/${LOCAL_STACK_FETCH}.ts`,
+])("no entrypoint reaches the test stack preload %s", (preload) => {
+  expect(existsSync(path.join(root, preload))).toBe(true);
+  expect(graph.has(`${api}server.ts`)).toBe(true);
+  expect(importers.get(preload)).toBeUndefined();
+});
+
+test.each([
+  [LOCAL_MICROSOFT, LOCAL_MICROSOFT_REFERENCES],
+  [LOCAL_STACK_FETCH, LOCAL_STACK_FETCH_REFERENCES],
+])("only the test stack names %s", (name, references) => {
+  // Every tracked text file, so image builds, workflows, package scripts and
+  // source outside the API count as well. The generated inventory lists each
+  // file that uses a package; nothing loads a module from it.
+  const search = Bun.spawnSync({
+    cmd: [
+      "git",
+      "grep",
+      "-l",
+      "--fixed-strings",
+      name,
+      "--",
+      ".",
+      ":(exclude)provenance/projects/root/sbom.cdx.json",
+    ],
+    cwd: root,
+  });
+  expect(search.exitCode).toBe(0);
+  const named = search.stdout.toString().trim().split("\n").toSorted();
+  expect(named.filter((file) => !references.has(file))).toEqual([]);
 });
 
 test.each([

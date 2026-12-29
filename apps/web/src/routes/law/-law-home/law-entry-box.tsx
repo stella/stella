@@ -67,7 +67,8 @@ export const LawEntryBox = ({
             )
           }
           ring="focus"
-          stature="large"
+          stature="compact"
+          empty={query.length === 0}
           text={
             <Textarea
               aria-label={searchLabel}
@@ -97,6 +98,7 @@ export const LawEntryBox = ({
               className={cn(trimmed.length === 0 && "opacity-50")}
               disabled={trimmed.length === 0}
               disabledReason={t("common.enterSearchQuery")}
+              enterSends={trimmed.length > 0}
               size="icon-round"
               tooltip={searchLabel}
               type="submit"

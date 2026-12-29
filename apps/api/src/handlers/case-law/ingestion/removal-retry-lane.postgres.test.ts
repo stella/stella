@@ -395,20 +395,16 @@ if (!databaseUrl || !runPostgresTests) {
       },
     );
 
-    test("a claimed retry classifies a restored decision without a publisher probe", async () => {
+    test("a claimed retry that stays pending keeps its accepted claim", async () => {
       const sourceId = createSafeId<"caseLawSource">();
       const decisionId = createSafeId<"caseLawDecision">();
       await insertSource(sourceId);
       await insertDecision({
         id: decisionId,
         sourceId,
-        sourceDocumentId: "restored/1",
-        ordinal: "restored",
+        sourceDocumentId: "pending/1",
+        ordinal: "pending",
       });
-      await db
-        .update(caseLawSources)
-        .set({ config: {} })
-        .where(eq(caseLawSources.id, sourceId));
       await db
         .update(caseLawDecisions)
         .set({ redactedAt: FIXED_NOW, fulltext: null })
@@ -423,7 +419,7 @@ if (!databaseUrl || !runPostgresTests) {
               type: "existing-redaction",
               sourceId,
               decisionId,
-              sourceDocumentId: "restored/1",
+              sourceDocumentId: "pending/1",
               sourceObservationOrder: null,
               sourceObservedAt: null,
               observedAt: FIXED_NOW.toISOString(),
@@ -448,15 +444,59 @@ if (!databaseUrl || !runPostgresTests) {
             .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId))
         ).at(0)?.payload,
       ).toMatchObject({ claim: "accepted" });
-      const retryNow = new Date(FIXED_NOW.getTime() + 60_000);
+      // The next tests ask which source is due first.
+      await db
+        .delete(caseLawRemovalReconciliationItems)
+        .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId));
+    });
+
+    test("a claimed retry classifies a restored decision without a publisher probe", async () => {
+      const sourceId = createSafeId<"caseLawSource">();
+      const decisionId = createSafeId<"caseLawDecision">();
+      await insertSource(sourceId);
+      await insertDecision({
+        id: decisionId,
+        sourceId,
+        sourceDocumentId: "restored/1",
+        ordinal: "restored",
+      });
+      await db
+        .update(caseLawSources)
+        .set({ config: {} })
+        .where(eq(caseLawSources.id, sourceId));
       await db
         .update(caseLawDecisions)
         .set({
-          redactedAt: null,
           fulltext: "Restored decision",
           sourceObservationOrder: 2n,
         })
         .where(eq(caseLawDecisions.id, decisionId));
+      await scopedDb(
+        async (tx) =>
+          await retainClaimedErasureTx(tx, {
+            sourceId,
+            decisionId,
+            now: FIXED_NOW,
+            evidence: {
+              type: "existing-redaction",
+              sourceId,
+              decisionId,
+              sourceDocumentId: "restored/1",
+              sourceObservationOrder: null,
+              sourceObservedAt: null,
+              observedAt: FIXED_NOW.toISOString(),
+            },
+          }),
+      );
+      expect(
+        (
+          await db
+            .select({ payload: caseLawRemovalReconciliationItems.payload })
+            .from(caseLawRemovalReconciliationItems)
+            .where(eq(caseLawRemovalReconciliationItems.decisionId, decisionId))
+        ).at(0)?.payload,
+      ).toMatchObject({ claim: "accepted" });
+      const retryNow = new Date(FIXED_NOW.getTime() + 60_000);
       expect(
         await selectDueErasureSources({
           scopedDb,
@@ -706,13 +746,15 @@ if (!databaseUrl || !runPostgresTests) {
       expect(retry.at(0)).toMatchObject({
         kind: REMOVAL_RETRY_KIND.UNPROBEABLE,
         attempts: 1,
-        nextAttemptAt: new Date(FIXED_NOW.getTime() + 60_000),
         payload: {
           type: "unprobeable",
           decisionId: missingId,
           reason: "missing-source-document-id",
         },
       });
+      expect(retry.at(0)?.nextAttemptAt).toEqual(
+        new Date(FIXED_NOW.getTime() + 60_000),
+      );
 
       const retried = await reconcile({
         sourceId,
@@ -1035,12 +1077,14 @@ if (!databaseUrl || !runPostgresTests) {
         probe,
       });
       const resumeAt = await twoHourHoldEnd(sourceId, refusedFrom);
-      expect(paused.unwrap()).toMatchObject({
-        type: "paused",
-        checked: 1,
-        retried: 0,
-        nextRetryAt: resumeAt,
-      });
+      expect(paused.unwrap()).toEqual(
+        expect.objectContaining({
+          type: "paused",
+          checked: 1,
+          retried: 0,
+          nextRetryAt: resumeAt,
+        }),
+      );
       const checkpoint = (
         await db
           .select({ state: caseLawSources.removalCheckpoint })
@@ -1057,12 +1101,14 @@ if (!databaseUrl || !runPostgresTests) {
         now: new Date(resumeAt.getTime() + 60_000),
         probe,
       });
-      expect(held.unwrap()).toMatchObject({
-        type: "paused",
-        checked: 0,
-        retried: 0,
-        nextRetryAt: resumeAt,
-      });
+      expect(held.unwrap()).toEqual(
+        expect.objectContaining({
+          type: "paused",
+          checked: 0,
+          retried: 0,
+          nextRetryAt: resumeAt,
+        }),
+      );
       expect(probes).toBe(1);
       let erasures = 0;
       await elapsePublisherHold({ db, sourceId });
@@ -1145,12 +1191,14 @@ if (!databaseUrl || !runPostgresTests) {
         }),
       });
       const resumeAt = await twoHourHoldEnd(sourceId, refusedFrom);
-      expect(retry.unwrap()).toMatchObject({
-        type: "paused",
-        checked: 0,
-        retried: 1,
-        nextRetryAt: resumeAt,
-      });
+      expect(retry.unwrap()).toEqual(
+        expect.objectContaining({
+          type: "paused",
+          checked: 0,
+          retried: 1,
+          nextRetryAt: resumeAt,
+        }),
+      );
       const checkpoint = (
         await db
           .select({ state: caseLawSources.removalCheckpoint })
@@ -1268,17 +1316,21 @@ if (!databaseUrl || !runPostgresTests) {
       });
       const dueAt = new Date(FIXED_NOW.getTime() + 60_000);
       const first = await reconcile({ sourceId, now: dueAt, probe });
-      expect(first.unwrap()).toMatchObject({
-        checked: 0,
-        retried: REMOVAL_RETRY_PER_KIND_BUDGET,
-        nextRetryAt: dueAt,
-      });
+      expect(first.unwrap()).toEqual(
+        expect.objectContaining({
+          checked: 0,
+          retried: REMOVAL_RETRY_PER_KIND_BUDGET,
+          nextRetryAt: dueAt,
+        }),
+      );
       const resumed = await reconcile({ sourceId, now: dueAt, probe });
-      expect(resumed.unwrap()).toMatchObject({
-        checked: 0,
-        retried: 1,
-        nextRetryAt: new Date(dueAt.getTime() + 5 * 60_000),
-      });
+      expect(resumed.unwrap()).toEqual(
+        expect.objectContaining({
+          checked: 0,
+          retried: 1,
+          nextRetryAt: new Date(dueAt.getTime() + 5 * 60_000),
+        }),
+      );
       const items = await db
         .select({ attempts: caseLawRemovalReconciliationItems.attempts })
         .from(caseLawRemovalReconciliationItems)

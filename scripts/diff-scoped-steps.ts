@@ -232,6 +232,11 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-plan#Check completed suite depth": operational(
     "Reuses a completed run for the same change.",
   ),
+  "ci.yml:ci-plan#Check queue bridge version and select added migrations":
+    expands("The bridge surface includes modules called from bridge.rs."),
+  "ci.yml:ci-plan#Check queue migration order": diffComplete(
+    "Checks new migrations against the entries ahead of this one.",
+  ),
   "ci.yml:ci-plan#Check changed file scope": expands(
     "The plan maps changed files to job scopes, widening through declared inputs.",
   ),
@@ -241,8 +246,15 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-plan#Select affected API test files": expands(
     "Selects API tests through the import graph of the changed files; a graph failure widens the selection.",
   ),
+  "ci.yml:pr-heavy-gate#Detect Python tooling changes": expands(
+    "Changes to Python sources, locks or tooling run the full Python checks.",
+  ),
   "ci.yml:pr-heavy-gate#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
+  "ci.yml:pr-heavy-gate#Check changed shell, Swift, SQL, Docker and Kotlin sources":
+    diffComplete(
+      "The checks inspect each added or edited source in full, including renamed files; a changed Dockerfile or Kotlin file, or its lint, checks every file of that kind.",
+    ),
   "ci.yml:pr-heavy-gate#dated-waiver-expiry: List files the change touches":
     operational("Lists the changed files for the waiver check."),
   "ci.yml:pr-heavy-gate#dated-waiver-expiry: Check dated waiver expiry on the current tree":
@@ -409,8 +421,15 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:dependency-review#Dependency Review": diffComplete(
     "Concerns the dependency diff.",
   ),
+  "ci.yml:ci-quick-checks#Detect Python tooling changes": expands(
+    "Changes to Python sources, locks or tooling run the full Python checks.",
+  ),
   "ci.yml:ci-quick-checks#parser-version-guard: Check parser version guard":
     expands(PARSER_VERSIONS),
+  "ci.yml:ci-quick-checks#Check changed shell, Swift, SQL, Docker and Kotlin sources":
+    diffComplete(
+      "The checks inspect each added or edited source in full, including renamed files; a changed Dockerfile or Kotlin file, or its lint, checks every file of that kind.",
+    ),
   "ci.yml:ci-quick-checks#dated-waiver-expiry: List files the change touches":
     operational("Lists the changed files for the waiver check."),
   "ci.yml:ci-quick-checks#dated-waiver-expiry: Check dated waiver expiry on the current tree":

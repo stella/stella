@@ -8,12 +8,23 @@ import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { compareByLocale } from "@stll/collation";
 import { assignableRoles } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
+import { Collapsible, CollapsiblePanel } from "@stll/ui/collapsible";
+import { ContextMenuActionItems } from "@stll/ui/context-menu";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
-import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { DottedDetail } from "@stll/ui/dotted-detail";
+import { EntityActions } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
-import { CircleHelpIcon } from "@stll/ui/icons";
-import { SortableHead, TableCell, TableRow } from "@stll/ui/table";
+import {
+  ArrowDownIcon,
+  ArrowUpDownIcon,
+  ArrowUpIcon,
+  ChevronRightIcon,
+} from "@stll/ui/icons";
+import { ListItem, ListItemTitle } from "@stll/ui/list";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -25,7 +36,11 @@ import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { describeUserError } from "@/lib/errors/user-toast";
-import { organizationAiClientAccessOptions } from "@/lib/organization/ai-client-access";
+import {
+  organizationAiClientAccessOptions,
+  useUpdateMemberAiClientAccess,
+} from "@/lib/organization/ai-client-access";
+import { roleTranslationKeys } from "@/lib/organization/consts";
 import { useManageOrganizationGroups } from "@/lib/organization/groups";
 import {
   useCancelInvitation,
@@ -49,10 +64,9 @@ import { RoleCell } from "@/routes/_protected.settings/organization/-components/
 import { filterOrganizationLists } from "@/routes/_protected.settings/organization/-components/organization/members-search.logic";
 import { ResetMemberTwoFactorDialog } from "@/routes/_protected.settings/organization/-components/two-factor/reset-member-two-factor-dialog";
 
+import { SettingsFoldTrigger } from "./-components/settings-fold";
 import {
   INITIAL_MEMBERS_SORT,
-  MEMBER_COLUMN_COUNT,
-  MemberRowCells,
   MembersShell,
 } from "./-organization.members.pending";
 import type { Sort, SortKey } from "./-organization.members.pending";
@@ -134,6 +148,7 @@ export const MembersPage = () => {
     : "manage";
   const cancelInvitation = useCancelInvitation();
   const timeBilling = useTimeBillingPreviewEnabled();
+  const billingHelp = t("organization.members.billingAccessDescription");
   const inviteMember = useInviteMember();
   // Only owners and admins may read who may connect AI assistants.
   const managesAiClients = hasOrganizationManagementAccess(currentUserRole);
@@ -147,11 +162,17 @@ export const MembersPage = () => {
     }),
   );
   const aiClientSettings =
-    aiClientView.type === "items" ? aiClientView.items : undefined;
+    managesAiClients && aiClientView.type === "items"
+      ? aiClientView.items
+      : undefined;
   const allowedAiMemberIds =
     aiClientSettings === undefined
       ? undefined
       : new Set(aiClientSettings.allowedMemberIds);
+  const aiAccessLabel =
+    aiClientSettings?.mode === "all_members"
+      ? t("settings.organization.aiClientsKeepAccess")
+      : t("settings.organization.aiClientsCanConnect");
   const aiClientPolicy = (() => {
     if (!managesAiClients) {
       return null;
@@ -165,24 +186,10 @@ export const MembersPage = () => {
   return (
     <MembersShell
       aiClientPolicy={aiClientPolicy}
-      billingHeaderHelp={
-        <Tooltip
-          content={
-            <span className="block max-w-64 text-wrap">
-              {t("organization.members.billingAccessDescription")}
-            </span>
-          }
-          render={
-            <Button
-              aria-label={t("organization.members.billingAccess")}
-              size="icon-xs"
-              variant="muted"
-            />
-          }
-        >
-          <CircleHelpIcon aria-hidden="true" className="size-3.5" />
-        </Tooltip>
-      }
+      count={t("workspaces.overview.membersCount", {
+        count: filteredMembers.length,
+      })}
+      sort={<MemberSort sort={sort} toggleSort={toggleSort} />}
       groups={
         <>
           <QueryViewFeedback view={groupView} />
@@ -234,19 +241,14 @@ export const MembersPage = () => {
           }
         />
       }
-      renderSortableHead={({ className, label, sortKey }) => (
-        <SortableHead
-          className={className}
-          key={sortKey}
-          onSort={() => toggleSort(sortKey)}
-          sortDirection={sort.key === sortKey ? sort.dir : null}
-        >
-          {label}
-        </SortableHead>
-      )}
       toolbar={<OrganizationListToolbar searchField={searchField} />}
     >
       {filteredMembers.map((member) => {
+        const aiRowId = `member-ai-${member.id}`;
+        const disconnects =
+          aiClientSettings?.mode === "allowed_members" &&
+          allowedAiMemberIds?.has(member.id) === true &&
+          !hasOrganizationManagementAccess(member.role);
         const isSelf = member.userId === userId;
         const access =
           isSelf || !manageableRoles.includes(member.role)
@@ -259,67 +261,167 @@ export const MembersPage = () => {
             member={member}
             mutation={removeMember}
           >
-            <MemberRowCells
-              cells={{
-                user: (
+            {(aiAccess, actions) => (
+              <Collapsible>
+                <SettingsFoldTrigger
+                  label={member.user.name}
+                  status={t(roleTranslationKeys[member.role].labelKey)}
+                >
                   <UserIdentity
+                    as="span"
                     avatarClassName="size-8 shrink-0 text-3xs"
                     image={member.user.image}
                     name={member.user.name}
                     secondaryText={member.user.email}
+                    nameClassName="group-data-panel-open/fold:wrap-anywhere group-data-panel-open/fold:whitespace-normal"
+                    secondaryClassName="font-normal group-data-panel-open/fold:wrap-anywhere group-data-panel-open/fold:whitespace-normal"
                   />
-                ),
-                role: (
-                  <RoleCell
-                    key={member.role}
-                    currentUserRole={currentUserRole}
-                    isSelf={isSelf}
-                    memberEmail={member.user.email}
-                    memberId={member.id}
-                    memberRole={member.role}
-                  />
-                ),
-                billing: (
-                  <MemberBillingAccessCell
-                    memberId={member.id}
-                    role={member.role}
-                    billingAccess={member.billingAccess}
-                    timeBilling={timeBilling}
-                  />
-                ),
-                aiClients: (
-                  <MemberAiClientAccessCell
-                    memberId={member.id}
-                    memberName={member.user.name}
-                    role={member.role}
-                    allowedMemberIds={allowedAiMemberIds}
-                  />
-                ),
-                joined: (
-                  <Tooltip
-                    content={formatFullTimestamp(member.createdAt)}
-                    render={<span />}
-                  >
-                    {formatter.dateTime(
-                      new Date(member.createdAt),
-                      MEDIUM_DATE_FORMAT,
+                </SettingsFoldTrigger>
+                <CollapsiblePanel>
+                  <ul className="divide-border/60 divide-y">
+                    <SettingsRow
+                      control="value"
+                      title={t("common.role")}
+                      description={
+                        <Tooltip
+                          content={formatFullTimestamp(member.createdAt)}
+                          render={<span />}
+                        >
+                          {t("organization.members.joined")}{" "}
+                          {formatter.dateTime(
+                            new Date(member.createdAt),
+                            MEDIUM_DATE_FORMAT,
+                          )}
+                        </Tooltip>
+                      }
+                    >
+                      <RoleCell
+                        key={member.role}
+                        currentUserRole={currentUserRole}
+                        isSelf={isSelf}
+                        memberEmail={member.user.email}
+                        memberId={member.id}
+                        memberRole={member.role}
+                      />
+                    </SettingsRow>
+                    {timeBilling && (
+                      <SettingsRow
+                        control="value"
+                        title={
+                          <DottedDetail
+                            title={t("organization.members.billingAccess")}
+                            detail={billingHelp}
+                          >
+                            {t("organization.members.billingAccess")}
+                          </DottedDetail>
+                        }
+                      >
+                        <MemberBillingAccessCell
+                          memberId={member.id}
+                          role={member.role}
+                          billingAccess={member.billingAccess}
+                          timeBilling={timeBilling}
+                        />
+                      </SettingsRow>
                     )}
-                  </Tooltip>
-                ),
-                actions: <EntityActionsButton />,
-              }}
-            />
+                    {allowedAiMemberIds !== undefined && (
+                      <SettingsRow
+                        control="value"
+                        id={aiRowId}
+                        title={aiAccessLabel}
+                        description={
+                          disconnects
+                            ? t(
+                                "settings.organization.aiClientsDisconnectNotice",
+                              )
+                            : undefined
+                        }
+                      >
+                        <MemberAiClientAccessCell
+                          memberId={member.id}
+                          rowId={aiRowId}
+                          label={`${aiAccessLabel} ${member.user.name}`}
+                          disconnects={disconnects}
+                          mutation={aiAccess}
+                          role={member.role}
+                          allowedMemberIds={allowedAiMemberIds}
+                        />
+                      </SettingsRow>
+                    )}
+                    {actions.length > 0 && <MemberMenu actions={actions} />}
+                  </ul>
+                </CollapsiblePanel>
+              </Collapsible>
+            )}
           </MemberActions>
         );
       })}
       {filteredMembers.length === 0 && (
-        <TableRow>
-          <TableCell align="center" colSpan={MEMBER_COLUMN_COUNT} tone="muted">
+        <SettingsPanel>
+          <p className="text-muted-foreground text-center text-sm">
             {t("organization.members.noMembersFound")}
-          </TableCell>
-        </TableRow>
+          </p>
+        </SettingsPanel>
       )}
     </MembersShell>
+  );
+};
+
+const MemberSort = ({
+  sort,
+  toggleSort,
+}: {
+  sort: Sort;
+  toggleSort: (key: SortKey) => void;
+}) => {
+  const t = useTranslations();
+  const ascending = sort.dir === "asc";
+  const directions = {
+    name: ascending
+      ? t("workspaces.properties.sortAscendingText")
+      : t("workspaces.properties.sortDescendingText"),
+    role: ascending
+      ? t("organization.roles.owner")
+      : t("organization.roles.external"),
+    joined: ascending
+      ? t("workspaces.properties.sortAscendingDate")
+      : t("workspaces.properties.sortDescendingDate"),
+  };
+  const Direction = sort.dir === "asc" ? ArrowUpIcon : ArrowDownIcon;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={t("common.sort")}
+            tooltip={t("common.sort")}
+            variant="muted"
+            size="icon-sm"
+          />
+        }
+      >
+        <ArrowUpDownIcon />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {(
+          [
+            ["name", t("common.user")],
+            ["role", t("common.role")],
+            ["joined", t("organization.members.joined")],
+          ] as const
+        ).map(([key, label]) => (
+          <MenuItem key={key} onClick={() => toggleSort(key)}>
+            <span className="flex-1">{label}</span>
+            {sort.key === key && (
+              <>
+                <span className="sr-only">{directions[key]}</span>
+                <Direction />
+              </>
+            )}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 };
 
@@ -327,7 +429,10 @@ type MemberActionsProps = {
   member: { id: string; user: { name: string; email: string } };
   mutation: ReturnType<typeof useRemoveMember>;
   access: "view" | "manage" | "manage-and-reset";
-  children: React.ReactNode;
+  children: (
+    aiAccess: ReturnType<typeof useUpdateMemberAiClientAccess>,
+    actions: EntityAction[],
+  ) => React.ReactNode;
 };
 
 const MemberActions = ({
@@ -350,6 +455,7 @@ const MemberActions = ({
       setDialog(null);
     }
   };
+  const aiAccess = useUpdateMemberAiClientAccess(id);
   const actions: EntityAction[] = [];
   if (access === "manage-and-reset") {
     actions.push({
@@ -367,13 +473,11 @@ const MemberActions = ({
   }
   return (
     <>
-      <EntityActions
-        actions={actions}
-        label={t("common.actions")}
-        render={<TableRow className="group" />}
-      >
-        {children}
-      </EntityActions>
+      <SettingsPanel inset="flush">
+        <EntityActions actions={actions} label={t("common.actions")}>
+          {children(aiAccess, actions)}
+        </EntityActions>
+      </SettingsPanel>
       {dialog === "reset" && (
         <ResetMemberTwoFactorDialog
           memberId={id}
@@ -400,5 +504,26 @@ const MemberActions = ({
         />
       )}
     </>
+  );
+};
+
+const MemberMenu = ({ actions }: { actions: EntityAction[] }) => {
+  const t = useTranslations();
+  return (
+    <Menu>
+      <ListItem render={<MenuTrigger />}>
+        <ListItemTitle className="flex-1">
+          {t("organization.members.moreActions")}
+        </ListItemTitle>
+        <DirectionalIcon
+          icon={ChevronRightIcon}
+          aria-hidden="true"
+          className="text-muted-foreground size-4"
+        />
+      </ListItem>
+      <MenuPopup align="end">
+        <ContextMenuActionItems actions={actions} />
+      </MenuPopup>
+    </Menu>
   );
 };

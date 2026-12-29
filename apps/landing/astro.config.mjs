@@ -11,6 +11,7 @@ import { UI_LOCALES } from "@stll/locales";
 import { internalLinks } from "./src/integrations/internal-links";
 import { ogCards } from "./src/integrations/og-cards";
 import { sitemapLastmod } from "./src/integrations/sitemap-lastmod";
+import { DOCS_SECTIONS } from "./src/lib/docs-sections";
 
 // Keep this aligned with the production CDN response-headers policy.
 // `wasm-unsafe-eval` permits WebAssembly compilation without enabling
@@ -87,24 +88,10 @@ export default defineConfig({
           href: "https://github.com/stella/stella",
         },
       ],
-      sidebar: [
-        {
-          label: "Get started",
-          items: [{ autogenerate: { directory: "docs/get-started" } }],
-        },
-        {
-          label: "How-to guides",
-          items: [{ autogenerate: { directory: "docs/how-to" } }],
-        },
-        {
-          label: "Reference",
-          items: [{ autogenerate: { directory: "docs/reference" } }],
-        },
-        {
-          label: "Explanation",
-          items: [{ autogenerate: { directory: "docs/explanation" } }],
-        },
-      ],
+      sidebar: DOCS_SECTIONS.map(({ directory, label }) => ({
+        label,
+        items: [{ autogenerate: { directory } }],
+      })),
     }),
     sitemap({
       // The /changelog/<release> stubs are noindex link-preview redirect pages;

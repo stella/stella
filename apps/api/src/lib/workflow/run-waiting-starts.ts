@@ -4,6 +4,7 @@ import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import type { SafeId } from "@/api/lib/branded-types";
 import { WAITING_START_ABANDONED_ERROR_CODE } from "@/api/lib/extraction-runs/waiting-starts";
 import type {
+  ReleaseMatter,
   WaitingStart,
   WaitingStartStore,
 } from "@/api/lib/extraction-runs/waiting-starts";
@@ -46,18 +47,21 @@ type RunWaitingStartsArgs = {
     requester: Requester,
     authority: ExtractionStartAuthority,
   ) => Promise<WorkflowStartStatus>;
+  /** Frees the matter where this start's own run still holds it. */
+  releaseMatter: ReleaseMatter;
   /** The matter's runs changed without a run starting. */
   announce: () => void;
 };
 
 const giveUp = async (
-  { announce, waitingStarts }: RunWaitingStartsArgs,
+  { announce, releaseMatter, waitingStarts }: RunWaitingStartsArgs,
   waiting: WaitingStart,
   errorCode: string,
 ) => {
   const settlement = await waitingStarts.settle(waiting, {
     type: "failed",
     errorCode,
+    releaseMatter,
   });
   if (settlement === "failed") {
     announce();

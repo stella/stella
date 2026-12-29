@@ -1,5 +1,5 @@
 import { expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -47,7 +47,7 @@ test(
   async () => {
     await assertProperty(
       "archive repacking preserves every part",
-      fc.asyncProperty(
+      fc.property(
         parts,
         fc.string({ maxLength: 256 }),
         async (entries, text) => {
@@ -76,7 +76,7 @@ test(
   async () => {
     await assertProperty(
       "archive loading applies configured budgets",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 24 }),
         fc.integer({ min: 1, max: 128 }),
         async (count, length) => {
@@ -239,7 +239,7 @@ test(
 
     await assertProperty(
       "arbitrary bytes reject cleanly with DocxArchiveError",
-      fc.asyncProperty(hostileBytes, async (bytes) => {
+      fc.property(hostileBytes, async (bytes) => {
         await expectArchiveError(loadDocx(bytes));
       }),
       { numRuns: 100 },
@@ -266,7 +266,7 @@ test(
 
     await assertProperty(
       "every truncation of a valid archive rejects cleanly with DocxArchiveError",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: valid.length - 1 }),
         async (cut) => {
           await expectArchiveError(loadDocx(valid.subarray(0, cut)));
@@ -315,7 +315,7 @@ test(
 
     await assertProperty(
       "mutated archive headers and declared sizes stay bounded or reject with DocxArchiveError",
-      fc.asyncProperty(mutationArb, async (mutations) => {
+      fc.property(mutationArb, async (mutations) => {
         const mutated = new Uint8Array(valid);
         for (const { offset, patch } of mutations) {
           for (

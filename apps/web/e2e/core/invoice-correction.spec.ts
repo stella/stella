@@ -114,16 +114,24 @@ test(
     });
 
     await page.goto(invoicePath(originalId), { waitUntil: "commit" });
-    await page
-      .getByRole("button", { name: "Correct invoice", exact: true })
-      .click(ready);
+    // The sidebar lists the matter with actions of its own.
+    const actions = page
+      .getByRole("main")
+      .getByRole("button", { name: "Actions", exact: true });
+    const correct = page.getByRole("menuitem", {
+      name: "Correct invoice",
+      exact: true,
+    });
+    await actions.click(ready);
+    await correct.click(ready);
     await page
       .getByRole("dialog", { name: `Correct invoice ${originalNumber}?` })
       .getByRole("button", { name: "Create credit note and new draft" })
       .click(ready);
-    await expect(
-      page.getByRole("link", { name: `Corrects invoice ${originalNumber}` }),
-    ).toBeVisible(ready);
+    const correctsOriginal = page.getByRole("link", {
+      name: `Corrects invoice ${originalNumber}`,
+    });
+    await expect(correctsOriginal).toBeVisible(ready);
     const replacementId =
       new URL(page.url()).pathname.split("/").at(-1) ??
       panic("The replacement's address names no invoice");
@@ -155,16 +163,15 @@ test(
       outstandingAmount: TOTAL,
     });
 
-    await finalize.click(ready);
-    await expect(numberHeading(`${year}-0002`)).toBeVisible(ready);
-
-    await page.goto(invoicePath(originalId), { waitUntil: "commit" });
-    // The original is corrected once.
-    await expect(numberHeading(originalNumber)).toBeVisible(ready);
-    await expect(
-      page.getByRole("button", { name: "Correct invoice", exact: true }),
-    ).toHaveCount(0);
-    await page.getByRole("link", { name: "Draft", exact: true }).click(ready);
+    // The corrected draft cannot be issued yet: where the button would be, the
+    // page says what comes first and leads there.
+    const creditNoteFirst = page.getByRole("link", {
+      name: "Issue the credit note for the original invoice first.",
+      exact: true,
+    });
+    await expect(creditNoteFirst).toBeVisible(ready);
+    await expect(finalize).toHaveCount(0);
+    await creditNoteFirst.click(ready);
     const backToOriginal = page.getByRole("link", {
       name: `Credit note for ${originalNumber}`,
       exact: true,
@@ -173,18 +180,38 @@ test(
     const creditNoteId =
       new URL(page.url()).pathname.split("/").at(-1) ??
       panic("The credit note's address names no invoice");
+
+    // The original is corrected once.
+    await backToOriginal.click(ready);
+    await expect(numberHeading(originalNumber)).toBeVisible(ready);
+    await actions.click(ready);
+    await expect(page.getByRole("menu")).toBeVisible(ready);
+    await expect(correct).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "Draft", exact: true }).click(ready);
+    await expect(backToOriginal).toBeVisible(ready);
     await finalize.click(ready);
     await expect(
       page.getByRole("heading", { name: /^D\d{4}-0001$/u }),
     ).toBeVisible(ready);
-    await backToOriginal.click(ready);
+
+    await page
+      .getByRole("link", { name: "Now issue the corrected invoice" })
+      .click(ready);
+    await expect(correctsOriginal).toBeVisible(ready);
+    await finalize.click(ready);
+    await expect(numberHeading(`${year}-0002`)).toBeVisible(ready);
+    await correctsOriginal.click(ready);
     await expect(numberHeading(originalNumber)).toBeVisible(ready);
 
     await page.reload({ waitUntil: "commit" });
     await expect(page.getByText("Credited", { exact: true })).toBeVisible(
       ready,
     );
-    await expect(page.getByText(/^Outstanding \D*0\.00$/u)).toBeVisible(ready);
+    await expect(
+      page.getByRole("heading", { name: /^CZK\s6,534\.00$/u }),
+      "nothing is left to pay, so the total leads",
+    ).toBeVisible(ready);
 
     const credited = await read(originalId);
     expect(

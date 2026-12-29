@@ -46,7 +46,7 @@ const CONTROLS: Readonly<Record<string, readonly string[]>> = {
   "@/components/billing/matter-combobox": ["MatterCombobox"],
   "@/components/contact-picker": ["ContactPicker"],
   "@/components/secret-input": ["SecretInput"],
-  "@/components/switch": ["Switch"],
+  "@/features/knowledge/playbook-editor/switch": ["Switch"],
   "@/components/workspaces/matter-combobox": ["MatterCombobox"],
   "@stll/ui/checkbox": ["Checkbox"],
   "@stll/ui/combobox": ["ComboboxInput"],

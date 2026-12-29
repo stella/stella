@@ -4,12 +4,16 @@ import * as v from "valibot";
 import { vatRates } from "@/api/db/schema";
 import applyPreset from "@/api/handlers/vat-rates/presets/create";
 import { vatRateSettings } from "@/api/tests/helpers/billing-settings-workflow";
-import { billingActors, FORBIDDEN } from "@/api/tests/helpers/rls-actors";
+import {
+  billingActors,
+  expectRefusals,
+  FORBIDDEN,
+} from "@/api/tests/helpers/rls-actors";
 import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
 testRlsWriteWorkflow(
   applyPreset,
-  "the Polish statutory rates are added once, keep the firm's own Polish rate, and an intern cannot add them",
+  "the Polish statutory rates are added once, keep the firm's own Polish rate, and neither an intern nor an ordinary member can add them",
   async (verify, fixture) => {
     const actors = await billingActors(fixture);
     const { people, request, testDb } = actors;
@@ -33,7 +37,7 @@ testRlsWriteWorkflow(
         events: [...events].map(({ userId, action }) => ({ userId, action })),
       };
     };
-    const input = (by: "intern" | "owner") =>
+    const input = (by: "intern" | "lawyer" | "owner") =>
       request(applyPreset, {
         by,
         method: "POST",
@@ -58,10 +62,14 @@ testRlsWriteWorkflow(
       ]),
       events: [added, added],
     };
+    await expectRefusals(applyPreset, shown, [
+      { input: input("intern"), refusal: FORBIDDEN },
+    ]);
     await verify({
       read: shown,
       before: { rates: new Set([ownPeriod, reducedPeriod]), events: [] },
-      refused: input("intern"),
+      // The lawyer holds the member role, which reads and writes billing.
+      refused: input("lawyer"),
       refusal: FORBIDDEN,
       retry: () => input("owner"),
       replay: "stored-response",

@@ -86,6 +86,12 @@ export const INVOICE_DETAIL_RELATIONS = {
   },
 } as const;
 
+/** Only reads that distinguish settlements from payment evidence need this. */
+export const PAYMENT_EVIDENCE_RELATION = {
+  ...INVOICE_DETAIL_RELATIONS.payments,
+  columns: { ...INVOICE_DETAIL_RELATIONS.payments.columns, origin: true },
+} as const;
+
 export const INVOICE_DOCUMENT_COLUMNS = {
   id: true,
   organizationId: true,

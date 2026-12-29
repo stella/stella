@@ -8,7 +8,9 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./with-cleanup": "./src/with-cleanup.ts",
     "./with-timeout": "./src/with-timeout.ts",
+    "./schedule-timeout": "./src/schedule-timeout.ts",
     "./sleep": "./src/sleep.ts",
     "./sleep-until-aborted": "./src/sleep-until-aborted.ts",
     "./event-loop": "./src/event-loop.ts",
@@ -19,7 +21,8 @@
     "./load-once": "./src/load-once.ts",
     "./coalesced-drain": "./src/coalesced-drain.ts",
     "./hedged-attempts": "./src/hedged-attempts.ts",
-    "./turn-batched-read": "./src/turn-batched-read.ts"
+    "./turn-batched-read": "./src/turn-batched-read.ts",
+    "./turns": "./src/turns.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",

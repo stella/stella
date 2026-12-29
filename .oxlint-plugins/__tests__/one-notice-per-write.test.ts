@@ -146,17 +146,23 @@ const Caller = () => {
     );
     // Its caller chooses who reports the failure.
     expect(
-      calling("@/lib/organization/mutations", "useInviteMember", '"dialog"'),
+      calling(
+        "@/lib/workspaces/mutations",
+        "useDeleteWorkspace",
+        '{ errorOwner: "dialog" }',
+      ),
     ).toBe(0);
   });
 
   test("every notifier is exported by its owner", async () => {
+    // Parsed, not loaded: the module starts only with the web app's settings.
     const owner = await Bun.file(
       path.join(ROOT, "apps/web/src/lib/errors/user-toast.ts"),
     ).text();
-    for (const name of NOTIFIERS) {
-      expect(owner).toContain(`export const ${name} = `);
-    }
+    const { exports } = new Bun.Transpiler({ loader: "ts" }).scan(owner);
+    expect([...NOTIFIERS].filter((name) => !exports.includes(name))).toEqual(
+      [],
+    );
   });
 
   test("the rule reports the line of the second notice alone", async () => {

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { inspect } from "node:util";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
@@ -51,7 +51,7 @@ const LONG_SEARCH = {
 test("the worker answers what the search in place answers", async () => {
   await assertProperty(
     "the worker answers what the search in place answers",
-    fc.asyncProperty(
+    fc.property(
       fc.shuffledSubarray(LISTED, { minLength: 1 }),
       fc.array(fc.constantFrom(...PIECES), { minLength: 1, maxLength: 12 }),
       async (terms, pieces) => {

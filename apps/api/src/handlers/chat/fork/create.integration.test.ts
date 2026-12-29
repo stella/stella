@@ -17,6 +17,7 @@ import {
   bufferObjectCleanupIntents,
   chatLocalRunStepContents,
   chatMessages,
+  chatThreadPlaceholders,
   chatThreads,
   chatThreadShares,
   chatTurns,
@@ -51,6 +52,7 @@ import {
   THREAD_STORED_CONTENT_SEND_MODE,
   threadStoredContentSendModeOf,
 } from "@/api/lib/chat/thread-stored-content-send-mode";
+import { maskStepText } from "@/api/lib/desktop-runner/run-output-mask";
 import {
   copyStepContents,
   readVisibleStepContent,
@@ -1383,7 +1385,7 @@ test("a metered fork reports capacity refusal without creating a copy", async ()
         upToMessageId: messageAt(source, 1),
       }),
     );
-    expect(refused).toMatchObject({ code: 409 });
+    expect(refused).toMatchObject({ code: 413 });
     expect(await readFork(newThreadId)).toBeUndefined();
     expect(
       await testDb
@@ -1903,9 +1905,7 @@ test("a fork copies what its copied steps stored, each owned by the fork's own m
       writer: { type: "run", owner, runId },
       stepKey: step.stepKey,
       kind: "command",
-      totalBytes: Buffer.byteLength(text),
-      text,
-      storedBytes: Buffer.byteLength(text),
+      content: maskStepText({ text, totalBytes: Buffer.byteLength(text) }),
     });
   }
   // The image a step viewed is a chat file of the source thread.
@@ -1991,9 +1991,7 @@ test("a fork whose step content did not copy says so, and the same request again
     writer: { type: "run", owner, runId },
     stepKey: step.stepKey,
     kind: "command",
-    totalBytes: 6,
-    text: "3 pass",
-    storedBytes: 6,
+    content: maskStepText({ text: "3 pass", totalBytes: 6 }),
   });
   const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
   seededThreadIds.push(newThreadId);
@@ -2208,6 +2206,7 @@ test("branching an own computer chat keeps its run target so follow-ups and a ne
           promptCachingEnabled: false,
           managedAIResidency: "eu",
           desktopAIActions: "preferred",
+          lawSuggestions: "off",
         }),
     }),
   );
@@ -2232,6 +2231,7 @@ test("branching an own computer chat keeps its run target so follow-ups and a ne
         promptCachingEnabled: false,
         managedAIResidency: "eu",
         desktopAIActions: "preferred",
+        lawSuggestions: "off",
       }),
     organizationId: ids.orgA,
     runMode: undefined,
@@ -2252,6 +2252,59 @@ test("branching an own computer chat keeps its run target so follow-ups and a ne
       );
     }
   }
+});
+
+test("a branch of an own chat keeps its placeholders, and a copy of a shared one takes none", async () => {
+  const source = await seedThread({ texts: ["Dopis", "Hotovo."] });
+  const stored = [
+    { label: "ORGANIZATION", number: 1, original: "Harbourline" },
+    { label: "PERSON", number: 7, original: "Tomáš Vrbický" },
+  ];
+  await testDb
+    .insert(chatThreadPlaceholders)
+    .values(stored.map((row) => ({ ...row, threadId: source.threadId })));
+  await testDb.insert(chatThreadShares).values({
+    threadId: source.threadId,
+    organizationId: ids.orgA,
+    targetKind: "member",
+    userId: ids.userA2,
+    role: "cowork",
+    invitedByUserId: ids.userA1,
+  });
+
+  const placeholdersOfForkBy = async (userId: SafeId<"user">) => {
+    const newThreadId = createSafeId<"chatThread">();
+    seededThreadIds.push(newThreadId);
+    await expectForked(
+      forkThread.handler(
+        forkContext({
+          // As the member, so the thread's own access rules apply.
+          db: scopedFor({
+            organizationId: ids.orgA,
+            userId,
+            workspaceIds: [ids.wsA1, ids.wsA2],
+          }),
+          newThreadId,
+          threadId: source.threadId,
+          upToMessageId: messageAt(source, 1),
+          userId,
+        }),
+      ),
+    );
+    return await testDb
+      .select({
+        label: chatThreadPlaceholders.label,
+        number: chatThreadPlaceholders.number,
+        original: chatThreadPlaceholders.original,
+      })
+      .from(chatThreadPlaceholders)
+      .where(eq(chatThreadPlaceholders.threadId, newThreadId))
+      .orderBy(asc(chatThreadPlaceholders.label))
+      .limit(10);
+  };
+
+  expect(await placeholdersOfForkBy(ids.userA1)).toEqual(stored);
+  expect(await placeholdersOfForkBy(ids.userA2)).toEqual([]);
 });
 
 test("copying a shared computer chat clears the owner's run target and linked folder, while branching an own cloud chat keeps its approvals", async () => {

@@ -39,11 +39,6 @@ export default {
           "Case-law research answers run on a cloud model only; their kind is on the local-run backlog.",
       },
       {
-        path: "apps/api/src/handlers/contacts/extract-procuracao.ts",
-        reason:
-          "Reading a power of attorney runs on a cloud model only; its kind is on the local-run backlog.",
-      },
-      {
         path: "apps/api/src/handlers/document-reviews/parties.ts",
         reason:
           "Reading a review's parties runs on a cloud model only; its kind is on the local-run backlog.",
@@ -54,19 +49,9 @@ export default {
           "Proposing review positions runs on a cloud model only; its kind is on the local-run backlog.",
       },
       {
-        path: "apps/api/src/handlers/entities/placements/suggest.ts",
-        reason:
-          "Suggesting a file's place runs on a cloud model only; its kind is on the local-run backlog.",
-      },
-      {
         path: "apps/api/src/handlers/legal-reader/answers/request.ts",
         reason:
           "Reader answers come from the research run, which is on the local-run backlog.",
-      },
-      {
-        path: "apps/api/src/handlers/templates/prefill.ts",
-        reason:
-          "Template prefill runs on a cloud model only; its kind is on the local-run backlog.",
       },
       {
         path: "apps/api/src/lib/workflow/extraction-start-authority.ts",

@@ -10,9 +10,9 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { PG_ERROR } from "@/api/lib/pg-error";
+import { isRowStillReferenced } from "@/api/lib/pg-error";
 import {
   announceContactSetChanged,
   announceSignalSetChanged,
@@ -149,10 +149,7 @@ export const deleteContactHandler = async function* ({
   });
 
   if (Result.isError(txResult)) {
-    if (
-      DatabaseError.is(txResult.error) &&
-      txResult.error.code === PG_ERROR.FOREIGN_KEY_VIOLATION
-    ) {
+    if (isRowStillReferenced(txResult.error)) {
       return yield* Result.err(
         new HandlerError({
           status: 409,

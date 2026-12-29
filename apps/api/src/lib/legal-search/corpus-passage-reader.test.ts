@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import * as fc from "fast-check";
 
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import { assertProperty } from "@stll/property-testing";
 
 import { caseLawPayloadOwnerFromSelection } from "@/api/lib/case-law/payload-read-admission";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
+import { caseLawIndexText } from "@/api/lib/legal-search/case-law-index-text";
 import {
   type CorpusPayloadSource,
   readCorpusPassages,
@@ -25,7 +28,7 @@ const paragraph = (index: number, plainText: string): Block => ({
   id: `p${index}`,
   anchorId: `p${index}-anchor`,
   type: "paragraph",
-  inlines: [],
+  inlines: [{ type: "text", text: plainText }],
   plainText,
 });
 
@@ -59,7 +62,7 @@ const ast = astOf([
 ]);
 const fallbackText = "Nestrukturovaný text bez AST.";
 
-const chunks = chunkDocument({ ast, fallbackText });
+const { chunks } = caseLawIndexText({ ast, text: fallbackText });
 
 const source: CorpusPayloadSource = {
   readText: async (key) =>
@@ -277,4 +280,43 @@ describe("readCorpusPassages", () => {
       },
     ]);
   });
+});
+
+test("every projected and legacy anchor opens across stale caches", async () => {
+  const values = fc.constantFrom("", " ", "12", "1 2", "Reasons ".repeat(160));
+  await assertProperty(
+    "every projected and legacy anchor opens across stale caches",
+    fc.property(
+      fc.array(fc.tuple(values, values, fc.boolean()), { maxLength: 12 }),
+      (rows) => {
+        const blocks = rows.map(([plainText, inline, empty], i) => ({
+          ...paragraph(i, inline),
+          plainText,
+          inlines: empty ? [] : [{ type: "text", text: inline } as const],
+        }));
+        const payload = { ast: astOf(blocks), text: fallbackText };
+        const current = caseLawIndexText(payload).chunks;
+        const previous = chunkDocument({ ast: payload.ast, fallbackText });
+        const visible = rows
+          .map(([, text, empty]) => (empty ? "" : text.trim()))
+          .filter(Boolean);
+        expect(current.map((c) => c.text).join("\n\n")).toBe(
+          visible.join("\n\n") || fallbackText,
+        );
+        for (const chunk of [...current, ...previous]) {
+          const { anchorId } = chunk;
+          if (anchorId === null) {
+            continue;
+          }
+          const { text, seq } =
+            current.find((c) => c.anchorId === anchorId) ?? chunk;
+          expect(selectCorpusPassage({ ...payload, anchorId })).toEqual({
+            status: "found",
+            text,
+            seq,
+          });
+        }
+      },
+    ),
+  );
 });

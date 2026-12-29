@@ -1,6 +1,6 @@
 import { Err, Ok, panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import pathApi from "node:path";
@@ -224,7 +224,7 @@ test("array metadata retains canonical in-range indices without numeric coercion
 test("compact span quotes preserve arbitrary raw UTF-16", async () => {
   await assertProperty(
     "compact span quotes preserve arbitrary raw UTF-16",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("ě", "😀", "e\u0301", "\ud800", "\n"), {
         minLength: 1,
         maxLength: 15,
@@ -2713,6 +2713,7 @@ const isolatedCapEncoder = async (
 test.each(CAP_MUTANTS)(
   "complete $name cap removal fails the writer guard",
   async (mutant) => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the file is copied with one cap removed, and the copy runs
     const original = await readFile(
       new URL("reference-blob.ts", import.meta.url),
       "utf-8",

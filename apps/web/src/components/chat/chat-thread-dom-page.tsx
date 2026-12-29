@@ -10,7 +10,10 @@ import { render, waitFor, within } from "@testing-library/react";
 import { panic } from "better-result";
 import { IntlProvider } from "use-intl";
 
+import { useLatestCallback } from "@stll/ui/effects";
+
 import { OPEN_CHAT_SEND_GATE } from "@/__fixtures__/chat-send-gate";
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { ChatEditorProvider } from "@/components/chat-editor-provider";
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatLocalRunQuestionContext } from "@/components/chat/chat-local-run-question-context";
@@ -19,6 +22,7 @@ import type { ChatSendGate } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import type { ChatRouteHandoffMessage } from "@/features/chat/chat-runtime";
 import {
   acquireChatRuntime,
@@ -32,7 +36,10 @@ import { chatThreadOptions } from "@/features/chat/queries";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
-import { toChatThreadId } from "@/lib/chat-thread-ref";
+import {
+  resolveChatContextMatterIds,
+  toChatThreadId,
+} from "@/lib/chat-thread-ref";
 import { ChatThreadTestRouter } from "@/lib/chat-thread-test-router";
 import {
   mcpConnectionsOptions,
@@ -62,7 +69,12 @@ const SUSPENDED = "The page is loading";
 export const isThreadPageSuspended = (container: HTMLElement) =>
   within(container).queryByText(SUSPENDED) !== null;
 
-const CHAT_THREAD_CONTEXT = { allowMissingThread: true } as const;
+const CHAT_THREAD_CONTEXT = {
+  ...CLOUD_CHAT_SURFACE,
+  allowMissingThread: true,
+} as const;
+
+type GetRunTarget = ChatSurfaceContext["getRunTarget"];
 
 const threadRefOf = (threadId: string) =>
   ({ scope: "global", threadId: toChatThreadId(threadId) }) as const;
@@ -98,7 +110,14 @@ const startRouteHandoff = async ({
   });
   const chat = acquireChatRuntime({
     activeOrganizationId: organizationId,
-    context: CHAT_THREAD_CONTEXT,
+    context: {
+      ...CHAT_THREAD_CONTEXT,
+      getContextMatterIds: () =>
+        resolveChatContextMatterIds(
+          threadRefOf(threadId),
+          data.contextMatterIds,
+        ),
+    },
     data,
     key: threadRefOf(threadId),
     queryClient,
@@ -111,12 +130,14 @@ const startRouteHandoff = async ({
 
 /** The thread page's chat, wired as `ChatThreadPage` wires it. */
 const ChatThreadDomPage = ({
+  getRunTarget,
   onSession,
   renderComposer,
   organizationId,
   sendGate,
   threadId,
 }: {
+  getRunTarget: GetRunTarget;
   onSession: (session: ChatThreadDomSession) => void;
   sendGate: ChatSendGate;
   renderComposer?: ((session: ChatThreadDomSession) => ReactNode) | undefined;
@@ -127,9 +148,12 @@ const ChatThreadDomPage = ({
   const { data } = useSuspenseQuery(
     threadQueryOptions(organizationId, threadId),
   );
+  const getContextMatterIds = useLatestCallback(() =>
+    resolveChatContextMatterIds(threadRef, data.contextMatterIds),
+  );
   const chat = useChatThreadRuntime({
     activeOrganizationId: organizationId,
-    context: CHAT_THREAD_CONTEXT,
+    context: { ...CHAT_THREAD_CONTEXT, getContextMatterIds, getRunTarget },
     data,
     key: threadRef,
   });
@@ -139,9 +163,11 @@ const ChatThreadDomPage = ({
     chat,
     timingSurface: "chat-thread",
     conversationId: threadId,
+    getContextMatterIds,
     initialOlderCursor: data.olderCursor,
     playbookPane: "on-request",
     sendGate,
+    threadExists: data.threadExists,
     threadRef,
   });
   onSession(session);
@@ -224,6 +250,7 @@ const ChatThreadDomPage = ({
  * hears every commit of the page, as a `Profiler` at its root reports it.
  */
 export const openChatThreadDomPage = async ({
+  getRunTarget = CLOUD_CHAT_SURFACE.getRunTarget,
   onRender,
   organizationId,
   routeHandoff,
@@ -233,6 +260,8 @@ export const openChatThreadDomPage = async ({
   renderComposer,
   sendGate = OPEN_CHAT_SEND_GATE,
 }: {
+  /** What the composer's Run on shows; stella unless the test says otherwise. */
+  getRunTarget?: GetRunTarget | undefined;
   /** Whether a turn can start; always, unless the test says otherwise. */
   sendGate?: ChatSendGate | undefined;
   renderComposer?: ((session: ChatThreadDomSession) => ReactNode) | undefined;
@@ -347,6 +376,7 @@ export const openChatThreadDomPage = async ({
                     <WebReaderPresentationProvider>
                       <ChatEditorProvider>
                         <ChatThreadDomPage
+                          getRunTarget={getRunTarget}
                           renderComposer={renderComposer}
                           onSession={(next) => {
                             session = next;

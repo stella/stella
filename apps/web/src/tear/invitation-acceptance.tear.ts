@@ -2,6 +2,7 @@ import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
 import { Result, TaggedError } from "better-result";
 
 import { completeInvitationAcceptance } from "@/lib/account/invitation-acceptance.logic";
+import type { InvitationAcceptance } from "@/lib/account/invitation-acceptance.logic";
 
 const sequence = [
   { stage: "accept", weight: 1 },
@@ -13,7 +14,9 @@ const sequence = [
 const handoffSteps = sequence.map(({ stage }) => stage);
 type Stage = (typeof handoffSteps)[number];
 type Failure = Exclude<Stage, "leave"> | "none";
-type Action = { op: "continue"; failure: Failure } | { op: "openAnother" };
+type Action =
+  | { op: "continue"; failure: Failure; acceptance: InvitationAcceptance }
+  | { op: "openAnother" };
 
 class InvitationStepRefusal extends TaggedError("InvitationStepRefusal")<{
   message: string;
@@ -77,10 +80,14 @@ const flow = host<App, Action, Action, Snapshot>({
     };
     const outcome = await completeInvitationAcceptance({
       accepted: view.accepted,
-      accept: async () =>
-        await proceed("accept", () => {
+      accept: async () => {
+        const accepted = await proceed("accept", () => {
           consumed.add(invitation);
-        }),
+        });
+        return Result.isError(accepted)
+          ? accepted
+          : Result.ok(action.acceptance);
+      },
       recordAccepted: () => {
         view.accepted = true;
       },
@@ -120,9 +127,22 @@ export default test<Action, Snapshot, { flow: typeof flow }>({
           ...sequence.flatMap(({ stage, weight }) =>
             stage === "leave"
               ? []
-              : [choice({ op: "continue", failure: stage } as const, weight)],
+              : [
+                  choice(
+                    {
+                      op: "continue",
+                      failure: stage,
+                      acceptance: "joined",
+                    } as const,
+                    weight,
+                  ),
+                ],
           ),
-          choice({ op: "continue", failure: "none" }, 3),
+          choice({ op: "continue", failure: "none", acceptance: "joined" }, 3),
+          choice(
+            { op: "continue", failure: "none", acceptance: "role_kept" },
+            2,
+          ),
           choice({ op: "openAnother" }),
         ];
   },
@@ -140,10 +160,16 @@ export default test<Action, Snapshot, { flow: typeof flow }>({
 
     // The failed stage is observable, while only earlier stages take effect.
     const begin = s.accepted ? handoffSteps.indexOf("activate") : 0;
+    // A kept role is shown first; the handoff waits for the next click.
+    const last =
+      !s.accepted && action.acceptance === "role_kept"
+        ? handoffSteps.indexOf("activate")
+        : handoffSteps.length;
     const fail = handoffSteps.findIndex(
-      (stage, index) => index >= begin && stage === action.failure,
+      (stage, index) =>
+        index >= begin && index < last && stage === action.failure,
     );
-    const end = fail === -1 ? handoffSteps.length : fail;
+    const end = fail === -1 ? last : fail;
     const succeeded = new Set(handoffSteps.slice(begin, end));
     s.calls = handoffSteps.slice(begin, fail === -1 ? end : end + 1);
     s.outcome = fail === -1 ? "completed" : "refused";

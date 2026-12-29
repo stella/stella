@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { InferOutput } from "valibot";
 
 import { normalizeCountry } from "@stll/agent-input";
@@ -46,7 +46,7 @@ import { COMPAT_TOOL_SET } from "@/api/mcp/compat-tools";
 import type { McpMode } from "@/api/mcp/constants";
 import { finalizeToolEgress } from "@/api/mcp/egress";
 import type { McpToolResponse } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import { serializeToolResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
@@ -317,7 +317,7 @@ const run = async ({
   context: AuthorizedMcpRequestContext;
   mode?: McpMode;
 }): Promise<CompatPayload> => {
-  const response = await call(context);
+  const response = wordToolResponse(await call(context), {});
   const result: CallToolResult = serializeToolResult(
     // The dispatch boundary forwards the context's anonymization seams to the
     // pipeline; this stands in for it so the suite exercises the same path.
@@ -480,8 +480,8 @@ describe("practice jurisdictions rank the corpus countries", () => {
     return entries.length > 0 ? 1 : 2;
   };
 
-  test("the ranked list is exactly the admitted countries, each once", () => {
-    assertProperty(
+  test("the ranked list is exactly the admitted countries, each once", async () => {
+    await assertProperty(
       "the ranked list is exactly the admitted countries, each once",
       fc.property(
         admittedArbitrary,
@@ -496,8 +496,8 @@ describe("practice jurisdictions rank the corpus countries", () => {
     );
   });
 
-  test("primary leads, then practised, then the rest, each in admitted order", () => {
-    assertProperty(
+  test("primary leads, then practised, then the rest, each in admitted order", async () => {
+    await assertProperty(
       "primary leads, then practised, then the rest, each in admitted order",
       fc.property(
         admittedArbitrary,
@@ -1145,7 +1145,7 @@ describe("compat search reaching the public corpus", () => {
     };
     await assertProperty(
       "the tiers hold the admitted countries, each once, whatever the practice jurisdictions",
-      fc.asyncProperty(
+      fc.property(
         fc.option(
           fc.array(
             fc.record({ countryCode: alpha2, isPrimary: fc.boolean() }),

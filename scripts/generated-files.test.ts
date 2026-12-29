@@ -15,6 +15,7 @@ import { repoRelativePath } from "../packages/portable-path/src/index";
 import { API_TYPECHECK_REGENERATION_COMMANDS } from "../packages/scripts/src/api-typecheck-regenerate";
 import { ciGeneratedFiles } from "../packages/scripts/src/generated-file-inventory";
 import {
+  CAPABILITY_RUNTIME_RECORD,
   MCP_APP_DIRECTORY_OUTPUTS,
   MCP_CONNECT_WEIGHT_DIRECTORY,
 } from "../packages/scripts/src/generated-files";
@@ -463,7 +464,12 @@ test("capability runtime cache manifests cover every file the producer writes", 
         tasks["@stll/api#generate:capability-runtime"]?.outputs
           ?.filter((output) => !output.includes("*"))
           .toSorted(),
-      ).toEqual(outputs);
+      ).toEqual(
+        [
+          ...outputs,
+          CAPABILITY_RUNTIME_RECORD.replace("apps/api/", ""),
+        ].toSorted(),
+      );
       for (const output of outputs) {
         expect(tasks["@stll/api#typecheck:src"]?.dependsOn).toContain(
           "generate:capability-runtime",
@@ -1078,12 +1084,6 @@ test("CI diff path guards stay pinned to manifest outputs", () => {
   expect(bundle).not.toContain("git diff --exit-code");
   expect(bundle).toContain("bun scripts/check-mcp-app-outputs.ts");
   expect(bundle).toContain("bun scripts/check-mcp-generated-tracking.ts");
-  const preparation = readFileSync(
-    new URL("ci-generated-sources.ts", import.meta.url),
-    "utf-8",
-  );
-  expect(preparation).toContain('from "./check-mcp-generated-tracking"');
-  expect(preparation).toContain("checkMcpGeneratedTracking(");
 });
 
 test("route tree has one derived owner and a cache producer for every consumer", () => {

@@ -49,6 +49,11 @@ export type PageInfo = {
   viewport: PageViewport;
 };
 
+/** A page of the current window. Its text layer lives exactly as long. */
+export type ShownPage = PageInfo & {
+  text: { layer: HTMLDivElement | null };
+};
+
 export type RenderedPage = {
   canvas: HTMLCanvasElement;
   textLayerDiv: HTMLDivElement;
@@ -84,7 +89,7 @@ type PDFState = {
   layout: PDFLayout | null;
   pageCount: number;
   firstPageDimensions: PDFDocument["firstPageDimensions"] | null;
-  pages: Map<string, PageInfo>;
+  pages: Map<string, ShownPage>;
   attachmentLabels: Map<string, string>;
   scale: number;
   effectiveScale: number;
@@ -93,6 +98,8 @@ type PDFState = {
   containerWidth: number;
   scrollTo: PDFScrollTo | null;
   activePages: string[];
+  /** The page most of the view shows, once no jump is under way. */
+  readingPageId: string | null;
   renderPromises: Map<string, Promise<RenderPageResult>>;
 };
 
@@ -161,6 +168,21 @@ class PageBuffer {
  */
 const FIT_TO_WIDTH_RERENDER_DELAY_MS = 150;
 
+const pdfScaleRules = (fullDocument: boolean) => {
+  // The full document's toolbar reports 1 + offset relative to its fitted
+  // width. Keep that proportion as the screen turns, even at minimum zoom.
+  const effectiveScaleFor = (base: number, offset: number) =>
+    fullDocument ? base * (1 + offset) : Math.max(base * 0.1, base + offset);
+
+  const scaleForWidth = (width: number, document: PDFDocument) => {
+    const fit =
+      fittedPageWidth(width) / document.firstPageDimensions.originalWidth;
+    return fullDocument ? Math.min(document.baseScale, fit) : fit;
+  };
+
+  return { effectiveScaleFor, scaleForWidth };
+};
+
 const createPDFStore = ({
   fieldId,
   startPage,
@@ -177,19 +199,24 @@ const createPDFStore = ({
     fitToWidthRerender = undefined;
   };
 
-  // A narrow pane can fit below the largest negative toolbar offset.
-  const effectiveScaleFor = (base: number, offset: number) =>
-    Math.max(base * 0.1, base + offset);
+  const { effectiveScaleFor, scaleForWidth } = pdfScaleRules(
+    fitToWidth === undefined,
+  );
 
-  const atScale = (page: PageInfo, scale: number) =>
+  const atScale = <TPage extends PageInfo>(page: TPage, scale: number) =>
     page.viewport.scale === scale
       ? page
       : { ...page, viewport: page.proxy.getViewport({ scale }) };
 
+  const shownAtScale = (page: PageInfo, scale: number): ShownPage => ({
+    ...atScale(page, scale),
+    text: { layer: null },
+  });
+
   const rescale = (scale: number, offset: number, redraw: boolean) => {
     const state = store.getState();
     const effectiveScale = effectiveScaleFor(scale, offset);
-    const pages = new Map<string, PageInfo>();
+    const pages = new Map<string, ShownPage>();
     const renderPromises = new Map<string, Promise<RenderPageResult>>();
     if (redraw) {
       renderAbort.abort();
@@ -204,10 +231,7 @@ const createPDFStore = ({
         const page = atScale(current, effectiveScale);
         pages.set(id, page);
         if (redraw) {
-          renderPromises.set(
-            id,
-            renderPage(page.proxy, page.viewport, renderAbort.signal),
-          );
+          renderPromises.set(id, renderPage(page, renderAbort.signal));
           continue;
         }
       }
@@ -242,6 +266,7 @@ const createPDFStore = ({
     containerWidth: fitToWidth ?? 0,
     scrollTo: null,
     activePages: [],
+    readingPageId: null,
     renderPromises: new Map(),
 
     setScrollTo: (scrollTo) => {
@@ -253,7 +278,7 @@ const createPDFStore = ({
       ) {
         return;
       }
-      set({ scrollTo });
+      set(scrollTo ? { scrollTo, readingPageId: null } : { scrollTo });
     },
 
     setFileAnonymization: (data) => {
@@ -356,9 +381,10 @@ const createPDFStore = ({
       pageBuffer.clear();
 
       const { firstPageDimensions, pageCount } = document;
+      const { containerWidth } = get();
       const scale =
-        fitToWidth !== undefined && fitToWidth > 0
-          ? fittedPageWidth(fitToWidth) / firstPageDimensions.originalWidth
+        containerWidth > 0
+          ? scaleForWidth(containerWidth, document)
           : document.baseScale;
       const effectiveScale = effectiveScaleFor(scale, get().scaleOffset);
       const firstId = document.getPageIdForNumber(1);
@@ -373,11 +399,12 @@ const createPDFStore = ({
         pageCount,
         firstPageDimensions,
         layout: new PDFLayout(document).withPage(firstId, first),
-        pages: new Map([[firstId, atScale(first, effectiveScale)]]),
+        pages: new Map([[firstId, shownAtScale(first, effectiveScale)]]),
         attachmentLabels: document.attachmentLabels,
         scale,
         effectiveScale,
         activePages: [],
+        readingPageId: null,
         scrollTo: initialPage ? { pageId: initialPage } : null,
         renderPromises: new Map(),
       });
@@ -403,11 +430,9 @@ const createPDFStore = ({
         return result;
       }
       const page =
-        state.pages.get(pageId) ?? atScale(result.value, state.effectiveScale);
-      renderPromises.set(
-        pageId,
-        renderPage(page.proxy, page.viewport, renderAbort.signal),
-      );
+        state.pages.get(pageId) ??
+        shownAtScale(result.value, state.effectiveScale);
+      renderPromises.set(pageId, renderPage(page, renderAbort.signal));
       set({
         layout: state.layout?.withPage(pageId, page) ?? null,
         pages: new Map(state.pages).set(pageId, page),
@@ -446,13 +471,14 @@ const createPDFStore = ({
     },
 
     updateContainerWidth: (containerWidth) => {
-      const { firstPageDimensions, scale, scaleOffset: offset } = get();
-      set({ containerWidth });
-      if (!firstPageDimensions) {
+      const { document, scale, scaleOffset: offset } = get();
+      if (containerWidth !== get().containerWidth) {
+        set({ containerWidth });
+      }
+      if (!document) {
         return;
       }
-      const next =
-        fittedPageWidth(containerWidth) / firstPageDimensions.originalWidth;
+      const next = scaleForWidth(containerWidth, document);
       if (next === scale) {
         return;
       }
@@ -477,6 +503,7 @@ const createPDFStore = ({
       renderPromises: new Map(),
       pages: new Map(),
       activePages: [],
+      readingPageId: null,
       scrollTo: null,
     });
   };
@@ -535,11 +562,9 @@ type PDFProviderProps = PropsWithChildren<{
   surface: ViewerSurface;
   initialScaleOffset?: number | undefined;
   /**
-   * The width the pages first fit, measured from the viewer's box; the
-   * pages then follow that box as it resizes. Only a viewer that sets its own
-   * scale passes `null` (the full-screen page). Required so that no preview
-   * draws its pages at the document's own size by leaving it out: preview
-   * surfaces mount `MeasuredPdfProvider`, which measures it.
+   * Previews start with the measured width and fill their box as it changes.
+   * The full document passes null to shrink only when the normal reading
+   * width would overflow. An explicit zoom takes precedence in both modes.
    */
   fitToWidth: number | null;
   /** `error` replaces the generic failed state for a final failure only. */

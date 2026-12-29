@@ -8,6 +8,8 @@ import { IntlProvider } from "use-intl";
 import { createTestState } from "@stll/test-state";
 
 import messages from "@/i18n/langs/en.json";
+import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
+import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChatThreadTestRouter } from "@/lib/chat-thread-test-router";
 
 const state = createTestState({ file: import.meta.path, config: {} });
@@ -17,6 +19,7 @@ const { StreamdownMentionLink } =
   await import("@/components/chat/streamdown-mention-link");
 const { ReferenceChip, ReferenceRenderScope } =
   await import("@/components/references/reference-chip");
+const { organizationKeys } = await import("@/lib/organization/queries");
 const { seedReferenceHints } =
   await import("@/components/references/reference-hints");
 const { mentionAttrsToHref, mentionTagAttrs, referenceFromMentionAttrs } =
@@ -196,5 +199,50 @@ describe("a mention chip across a message's life", () => {
       </StreamdownMentionLink>,
     );
     expect(html).toBe(`<span>${LABEL}</span>`);
+  });
+});
+
+const PERSON_ID = "user-eva";
+const PERSON_NAME = "Eva Schmidt";
+const VIEWER = {
+  activeOrganizationId: "organization-1",
+  email: "viewer@example.test",
+  id: "user-viewer",
+  image: null,
+  name: "Viewer",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+} satisfies AuthenticatedUser;
+
+const renderPerson = (image: string | null) => {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(
+    organizationKeys.byOrganization(VIEWER.activeOrganizationId),
+    { members: [{ userId: PERSON_ID, user: { name: PERSON_NAME, image } }] },
+  );
+  return render(
+    queryClient,
+    <AuthenticatedUserProvider user={VIEWER}>
+      <ReferenceChip
+        interactive={false}
+        reference={{ type: "user", userId: PERSON_ID, label: PERSON_NAME }}
+      />
+    </AuthenticatedUserProvider>,
+  );
+};
+
+describe("a person's chip", () => {
+  test.each([null, ""])("is the name alone without a photo (%p)", (image) => {
+    const html = renderPerson(image);
+    expect(html).toContain('data-reference-type="user"');
+    expect(html).toContain(PERSON_NAME);
+    expect(html).not.toContain('data-slot="avatar"');
+  });
+
+  test("carries the photo when there is one", () => {
+    const html = renderPerson("https://example.test/eva.png");
+    expect(html).toContain(PERSON_NAME);
+    expect(html).toContain('data-slot="avatar"');
   });
 });

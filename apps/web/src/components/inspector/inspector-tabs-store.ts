@@ -20,7 +20,6 @@ import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids
 export type {
   ChatTab,
   FileTab,
-  GenericTab,
   InspectorTab,
   InspectorTabsStore,
   SkillResourceTab,

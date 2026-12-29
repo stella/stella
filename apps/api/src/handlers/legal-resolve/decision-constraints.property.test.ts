@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
@@ -191,7 +191,7 @@ describe("court constraints hold for every identity country", () => {
   test("legal-resolve.court-constraint-never-resolves-another-court", async () => {
     await assertProperty(
       "legal-resolve.court-constraint-never-resolves-another-court",
-      fc.asyncProperty(
+      fc.property(
         pairArbitrary,
         async ({ country, docket, holder, other, before, aliasIndex }) => {
           const decision = decisionAt(country, holder, docket);
@@ -222,7 +222,7 @@ describe("court constraints hold for every identity country", () => {
   test("legal-resolve.court-constraint-resolves-its-own-court", async () => {
     await assertProperty(
       "legal-resolve.court-constraint-resolves-its-own-court",
-      fc.asyncProperty(
+      fc.property(
         pairArbitrary,
         async ({ country, docket, holder, other, before, aliasIndex }) => {
           const decision = decisionAt(country, holder, docket);

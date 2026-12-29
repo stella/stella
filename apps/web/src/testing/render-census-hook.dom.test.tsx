@@ -19,6 +19,9 @@ import { compareRouteScale } from "../../e2e/helpers/route-scale";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 afterAll(unregisterDomEnvironment);
+// The census counts the commits React schedules by itself, as in the browser;
+// act() would batch them.
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
 
 // React registers with the hook when its renderer module first evaluates, so
 // the hook goes in before either build loads.

@@ -3,6 +3,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { CHAT_MESSAGE_EMPTY_ERROR_CODE } from "@stll/api-contract";
 import {
+  chatLocalRunNoticesOf,
+  isChatLocalRunSilent,
+} from "@stll/api-contract/chat-local-run-notice";
+import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
   type ChatLocalRunRequestAnswerOutcome,
@@ -20,6 +24,7 @@ import {
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
@@ -187,7 +192,7 @@ const openLoadedTurn = (
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     activeTurnSteering,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages,
     key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
     onError,
@@ -821,7 +826,7 @@ describe("a step the run asks the member to approve", () => {
       const rebuilt = createChatRuntime({
         approvalCeiling: UNREAD_APPROVAL_CEILING,
         activeTurnId: null,
-        context: undefined,
+        context: CLOUD_CHAT_SURFACE,
         initialMessages: stored,
         key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
         onError: () => undefined,
@@ -1120,6 +1125,62 @@ describe("a question the run asks beside its turn", () => {
       expect(statusOf()).toBeUndefined();
     } finally {
       await close();
+    }
+  });
+});
+
+describe("an agent that went silent", () => {
+  const openSilentTurn = async () => {
+    const server = installRunningTurn();
+    server.send(
+      { type: "RUN_STARTED", runId: RUN_ID, threadId: THREAD_ID },
+      {
+        type: "TEXT_MESSAGE_START",
+        messageId: "answer",
+        role: "assistant",
+        metadata: {
+          localRunNotices: [{ kind: "config_warning" }],
+          localRunSilence: "silent",
+        },
+      },
+    );
+    const runtime = openLoadedTurn();
+    const unsubscribe = runtime.subscribe(() => undefined);
+    const metadata = () => runtime.getSnapshot().messages.at(-1)?.metadata;
+    await awaitSnapshot(runtime, () => isChatLocalRunSilent(metadata()));
+    return { server, runtime, unsubscribe, metadata };
+  };
+
+  test("no longer reads as silent once the member stops the turn", async () => {
+    const { server, runtime, unsubscribe, metadata } = await openSilentTurn();
+    try {
+      runtime.stop();
+      expect(runtime.getSnapshot().stop.status).toBe("pending");
+      expect(isChatLocalRunSilent(metadata())).toBe(false);
+      expect(chatLocalRunNoticesOf(metadata())).toEqual([
+        { kind: "config_warning" },
+      ]);
+    } finally {
+      server.end();
+      unsubscribe();
+    }
+  });
+
+  test("no longer reads as silent once the page loses the stream", async () => {
+    const { server, runtime, unsubscribe, metadata } = await openSilentTurn();
+    try {
+      // Asking where the turn stands is not answered yet.
+      const probe = Promise.withResolvers<Response>();
+      globalThis.fetch = Object.assign(async () => await probe.promise, {
+        preconnect: () => undefined,
+      });
+      server.end();
+      await awaitSnapshot(runtime, ({ reconnecting }) => reconnecting);
+      expect(isChatLocalRunSilent(metadata())).toBe(false);
+      probe.resolve(Response.json({ type: "transcript" }));
+      await awaitSnapshot(runtime, ({ reconnecting }) => !reconnecting);
+    } finally {
+      unsubscribe();
     }
   });
 });

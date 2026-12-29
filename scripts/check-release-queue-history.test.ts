@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -805,8 +805,8 @@ const modelCommit: fc.Arbitrary<ModelCommit> = fc.oneof(
 );
 
 describe("batched release history", () => {
-  test("gives the per-pull-request verdict on every history, across query boundaries", () => {
-    const samples = drawPropertySamples(
+  test("gives the per-pull-request verdict on every history, across query boundaries", async () => {
+    const samples = await drawPropertySamples(
       fc.array(modelCommit, { maxLength: 130 }),
       { numRuns: 40 },
     );
@@ -883,8 +883,8 @@ describe("merge queue membership", () => {
     );
   });
 
-  test("depends on the removal reasons, not on the order of the final events", () => {
-    assertProperty(
+  test("depends on the removal reasons, not on the order of the final events", async () => {
+    await assertProperty(
       "depends on the removal reasons, not on the order of the final events",
       fc.property(
         fc.array(otherRemovalReason, { maxLength: 4 }),
@@ -1223,10 +1223,10 @@ const historySteps = fc.array(
 );
 
 describe("previous release", () => {
-  test("is the nearest tag before the base on a linear history, never v + an untagged VERSION", () => {
+  test("is the nearest tag before the base on a linear history, never v + an untagged VERSION", async () => {
     // The histories are drawn once and built as one batch; each sample then
     // reads the real repository from its own branch.
-    const samples = drawPropertySamples(historySteps, { numRuns: 25 });
+    const samples = await drawPropertySamples(historySteps, { numRuns: 25 });
     const { built, run } = buildHistories(samples.map(({ value }) => value));
     const tags = new Set(run(["git", "tag", "--list"]).split("\n"));
     for (const [index, { label }] of samples.entries()) {

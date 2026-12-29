@@ -11,12 +11,6 @@ import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dia
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import {
-  List,
-  ListGroup,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupHeading,
-  ListGroupTitle,
   ListItem,
   ListItemActions,
   ListItemContent,
@@ -24,6 +18,7 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 import { stellaToast } from "@stll/ui/toast";
+import { cn } from "@stll/ui/utils";
 
 import {
   addOrgSsoDomain,
@@ -35,22 +30,26 @@ import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
-import { CopyValueField } from "./sso-shared";
+import { CopyValueField, SsoListTruncated } from "./sso-shared";
 
 const DNS_RECORD_TYPE = "TXT";
 
 type SsoDomainsProps = {
   domains: readonly OrganizationSsoDomainSummary[];
+  /** The organization has more domains than `domains` holds. */
+  domainsTruncated: boolean;
   onChanged: () => Promise<void>;
-  /** A titled list on its own; none inside the setup checklist's step. */
-  header?: { title: string; description: string } | undefined;
 };
 
 /**
  * The organization's email domains: the table with each domain's status,
  * the DNS record a pending domain still needs, and adding or removing one.
  */
-export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
+export const SsoDomains = ({
+  domains,
+  domainsTruncated,
+  onChanged,
+}: SsoDomainsProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const [pendingDelete, setPendingDelete] =
@@ -87,52 +86,43 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      {(header !== undefined || domains.length > 0) && (
-        <ListGroup>
-          {header !== undefined && (
-            <ListGroupHeader>
-              <ListGroupHeading>
-                <ListGroupTitle>{header.title}</ListGroupTitle>
-                <ListGroupDescription>
-                  {header.description}
-                </ListGroupDescription>
-              </ListGroupHeading>
-            </ListGroupHeader>
-          )}
-          {domains.length > 0 && (
-            <List>
-              {domains.map((domain) => (
-                <ListItem key={domain.id}>
-                  <ListItemContent>
-                    <ListItemTitle dir="ltr">{domain.domain}</ListItemTitle>
-                  </ListItemContent>
-                  {domain.status === "verified" ? (
-                    <ListItemStatus tone="success">
-                      {t("common.verified")}
-                    </ListItemStatus>
-                  ) : (
-                    <ListItemStatus tone="warning">
-                      {t("settings.organization.sso.domains.pending")}
-                    </ListItemStatus>
-                  )}
-                  <ListItemActions>
-                    <Button
-                      disabled={deleteDomainMutation.isPending}
-                      disabledReason={t("common.deleting")}
-                      onClick={() => setPendingDelete(domain)}
-                      size="sm"
-                      type="button"
-                      variant="muted-destructive"
-                    >
-                      {t("common.remove")}
-                    </Button>
-                  </ListItemActions>
-                </ListItem>
-              ))}
-            </List>
-          )}
-        </ListGroup>
+    <div className="divide-y">
+      {domains.length > 0 && (
+        <ul className="divide-y">
+          {domains.map((domain) => (
+            <ListItem key={domain.id}>
+              <ListItemContent>
+                <ListItemTitle dir="ltr">{domain.domain}</ListItemTitle>
+              </ListItemContent>
+              {domain.status === "verified" ? (
+                <ListItemStatus tone="success">
+                  {t("common.verified")}
+                </ListItemStatus>
+              ) : (
+                <ListItemStatus tone="warning">
+                  {t("settings.organization.sso.domains.pending")}
+                </ListItemStatus>
+              )}
+              <ListItemActions>
+                <Button
+                  disabled={deleteDomainMutation.isPending}
+                  disabledReason={t("common.deleting")}
+                  onClick={() => setPendingDelete(domain)}
+                  size="sm"
+                  type="button"
+                  variant="muted-destructive"
+                >
+                  {t("common.remove")}
+                </Button>
+              </ListItemActions>
+            </ListItem>
+          ))}
+        </ul>
+      )}
+      {domainsTruncated && (
+        <div className="p-4">
+          <SsoListTruncated shown={domains.length} />
+        </div>
       )}
 
       {pendingDomains.map((domain) => (
@@ -292,63 +282,66 @@ const AddDomain = ({
 
   if (hasDomains && !open && draft.text === "") {
     return (
-      <div>
-        <Button
-          onClick={() => setOpen(true)}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
+      <Button
+        className="block w-full"
+        focusRing="inside"
+        onClick={() => setOpen(true)}
+        type="button"
+        variant="plain"
+      >
+        <span className="text-muted-foreground hover:text-foreground flex min-h-14 items-center px-4 py-2.5 text-start text-sm">
           {t("settings.organization.sso.domains.addAnother")}
-        </Button>
-      </div>
+        </span>
+      </Button>
     );
   }
 
   const trimmed = draft.text.trim();
   return (
-    <Form
-      density="compact"
-      layout="inline"
-      onSubmit={(event) => {
-        event.preventDefault();
-        draft.save();
-      }}
-    >
-      <Input
-        aria-label={t("settings.organization.sso.domains.inputLabel")}
-        autoComplete="off"
-        className="min-w-48 flex-1"
-        dir="ltr"
-        onChange={(event) => draft.edit(event.target.value)}
-        placeholder="firm.example"
-        value={draft.text}
-      />
-      <Button
-        disabled={draft.saving || trimmed === ""}
-        disabledReason={
-          draft.saving
-            ? t("common.loading")
-            : t("errors.apiCodes.validationRequired")
-        }
-        loading={draft.saving}
-        type="submit"
-        variant="outline"
+    <div className={cn(hasDomains && "p-4")}>
+      <Form
+        density="compact"
+        layout="inline"
+        onSubmit={(event) => {
+          event.preventDefault();
+          draft.save();
+        }}
       >
-        {t("settings.organization.sso.domains.add")}
-      </Button>
-      {hasDomains && (
+        <Input
+          aria-label={t("settings.organization.sso.domains.inputLabel")}
+          autoComplete="off"
+          className="min-w-32 flex-1"
+          dir="ltr"
+          onChange={(event) => draft.edit(event.target.value)}
+          placeholder="example.com"
+          value={draft.text}
+        />
         <Button
-          onClick={() => {
-            setOpen(false);
-            draft.edit("");
-          }}
-          type="button"
-          variant="ghost"
+          disabled={draft.saving || trimmed === ""}
+          disabledReason={
+            draft.saving
+              ? t("common.loading")
+              : t("errors.apiCodes.validationRequired")
+          }
+          loading={draft.saving}
+          type="submit"
+          variant="outline"
         >
-          {t("common.cancel")}
+          {t("settings.organization.sso.domains.add")}
         </Button>
-      )}
-    </Form>
+        {hasDomains && (
+          <Button
+            onClick={() => {
+              setOpen(false);
+              draft.edit("");
+            }}
+            type="button"
+            variant="ghost"
+          >
+            {t("common.cancel")}
+          </Button>
+        )}
+      </Form>
+    </div>
   );
 };

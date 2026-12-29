@@ -6,8 +6,10 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { createDetached, type DetachedOperand } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
 
+import { providerLabel } from "@/components/ai-providers.logic";
+import { aiSettingsFailureMessage } from "@/components/ai-settings-failure.logic";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
-import { getCoreTranslator } from "@/i18n/translator";
+import { getCoreTranslator, getTranslator } from "@/i18n/translator";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
 import {
   type ActionFailure,
@@ -23,6 +25,7 @@ import { BoundedSet } from "@/lib/bounded-set";
 import type { DetachedOperationId } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import {
+  aiSettingsFailureKind,
   APIError,
   apiFieldIssueMessage,
   isCancellation,
@@ -111,6 +114,42 @@ const featureFromRoute = (routeTemplate: string): string => {
 
 export const setUserErrorRouteTemplate = (routeTemplate: string): void => {
   currentRouteTemplate = routeTemplate;
+};
+
+let openAISettings: (() => void) | null = null;
+
+/** How a notice opens the AI settings, or null while the member may not
+ *  change them. */
+export const setAISettingsWay = (open: (() => void) | null): void => {
+  openAISettings = open;
+};
+
+/** The button of a notice about a failure fixed in the AI settings. */
+const aiSettingsAction = (error: unknown) =>
+  openAISettings !== null && aiSettingsFailureKind(error) !== null
+    ? {
+        action: {
+          label: getTranslator()("ai.keyRequired.cta"),
+          onClick: openAISettings,
+        },
+      }
+    : {};
+
+/** What a member who may change the AI settings is told to do there, or null
+ *  where the failure's own text stands. */
+const aiSettingsText = (error: unknown): string | null => {
+  const kind = aiSettingsFailureKind(error);
+  if (openAISettings === null || kind === null) {
+    return null;
+  }
+  const t = getTranslator();
+  const step = aiSettingsFailureMessage({
+    kind,
+    labelProvider: (provider) =>
+      providerLabel(provider, (key) => t(`organization.aiConfig.${key}`)),
+    provider: providerDiagnosticFromThrown(error)?.provider,
+  });
+  return step === null ? null : t(step.key, step.values);
 };
 
 /** Report a user-visible failure by its cause; without one there is nothing to report. */
@@ -279,7 +318,7 @@ export const notifyUserError = <Cause>(
   const message =
     unconfirmedWriteMessage !== undefined && connectionFailure !== null
       ? unconfirmedWriteMessage
-      : userErrorFromThrown(error, fallback);
+      : (aiSettingsText(error) ?? userErrorFromThrown(error, fallback));
   reportUserVisibleError(error, feature, routeTemplate, {
     notice: refusal?.messageKey ?? message,
     occurrence,
@@ -290,6 +329,7 @@ export const notifyUserError = <Cause>(
       id: refusal.code,
       title: t(refusal.messageKey),
       type: "info",
+      ...(options.action === undefined ? {} : { action: options.action }),
       ...(refusal.contactUrl
         ? {
             description: createElement(
@@ -319,6 +359,7 @@ export const notifyUserError = <Cause>(
   // A provider refusal adds its setup fix; its own wording stays out of sight.
   const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
   const toast = {
+    ...aiSettingsAction(error),
     ...options,
     ...(providerSetupGuidance(setupCode ?? undefined) === null
       ? {}

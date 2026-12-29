@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -57,11 +57,15 @@ const fixtureArbitrary = fc.record({
 const TABLE_SQL = `CREATE TABLE case_law_decisions (
   id text PRIMARY KEY, source_id text NOT NULL, case_number text NOT NULL,
   ecli text, court text NOT NULL, country text NOT NULL, decision_date date,
-  decision_type text, document_url text, fulltext text, redacted_at timestamptz,
+  decision_type text, document_url text, fulltext text, retired_at timestamptz,
+  redacted_at timestamptz,
   text_withdrawn_at timestamptz,
   content_hash varchar(64), document_ast jsonb,
   document_fetch_attempts integer NOT NULL, document_fetch_attempted_at timestamptz,
   document_fetch_requested_at timestamptz
+);
+CREATE TABLE case_law_decision_aliases (
+  retired_decision_id text PRIMARY KEY, canonical_decision_id text NOT NULL
 )`;
 
 const INSERT_SQL = `INSERT INTO case_law_decisions
@@ -99,7 +103,7 @@ test("sk-document.remaining-scan.database-equivalence-and-crash-replay", async (
 
   await assertProperty(
     "sk-document.remaining-scan.database-equivalence-and-crash-replay",
-    fc.asyncProperty(
+    fc.property(
       fixtureArbitrary,
       async ({ extra, pageSize, completedClaim }) => {
         const seeds = [

@@ -13,6 +13,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { aiMemories } from "@/api/db/schema";
 import { deletePersonalAiMemories } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -137,7 +138,15 @@ describe("account deletion assistant memory", () => {
         // The fixture must reach the fault: every seeded row exists first.
         expect(await selectSeeded()).toHaveLength(seededIds.length);
 
-        await deletePersonalAiMemories(testTransaction(tx), ids.userA1);
+        await openAccountDeletion({
+          tx: testTransaction(tx),
+          organizationIds: [ids.orgA],
+          userId: ids.userA1,
+        });
+        await deletePersonalAiMemories({
+          tx: testTransaction(tx),
+          currentUserId: ids.userA1,
+        });
 
         const remaining = await selectSeeded();
         expect(remaining).toHaveLength(3);

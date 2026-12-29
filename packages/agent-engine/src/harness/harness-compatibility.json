@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T00:00:00Z",
+  "updatedAt": "2026-12-26T00:00:00Z",
   "compatibility": [
     {
       "harness": "codex",
       "desktopRange": ">=0.0.1",
-      "recommendedVersion": "0.179.0",
-      "recommendedRange": ">=0.179.0",
+      "recommendedVersion": "0.180.0",
+      "recommendedRange": ">=0.180.0",
       "ranges": [
-        { "range": ">=0.179.0", "status": "supported" },
-        { "range": ">=0.164.0 <0.179.0", "status": "graceful" },
+        { "range": ">=0.180.0", "status": "supported" },
+        { "range": ">=0.164.0 <0.180.0", "status": "graceful" },
         { "range": "<0.164.0", "status": "unsupported" }
       ]
     },

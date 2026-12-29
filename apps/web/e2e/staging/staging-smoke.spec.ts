@@ -9,7 +9,10 @@ import {
   ROUTE_ERROR_HEADING,
 } from "../helpers/app-shell";
 import { installContentSecurityPolicyCollector } from "../helpers/content-security-policy";
-import { openGlobalSearchDatePicker } from "../helpers/global-search";
+import {
+  globalSearchDialog,
+  openGlobalSearchDatePicker,
+} from "../helpers/global-search";
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
 import { installRecoverableErrorEcho } from "../helpers/recoverable-error-echo";
 import { contractJson, respond } from "../helpers/route-mock";
@@ -174,7 +177,6 @@ test.describe("public hydration", () => {
         patch: {
           sidebarOpen: false,
           theme: "light",
-          palette: "flexoki",
           visitorLocale: HYDRATION_LOCALE,
         },
       });
@@ -232,6 +234,9 @@ test.describe("public hydration", () => {
       await expect(customRangeChoice).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(customRangeChoice).toBeHidden();
+      await expect(globalSearchDialog(page)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(globalSearchDialog(page)).toBeHidden();
       await policy.assertClean();
       await firstDecision.click();
       await expect(page).toHaveURL(/\/law\/[a-z]{2,3}\/cases\//u);
@@ -272,7 +277,6 @@ test.describe("public hydration", () => {
       await expect(
         page.locator('[data-slot="sidebar"]').first(),
       ).toHaveAttribute("data-state", "collapsed");
-      await expect(page.locator("html")).toHaveClass(/\bpalette-flexoki\b/u);
       await expect(page.locator("html")).not.toHaveClass(/\bdark\b/u);
 
       // Authentication resolution and the lazy inspector graph settle after the

@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CHAT_SEND_MODE,
@@ -126,6 +126,7 @@ const chatBoundary = async (rows: StoredTerm[]) => {
     organizationId: ORGANIZATION_ID,
     scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
   if (boundary.type === "raw") {
@@ -145,6 +146,7 @@ const chatBoundary = async (rows: StoredTerm[]) => {
 const preparedParts = async (rows: StoredTerm[], parts: ChatPart[]) =>
   (
     await prepareMessagesForThirdParty({
+      tools: {},
       boundary: await chatBoundary(rows),
       messages: [{ id: "message", role: "user", parts }],
     })
@@ -235,7 +237,7 @@ describe("a listed term is hidden under any stored label", () => {
     async () => {
       await assertProperty(
         "chat and MCP exits",
-        fc.asyncProperty(storedTerms, async (rows) => {
+        fc.property(storedTerms, async (rows) => {
           for (const [exit, send] of Object.entries(EXITS)) {
             const sent = visibleText(await send(rows));
             expect({
@@ -257,7 +259,7 @@ describe("a listed term is hidden under any stored label", () => {
     async () => {
       await assertProperty(
         "document mask",
-        fc.asyncProperty(storedTerms, async (rows) => {
+        fc.property(storedTerms, async (rows) => {
           const matches = await documentMaskMatches(TEXT, rows);
           expect(matches.map(({ surface }) => surface).toSorted()).toEqual(
             SPELLINGS.toSorted(),

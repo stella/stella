@@ -16,6 +16,7 @@ import type {
   ChatLocalRunToolNamedBy,
 } from "@stll/api-contract/chat-local-run-request";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -52,7 +53,7 @@ afterAll(async () => {
 });
 
 const pendingWebSearch = {
-  approval: { id: "pending-approval", needsApproval: true },
+  approval: { id: engineApprovalId("pending-tool-call"), needsApproval: true },
   arguments: JSON.stringify({ query: "court fees" }),
   id: "pending-tool-call",
   input: { query: "court fees" },
@@ -178,7 +179,7 @@ test("a grant the API confirms answers the card", async () => {
 
   await act(async () => {
     await waitFor(() => {
-      expect(approved).toEqual(["pending-approval"]);
+      expect(approved).toEqual(["approval_pending-tool-call"]);
     });
   });
   queryClient.clear();
@@ -191,7 +192,7 @@ test("a card already waiting when the thread opened waits for the user, whatever
       confirmations.push("asked");
       return await Promise.resolve(true);
     },
-    { approvalIdsAwaitedAtOpen: new Set(["pending-approval"]) },
+    { approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]) },
   );
 
   // An automatic answer starts with the grant confirmation, which the card
@@ -210,7 +211,7 @@ test("a card already waiting when the thread opened waits for the user, whatever
       .click();
   });
   await waitFor(() => {
-    expect(approved).toEqual(["pending-approval"]);
+    expect(approved).toEqual(["approval_pending-tool-call"]);
   });
   queryClient.clear();
 });
@@ -247,7 +248,10 @@ test("a browser card that asked before the ceiling was read answers itself once 
             isAwaitingUser
             isTurnActive={false}
             part={{
-              approval: { id: "browser-approval", needsApproval: true },
+              approval: {
+                id: engineApprovalId("browser-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "browser-call",
               input,
@@ -274,7 +278,7 @@ test("a browser card that asked before the ceiling was read answers itself once 
     await Promise.resolve();
   });
   await waitFor(() => {
-    expect(approved).toEqual(["browser-approval"]);
+    expect(approved).toEqual(["approval_browser-call"]);
   });
   queryClient.clear();
 });
@@ -294,7 +298,9 @@ test("a card that waits on the member comes fully into view above the composer",
   const revealed = spyOnReveals();
   const { queryClient, view } = renderPendingCard(
     async () => await Promise.resolve(true),
-    { approvalIdsAwaitedAtOpen: new Set(["pending-approval"]) },
+    {
+      approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]),
+    },
   );
   await act(async () => {
     await Promise.resolve();
@@ -322,7 +328,7 @@ test("a card answered on its own never pulls the view to it", async () => {
 
   await act(async () => {
     await waitFor(() => {
-      expect(approved).toEqual(["pending-approval"]);
+      expect(approved).toEqual(["approval_pending-tool-call"]);
     });
   });
   expect(revealed).toEqual([]);
@@ -333,13 +339,13 @@ test("a blocked card waiting when the thread opened is still denied, so it never
   const { approved, denied, queryClient } = renderPendingCard(
     async () => await Promise.resolve(true),
     {
-      approvalIdsAwaitedAtOpen: new Set(["pending-approval"]),
+      approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]),
       blockedApprovalTools: new Set(["web_search"]),
     },
   );
 
   await waitFor(() => {
-    expect(denied).toEqual(["pending-approval"]);
+    expect(denied).toEqual(["approval_pending-tool-call"]);
   });
   expect(approved).toEqual([]);
   queryClient.clear();
@@ -389,7 +395,7 @@ test("a denied approval restored as an SDK error shows only its denial status", 
             part={{
               approval: {
                 approved: false,
-                id: "denied-approval",
+                id: engineApprovalId("denied-tool-call"),
                 needsApproval: true,
               },
               arguments: JSON.stringify(input),
@@ -432,7 +438,7 @@ test("an approved call its turn ended before it started shows as stopped, as its
             part={{
               approval: {
                 approved: true,
-                id: "unstarted-approval",
+                id: engineApprovalId("unstarted-tool-call"),
                 needsApproval: true,
               },
               arguments: JSON.stringify(input),
@@ -472,7 +478,10 @@ const renderDocxEditApproval = (
             isTurnActive={false}
             asked={null}
             part={{
-              approval: { id: "pending-docx-edit", needsApproval: true },
+              approval: {
+                id: engineApprovalId("pending-docx-edit-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "pending-docx-edit-call",
               input,
@@ -487,6 +496,64 @@ const renderDocxEditApproval = (
   );
   return { queryClient, view };
 };
+
+test("a Word suggestion asks for the same author name as Profile", async () => {
+  const queryClient = new QueryClient();
+  const input: ProposedDocxInput = {
+    documentVersion: "v1",
+    operations: [
+      { type: "replaceBlock", blockId: "707C9911", text: "Updated text." },
+    ],
+  };
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ChatApprovalContext value={testChatApprovalContextValue}>
+          <ToolApprovalCard
+            isAwaitingUser={false}
+            isTurnActive={false}
+            asked={null}
+            part={{
+              arguments: JSON.stringify(input),
+              approval: {
+                approved: true,
+                id: engineApprovalId("word-author"),
+                needsApproval: true,
+              },
+              id: "word-author",
+              input,
+              name: "suggest_changes",
+              state: "complete",
+              type: "tool-call",
+              output: {
+                success: false,
+                code: "author_name_required",
+                message: "Author required",
+                retryable: true,
+              },
+            }}
+          />
+        </ChatApprovalContext>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  expect(view.getByText(messages.chat.enterAuthorName)).toBeDefined();
+  await act(async () =>
+    view
+      .getByRole("button", {
+        name: messages.chat.tool.suggestChangesSetNameAction,
+      })
+      .click(),
+  );
+  const field = await view.findByRole("textbox", {
+    name: messages.settings.account.nameInWord,
+  });
+  expect(field.getAttribute("maxlength")).toBe("120");
+  expect(
+    view.getByText(messages.settings.account.preferredNameDescription),
+  ).toBeDefined();
+  queryClient.clear();
+});
 
 test("a document edit approval is worded in the reader's language", () => {
   const { queryClient, view } = renderDocxEditApproval("cs", {
@@ -540,7 +607,10 @@ test("a document edit approval says what changes, never a block id", () => {
             isTurnActive={false}
             asked={null}
             part={{
-              approval: { id: "pending-docx-edit", needsApproval: true },
+              approval: {
+                id: engineApprovalId("pending-docx-edit-call"),
+                needsApproval: true,
+              },
               arguments: JSON.stringify(input),
               id: "pending-docx-edit-call",
               input,
@@ -621,7 +691,11 @@ test("every kind of tool's card lists all the files its action touches, the firs
     { name: "web_search", input: { query: "court fees" } },
     { name: "request_permissions", input: { network: { enabled: true } } },
   ] as const) {
-    const step = { ...pendingWebSearch, id: "paths-call" };
+    const step = {
+      ...pendingWebSearch,
+      approval: undefined,
+      id: "paths-call",
+    };
     const request: ChatLocalRunRequest = {
       requestId: "00000000-0000-7000-8000-0000000000a1",
       toolCallId: "paths-call",
@@ -729,7 +803,11 @@ const renderRunAsk = (first: RunAsk) => {
     allowed = [],
     reason = null,
   }: Omit<RunAsk, "reason"> & { reason?: string | null }) => {
-    const step = { ...pendingWebSearch, id: "scope-call" };
+    const step = {
+      ...pendingWebSearch,
+      approval: undefined,
+      id: "scope-call",
+    };
     const request: ChatLocalRunRequest = {
       requestId,
       toolCallId: "scope-call",
@@ -914,7 +992,7 @@ test("says that the agent decides what it remembers, under its own name for it",
 test("a memory's card names its text, kind, place and what it replaces", () => {
   const content = "Prefers short memos.\nWith a conclusion first.";
   const replaces = "00000000-0000-4000-8000-0000000000b1";
-  const { kinds, tabs } = messages.memory;
+  const { kinds } = messages.memory;
   const { noMatter, onlyYou } = messages.chat.approval.memory;
   const own = renderRunAsk({
     tool: { name: "remember", input: { content } },
@@ -935,18 +1013,18 @@ test("a memory's card names its text, kind, place and what it replaces", () => {
   }).view;
   expect(matters.getByText(kinds.decision)).toBeTruthy();
   expect(matters.getByText("Lease review")).toBeTruthy();
-  expect(matters.queryByText(tabs.matter)).toBeNull();
+  expect(matters.queryByText(messages.common.matter)).toBeNull();
   expect(
     matters.getByText(messages.chat.approval.memory.replaces),
   ).toBeTruthy();
   expect(matters.getByText(replaces)).toBeTruthy();
   cleanup();
   const unread = renderRunAsk({ matter: { id, name: null }, tool }).view;
-  expect(unread.getByText(tabs.matter)).toBeTruthy();
+  expect(unread.getByText(messages.common.matter)).toBeTruthy();
   cleanup();
   const matterless = renderRunAsk({ tool }).view;
   expect(matterless.getByText(noMatter)).toBeTruthy();
-  expect(matterless.queryByText(tabs.matter)).toBeNull();
+  expect(matterless.queryByText(messages.common.matter)).toBeNull();
 });
 
 test("a memory's card offers no answer that outlasts the one call", () => {
@@ -1001,12 +1079,12 @@ test("a card whose own answer did not go out asks, and answers itself no more", 
     { deliver: async () => await Promise.resolve("not_sent") },
   );
   await waitFor(() => {
-    expect(approved).toEqual(["pending-approval"]);
+    expect(approved).toEqual(["approval_pending-tool-call"]);
     expect(
       view.getByRole("button", { name: ANSWER_NAMES.approve }),
     ).toBeDefined();
   });
-  expect(approved).toEqual(["pending-approval"]);
+  expect(approved).toEqual(["approval_pending-tool-call"]);
   queryClient.clear();
 });
 
@@ -1022,7 +1100,7 @@ test("a blocked card whose denial did not go out offers a denial only", async ()
     expect(view.getByRole("button", { name: ANSWER_NAMES.deny })).toBeDefined();
   });
   expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
-  expect(denied).toEqual(["pending-approval"]);
+  expect(denied).toEqual(["approval_pending-tool-call"]);
   queryClient.clear();
 });
 
@@ -1237,7 +1315,7 @@ test("what an answer allows beyond the action is listed under that answer", () =
   ).toBe("Everything in the folder/elsewhere");
   expect(
     view.getByRole("list", {
-      name: "Allowing this in the conversation also allows, without asking again:",
+      name: "Allowing this in the chat also allows, without asking again:",
     }).textContent,
   ).toBe(
     "Every action matching the ruleBash(git push:*)Every use of the toolWebSearch",

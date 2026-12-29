@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 
@@ -45,7 +46,10 @@ const denyListChangeSchema = v.strictObject({
 });
 let denyList: v.InferOutput<typeof denyListChangeSchema>["add"] = [];
 let denyListReply: "sent" | "lost" = "sent";
-const reorderSchema = v.object({ orderedIds: v.array(v.string()) });
+const reorderSchema = v.object({
+  expectedOrder: v.string(),
+  orderedIds: v.array(v.string()),
+});
 const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
   id: `type-${label}`,
   key: label.toLowerCase(),
@@ -53,6 +57,8 @@ const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
   sortOrder: index,
 }));
 let documentTypes = DOCUMENT_TYPES;
+let refusedMove = 0;
+let heldReply: ReturnType<typeof Promise.withResolvers<undefined>> | undefined;
 // Holds each document type write until the test releases it.
 let heldWrite: ReturnType<typeof Promise.withResolvers<undefined>> | undefined;
 // Holds every read after a list's first one until the test releases it.
@@ -146,14 +152,27 @@ globalThis.fetch = Object.assign(
       const body = await request.text();
       writes.push(body);
       await heldWrite?.promise;
-      if (status !== 200) {
-        return Response.json({ code: "refused", message: "No" }, { status });
+      if (status !== 200 || writes.length === refusedMove) {
+        return Response.json(
+          { code: "refused", message: "No" },
+          { status: status === 200 ? 500 : status },
+        );
       }
-      const { orderedIds } = v.parse(reorderSchema, JSON.parse(body));
+      const { orderedIds, expectedOrder } = v.parse(
+        reorderSchema,
+        JSON.parse(body),
+      );
+      if (expectedOrder !== documentTypes.map(({ id }) => id).join(",")) {
+        return Response.json(
+          { code: "version_conflict", message: "Order changed" },
+          { status: 409 },
+        );
+      }
       documentTypes = orderedIds.map(
         (id) =>
           documentTypes.find((type) => type.id === id) ?? panic("Unknown type"),
       );
+      await heldReply?.promise;
       return Response.json({});
     }
     return Response.json(null);
@@ -192,7 +211,8 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { OrganizationInstructionsCard } =
   await import("./organization-instructions-card");
 const { TimePolicyCard } = await import("./time-policy-card");
-const { OrganizationLetterheadCard } = await import("./letterhead-card");
+const { OrganizationLetterheadRow } =
+  await import("@/components/letterhead/organization-letterhead-row");
 const { AnonymizationDenyListCard } =
   await import("./anonymization-deny-list-card");
 const { DocumentTypesCard } = await import("./document-types-card");
@@ -209,6 +229,9 @@ afterEach(() => {
   heldWrite?.resolve(undefined);
   heldWrite = undefined;
   documentTypes = DOCUMENT_TYPES;
+  refusedMove = 0;
+  heldReply?.resolve(undefined);
+  heldReply = undefined;
   heldRereads?.resolve(undefined);
   heldRereads = undefined;
 });
@@ -257,7 +280,7 @@ const mount = async (card: React.ReactNode) => {
       reads: reads.length,
     }).toEqual({ captures: 1, ...expected });
   };
-  return { client, view, settled };
+  return { client, view, settled, toast };
 };
 
 test("instructions retain the refused draft and refresh once saved", async () => {
@@ -309,15 +332,13 @@ test("time policy reports a refusal once and retries the retained edit", async (
 
 test("a refused letterhead upload reports once and refreshes the revision before retry", async () => {
   status = 400;
-  const { view, settled } = await mount(<OrganizationLetterheadCard />);
+  const { view, settled } = await mount(<OrganizationLetterheadRow />);
   const upload = async () => {
-    const button = await view.findByRole("button", {
-      name: messages.common.chooseFile,
-    });
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    await pressWhenEnabled(() =>
+      view.getByRole("button", {
+        name: messages.common.chooseFile,
+      }),
     );
-    fireEvent.click(button);
     const picker =
       document.querySelector('input[type="file"]') ??
       panic("Missing file chooser");
@@ -331,7 +352,13 @@ test("a refused letterhead upload reports once and refreshes the revision before
   await upload();
   await settled({ toasts: 1, reads: 3 });
   expect(writes).toEqual(["1", "2"]);
-  await view.findByRole("button", { name: messages.common.letterhead.replace });
+  const actions = await view.findByRole("button", {
+    name: messages.common.actions,
+  });
+  fireEvent.keyDown(actions, { key: "ArrowDown", code: "ArrowDown" });
+  await view.findByRole("menuitem", {
+    name: messages.common.letterhead.replace,
+  });
 });
 
 const DENY_LIST_MESSAGES = messages.settings.organization.anonymization;
@@ -375,11 +402,9 @@ const mountDenyList = async (terms: readonly string[]) => {
         target: { value: term },
       },
     );
-    const button = view.getByRole("button", { name: messages.common.add });
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    await pressWhenEnabled(() =>
+      view.getByRole("button", { name: messages.common.add }),
     );
-    fireEvent.click(button);
     await saved(saves);
   };
   return { ...mounted, add, saved };
@@ -484,10 +509,11 @@ test("a refused order stays as stored, and a saved one shows everywhere after it
   const picker = view.getByTestId("type-picker");
   await waitFor(() => expect(picker.textContent).toBe("Lease, Pleading, Will"));
   const moveFirstDown = async (saves: number) => {
-    const actions = view.getAllByRole("button", {
-      name: messages.common.actions,
+    const grips = view.getAllByRole("button", {
+      name: (name) =>
+        name.startsWith(messages.settings.organization.documentTypes.reorder),
     });
-    fireEvent.click(actions.at(0) ?? panic("Missing row actions"));
+    fireEvent.click(grips.at(0) ?? panic("Missing reorder handle"));
     fireEvent.click(
       await view.findByRole("menuitem", { name: messages.common.moveDown }),
     );
@@ -527,15 +553,19 @@ test("a second move made while the first is saving starts from the first", async
       })
       .map((field) => (field instanceof HTMLInputElement ? field.value : null));
   const moveDown = async (index: number) => {
-    const actions = view.getAllByRole("button", {
-      name: messages.common.actions,
+    const grips = view.getAllByRole("button", {
+      name: (name) =>
+        name.startsWith(messages.settings.organization.documentTypes.reorder),
     });
-    fireEvent.click(actions.at(index) ?? panic("Missing row actions"));
+    fireEvent.click(grips.at(index) ?? panic("Missing reorder handle"));
     fireEvent.click(
       await view.findByRole("menuitem", { name: messages.common.moveDown }),
     );
   };
-  await view.findAllByRole("button", { name: messages.common.actions });
+  await view.findAllByRole("button", {
+    name: (name) =>
+      name.startsWith(messages.settings.organization.documentTypes.reorder),
+  });
   await moveDown(0);
   // The new order shows before the server answers.
   await waitFor(() => expect(shown()).toEqual(["Pleading", "Lease", "Will"]));
@@ -549,10 +579,256 @@ test("a second move made while the first is saving starts from the first", async
     expect(client.isMutating()).toBe(0);
     expect(client.isFetching()).toBe(0);
   });
+  expect(
+    writes.map(
+      (body) => v.parse(reorderSchema, JSON.parse(body)).expectedOrder,
+    ),
+  ).toEqual([
+    "type-Lease,type-Pleading,type-Will",
+    "type-Pleading,type-Lease,type-Will",
+  ]);
   expect(shown()).toEqual(["Pleading", "Will", "Lease"]);
   expect(documentTypes.map(({ label }) => label)).toEqual([
     "Pleading",
     "Will",
     "Lease",
   ]);
+});
+
+test("a second move after a refusal changes only the row moved from the last saved order", async () => {
+  status = 200;
+  refusedMove = 1;
+  heldWrite = Promise.withResolvers();
+  const { client, view } = await mount(<DocumentTypesCard />);
+  const grip = async (index: number) =>
+    (
+      await view.findAllByRole("button", {
+        name: (name) =>
+          name.startsWith(messages.settings.organization.documentTypes.reorder),
+      })
+    ).at(index) ?? panic("Missing grip");
+  fireEvent.keyDown(await grip(0), { key: "ArrowDown" });
+  await waitFor(() => expect(writes).toHaveLength(1));
+  // Pleading, Lease, Will. Move Will before Lease. Only this move succeeds.
+  fireEvent.keyDown(await grip(2), { key: "ArrowUp" });
+  heldWrite.resolve(undefined);
+  await waitFor(() => {
+    expect(writes).toHaveLength(2);
+    expect(client.isMutating()).toBe(0);
+    expect(client.isFetching()).toBe(0);
+  });
+  expect(
+    writes.map(
+      (body) => v.parse(reorderSchema, JSON.parse(body)).expectedOrder,
+    ),
+  ).toEqual([
+    "type-Lease,type-Pleading,type-Will",
+    "type-Lease,type-Pleading,type-Will",
+  ]);
+  expect(view.getByText("Will: position 1 of 3")).toBeDefined();
+  expect(view.queryByText("Lease: position 2 of 3")).toBeNull();
+  expect(documentTypes.map(({ label }) => label)).toEqual([
+    "Will",
+    "Lease",
+    "Pleading",
+  ]);
+});
+
+test.each([1, 2])(
+  "a refused first save cannot reverse or replay a queued move from row %i",
+  async (row) => {
+    status = 200;
+    refusedMove = 1;
+    heldWrite = Promise.withResolvers();
+    const { client, view } = await mount(<DocumentTypesCard />);
+    const grip = async (index: number) =>
+      (
+        await view.findAllByRole("button", {
+          name: (name) =>
+            name.startsWith(
+              messages.settings.organization.documentTypes.reorder,
+            ),
+        })
+      ).at(index) ?? panic("Missing grip");
+    fireEvent.keyDown(await grip(0), { key: "ArrowDown" });
+    await waitFor(() => expect(writes).toHaveLength(1));
+    fireEvent.keyDown(await grip(row), { key: "ArrowUp" });
+    if (row === 2) {
+      // The optimistic rows read Pleading, Will, Lease. Pleading goes down.
+      fireEvent.keyDown(await grip(0), { key: "ArrowDown" });
+    }
+    heldWrite.resolve(undefined);
+    await waitFor(() => {
+      expect(client.isMutating()).toBe(0);
+      expect(client.isFetching()).toBe(0);
+    });
+    expect(writes).toHaveLength(row);
+    expect(documentTypes.map(({ label }) => label)).toEqual(
+      row === 1 ? ["Lease", "Pleading", "Will"] : ["Will", "Lease", "Pleading"],
+    );
+    expect(view.queryByText("Lease: position 1 of 3")).toBeNull();
+    expect(view.queryByText("Pleading: position 2 of 3")).toBeNull();
+  },
+);
+
+test.each(["insert", "reorder", "restore", "move-again"])(
+  "an intervening %s is preserved when a save reply arrives late",
+  async (change) => {
+    status = 200;
+    heldReply = Promise.withResolvers();
+    const { client, view } = await mount(
+      <>
+        <DocumentTypesCard />
+        <TypePicker />
+      </>,
+    );
+    const picker = view.getByTestId("type-picker");
+    const grips = async () =>
+      await view.findAllByRole("button", {
+        name: (name) =>
+          name.startsWith(messages.settings.organization.documentTypes.reorder),
+      });
+    fireEvent.keyDown((await grips()).at(0) ?? panic("Missing first row"), {
+      key: "ArrowDown",
+    });
+    await waitFor(() =>
+      expect(documentTypes.map((type) => type.label)).toEqual([
+        "Pleading",
+        "Lease",
+        "Will",
+      ]),
+    );
+    if (change === "insert") {
+      documentTypes = [
+        ...documentTypes,
+        { id: "type-Deed", key: "deed", label: "Deed", sortOrder: 3 },
+      ];
+    } else if (change === "restore") {
+      documentTypes = DOCUMENT_TYPES;
+    } else if (change === "move-again") {
+      documentTypes = [
+        ...documentTypes.slice(0, 1),
+        ...documentTypes.slice(1).toReversed(),
+      ];
+    } else {
+      documentTypes = documentTypes.toReversed();
+    }
+    await client.invalidateQueries(
+      documentTypesOptions(USER.activeOrganizationId),
+    );
+    await waitFor(() =>
+      expect(picker.textContent).toBe(
+        documentTypes.map((type) => type.label).join(", "),
+      ),
+    );
+    heldRereads = Promise.withResolvers();
+    if (change === "insert") {
+      fireEvent.keyDown(
+        (await grips()).at(3) ?? panic("Missing inserted row"),
+        { key: "ArrowUp" },
+      );
+    }
+    if (change === "move-again") {
+      fireEvent.keyDown((await grips()).at(1) ?? panic("Missing Will"), {
+        key: "ArrowDown",
+      });
+    }
+    heldReply.resolve(undefined);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    if (change === "insert") {
+      expect(writes).toHaveLength(2);
+      expect(picker.textContent).toBe("Pleading, Lease, Deed, Will");
+      expect(documentTypes.map((type) => type.label)).toEqual([
+        "Pleading",
+        "Lease",
+        "Deed",
+        "Will",
+      ]);
+    } else if (change === "restore") {
+      expect(picker.textContent).toBe("Lease, Pleading, Will");
+      expect(view.queryByText("Lease: position 2 of 3")).toBeNull();
+    } else if (change === "move-again") {
+      expect(writes).toHaveLength(2);
+      expect(picker.textContent).toBe("Pleading, Lease, Will");
+      expect(documentTypes.map((type) => type.label)).toEqual([
+        "Pleading",
+        "Lease",
+        "Will",
+      ]);
+    } else {
+      expect(picker.textContent).toBe("Will, Lease, Pleading");
+      expect(view.queryByText("Lease: position 2 of 3")).toBeNull();
+    }
+    heldRereads.resolve(undefined);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+  },
+);
+
+test("a read before the first write commits does not discard a queued undo", async () => {
+  status = 200;
+  heldWrite = Promise.withResolvers();
+  const { client, view } = await mount(<DocumentTypesCard />);
+  const grips = async () =>
+    await view.findAllByRole("button", {
+      name: (name) =>
+        name.startsWith(messages.settings.organization.documentTypes.reorder),
+    });
+  fireEvent.keyDown((await grips()).at(0) ?? panic("Missing first row"), {
+    key: "ArrowDown",
+  });
+  await waitFor(() => expect(writes).toHaveLength(1));
+  await client.invalidateQueries(
+    documentTypesOptions(USER.activeOrganizationId),
+  );
+  fireEvent.keyDown((await grips()).at(1) ?? panic("Missing second row"), {
+    key: "ArrowUp",
+  });
+  heldWrite.resolve(undefined);
+  await waitFor(() => {
+    expect(client.isMutating()).toBe(0);
+    expect(client.isFetching()).toBe(0);
+  });
+  expect(writes).toHaveLength(2);
+  expect(documentTypes.map((type) => type.label)).toEqual([
+    "Lease",
+    "Pleading",
+    "Will",
+  ]);
+});
+
+test("another editor's order is shown with one notice and no retry", async () => {
+  status = 200;
+  heldWrite = Promise.withResolvers();
+  const { client, view, toast } = await mount(<DocumentTypesCard />);
+  const grips = await view.findAllByRole("button", {
+    name: (name) =>
+      name.startsWith(messages.settings.organization.documentTypes.reorder),
+  });
+  fireEvent.keyDown(grips.at(0) ?? panic("Missing first row"), {
+    key: "ArrowDown",
+  });
+  await waitFor(() => expect(writes).toHaveLength(1));
+  documentTypes = DOCUMENT_TYPES.toReversed();
+  heldWrite.resolve(undefined);
+  await waitFor(() => {
+    expect(client.isMutating()).toBe(0);
+    expect(client.isFetching()).toBe(0);
+  });
+  expect(writes).toHaveLength(1);
+  expect(reads).toHaveLength(2);
+  expect(toast).toHaveBeenCalledTimes(1);
+  expect(toast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "error",
+      title: messages.settings.organization.documentTypes.orderChanged,
+    }),
+  );
+  const names = view.getAllByRole("textbox", {
+    name: messages.settings.organization.documentTypes.labelAria,
+  });
+  expect(
+    names.map((field) =>
+      field instanceof HTMLInputElement ? field.value : null,
+    ),
+  ).toEqual(["Will", "Pleading", "Lease"]);
 });

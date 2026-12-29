@@ -1,0 +1,19 @@
+{
+  "id": "no-early-effect-read",
+  "rules": ["no-early-effect-read/no-early-effect-read"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-early-effect-read/no-early-effect-read",
+    "apps",
+    "packages"
+  ]
+}

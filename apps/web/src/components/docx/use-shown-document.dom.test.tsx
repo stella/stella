@@ -1,7 +1,7 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { afterAll, afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import {
@@ -14,7 +14,8 @@ import type { DocxDocumentLoad } from "./docx-browser-editor.logic";
 registerDomEnvironment({ url: "http://localhost:3000/workspaces" });
 
 const { act, cleanup, renderHook } = await import("@testing-library/react");
-const { useShownDocument } = await import("./use-shown-document");
+const { useOpeningScrollTop, useShownDocument } =
+  await import("./use-shown-document");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -30,8 +31,8 @@ const shownIn = (editorBuffer: ArrayBuffer, roomId?: string) => ({
   previewFile: { fileId: "preview" },
 });
 
-test("the document given last is on screen once its own load ended", () => {
-  assertProperty(
+test("the document given last is on screen once its own load ended", async () => {
+  await assertProperty(
     "the document given last is on screen once its own load ended",
     fc.property(
       fc.array(
@@ -103,4 +104,55 @@ test("a load that ends as the next one starts does not stand for it", () => {
   expect(result.current.documentLoad).toBe("loading");
   act(() => result.current.noteDocumentLoaded());
   expect(result.current.documentLoad).toBe("shown");
+});
+
+test("a citation scroll only supplies a starting position for a later load", () => {
+  const { result, rerender, unmount } = renderHook(
+    (saved: number | undefined) => useOpeningScrollTop(saved),
+  );
+  act(() => result.current.noteDocumentLoaded());
+  rerender(633);
+  expect(result.current.initialScrollTop).toBeUndefined();
+  rerender(1083);
+  expect(result.current.initialScrollTop).toBeUndefined();
+
+  act(() => result.current.noteDocumentLoaded());
+  expect(result.current.initialScrollTop).toBe(1083);
+  rerender(0);
+  expect(result.current.initialScrollTop).toBe(1083);
+  unmount();
+
+  const reopened = renderHook(() => useOpeningScrollTop(0));
+  expect(reopened.result.current.initialScrollTop).toBe(0);
+});
+
+test("the outgoing document can still scroll while its replacement loads", () => {
+  const { result } = renderHook(() => {
+    const [saved, setSaved] = useState(420);
+    return useOpeningScrollTop(saved, setSaved);
+  });
+  act(() => result.current.noteDocumentLoaded());
+  act(() => {
+    result.current.onScrollTopChange?.(815);
+    // Parsing can finish before the inspector has relayed the new position.
+    result.current.noteDocumentLoaded();
+  });
+  expect(result.current.initialScrollTop).toBe(815);
+});
+
+test("a full-view load does not restore a position from the inspector", () => {
+  const { result, rerender } = renderHook(
+    (docked: boolean) =>
+      useOpeningScrollTop(
+        docked ? 420 : undefined,
+        docked ? () => undefined : undefined,
+      ),
+    { initialProps: true },
+  );
+  act(() => result.current.noteDocumentLoaded());
+  act(() => result.current.onScrollTopChange?.(815));
+  rerender(false);
+  expect(result.current.initialScrollTop).toBe(420);
+  act(() => result.current.noteDocumentLoaded());
+  expect(result.current.initialScrollTop).toBeUndefined();
 });

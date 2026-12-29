@@ -1019,6 +1019,10 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/source-line-number.ts",
+        // The windows' bundled files are checked against the paths a desktop
+        // release rebuilds for.
+        "$TURBO_ROOT$/scripts/desktop-rebuild-paths.ts",
+        "$TURBO_ROOT$/scripts/detect-desktop-release-changes.sh",
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
         "$TURBO_ROOT$/apps/web/public/branding/**",
@@ -1319,6 +1323,7 @@
         "$TURBO_ROOT$/apps/api/src/tests/fixtures/provider-wire/openai/**",
         "$TURBO_ROOT$/apps/api/src/tests/fixtures/provider-request-schemas/openai.responses.schema.json",
         // The sidecar build test reads the desktop release's rebuild paths.
+        "$TURBO_ROOT$/scripts/desktop-rebuild-paths.ts",
         "$TURBO_ROOT$/scripts/detect-desktop-release-changes.sh"
       ]
     },
@@ -1362,7 +1367,9 @@
         "src/mcp/generated/capability-dispatch.ts",
         "src/mcp/generated/capability-catalog.ts",
         "src/mcp/generated/capability-feature-bindings.ts",
-        "src/mcp/generated/capability-dispatch/**"
+        "src/mcp/generated/capability-dispatch/**",
+        // Names inputs and hashes, so a restored set is kept as it is.
+        ".cache/generated-records/capability-runtime.json"
       ]
     },
     // Build alone restores generated artifacts; diagnostic consumers wait for
@@ -1522,6 +1529,7 @@
         "$TURBO_ROOT$/apps/api/src/lib/chat/*projection*.*",
         "$TURBO_ROOT$/apps/api/src/lib/chat/legislation-result-projections.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/deliverability-config.*",
+        "$TURBO_ROOT$/apps/api/src/lib/email/from.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/inbound/receiving-config.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/normalized-email.*",
         "$TURBO_ROOT$/apps/api/src/lib/email/sqs-queue-url.*",
@@ -1794,6 +1802,7 @@
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
         "$TURBO_ROOT$/packages/transcript/**",
+        "$TURBO_ROOT$/packages/ui/**",
         "$TURBO_ROOT$/packages/user-agent/**",
         "$TURBO_ROOT$/packages/uuid-codec/**",
         "$TURBO_ROOT$/scripts/**",
@@ -1895,6 +1904,7 @@
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
         "$TURBO_ROOT$/packages/transcript/**",
+        "$TURBO_ROOT$/packages/ui/**",
         "$TURBO_ROOT$/packages/user-agent/**",
         "$TURBO_ROOT$/packages/uuid-codec/**",
         "$TURBO_ROOT$/scripts/**",
@@ -2091,6 +2101,7 @@
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
         "$TURBO_ROOT$/packages/transcript/**",
+        "$TURBO_ROOT$/packages/ui/**",
         "$TURBO_ROOT$/packages/user-agent/**",
         "$TURBO_ROOT$/packages/uuid-codec/**",
         "$TURBO_ROOT$/scripts/**",
@@ -2190,6 +2201,7 @@
         "$TURBO_ROOT$/packages/template-packs/**",
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
+        "$TURBO_ROOT$/packages/ui/**",
         "$TURBO_ROOT$/packages/user-agent/**",
         "$TURBO_ROOT$/packages/uuid-codec/**",
         "$TURBO_ROOT$/types/**",
@@ -2472,12 +2484,18 @@
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/__fixtures__/**"
       ]
     },
-    // The path-grammar test pins api-contract's browser copy of the pattern.
-    "@stll/skills#test": {
+    // CI runs the API's models in its first API shard only. The variable that
+    // tells the others so is part of the key, so a pass without the models
+    // never replays as one with them.
+    "@stll/api#test:tear": {
       "dependsOn": ["transit"],
+      "env": ["API_TEAR_MODELS"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/packages/api-contract/src/agent-skills.ts"
+        // The shared runner and what it imports outside the package graph.
+        "$TURBO_ROOT$/scripts/run-tear.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/test-policy/**"
       ]
     },
     "@stll/api#test": {
@@ -2516,6 +2534,7 @@
         "$TURBO_ROOT$/scripts/shared-test-postgres.sh",
         "$TURBO_ROOT$/packages/scripts/src/shared-test-postgres.ts",
         "$TURBO_ROOT$/packages/scripts/src/dev-postgres-lock.ts",
+        "$TURBO_ROOT$/packages/scripts/src/shared-test-clones.ts",
         "$TURBO_ROOT$/packages/scripts/src/generation-lock.ts",
         "$TURBO_ROOT$/packages/scripts/src/dev-docker.ts",
         "$TURBO_ROOT$/docker/postgres/**",
@@ -2565,6 +2584,7 @@
         "$TURBO_ROOT$/scripts/parse-memo.ts",
         "$TURBO_ROOT$/scripts/parser-output-derived-fixtures.ts",
         "$TURBO_ROOT$/scripts/parser-output-polish-fixtures.ts",
+        "$TURBO_ROOT$/scripts/parser-output-record-fixtures.ts",
         "$TURBO_ROOT$/scripts/schema-introspection.ts"
       ]
     },
@@ -2593,6 +2613,7 @@
         "$TURBO_ROOT$/scripts/ci-install-preinstall-files.ts",
         "$TURBO_ROOT$/scripts/derived-attributes.ts",
         "$TURBO_ROOT$/scripts/design-lint-baseline.json",
+        "$TURBO_ROOT$/scripts/generate-mobile-icons.ts",
         "$TURBO_ROOT$/scripts/design-lint-policy.ts",
         "$TURBO_ROOT$/scripts/generated-artifacts.ts",
         "$TURBO_ROOT$/scripts/lint-config.ts",
@@ -2631,7 +2652,8 @@
         "$TURBO_ROOT$/apps/web/src/i18n/namespaces/**",
         // And gives each failed turn the reason the web's map names.
         "$TURBO_ROOT$/apps/web/src/lib/errors/ai-failure.ts",
-        "$TURBO_ROOT$/packages/ui/src/**"
+        "$TURBO_ROOT$/packages/ui/src/**",
+        "$TURBO_ROOT$/scripts/retry.sh"
       ]
     },
     "@stll/web#test": {
@@ -2654,7 +2676,6 @@
         "$TURBO_ROOT$/apps/desktop/src/**",
         "$TURBO_ROOT$/apps/landing/public/robots.txt",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
-        "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts.ts",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
@@ -2726,6 +2747,7 @@
         "$TURBO_ROOT$/packages/api-contract/src/desktop-runner.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/chat-local-run-step-content.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-edit-file-types.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/desktop-edit-responses.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-registry.ts",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-rpc.gen.ts",
         "$TURBO_ROOT$/packages/api-contract/src/refusal-constants.ts",

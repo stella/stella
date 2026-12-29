@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -12,6 +12,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema } from "@/api/lib/custom-schema";
 import { singleDeletedRow } from "@/api/lib/db/single-deletion";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
 // ── Schemas ─────────────────────────────────────────
@@ -59,6 +60,25 @@ export const listTemplateRecipesHandler = async ({
 
 // ── Create ──────────────────────────────────────────
 
+/** The definition a request carries, once it has the shape of a recipe. */
+export const readRecipeDefinition = (definition: unknown) => {
+  const parsed = v.safeParse(templateRecipeDefinitionSchema, definition);
+  if (parsed.success) {
+    return Result.ok(parsed.output);
+  }
+  const issue = parsed.issues.at(0);
+  const path = issue ? v.getDotPath(issue) : null;
+  return Result.err(
+    new HandlerError({
+      status: 400,
+      code: "invalid_recipe_definition",
+      message: `Invalid recipe definition${path ? ` at ${path}` : ""}: ${
+        issue?.message ?? "unknown issue"
+      }`,
+    }),
+  );
+};
+
 type CreateProps = {
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
@@ -74,15 +94,9 @@ export const createTemplateRecipeHandler = async ({
   body,
   recordAuditEvent,
 }: CreateProps) => {
-  const parsed = v.safeParse(templateRecipeDefinitionSchema, body.definition);
-  if (!parsed.success) {
-    const issue = parsed.issues.at(0);
-    const path = issue ? v.getDotPath(issue) : null;
-    return status(400, {
-      message: `Invalid recipe definition${path ? ` at ${path}` : ""}: ${
-        issue?.message ?? "unknown issue"
-      }`,
-    });
+  const definition = readRecipeDefinition(body.definition);
+  if (definition.isErr()) {
+    return status(400, { message: definition.error.message });
   }
 
   // Advisory lock + count + insert in one transaction to
@@ -110,7 +124,7 @@ export const createTemplateRecipeHandler = async ({
         organizationId,
         name: body.name,
         description: body.description ?? null,
-        definition: parsed.output,
+        definition: definition.value,
         createdBy: userId,
       })
       .returning({
@@ -132,8 +146,8 @@ export const createTemplateRecipeHandler = async ({
       metadata: {
         kind: "template-recipe",
         name: inserted.name,
-        fieldCount: parsed.output.fields.length,
-        loopPath: parsed.output.loop?.path ?? null,
+        fieldCount: definition.value.fields.length,
+        loopPath: definition.value.loop?.path ?? null,
       },
     });
 

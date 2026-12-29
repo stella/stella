@@ -5,7 +5,11 @@ import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
-import { safeDbFromScoped } from "@/api/db/safe-db";
+import {
+  defaultDatabaseRetry,
+  safeDbFromScoped,
+  toSafeDbError,
+} from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { entities, fields, pendingUploads, workspaces } from "@/api/db/schema";
 import type { PendingUploadFinalizedResult } from "@/api/db/schema";
@@ -32,7 +36,10 @@ import {
   settleObjectCleanupIntentsAfterWriter,
   startBufferIntentHeartbeat,
 } from "@/api/lib/buffer-intent-reconciliation";
-import { transactionResult } from "@/api/lib/db/transaction-abort";
+import {
+  abortTransaction,
+  transactionResult,
+} from "@/api/lib/db/transaction-abort";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamp } from "@/api/lib/document-counter";
 import type { DocumentSource } from "@/api/lib/document-source";
@@ -78,6 +85,7 @@ import {
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
+import type { ExactDuplicate } from "@/api/lib/uploads/exact-duplicates";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const cleanupSettlementFailure = failureSink({
@@ -85,7 +93,24 @@ const cleanupSettlementFailure = failureSink({
   expected: [],
 });
 
-type CreateEntityFromBufferInput = {
+/** The stored file a new document or version was copied from. */
+export type FileProvenance =
+  | {
+      /** A part of another stored file, such as an email's attachment. */
+      type: "file_part";
+      /** The part's address, such as `attachment:0`. */
+      part: string;
+      sourceEntityId: SafeId<"entity">;
+      sourceFieldId: SafeId<"field">;
+      sourceWorkspaceId: SafeId<"workspace">;
+    }
+  | {
+      /** A file of a chat, saved to a matter by someone who can read it. */
+      type: "chat_file";
+      sourceFileId: SafeId<"userFile">;
+    };
+
+export type CreateEntityFromBufferInput = {
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
@@ -98,17 +123,7 @@ type CreateEntityFromBufferInput = {
   encryption: FileEncryption;
   parentId?: SafeId<"entity"> | null | undefined;
   scanWarnings?: string[] | undefined;
-  provenance?:
-    | {
-        /** A part of another stored file, such as an email's attachment. */
-        type: "file_part";
-        /** The part's address, such as `attachment:0`. */
-        part: string;
-        sourceEntityId: SafeId<"entity">;
-        sourceFieldId: SafeId<"field">;
-        sourceWorkspaceId: SafeId<"workspace">;
-      }
-    | undefined;
+  provenance?: FileProvenance | undefined;
   /** Required: a delayed member action rechecks its authority before any lock. */
   authority: BufferWriteAuthority;
   /** Provenance of the first version's bytes; recorded on the audit event too. */
@@ -163,7 +178,14 @@ export class SameBytesFiledError extends TaggedError("SameBytesFiledError")<{
   name: string;
 }> {}
 
-type CreateEntityFromBufferValue = {
+const sameBytesFiled = ({ entityId, entityName }: ExactDuplicate) =>
+  new SameBytesFiledError({
+    message: "The matter already holds this file",
+    entityId,
+    name: entityName,
+  });
+
+export type CreateEntityFromBufferValue = {
   entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
   fieldId: SafeId<"field">;
@@ -171,26 +193,53 @@ type CreateEntityFromBufferValue = {
   renamed: boolean;
 };
 
-export type CreateEntityFromBufferResult = Result<
-  CreateEntityFromBufferValue,
+export type CreateEntityFromBufferError =
   | DocumentTooLargeError
   | DocumentWriteRefusedError
   | EntityLimitError
   | InvalidParentError
   | MissingFilePropertyError
-  | OrganizationFileUsageError
+  | OrganizationFileUsageError;
+
+export type CreateEntityFromBufferResult = Result<
+  CreateEntityFromBufferValue,
+  CreateEntityFromBufferError
 >;
 
 type CreateDocumentResult = Result<
   CreateEntityFromBufferValue,
-  | DocumentTooLargeError
-  | DocumentWriteRefusedError
-  | EntityLimitError
-  | InvalidParentError
-  | MissingFilePropertyError
-  | OrganizationFileUsageError
-  | SameBytesFiledError
+  CreateEntityFromBufferError | SameBytesFiledError
 >;
+
+/**
+ * How a creation keeps the matter to one document per file: when another
+ * document's current file already holds these bytes, nothing is created and
+ * `SameBytesFiledError` names that document. Every search but `none` runs
+ * inside the creating transaction, under the matter's creation lock, so two
+ * creations of the same bytes at once keep one document.
+ */
+type CopySearch =
+  | "none"
+  | "when-creating"
+  /** Also before anything is reserved or stored, so that a matter without
+   *  room for another document still names the one it has. */
+  | "before-reserving";
+
+/**
+ * The same transactions, repeated when PostgreSQL ended one for another's
+ * sake. Any other failure is the one the transaction rejected with.
+ */
+const repeatedAfterConflict =
+  (scopedDb: ScopedDb): ScopedDb =>
+  async (run) => {
+    const attempted = await Result.tryPromise(
+      { try: async () => await scopedDb(run), catch: toSafeDbError },
+      defaultDatabaseRetry,
+    );
+    return attempted.isErr()
+      ? abortTransaction(attempted.error.cause)
+      : attempted.value;
+  };
 
 /**
  * Both creators' one implementation: `createEntityFromBuffer`, and
@@ -211,18 +260,11 @@ const createDocument = async ({
   provenance,
   authority,
   source,
-  oneCopyPerMatter,
+  copySearch,
   afterCreate,
   dependencies = defaultCreateEntityFromBufferDependencies,
 }: CreateEntityFromBufferInput & {
-  /**
-   * Keep the matter to one document per file: when another document's
-   * current file already holds these bytes, nothing is created and
-   * `SameBytesFiledError` names that document. Checked inside the creating
-   * transaction, under the matter's creation lock, so two creations of the
-   * same bytes at once keep one document.
-   */
-  oneCopyPerMatter: boolean;
+  copySearch: CopySearch;
 }): Promise<CreateDocumentResult> => {
   const submittedBytes =
     buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -250,6 +292,20 @@ const createDocument = async ({
   });
 
   const sha256Hex = hashSha256Hex(bytes);
+
+  if (copySearch === "before-reserving") {
+    const [copy] = await scopedDb(
+      async (tx) =>
+        await findExactDuplicates({
+          tx,
+          workspaceId,
+          sha256Hexes: [sha256Hex],
+        }),
+    );
+    if (copy !== undefined) {
+      return Result.err(sameBytesFiled(copy));
+    }
+  }
 
   // Check for file property before uploading to avoid
   // orphaned S3 files if the property doesn't exist.
@@ -451,7 +507,11 @@ const createDocument = async ({
         });
       }
     };
-    const creating = transactionResult(scopedDb, async (tx) => {
+    // The bytes are stored and counted above, so a repeat writes only rows.
+    const transact = repeatedAfterConflict(scopedDb);
+    const creating = transactionResult(transact, async (tx) => {
+      // Only a rolled back attempt is repeated, and its rows went with it.
+      transactionState.durableReferencePrepared = false;
       // Delayed actors must lock their current authority before the
       // workspace cap/lifecycle row. This preserves the canonical member →
       // assignment → workspace lock order used by role and access changes.
@@ -603,7 +663,7 @@ const createDocument = async ({
         }),
       });
 
-      if (oneCopyPerMatter) {
+      if (copySearch !== "none") {
         const [copy] = await findExactDuplicates({
           tx,
           workspaceId,
@@ -611,13 +671,7 @@ const createDocument = async ({
           exceptEntityId: entityId,
         });
         if (copy !== undefined) {
-          return Result.err(
-            new SameBytesFiledError({
-              message: "The matter already holds this file",
-              entityId: copy.entityId,
-              name: copy.entityName,
-            }),
-          );
+          return Result.err(sameBytesFiled(copy));
         }
       }
 
@@ -689,12 +743,8 @@ const createDocument = async ({
     }
   }
 
-  // LOOP-GUARD INVARIANT: this is the server-side entity-creation path (flow
-  // `create-document` step, template fill, translation, legal-source import). It
-  // must NOT invoke `maybeStartUploadTriggeredFlows` — only genuine USER uploads
-  // fire the file-upload trigger, so a flow-created document can never spawn
-  // another flow run. Keep the upload trigger out of this call site.
   afterCommit(() => {
+    // recovered-by: documentProcessing.dispatchNativeExtraction
     detached(
       async () =>
         dependencies
@@ -710,6 +760,7 @@ const createDocument = async ({
     );
   });
   afterCommit(() => {
+    // recovered-by: search.repairProjections
     detached(
       async () =>
         dependencies
@@ -726,6 +777,7 @@ const createDocument = async ({
   });
 
   afterCommit(() => {
+    // recovered-by: files.repairDerivatives
     detached(
       async () =>
         dependencies
@@ -748,6 +800,7 @@ const createDocument = async ({
   });
 
   afterCommit(() => {
+    // recovered-by: files.repairDerivatives
     detached(
       async () =>
         dependencies
@@ -793,7 +846,7 @@ const createDocument = async ({
 export const createEntityFromBuffer = async (
   input: CreateEntityFromBufferInput,
 ): Promise<CreateEntityFromBufferResult> => {
-  const created = await createDocument({ ...input, oneCopyPerMatter: false });
+  const created = await createDocument({ ...input, copySearch: "none" });
   if (Result.isOk(created)) {
     return Result.ok(created.value);
   }
@@ -808,7 +861,10 @@ export const createEntityFromBuffer = async (
  * when another document's current file already holds the same bytes,
  * nothing is created and `SameBytesFiledError` names that document.
  */
-export const createEntityFromBufferOnce = async (
-  input: CreateEntityFromBufferInput,
-): Promise<CreateDocumentResult> =>
-  await createDocument({ ...input, oneCopyPerMatter: true });
+export const createEntityFromBufferOnce = async ({
+  copySearch = "when-creating",
+  ...input
+}: CreateEntityFromBufferInput & {
+  copySearch?: Exclude<CopySearch, "none"> | undefined;
+}): Promise<CreateDocumentResult> =>
+  await createDocument({ ...input, copySearch });

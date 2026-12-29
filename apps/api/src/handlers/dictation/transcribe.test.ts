@@ -98,6 +98,7 @@ const fixture = (
     promptCachingEnabled: false,
     managedAIResidency: "eu",
     desktopAIActions: "preferred",
+    lawSuggestions: "off",
   };
   context.modelAdmission = admitFixtureModelDispatch({
     userId: context.user.id,
@@ -415,7 +416,7 @@ describe("dictation operation request matrix", () => {
   test("honest media timing keeps settlement monotone and within preflight for every available model", async () => {
     await assertProperty(
       "honest media timing keeps settlement monotone and within preflight for every available model",
-      fc.asyncProperty(
+      fc.property(
         fc.tuple(
           fc.integer({
             min: 1,

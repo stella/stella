@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { fileURLToPath } from "node:url";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -15,12 +15,12 @@ import { createTestState } from "@stll/test-state";
 
 import { readReplayTickEnvironment } from "@/api/env-replay";
 import type { BackgroundReplayTickReport } from "@/api/handlers/case-law/ingestion/background-replay";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   BACKGROUND_REPLAY_LIMITS,
   REPLAY_ENROLMENT,
   replayHealthConfig,
-} from "@/api/handlers/case-law/ingestion/replay-enrolment";
-import { createSafeId } from "@/api/lib/branded-types";
+} from "@/api/lib/case-law/replay-policy";
 import {
   assertReplaySlot,
   createReplayPreflightGate,
@@ -208,6 +208,42 @@ describe("scheduled replay entrypoint", () => {
     const environment = readReplayTickEnvironment();
     expect(environment.CASE_LAW_REPLAY_ENABLED).toBe(false);
     expect(environment.CASE_LAW_REPLAY_KILL_SWITCH).toBe(false);
+  });
+
+  test("tick failure log carries SQLSTATE and cancellation kind without raw error text", async () => {
+    const records: unknown[] = [];
+    const statementTimeout = Object.assign(
+      new Error("canceling statement due to statement timeout"),
+      { code: "ERR_POSTGRES_SERVER_ERROR", errno: "57014" },
+    );
+    const wrapped = new Error("secret-tick-error-text", {
+      cause: statementTimeout,
+    });
+    expect(
+      await runReplayTickScript({
+        args: [],
+        environment: enabledEnvironment,
+        enrolment: {
+          ...OFF_REPLAY_ENROLMENT_FIXTURE,
+          [ADAPTER_KEYS.CZ_US]: { mode: "dry-run", dailyBudget: 1 },
+        },
+        runEnabled: async () => {
+          throw wrapped;
+        },
+        log: (record) => {
+          records.push(record);
+        },
+      }),
+    ).toBe(1);
+    expect(records).toHaveLength(1);
+    expect(records.at(0)).toMatchObject({
+      event: "case_law.replay.tick",
+      status: "failed",
+      code: "unexpected",
+      pgCode: "57014",
+      pgCancellation: "statement_timeout",
+    });
+    expect(JSON.stringify(records)).not.toContain("secret-tick-error-text");
   });
 
   test("failure reports and rejected setup exit nonzero; normal stops exit zero", async () => {
@@ -580,7 +616,7 @@ describe("replay runtime boundaries", () => {
     expect(queried).toBe(false);
   });
 
-  test("EMF declares only nonzero values and only bounded source dimensions", () => {
+  test("EMF declares only nonzero values and only bounded source dimensions", async () => {
     const source = {
       id: createSafeId<"caseLawSource">(),
       adapterKey: ADAPTER_KEYS.EU_ECJ,
@@ -589,7 +625,7 @@ describe("replay runtime boundaries", () => {
       mode: "dry-run",
       rowsBehind: 2,
     } as const;
-    assertProperty(
+    await assertProperty(
       "EMF declares only nonzero values and only bounded source dimensions",
       fc.property(
         fc.dictionary(
@@ -643,7 +679,7 @@ describe("replay runtime boundaries", () => {
     );
   });
 
-  test("every reported tick declares the account-wide failure count, zero included", () => {
+  test("every reported tick declares the account-wide failure count, zero included", async () => {
     const source = {
       id: createSafeId<"caseLawSource">(),
       adapterKey: ADAPTER_KEYS.CZ_US,
@@ -665,7 +701,7 @@ describe("replay runtime boundaries", () => {
       "row-limit",
       "failed",
     ] as const satisfies readonly BackgroundReplayTickReport["status"][];
-    assertProperty(
+    await assertProperty(
       "every reported tick declares the account-wide failure count, zero included",
       fc.property(
         fc.constantFrom(...statuses),

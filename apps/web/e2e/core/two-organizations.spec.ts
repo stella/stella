@@ -45,6 +45,23 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 const transfer = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS };
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const TYPED = "Quote every statute with its date";
+/** What the console says about the write the page sends for the organization
+ * that is no longer open. */
+const REFUSED_SETTINGS =
+  /status of 412 \(Precondition Failed\).*\/v1\/organization-settings\/?\)$/u;
+const REFUSED_UPLOAD =
+  /status of 412 \(Precondition Failed\).*\/v1\/uploads\/[^/]+\/[^/]+\/finalize\/?\)$/u;
+
+/**
+ * An upload that ends makes the page read the matter's lists again. The server
+ * refuses these reads too while another organization is open; the page reads
+ * everything anew once its own is open again.
+ */
+const refusedListReads = ({ id }: TestWorkspace) =>
+  new RegExp(
+    String.raw`status of 412 \(Precondition Failed\).*/v1/(?:entities/${id}/(?:filesystem-tree|folders|files)|workspaces/${id}/activity)/?\)$`,
+    "u",
+  );
 
 const instructionsOf = async (api: APIRequestContext) =>
   (
@@ -83,7 +100,7 @@ const typeWhileAnotherTabSwitches = async ({
   organizations: { email, first, outside, second },
 }: TwoTabsOptions) => {
   const named = watchNamedMembers(page);
-  await page.goto("/settings/organization/ai", { waitUntil: "commit" });
+  await page.goto("/settings/organization/models", { waitUntil: "commit" });
   const text = page.getByRole("region", {
     name: messages.markdownEditor.rawLabel,
   });
@@ -165,7 +182,7 @@ test(
   "a form keeps its text and its organization while another tab switches",
   { tag: CORE_WORKFLOW.twoTabs },
   async ({ browserErrors, organizations, page }) => {
-    browserErrors.expectCaptured(/status of 412/u);
+    browserErrors.expectCaptured(REFUSED_SETTINGS);
     await typeWhileAnotherTabSwitches({ page, organizations });
   },
 );
@@ -179,7 +196,7 @@ test.describe("on a phone", () => {
     "a form keeps its text and its organization while another tab switches",
     { tag: CORE_WORKFLOW.twoTabsPhone },
     async ({ browserErrors, organizations, page }) => {
-      browserErrors.expectCaptured(/status of 412/u);
+      browserErrors.expectCaptured(REFUSED_SETTINGS);
       await typeWhileAnotherTabSwitches({ page, organizations });
     },
   );
@@ -216,6 +233,29 @@ const holdUpload = async (page: Page) => {
   };
 };
 
+/**
+ * An upload that ends makes the page read its matter once more. When the switch
+ * is already on its way, that read may reach the server just before or just
+ * after it, and a refusal then goes to a page that is being replaced and drops
+ * it. From the switch on these reads stay unsent, so neither order matters.
+ */
+const holdReadsOfLeftPage = async (page: Page, { id }: TestWorkspace) => {
+  let isLeaving = false;
+  page.on("request", (request) => {
+    isLeaving ||= request.url().endsWith("/organization/set-active");
+  });
+  await page.route(
+    (url) =>
+      url.href.startsWith(E2E_API_ORIGIN) &&
+      new RegExp(`^/v1/(?:workspaces|entities)/${id}/`, "u").test(url.pathname),
+    async (route) => {
+      if (!isLeaving) {
+        await route.fallback();
+      }
+    },
+  );
+};
+
 const startUpload = async (page: Page, { id, viewId }: TestWorkspace) => {
   await page.goto(`/workspaces/${id}/${viewId}`, { waitUntil: "commit" });
   await openSavedView(page, "Files", ready);
@@ -237,6 +277,7 @@ test(
     request,
   }) => {
     const matter = await createTestWorkspace(request, "upload-then-switch");
+    await holdReadsOfLeftPage(page, matter);
     const upload = await holdUpload(page);
     await startUpload(page, matter);
     await upload.started;
@@ -279,8 +320,9 @@ test(
     page,
     request,
   }) => {
-    browserErrors.expectCaptured(/status of 412/u);
+    browserErrors.expectCaptured(REFUSED_UPLOAD);
     const matter = await createTestWorkspace(request, "upload-elsewhere");
+    browserErrors.expectCaptured(refusedListReads(matter));
     const upload = await holdUpload(page);
     await startUpload(page, matter);
     await upload.started;

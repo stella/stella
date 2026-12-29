@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
+
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 
@@ -25,7 +27,11 @@ const toolTurn = (approved: boolean): ChatMessage => ({
       name: "mcp__test_tool",
       arguments: "{}",
       state: "approval-responded",
-      approval: { id: "approval-1", needsApproval: true, approved },
+      approval: {
+        id: engineApprovalId("tool-1"),
+        needsApproval: true,
+        approved,
+      },
     },
   ],
 });

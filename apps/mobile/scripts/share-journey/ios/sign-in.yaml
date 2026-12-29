@@ -1,0 +1,20 @@
+appId: app.stll.mobile.dev
+name: Sign in to the local simulator fixture in the system browser
+---
+- openLink: "${MAESTRO_DRAFT_CLIENT}"
+- extendedWaitUntil:
+    visible: "Continue with email"
+    timeout: 120000
+- tapOn: "Continue with email"
+- tapOn:
+    text: "Continue"
+    optional: true
+- extendedWaitUntil:
+    visible: "Don.t Allow|Ask about your matters and documents, and come back to each answer later[.]"
+    timeout: 60000
+- tapOn:
+    text: "Don.t Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Ask about your matters and documents, and come back to each answer later[.]"
+    timeout: 30000

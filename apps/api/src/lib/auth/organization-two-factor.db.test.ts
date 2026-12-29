@@ -24,6 +24,8 @@ import {
   user,
 } from "@/api/db/auth-schema";
 import {
+  readGrantTwoFactorAccess,
+  readLiveSessionTwoFactorAccess,
   readOrgTwoFactorSettings,
   resetOrgMemberTwoFactor,
   updateOrgTwoFactorRequirement,
@@ -51,6 +53,7 @@ import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-g
 import { recordTwoFactorRefusal } from "@/api/lib/auth/organization-refusal-audit";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { twoFactorAccessColumn } from "@/api/lib/db/two-factor-access";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -698,6 +701,83 @@ describe("an organization's two-factor requirement", () => {
     } finally {
       await server.stop();
     }
+  });
+
+  test("single sign-on covers the session it created, and an app by the session its token names", async () => {
+    const owner = await signInHuman(`sso-cover-owner-${unique()}@stella.dev`);
+    const { id } = await createOrganization(owner, "sso-cover");
+    const organizationId = toSafeId<"organization">(id);
+    await enroll(owner.userId);
+    const domain = `sso-cover-${unique()}.test`;
+    const provider = await registerProvider(testDb, id, [domain]);
+    const email = `person@${domain}`;
+    const bySso = signedInBrowser(
+      await signInWithSso(
+        await createIdentityProvider(),
+        provider.providerId,
+        verifiedClaims(`sso-cover-${unique()}`, email),
+      ),
+    );
+    const { userId } = bySso;
+    await addMember(testDb, id, userId);
+    await acceptProfessionalUse(userId);
+    await bySso.setActiveOrganization(id);
+    await grantOAuthClient(bySso, await registerOAuthClient());
+    const [grant] = await testDb
+      .select({ id: oauthConsent.id })
+      .from(oauthConsent)
+      .where(eq(oauthConsent.userId, userId));
+    const grantId = grant?.id ?? panic("the app's grant is missing");
+    const ssoSessionId =
+      (await sessionIdOf(bySso)) ?? panic("the person's session ended");
+    const emailSessionId =
+      (await sessionIdOf(await signInHuman(email))) ??
+      panic("the person's session ended");
+    expect(Result.isOk(await requireAs(id, owner, "required"))).toBe(true);
+
+    const { ssoCovered, setupRequired } = TWO_FACTOR_ACCESS_STATUS;
+    const appAccess = async (sessionId: string | null) =>
+      (
+        await testDb
+          .select({
+            status: twoFactorAccessColumn({
+              kind: "app_grant",
+              sessionId,
+              grantId,
+              autoConnectIssuerId: null,
+            }),
+          })
+          .from(member)
+          .where(and(eq(member.organizationId, id), eq(member.userId, userId)))
+      ).at(0)?.status;
+    // The token's own session decides, though single sign-on made the grant.
+    expect(await appAccess(ssoSessionId)).toBe(ssoCovered);
+    expect(await appAccess(emailSessionId)).toBe(setupRequired);
+    expect(await appAccess(null)).toBe(ssoCovered);
+
+    const lookup = { organizationId, userId, sessionId: ssoSessionId };
+    expect(await readLiveSessionTwoFactorAccess(lookup)).toEqual({
+      status: ssoCovered,
+    });
+    // The same person's email sign-in is not covered.
+    const byEmail = { ...lookup, sessionId: emailSessionId };
+    for (const access of [
+      await readLiveSessionTwoFactorAccess(byEmail),
+      await readGrantTwoFactorAccess(byEmail),
+    ]) {
+      expect(access).toEqual({ status: setupRequired });
+    }
+    await testDb
+      .update(session)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(session.id, ssoSessionId));
+    // An expired session approves nothing new; what it approved stands.
+    expect(await readLiveSessionTwoFactorAccess(lookup)).toEqual({
+      status: setupRequired,
+    });
+    expect(await readGrantTwoFactorAccess(lookup)).toEqual({
+      status: ssoCovered,
+    });
   });
 
   test("only a covered administrator can change the two-factor requirement in either direction", async () => {

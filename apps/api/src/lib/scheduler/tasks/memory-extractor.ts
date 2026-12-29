@@ -71,6 +71,7 @@ import type {
 } from "@/api/lib/scheduler/types";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 export const MEMORY_EXTRACTOR_TASK = "memory.extractor" as const;
 
@@ -663,7 +664,8 @@ const extractCandidates = async ({
               safeDb: actor.writeSafeDb,
               serviceTier: "batch",
               userId: compaction.threadUserId,
-              workspaceId: compaction.threadWorkspaceId,
+              workspaceId:
+                compaction.threadWorkspaceId ?? noMatter("unscoped_chat"),
             },
           });
 

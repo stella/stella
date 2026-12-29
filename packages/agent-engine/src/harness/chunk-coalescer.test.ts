@@ -5,13 +5,13 @@ import {
   type UIMessage,
 } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   CHUNK_COALESCE_WINDOW_MS,
-  type CoalesceSchedule,
   createChunkCoalescer,
 } from "./chunk-coalescer";
 import type { HarnessEvent, HarnessToolCall } from "./events";
@@ -21,7 +21,7 @@ import { harnessEventsToChunks } from "./stream-chunks";
 const manualTimers = () => {
   const state = { now: 0 };
   const pending: { at: number; flush: () => void; live: boolean }[] = [];
-  const schedule: CoalesceSchedule = (flush, delayMs) => {
+  const schedule: ScheduleTimeout = (flush, delayMs) => {
     const timer = { at: state.now + delayMs, flush, live: true };
     pending.push(timer);
     return () => {
@@ -302,7 +302,7 @@ describe("coalescing invariants", () => {
   test("whatever the timing, the coalesced stream stores the same message, keeps every other chunk in order and stays within its bound", async () => {
     await assertProperty(
       "whatever the timing, the coalesced stream stores the same message, keeps every other chunk in order and stays within its bound",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 40 }),
         fc.array(fc.integer({ min: 0, max: 2 * CHUNK_COALESCE_WINDOW_MS }), {
           minLength: 1,

@@ -1,10 +1,12 @@
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -15,10 +17,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  createWorkspaceFolder,
   linkGuardOf,
+  moveIntoWorkspace,
   openInWorkspace,
   readWorkspaceFile,
   removeWorkspaceFile,
+  resolvedRoot,
   workspaceOpenFlags,
 } from "./workspace-file";
 
@@ -97,6 +102,29 @@ describe("a run's folder reached through a link above it", () => {
     expect(Result.isError(again) && again.error.reason).toBe("exists");
   });
 
+  test("a finished file is moved into folders made for it, once", async () => {
+    const { nested, outside, workspaceDir } = folders();
+    const staged = path.join(outside, "staged");
+    const place = "outputs/drafts/one/two/new.txt";
+    writeFileSync(staged, "first");
+    for (const folder of ["outputs/drafts/one/two", "outputs/drafts/one"]) {
+      // await-in-loop: the second one is there already.
+      const made = await createWorkspaceFolder(workspaceDir, folder);
+      expect(Result.isOk(made)).toBe(true);
+    }
+
+    const moved = await moveIntoWorkspace(staged, workspaceDir, place);
+    expect(Result.isOk(moved)).toBe(true);
+    expect(existsSync(staged)).toBe(false);
+    writeFileSync(staged, "second");
+    const again = await moveIntoWorkspace(staged, workspaceDir, place);
+
+    expect(Result.isError(again) && again.error.reason).toBe("exists");
+    expect(readFileSync(path.join(nested, "one/two/new.txt"), "utf-8")).toBe(
+      "first",
+    );
+  });
+
   test("a file it created is removed while it is still that file", async () => {
     const { nested, workspaceDir } = folders();
     const file = path.join(nested, "partial.pdf");
@@ -112,6 +140,24 @@ describe("a run's folder reached through a link above it", () => {
     expect(removed).toBe("removed");
     expect(existsSync(file)).toBe(false);
   });
+});
+
+describe("a folder that cannot be made", () => {
+  // Folder modes hold back neither Windows nor the superuser.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "answers why, not only that none is there",
+    async () => {
+      const { nested, workspaceDir } = folders();
+      chmodSync(nested, 0o500);
+
+      const made = await createWorkspaceFolder(
+        workspaceDir,
+        "outputs/drafts/later",
+      );
+      expect(made).toEqual(Result.err({ reason: "unreadable" }));
+      expect(readdirSync(nested)).toEqual([]);
+    },
+  );
 });
 
 describe("a folder below the run's folder swapped for a link", () => {
@@ -144,6 +190,28 @@ describe("a folder below the run's folder swapped for a link", () => {
     expect(existsSync(path.join(outside, "new.txt"))).toBe(false);
   });
 
+  test("no folder is made through it, and no file is moved through it", async () => {
+    const { nested, outside, workspaceDir } = folders();
+    const staged = path.join(path.dirname(outside), "staged");
+    writeFileSync(staged, "contents");
+    swapForLink(nested, outside);
+
+    const made = await createWorkspaceFolder(
+      workspaceDir,
+      "outputs/drafts/one/two",
+    );
+    const moved = await moveIntoWorkspace(
+      staged,
+      workspaceDir,
+      "outputs/drafts/new.txt",
+    );
+
+    expect(Result.isError(made) && made.error.reason).toBe("link");
+    expect(Result.isError(moved) && moved.error.reason).toBe("link");
+    expect(readdirSync(outside)).toEqual([]);
+    expect(readFileSync(staged, "utf-8")).toBe("contents");
+  });
+
   test("a removal through it leaves the file outside alone", async () => {
     const { nested, outside, workspaceDir } = folders();
     const victim = path.join(outside, "partial.pdf");
@@ -168,6 +236,18 @@ describe("how each platform refuses a link on the way", () => {
     expect(linkGuardOf("linux")).toBe("folder_walk");
     expect(linkGuardOf("win32")).toBe("checked_first");
     expect(linkGuardOf("freebsd")).toBe("checked_first");
+  });
+
+  test("a drive that cannot resolve a path is used as named, only where links are checked first", async () => {
+    const folder = path.resolve("drive", "chat");
+    const resolve = async () =>
+      await Promise.reject(new Error("the drive cannot say"));
+    const rootFor = async (platform: NodeJS.Platform) =>
+      await resolvedRoot(folder, { guard: linkGuardOf(platform), resolve });
+
+    expect((await rootFor("win32")).unwrapOr(null)).toBe(folder);
+    expect((await rootFor("darwin")).unwrapOr(null)).toBeNull();
+    expect((await rootFor("linux")).unwrapOr(null)).toBeNull();
   });
 
   test("macOS's no-link-at-any-segment flag is never combined with O_NOFOLLOW, which it refuses", () => {

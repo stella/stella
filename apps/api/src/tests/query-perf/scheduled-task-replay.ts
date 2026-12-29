@@ -18,11 +18,12 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
   explainCapturedStatement,
+  indexSearchesOf,
   metricsFromPlan,
   type QueryPerfMetrics,
   sumMetrics,
 } from "./measurement";
-import { discardedRows } from "./plan-analyzer";
+import { discardedRows, wholeTableReads } from "./plan-analyzer";
 import {
   type CapturedStatement,
   classifyMeasuredStatement,
@@ -128,8 +129,10 @@ export const measureScheduledTaskReplay = async ({
           // lock history of its own: in a real run they are separate
           // transactions, so no lock order holds between them.
           db: {
+            delete: tx.delete.bind(tx),
             select: tx.select.bind(tx),
             transaction: tx.transaction.bind(tx),
+            update: tx.update.bind(tx),
           },
           dueAt: DueSlot.of({ nextRunAt: now, lockedAt: now }),
           job,
@@ -161,8 +164,10 @@ export const measureScheduledTaskReplay = async ({
   const measured: {
     kind: "read" | "write";
     metrics: QueryPerfMetrics;
+    indexSearches: number;
     discardedRows: number;
     writtenRows: number;
+    wholeTableReads: string[];
   }[] = [];
   await rollbackMeasurement({
     database: db,
@@ -181,7 +186,9 @@ export const measureScheduledTaskReplay = async ({
             plan: plan.Plan,
           }),
           metrics: metricsFromPlan(plan),
+          indexSearches: indexSearchesOf(plan.Plan),
           discardedRows: discardedRows(plan.Plan),
+          wholeTableReads: wholeTableReads(plan.Plan),
         });
       }
     },
@@ -195,6 +202,9 @@ export const measureScheduledTaskReplay = async ({
   return {
     metrics: metricsOf(),
     readMetrics: metricsOf("read"),
+    readIndexSearches: measured
+      .filter(({ kind }) => kind === "read")
+      .reduce((total, { indexSearches }) => total + indexSearches, 0),
     writeMetrics: metricsOf("write"),
     discardedRows: measured.reduce(
       (total, statement) => total + statement.discardedRows,
@@ -204,6 +214,9 @@ export const measureScheduledTaskReplay = async ({
       (total, { writtenRows }) => total + writtenRows,
       0,
     ),
+    wholeTableReads: [
+      ...new Set(measured.flatMap((statement) => statement.wholeTableReads)),
+    ].toSorted(),
     statements: statements.length,
   };
 };

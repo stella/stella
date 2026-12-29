@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNull, ne, or } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
+import { lifecycleIs } from "@/api/db/literal-comparison";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   desktopEditSessions,
@@ -22,6 +23,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -390,7 +392,7 @@ export const deleteEntityVersionHandler = async function* ({
           and(
             eq(desktopEditSessions.baseVersionId, params.versionId),
             eq(desktopEditSessions.workspaceId, workspaceId),
-            eq(desktopEditSessions.status, "open"),
+            lifecycleIs(desktopEditSessions.status, "open"),
           ),
         )
         .returning({ id: desktopEditSessions.id });
@@ -460,6 +462,14 @@ export const deleteEntityVersionHandler = async function* ({
         });
       }
       await recordAuditEvent(tx, events);
+      if (promotedVersionId) {
+        await keepDocumentName(tx, {
+          workspaceId,
+          entityId: params.entityId,
+          previousVersionId: params.versionId,
+          recordAuditEvent,
+        });
+      }
 
       return { ok: true as const, promotedVersionId };
     }),

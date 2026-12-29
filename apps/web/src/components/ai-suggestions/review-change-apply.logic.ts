@@ -21,14 +21,16 @@ import type {
 
 import { mapReviewChangeMembers } from "@/components/ai-suggestions/review-bar.logic";
 import type { ReviewChangeMembers } from "@/components/ai-suggestions/review-bar.logic";
+import { readStandingClauses } from "@/components/ai-suggestions/review-standing-clause.logic";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import { folioOperationBlockId } from "@/components/ai-suggestions/review-suggestion-builder";
 
 const DOCUMENT_OPERATION_CONTRACT_VERSION = 1 as const;
 
 // Folio's recovery guidance is broader than obsolescence. For example,
-// overlapping operations also recommend refreshing the document but can
-// succeed when reviewed separately. Never silently retire those peers.
+// an operation whose content an earlier one in its batch removed also
+// recommends refreshing the document but can succeed when reviewed separately.
+// Never silently retire those peers.
 const SKIP_RESOLUTION = {
   missingBlock: "outdated",
   changedBlock: "outdated",
@@ -46,7 +48,7 @@ const SKIP_RESOLUTION = {
   documentVersionMismatch: "retry",
   documentNotEditable: "retry",
   payloadDoesNotFit: "retry",
-  overlappingOperation: "retry",
+  removedContent: "retry",
   splitsCharacter: "retry",
   protectedReference: "retry",
   missingStyle: "retry",
@@ -59,15 +61,13 @@ const SKIP_RESOLUTION = {
   pendingTableChange: "retry",
   existingRevisionConflict: "retry",
   contentControlLock: "retry",
+  insideFieldInstruction: "retry",
 } as const satisfies Record<FolioAIEditSkipReason, "outdated" | "retry">;
 
 export const isOutdatedApply = ({ status, skipReason }: ApplyOutcome) =>
-  status === "skipped" &&
-  skipReason !== undefined &&
-  SKIP_RESOLUTION[skipReason] === "outdated";
+  status === "skipped" && SKIP_RESOLUTION[skipReason] === "outdated";
 
-export type ApplyOutcome = {
-  status: "accepted" | "skipped";
+type ApplyOutcomeFields = {
   revisionIds: readonly number[] | null;
   undoHandle: ReviewSuggestion["undoHandle"];
   /**
@@ -77,8 +77,19 @@ export type ApplyOutcome = {
    * the picker happens to show now.
    */
   appliedMode: FolioAIEditApplyMode;
-  skipReason?: FolioAIEditSkipReason;
 };
+
+export type ApplyOutcome =
+  | (ApplyOutcomeFields & {
+      status: "accepted";
+      /** Whether the accept put the text in, or found it standing there. */
+      placement: "inserted" | "already-there";
+      skipReason?: undefined;
+    })
+  | (ApplyOutcomeFields & {
+      status: "skipped";
+      skipReason: FolioAIEditSkipReason;
+    });
 
 type MemberApplyOutcome = {
   member: ReviewSuggestion;
@@ -203,9 +214,39 @@ export const undoAcceptedMembers = (
   return editor?.undoDocumentOperations(undoHandle).status === "undone";
 };
 
+type ReadStandingOptions = {
+  editor: Pick<DocxEditorRef, "createAIEditSnapshot" | "getEditorRef">;
+  /** The changes one action decides, so that the document is read once. */
+  changes: readonly ReviewChangeMembers[];
+  /** The review list the changes are from. */
+  listed: readonly ReviewSuggestion[];
+};
+
+/** The suggestions among `changes` whose new clause stands in its place
+ *  already. One is always a change of its own; only deletions are decided
+ *  together. */
+export const readStanding = ({
+  editor,
+  changes,
+  listed,
+}: ReadStandingOptions): ReadonlySet<string> =>
+  readStandingClauses({
+    editor,
+    asked: changes.flatMap(([{ id, pendingOperation }, ...rest]) =>
+      rest.length > 0 || pendingOperation === null
+        ? []
+        : [{ key: id, operation: pendingOperation }],
+    ),
+    listed: listed.flatMap(({ pendingOperation }) =>
+      pendingOperation === null ? [] : [pendingOperation],
+    ),
+  });
+
 type ApplyReviewChangeOptions = {
   editor: ReviewChangeApplyEditor;
   members: ReviewChangeMembers;
+  /** Whether it is a clause that stands in its place already. */
+  isStanding: boolean;
   mode: FolioAIEditApplyMode;
   author: string;
 };
@@ -255,9 +296,22 @@ const validateReviewBatch = (
 export const applyReviewChange = ({
   editor,
   members,
+  isStanding,
   mode,
   author,
 }: ApplyReviewChangeOptions): MemberApplyOutcomes => {
+  if (isStanding) {
+    return mapReviewChangeMembers(members, (member) => ({
+      member,
+      outcome: {
+        status: "accepted",
+        placement: "already-there",
+        revisionIds: null,
+        undoHandle: null,
+        appliedMode: mode,
+      },
+    }));
+  }
   const [first] = members;
   const { reviewBatch } = first;
   if (
@@ -359,6 +413,7 @@ export const applyReviewChange = ({
         member: first,
         outcome: {
           status: "accepted",
+          placement: "inserted",
           revisionIds: revisionIds.length > 0 ? revisionIds : null,
           undoHandle: result.undoHandle,
           appliedMode: revisionIds.length > 0 ? mode : "direct",
@@ -379,6 +434,7 @@ export const applyReviewChange = ({
       member,
       outcome: {
         status: "accepted",
+        placement: "inserted",
         revisionIds,
         undoHandle: result.undoHandle,
         appliedMode:

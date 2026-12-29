@@ -163,6 +163,7 @@ import { makeZipArchive } from "@/api/tests/fixtures/zip-archive";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -3807,6 +3808,23 @@ const seedPdf = async () =>
     await pdfBytes(),
   );
 
+test("the PDF view of a file named after a company keeps its extension", async () => {
+  const { fieldId } = await seedStored(
+    { fileName: "Alfa s.r.o..pdf", mimeType: PDF_MIME_TYPE, pdfFileId: null },
+    await pdfBytes(),
+  );
+  const response = await printPdfHandler({
+    scopedDb: scopedDbA(),
+    fieldId,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    recordAuditEvent: recorderA(),
+  });
+  expect(
+    response instanceof Response && response.headers.get("content-disposition"),
+  ).toContain('filename="Alfa s.r.o.pdf"');
+});
+
 test("document masking exposes only the live rendition alias and follows policy changes", async () => {
   const { fieldId, entityId, entityVersionId } = await seedPdf();
   const id = createSafeId<"anonymizationBlacklistEntry">();
@@ -4045,6 +4063,7 @@ const STREAMED_PATHS: readonly StreamedPath[] = [
     read: async ({ fieldId }, scopedDb) => {
       const result = await Result.gen(async function* () {
         return yield* readMarkedDownload({
+          budget: testRequestBudget(),
           fieldId,
           mode: "highlights",
           organizationId: ids.orgA,

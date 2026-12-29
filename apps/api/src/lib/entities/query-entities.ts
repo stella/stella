@@ -72,6 +72,7 @@ import {
 import type { entityReadPageBodySchema } from "@/api/lib/entities/query-window-schema";
 import {
   entityWindowUnionSource,
+  WINDOW_BUILTIN_COLUMNS,
   windowRowKindColumn,
 } from "@/api/lib/entities/signal-window-rows";
 import {
@@ -89,8 +90,10 @@ import {
 import {
   buildFilterConditions,
   buildFindConditions,
+  type BuiltinColumns,
   createdByNameSortExpr,
   displayedNameExpr,
+  ENTITY_BUILTIN_COLUMNS,
   propertySortValues,
 } from "@/api/lib/entity-filters";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -717,6 +720,19 @@ const sourceTiebreakKeys = (source: EntityWindowSource): EntitySortKey[] => {
   }
 };
 
+const sourceBuiltinColumns = (source: EntityWindowSource): BuiltinColumns => {
+  switch (source.type) {
+    case "entities":
+      return ENTITY_BUILTIN_COLUMNS;
+    case "entities-and-signals":
+      return WINDOW_BUILTIN_COLUMNS;
+    default: {
+      source satisfies never;
+      return panic(`Unhandled window source: ${String(source)}`);
+    }
+  }
+};
+
 const buildSortKeys = ({
   organizationId,
   propertySortKinds,
@@ -1002,7 +1018,10 @@ const queryEntitiesGenerator = async function* ({
     scope,
     entities.workspaceId,
   );
-  const filterConditions = buildFilterConditions(filters);
+  const filterConditions = buildFilterConditions(
+    filters,
+    sourceBuiltinColumns(source),
+  );
   const searchConditions = buildSearchConditions({
     search,
     organizationId: currentOrganizationId,

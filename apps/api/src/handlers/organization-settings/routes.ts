@@ -47,6 +47,7 @@ import listGroups from "@/api/handlers/organization-settings/groups/list";
 import addGroupMember from "@/api/handlers/organization-settings/groups/members/add";
 import removeGroupMember from "@/api/handlers/organization-settings/groups/members/remove";
 import updateGroup from "@/api/handlers/organization-settings/groups/update";
+import updateLawSuggestions from "@/api/handlers/organization-settings/law-suggestions/update";
 import getLetterheadContent from "@/api/handlers/organization-settings/letterhead/content/get";
 import deleteLetterhead from "@/api/handlers/organization-settings/letterhead/delete";
 import getLetterhead from "@/api/handlers/organization-settings/letterhead/get";
@@ -54,7 +55,11 @@ import updateLetterhead from "@/api/handlers/organization-settings/letterhead/up
 import updateLocalRunNetworkPolicy from "@/api/handlers/organization-settings/local-runs/network/update";
 import updateLocalRunApprovalCeiling from "@/api/handlers/organization-settings/local-runs/update";
 import updateMemberBillingAccess from "@/api/handlers/organization-settings/members/billing-access/update";
+import updateMyChatRunOn from "@/api/handlers/organization-settings/my-chat-run-on/update";
 import updateMyCitationStyle from "@/api/handlers/organization-settings/my-citation-style/update";
+import getMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/get";
+import stopMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/stop/create";
+import updateMyLawSuggestions from "@/api/handlers/organization-settings/my-law-suggestions/update";
 import updatePracticeJurisdictions from "@/api/handlers/organization-settings/practice-jurisdictions/update";
 import previewOrganizationSettings from "@/api/handlers/organization-settings/preview";
 import readAIConfig from "@/api/handlers/organization-settings/read-ai-config";
@@ -111,6 +116,10 @@ export const organizationSettingsRoute = mount(
         deployment: { type: "flag", flag: "FEATURE_TIME_BILLING" },
         middleware: [featureAccessGate("time-billing")],
       },
+    ),
+    routes(
+      { "/": { POST: updateLawSuggestions } },
+      { prefix: "/law-suggestions" },
     ),
     routes(
       { "/": { POST: updateVerificationDecisionModel } },
@@ -195,7 +204,13 @@ export const organizationSettingsRoute = mount(
       "/local-runs": { POST: updateLocalRunApprovalCeiling },
       "/local-runs/network": { POST: updateLocalRunNetworkPolicy },
       "/desktop-ai-actions": { POST: updateDesktopAIActionPolicy },
+      "/my-chat-run-on": { POST: updateMyChatRunOn },
       "/my-citation-style": { POST: updateMyCitationStyle },
+      "/my-law-suggestions": {
+        GET: getMyLawSuggestions,
+        POST: updateMyLawSuggestions,
+      },
+      "/my-law-suggestions/stop": { POST: stopMyLawSuggestions },
       "/practice-jurisdictions": { POST: updatePracticeJurisdictions },
       "/preview": { POST: previewOrganizationSettings },
       "/ai-availability": { GET: readAIAvailability },

@@ -2,6 +2,9 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { isDisabledControl } from "@stll/ui/disabled-control";
+
 import type { DraftSends } from "../src/activity/billing-draft-logic";
 import type { DraftConsentStatus } from "../src/activity/billing-draft-transport";
 
@@ -35,8 +38,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const messages = defaultMessages.activity;
@@ -86,7 +88,6 @@ const SelectedRangeCard = ({
     endMs: wall("10:30"),
   });
   const suggestion = manualSuggestion({
-    drafted: [],
     id: "manual:grid",
     range,
     segments: [],
@@ -106,6 +107,7 @@ const SelectedRangeCard = ({
         undo: null,
         written: 0,
         workedMinutes: null,
+        workedText: null,
       }}
       flags={[]}
       recordedElsewhere={recordedElsewhere}
@@ -334,6 +336,7 @@ const ConsentCard = ({
       undo: null,
       written: 0,
       workedMinutes: null,
+      workedText: null,
     }}
     flags={[]}
     recordedElsewhere={NOTHING_ELSEWHERE}
@@ -355,7 +358,6 @@ const ConsentCard = ({
     titlesNotice={null}
     structure={null}
     suggestion={manualSuggestion({
-      drafted: [],
       id: "manual:consent",
       range: { startMs: wall("10:00"), endMs: wall("10:30") },
       segments: [],
@@ -537,6 +539,7 @@ const renderAssist = async (
           undo: null,
           written: 0,
           workedMinutes: null,
+          workedText: null,
         }}
         flags={[]}
         recordedElsewhere={NOTHING_ELSEWHERE}
@@ -558,7 +561,6 @@ const renderAssist = async (
         titlesNotice={null}
         structure={null}
         suggestion={manualSuggestion({
-          drafted: [],
           id: "manual:assist",
           range: { startMs: wall("10:00"), endMs: wall("10:30") },
           segments: [],
@@ -633,7 +635,7 @@ describe("a failed draft", () => {
     const accept = testing.screen.getByRole("button", {
       name: new RegExp(messages.review.createEntry, "u"),
     });
-    expect(accept.getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(accept)).toBe(false);
     await testing.act(async () => {
       testing.fireEvent.click(accept);
     });

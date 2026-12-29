@@ -2,7 +2,7 @@ import { ChatClient, fetchServerSentEvents } from "@tanstack/ai-client";
 import type { UIMessage } from "@tanstack/ai-client";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BROWSE_WEB_TOOL_NAME,
@@ -12,6 +12,7 @@ import {
   supersedeBrowserControlResult,
 } from "@stll/api-contract/browser-control";
 import type { BrowserControlResult } from "@stll/api-contract/browser-control";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty } from "@stll/property-testing";
 
 import { keepShownRejoinMessages } from "./chat-rejoin-messages";
@@ -47,7 +48,7 @@ test("replay retains tool, approval, user input and structured cards until their
           name: "save-draft",
           arguments: '{"title":"Terms"}',
           state: "approval-requested",
-          approval: { id: "approval-save", needsApproval: true },
+          approval: { id: engineApprovalId("approval"), needsApproval: true },
         },
         {
           type: "tool-call",
@@ -135,7 +136,7 @@ test("replay retains tool, approval, user input and structured cards until their
           arguments: '{"title":"Terms"}',
           state: "complete",
           approval: {
-            id: "approval-save",
+            id: engineApprovalId("approval"),
             needsApproval: true,
             approved: true,
           },
@@ -180,7 +181,11 @@ test("an answered approval never returns to an earlier pending replay state", ()
           name: "save-draft",
           arguments: "{}",
           state: "approval-responded",
-          approval: { id: "decision", needsApproval: true, approved: true },
+          approval: {
+            id: engineApprovalId("approval"),
+            needsApproval: true,
+            approved: true,
+          },
         },
       ],
     },
@@ -196,7 +201,7 @@ test("an answered approval never returns to an earlier pending replay state", ()
           name: "save-draft",
           arguments: "{}",
           state: "approval-requested",
-          approval: { id: "decision", needsApproval: true },
+          approval: { id: engineApprovalId("approval"), needsApproval: true },
         },
       ],
     },
@@ -218,7 +223,11 @@ test("equal lifecycle states retain atomic payloads and advanced tools retain ap
           arguments: "{}",
           state: "approval-responded",
           output: { saved: true },
-          approval: { id: "decision", needsApproval: true, approved: true },
+          approval: {
+            id: engineApprovalId("call"),
+            needsApproval: true,
+            approved: true,
+          },
         },
       ],
     },
@@ -299,7 +308,9 @@ test("native SDK final tool input catches up to equivalent canonical loader key 
             events
               .map((event) => `data: ${JSON.stringify(event)}\n\n`)
               .join(""),
-            { headers: { "Content-Type": "text/event-stream" } },
+            {
+              headers: { "Content-Type": "text/event-stream" },
+            },
           ),
         { preconnect: () => undefined },
       ),
@@ -517,8 +528,8 @@ const settledResult = (content: string): UIMessage["parts"] => [
   { type: "tool-result", toolCallId: "search", content, state: "complete" },
 ];
 
-test("a settled result has caught up exactly when it holds the shown value, whatever the order of its keys", () => {
-  assertProperty(
+test("a settled result has caught up exactly when it holds the shown value, whatever the order of its keys", async () => {
+  await assertProperty(
     "a settled result has caught up exactly when it holds the shown value, whatever the order of its keys",
     fc.property(
       fc.dictionary(fc.string(), fc.jsonValue(), { minKeys: 1 }),

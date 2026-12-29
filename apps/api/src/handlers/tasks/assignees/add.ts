@@ -15,14 +15,15 @@ import { TASK_ASSIGNEE_ROLES } from "@/api/lib/entity-constants";
 import type { TaskAssigneeRole } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
-  lockTaskAssignmentMembers,
+  ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
+  lockAssignablePeople,
   writeTaskAssignments,
 } from "@/api/lib/tasks/assignment-membership";
 import {
-  fileTaskAssignedNotifications,
-  taskAssignedNotifications,
+  oweTaskAssigned,
+  startTaskAssigned,
 } from "@/api/lib/tasks/assignment-notifications";
-import type { FileTaskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
+import { TASK_ASSIGNEE_AUDIT_CHANGE } from "@/api/lib/tasks/task-change-audit";
 import { includes } from "@/api/lib/type-guards";
 
 const addAssigneeBodySchema = v.object({
@@ -41,7 +42,6 @@ export type AddAssigneeHandlerProps = {
   actorUserId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   body: v.InferOutput<typeof addAssigneeBodySchema>;
-  fileNotifications?: FileTaskAssignedNotifications;
 };
 
 // Shared task-assignee add logic reused by the HTTP handler and the
@@ -52,7 +52,6 @@ export const addAssigneeHandler = async function* ({
   actorUserId,
   recordAuditEvent,
   body,
-  fileNotifications = fileTaskAssignedNotifications,
 }: AddAssigneeHandlerProps) {
   const role = body.role ?? "assignee";
   if (!isTaskAssigneeRole(role)) {
@@ -61,9 +60,9 @@ export const addAssigneeHandler = async function* ({
     );
   }
 
-  const notifications = yield* Result.await(
+  const owed = yield* Result.await(
     resultTx(safeDb, async (tx) => {
-      const members = await lockTaskAssignmentMembers({
+      const assignable = await lockAssignablePeople({
         tx,
         workspaceId,
         userIds: [body.userId],
@@ -90,18 +89,18 @@ export const addAssigneeHandler = async function* ({
           new HandlerError({ status: 409, message: "Task is read-only" }),
         );
       }
-      if (!members.has(body.userId)) {
+      if (!assignable.has(body.userId)) {
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "User is not a member of this workspace",
+            message: ASSIGNEE_WITHOUT_ACCESS_MESSAGE,
           }),
         );
       }
 
       const written = await writeTaskAssignments({
         tx,
-        workspaceId,
+        assignable,
         assignments: [{ entityId: body.taskId, userId: body.userId, role }],
       });
 
@@ -111,13 +110,13 @@ export const addAssigneeHandler = async function* ({
         resourceId: body.taskId,
         metadata: {
           kind: "task",
-          change: "assignee-added",
+          change: TASK_ASSIGNEE_AUDIT_CHANGE.ADDED,
           assigneeUserId: body.userId,
           role,
         },
       });
       return Result.ok(
-        await taskAssignedNotifications(tx, {
+        await oweTaskAssigned(tx, {
           actorUserId,
           workspaceId,
           written,
@@ -126,7 +125,7 @@ export const addAssigneeHandler = async function* ({
     }),
   );
 
-  fileNotifications(notifications);
+  startTaskAssigned(owed);
   return Result.ok({ success: true });
 };
 
@@ -135,9 +134,9 @@ const addAssignee = createSafeHandler(
     effect: "write",
     contract: "patch",
     description:
-      "Assign one member of the matter to a task, in a role that defaults to " +
-      "assignee. Repeating an assignment updates that user's role instead of " +
-      "duplicating it. Refused when the user is not a member of this matter " +
+      "Assign one person who can open the matter to a task, in a role that " +
+      "defaults to assignee. Repeating an assignment updates that user's role instead of " +
+      "duplicating it. Refused when the user cannot open this matter " +
       "and when the task is read-only. Remove an assignment with " +
       "tasks.assignees.remove.",
     permissions: { entity: ["update"] },

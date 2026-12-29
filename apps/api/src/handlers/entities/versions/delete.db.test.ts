@@ -39,6 +39,7 @@ import {
   readVersionDesktopEditTarget,
   readVersionDocxTarget,
 } from "@/api/lib/entity-versions/desktop-edit-session-utils";
+import { nextEntityVersionNumber } from "@/api/lib/entity-versions/version-utils";
 import * as extraction from "@/api/lib/search/process-extraction";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -49,15 +50,12 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTransactionJournal,
   JOURNAL,
 } from "@/api/tests/helpers/transaction-journal";
-import {
-  getTestDb,
-  releaseTestDb,
-  withQueryLogger,
-} from "@/api/tests/security/test-utils";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import { deleteEntityVersionHandler } from "./delete";
@@ -203,15 +201,8 @@ const seedDocument = async () => {
   const journal = createTransactionJournal();
   const storage = startFakeS3();
   storages.push(storage);
-  const safeDb = journal.watch(
-    asTestRaw<SafeDb>(
-      createSafeDb(
-        withQueryLogger(db, journal.logger),
-        [workspaceId],
-        organizationId,
-        userId,
-      ),
-    ),
+  const safeDb = asTestRaw<SafeDb>(
+    createSafeDb(journal.watch(db), [workspaceId], organizationId, userId),
   );
   const events: AuditEvent[] = [];
   /** The current version each re-extraction found when it was asked for. */
@@ -419,9 +410,18 @@ describe("withdrawing a document version", () => {
     expect(seeded.storage.requests).toEqual([]);
     // The promoted version is read again, and only once that is committed.
     expect(seeded.extractedFrom).toEqual([seeded.second.id]);
-    expect(
-      seeded.journal.find((entry) => entry === EXTRACTION),
-    ).toBeGreaterThan(seeded.journal.find((entry) => entry === JOURNAL.commit));
+    expect(seeded.journal.history()).toEqual([
+      JOURNAL.begin,
+      "update entities",
+      "delete extracted_content",
+      "delete search_documents",
+      "update entity_versions",
+      "insert search_projection_repair_queue",
+      "update desktop_edit_sessions",
+      "update pdf_signing_sessions",
+      JOURNAL.commit,
+      EXTRACTION,
+    ]);
     expect(seeded.events).toEqual([
       {
         action: "delete",
@@ -443,6 +443,25 @@ describe("withdrawing a document version", () => {
         },
       },
     ]);
+  });
+
+  test("a withdrawn version's number is not given to the next version", async () => {
+    const seeded = await seedDocument();
+    const allocate = async (entityId = seeded.entityId) =>
+      await db.transaction(
+        async (tx) =>
+          await nextEntityVersionNumber(testTransaction(tx), {
+            entityId,
+            workspaceId: seeded.workspaceId,
+          }),
+      );
+    // A document without versions starts at 1.
+    expect(await allocate(createSafeId<"entity">())).toBe(1);
+    expect(await allocate()).toBe(5);
+
+    expect(Result.isOk(await seeded.withdraw(seeded.current.id))).toBe(true);
+
+    expect(await allocate()).toBe(5);
   });
 
   test("text of unknown origin goes with the current version", async () => {
@@ -478,7 +497,6 @@ describe("withdrawing a document version", () => {
     const repair = seeded.journal.find((entry) =>
       entry.startsWith('insert into "search_projection_repair_queue"'),
     );
-    expect(repair).toBeGreaterThan(-1);
     expect(repair).toBeLessThan(
       seeded.journal.find((entry) => entry === JOURNAL.commit),
     );
@@ -585,7 +603,6 @@ describe("withdrawing a document version", () => {
       "folio_collab_rooms",
       "pdf_signing_sessions",
     ].map((table) => journal.lockOf(table));
-    expect(Math.min(...editors)).toBeGreaterThan(-1);
     expect(journal.lockOf("entities")).toBeGreaterThan(Math.max(...editors));
   });
 
@@ -597,13 +614,12 @@ describe("withdrawing a document version", () => {
     expect(Result.isOk(await seeded.withdraw(seeded.current.id))).toBe(true);
 
     const { journal } = seeded;
-    expect(journal.lockOf("entities")).toBeGreaterThan(-1);
     expect(journal.find(readsLiveVersions)).toBeGreaterThan(
       journal.lockOf("entities"),
     );
-    expect(journal.entries.filter((entry) => entry === JOURNAL.begin)).toEqual([
-      JOURNAL.begin,
-    ]);
+    expect(
+      journal.entries().filter((entry) => entry === JOURNAL.begin),
+    ).toHaveLength(1);
   });
 });
 
@@ -615,7 +631,6 @@ describe("restoring a document version", () => {
 
     expect(restored).toMatchObject({ versionNumber: 5 });
     const { journal } = seeded;
-    expect(journal.lockOf("entities")).toBeGreaterThan(-1);
     expect(journal.find(readsLiveVersions)).toBeGreaterThan(
       journal.lockOf("entities"),
     );

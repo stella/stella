@@ -15,7 +15,7 @@
  */
 
 /** Countries whose statutes the calculators cite, as the law reader keys them. */
-export type CalculatorCountry = "CZE" | "SVK";
+export type CalculatorCountry = "CZE" | "DEU" | "SVK";
 
 /** What a provision did in the answer. */
 const CALCULATOR_PROVISION_ROLES = [
@@ -23,6 +23,10 @@ const CALCULATOR_PROVISION_ROLES = [
   "rate",
   "payment-allocation",
   "transitional",
+  "fee",
+  "credit",
+  "expenses",
+  "tax",
 ] as const;
 
 export type CalculatorProvisionRole =
@@ -35,7 +39,7 @@ export type CalculatorProvisionRole =
 export type CalculatorProvision = {
   country: CalculatorCountry;
   act: { collection: string; year: string; number: string };
-  /** The section as cited: `§ 2`, `§ 1932 odst. 1`, `§ 1 ods. 2`. */
+  /** The section as cited: `§ 2`, `§ 1932 odst. 1`, `§ 1 ods. 2`, `§ 288 Abs. 1`. */
   section: string;
   /** The full citation in the statute's own language. */
   citation: string;

@@ -30,16 +30,9 @@ import type {
   BackgroundReplayTickReport,
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import {
-  BACKGROUND_REPLAY_LIMITS,
-  REPLAY_ENROLMENT,
-  type ReplayEnrolment,
-  type ReplayEnrolmentBySource,
-  replayHealthConfig,
-  replayKillRequested,
-} from "@/api/handlers/case-law/ingestion/replay-enrolment";
-import {
   classifyReplayFailure,
   replayFailure,
+  replayFailurePgLogFields,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
 import {
   acquireMaintenanceBatchLane,
@@ -50,6 +43,14 @@ import {
   enterCaseLawMaintenanceLane,
   failOverranMaintenancePass,
 } from "@/api/lib/case-law/maintenance-lane";
+import {
+  BACKGROUND_REPLAY_LIMITS,
+  REPLAY_ENROLMENT,
+  type ReplayEnrolment,
+  type ReplayEnrolmentBySource,
+  replayHealthConfig,
+  replayKillRequested,
+} from "@/api/lib/case-law/replay-policy";
 import type {
   CaseLawSourceIngestionLease,
   holdCaseLawSourceIngestionLease,
@@ -650,6 +651,7 @@ const runReplayOnSlotSession = async ({
         event: "case_law.replay.tick_failure",
         sourceId: observation.source?.id ?? null,
         ...classifyReplayFailure(attempted.error),
+        ...replayFailurePgLogFields(attempted.error),
       });
     }
     return await persistReplayTickReport(tickReport, cleanupStore);
@@ -890,7 +892,10 @@ export const runReplayTickScript = async ({
     status: "failed",
     ...(signal.aborted
       ? replayFailure("tick-deadline")
-      : classifyReplayFailure(outcome.error)),
+      : {
+          ...classifyReplayFailure(outcome.error),
+          ...replayFailurePgLogFields(outcome.error),
+        }),
   });
   return 1;
 };

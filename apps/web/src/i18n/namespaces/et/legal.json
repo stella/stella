@@ -27,7 +27,6 @@
       "generate": "Koosta AI lühikokkuvõtted",
       "invitation": "Tasuta kontoga koostab AI selle lahendi kohta töömärkmed.",
       "noCurrentSection": "Praegu pole jaotist, kuhu liikuda.",
-      "topics": "Teemad",
       "treatment": "Hilisem käsitlus"
     },
     "analyzing": "Analüüsin…",
@@ -374,6 +373,9 @@
     },
     "viewer": {
       "abstract": "Kokkuvõte",
+      "abstractAndTopics": "Kokkuvõte ja teemad",
+      "aiWordsDetail": "Need ei ole kohtu sõnad ja kohus ei ole neid heaks kiitnud. Määrav on lahendi tekst.",
+      "aiWordsTitle": "AI kirjutatud selle lahendi põhjal",
       "appealReviews": {
         "conflict": "Läbivaatamise andmed on puudulikud või vastuolulised. Läbivaatamise tulemust tuleb kontrollida.",
         "overturned": "Tühistatud või muudetud",
@@ -400,8 +402,14 @@
       "citedBy": "Viidatud",
       "citedDecisionPassage": "Lõik lahendis",
       "cites": "Viitab",
+      "courtWordsNotPart": "Kohtu sõnul on see tekst üksnes teavitav ega ole lahendi osa.",
+      "courtWordsPublished": "Allikas: <bdi>{court}</bdi>. Avaldatud koos lahendiga.",
+      "courtWordsTitle": "Kohtu kirjutatud",
       "dissentByline": "Eriarvamus: <bdi>{names}</bdi>",
       "goToParagraph": "{count, plural, one {Mine lõigu juurde} other {Mine lõikude juurde}}",
+      "headnoteByAi": "<section>{label}</section>, <author>AI kirjutatud</author>",
+      "headnoteByCourt": "<section>{label}</section>, <author>autor: <bdi>{court}</bdi></author>",
+      "headnoteFromSource": "<section>{label}</section>, <author>allikas: <bdi>{source}</bdi></author>",
       "judgeRole": {
         "advocateGeneral": "Kohtujurist",
         "dissenting": "Eriarvamus",
@@ -412,6 +420,8 @@
       "judges": "Kohtunikud",
       "legalArea": "Õigusvaldkond",
       "legalSentence": "Õiguslause",
+      "legalSentenceAbstractAndTopics": "Õiguslause, kokkuvõte ja teemad",
+      "legalSentenceAndAbstract": "Õiguslause ja kokkuvõte",
       "metadataOmitted": "Välja jäetud või lühendatud kirjete arv: {count, number}",
       "paragraphReference": "Lõik {number}",
       "popularName": "Rahvanimi",
@@ -449,7 +459,6 @@
     "addCustom": "Lisa kohandatud",
     "addCustomMcp": "Lisa integratsioon",
     "addCustomSkill": "Lisa oskus",
-    "by": "Autor: {author}",
     "configuration": "Konfiguratsioon",
     "cost": {
       "free": "Tasuta",
@@ -459,7 +468,6 @@
     "empty": "Praegusele filtrile ei vasta ükski kirje.",
     "filter": {
       "mcps": "Integratsioonid",
-      "nativeTools": "Sisseehitatud tööriistad",
       "skills": "Oskused"
     },
     "firstParty": "stella",
@@ -490,7 +498,7 @@
     },
     "skillNeedsUnavailableTools": "Vestluses seda ei pakuta. See vajab tööriista, mis seal pole saadaval: {tools}",
     "toolDescriptions": {
-      "anonymize": "Peidab klientide nimed, kontonumbrid ja aadressid, enne kui midagi AI-teenuse pakkujale saadetakse, ning taastab need teie jaoks.",
+      "anonymize": "Asendab nimed, kontonumbrid ja aadressid, enne kui midagi AI-teenuse pakkujale saadetakse, ning taastab need vastuses. Kontrollige teksti enne saatmist: täpsus ei ole sajaprotsendiline.",
       "ares": "Leidke Tšehhi ettevõte riiklikust registrist nime või registrikoodi (IČO) järgi.",
       "boe": "Leidke kehtivaid Hispaania seadusi ning riigi ametliku väljaande igapäevaseid numbreid ja ettevõtete teadaandeid.",
       "brreg": "Leidke Norra ettevõte riiklikust registrist nime või registrikoodi (organisasjonsnummer) järgi.",
@@ -565,12 +573,12 @@
         "examplePrompt": "Võta kokku selle lepingu peamised kohustused",
         "steps": {
           "anonymize": {
-            "body": "Peidab isikuandmed enne saatmist ja taastab need vastuses.",
+            "body": "Asendab isikuandmed enne saatmist ja taastab need vastuses. Kontrolli kõigepealt teksti: täpsus ei ole sajaprotsendiline.",
             "title": "Saada anonüümitult",
             "when": "Lülita sisse, kui tekst sisaldab isikuandmeid ja küsimus ei sõltu sellest, kes on osapooled. Jäta välja, kui just isik ongi küsimuse tuum, näiteks huvide konflikti kontrollimisel: kohatäited eemaldavad täpselt selle, mille kohta küsid."
           },
           "attach": {
-            "body": "Laadib faili sellest seadmest vestlusesse. Seda loetakse ainult selle lõime jaoks ja toimikusse seda ei salvestata.",
+            "body": "Laadib faili sellest seadmest vestlusesse. Seda loetakse ainult selle vestluse jaoks ja toimikusse seda ei salvestata.",
             "title": "Lisa fail",
             "when": "Sobib ühekordsele dokumendile, mida pole vaja alles hoida: äsja e-postiga saabunud kavand, skann või tabel, millest soovid vaid kokkuvõtet."
           },
@@ -605,7 +613,7 @@
             "when": "Lülita sisse, kui vastus vajab värskeid andmeid väljastpoolt tööruumi. Ülejäänud jäta välja: mida vähem tööriistu mängus, seda kitsam ja etteaimatavam on vastus."
           },
           "models": {
-            "body": "Vahetab mudelit ainult selles vestluses. Kõik teised lõimed jäävad teie tööruumi vaikemudeli juurde.",
+            "body": "Vahetab mudelit ainult selles vestluses. Kõik teised vestlused jäävad teie tööruumi vaikemudeli juurde.",
             "title": "Milline mudel"
           },
           "plusMenu": {
@@ -677,35 +685,6 @@
           }
         },
         "title": "Ülevaatus tabelis"
-      },
-      "workflows": {
-        "description": "Ühenda sammud korratavaks töövooks",
-        "steps": {
-          "create": {
-            "body": "Nupp „Loo“ avab salvestamata töövoo mustandi. Järgmised sammud määravad, millal see käivitub, mida teeb ja kus peab inimene otsustama, kas töövoog jätkub.",
-            "title": "Alusta töövoo mustandiga"
-          },
-          "overview": {
-            "body": "Töövoog ühendab käivitaja toimingute jadaga, et tavapärane protsess kulgeks iga kord ühtemoodi. See võib töö automaatselt ette valmistada, jättes vajalikud otsused ülevaataja teha.",
-            "title": "Automatiseeri korratav protsess",
-            "when": "Automatiseeri töö, millel on kindel käivitaja, korduvad sammud ja erandite eest selgelt vastutav isik. Hoia muutuv või suuresti hinnangutel põhinev töö käsitsi tehtavana, kuni protsess ise on paigas."
-          },
-          "reviewGate": {
-            "body": "Ülevaatuse kontrollpunkt peatab käituse, kuni inimene selle kinnitab või tagasi lükkab. Lisa kontrollpunkt enne esimest toimingut, mida ei tohiks teha üksnes automatiseeritud tulemuse põhjal.",
-            "title": "Jäta otsus ülevaatajale",
-            "when": "Kasuta kontrollpunkti enne saatmist, toimikusse lisamist, eskaleerimist või muul viisil olulise tulemuse kinnitamist. Jäta see vahele ainult siis, kui järgmise sammu saab ohutult tagasi võtta ja see ei vaja inimese hinnangut."
-          },
-          "steps": {
-            "body": "Sammud käivituvad selles järjekorras ja annavad oma töö edasi. Määra igale sammule üks selge toiming, et tõrkeid oleks lihtne mõista ja järjestust muuta.",
-            "title": "Koosta sammude jada"
-          },
-          "trigger": {
-            "body": "Käivitaja määrab, millal käitus algab: käsitsi, ajakava järgi või sobivate failide üleslaadimisel. Täpsusta toimiku- ja failitingimusi nii, et töövoog ei käivituks kunagi seosetu töö peale.",
-            "title": "Vali, mis töövoo käivitab",
-            "when": "Kasuta käsitsi käivitamist, kuni protsess on uus, ajakava ajapõhiste rutiinide jaoks ning faili üleslaadimist ainult siis, kui saabuv dokument on usaldusväärne alustamissignaal."
-          }
-        },
-        "title": "Automatiseeri töövoog"
       }
     },
     "unavailable": "See juhend ei ole praegu saadaval",
@@ -724,6 +703,8 @@
     "bookTab": "Raamat",
     "bookUnreadable": "Seda faili ei saa lugeda. Eemaldage see või parandage see ja avage uuesti.",
     "caseLawHeading": "Kohtupraktika",
+    "chapterProgress": "Peatükk {current} / {total}",
+    "chapters": "Peatükid",
     "checkOriginalText": "Mõned märgid selles jaotises võivad olla loetamatud. Enne tsiteerimist kontrollige originaali.",
     "chooseFiles": "Vali failid",
     "citationMissing": "Raamatu andmetes puudub: {details}",
@@ -803,7 +784,7 @@
     "filterCollectionsPlaceholder": "Filtreeri kogusid…",
     "filterPrivate": "Privaatsed",
     "filterShared": "Jagatud",
-    "findAction": "Leia",
+    "findInBook": "Otsi raamatust",
     "footnotesHeading": "Allmärkused",
     "frontMatterBlockUnread": "Rida {line}: faili alguses olevaid välju ei saa lugeda, seega jäävad need raamatusse tekstina. Parandage need failis.",
     "frontMatterCommentsOnUnread": "Rida {line}: „comments-on“ ei ole õigusakti aadress. Pealkirju ei seota ühegi õigusaktiga, kuni parandate faili.",
@@ -874,9 +855,7 @@
     "searchBooksPlaceholder": "Otsi raamatuid, autoreid, õigusakte…",
     "searchEmptyHint": "Sisestage tekst, et otsida selle väljaande kõigist peatükkidest.",
     "searchInBookPlaceholder": "Otsi sellest raamatust…",
-    "searchTab": "Otsing",
     "searching": "Otsimine…",
-    "sectionProgress": "{current} / {total}",
     "sortYear": "Ilmumisaasta",
     "sourceFileLabel": "Lähtefail",
     "sourceFilesHeading": "Lähtefailid",
@@ -893,7 +872,6 @@
     "statedLinksImportHint": "Raamatu saab importida sellisena, nagu see on. Leidmata viide jääb nii, nagu autor selle kirjutas.",
     "statedLinksNotStored": "Raamat imporditi ja selle tekst on salvestatud, kuid selle viiteid õigusallikatele ei salvestatud.",
     "statedLinksSummary": "Viiteid: {stated}. Leitud: {found}. Leidmata: {notFound}. Kontrollimata: {notChecked}.",
-    "statedLinksTruncated": "Kuvatakse ainult esimesed {count}.",
     "statedLinksUnavailable": "Viiteid ei saanud praegu kontrollida. Importimisel kontrollitakse neid uuesti.",
     "statusLinkingFailed": "Viited õigusaktidele puuduvad",
     "statusLinkingLaw": "Õigusaktide sidumine…",
@@ -922,15 +900,31 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Lisa inimesi või rühmi",
+      "accessAdminHelp": "Haldab juurdepääsu ja saab oskuse kustutada.",
+      "accessAll": "Kõik oskused",
+      "accessAsIs": "Jaga muutmata kujul",
+      "accessChoose": "Vali oskused",
+      "accessEdit": "Muutmine",
+      "accessEditFirst": "Muuda esmalt oskust",
+      "accessEditHelp": "Muudab, võtab ettepanekuid vastu ja avaldab.",
+      "accessInherited": "Päritud kõigilt oskustelt",
+      "accessNotChanged": "Juurdepääsu ei õnnestunud muuta",
+      "accessOwners": "Organisatsiooni omanikud ja haldurid",
+      "accessPendingDraft": "Haldurid ja muutjad näevad ka varasemaid versioone ja avaldamata mustandit.",
+      "accessThrough": "Rühma {source} kaudu. Otsene juurdepääs: {level}.",
+      "accessView": "Vaatamine",
+      "accessViewHelp": "Loeb faile ja teksti ning soovitab muudatusi.",
+      "accessWarning": "Haldurid ja muutjad näevad ka varasemaid versioone ja mustandeid.",
+      "addSkills": "Lisa oskusi",
       "availabilityClient": "Üks klient",
       "availabilityClientBadgeHelp": "Saadaval ainult ühe kliendi toimikutes.",
       "availabilityClientHelp": "Kasutatav ainult selle kliendi toimikutes. Seda ei saa hiljem muuta.",
       "availabilityFixedHelp": "Määrati oskuse loomisel. Seda ei saa muuta.",
-      "availabilityLabel": "Saadaval",
+      "availabilityLabel": "Kus kasutatakse",
       "availabilityMatter": "Üks toimik",
       "availabilityMatterBadgeHelp": "Saadaval ainult ühes toimikus.",
       "availabilityMatterHelp": "Kasutatav ainult selles toimikus. Seda ei saa hiljem muuta.",
-      "availabilityOrganization": "Kogu organisatsioon",
       "availabilityTeamNeedsMatter": "Oskuse jagamiseks meeskonnaga valige toimik, mille jaoks see on mõeldud. Seda ei saa hiljem muuta.",
       "blindTests": {
         "addPoint": "Lisa punkt",
@@ -1060,6 +1054,22 @@
         }
       },
       "builtInSection": "Sisseehitatud oskused",
+      "citationReview": {
+        "breakdown": "stella: {stella}, {name}: {person}",
+        "by": "Kontrollis {name}, {date}",
+        "count": "stella kontrollis {stella}, {name} kontrollis {person}, kontrollimata {open}",
+        "done": "Kõik selle kontrolli viited on üle vaadatud",
+        "edit": "Muuda teksti",
+        "failed": "Praeguse teksti kontrollimiseks ava viide uuesti.",
+        "mark": "See on õige",
+        "missing": "Rakendusel stella pole selle allika koopiat.",
+        "pending": "{count, plural, one {Kontrollida on # viide} other {Kontrollida on # viidet}}",
+        "scope": "Viimane viidete kontroll",
+        "source": "Allikas",
+        "title": "Kontrolli viiteid",
+        "total": "Kontrollitud: {count}",
+        "unmatched": "Mõnda viidet ei saa siduda ühe lausega. Kontrolli neid tekstis."
+      },
       "contextEmpty": "Lisage viitedokumendid, kontrollnimekirjad või mallid, mida assistent saab kasutada.",
       "create": {
         "addBook": "Lisa raamat",
@@ -1100,6 +1110,16 @@
         "fromTemplate": "Alusta mallist",
         "fromYourLibrary": "Teie raamatukogust",
         "haveFiles": "Mul on failid juba olemas",
+        "interview": {
+          "check": "3. Kontroll",
+          "choose": "Vali vastus või kirjuta oma vastus.",
+          "colleagues": "4. Kolleegid",
+          "own": "Oma vastus",
+          "ownHint": "Kirjelda teist rolli või lähenemist.",
+          "sources": "2. Allikad",
+          "task": "1. Ülesanne",
+          "write": "Kirjuta kõigepealt vastus."
+        },
         "keptAsTheyAre": "Jäävad muutmata",
         "lawAsOf": "Õigus seisuga {date}",
         "letStellaBuild": "Las stella loob selle ise",
@@ -1153,6 +1173,81 @@
         "trigger": "Vaheta faili"
       },
       "howItRuns": "Kuidas see käitub",
+      "icons": {
+        "change": "Muuda ikooni: {name}",
+        "groups": {
+          "company": "Ettevõte ja rahandus",
+          "contracts": "Lepingud ja kinnisvara",
+          "disputes": "Kohtud ja vaidlused",
+          "people": "Inimesed ja perekond",
+          "public": "Avalik õigus ja regulatsioon",
+          "work": "Töö liigid"
+        },
+        "names": {
+          "accident": "Õnnetus",
+          "advertising": "Reklaam",
+          "agriculture": "Põllumajandus ja toit",
+          "arbitration": "Vahekohus",
+          "argument": "Argumendid",
+          "aviation": "Lennundus",
+          "banking": "Pangandus",
+          "calculation": "Arvutus",
+          "cap": "Oskus",
+          "checklist": "Kontrollnimekiri",
+          "company": "Äriühing",
+          "compare": "Võrdlus",
+          "construction": "Ehitus",
+          "consumer": "Tarbija",
+          "contract": "Leping",
+          "court": "Kohus",
+          "criminal": "Karistusõigus",
+          "deadline": "Tähtaeg",
+          "education": "Haridus",
+          "employment": "Töösuhe",
+          "energy": "Energia",
+          "enforcement": "Täitmine",
+          "environment": "Keskkond",
+          "evidence": "Tõendid",
+          "family": "Perekond",
+          "health": "Tervis",
+          "hearing": "Kohtuistung",
+          "immigration": "Sisseränne",
+          "inheritance": "Pärand",
+          "insolvency": "Maksejõuetus",
+          "insurance": "Kindlustus",
+          "invention": "Leiutis",
+          "investment": "Investeering",
+          "lease": "Üür",
+          "letter": "Kiri",
+          "media": "Meedia ja autoriõigus",
+          "medicine": "Ravimid",
+          "meeting": "Koosoleku märkmed",
+          "merger": "Ühinemised ja omandamised",
+          "money": "Raha",
+          "negotiation": "Läbirääkimised",
+          "notary": "Notar",
+          "planning": "Planeering",
+          "presentation": "Esitlus",
+          "privacy": "Privaatsus",
+          "procurement": "Hanked",
+          "property": "Kinnisvara",
+          "redaction": "Kinnikatmine",
+          "research": "Uurimistöö",
+          "risk": "Riskid",
+          "security": "Turvalisus",
+          "shipping": "Laevandus",
+          "sport": "Spordiõigus",
+          "strategy": "Strateegia",
+          "summary": "Kokkuvõte",
+          "tax": "Maksud",
+          "technology": "Tehnoloogia",
+          "timeline": "Ajajoon",
+          "trademark": "Kaubamärk",
+          "translation": "Tõlge",
+          "transport": "Vedu"
+        },
+        "search": "Otsi ikoone"
+      },
       "importFailureFetch": "Oskuse allikat ei saanud laadida.",
       "importFailureIntegrity": "Oskuse allikas muutus pärast avastamist. Vaata see uuesti üle.",
       "importFailureLimit": "Oskuste limiit on täis.",
@@ -1165,7 +1260,7 @@
       "importedSkills": "{count, plural, one {Imporditi # oskus} other {Imporditi # oskust}}",
       "invalidPath": "Kasutage suhtelist teed. Faili- ja kaustanimed ei tohi olla . ega .., alata ega lõppeda tühikuga, lõppeda punktiga ega sisaldada märke \\ : * ? \" |, noolsulge ega juhtmärke.",
       "invocationAuto": "Automaatselt",
-      "invocationAutoHelp": "AI võib seda oskust ise kasutada, kui see päringuga sobib.",
+      "invocationAutoHelp": "stella kasutab seda ise, kui see teie päringuga sobib.",
       "invocationManual": "Ainult käivitamisel",
       "invocationManualHelp": "Kasutatakse ainult siis, kui käivitate selle märgiga / või lisate selle oma sõnumisse.",
       "license": "Litsents: {license}",
@@ -1194,6 +1289,36 @@
       "newFilePathPlaceholder": "folder/notes.md",
       "newFolder": "Uus kaust",
       "newSkill": "Uus oskus",
+      "overview": {
+        "audienceClient": "Inimesed, kellel on ligipääs oskusele ja selle kliendi mõnele toimikule",
+        "audienceMatter": "Inimesed, kellel on ligipääs oskusele ja toimikule",
+        "audienceNone": "Pole avaldatud, seega ei saa keegi teine seda kasutada",
+        "audiencePrivate": "Seda saate kasutada ainult teie",
+        "audienceTeam": "Seadetest näed, kellel on ligipääs",
+        "byLine": "Võrdle rida-realt",
+        "citationsAtBuild": "Viiteid kontrolliti oskuse loomisel",
+        "citationsChanged": "Pärast viimast kontrolli muudetud",
+        "citationsNone": "Viiteid ei kontrollitud",
+        "citationsRead": "Loe teksti",
+        "citationsSome": "Mõned viited on veel lahtised",
+        "citationsSomeBody": "stella ei leidnud neid. Vaadake need üle, enne kui oskusele toetute.",
+        "firstSkill": "Kirjeldage, kuidas te ülesandele lähenete ja millistele allikatele toetute. Teie ja teie kolleegid saate siis sellega samamoodi töötada.",
+        "lastCheck": "Viimati kontrollitud {date}",
+        "ownSkills": "Teie büroo oskused",
+        "sceneAsk": "Kas üürnik saab sellest lepingust varem lahkuda?",
+        "sceneClause": "Punkt 12.3 ja meie 4. mai kiri",
+        "sceneFound": "Jah, kui teade jõuab kohale 31. märtsiks",
+        "seeTest": "Vaata punkte",
+        "stellaSkills": "Kaasas rakendusega stella",
+        "testNone": "Lõpetatud toimikul veel proovimata",
+        "testNoneBody": "Näete, millised punktid see leiab, võrreldes sellega, kuidas toimik lõppes.",
+        "testScore": "Teie oskusega {found, number} punkti {total, number}-st lõpetatud toimikus",
+        "testWithout": "Enne {found, number} punkti {total, number}-st.",
+        "text": "Loe või muuda teksti",
+        "tryIt": "Proovi",
+        "usage": "Viimase {days, number} päeva jooksul on seda kasutanud {people, plural, one {# inimene} other {# inimest}} {times, plural, one {ühe korra} other {# korda}}.",
+        "usageNone": "Viimase {days, number} päeva jooksul pole keegi seda kasutanud."
+      },
       "packageUnavailable": "Oskuse failide muudatusi ei saa veel ettepanekuna saata.",
       "pdfPreviewSoon": "PDF eelvaade muutub saadavaks, kui binaarseid oskuseressursse hakatakse toetama.",
       "publishing": {
@@ -1247,10 +1372,49 @@
       },
       "reviewFiles": "Vaata failimuudatused üle",
       "scopePrivate": "Ainult mina",
-      "scopeTeam": "Kõik meeskonnas",
       "selectFiles": "Vali failid",
       "selectSkillToImport": "Valige vähemalt üks oskus.",
       "selectionLimit": "Vali korraga kuni {count, plural, one {# oskus} other {# oskust}}.",
+      "settingsPage": {
+        "auto": "Kui see stella hinnangul sobib",
+        "command": "Vestluse käsk",
+        "downloadBody": "Oskus koos kõigi failidega.",
+        "icon": "Ikoon",
+        "manual": "Ainult siis, kui ma selle valin",
+        "off": "Välja lülitatud",
+        "offBody": "Seda ei saa vestluses kasutada.",
+        "on": "Sisse lülitatud",
+        "onBody": "Seda saab vestluses kasutada.",
+        "switchOff": "Lülita välja",
+        "switchOn": "Lülita sisse",
+        "who": "Kes võib seda kasutada",
+        "whoPrivate": "Ainult mina",
+        "whoTeam": "Kogu büroo"
+      },
+      "share": {
+        "alternativeText": "pildikirjeldused ekraanilugejatele",
+        "asIsWarning": "Jagatakse kogu faili.",
+        "authors": "autori nimi",
+        "changes": "{count, plural, one {# jälitatud muudatus} other {# jälitatud muudatust}}",
+        "clean": "Kommentaare ega peidetud sisu pole",
+        "clientNames": "stella ei otsi tekstist klientide nimesid.",
+        "comments": "{count, plural, one {# kommentaar} other {# kommentaari}}",
+        "directChanged": "Kasutaja {name} juurdepääsu muudeti mujal. Enne oli see „{before}”, nüüd „{current}”. Teie valik oli „{choice}”.",
+        "embedded": "{count, plural, one {# manustatud fail} other {# manustatud faili}}",
+        "failed": "Enne jagamist kontrolli oskus ja failid uuesti üle.",
+        "hidden": "peidetud tekst",
+        "keepChange": "Muuda tasemeks „{level}”",
+        "noDirect": "Otsene juurdepääs puudub",
+        "notes": "{count, plural, one {# märkus} other {# märkust}}",
+        "parallelAccess": "Siin muutub ainult otsene juurdepääs. Allika „{source}” kaudu kehtib ka „{level}”.",
+        "properties": "dokumendi atribuudid",
+        "reviewAgain": "Midagi on muutunud. Kontrollige faile uuesti.",
+        "reviewCount": "Kontrollige esmalt {count, plural, one {# fail} other {# faili}}",
+        "reviewUpdated": "Kontrolli värskendati. Ühtegi faili pole vaja üle vaadata.",
+        "title": "Jaga „{name}“",
+        "unchecked": "Faili ei saanud kontrollida.",
+        "useCurrent": "Jäta „{level}”"
+      },
       "skippedFiles": "{count, plural, one {# faili ei imporditud} other {# faili ei imporditud}}",
       "skippedReasonNotUtf8Text": "Pole UTF-8 tekst",
       "skippedReasonOutsideSkillFolder": "Väljaspool oskuse kausta",
@@ -1646,9 +1810,6 @@
       "tools": {
         "description": "Oskused, integratsioonid ja alati saadaolevad tööriistad, mida tehisintellekt saab vestluses kasutada",
         "title": "Tööriistad"
-      },
-      "workflows": {
-        "description": "Automatiseeri dokumenditööd korduvkasutatavate mitmeastmeliste töövoogudega."
       }
     },
     "skills": {
@@ -1679,24 +1840,28 @@
       "commandConflict": "Selle / käsuga oskus on juba olemas",
       "commandHelp": "Selle oskuse käivitamiseks sisestage käsk vestlusse.",
       "commandLabel": "Vestluse käsk (valikuline)",
+      "commandName": "Vestluse käsk",
       "commandPlaceholder": "nt kokku võtta",
       "errors": {
         "commandInvalid": "Kasuta ainult väiketähti, numbreid, sidekriipse ja allkriipse"
       },
       "form": {
         "scope": "Nähtavus",
-        "scopePrivate": "Ainult mina",
-        "scopeTeam": "Kõik meeskonnas"
+        "scopePrivate": "Ainult mina"
       }
     }
   },
   "lawHome": {
     "clearRecent": "Kustuta hiljutised",
     "clearRecentConfirmation": "Kas kustutada kõik teie hiljutised otsingud, kohtulahendid ja õigusaktid selles organisatsioonis? Seda ei saa tagasi võtta.",
+    "courtsIn": "Kohtud ({country})",
+    "decisionsByYear": "Kättesaadavad lahendid aastate kaupa",
+    "findCourt": "Otsi kohut",
     "importFailed": "Kohalikku ajalugu ei saanud importida. See on endiselt selles seadmes alles.",
     "inForceFrom": "Jõustub {date}",
+    "newAndChangedLaws": "Uued ja muudetud seadused",
+    "newFromHighestCourts": "Kõrgeimate kohtute uusimad lahendid",
     "noRecent": "Hiljutisi tegevusi pole",
-    "prompt": "Mida otsite?",
     "recent": "Hiljutised",
     "recentCasesFilter": "Kohtulahendid",
     "recentLoadFailed": "Hiljutisi tegevusi ei saanud laadida.",
@@ -1704,7 +1869,6 @@
     "recentUpdateFailed": "Hiljutisi tegevusi ei saanud uuendada.",
     "searchLabel": "Otsi õigusandmebaasist",
     "searchPlaceholder": "Kohtuasja number, akti number, ECLI või märksõnad",
-    "signals": "Signaalid",
     "topCourts": "Kõrgeimatest kohtutest"
   },
   "legalReader": {
@@ -1763,7 +1927,8 @@
       "citationWithQuote": "Viide tsitaadiga",
       "quoteWithCitation": "Tsitaat viitega",
       "textOnly": "Ainult tekst"
-    }
+    },
+    "textSize": "Teksti suurus"
   },
   "publicTools": {
     "addSkill": "Lisa oskus",
@@ -1823,46 +1988,9 @@
       "title": "Lisage tööriist"
     },
     "discovery": {
-      "allBody": "Avasta korduvkasutatavaid töövooge, usaldusväärseid avalikke andmeallikaid ja rakendusega stella kaasas olevaid võimalusi.",
-      "allTitle": "Kõik tööriistad",
-      "aresBody": "Otsige ametlikust ARES registrist üles Tšehhi organisatsioon nime või IČO järgi.",
-      "contractReviewBody": "Võrdle kaubanduslepingute iga klauslit läbirääkimisjuhendiga; kõrvalekalded ja soovitatud muudatused tuuakse selgelt esile.",
-      "editorsPick": "Toimetaja valikud",
-      "exampleReview": "Näidisülevaade",
-      "featuredTitle": "Alusta töövooga",
-      "fromCommunity": "Kogukonnast",
-      "groups": {
-        "dataSources": "Andmeallikad ja integratsioonid",
-        "dataSourcesBody": "Ühenda usaldusväärsed registrid ja eriteenused, kui toimik vajab välist teavet.",
-        "included": "Sisaldub rakenduses stella",
-        "includedBody": "Põhivõimalused, mis on kasutamiseks valmis ilma eraldi oskusi või kontot lisamata.",
-        "skillsBody": "Korduvkasutatavad juriidilised töövood koos juhistega, mida saate enne lisamist kontrollida."
-      },
-      "heroBody": "Otsi ülesande, jurisdiktsiooni või allika järgi. Iga tööriista saad enne tööruumi lisamist üle vaadata.",
-      "heroTitle": "Millega te tegelete?",
-      "howBody": "Oskus esitab õigusmeetodi kontrollitavate juhistena. Lisa see üks kord ja kasuta sama lähenemist alati, kui ülesanne kordub.",
-      "howTitle": "Mis on oskus?",
-      "includedBadge": "Kaasas",
-      "jurisRankBody": "Hinnake Argentina ülemkohtu pretsedentide autoriteeti tsiteerimise mõju ja õpetusliku arengu kaudu.",
-      "noResults": "Sellele otsingule ei vasta veel ükski tööriist.",
-      "openSkill": "Vaata, kuidas see töötab",
       "review": {
-        "aligned": "Kooskõlas",
-        "governingLaw": "Kohaldatav õigus",
-        "liabilityCap": "Vastutuse ülempiir",
-        "missing": "Puudub",
-        "outsidePlaybook": "Ei vasta playbookile",
-        "termination": "Lepingu lõpetamine"
-      },
-      "searchPlaceholder": "Mida te tegema peate?",
-      "tasks": {
-        "prepareDocuments": "Valmistage ette dokumendid",
-        "protectClientData": "Kaitske kliendi andmeid",
-        "researchPrecedents": "Uuri pretsedente",
-        "reviewAgreements": "Vaata lepingud üle",
-        "verifyOrganizations": "Kontrolli organisatsiooni"
-      },
-      "tasksTitle": "Või vali ülesanne"
+        "liabilityCap": "Vastutuse ülempiir"
+      }
     },
     "documentation": "Dokumentatsioon",
     "downloadUpstream": "Laadi alla lähtearhiiv",
@@ -1878,7 +2006,6 @@
     "missingFromCatalogue": "Seda tööriista ei ole teie organisatsiooni kataloogis.",
     "nativeToolInfo": "See on sisseehitatud stella võimalus. Lubage see oma tööruumis, et seda vestluses kasutada.",
     "notFound": "Tööriista ei leitud.",
-    "practiceArea": "Õigusvaldkond",
     "practiceAreas": {
       "bankingFinance": "Pangandus ja rahandus",
       "capitalMarkets": "Kapitaliturud",
@@ -2033,6 +2160,7 @@
     "showFullProvision": "Näita kogu sätet",
     "showInText": "Näita tekstis",
     "sortNeedsYear": "Selle veeru järgi sortimiseks valige filtrites aasta.",
+    "statedUntil": "märgitud kuni {date}",
     "statedWindow": "Väljaandja esitatud kuupäevad: {range}",
     "status": {
       "current": "Kehtiv",
@@ -2071,6 +2199,7 @@
     "versionChangesNone": "Sõnastus muutmata",
     "versionChangesRemoved": "{count, plural, one {# säte välja jäetud} other {# sätet välja jäetud}}",
     "versionChangesWords": "{inserted, plural, one {# sõna lisatud} other {# sõna lisatud}}, {deleted, plural, one {# sõna kustutatud} other {# sõna kustutatud}}",
+    "wordingStatedUntil": "alates {from}, märgitud kuni {date}",
     "wordingVersionUnknown": "Sõnastuse versiooni kuupäev pole teada"
   }
 }

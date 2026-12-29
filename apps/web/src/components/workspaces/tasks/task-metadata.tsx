@@ -17,11 +17,7 @@ import { cn } from "@stll/ui/utils";
 
 import { DatePickerPopover as DatePickerPopoverBase } from "@/components/date-picker-popover";
 import type { DatePickerPopoverProps as DatePickerPopoverBaseProps } from "@/components/date-picker-popover";
-import {
-  MEMBER_CHOICE,
-  MemberCombobox,
-  workspaceMemberOptionsFromView,
-} from "@/components/member-combobox";
+import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UserIdentity } from "@/components/user-avatar";
 import {
@@ -35,13 +31,14 @@ import {
 } from "@/components/workspaces/tasks/task-detail-constants";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import {
   useAddTaskAssignee,
   useRemoveTaskAssignee,
 } from "@/lib/workspaces/mutations/tasks";
-import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
+import { taskPeopleOptions } from "@/lib/workspaces/queries/task-comments";
 
 import type {
   TaskPriority,
@@ -58,8 +55,10 @@ export const MetadataRow = ({
   label: string;
   children: React.ReactNode;
 }) => (
-  <div className="flex items-center gap-3">
-    <span className="text-muted-foreground w-24 shrink-0 text-xs">{label}</span>
+  <div className="flex min-h-8 items-center gap-2">
+    <span className="text-muted-foreground w-16 shrink-0 text-sm wrap-break-word">
+      {label}
+    </span>
     <div className="min-w-0 flex-1">{children}</div>
   </div>
 );
@@ -79,18 +78,23 @@ const PriorityIcon = ({ priority }: { priority: TaskPriority }) => {
 // -- Status select --
 
 type StatusSelectProps = {
+  disabled?: boolean;
   value: TaskStatus;
   onChange: (value: TaskStatus | null) => void;
 };
 
-export const StatusSelect = ({ value, onChange }: StatusSelectProps) => {
+export const StatusSelect = ({
+  value,
+  onChange,
+  disabled = false,
+}: StatusSelectProps) => {
   const t = useTranslations("tasks");
   return (
-    <Select onValueChange={onChange} value={value}>
+    <Select disabled={disabled} onValueChange={onChange} value={value}>
       <SelectTrigger
         aria-label={t("status")}
         align="start"
-        className="min-h-11 min-w-0 gap-1 border-none bg-transparent px-1.5 shadow-none"
+        className="w-fit min-w-0 gap-1.5"
         size="sm"
       >
         <StatusIcon status={value} />
@@ -113,18 +117,23 @@ export const StatusSelect = ({ value, onChange }: StatusSelectProps) => {
 // -- Priority select --
 
 type PrioritySelectProps = {
+  disabled?: boolean;
   value: TaskPriority;
   onChange: (value: TaskPriority | null) => void;
 };
 
-export const PrioritySelect = ({ value, onChange }: PrioritySelectProps) => {
+export const PrioritySelect = ({
+  value,
+  onChange,
+  disabled = false,
+}: PrioritySelectProps) => {
   const t = useTranslations("tasks");
   return (
-    <Select onValueChange={onChange} value={value}>
+    <Select disabled={disabled} onValueChange={onChange} value={value}>
       <SelectTrigger
         aria-label={t("priority")}
         align="start"
-        className="h-7 min-h-7 min-w-0 gap-1 border-none bg-transparent px-1.5 shadow-none"
+        className="w-fit min-w-0 gap-1.5"
         size="sm"
       >
         <PriorityIcon priority={value} />
@@ -179,7 +188,7 @@ export const WorkTypeSelect = ({ value, onChange }: WorkTypeSelectProps) => {
 // -- Date picker --
 
 type DatePickerPopoverProps = Omit<
-  DatePickerPopoverBaseProps,
+  Extract<DatePickerPopoverBaseProps, { variant: "field" }>,
   "locale" | "clearLabel" | "todayLabel" | "overdueLabel"
 >;
 
@@ -208,6 +217,28 @@ export const DatePickerPopover = (props: DatePickerPopoverProps) => {
   );
 };
 
+/** Everyone who can open the matter: whom its tasks can go to. */
+const useTaskPeople = ({
+  enabled,
+  workspaceId,
+}: {
+  enabled: boolean;
+  workspaceId: string;
+}) => {
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const view = queryView(
+    useQuery({
+      ...taskPeopleOptions({
+        viewer: { organizationId: activeOrganizationId, userId },
+        workspaceId,
+      }),
+      enabled,
+    }),
+  );
+  useQueryViewError(view, "TaskPeople:query");
+  return view;
+};
+
 // -- Accountable owner picker --
 
 type OwnerPickerProps = {
@@ -231,17 +262,15 @@ export const OwnerPicker = ({
 }: OwnerPickerProps) => {
   const t = useTranslations("tasks");
   const tCommon = useTranslations("common");
-  const membersQuery = useQuery(workspaceMembersOptions(workspaceId));
-  const membersView = queryView(membersQuery);
-  useQueryViewError(membersView, "OwnerPicker:query");
-  const members = workspaceMemberOptionsFromView(membersView);
+  const peopleView = useTaskPeople({ enabled: true, workspaceId });
+  const people = peopleView.type === "items" ? peopleView.items.people : [];
   // A handover needs its reason first; a task without an owner takes one
   // without.
   const awaitingReason = owner !== null && reason.trim().length === 0;
-  // An owner whose account is gone is not offered, but the field still names
-  // them until someone takes over.
+  // An owner whose account is gone or who cannot open the matter any more is
+  // not offered, but the field still names them until someone takes over.
   const ownerFallback =
-    owner !== null && !members.some((member) => member.userId === owner.id)
+    owner !== null && !people.some((person) => person.userId === owner.id)
       ? {
           userId: owner.id,
           name: owner.name ?? t("deletedAccount"),
@@ -252,12 +281,12 @@ export const OwnerPicker = ({
 
   return (
     <div className="flex w-full flex-col gap-1">
-      <QueryViewFeedback view={membersView} />
+      <QueryViewFeedback message={t("peopleLoadFailed")} view={peopleView} />
       <MemberCombobox
         choice={{ type: MEMBER_CHOICE.member }}
         disabled={disabled === true || awaitingReason}
         label={t("owner")}
-        members={members}
+        members={people}
         onValueChange={(userId) => {
           if (userId === null || userId === owner?.id) {
             return;
@@ -275,6 +304,7 @@ export const OwnerPicker = ({
 // -- Assignee picker --
 
 type AssigneePickerProps = {
+  readOnly?: boolean;
   workspaceId: string;
   taskId: string;
   assignees: {
@@ -288,71 +318,89 @@ type AssigneePickerProps = {
 };
 
 export const AssigneePicker = ({
+  readOnly = false,
   workspaceId,
   taskId,
   assignees,
 }: AssigneePickerProps) => {
   const t = useTranslations("tasks");
   const tCommon = useTranslations("common");
-  const membersQuery = useQuery(workspaceMembersOptions(workspaceId));
-  const membersView = queryView(membersQuery);
-  useQueryViewError(membersView, "AssigneePicker:query");
   const [addOpen, setAddOpen] = useState(false);
-  const canAssign = usePermissions({ entity: ["update"] });
+  const canAssign = usePermissions({ entity: ["update"] }) && !readOnly;
+  const peopleView = useTaskPeople({ enabled: canAssign, workspaceId });
 
   const assignedIds = new Set(assignees.map((a) => a.user.id));
 
   const addAssignee = useAddTaskAssignee(workspaceId);
   const removeAssignee = useRemoveTaskAssignee(workspaceId);
 
-  const unassignedMembers = workspaceMemberOptionsFromView(membersView).filter(
-    (member) => !assignedIds.has(member.userId),
-  );
+  const people = peopleView.type === "items" ? peopleView.items.people : null;
+  const assignable =
+    people === null
+      ? []
+      : people.filter((person) => !assignedIds.has(person.userId));
+  const peopleIds =
+    people === null ? null : new Set(people.map((person) => person.userId));
+  // Someone who lost access keeps the task until it is given to another; it is
+  // said only once the list of people has loaded.
+  const formerNote = (user: (typeof assignees)[number]["user"]) => {
+    if (hasDeletedAccount(user.deletedAt)) {
+      return t("deletedAccount");
+    }
+    return peopleIds === null || peopleIds.has(user.id) ? null : t("noAccess");
+  };
 
   return (
-    <div className="flex flex-col gap-1">
-      <QueryViewFeedback view={membersView} />
-      {assignees.map((a) => (
-        <div
-          className="group/assignee flex items-center gap-1.5 rounded-md px-1.5 py-0.5"
-          key={a.user.id}
-        >
-          <UserIdentity
-            avatarClassName="size-4 text-3xs"
-            className="flex-1 gap-1.5"
-            deleted={hasDeletedAccount(a.user.deletedAt)}
-            image={a.user.image}
-            name={a.user.name?.trim() || tCommon("unknownUser")}
-            nameClassName="text-sm font-normal"
-          />
-          {hasDeletedAccount(a.user.deletedAt) ? (
-            <span className="bg-muted text-muted-foreground text-3xs rounded-sm px-1.5 py-0.5">
-              {t("deletedAccount")}
-            </span>
-          ) : null}
-          {canAssign && (
-            <Button
-              aria-label={tCommon("remove")}
-              className="size-5 opacity-0 transition-opacity group-hover/assignee:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-              disabled={removeAssignee.isPending}
-              disabledReason={tCommon("removing")}
-              onClick={() =>
-                removeAssignee.mutate({ taskId, userId: a.user.id })
-              }
-              size="icon-xs"
-              variant="ghost"
-            >
-              <XIcon className="size-3" />
-            </Button>
-          )}
-        </div>
-      ))}
-      {canAssign && unassignedMembers.length > 0 && (
+    <div className="flex flex-wrap items-center gap-1">
+      {canAssign && (
+        <QueryViewFeedback message={t("peopleLoadFailed")} view={peopleView} />
+      )}
+      {assignees.map((a) => {
+        const note = formerNote(a.user);
+        return (
+          <div
+            className="group/assignee flex max-w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 pe-1.5"
+            key={a.user.id}
+          >
+            <UserIdentity
+              avatarClassName="size-4 text-3xs"
+              className="flex-1 gap-1.5"
+              deleted={note !== null}
+              image={a.user.image}
+              name={a.user.name?.trim() || tCommon("unknownUser")}
+              nameClassName="text-sm font-normal"
+            />
+            {note === null ? null : (
+              <span className="bg-muted text-muted-foreground text-3xs rounded-sm py-0.5 pe-1.5">
+                {note}
+              </span>
+            )}
+            {canAssign && (
+              <Button
+                aria-label={tCommon("remove")}
+                className="size-5 opacity-0 transition-opacity group-hover/assignee:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                disabled={removeAssignee.isPending}
+                disabledReason={tCommon("removing")}
+                onClick={() =>
+                  removeAssignee.mutate({ taskId, userId: a.user.id })
+                }
+                size="icon-xs"
+                variant="ghost"
+              >
+                <XIcon className="size-3" />
+              </Button>
+            )}
+          </div>
+        );
+      })}
+      {canAssign && assignable.length > 0 && (
         <Popover onOpenChange={setAddOpen} open={addOpen}>
           <PopoverTrigger render={<Button variant="plain" />}>
-            <span className="text-muted-foreground hover:bg-muted hover:text-foreground flex h-7 items-center gap-1.5 rounded-md px-1.5 text-sm">
+            <span className="text-muted-foreground hover:bg-muted hover:text-foreground flex h-7 items-center gap-1.5 rounded-md pe-1.5 text-sm">
               <PlusIcon className="size-3.5" />
-              <span>{t("addAssignee")}</span>
+              <span className={cn(assignees.length > 0 && "sr-only")}>
+                {t("addAssignee")}
+              </span>
             </span>
           </PopoverTrigger>
           <PopoverPopup padding="sm" side="bottom">
@@ -361,7 +409,7 @@ export const AssigneePicker = ({
                 autoFocus
                 choice={{ type: MEMBER_CHOICE.member }}
                 label={t("addAssignee")}
-                members={unassignedMembers}
+                members={assignable}
                 onValueChange={(userId) => {
                   if (userId === null) {
                     return;
@@ -376,12 +424,11 @@ export const AssigneePicker = ({
           </PopoverPopup>
         </Popover>
       )}
-      {assignees.length === 0 &&
-        (!canAssign || unassignedMembers.length === 0) && (
-          <span className="text-muted-foreground px-1.5 text-sm">
-            {t("noAssignees")}
-          </span>
-        )}
+      {assignees.length === 0 && (!canAssign || assignable.length === 0) && (
+        <span className="text-muted-foreground pe-1.5 text-sm">
+          {t("noAssignees")}
+        </span>
+      )}
     </div>
   );
 };

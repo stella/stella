@@ -24,6 +24,7 @@ export const extractionOrgSettings = {
   promptCachingEnabled: false,
   managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
   desktopAIActions: "off",
+  lawSuggestions: "off",
 } satisfies OrgSettingsForAuth;
 
 /** Asks the real question; only what the database says about the person is set. */

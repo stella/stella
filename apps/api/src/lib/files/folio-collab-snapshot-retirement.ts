@@ -12,7 +12,10 @@ type RetireFolioCollabSnapshotOptions = {
   now: Date;
 };
 
-/** Read the old row in the retiring UPDATE, before its snapshot cut and revision disappear. */
+/**
+ * Read the old row in the retiring UPDATE, before its snapshot cut and revision disappear.
+ * Whom comments name goes too: a new generation numbers its comments afresh.
+ */
 export const retireFolioCollabSnapshot = ({
   snapshotFileId,
   state,
@@ -36,6 +39,7 @@ export const retireFolioCollabSnapshot = ({
     }
   })();
   return {
+    commentMentionIntents: null,
     savedSnapshotCut: null,
     snapshotRecoveredAt: sql`coalesce(${folioCollabRooms.snapshotRecoveredAt}, ${discardedAt})`,
     yjsSnapshotFileId: snapshotFileId,

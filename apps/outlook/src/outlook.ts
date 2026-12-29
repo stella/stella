@@ -13,6 +13,7 @@ import {
   getOfficeRuntime,
   getStoredMessageCapability,
   isOfficeAsyncValue,
+  readComposeType,
   subscribeMailboxItemChanges as subscribeOfficeMailboxItemChanges,
   supportedComposeFieldEvents,
   supportsOutlookFeature,
@@ -23,7 +24,7 @@ import type {
   OfficeAttachmentCapabilities,
   OfficeItem,
 } from "@/lib/office";
-import { OutlookError } from "@/lib/outlook-error";
+import { isUnansweredError, OutlookError } from "@/lib/outlook-error";
 import type {
   AttachmentDownloadResult,
   MailAddress,
@@ -61,25 +62,29 @@ const normalizeAddress = (
   };
 };
 
-const normalizeAddresses = (
-  addresses: Office.EmailAddressDetails[],
-): MailAddress[] => {
-  const normalized: MailAddress[] = [];
-  for (const address of addresses) {
-    const item = normalizeAddress(address);
-    if (item) {
-      normalized.push(item);
-    }
-  }
-  return normalized;
+type AddressList = {
+  /** Who is named, sorted: an address, or the name of someone Outlook has not
+   *  resolved to one yet. */
+  identities: string[];
+  recipients: MailAddress[];
 };
 
 const readAddressList = async (
   value: Office.EmailAddressDetails[] | Office.MessageCompose["to"] | undefined,
-): Promise<MailAddress[]> =>
-  normalizeAddresses(
-    await readMaybeAsync<Office.EmailAddressDetails[]>(value, []),
+): Promise<AddressList> => {
+  const addresses = await readMaybeAsync<Office.EmailAddressDetails[]>(
+    value,
+    [],
   );
+  return {
+    identities: addresses
+      .map(({ displayName, emailAddress }) => emailAddress || displayName || "")
+      .toSorted(),
+    recipients: addresses
+      .map(normalizeAddress)
+      .filter((address) => address !== null),
+  };
+};
 
 const readBody = async (
   item: OfficeItem,
@@ -142,6 +147,21 @@ const getMode = (item: OfficeItem): MailSnapshot["mode"] => {
   return "read";
 };
 
+/** Never throws: an Outlook that does not say makes the draft an email. */
+const readDraftKind = async (
+  item: OfficeItem,
+): Promise<MailSnapshot["draftKind"]> => {
+  if (getMode(item) === "read") {
+    return "reply";
+  }
+  const composeType = await Result.tryPromise(
+    async () => await readComposeType(item),
+  );
+  return Result.isOk(composeType) && composeType.value === "reply"
+    ? "reply"
+    : "email";
+};
+
 const toIsoString = (value: Date | undefined): string | null => {
   if (!value) {
     return null;
@@ -190,8 +210,122 @@ export const subscribeComposeFieldChanges = (
   };
 };
 
+/** The id Outlook gives the selected message; a new draft has none. */
+export const selectedItemId = (): string | null =>
+  getCurrentOfficeItem()?.itemId ?? null;
+
+/** Whether two ids name different things; an id Outlook has not given yet
+ *  settles nothing. */
+const idsDiffer = (
+  selected: string | null | undefined,
+  shown: string | null,
+): boolean => !!selected && shown !== null && selected !== shown;
+
+type MessageFields = Pick<
+  MailSnapshot,
+  "bcc" | "cc" | "fieldsKey" | "subject" | "to"
+>;
+
+const readMessageFields = async (item: OfficeItem): Promise<MessageFields> => {
+  const [subject, to, cc, bcc] = await Promise.all([
+    readMaybeAsync(item.subject, item.normalizedSubject ?? ""),
+    readAddressList(item.to),
+    readAddressList(item.cc),
+    readAddressList(item.bcc),
+  ]);
+  return {
+    bcc: bcc.recipients,
+    cc: cc.recipients,
+    fieldsKey: JSON.stringify([
+      subject.trim(),
+      to.identities,
+      cc.identities,
+      bcc.identities,
+    ]),
+    subject: subject.trim() || "(No subject)",
+    to: to.recipients,
+  };
+};
+
+/**
+ * The item one action works on, from the comparison to its last step. Office
+ * replaces `mailbox.item` when another message is selected, and calls made
+ * through the former object may still reach the new message, so a step that
+ * writes calls `assertSelected` directly before it, with nothing awaited
+ * in between.
+ */
+export type SelectedItem = {
+  /** Throws `selection-moved` once Outlook has another item selected. */
+  assertSelected: () => void;
+  /** Null in the browser preview, which has no Outlook to select in. */
+  item: OfficeItem | null;
+};
+
+export const currentSelection = (): SelectedItem => {
+  const item = getCurrentOfficeItem();
+  return {
+    assertSelected: () => {
+      if (getCurrentOfficeItem() !== item) {
+        throw new OutlookError({
+          code: "selection-moved",
+          message: "Another Outlook message is selected.",
+        });
+      }
+    },
+    item,
+  };
+};
+
+/**
+ * How the message Outlook has selected compares with one the pane shows.
+ * - `edited`: a draft whose subject or recipients are no longer those shown,
+ *   by its author's hand or because it is another draft.
+ * - `other`: another message, or none.
+ */
+export type SelectedMessage =
+  | { type: "edited" }
+  | { type: "other" }
+  | { selected: SelectedItem; type: "same" };
+
+/**
+ * Compares the selected message with `snapshot`. A pinned pane hears of a
+ * switch only through `ItemChanged`, which arrives after the mailbox already
+ * points at the next message. A draft has no item id, so it is known by its
+ * fields: a switch between two with the same subject and recipients, made
+ * before the comparison, is known by the event alone.
+ */
+export const compareSelectedMessage = async (
+  snapshot: Pick<
+    MailSnapshot,
+    "conversationId" | "fieldsKey" | "itemId" | "mode"
+  >,
+): Promise<SelectedMessage> => {
+  const selected = currentSelection();
+  if (snapshot.mode === "browser") {
+    // The sample email of the browser preview.
+    return { selected, type: "same" };
+  }
+  const { item } = selected;
+  if (
+    !item ||
+    getMode(item) !== snapshot.mode ||
+    idsDiffer(item.itemId, snapshot.itemId) ||
+    idsDiffer(item.conversationId, snapshot.conversationId)
+  ) {
+    return { type: "other" };
+  }
+  if (item.itemId && snapshot.itemId !== null) {
+    return { selected, type: "same" };
+  }
+  const { fieldsKey } = await readMessageFields(item);
+  return fieldsKey === snapshot.fieldsKey
+    ? { selected, type: "same" }
+    : { type: "edited" };
+};
+
 export const loadMailSnapshot = async (
   itemInstanceKey: string,
+  item: OfficeItem | null = getCurrentOfficeItem(),
 ): Promise<MailSnapshot> => {
   const office = getOfficeRuntime();
   if (!office) {
@@ -204,9 +338,9 @@ export const loadMailSnapshot = async (
     });
   }
 
-  const item = getCurrentOfficeItem();
   if (!item) {
     throw new OutlookError({
+      code: "nothing-selected",
       message: "No Outlook message is selected.",
     });
   }
@@ -214,10 +348,6 @@ export const loadMailSnapshot = async (
   const mode = getMode(item);
   const attachmentCapabilities = getOfficeAttachmentCapabilities(item);
 
-  const subject = await readMaybeAsync(
-    item.subject,
-    item.normalizedSubject ?? "",
-  );
   // A draft's sender is readable from Mailbox 1.7; office.js defines
   // `from.getAsync` on older hosts too, where the call would fail.
   const canReadFrom =
@@ -230,17 +360,16 @@ export const loadMailSnapshot = async (
         ),
       )
     : null;
-  const [to, cc, bcc, body, attachments] = await Promise.all([
-    readAddressList(item.to),
-    readAddressList(item.cc),
-    readAddressList(item.bcc),
+  const [fields, body, draftKind, attachments] = await Promise.all([
+    readMessageFields(item),
     readBody(item),
+    readDraftKind(item),
     readAttachments(attachmentCapabilities.list),
   ]);
 
   return {
+    ...fields,
     attachments,
-    bcc,
     fileSupport: resolveMessageFileSupport({
       attachmentContent: attachmentCapabilities.content,
       attachments,
@@ -249,16 +378,14 @@ export const loadMailSnapshot = async (
     }),
     bodyHtml: body.bodyHtml,
     bodyText: body.bodyText,
-    cc,
     conversationId: item.conversationId ?? null,
+    draftKind,
     from,
     internetMessageId: item.internetMessageId ?? null,
     itemInstanceKey,
     itemId: item.itemId ?? null,
     mode,
     sentAt: toIsoString(item.dateTimeCreated ?? item.dateTimeModified),
-    subject: subject.trim() || "(No subject)",
-    to,
     userEmail: office.context.mailbox.userProfile.emailAddress,
   };
 };
@@ -273,23 +400,23 @@ const base64ToBytes = (base64: string): Uint8Array<ArrayBuffer> => {
 };
 
 /**
- * The selected message exactly as the mailbox stores it, headers,
- * attachments and inline images included (Mailbox 1.14, read mode). Null
- * when this host or item cannot provide it, so the caller rebuilds the
- * message from its fields instead.
+ * The message exactly as the mailbox stores it, headers, attachments and
+ * inline images included (Mailbox 1.14, read mode). Null when this host or
+ * item cannot provide it, so the caller rebuilds the message from its fields
+ * instead.
  */
-export const readCurrentMessageMime =
-  async (): Promise<Uint8Array<ArrayBuffer> | null> => {
-    const item = getCurrentOfficeItem();
-    if (!item || getMode(item) !== "read") {
-      return null;
-    }
-    const capability = getStoredMessageCapability(item);
-    if (capability.status === "unavailable") {
-      return null;
-    }
-    return base64ToBytes(await capability.read());
-  };
+export const readMessageMime = async (
+  item: OfficeItem | null,
+): Promise<Uint8Array<ArrayBuffer> | null> => {
+  if (!item || getMode(item) !== "read") {
+    return null;
+  }
+  const capability = getStoredMessageCapability(item);
+  if (capability.status === "unavailable") {
+    return null;
+  }
+  return base64ToBytes(await capability.read());
+};
 
 const base64ToFile = ({
   base64,
@@ -303,16 +430,17 @@ const base64ToFile = ({
 
 export const downloadAttachment = async (
   attachment: OutlookAttachment,
+  item: OfficeItem | null,
 ): Promise<AttachmentDownloadResult> => {
   if (attachment.isInline) {
     return {
       attachmentId: attachment.id,
+      name: attachment.name,
       reason: `${attachment.name}: inline attachment skipped`,
       type: "skipped",
     };
   }
 
-  const item = getCurrentOfficeItem();
   if (!item) {
     throw new OutlookError({
       code: "attachment-read-unavailable",
@@ -329,6 +457,9 @@ export const downloadAttachment = async (
   try {
     content = await capability.read(attachment.id);
   } catch (error) {
+    if (isUnansweredError(error)) {
+      throw error;
+    }
     throw new OutlookError({
       cause: error,
       code: "attachment-read-unavailable",
@@ -367,7 +498,12 @@ const textToHtml = (value: string): string =>
     .map((line) => `<p>${escapeHtml(line) || "&nbsp;"}</p>`)
     .join("");
 
-export type DraftPlacement = "clipboard" | "composeBody" | "replyForm";
+export type DraftPlacement =
+  | "clipboard"
+  | "composeBody"
+  | "replyForm"
+  /** Outlook took the text and did not say whether it inserted it. */
+  | "unconfirmed";
 
 /**
  * The draft on the clipboard. A rejected write throws the clipboard's own
@@ -381,8 +517,11 @@ const copyDraft = async (draft: string): Promise<"clipboard"> => {
   return "clipboard";
 };
 
-export const placeDraft = async (draft: string): Promise<DraftPlacement> => {
-  const item = getCurrentOfficeItem();
+/** Puts the text into the selected message, or into a reply to it. */
+export const placeDraft = async (
+  draft: string,
+  { assertSelected, item }: SelectedItem,
+): Promise<DraftPlacement> => {
   if (!item) {
     return await copyDraft(draft);
   }
@@ -393,13 +532,25 @@ export const placeDraft = async (draft: string): Promise<DraftPlacement> => {
     typeof body.prependAsync === "function" &&
     getMode(item) === "compose"
   ) {
-    await fromOfficeAsync((callback) =>
-      body.prependAsync(draft, { coercionType: "text" }, callback),
-    );
-    return "composeBody";
+    const inserted = await Result.tryPromise({
+      catch: (cause) => cause,
+      try: async () =>
+        await fromOfficeAsync((callback) => {
+          assertSelected();
+          body.prependAsync(draft, { coercionType: "text" }, callback);
+        }),
+    });
+    if (Result.isOk(inserted)) {
+      return "composeBody";
+    }
+    if (isUnansweredError(inserted.error)) {
+      return "unconfirmed";
+    }
+    throw inserted.error;
   }
 
   if (typeof item.displayReplyForm === "function") {
+    assertSelected();
     item.displayReplyForm({ htmlBody: textToHtml(draft) });
     return "replyForm";
   }
@@ -429,6 +580,8 @@ const createBrowserSampleSnapshot = (
     "Hi team,\n\nPlease review the attached draft SPA before Friday. Are we comfortable with the warranty cap and the disclosure schedule language?\n\nBest,\nClient",
   cc: [],
   conversationId: "sample-conversation",
+  draftKind: "reply",
+  fieldsKey: "sample-email",
   fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Client" },
   internetMessageId: "<sample-message@example.com>",

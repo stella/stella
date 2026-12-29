@@ -2,10 +2,11 @@ import { EventType } from "@tanstack/ai";
 import { Result } from "better-result";
 import type { UnhandledException } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import {
   createChatRuntime,
   resetChatRequestStateForTests,
@@ -166,7 +167,7 @@ const readTurn = async (events: readonly StreamEvent[]): Promise<Turn> => {
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: [],
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {
@@ -224,7 +225,7 @@ describe("a page streaming from a newer server", () => {
     const current = transcript(await readTurn(CURRENT_TURN));
     await assertProperty(
       "skips event types and fields it does not know, and the turn reads and ends as without them",
-      fc.asyncProperty(addition, async (added) => {
+      fc.property(addition, async (added) => {
         const streamed = streamedByNewerServer(added);
         // The fixture reaches the boundary: the page receives types its SDK
         // has no name for.

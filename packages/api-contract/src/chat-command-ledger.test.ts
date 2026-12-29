@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -9,6 +9,7 @@ import {
   createChatCommandLedger,
   shownInChatThread,
 } from "./chat-command-ledger";
+import { engineApprovalId } from "./tests/engine-approval-id";
 
 const SEND = "Summarize the lease";
 const TURN_ID = "turn-1";
@@ -226,7 +227,7 @@ describe("a ledger at its limit", () => {
   test("says only what the server may have made of the attempts, whatever the tries", async () => {
     await assertProperty(
       "says only what the server may have made of the attempts, whatever the tries",
-      fc.asyncProperty(
+      fc.property(
         steps,
         fc.constantFrom(2, CONTENTS.length),
         async (tries, limit) => {
@@ -294,7 +295,11 @@ test("a thread shows its messages, and the calls answered in them", () => {
     { type: "text", content: "Which lease?" },
     { type: "tool-call", id: "approved", approval: { approved: false } },
     { type: "tool-call", id: "asked", output: { answers: [] } },
-    { type: "tool-call", id: "waiting", approval: { id: "approval-1" } },
+    {
+      type: "tool-call",
+      id: "waiting",
+      approval: { id: engineApprovalId("waiting") },
+    },
     { type: "tool-call", id: "running" },
   ];
   expect(answeredChatCalls({ id: "message-2", parts })).toEqual([

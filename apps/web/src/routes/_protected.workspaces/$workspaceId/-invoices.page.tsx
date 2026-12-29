@@ -1,7 +1,6 @@
-import { Suspense, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   getRouteApi,
   Link,
@@ -16,6 +15,7 @@ import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
 import { PlusIcon } from "@stll/ui/icons";
+import { ListSurface } from "@stll/ui/list-shell";
 import {
   Select,
   SelectItem,
@@ -27,16 +27,25 @@ import { TableRow } from "@stll/ui/table";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import {
+  MEDIUM_DATE,
+  plainDateEpoch,
+} from "@/components/billing/format-plain-date";
+import {
   INVOICE_DOCUMENT_TYPE_LABELS,
   type InvoiceDocumentType,
 } from "@/components/billing/invoice-document-type";
 import { CollectionEmpty } from "@/components/collection-empty";
+import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { EmptyScreen } from "@/components/empty-screen";
 import { InvoicesPreview } from "@/components/empty-screen-scenes";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissionGrant } from "@/hooks/use-permission-grant";
+import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { INVOICE_PREFILL_PERMISSION } from "@/lib/organization/permissions/permission-grant";
 import type { BillingReadGrant } from "@/lib/organization/permissions/permission-grant";
+import { queryView } from "@/lib/query-view.logic";
+import { useQueryViewError } from "@/lib/use-query-view";
 import {
   INVOICES_PAGE_SIZE,
   invoicesInfiniteOptions,
@@ -44,15 +53,18 @@ import {
 import { AdvanceInvoiceDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog";
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { isPartiallyPaid } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
-import {
-  InvoiceDocumentTypeBadge,
-  InvoiceStatusBadge,
-} from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { InvoiceStatusText } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import { useInvoiceDay } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/use-invoice-day";
 import { PermissionGate } from "@/routes/_protected.workspaces/$workspaceId/-components/permission-gate";
 
+import { BillingListFooter } from "./-components/billing/billing-page.pending";
+import { OutstandingLead } from "./-components/billing/matter-outstanding";
+import { isOverdue } from "./-components/billing/matter-outstanding.logic";
 import {
   INVOICE_COLUMNS,
   InvoiceCell,
+  InvoicesBodySkeleton,
+  InvoicesPending,
   InvoicesShell,
   InvoicesTableShell,
   InvoicesTableSkeleton,
@@ -86,7 +98,7 @@ export function InvoicesPage() {
           to="/workspaces/$workspaceId"
         />
       }
-      pending={<InvoicesTableSkeleton />}
+      pending={<InvoicesPending />}
       permissions={BILLING_MATTER_READ_PERMISSION}
     >
       {(grant) => <InvoiceListPage grant={grant} workspaceId={workspaceId} />}
@@ -112,8 +124,21 @@ const InvoiceListPage = ({
   const documentType = routeApi.useSearch({
     select: (search) => search.documentType ?? null,
   });
-  const navigate = useNavigate();
-  const [advanceOpen, setAdvanceOpen] = useState(false);
+  const navigate = routeApi.useNavigate();
+  const advanceOpen =
+    routeApi.useSearch({ select: (search) => search.advance }) === "new";
+  const setAdvanceOpen = (open: boolean) =>
+    detached(
+      navigate({
+        to: "/workspaces/$workspaceId/invoices",
+        params: { workspaceId },
+        search: (previous) => ({
+          documentType: previous.documentType,
+          advance: open ? "new" : undefined,
+        }),
+      }),
+      "invoices.new-advance",
+    );
   const changeDocumentType = (next: InvoiceDocumentType | null) =>
     detached(
       navigate({
@@ -124,52 +149,63 @@ const InvoiceListPage = ({
       "invoices.filter-document-type",
     );
 
+  // A page without a single invoice offers the first one in its body, so the
+  // row does not repeat the action.
+  const everyInvoice = queryView(
+    useInfiniteQuery(
+      invoicesInfiniteOptions(grant, {
+        workspaceId,
+        limit: INVOICES_PAGE_SIZE,
+        documentType: null,
+      }),
+    ),
+    {
+      isEmpty: ({ pages }) => pages.every((page) => page.items.length === 0),
+    },
+  );
+
   return (
     <InvoicesShell
       actions={
-        <>
-          <DocumentTypeFilter
-            onChange={changeDocumentType}
-            value={documentType}
-          />
-          <InvoiceExportMenu grant={grant} workspaceId={workspaceId} />
-          {canCreateInvoice && (
-            <Button
-              onClick={() => setAdvanceOpen(true)}
-              size="sm"
-              variant="ghost"
-            >
-              <PlusIcon className="size-4" />
-              {t("billing.invoices.newAdvance")}
-            </Button>
-          )}
-          {canCreateInvoice && (
-            <Button
-              render={
-                <Link
-                  params={{ workspaceId }}
-                  to="/workspaces/$workspaceId/invoices/new"
-                />
-              }
-              size="sm"
-              variant="default"
-            >
-              <PlusIcon className="size-4" />
-              {t("billing.invoices.createInvoice")}
-            </Button>
-          )}
-        </>
-      }
-    >
-      <Suspense fallback={<InvoicesTableSkeleton />}>
-        <InvoicesList
-          createDisabledReason={createDisabledReason}
-          documentType={documentType}
+        <InvoiceExportMenu
+          emphasis="quiet"
           grant={grant}
-          onClearFilter={() => changeDocumentType(null)}
           workspaceId={workspaceId}
         />
-      </Suspense>
+      }
+      create={
+        canCreateInvoice &&
+        everyInvoice.type !== "empty" && (
+          <Button
+            aria-label={t("billing.invoices.createInvoice")}
+            render={
+              <Link
+                params={{ workspaceId }}
+                to="/workspaces/$workspaceId/invoices/new"
+              />
+            }
+            size="sm"
+          >
+            <CollectionCreateContent
+              label={t("billing.invoices.createInvoice")}
+            />
+          </Button>
+        )
+      }
+      viewSwitch={
+        <DocumentTypeFilter
+          onChange={changeDocumentType}
+          value={documentType}
+        />
+      }
+    >
+      <InvoicesBody
+        createDisabledReason={createDisabledReason}
+        documentType={documentType}
+        grant={grant}
+        onClearFilter={() => changeDocumentType(null)}
+        workspaceId={workspaceId}
+      />
       {prefillAccess.type === "granted" && (
         <AdvanceInvoiceDialog
           grant={prefillAccess.grant}
@@ -204,6 +240,7 @@ const DocumentTypeFilter = ({
     >
       <SelectTrigger
         aria-label={t("billing.numberSeries.documentType")}
+        className="w-auto max-w-56 min-w-0"
         size="sm"
       >
         <SelectValue />
@@ -226,72 +263,42 @@ type InvoiceListItem = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoicesInfiniteOptions>["queryFn"]>>
 >["items"][number];
 
-const InvoicesList = ({
-  createDisabledReason,
-  grant,
-  onClearFilter,
-  workspaceId,
-  documentType,
-}: {
+type InvoicesBodyProps = {
   createDisabledReason: string | undefined;
-  onClearFilter: () => void;
-  grant: BillingReadGrant;
-  workspaceId: string;
   documentType: InvoiceDocumentType | null;
-}) => {
+  grant: BillingReadGrant;
+  onClearFilter: () => void;
+  workspaceId: string;
+};
+
+const InvoicesBody = ({ createDisabledReason, ...list }: InvoicesBodyProps) => {
   const t = useTranslations();
   const navigate = useNavigate();
-  const cells: Record<
-    (typeof INVOICE_COLUMNS)[number]["id"],
-    (invoice: InvoiceListItem) => ReactNode
-  > = {
-    invoiceNumber: (invoice) => (
-      <span className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">
-          {invoice.invoiceNumber ?? t("billing.invoices.statuses.draft")}
-        </span>
-        <InvoiceDocumentTypeBadge documentType={invoice.documentType} />
-        {invoice.originalInvoiceNumber !== null && (
-          <span className="text-muted-foreground text-xs">
-            {t("billing.invoices.creditFor", {
-              invoiceNumber: invoice.originalInvoiceNumber,
-            })}
-          </span>
-        )}
-      </span>
-    ),
-    status: (invoice) => (
-      <InvoiceStatusBadge
-        partiallyPaid={isPartiallyPaid(invoice)}
-        settlement={invoice.settlement}
-        status={invoice.status}
-      />
-    ),
-    invoiceDate: (invoice) => invoice.invoiceDate,
-    dueDate: (invoice) => invoice.dueDate ?? "—",
-    totalAmount: (invoice) =>
-      formatCurrencyAmount(invoice.matterShare, invoice.currency),
-    reference: (invoice) => invoice.reference ?? "—",
-  };
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useSuspenseInfiniteQuery(
-      invoicesInfiniteOptions(grant, {
-        workspaceId,
-        limit: INVOICES_PAGE_SIZE,
-        documentType,
-      }),
+  const everyInvoice = useInfiniteQuery(
+    invoicesInfiniteOptions(list.grant, {
+      workspaceId: list.workspaceId,
+      limit: INVOICES_PAGE_SIZE,
+      documentType: null,
+    }),
+  );
+  const { day, today } = useInvoiceDay();
+  const view = queryView(everyInvoice);
+  useQueryViewError(view, "InvoicesBody:query");
+  if (everyInvoice.data === undefined) {
+    return view.type === "pending" ? (
+      <InvoicesBodySkeleton />
+    ) : (
+      <QueryViewFeedback view={view} />
     );
+  }
+  const { data, hasNextPage } = everyInvoice;
   const invoices = data.pages.flatMap((page) => page.items);
 
   if (invoices.length === 0) {
     return (
       <CollectionEmpty
         elsewhere={null}
-        filters={{
-          active: documentType !== null,
-          onClear: onClearFilter,
-          resultsAfterClear: "unknown",
-        }}
+        filters={null}
         layout="page"
         noRecords={
           <EmptyScreen
@@ -303,7 +310,7 @@ const InvoicesList = ({
               detached(
                 navigate({
                   to: "/workspaces/$workspaceId/invoices/new",
-                  params: { workspaceId },
+                  params: { workspaceId: list.workspaceId },
                 }),
                 "invoices.create-first",
               )
@@ -317,7 +324,134 @@ const InvoicesList = ({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <>
+      {today !== null ? (
+        <OutstandingLead
+          invoices={invoices}
+          complete={!hasNextPage}
+          today={today}
+        />
+      ) : (
+        <QueryViewFeedback view={day} />
+      )}
+      <InvoicesList {...list} today={today} />
+    </>
+  );
+};
+
+const InvoicesList = ({
+  grant,
+  onClearFilter,
+  workspaceId,
+  documentType,
+  today,
+}: Omit<InvoicesBodyProps, "createDisabledReason"> & {
+  today: string | null;
+}) => {
+  const t = useTranslations();
+  const navigate = useNavigate();
+  const format = useFormatter();
+  const plainDate = (date: string) =>
+    format.dateTime(plainDateEpoch(date), MEDIUM_DATE);
+  const standingOf = (invoice: InvoiceListItem) => (
+    <InvoiceStatusText
+      overdue={isOverdue(invoice, today)}
+      partiallyPaid={isPartiallyPaid(invoice)}
+      settlement={invoice.settlement}
+      status={invoice.status}
+    />
+  );
+  const cells: Record<
+    (typeof INVOICE_COLUMNS)[number]["id"],
+    (invoice: InvoiceListItem) => ReactNode
+  > = {
+    invoiceNumber: (invoice) => {
+      const quiet = [
+        invoice.documentType === "invoice"
+          ? null
+          : t(INVOICE_DOCUMENT_TYPE_LABELS[invoice.documentType]),
+        invoice.originalInvoiceNumber === null
+          ? null
+          : t("billing.invoices.creditFor", {
+              invoiceNumber: invoice.originalInvoiceNumber,
+            }),
+        invoice.reference,
+      ].filter((label) => label !== null && label !== "");
+      return (
+        <span className="flex flex-col gap-1">
+          {invoice.invoiceNumber === null ? (
+            <span className="text-muted-foreground">
+              {t("billing.invoices.noNumberYet")}
+            </span>
+          ) : (
+            <span className="font-medium">{invoice.invoiceNumber}</span>
+          )}
+          <span className="@xl/collection-toolbar:hidden">
+            {standingOf(invoice)}
+          </span>
+          {quiet.length > 0 && (
+            <span className="text-muted-foreground text-xs">
+              {quiet.join(" · ")}
+            </span>
+          )}
+          {invoice.dueDate !== null && (
+            <span className="text-muted-foreground text-xs @xl/collection-toolbar:hidden">
+              {t("billing.invoiceComposer.dueOn", {
+                date: plainDate(invoice.dueDate),
+              })}
+            </span>
+          )}
+        </span>
+      );
+    },
+    status: standingOf,
+    invoiceDate: (invoice) => plainDate(invoice.invoiceDate),
+    dueDate: (invoice) =>
+      invoice.dueDate === null ? null : plainDate(invoice.dueDate),
+    totalAmount: (invoice) =>
+      formatCurrencyAmount(invoice.matterShare, invoice.currency),
+  };
+  const listed = useInfiniteQuery(
+    invoicesInfiniteOptions(grant, {
+      workspaceId,
+      limit: INVOICES_PAGE_SIZE,
+      documentType,
+    }),
+  );
+  const view = queryView(listed);
+  useQueryViewError(view, "InvoicesList:query");
+  if (listed.data === undefined) {
+    return view.type === "pending" ? (
+      <ListSurface>
+        <InvoicesTableSkeleton />
+      </ListSurface>
+    ) : (
+      <QueryViewFeedback view={view} />
+    );
+  }
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = listed;
+  const invoices = data.pages.flatMap((page) => page.items);
+
+  if (invoices.length === 0) {
+    return (
+      <ListSurface>
+        <CollectionEmpty
+          elsewhere={null}
+          filters={{
+            active: documentType !== null,
+            onClear: onClearFilter,
+            resultsAfterClear: "available",
+          }}
+          layout="page"
+          noRecords={t("workspaces.views.noFilterResults")}
+          search={null}
+        />
+      </ListSurface>
+    );
+  }
+
+  return (
+    <ListSurface>
       <InvoicesTableShell>
         {invoices.map((invoice) => (
           <TableRow
@@ -345,7 +479,7 @@ const InvoicesList = ({
         ))}
       </InvoicesTableShell>
       {hasNextPage && (
-        <div className="flex justify-center">
+        <BillingListFooter>
           <Button
             disabled={isFetchingNextPage}
             disabledReason={t("common.loading")}
@@ -357,8 +491,8 @@ const InvoicesList = ({
           >
             {t("common.loadMore")}
           </Button>
-        </div>
+        </BillingListFooter>
       )}
-    </div>
+    </ListSurface>
   );
 };

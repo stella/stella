@@ -1,4 +1,5 @@
 import type { CatalogueCost, CatalogueSetup } from "@stll/catalogue";
+import type { SkillIconName } from "@stll/ui/skill-icon";
 
 type CatalogueInstallState = "installed" | "available" | "unavailable";
 
@@ -30,12 +31,9 @@ type CommonFields = {
    * need a separate handle here.
    */
   installedSkillId: string | null;
-  /**
-   * Skill id that can be sent as chat active-skill context. This can
-   * be present when `installedSkillId` is null, because members can
-   * chat with enabled team skills without receiving an edit/delete
-   * handle for them.
-   */
+  /** Editors can open the skill without permission to uninstall it. */
+  editableSkillId: string | null;
+  /** Chat availability is independent of permission to edit or uninstall. */
   chatSkillId: string | null;
   installedConnectorSlug: string | null;
   /**
@@ -58,6 +56,10 @@ type CommonFields = {
    * visible and usable only there.
    */
   binding: "matter" | "client" | null;
+  /** Set for a skill written or imported here, null for one from stella. */
+  ownSkill: { published: boolean } | null;
+  /** The icon a skill is shown with; null for any other tool. */
+  skillIcon: SkillIconName | null;
 };
 
 export type CatalogueSkill = CommonFields & {
@@ -109,3 +111,10 @@ export const isEffectivelyInstalled = (
   }
   return true;
 };
+
+export const getEditableSkillId = (
+  entry: CatalogueDisplayEntry,
+): string | null =>
+  entry.kind === "skill" && isEffectivelyInstalled(entry)
+    ? entry.editableSkillId
+    : null;

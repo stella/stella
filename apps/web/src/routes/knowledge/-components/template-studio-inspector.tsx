@@ -56,7 +56,10 @@ import type {
   InspectorRailIconProps,
   InspectorViewRenderProps,
 } from "@/components/inspector/view-registry";
-import { registerInspectorView } from "@/components/inspector/view-registry";
+import {
+  INSPECTOR_VIEW_AUDIENCE,
+  registerInspectorView,
+} from "@/components/inspector/view-registry";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   TemplateForm,
@@ -196,11 +199,16 @@ function TemplateStudioInspectorView({
   const commitRename = async () => {
     const next = rename.value.trim();
     setRename({ active: false, value: "" });
-    if (!next || next === name) {
+    if (!studio || !next || next === name) {
       return;
     }
     const renamed = await Result.tryPromise(
-      async () => await updateTemplate({ templateId, patch: { name: next } }),
+      async () =>
+        await updateTemplate({
+          templateId,
+          version: studio.getState().version,
+          patch: { name: next },
+        }),
     );
     if (renamed.isErr()) {
       notifyUserError(renamed.error.cause, t("templates.renameFailed"));
@@ -1235,6 +1243,7 @@ const TemplateStudioRailIcon = (
 ) => <LayoutTemplateIcon size={SIDE_RAIL_TAB_ICON_SIZE_PX} />;
 
 registerInspectorView<TemplateStudioPayload>({
+  audience: INSPECTOR_VIEW_AUDIENCE.member,
   railIcon: TemplateStudioRailIcon,
   render: TemplateStudioInspectorView,
   type: TEMPLATE_STUDIO_VIEW,
@@ -1457,6 +1466,7 @@ export const ClauseDriftPopover = ({
  *  toward or away from this template. Its own tab because the guidance matters
  *  to agents picking a template, not just to the author drafting one. */
 const TemplateGuidanceFacet = ({ templateId }: { templateId: string }) => {
+  const version = useTemplateStudioState((state) => state.version);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const detailDataQuery = useQuery(
     templateDetailOptions(activeOrganizationId, templateId),
@@ -1480,6 +1490,9 @@ const TemplateGuidanceFacet = ({ templateId }: { templateId: string }) => {
     <>
       <QueryViewFeedback view={detailDataView} />
       <GuidanceFields
+        updatedAt={detail.updatedAt}
+        refresh={detailDataQuery.refetch}
+        version={version}
         key={templateId}
         templateId={templateId}
         whenNotToUse={detail.whenNotToUse}

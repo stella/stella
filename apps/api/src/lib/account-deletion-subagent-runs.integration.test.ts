@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray, TransactionRollbackError } from "drizzle-orm";
 
@@ -12,7 +13,8 @@ import {
   deleteUserFiles,
 } from "@/api/lib/account-deletion-steps";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { heldMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
+import { retainedMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
+import { openAccountDeletion } from "@/api/tests/helpers/account-deletion";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -134,25 +136,22 @@ const deleteMemberChats = async ({
       // The fixture must reach the fault: every seeded run exists first.
       expect(await selectRemaining()).toHaveLength(seeded.length);
 
-      const retainedWorkspaceIds = await heldMatterIdsForAccount({
+      const account = {
         tx: testTransaction(tx),
         organizationIds: [ids.orgA],
         userId: ids.userA1,
-      });
+      };
+      await openAccountDeletion(account);
+      const erased = { tx: account.tx, currentUserId: account.userId };
       // Account deletion removes the files a thread holds before the thread.
-      await deleteUserFiles({
-        tx: testTransaction(tx),
-        currentUserId: ids.userA1,
-        retainedWorkspaceIds,
-        s3KeysToDelete: [],
-      });
-      await deleteChatThreadsAndFileLinks({
-        tx: testTransaction(tx),
-        currentUserId: ids.userA1,
-        retainedWorkspaceIds,
-      });
+      await deleteUserFiles({ ...erased, s3KeysToDelete: [] });
+      await deleteChatThreadsAndFileLinks(erased);
 
-      outcome.retainedWorkspaceIds = retainedWorkspaceIds;
+      const retained = await retainedMatterIdsForAccount(account);
+      outcome.retainedWorkspaceIds =
+        retained.type === "read"
+          ? retained.workspaceIds
+          : panic("The deletion holds every fence");
       outcome.remaining = (await selectRemaining()).toSorted();
       outcome.keptThreads = (
         await tx

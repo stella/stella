@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
+import { decisionResolveResponseSchema } from "@stll/api-contract/legal-resolve";
 
 import {
   CASE_LAW_PANEL_PROJECTION,
@@ -84,7 +84,7 @@ export const APP_SEARCH_SCHEMA = v.union([
     ),
   }),
 ]);
-export const APP_RESOLVE_SCHEMA = legalResolveResponseSchema;
+export const APP_RESOLVE_SCHEMA = decisionResolveResponseSchema;
 
 export { CASE_LAW_COURT_CATALOG_PROJECTION as APP_COURT_CATALOG_SCHEMA } from "../lib/chat/case-law-court-catalog-projection";
 

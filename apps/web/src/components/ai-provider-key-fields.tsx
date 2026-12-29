@@ -11,13 +11,15 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
+  asksForKey,
+  canKeepSavedKey,
   createProviderCredentialDraft,
-  isProviderValue,
+  needsKeyRetyped,
+  withSavedKey,
 } from "@/components/ai-config-role-models.logic";
-import type {
-  ProviderCredentialDraft,
-  ProviderValue,
-} from "@/components/ai-config-role-models.logic";
+import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import { isProviderValue } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import { SecretInput } from "@/components/secret-input";
 import { useProviderLabel } from "@/components/use-provider-label";
 
@@ -35,8 +37,8 @@ const API_KEY_PLACEHOLDER = {
 type AIProviderKeyFieldsProps = {
   disabled?: boolean;
   draft: ProviderCredentialDraft;
-  /** The provider turned the key down. */
-  isRefused?: boolean;
+  /** The element that says why the provider turned the key down, if it did. */
+  refusalId?: string | undefined;
   onChange: (draft: ProviderCredentialDraft) => void;
   /** The providers to pick from, the draft's own among them. */
   options: readonly ProviderValue[];
@@ -47,7 +49,7 @@ type AIProviderKeyFieldsProps = {
 export const AIProviderKeyFields = ({
   disabled = false,
   draft,
-  isRefused = false,
+  refusalId,
   onChange,
   options,
 }: AIProviderKeyFieldsProps) => {
@@ -88,29 +90,45 @@ export const AIProviderKeyFields = ({
       </Select>
 
       <div className="min-w-0">
-        {draft.replacingKey || !hasSavedKey ? (
-          <SecretInput
-            aria-invalid={isRefused}
-            aria-label={
-              hasSavedKey ? t("aiConfig.newApiKey") : t("aiConfig.apiKey")
-            }
-            autoComplete="off"
-            disabled={disabled}
-            disabledReason={tCommon("saving")}
-            onChange={(event) =>
-              onChange({
-                ...draft,
-                apiKey: event.target.value,
-                replacingKey: true,
-              })
-            }
-            placeholder={
-              hasSavedKey
-                ? t("aiConfig.newApiKey")
-                : API_KEY_PLACEHOLDER[draft.provider]
-            }
-            value={draft.apiKey}
-          />
+        {asksForKey(draft) || !hasSavedKey ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <SecretInput
+              aria-describedby={refusalId}
+              aria-invalid={refusalId !== undefined || needsKeyRetyped(draft)}
+              aria-label={
+                hasSavedKey ? t("aiConfig.newApiKey") : t("aiConfig.apiKey")
+              }
+              autoComplete="off"
+              disabled={disabled}
+              disabledReason={tCommon("saving")}
+              onChange={(event) =>
+                onChange({
+                  ...draft,
+                  apiKey: event.target.value,
+                  replacingKey: true,
+                  keyEntry: undefined,
+                })
+              }
+              placeholder={
+                hasSavedKey
+                  ? t("aiConfig.newApiKey")
+                  : API_KEY_PLACEHOLDER[draft.provider]
+              }
+              value={draft.apiKey}
+            />
+            {canKeepSavedKey(draft) && (
+              <Button
+                disabled={disabled}
+                disabledReason={tCommon("saving")}
+                onClick={() => onChange(withSavedKey(draft))}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                {tCommon("cancel")}
+              </Button>
+            )}
+          </div>
         ) : (
           <div className="flex min-w-0 items-center gap-2">
             <TruncatedText className="bg-muted text-muted-foreground flex-1 rounded-sm border px-2 py-1 font-mono text-xs">

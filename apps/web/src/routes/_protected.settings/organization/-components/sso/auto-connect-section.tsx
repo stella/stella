@@ -9,30 +9,18 @@ import {
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  AUTO_CONNECT_ISSUER_ORIGINS,
-  type OrganizationAutoConnectIssuer,
-} from "@stll/api-contract/auto-connect";
+import type { OrganizationAutoConnectIssuer } from "@stll/api-contract/auto-connect";
 import { Button } from "@stll/ui/button";
+import { Collapsible, CollapsiblePanel } from "@stll/ui/collapsible";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import { Form } from "@stll/ui/form";
+import { Heading } from "@stll/ui/heading";
 import { Input } from "@stll/ui/input";
-import {
-  List,
-  ListGroup,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupHeading,
-  ListGroupTitle,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemTitle,
-} from "@stll/ui/list";
+import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
+import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   fetchOrgAutoConnectSettings,
@@ -45,13 +33,12 @@ import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
-
-import { CopyValueField } from "./sso-shared";
+import { SettingsFoldTrigger } from "@/routes/_protected.settings/-components/settings-fold";
+import { CopyActionSlot } from "@/routes/_protected.settings/organization/-components/organization/copy-control-face.pending";
+import { IdentifierRow } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 
 /** The query the auto-connect section reads and its mutations refresh. */
 const AUTO_CONNECT_SETTINGS_QUERY_KEY = ["org-auto-connect-settings"] as const;
-
-const ISSUER_PLACEHOLDER = `${AUTO_CONNECT_ISSUER_ORIGINS[0]}/issuers/…`;
 
 /**
  * The auto-connect settings read. The SSO page starts it beside its own
@@ -92,33 +79,51 @@ export const AutoConnectSection = ({
   const view = queryView(settingsQuery);
 
   return (
-    <ListGroup>
-      <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitle>
-            {t("settings.organization.autoConnect.title")}
-          </ListGroupTitle>
-          <ListGroupDescription>
-            {t("settings.organization.autoConnect.description")}
-          </ListGroupDescription>
-        </ListGroupHeading>
-      </ListGroupHeader>
-      {view.type === "items" ? (
-        <div className="flex flex-col gap-4">
-          <p className="bg-muted/40 text-foreground rounded-lg p-4 text-sm">
-            {t("settings.organization.autoConnect.warning")}
-          </p>
-          <CopyValueField
-            label={t("settings.organization.autoConnect.tenantId")}
-            value={view.items.tenantId}
+    <>
+      <section className="flex flex-col gap-2">
+        <Heading className="mx-1" level={2} variant="section">
+          {t("settings.organization.autoConnect.separateAccess")}
+        </Heading>
+        <Collapsible>
+          <SettingsFoldTrigger
+            label={t("settings.organization.autoConnect.title")}
           />
-          <TrustedIssuers issuers={view.items.issuers} onChanged={invalidate} />
-          <TrustIssuer onChanged={invalidate} />
-        </div>
-      ) : (
-        <QueryViewFeedback view={view} />
+          <CollapsiblePanel hiddenUntilFound>
+            {view.type === "items" ? (
+              <ul className="divide-y">
+                <SettingsPanel>
+                  <p className="text-sm">
+                    {t("settings.organization.autoConnect.warning")}
+                  </p>
+                  <p className="text-muted-foreground mt-2 text-sm">
+                    {t("settings.organization.autoConnect.description")}
+                  </p>
+                </SettingsPanel>
+                <IdentifierRow
+                  action={
+                    <CopyActionSlot>
+                      <CopyControl
+                        labelWidth="shown"
+                        size="sm"
+                        text={view.items.tenantId}
+                        variant="ghost"
+                      />
+                    </CopyActionSlot>
+                  }
+                  title={t("settings.organization.autoConnect.tenantId")}
+                  value={view.items.tenantId}
+                />
+                <TrustIssuer onChanged={invalidate} />
+              </ul>
+            ) : null}
+          </CollapsiblePanel>
+        </Collapsible>
+        {view.type !== "items" && <QueryViewFeedback view={view} />}
+      </section>
+      {view.type === "items" && (
+        <TrustedIssuers issuers={view.items.issuers} onChanged={invalidate} />
       )}
-    </ListGroup>
+    </>
   );
 };
 
@@ -167,42 +172,35 @@ const TrustedIssuers = ({
 
   return (
     <>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-foreground text-sm font-medium">
-          {t("settings.organization.autoConnect.listTitle")}
-        </span>
-        <List>
-          {issuers.map((issuer) => (
-            <ListItem key={issuer.id}>
-              <ListItemContent>
-                <ListItemTitle dir="ltr">{issuer.issuer}</ListItemTitle>
-                <ListItemDescription>
-                  {issuer.createdByName === null
-                    ? t("settings.organization.autoConnect.addedOn", {
-                        date: formatFullTimestamp(issuer.createdAt),
-                      })
-                    : t("settings.organization.autoConnect.addedByOn", {
-                        name: issuer.createdByName,
-                        date: formatFullTimestamp(issuer.createdAt),
-                      })}
-                </ListItemDescription>
-              </ListItemContent>
-              <ListItemActions>
-                <Button
-                  disabled={removeMutation.isPending}
-                  disabledReason={t("common.deleting")}
-                  onClick={() => setPendingRemove(issuer)}
-                  size="sm"
-                  type="button"
-                  variant="muted-destructive"
-                >
-                  {t("common.remove")}
-                </Button>
-              </ListItemActions>
-            </ListItem>
-          ))}
-        </List>
-      </div>
+      <SettingsSection title={t("settings.organization.autoConnect.listTitle")}>
+        {issuers.map((issuer) => (
+          <SettingsRow
+            description={
+              issuer.createdByName === null
+                ? t("settings.organization.autoConnect.addedOn", {
+                    date: formatFullTimestamp(issuer.createdAt),
+                  })
+                : t("settings.organization.autoConnect.addedByOn", {
+                    name: issuer.createdByName,
+                    date: formatFullTimestamp(issuer.createdAt),
+                  })
+            }
+            key={issuer.id}
+            title={issuer.issuer}
+          >
+            <Button
+              disabled={removeMutation.isPending}
+              disabledReason={t("common.deleting")}
+              onClick={() => setPendingRemove(issuer)}
+              size="sm"
+              type="button"
+              variant="muted-destructive"
+            >
+              {t("common.remove")}
+            </Button>
+          </SettingsRow>
+        ))}
+      </SettingsSection>
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={pendingIssuer}
@@ -264,37 +262,37 @@ const TrustIssuer = ({ onChanged }: { onChanged: () => Promise<void> }) => {
 
   const trimmed = draft.text.trim();
   return (
-    <Form
-      density="compact"
-      layout="inline"
-      onSubmit={(event) => {
-        event.preventDefault();
-        draft.save();
-      }}
-    >
-      <Input
-        aria-label={t("settings.organization.autoConnect.issuerLabel")}
-        autoComplete="off"
-        className="min-w-64 flex-1"
-        dir="ltr"
-        onChange={(event) => draft.edit(event.target.value)}
-        placeholder={ISSUER_PLACEHOLDER}
-        type="url"
-        value={draft.text}
-      />
-      <Button
-        disabled={draft.saving || trimmed === ""}
-        disabledReason={
-          draft.saving
-            ? t("common.loading")
-            : t("errors.apiCodes.validationRequired")
-        }
-        loading={draft.saving}
-        type="submit"
-        variant="outline"
+    <SettingsPanel>
+      <Form
+        density="compact"
+        layout="inline"
+        onSubmit={(event) => {
+          event.preventDefault();
+          draft.save();
+        }}
       >
-        {t("settings.organization.autoConnect.add")}
-      </Button>
-    </Form>
+        <Input
+          aria-label={t("settings.organization.autoConnect.issuerLabel")}
+          autoComplete="off"
+          className="min-w-40 flex-1"
+          dir="ltr"
+          onChange={(event) => draft.edit(event.target.value)}
+          placeholder={t("settings.organization.autoConnect.issuerLabel")}
+          type="url"
+          value={draft.text}
+        />
+        {(draft.saving || trimmed !== "") && (
+          <Button
+            disabled={draft.saving}
+            disabledReason={t("common.loading")}
+            loading={draft.saving}
+            type="submit"
+            variant="outline"
+          >
+            {t("settings.organization.autoConnect.add")}
+          </Button>
+        )}
+      </Form>
+    </SettingsPanel>
   );
 };

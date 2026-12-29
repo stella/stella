@@ -38,13 +38,19 @@
     "statedInFile": "A fájlban szereplő adatok szerint"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "A(z) {provider} számlázási problémát jelez. Ellenőrizze a szolgáltatónál az egyenleget és a fizetési adatokat, majd próbálja újra.",
+      "key": "A(z) {provider} nem fogadja el az API-kulcsot. Cserélje ki az AI-beállításokban.",
+      "openAICompatible": "OpenAI-kompatibilis szerver",
+      "whereToChange": "Az AI-beállításokat a stella webes felületén módosíthatja."
+    },
     "alreadyAnswered": "Erre már válaszoltak.",
     "answerAwaitingInput": "Ez a válasz az Ön közreműködésére vár.",
     "answerFailed": "A választ nem sikerült befejezni.",
     "answerSendFailed": "A választ nem sikerült elküldeni. Próbálja újra.",
     "answerStopped": "Leállítva.",
     "answerWorking": "Dolgozom…",
-    "approvalAllowInConversation": "Engedélyezés ebben a beszélgetésben",
+    "approvalAllowInConversation": "Engedélyezés ebben a csevegésben",
     "approvalAllowOnce": "Engedélyezés egyszer",
     "approvalAlwaysAllow": "Mindig engedélyezés",
     "approvalBrowserNote": "Engedélyezés után a számítógépe böngészőjében fut, a stella bővítményen keresztül.",
@@ -54,6 +60,23 @@
     "attachment": "Melléklet",
     "attachmentReading": "Előkészítés…",
     "attachmentUploading": "Feltöltés…",
+    "background": {
+      "running": "{count, plural, one {# háttérfeladat fut} other {# háttérfeladat fut}}",
+      "stopFailed": "{count, plural, one {# háttérfeladatot nem sikerült leállítani} other {# háttérfeladatot nem sikerült leállítani}}",
+      "stopping": "{count, plural, one {# háttérfeladat leállítása…} other {# háttérfeladat leállítása…}}",
+      "undelivered": "A számítógépe kapcsolata megszakadt, mielőtt megerősítette volna a leállítást. {count, plural, one {Lehet, hogy ott még fut # háttérfeladat.} other {Lehet, hogy ott még fut # háttérfeladat.}}"
+    },
+    "comments": {
+      "cannotOpenYet": "{names}: még nincs hozzáférés ehhez a csevegéshez.",
+      "earlierVersion": "Megjegyzések a válasz egy korábbi verziójához",
+      "mentionNotReader": "Csak az említhető meg, aki már meg tudja nyitni ezt a csevegést. Törölje a nevet, majd próbálja újra.",
+      "messageGone": "Ez az üzenet már nincs a csevegésben.",
+      "notSharedYet": "Még nincs megosztva",
+      "onlyPeople": "Ezt csak emberek látják.",
+      "reply": "Válasz",
+      "shareAndComment": "Megosztás megtekintésre és hozzászólás",
+      "shareExplained": "Megosztáskor a teljes csevegés láthatóvá válik, a későbbi üzenetek is. Az AI ezután itt nem használja az Ön személyes memóriáját és összekötőit."
+    },
     "composerMenu": "Mellékletek és eszközök menüjének megnyitása",
     "composerPlaceholder": "Kérdezze a stella alkalmazást",
     "dictate": "Diktálás",
@@ -121,19 +144,20 @@
       "refusedTargetMissing": "Ez az üzenet már nincs a csevegésben, ezért nem szerkeszthető.",
       "title": "Üzenet szerkesztése"
     },
-    "elsewhereBrowser": "Ez a lépés a számítógépe böngészőjében fut, a stella bővítményen keresztül. A befejezéshez nyissa meg ott ezt a beszélgetést a stella alkalmazásban.",
+    "elsewhereBrowser": "Ez a lépés a számítógépe böngészőjében fut, a stella bővítményen keresztül. A befejezéshez nyissa meg ott ezt a csevegést a stella alkalmazásban.",
     "elsewhereComputer": "Ez a lépés egy olyan futtatásból származik a számítógépén, amely már véget ért, ezért nem lehet rá válaszolni. Állítsa le, majd küldjön új üzenetet.",
     "elsewhereConnector": "Ez a lépés egy alkalmazást kapcsol össze. Biztonsági okból az alkalmazásokat a számítógépen, a stella alkalmazásban lehet összekapcsolni, nem a mobilalkalmazásban.",
-    "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a beszélgetést.",
+    "elsewhereReview": "Ellenőrizze a javasolt módosításokat a dokumentumszerkesztőben. Ezután térjen vissza ide, és frissítse a csevegést.",
     "elsewhereSecret": "Ehhez a lépéshez kulcs kell. Biztonsági okból a kulcsokat a számítógépen, a stella alkalmazásban lehet hozzáadni, nem a mobilalkalmazásban.",
-    "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a beszélgetést, vagy nyissa meg a böngészőben.",
-    "emptyTitle": "Még nincsenek beszélgetések",
+    "elsewhereUnreadable": "Az alkalmazás nem tudta betölteni a következő lépést. A folytatáshoz frissítse a csevegést, vagy nyissa meg a böngészőben.",
+    "emptyDescription": "Kérdezzen az ügyeiről és dokumentumairól, és később térjen vissza bármelyik válaszhoz.",
     "failure": {
       "aiDeadlineExceeded": "Az AI nem válaszolt időben. Próbálja újra egy pillanat múlva.",
       "aiOutputInvalid": "Az AI válasza váratlan formátumú volt. Próbálja újra.",
       "aiOutputModerated": "Az AI-szolgáltató moderálta a kimenetet. Fogalmazza át a kérést, vagy válasszon másik modellt.",
       "aiPromptBlocked": "Az AI-szolgáltató letiltotta ezt a kérést. Fogalmazza át, vagy válasszon másik modellt.",
       "aiUnknown": "Az AI-kérés sikertelen volt. Próbálja újra.",
+      "errorAccessEnded": "Megszűnt a hozzáférése a csevegés egyik ügyéhez vagy a számítógépén futó ügynökökhöz, ezért az ügynök leállt. Ha továbbra is szüksége van rá, forduljon egy rendszergazdához.",
       "errorActionsUnchecked": "A számítógépén futó kódoló ügynök nem tudta ellenőrizni néhány műveletét, ezért azok nem futottak le. Válasszon másik lehetőséget az Engedélyek menüben, hogy rákérdezzen ezekre, majd küldje el újra.",
       "errorFailed": "A számítógépén futó ügynök indoklás nélkül befejezte ezt a választ. Próbálja újra.",
       "errorFolderUnavailable": "A csevegéshez csatolt mappa nem érhető el a számítógépén. Ellenőrizze a stella desktopban, majd küldje el újra.",
@@ -154,7 +178,7 @@
       "refusalNoComputer": "Egyik számítógépe sem csatlakozik.",
       "refusalPermissionUnavailable": "A számítógépén futó kódoló ügynök nem futhat ezekkel az engedélyekkel. Válasszon másik lehetőséget az Engedélyek menüben.",
       "refusalReasoningEffortUnavailable": "A számítógépén futó kódoló ügynök nem kínálja ezt a gondolkodási szintet a modellhez. Válasszon másikat a Gondolkodási szint menüben.",
-      "refusalTooLarge": "Ez a beszélgetés túl hosszú ahhoz, hogy átadja a számítógépének. Kezdjen új csevegést, hogy ott futtassa.",
+      "refusalTooLarge": "Ez a csevegés túl hosszú ahhoz, hogy átadja a számítógépének. Kezdjen új csevegést, hogy ott futtassa.",
       "sendErrorEmptyCompletion": "Az AI üres választ adott. Próbálja újra, vagy fogalmazza át az üzenetet.",
       "sendErrorLoopDetected": "Az AI-válasz túl sokszor ismétlődött. Próbálja újra szűkebb kéréssel.",
       "sendErrorModelUnavailable": "A beállított AI-modell már nem érhető el. Kérje meg a munkaterület adminisztrátorát, hogy frissítse a modellt a szervezet beállításaiban.",
@@ -169,17 +193,17 @@
     "grantFailed": "Az engedélyt nem sikerült menteni. Próbálja újra.",
     "greeting": "Min szeretne dolgozni?",
     "greetingSubtitle": "Kezdje egy üggyel, dokumentummal vagy egyszerű kérdéssel.",
-    "historyTrimmed": "A korábbi üzeneteket nem sikerült összefoglalni, ezért ez a válasz csak a beszélgetés legutóbbi részét veszi figyelembe.",
+    "historyTrimmed": "A korábbi üzeneteket nem sikerült összefoglalni, ezért ez a válasz csak a csevegés legutóbbi részét veszi figyelembe.",
     "inputEmpty": "Üres",
     "inputRequest": "Bemenet",
     "limitReminderFailed": "A módosítást nem sikerült menteni. Próbálja újra.",
-    "loadFailed": "A beszélgetéseit nem sikerült betölteni.",
+    "loadFailed": "A csevegéseit nem sikerült betölteni.",
     "loadMoreFailed": "Továbbiak betöltése",
     "loadOlderFailed": "Korábbi üzenetek betöltése",
     "localRun": {
       "approvalAgentRemembers": "A számítógépén futó ügynök dönti el, mit jegyez meg ebből a válaszból.",
       "approvalAlsoAllows": "Az engedélyezéssel ezt is engedélyezi:",
-      "approvalAlsoAllowsInConversation": "A beszélgetésre szóló engedélyezéssel további kérdés nélkül ezt is engedélyezi:",
+      "approvalAlsoAllowsInConversation": "A csevegésre szóló engedélyezéssel további kérdés nélkül ezt is engedélyezi:",
       "approvalChangeAdd": "Fájl létrehozása",
       "approvalChangeDelete": "Fájl törlése",
       "approvalChangeMove": "Fájl áthelyezése",
@@ -218,12 +242,13 @@
         "retrying": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik.",
         "retryingAttempt": "A modell nem válaszol. A számítógépén futó kódoló ügynök újra próbálkozik ({attempt, number}/{maxAttempts, number}. próbálkozás).",
         "signInEnding": "A számítógépén futó kódoló ügynök {from} és {until} között újbóli bejelentkezést fog kérni. Jelentkezzen be előtte a stella desktopban.",
+        "silent": "A számítógépén futó kódoló ügynök egy ideje nem küldött semmit. Lehet, hogy még dolgozik.",
         "skillsUnavailable": "Az Ön készségeit nem sikerült betölteni ehhez az üzenethez, ezért az ügynök nélkülük dolgozott."
       },
       "output": {
         "arriving": "Még érkezik arról a számítógépről, amelyen a lépés futott",
         "command": "Kimenet",
-        "conversation": "Az alügynök beszélgetése",
+        "conversation": "Az alügynök csevegése",
         "conversationPrompt": "Feladat",
         "conversationReport": "Jelentés",
         "cut": "Az első {kept} látható, összesen {total}",
@@ -246,6 +271,13 @@
         "withdrawn": "Már nincs rá szükség: az ügynök e lépés nélkül folytatta."
       },
       "sessionNotResumed": "A számítógépén futó kódoló ügynök nem tudta onnan folytatni, ahol abbahagyta, ezért a csevegés üzeneteiből dolgozott tovább.",
+      "stateLimitUntil": "Korlát elérve eddig: {time}",
+      "stateNeedsLogin": "Bejelentkezés szükséges",
+      "stateNotInstalled": "Nincs telepítve",
+      "stateOffline": "A számítógép offline",
+      "stateOrganizationOff": "A szervezete kikapcsolta",
+      "stateUnavailable": "Jelenleg nem érhető el",
+      "stateUnsupported": "Ez a verzió nem támogatott",
       "status": {
         "failed": "Sikertelen",
         "interrupted": "Leállítva",
@@ -266,19 +298,19 @@
     },
     "lookupCount": "{count, plural, one {# lekérdezés} other {# lekérdezés}}",
     "markRead": "Olvasott",
-    "markReadFailed": "A beszélgetést nem sikerült olvasottként megjelölni.",
+    "markReadFailed": "A csevegést nem sikerült olvasottként megjelölni.",
     "markUnread": "Olvasatlan",
-    "markUnreadFailed": "A beszélgetést nem sikerült olvasatlanként megjelölni.",
+    "markUnreadFailed": "A csevegést nem sikerült olvasatlanként megjelölni.",
     "maxAttachmentsReached": "Üzenetenként legfeljebb {count} fájl",
-    "newChat": "Új beszélgetés",
+    "newChat": "Új csevegés",
     "noMatchesDescription": "Egyik csevegés címe vagy ügy sem tartalmazza ezt: „{search}”.",
     "noMatchesTitle": "Nincs egyező csevegés",
-    "openChatWeb": "Beszélgetés megnyitása böngészőben",
-    "pickDescription": "Válasszon szálat a listából, vagy kezdjen újat a + gombbal.",
+    "openChatWeb": "Csevegés megnyitása böngészőben",
+    "pickDescription": "Válasszon csevegést a listából, vagy kezdjen újat a + gombbal.",
     "pickFailed": "A fájlválasztót nem sikerült megnyitni. Próbálja újra.",
-    "pickTitle": "Válasszon beszélgetést",
+    "pickTitle": "Válasszon csevegést",
     "pin": "Rögzítés",
-    "pinFailed": "A beszélgetést nem sikerült rögzíteni.",
+    "pinFailed": "A csevegést nem sikerült rögzíteni.",
     "processSummary": {
       "changesSaved": "{count, plural, one {# mentett módosítás} other {# mentett módosítás}}",
       "checkedRegisters": "Nyilvános nyilvántartások ellenőrizve",
@@ -293,15 +325,20 @@
       "searchedWeb": "Internet átkeresve",
       "sourcesChecked": "{count, plural, one {# ellenőrzött forrás} other {# ellenőrzött forrás}}"
     },
+    "questionChooseOrWrite": "Válasszon egy választ, vagy írja le a sajátját.",
     "questionChooseSeveral": "Jelölje be az összes megfelelőt",
+    "questionContinue": "Folytatás",
     "questionDismiss": "Elvetés és leállítás",
+    "questionMyAnswer": "Saját válasz",
     "questionOwnWords": "Saját válasz",
+    "questionPickFirst": "Válasszon egy választ.",
     "questionPlaceholder": "Az Ön válasza",
     "questionReplyPlaceholder": "Válaszoljon, vagy válasszon a fenti lehetőségek közül",
     "questionSecretPlaceholder": "Az Ön válasza rejtve marad",
     "questionSelectAll": "Összes kijelölése",
     "questionShowOptions": "Lehetőségek megjelenítése",
     "questionTitle": "Pontosítás kérése",
+    "questionWriteFirst": "Először írja be a válaszát.",
     "queue": {
       "actions": "A sorban álló üzenet műveletei",
       "attachments": "{count, plural, one {# melléklet} other {# melléklet}}",
@@ -309,6 +346,7 @@
       "edit": "Szerkesztés",
       "held": {
         "computer-away": "Várakozás a számítógépére: a sorban álló üzenetek elmennek, amint csatlakozik.",
+        "computer_away_expired": "Nem lett elküldve: a számítógépe 3 napon belül nem csatlakozott. Folytassa a sort az újrapróbálkozáshoz.",
         "member": "A sor szüneteltetve.",
         "send-refused": "A sor szüneteltetve: az első üzenetet nem sikerült elküldeni. Szerkessze vagy távolítsa el, majd folytassa.",
         "turn-failed": "A sor szüneteltetve: az utolsó válasz sikertelen volt. Folytassa a következő üzenet elküldéséhez.",
@@ -319,6 +357,7 @@
       "moveUp": "Mozgatás fel",
       "noLongerQueued": "Ez az üzenet már nincs a sorban.",
       "notSent": "Nem sikerült elküldeni",
+      "notSentComputerAway": "Nem lett elküldve: a számítógépe 3 napon belül nem csatlakozott. Az újrapróbálkozáshoz válassza a „Küldés most” lehetőséget.",
       "notice": "Sorba állítva – a jelenlegi válasz befejeztével küldjük el",
       "pause": "Sor szüneteltetése",
       "prompt": "Küldés, amikor az ügynök végzett",
@@ -329,10 +368,10 @@
       "sendNow": "Küldés most"
     },
     "reasoning": "Érvelés",
-    "refreshChat": "Beszélgetés frissítése",
+    "refreshChat": "Csevegés frissítése",
     "removeAttachment": "{name} eltávolítása",
     "replyKept": {
-      "answerUnconfirmed": "Lehet, hogy a válasza megérkezett. Mielőtt újra elküldi, nézze meg a beszélgetést.",
+      "answerUnconfirmed": "Lehet, hogy a válasza megérkezett. Mielőtt újra elküldi, nézze meg a csevegést.",
       "notSent": "A válasza nem lett elküldve. Próbálja újra.",
       "partialNotTaken": "A stella desktop ezen verziója csak az összes kérdésre adott választ fogadja el egyszerre. Frissítse a stella desktopot, vagy válaszoljon a kártya minden kérdésére.",
       "questionClosed": "Ez a kérdés már nincs nyitva, ezért a válasza nem lett elküldve.",
@@ -344,9 +383,17 @@
     "runBanner": {
       "finished": "Befejeződött",
       "needsYou": "Önre vár",
-      "openHint": "Megnyitja a beszélgetést"
+      "openHint": "Megnyitja a csevegést"
     },
-    "runsLoadFailed": "Nem sikerült ellenőrizni, mely beszélgetések várnak Önre.",
+    "runOn": {
+      "checkFailed": "Nem sikerült ellenőrizni a számítógépét",
+      "chipLabel": "Futás helye: {place}",
+      "cloud": "Felhő",
+      "localPlace": "Az Ön számítógépe, {harness}",
+      "startedInCloud": "Ez az új csevegés a felhőben indult, mert a(z) {harness} nem érhető el a számítógépén ({state})",
+      "startedInCloudCheckFailed": "Ez az új csevegés a felhőben indult, mert nem sikerült ellenőrizni a számítógépét"
+    },
+    "runsLoadFailed": "Nem sikerült ellenőrizni, mely csevegések várnak Önre.",
     "scanDocument": "Dokumentum szkennelése",
     "search": "Csevegések keresése",
     "secretAnswer": "Rejtett válasz",
@@ -362,14 +409,20 @@
     },
     "send": "Küldés",
     "sendFailed": "Az üzenetet nem sikerült elküldeni. Próbálja újra.",
-    "sendFileNotAnonymizable": "Ez a beszélgetés anonimizált, és a stella nem tudta anonimizálni az egyik fájlt, ezért semmi sem lett elküldve. Távolítsa el a fájlt, és próbálja újra.",
+    "sendFileNotAnonymizable": "Ez a csevegés anonimizált, és a stella nem tudta anonimizálni az egyik fájlt, ezért semmi sem lett elküldve. Távolítsa el a fájlt, és próbálja újra.",
     "sendFileRefused": "Egy fájlt nem sikerült elküldeni, ezért az üzenet nem lett elküldve. Távolítsa el a fájlt, és próbálja újra.",
-    "sendLocalRunNotAnonymizable": "Ez a beszélgetés anonimizált, a számítógépén futó kódoló ügynök pedig a dokumentumait eredeti formájukban olvassa, ezért semmi sem lett elküldve neki.",
+    "sendLocalRunNotAnonymizable": "Ez a csevegés anonimizált, a számítógépén futó kódoló ügynök pedig a dokumentumait eredeti formájukban olvassa, ezért semmi sem lett elküldve neki.",
     "sendWithoutAnonymization": "Küldés anonimizálás nélkül",
     "share": {
+      "addPeople": "Személyek hozzáadása",
       "addPerson": "Kolléga hozzáadása",
       "answering": "válasz neki: {name}",
+      "confirmAllMatters": "Aki most vagy később hozzáfér a csevegésben használt összes ügyhöz, minden üzenetet elolvashat, a korábbiakat is.",
+      "confirmAllMattersCowork": "Aki most vagy később hozzáfér a csevegésben használt összes ügyhöz, minden üzenetet elolvashat, a korábbiakat is, és írhat a csevegésbe.",
       "confirmMatter": "Mindenki ebben az ügyben, most és a jövőben is, elolvashatja a csevegés minden üzenetét, a korábbiakat is.",
+      "confirmMatterCowork": "Mindenki ebben az ügyben, most és a jövőben is, elolvashatja a csevegés minden üzenetét, a korábbiakat is, és írhat a csevegésbe.",
+      "confirmMatters": "Aki most vagy később az összes felsorolt ügyhöz hozzáfér, minden üzenetet elolvashat, a korábbiakat is.",
+      "confirmMattersCowork": "Aki most vagy később az összes felsorolt ügyhöz hozzáfér, minden üzenetet elolvashat, a korábbiakat is, és írhat a csevegésbe.",
       "confirmMember": "{name} elolvashatja a csevegés minden üzenetét, a korábbiakat is.",
       "confirmTitle": "Megosztja a teljes csevegést?",
       "continueFailed": "Nem sikerült saját másolatot készíteni erről a csevegésről. Próbálja újra.",
@@ -377,12 +430,14 @@
       "coworkPlaceholder": "Írja ide az üzenetét",
       "description": "Válassza ki, mit tehet az egyes személyek: olvashatják a csevegést, vagy együtt dolgozhatnak benne, és a saját nevükben küldhetnek üzenetet. A beállításait módosítani és továbbosztani csak Ön tudja.",
       "everyoneInMatter": "Mindenki ebben az ügyben",
-      "formerMember": "Korábbi tag",
+      "everyoneInMatters": "Mindenki ezekben az ügyekben",
       "leave": "Kilépés",
       "leaveDescription": "Ezt a csevegést többé nem látja, amíg újra meg nem osztják Önnel.",
       "leaveFailed": "Nem sikerült kilépni a csevegésből. Próbálja újra.",
       "leaveTitle": "Kilép ebből a csevegésből?",
       "loadFailed": "Nem sikerült betölteni, ki fér hozzá ehhez a csevegéshez.",
+      "mattersChanged": "Az ügyek megváltoztak. Ellenőrizd, ki fér hozzájuk.",
+      "mattersFailed": "Nem sikerült betölteni az ügyeket.",
       "newShareRole": "Hozzáférés a következő megosztáshoz",
       "onlyYou": "Ezt a csevegést csak Ön látja.",
       "personalContextDetails": "Mit hagy ki egy megosztott csevegés",
@@ -391,6 +446,7 @@
       "readerFooter": "Ezt a csevegést elolvashatja. Üzenetet csak {name} küldhet benne.",
       "readerFooterFormerOwner": "Ezt a csevegést elolvashatja. Üzenetet csak a tulajdonosa küldhet benne.",
       "refusalLacksMatterAccess": "{name} nem tudja megnyitni az összes ügyet, amelyre ez a csevegés támaszkodik ({matters}). Először adjon hozzáférést, majd ossza meg a csevegést.",
+      "removeAccess": "Hozzáférés megszüntetése",
       "removeAccessFor": "Hozzáférés eltávolítása: {name}",
       "roleCowork": "Közös munka",
       "roleCoworkDescription": "Üzenetet is küld benne, a saját nevében.",
@@ -406,6 +462,7 @@
       "sharedByFormerMember": "Egy korábbi tag osztotta meg",
       "stopSharingWithMatter": "Megosztás megszüntetése mindenkivel ebben az ügyben",
       "title": "Csevegés megosztása",
+      "unavailableMatters": "{count, plural, one {Még egy ügy, amelyet nem tudsz megnyitni} other {Még # ügy, amelyet nem tudsz megnyitni}}",
       "whoHasAccess": "Kinek van hozzáférése"
     },
     "shareRefusal": {
@@ -446,8 +503,7 @@
     "stopFailed": "A választ nem sikerült leállítani. Próbálja újra.",
     "submitAnswers": "Válaszok elküldése",
     "takePhoto": "Fénykép készítése",
-    "threadLoadFailed": "Ezt a beszélgetést nem sikerült betölteni.",
-    "threadTitle": "Beszélgetés",
+    "threadLoadFailed": "Ezt a csevegést nem sikerült betölteni.",
     "tool": {
       "add_comment": "Megjegyzés hozzáadása",
       "add_matter_member": "Ügytag hozzáadása",
@@ -468,6 +524,7 @@
       "compare_versions": "Verziók összehasonlítása",
       "configure_template_fields": "Sablonmezők beállítása",
       "connect_connector": "Csatlakozó csatlakoztatásának kérése",
+      "copy_documents_to_folder": "Eredeti fájlok másolása",
       "counterparty_check": "Szerződő fél ellenőrzése",
       "create-document": "Dokumentum előkészítése",
       "create_matter_document": "Dokumentum létrehozása",
@@ -570,14 +627,17 @@
       "legislationAndCaseLaw": "Keresés a jogszabályokban és az ítélkezési gyakorlatban"
     },
     "unpin": "Rögzítés feloldása",
-    "unpinFailed": "A beszélgetés rögzítését nem sikerült feloldani.",
+    "unpinFailed": "A csevegés rögzítését nem sikerült feloldani.",
     "unread": "Olvasatlan",
     "unsupportedFileType": "Nem támogatott fájltípus",
-    "untitled": "Névtelen beszélgetés",
-    "uploadFailed": "A fájl feldolgozása sikertelen"
+    "untitled": "Névtelen csevegés",
+    "uploadFailed": "A fájl feldolgozása sikertelen",
+    "waitingForYou": "{count, plural, one {# csevegés vár Önre} other {# csevegés vár Önre}}"
   },
   "common": {
-    "previewTruncated": "A teljes szöveg nem érhető el ebben az előnézetben."
+    "formerMember": "Korábbi tag",
+    "previewTruncated": "A teljes szöveg nem érhető el ebben az előnézetben.",
+    "save": "Mentés"
   },
   "devicePrivacy": {
     "appLock": "Zárolás biometriával vagy kóddal",
@@ -596,6 +656,10 @@
       "light": "Megjelenés: világos",
       "system": "Megjelenés: automatikus"
     },
+    "comments": {
+      "gone": "Ez a megjegyzés már nincs a dokumentumban.",
+      "notTold": "A megjegyzésben megemlített személyeket nem sikerült értesíteni."
+    },
     "details": "Részletek",
     "edit": {
       "cancel": "Jelenlegi mód megtartása",
@@ -612,6 +676,7 @@
       "read": "Csak olvasás",
       "releaseRequest": "Valaki más is szerkesztené ezt a dokumentumot. Befejezi a szerkesztést, hogy ő is elkezdhesse?",
       "resumed": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Amit az imént beírt, nem maradt meg.",
+      "resumedBehind": "Ennek a dokumentumnak van befejezetlen szerkesztése, ezért onnan folytatódik. Alapja a(z) {baseVersion}. verzió; a jelenlegi már a(z) {currentVersion}. verzió. Amit az imént beírt, nem maradt meg.",
       "saved": "Mentve",
       "saving": "Mentés…",
       "start": "Közvetlen szerkesztés",
@@ -748,6 +813,14 @@
     },
     "unnamed": "Névtelen fájl"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "Mit változtat az új ítélet?",
+      "notice": "Mennyi a felmondási idő a bérleti szerződésben?",
+      "reply": "Írj választervezetet a másik fél ügyvédjének"
+    },
+    "example": "Példa"
+  },
   "header": {
     "search": "Keresés"
   },
@@ -799,7 +872,9 @@
     "androidSetupEnable": "Koppintson a Billentyűzet beállításainak megnyitása gombra, és kapcsolja be a stella billentyűzetet.",
     "androidSetupMic": "Engedélyezze a mikrofonhoz való hozzáférést, hogy a billentyűzet közvetlenül rögzíthessen.",
     "androidSetupSwitch": "Koppintson a Billentyűzet váltása gombra vagy bármely alkalmazásban a billentyűzet ikonra, és válassza a stella lehetőséget.",
-    "fullAccessBody": "Teljes hozzáféréssel a billentyűzet időzítőparancsokat küldhet a stella alkalmazásnak, használhatja az Ön által engedélyezett kitűzött elemeket, és diktálás közben kommunikálhat az alkalmazással. Ha a mikrofont készenlétben tartja, vagy az alkalmazásban diktál, a hangfelvétel átírásra a szerverre kerül. Ha a mikrofon ki van kapcsolva, az alkalmazásban való kezdéshez válassza a „Diktálás a stella alkalmazásban” lehetőséget. A billentyűzet nem tárolja a begépelt szöveget.",
+    "fullAccessAudio": "Ha a mikrofont készenlétben tartja, vagy az alkalmazásban diktál, a hangfelvétel átírásra a szerverre kerül. A billentyűzet nem tárolja a begépelt szöveget.",
+    "fullAccessBody": "Teljes hozzáféréssel a billentyűzet időzítőparancsokat küldhet a stella alkalmazásnak, használhatja az Ön által engedélyezett kitűzött elemeket, és diktálás közben kommunikálhat az alkalmazással.",
+    "fullAccessMicOff": "Ha a mikrofon ki van kapcsolva, az alkalmazásban való kezdéshez válassza a „Diktálás a stella alkalmazásban” lehetőséget.",
     "fullAccessNotSeen": "A billentyűzet még nem futott teljes hozzáféréssel.",
     "fullAccessOn": "A billentyűzet teljes hozzáféréssel fut.",
     "fullAccessTitle": "Miért kell teljes hozzáférés",
@@ -824,7 +899,7 @@
     "setupAdd": "Koppintson a Beállítások megnyitása gombra, majd a Billentyűzetek elemre, és kapcsolja be a stella billentyűzetet.",
     "setupFullAccess": "Ugyanezen a képernyőn kapcsolja be a Teljes hozzáférés engedélyezése lehetőséget.",
     "setupSwitch": "Bármelyik alkalmazásban tartsa lenyomva a földgömb gombot, és válassza a stella billentyűzetet.",
-    "setupTitle": "Bekapcsolás",
+    "setupTitle": "Beállítás",
     "switchKeyboard": "Billentyűzet váltása",
     "title": "stella billentyűzet",
     "warmActive": "A mikrofon eddig marad készenlétben: {time}.",
@@ -838,7 +913,16 @@
     "warmTitle": "Mikrofon készenlétben tartása"
   },
   "law": {
+    "country": {
+      "CZ": "Csehország",
+      "EU": "Európai Unió",
+      "HU": "Magyarország",
+      "PL": "Lengyelország",
+      "SK": "Szlovákia"
+    },
+    "countryTitle": "Ország",
     "courtSentencesReadFailed": "A bíróság jogi tételeit nem sikerült betölteni",
+    "emptyTitle": "Még nincsenek határozatok",
     "headnote": "Jogi tétel",
     "loadFailed": "Az ítélkezési gyakorlatot nem sikerült betölteni.",
     "newest": "Legújabb határozatok",
@@ -846,6 +930,7 @@
     "noResultsHint": "Próbáljon kevesebb vagy más szót: azokat a kifejezéseket, amelyeket egy határozat használna, nem a kérdés mondatát.",
     "openSource": "Eredeti forrás megnyitása",
     "retry": "Próbálja újra",
+    "searchPlaceholder": "Ügyszám, ECLI vagy szavak, pl. 22 Cdo 2653/2012",
     "searchStopped": "A keresés leállt, mielőtt befejeződött volna, ezért lehetnek olyan találatok, amelyekhez nem jutott el. Próbálkozzon szűkebb kereséssel.",
     "share": "Megosztás",
     "textLeftCorpus": "Ez a határozat itt már nem érhető el",
@@ -853,7 +938,13 @@
     "textReadFailed": "A határozat szövegét nem sikerült betölteni",
     "textUnavailable": "Ehhez a határozathoz nem érhető el szöveg",
     "textWithheld": "A forrás feltételei nem engedik, hogy ez a szöveg itt megjelenjen",
-    "title": "Ítélkezési gyakorlat"
+    "title": "Jogi adatbázis"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Ha megváltozik egy olyan készségben hivatkozott jogszabály, amelyet Ön szerkeszthet, a javaslatot az Ön számítógépén a Claude Code vagy a Codex írja meg, az Ön saját előfizetésével. Megkapja a rendelkezés régi és új szövegét, valamint a készség érintett sorait.",
+    "running": "Javaslat készül az Ön számítógépén egy jogszabályváltozás miatt",
+    "stopped": "Holnapig leállítva",
+    "title": "Javaslatok írása az Ön számítógépén jogszabályváltozáskor"
   },
   "link": {
     "cancel": "Mégse",
@@ -906,14 +997,18 @@
       "folder": "Mappa",
       "task": "Feladat"
     },
+    "lastActive": "Utoljára aktív: {time}",
     "loadFailed": "Az ügyet nem sikerült betölteni.",
     "loadMore": "Továbbiak betöltése",
     "loadMoreFailed": "További elemeket nem sikerült betölteni.",
     "newTask": "Új feladat",
+    "noDocuments": "Még nincsenek dokumentumok",
     "pauseTimer": "Időzítő szüneteltetése",
+    "recentDocuments": "Legutóbbi dokumentumok",
     "resumeTimer": "Időzítő folytatása",
     "retry": "Újra",
     "scanDocument": "Dokumentum szkennelése",
+    "showAll": "Az összes megjelenítése",
     "startTimer": "Időzítő indítása",
     "status": {
       "cancelled": "Visszavonva",
@@ -1000,16 +1095,15 @@
     "addPerson": "„{name}” hozzáadása személyként",
     "archivedEmpty": "Nincsenek archivált ügyek.",
     "archivedMatters": "Archivált ügyek",
+    "byClient": "Ügyfél szerint",
     "client": "Ügyfél",
     "contactsFailed": "A kapcsolatokat nem sikerült betölteni.",
     "create": "Létrehozás",
     "createFailed": "Az ügyet nem sikerült létrehozni. Próbálja újra.",
     "duplicatesFailed": "A hasonló nevű ügyeket nem sikerült ellenőrizni.",
-    "emptyDescription": "A legutóbbi ügyei itt jelennek meg.",
-    "emptyTitle": "Még nincsenek ügyek",
+    "emptyDescription": "Minden egy ügyfél ügyéről egy helyen: dokumentumok, határidők, idő és számlák.",
     "findClient": "Kapcsolat keresése vagy hozzáadása",
     "groupBy": "Csoportosítás",
-    "groupClient": "Ügyfél",
     "loadFailed": "Az ügyeit nem sikerült betölteni.",
     "name": "Ügy neve",
     "newMatter": "Új ügy",
@@ -1028,12 +1122,38 @@
     "you": "Ön"
   },
   "more": {
-    "timers": "Időmérők"
+    "timers": "Idő"
   },
   "network": {
     "offline": "Offline · a módosítások csatlakozáskor szinkronizálódnak"
   },
   "notifications": {
+    "cannotOpen": "Ez az elem már nem nyitható meg",
+    "empty": "Még nincsenek értesítések",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> megjegyzést írt egy csevegésben",
+      "chatShared": "<bdi>{actorName}</bdi> megosztott Önnel egy csevegést",
+      "comment": "<bdi>{actorName}</bdi> megjegyzést fűzött egy feladathoz",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> továbbadott Önnek egy elemet",
+      "localRunLimitReset": "A számítógépén futó kódoló ügynök folytathatja a csevegést",
+      "mention": "<bdi>{actorName}</bdi> megemlítette Önt egy hozzászólásban",
+      "reportExportFailed": "A jelentés exportálása sikertelen",
+      "reportExportSucceeded": "A jelentése elkészült",
+      "requestAccepted": "<bdi>{actorName}</bdi> elfogadta a kérését",
+      "requestDeclined": "<bdi>{actorName}</bdi> elutasította a kérését",
+      "requestReopened": "<bdi>{actorName}</bdi> újra megnyitotta a kérését",
+      "taskAssigned": "<bdi>{actorName}</bdi> feladatot osztott ki Önnek"
+    },
+    "loadFailed": "Az értesítéseit nem sikerült betölteni.",
+    "markAllRead": "Összes megjelölése olvasottként",
+    "mute": {
+      "failed": "A módosítás nem lett mentve. Próbálja újra.",
+      "mute": "Feladat némítása. Az említésekről továbbra is értesítést kap.",
+      "muted": "Némítva",
+      "unmute": "Némítva. Feladat némításának feloldása"
+    },
+    "newCount": "{count, plural, one {# új} other {# új}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1045,17 +1165,21 @@
           "description": "Amikor a szervezete közleményt tesz közzé.",
           "title": "Közlemények"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
-          "title": "Jóváhagyások"
+        "chatComment": {
+          "description": "Amikor valaki megjegyzést ír az Ön csevegésében, vagy az Ön megjegyzése után egy megosztott csevegésben.",
+          "title": "Megjegyzések csevegésekben"
         },
-        "flowRunCompleted": {
-          "description": "Amikor egy Ön által indított munkafolyamat befejeződik.",
-          "title": "Befejezett munkafolyamatok"
+        "chatShared": {
+          "description": "Amikor valaki név szerint megoszt Önnel egy csevegést.",
+          "title": "Önnel megosztott csevegések"
         },
-        "flowRunFailed": {
-          "description": "Amikor egy Ön által indított munkafolyamat sikertelen.",
-          "title": "Sikertelen munkafolyamatok"
+        "comment": {
+          "description": "Amikor valaki megjegyzést fűz az Ön feladatához vagy olyanhoz, amelyhez Ön is írt megjegyzést.",
+          "title": "Megjegyzések feladatokhoz"
+        },
+        "inboxItemPassedOn": {
+          "description": "Amikor valaki továbbad Önnek egy elemet.",
+          "title": "Önnek továbbadott elemek"
         },
         "localRunLimitReset": {
           "description": "Amikor a számítógépén futó programozó ügynök folytathat egy csevegést, amelyre rákérdezett.",
@@ -1073,6 +1197,18 @@
           "description": "Amikor egy Ön által indított jelentésexport elkészül.",
           "title": "Elkészült jelentésexportok"
         },
+        "requestAccepted": {
+          "description": "Amikor valaki elfogadja egy kérését.",
+          "title": "Elfogadott kérések"
+        },
+        "requestDeclined": {
+          "description": "Amikor valaki elutasítja egy kérését.",
+          "title": "Elutasított kérések"
+        },
+        "requestReopened": {
+          "description": "Amikor valaki újra megnyitja egy kérését.",
+          "title": "Újra megnyitott kérések"
+        },
         "taskAssigned": {
           "description": "Amikor valaki feladatot oszt ki Önnek.",
           "title": "Kiosztott feladatok"
@@ -1084,11 +1220,15 @@
       "saveFailed": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
       "saveUnconfirmed": "A kiszolgáló nem válaszolt, ezért lehet, hogy ez a beállítás nincs mentve. Töltse be újra, hogy lássa, mi lett mentve."
     },
-    "title": "Értesítések"
+    "title": "Értesítések",
+    "unreadLabel": "{count, plural, one {# olvasatlan értesítés} other {# olvasatlan értesítés}}"
   },
   "palette": {
+    "chatSearchAlias": "Új beszélgetés",
+    "goTo": "Ugrás",
     "noResults": "Semmi sem felel meg ennek: „{query}”",
-    "placeholder": "Ügyek és beszélgetések keresése, vagy parancs futtatása"
+    "placeholder": "Ügyek és csevegések keresése, vagy parancs futtatása",
+    "recentChats": "Legutóbbi csevegések"
   },
   "pane": {
     "hideList": "Lista elrejtése",
@@ -1154,7 +1294,6 @@
     "pdfFailed": "A PDF-et nem sikerült létrehozni. Próbálja újra.",
     "removePage": "{number}. oldal eltávolítása",
     "rotatePage": "{number}. oldal elforgatása",
-    "save": "Mentés",
     "saveTitle": "Mentés ügybe",
     "share": "Megosztás",
     "shareFailed": "A PDF-et nem sikerült megosztani. Próbálja újra.",
@@ -1167,7 +1306,7 @@
     "clear": "Keresés törlése",
     "clearRecent": "Törlés",
     "filters": "Szűrők",
-    "hint": "Keressen az ügyekben, dokumentumokban, feladatokban, beszélgetésekben és az ítélkezési gyakorlatban.",
+    "hint": "Keressen az ügyekben, dokumentumokban, feladatokban, csevegésekben és az ítélkezési gyakorlatban.",
     "loadFailed": "A keresést nem sikerült elvégezni.",
     "noResults": "Semmi sem felel meg ennek: „{query}”. Próbáljon más szavakat, vagy távolítson el egy szűrőt.",
     "noResultsTitle": "Nincs találat",
@@ -1176,7 +1315,7 @@
     "retry": "Újra",
     "type": {
       "caseLaw": "Ítélkezési gyakorlat",
-      "chat": "Beszélgetések",
+      "chat": "Csevegések",
       "document": "Dokumentumok",
       "folder": "Mappák",
       "link": "Hivatkozások",
@@ -1187,6 +1326,8 @@
   },
   "settings": {
     "accountTitle": "Fiók",
+    "betaLocalAgents": "Ügynökök a számítógépén",
+    "betaRequiresFeatures": "Előbb kapcsolja be ezt: {features}",
     "deleteAccount": "Fiók törlése",
     "deleteAccountHint": "Megnyitja a fiókját a weben, ahol mindazzal együtt törölheti, ami az öné.",
     "dictationBuiltInMicrophone": "Mindig az iPhone mikrofonjának használata",
@@ -1227,6 +1368,7 @@
     "dictationTranslateHint": "A javított szöveg ezen a nyelven készül, bármilyen nyelven diktál is.",
     "dictationTranslateOff": "Nincs fordítás",
     "lockScreenTitle": "Zárolási képernyő",
+    "manageProfile": "Profil kezelése a weben",
     "server": "Szerver",
     "signOut": "Kijelentkezés",
     "signOutFailed": "A kijelentkezést nem sikerült befejezni. Próbálja újra.",
@@ -1306,7 +1448,7 @@
   "tabs": {
     "chat": "Csevegés",
     "close": "Bezárás",
-    "law": "Ítélkezési gyakorlat",
+    "law": "Jogi adatbázis",
     "matters": "Ügyek",
     "more": "Továbbiak",
     "settings": "Beállítások",
@@ -1319,6 +1461,21 @@
     "assignFailed": "A feladatot nem sikerült kiosztani. Próbálja újra.",
     "assignedTo": "Felelős",
     "cancel": "Mégse",
+    "comments": {
+      "add": "Megjegyzés hozzáadása…",
+      "cannotBeUndone": "Ez a művelet nem vonható vissza.",
+      "comment": "Megjegyzés",
+      "delete": "Megjegyzés törlése",
+      "deleteFailed": "A megjegyzés törlése nem sikerült. Próbálja újra.",
+      "deleteTitle": "Törli ezt a megjegyzést?",
+      "edit": "Megjegyzés szerkesztése",
+      "edited": "Szerkesztve",
+      "loadFailed": "A megjegyzések nem töltődtek be.",
+      "noPerson": "Nincs ilyen nevű személy",
+      "peopleFailed": "A személyek listája nem töltődött be.",
+      "saveFailed": "A megjegyzés mentése nem sikerült. A szöveg megmaradt. Próbálja újra.",
+      "title": "Megjegyzések"
+    },
     "delete": "Feladat törlése",
     "deleteMessage": "Biztosan törölni szeretné a következőt: „{name}”? Ez a művelet nem vonható vissza.",
     "deleteTitle": "Törli a feladatot?",
@@ -1341,11 +1498,9 @@
     },
     "dueOn": "határidő: {day}",
     "dueTitle": "Határidő",
-    "emptyDescription": "Itt jelennek meg az Önhöz rendelt nyitott feladatok.",
     "emptyFilteredDescription": "A szűrőnek megfelelő feladatok itt jelennek meg.",
     "emptyFilteredTitle": "Nincsenek feladatok",
     "emptyTitle": "Nincsenek nyitott feladatok",
-    "filter": "Szűrő",
     "findMatter": "Ügy keresése",
     "linked": "Kapcsolt elemek",
     "loadFailed": "A feladatait nem sikerült betölteni.",
@@ -1356,11 +1511,12 @@
     "markedDone": "Feladat kész",
     "matterTitle": "Ügy",
     "mattersFailed": "Az ügyeit nem sikerült betölteni.",
-    "membersFailed": "Az ügy tagjait nem sikerült betölteni.",
     "name": "Feladat neve",
     "newTask": "Új feladat",
+    "noAccess": "Nincs hozzáférése",
     "nobody": "Nincs hozzárendelve",
     "openMatter": "Ügy megnyitása",
+    "overdueOn": "Lejárt: {day}",
     "pickDescription": "Válasszon feladatot a listából, hogy itt lássa.",
     "pickTitle": "Válasszon feladatot",
     "priority": {
@@ -1406,11 +1562,10 @@
     "matterTitle": "Ügy",
     "newTimer": "Új időzítő",
     "retry": "Újra",
-    "save": "Mentés",
     "start": "Indítás",
     "startFailed": "Az időzítőt nem sikerült elindítani. Próbálja újra.",
     "startTimer": "Időzítő indítása",
-    "title": "Időzítők",
+    "title": "Idő",
     "unavailable": "Az időrögzítés nincs bekapcsolva a szervezetében."
   },
   "updates": {

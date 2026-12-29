@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@stll/agent-input": "workspace:*",
-    "@stll/stdnum": "^2.3.2",
+    "@stll/stdnum": "^2.3.5",
     "better-result": "catalog:"
   },
   "devDependencies": {

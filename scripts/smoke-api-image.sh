@@ -15,7 +15,7 @@ if [[ $# == 3 ]]; then
     exit 2
   fi
   for octet in "${BASH_REMATCH[@]:1:4}"; do
-    if (( 10#$octet > 255 )); then
+    if ((10#$octet > 255)); then
       echo "Subnet IPv4 octets must be between 0 and 255." >&2
       exit 2
     fi
@@ -66,7 +66,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-postgres_image=${POSTGRES_IMAGE:-postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328}
+postgres_image=${POSTGRES_IMAGE:-postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579}
 redis_image=${REDIS_IMAGE:-redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53}
 # CI prepares both images before logging out of the registry.
 if [[ "${CI:-}" != true ]]; then
@@ -74,7 +74,7 @@ if [[ "${CI:-}" != true ]]; then
   {
     IFS= read -r postgres_image
     IFS= read -r redis_image
-  } <<< "$prepared"
+  } <<<"$prepared"
 fi
 
 # Internal bridge: no production access and no host ports or host networking.
@@ -104,16 +104,18 @@ docker run --pull=never --detach --name "$redis" --network "container:$postgres"
   --label "$owner_label=$run_id" \
   "$redis_image" >/dev/null
 ready=false
-for ((attempt=0; attempt<60; attempt++)); do
-  if docker exec "$postgres" pg_isready -h 127.0.0.1 -U postgres -d stella >/dev/null 2>&1 \
-    && docker exec "$legacy_postgres" pg_isready -h 127.0.0.1 -U postgres -d stella >/dev/null 2>&1 \
-    && [[ "$(docker exec "$redis" redis-cli ping 2>/dev/null || true)" == PONG ]]; then
+for ((attempt = 0; attempt < 60; attempt++)); do
+  if docker exec "$postgres" pg_isready -h 127.0.0.1 -U postgres -d stella >/dev/null 2>&1 &&
+    docker exec "$legacy_postgres" pg_isready -h 127.0.0.1 -U postgres -d stella >/dev/null 2>&1 &&
+    [[ "$(docker exec "$redis" redis-cli ping 2>/dev/null || true)" == PONG ]]; then
     ready=true
     break
   fi
   sleep 1
 done
-[[ "$ready" == true ]] || { echo 'Disposable database/cache did not become ready.' >&2; exit 1; }
+[[ "$ready" == true ]] || {
+  echo 'Disposable database/cache did not become ready.' >&2; exit 1
+}
 
 database_owner=postgres
 psql_smoke() {
@@ -134,18 +136,18 @@ migrate() {
   # wall-clock busy window.
   local database_url=${1:-postgres://$database_owner:smoke-only@smoke-postgres:5432/stella}
   local log="$smoke_tmp/migrate.log" pid status=0 size seen=-1 quiet=0
-  : > "$log"
+  : >"$log"
   run_probe --env DEPLOY_ENVIRONMENT=development --env "DATABASE_URL=$database_url" \
     --env DB_LOAD_GATE_EBS_SIGNAL=disabled --env 'DB_LOAD_GATE_BUSY_WINDOWS=[]' \
-    "$image_id" bun /app/apps/api/src/db/migrate.js > "$log" 2>&1 &
+    "$image_id" bun /app/apps/api/src/db/migrate.js >"$log" 2>&1 &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     sleep 1
-    size=$(wc -c < "$log")
-    if (( size != seen )); then
+    size=$(wc -c <"$log")
+    if ((size != seen)); then
       seen=$size
       quiet=0
-    elif (( ++quiet >= migrate_quiet_limit_seconds )); then
+    elif ((++quiet >= migrate_quiet_limit_seconds)); then
       cat "$log"
       rm -f "$log"
       printf 'migrate wrote nothing for %s s; stopping it.\n' "$migrate_quiet_limit_seconds" >&2
@@ -209,8 +211,8 @@ privileged_output=$(docker run --pull=never --rm --name "$probe" --label "$owner
   --network "container:$postgres" "${api_env[@]}" \
   --env "DATABASE_URL=$legacy_database_url" \
   "$image_id" timeout 30 bun --aot-program-file /app/server.aot 2>&1) || privileged_exit=$?
-if [[ "$privileged_exit" == 0 || "$privileged_exit" == 124 \
-  || "$privileged_output" != *'Database login requires NOSUPERUSER NOBYPASSRLS role attributes.'* ]]; then
+if [[ "$privileged_exit" == 0 || "$privileged_exit" == 124 ||
+  "$privileged_output" != *'Database login requires NOSUPERUSER NOBYPASSRLS role attributes.'* ]]; then
   printf 'FAIL: privileged database login did not fail startup\n%s\n' "$privileged_output" >&2
   exit 1
 fi
@@ -266,9 +268,9 @@ docker run --pull=never --detach --name "$api" --label "$owner_label=$run_id" --
   "${api_env[@]}" --env "DATABASE_URL=$legacy_database_url" \
   "$image_id" >/dev/null
 ready=false
-for ((attempt=0; attempt<60; attempt++)); do
-  if docker exec "$api" bun -e 'const r = await fetch("http://127.0.0.1:3001/live"); process.exit(r.ok ? 0 : 1)' >/dev/null 2>&1 \
-    && docker logs "$api" 2>&1 | grep -F '"message":"scheduler.started"' >/dev/null; then
+for ((attempt = 0; attempt < 60; attempt++)); do
+  if docker exec "$api" bun -e 'const r = await fetch("http://127.0.0.1:3001/live"); process.exit(r.ok ? 0 : 1)' >/dev/null 2>&1 &&
+    docker logs "$api" 2>&1 | grep -F '"message":"scheduler.started"' >/dev/null; then
     ready=true
     break
   fi
@@ -287,8 +289,8 @@ docker exec "$api" bun -e 'const r = await fetch("http://127.0.0.1:3001/health")
 echo 'PASS: API /health after database owner cutover'
 
 output=$(run_probe "$image_id" timeout 20 /app/collab 2>&1 || true)
-if grep -qiE 'cannot (find|resolve) (module|package)' <<< "$output" \
-  || ! grep -q 'Invalid environment variables' <<< "$output"; then
+if grep -qiE 'cannot (find|resolve) (module|package)' <<<"$output" ||
+  ! grep -q 'Invalid environment variables' <<<"$output"; then
   printf 'FAIL: collab did not reach environment validation\n%s\n' "$output" >&2
   exit 1
 fi
@@ -296,8 +298,8 @@ echo 'PASS: collab reached environment validation'
 
 for entrypoint in /app/document-processing-worker.js /app/file-derivative-worker.js /app/backfill-case-law-slugs.js /app/backfill-document-citations.js /app/complete-sk-us-raw.js /app/load-bulk-case-law-part.js /app/link-source-twins.js /app/sk-court-index-report.js /app/sk-court-index-load.js /app/link-superseded-index-decisions.js /app/import-cz-us-roster.js /app/review-account.js /app/partner-oauth-client.js; do
   output=$(run_probe "$image_id" timeout 20 bun "$entrypoint" 2>&1 || true)
-  if grep -qiE 'cannot (find|resolve) (module|package)' <<< "$output" \
-    || ! grep -q 'Invalid environment variables' <<< "$output"; then
+  if grep -qiE 'cannot (find|resolve) (module|package)' <<<"$output" ||
+    ! grep -q 'Invalid environment variables' <<<"$output"; then
     printf 'FAIL: %s did not reach environment validation\n%s\n' "$entrypoint" "$output" >&2
     exit 1
   fi
@@ -305,13 +307,15 @@ for entrypoint in /app/document-processing-worker.js /app/file-derivative-worker
 done
 for entrypoint in /app/better-auth-migration-audit.js /app/better-auth-microsoft-identity-map.js /app/better-auth-17-backfill.js /app/database-census.js /app/better-auth-sign-in-replay.js; do
   output=$(run_probe "$image_id" timeout 20 bun "$entrypoint" 2>&1 || true)
-  if grep -qiE 'cannot (find|resolve) (module|package)' <<< "$output" \
-    || ! grep -q '"code":"invalid-arguments"' <<< "$output"; then
+  if grep -qiE 'cannot (find|resolve) (module|package)' <<<"$output" ||
+    ! grep -q '"code":"invalid-arguments"' <<<"$output"; then
     printf 'FAIL: %s did not reach command validation\n%s\n' "$entrypoint" "$output" >&2
     exit 1
   fi
   printf 'PASS: %s reached command validation\n' "$entrypoint"
 done
+docker exec "$api" timeout 20 bun /app/reread.js --help
+echo 'PASS: reread help'
 run_probe "$image_id" timeout 20 bun /app/legal-atlas.js list
 echo 'PASS: legal-atlas list'
 run_probe "$image_id" test -f /tmp/image-smoke-ok

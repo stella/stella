@@ -135,6 +135,7 @@ export const replayedHarnessModel = ({
         offerMismatches: [],
       };
     },
+    takeModels: () => [],
     // The bodies the adapter sent, in its provider's wire format.
     takeRequests: () => replay.takeRequests(),
     sentRequests: () => {

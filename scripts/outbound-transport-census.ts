@@ -750,7 +750,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/web/src/components/workspaces/row-actions.tsx",
+    path: "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx",
     class: "operator-configured-infrastructure",
     reason:
       "Downloads entity archives and OCR exports from the configured API.",
@@ -786,6 +786,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/features/knowledge/public/tools/tool-contribute-page.tsx",
     class: "third-party",
     reason: "Reads GitHub commit metadata for a public tool contribution.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
+    path: "apps/web/src/features/matter-import/migration-center.tsx",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Reads and controls import jobs on the operator's same-origin migration worker.",
     transports: ["module:@stll/fetch"],
   },
   {
@@ -953,6 +960,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     reason:
       "Connects to the holder's private Unix socket by path to relay Chrome's native messages; it reaches no other host.",
     transports: ["module:node:net"],
+  },
+  {
+    path: "packages/agent-engine/src/sidecar/document-copies.ts",
+    class: "operator-configured-infrastructure",
+    reason:
+      "Fetches a matter document's file for a local run from the configured stella API origin with the run's token, without following redirects.",
+    transports: ["module:@stll/fetch"],
   },
   {
     path: "packages/agent-engine/src/sidecar/holder-server.ts",
@@ -1314,11 +1328,6 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
     reason: "Issues request authority for connector creation probes.",
   },
   {
-    path: "apps/api/src/handlers/mcp-connectors/delete-connection.ts",
-    reason:
-      "Issues request authority for token revocation after a user disconnect.",
-  },
-  {
     path: "apps/api/src/handlers/mcp-connectors/oauth-callback.ts",
     reason: "Issues request authority for the validated OAuth callback.",
   },
@@ -1381,6 +1390,11 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/templates/lookups/preview.ts",
     reason: "Direct route boundary for template lookup previews.",
+  },
+  {
+    path: "apps/api/src/lib/mcp-upstream/token-revocation-work.ts",
+    reason:
+      "Issues authority for the token revocation a user's disconnect owes.",
   },
   {
     path: "apps/api/src/lib/scheduler/tasks/reference-rates-refresh.ts",

@@ -31,11 +31,12 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
+import { Button, buttonVariants } from "@stll/ui/button";
 import { useDebouncedCallback } from "@stll/ui/effects";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import {
+  AiActionIcon,
   CheckCheckIcon,
   GitBranchIcon,
   LogOutIcon,
@@ -49,7 +50,6 @@ import {
 import { Label } from "@stll/ui/label";
 import {
   List,
-  ListGroup,
   ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
@@ -59,6 +59,7 @@ import {
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -81,10 +82,7 @@ import {
   searchQueryParam,
   toSearchQuery,
 } from "@/components/collection-empty.logic";
-import {
-  COLLECTION_SEARCH_FIELD_CLASS,
-  CollectionToolbarShell,
-} from "@/components/collection-toolbar.pending";
+import { CollectionToolbarShell } from "@/components/collection-toolbar.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
 import Tooltip from "@/components/tooltip";
@@ -96,6 +94,7 @@ import type { MatterOption } from "@/components/workspaces/matter-combobox";
 import {
   ChatTitleRename,
   ChatTitleSuggestButton,
+  useChatTitleSuggestion,
 } from "@/features/chat/components/chat-title-rename";
 import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import {
@@ -152,6 +151,7 @@ import {
   CHAT_HISTORY_MATTER_FIELD_CLASS,
   CHAT_HISTORY_TOOLBAR_SLOT,
   ChatHistoryBody,
+  ChatHistoryGroup,
   ChatHistoryRowsPending,
   ChatHistoryShell,
 } from "./chat-history.pending";
@@ -312,14 +312,24 @@ export const ChatHistoryPage = ({
       <ChatHistoryShell
         toolbar={
           <CollectionToolbarShell
-            create={null}
+            edge="space"
+            create={
+              <Link
+                aria-label={t("chat.newChat")}
+                className={cn(buttonVariants({ size: "sm" }))}
+                to="/chat/new"
+              >
+                <NewChatIcon />
+                <span className="hidden sm:inline">{t("chat.newChat")}</span>
+              </Link>
+            }
             search={
               <SearchField
                 ref={searchFieldRef}
                 aria-label={t("chat.history.search")}
                 clearLabel={t("common.clearSearch")}
                 maxLength={SEARCH_QUERY_MAX_LENGTH}
-                groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
+                groupClassName="min-w-0 flex-1"
                 onValueChange={(value) => {
                   setSearchField((field) => ({ ...field, value }));
                   commitQuery(value, syncedSearchField.externalChanges);
@@ -572,6 +582,7 @@ function ChatHistoryResults({
   search,
 }: ChatHistoryResultsProps) {
   const t = useTranslations();
+  const mobile = useIsMobile();
   const now = useNow();
   const timeZone = useTimeZone() ?? Temporal.Now.timeZoneId();
 
@@ -594,10 +605,6 @@ function ChatHistoryResults({
           noRecords={
             <div className="text-muted-foreground flex flex-col items-start gap-2.5 text-sm">
               {t("chat.noThreads")}
-              <Button render={<Link to="/chat" />} size="sm" variant="outline">
-                <NewChatIcon className="size-4" />
-                {t("chat.newChat")}
-              </Button>
             </div>
           }
           search={search}
@@ -617,8 +624,8 @@ function ChatHistoryResults({
   return (
     <div className="flex flex-col gap-6">
       {pinnedItems.length > 0 ? (
-        <ListGroup>
-          <ListGroupHeader>
+        <ChatHistoryGroup>
+          <ListGroupHeader className="md:mt-3">
             <ListGroupHeading>
               <ListGroupTitle>{t("navigation.pinned")}</ListGroupTitle>
             </ListGroupHeading>
@@ -628,6 +635,7 @@ function ChatHistoryResults({
               <ChatHistoryRow
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
+                mobile={mobile}
                 onDelete={() => onDelete(thread)}
                 onLeave={() => onLeave(thread)}
                 onShare={() => onShare(thread)}
@@ -635,11 +643,11 @@ function ChatHistoryResults({
               />
             ))}
           </List>
-        </ListGroup>
+        </ChatHistoryGroup>
       ) : null}
       {sharedWithMe.length > 0 ? (
-        <ListGroup>
-          <ListGroupHeader>
+        <ChatHistoryGroup>
+          <ListGroupHeader className="md:mt-3">
             <ListGroupHeading>
               <ListGroupTitle>{t("chat.share.sharedWithMe")}</ListGroupTitle>
             </ListGroupHeading>
@@ -649,6 +657,7 @@ function ChatHistoryResults({
               <ChatHistoryRow
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
+                mobile={mobile}
                 onDelete={() => onDelete(thread)}
                 onLeave={() => onLeave(thread)}
                 onShare={() => onShare(thread)}
@@ -656,11 +665,11 @@ function ChatHistoryResults({
               />
             ))}
           </List>
-        </ListGroup>
+        </ChatHistoryGroup>
       ) : null}
       {groups.map((group) => (
-        <ListGroup key={group.period}>
-          <ListGroupHeader>
+        <ChatHistoryGroup key={group.period}>
+          <ListGroupHeader className="md:mt-3">
             <ListGroupHeading>
               <ListGroupTitle>{t(PERIOD_LABEL[group.period])}</ListGroupTitle>
             </ListGroupHeading>
@@ -670,6 +679,7 @@ function ChatHistoryResults({
               <ChatHistoryRow
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
+                mobile={mobile}
                 onDelete={() => onDelete(thread)}
                 onLeave={() => onLeave(thread)}
                 onShare={() => onShare(thread)}
@@ -677,13 +687,14 @@ function ChatHistoryResults({
               />
             ))}
           </List>
-        </ListGroup>
+        </ChatHistoryGroup>
       ))}
     </div>
   );
 }
 
 type ChatHistoryRowProps = {
+  mobile: boolean;
   accessibleMatterCount: number | undefined;
   onDelete: () => void;
   onLeave: () => void;
@@ -695,12 +706,12 @@ type ChatHistoryRowProps = {
  * One chat: the title links to it, the line below names where it came from
  * and what it drew on, and the trailing date says when it was last active.
  * A dot and a stronger title mark an answer the reader has not seen yet.
- * Rename and the actions menu stay visible on narrow screens; where there is
- * room they take the date's place on hover or focus. Right-click opens the
- * same actions.
+ * On phones the title suggestion lives in the actions menu. Wider screens
+ * show both controls on hover or focus.
  */
 function ChatHistoryRow({
   accessibleMatterCount,
+  mobile,
   onDelete,
   onLeave,
   onShare,
@@ -742,6 +753,11 @@ function ChatHistoryRow({
       />
     </span>
   );
+  const suggestion = useChatTitleSuggestion({
+    hasSentMessages: thread.hasSentMessages,
+    usedAnonymization: thread.usedAnonymization,
+    isPending: false,
+  });
   const revealClass =
     "md:hidden md:group-focus-within:inline-flex md:group-hover:inline-flex";
   const unread = thread.readState === CHAT_THREAD_READ_STATE.unread;
@@ -829,108 +845,83 @@ function ChatHistoryRow({
       : []),
   ];
   const titleView = (displayTitle: string) => (
-    <>
-      <Tooltip
-        align="start"
-        anchor={contextLineRef}
-        content={
-          hasContext ? (
+    <Tooltip
+      align="start"
+      anchor={hasContext ? contextLineRef : undefined}
+      content={
+        <div className="flex flex-col gap-1">
+          {hasContext ? (
             <ThreadContextTooltip
               accessibleMatterCount={accessibleMatterCount}
               context={thread.context}
             />
-          ) : null
-        }
-        side="bottom"
-        render={
-          <Link
-            className="focus-visible:ring-ring flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden rounded-md text-start outline-none focus-visible:ring-2"
-            onClick={(event) => {
-              openChatThreadDecision(event, thread);
-            }}
-            {...(threadRef.scope === "global"
-              ? {
-                  to: "/chat/$threadId",
-                  params: { threadId: threadRef.threadId },
-                }
-              : {
-                  to: "/chat/workspaces/$workspaceId/$threadId",
-                  params: {
-                    threadId: threadRef.threadId,
-                    workspaceId: threadRef.workspaceId,
-                  },
-                })}
-          />
-        }
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          {unread ? (
-            <span
-              aria-hidden="true"
-              className="bg-info size-2 shrink-0 rounded-full"
-            />
           ) : null}
-          <TruncatedText
-            className={cn(
-              "text-foreground text-sm",
-              unread ? "font-semibold" : "font-medium",
-            )}
-            render={<BidiText as="span" />}
-          >
-            {displayTitle}
-          </TruncatedText>
-          {unread ? (
-            <span className="sr-only">{t("common.unread")}</span>
-          ) : null}
-        </span>
-        {contextLine}
-      </Tooltip>
-      <Tooltip
-        content={format.dateTime(updatedAt, MEDIUM_DATE_SHORT_TIME_FORMAT)}
-        render={
-          <time
-            className="text-muted-foreground shrink-0 text-xs tabular-nums md:group-focus-within:hidden md:group-hover:hidden"
-            dateTime={updatedAt.toISOString()}
+          {format.dateTime(updatedAt, MEDIUM_DATE_SHORT_TIME_FORMAT)}
+        </div>
+      }
+      side="bottom"
+      render={
+        <Link
+          className="focus-visible:ring-ring flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden rounded-md text-start outline-none focus-visible:ring-2"
+          onClick={(event) => {
+            openChatThreadDecision(event, thread);
+          }}
+          {...(threadRef.scope === "global"
+            ? {
+                to: "/chat/$threadId",
+                params: { threadId: threadRef.threadId },
+              }
+            : {
+                to: "/chat/workspaces/$workspaceId/$threadId",
+                params: {
+                  threadId: threadRef.threadId,
+                  workspaceId: threadRef.workspaceId,
+                },
+              })}
+        />
+      }
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        {unread ? (
+          <span
+            aria-hidden="true"
+            className="bg-info size-2 shrink-0 rounded-full"
           />
-        }
-      >
-        {relativeTime(updatedAt)}
-      </Tooltip>
-    </>
+        ) : null}
+        <TruncatedText
+          className={cn(
+            "text-foreground text-base",
+            unread ? "font-semibold" : "font-medium",
+          )}
+          lines={2}
+          render={<BidiText as="span" />}
+        >
+          {displayTitle}
+        </TruncatedText>
+        {unread ? <span className="sr-only">{t("common.unread")}</span> : null}
+      </span>
+      <span className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
+        {hasContext || reader || decision || thread.origin === "fork"
+          ? contextLine
+          : null}
+        <time
+          className="shrink-0 tabular-nums"
+          dateTime={updatedAt.toISOString()}
+          aria-label={format.dateTime(updatedAt, MEDIUM_DATE_SHORT_TIME_FORMAT)}
+        >
+          {relativeTime(updatedAt)}
+        </time>
+      </span>
+    </Tooltip>
   );
 
-  return (
-    <EntityActions actions={actions} label={t("common.actions")}>
-      <ListItem className="group">
-        {reader === null ? (
-          <ChatTitleRename
-            editClassName="min-w-0 flex-1 gap-0.5 text-sm font-medium"
-            editDescription={contextLine}
-            hasMessages
-            ownsRenameCommand={false}
-            renderView={({
-              displayTitle,
-              isSuggesting,
-              startEditingWithSuggestion,
-            }) => (
-              <>
-                {titleView(displayTitle)}
-                <ChatTitleSuggestButton
-                  className={revealClass}
-                  hasMessages
-                  isPending={isSuggesting}
-                  onTrigger={startEditingWithSuggestion}
-                  usedAnonymization={thread.usedAnonymization}
-                />
-              </>
-            )}
-            threadRef={threadRef}
-            title={committedTitle}
-            usedAnonymization={thread.usedAnonymization}
-          />
-        ) : (
-          titleView(committedTitle === "" ? t("chat.newChat") : committedTitle)
-        )}
+  const row = (content: React.ReactNode, suggest?: EntityAction) => (
+    <EntityActions
+      actions={suggest ? [suggest, ...actions] : actions}
+      label={t("common.actions")}
+    >
+      <ListItem className="group max-md:gap-1 max-md:px-3">
+        {content}
         <ListItemActions>
           <span className={revealClass}>
             <EntityActionsButton />
@@ -938,6 +929,50 @@ function ChatHistoryRow({
         </ListItemActions>
       </ListItem>
     </EntityActions>
+  );
+
+  if (reader !== null) {
+    return row(
+      titleView(committedTitle === "" ? t("chat.newChat") : committedTitle),
+    );
+  }
+  return (
+    <ChatTitleRename
+      editClassName="min-w-0 flex-1 gap-0.5 text-sm font-medium"
+      editDescription={contextLine}
+      hasSentMessages={thread.hasSentMessages}
+      ownsRenameCommand={false}
+      renderEdit={row}
+      renderView={({
+        displayTitle,
+        isSuggesting,
+        startEditingWithSuggestion,
+      }) => {
+        if (mobile) {
+          return row(titleView(displayTitle), {
+            icon: <AiActionIcon />,
+            label: isSuggesting ? t("chat.suggestingTitle") : suggestion.label,
+            disabled: isSuggesting || suggestion.disabled,
+            onClick: startEditingWithSuggestion,
+          });
+        }
+        return row(
+          <>
+            {titleView(displayTitle)}
+            <ChatTitleSuggestButton
+              className={revealClass}
+              hasSentMessages={thread.hasSentMessages}
+              isPending={isSuggesting}
+              onTrigger={startEditingWithSuggestion}
+              usedAnonymization={thread.usedAnonymization}
+            />
+          </>,
+        );
+      }}
+      threadRef={threadRef}
+      title={committedTitle}
+      usedAnonymization={thread.usedAnonymization}
+    />
   );
 }
 

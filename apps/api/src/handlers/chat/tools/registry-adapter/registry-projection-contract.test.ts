@@ -108,11 +108,9 @@ import { CASE_LAW_COVERAGE_FIXTURE } from "@/api/tests/helpers/case-law-coverage
 import {
   invoiceDetailRowFixture,
   invoiceListRowFixture,
+  storedInvoiceVersion,
 } from "@/api/tests/helpers/invoice-tool-fixtures";
-import {
-  mcpToolHandler,
-  uncheckedMcpToolHandler,
-} from "@/api/tests/helpers/mcp-tool-args";
+import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import {
@@ -909,6 +907,7 @@ const CONTRACT_CORPUS = {
             upcomingAgenda: [
               {
                 entityId: toSafeId<"entity">(uid(43)),
+                updatedAt: "2026-01-01T00:00:00.000Z",
                 name: "File the response",
                 status: null,
                 dueDate: "2026-01-10",
@@ -1212,6 +1211,7 @@ const CONTRACT_CORPUS = {
                 externalSource: "legacy",
                 externalId: uid(113),
                 externalChangeKey: "sample-change",
+                updatedAt: new Date("2026-01-01"),
               }) satisfies Pick<
                 typeof contacts.$inferSelect,
                 keyof typeof READ_CONTACT_COLUMNS
@@ -1394,6 +1394,7 @@ const CONTRACT_CORPUS = {
           [
             {
               createdAt: new Date("2026-01-01"),
+              updatedAt: new Date("2026-01-01"),
               id: uid(24),
               name: "Counterparty",
               content: { type: "text" },
@@ -1456,6 +1457,7 @@ const CONTRACT_CORPUS = {
               id: uid(26),
               workspaceId: WS,
               kind: "task",
+              updatedAt: new Date("2026-01-01"),
               name: "File the brief",
               status: "open",
               priority: "high",
@@ -1962,7 +1964,7 @@ const CONTRACT_CORPUS = {
                 buyerCountry: "CZ",
                 paidAt: null,
                 createdAt: new Date("2026-02-01"),
-                updatedAt: new Date("2026-02-01"),
+                updatedAt: storedInvoiceVersion("2026-02-01"),
                 payments: [
                   {
                     id: toSafeId<"invoicePayment">(uid(107)),
@@ -2769,6 +2771,7 @@ const CONTRACT_CORPUS = {
             eli: "/eli/cz/sb/2012/89",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
+            claimCutoff: null,
             documentStatus: "current",
             expressionKind: "consolidation",
             windowDisposition: "effective",
@@ -2912,6 +2915,7 @@ const CONTRACT_CORPUS = {
           [
             {
               id: uid(60),
+              updatedAt: new Date("2026-01-01"),
               name: "Engagement letter",
               fieldCount: 2,
               tags: [],
@@ -2931,6 +2935,7 @@ const CONTRACT_CORPUS = {
           [
             {
               id: uid(60),
+              updatedAt: new Date("2026-01-01"),
               name: "Engagement letter",
               fieldCount: 2,
               tags: [],
@@ -3541,14 +3546,9 @@ describe("third-party outbound permit", () => {
   // The other reads answer without a permit, and the contract above holds
   // each of them to sending nothing.
   const permitHandlers = {
-    lookup_business_registry: mcpToolHandler(
-      MATTER_TOOL_SET,
-      "lookup_business_registry",
-    ),
-    search_boe_legislation: mcpToolHandler(
-      RESEARCH_ADMIN_TOOL_SET,
-      "search_boe_legislation",
-    ),
+    lookup_business_registry: MATTER_TOOL_SET.handlers.lookup_business_registry,
+    search_boe_legislation:
+      RESEARCH_ADMIN_TOOL_SET.handlers.search_boe_legislation,
   } satisfies Record<
     ProjectableReadToolName & ThirdPartyOutboundReadToolName,
     object

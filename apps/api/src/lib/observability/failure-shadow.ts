@@ -102,10 +102,10 @@ export const reportEmitFailure = (stage: EmitStage, error: unknown): void => {
   if (reportingEmitFailure) {
     return;
   }
-  reportingEmitFailure = true;
   // The callers catch through `Result.try`, which wraps what was thrown; the
   // thrown value is what names the fault.
   const thrown = UnhandledException.is(error) ? error.cause : error;
+  reportingEmitFailure = true;
   // A failure here has nothing left to report through, so it is dropped.
   Result.try(() => {
     logger.warn("observability.emit_failed", {

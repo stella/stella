@@ -44,6 +44,7 @@ import {
   resolveDoctorMode,
   resolveDoctorProcessEnvironment,
   trackedEnvFilesWithLocalDevOptIn,
+  uncatalogedUsagesIn,
   unreadEnvKeyFailures,
   validateDoctorEnvironment,
 } from "./env-tool";
@@ -1100,16 +1101,16 @@ describe("web container build arguments", () => {
 
   test("report a schema key the build command never exports", () => {
     const gaps = findWebBuildArgGaps({
-      clientKeys: ["VITE_API_URL", "VITE_WORKFLOWS_ENABLED"],
+      clientKeys: ["VITE_API_URL", "VITE_FEATURE_INBOX"],
       dockerfile: builderStage({
         declarations: ["PUBLIC_API_URL"],
         exports: [["VITE_API_URL", reference("PUBLIC_API_URL")]],
       }),
     });
 
-    expect(gaps).toEqual([{ name: "VITE_WORKFLOWS_ENABLED", type: "missing" }]);
+    expect(gaps).toEqual([{ name: "VITE_FEATURE_INBOX", type: "missing" }]);
     expect(gaps.map(formatWebBuildArgGap).join("\n")).toContain(
-      "VITE_WORKFLOWS_ENABLED",
+      "VITE_FEATURE_INBOX",
     );
   });
 
@@ -1160,19 +1161,19 @@ describe("web container build arguments", () => {
   test("reject an export backed only by ENV", () => {
     expect(
       findWebBuildArgGaps({
-        clientKeys: ["VITE_WORKFLOWS_ENABLED"],
+        clientKeys: ["VITE_FEATURE_INBOX"],
         dockerfile: [
           "FROM oven/bun AS builder",
-          "ENV VITE_WORKFLOWS_ENABLED=false",
+          "ENV VITE_FEATURE_INBOX=false",
           "RUN \\",
-          `    VITE_WORKFLOWS_ENABLED="${reference("VITE_WORKFLOWS_ENABLED")}" \\`,
+          `    VITE_FEATURE_INBOX="${reference("VITE_FEATURE_INBOX")}" \\`,
           "    bun --filter @stll/web build",
         ].join("\n"),
       }),
     ).toEqual([
       {
-        name: "VITE_WORKFLOWS_ENABLED",
-        reference: "VITE_WORKFLOWS_ENABLED",
+        name: "VITE_FEATURE_INBOX",
+        reference: "VITE_FEATURE_INBOX",
         type: "undeclared",
       },
     ]);
@@ -1767,4 +1768,25 @@ describe("catalog keys without a reader", () => {
       ]);
     });
   });
+});
+
+test("the changed files alone are held to the catalog", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "env-usages-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    const read = "export const value = process.env.NOT_IN_THE_CATALOG;\n";
+    writeFileSync(path.join(root, "scripts/a.ts"), read);
+    writeFileSync(path.join(root, "scripts/env-tool.test.ts"), read);
+    writeFileSync(path.join(root, "outside.ts"), read);
+    expect(
+      uncatalogedUsagesIn(root, [
+        "scripts/a.ts",
+        "scripts/env-tool.test.ts",
+        "outside.ts",
+        "scripts/deleted.ts",
+      ]),
+    ).toEqual([{ file: "scripts/a.ts", line: 1, name: "NOT_IN_THE_CATALOG" }]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

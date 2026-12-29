@@ -91,9 +91,6 @@ const VIEW_QUERY_KEYS = {
 // One case per realtime event kind: the mapped type fails to compile when a
 // kind is added without a case, including kinds that do no query work.
 const EVENT_CASES = {
-  [REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED]: {
-    type: REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED,
-  },
   [REALTIME_EVENT_TYPE.RESOURCE_UPDATED]: {
     type: REALTIME_EVENT_TYPE.RESOURCE_UPDATED,
     resource,
@@ -109,10 +106,6 @@ const EVENT_CASES = {
   [REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED]: {
     type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,
     resourceType: RESOURCE_TYPE.ENTITY,
-  },
-  [REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE]: {
-    type: REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE,
-    data: { runId: "run", status: "running", currentStepIndex: 0, steps: [] },
   },
   [REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW]: {
     type: REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW,

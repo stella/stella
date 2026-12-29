@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -104,8 +104,8 @@ const polishRecord = (
     ...seed,
   });
 
-test("advance deductions keep per-rate totals, due and export totals consistent", () => {
-  assertProperty(
+test("advance deductions keep per-rate totals, due and export totals consistent", async () => {
+  await assertProperty(
     "advance deductions keep per-rate totals, due and export totals consistent",
     fc.property(scenarioArbitrary, ({ lines, paidShare, steps }) => {
       const finalLines = lines.map((line, index) => ({

@@ -4,9 +4,13 @@ import { legalReaderAnnotations } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import {
+  lockAnnotationForUpdate,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { wholeAnnotationSql } from "@/api/lib/legal-search/reader-annotations/group";
+import { announceAnnotationChange } from "@/api/lib/legal-search/reader-annotations/realtime";
 import {
   requireAnnotationColor,
   requireAnnotationStyle,
@@ -21,6 +25,7 @@ import type {
   AnnotationAuthorScope,
   AnnotationReach,
 } from "@/api/lib/legal-search/reader-annotations/target";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 /**
  * The columns one change touches; the change names itself. The words of a
@@ -59,6 +64,7 @@ const changesFor = (
 type UpdateReaderAnnotationProps = AnnotationAuthorScope & {
   annotationId: SafeId<"legalReaderAnnotation">;
   change: UpdateAnnotationBody;
+  expectedUpdatedAt?: string;
   /** The marks the calling route may change. */
   reach: AnnotationReach;
 };
@@ -79,6 +85,7 @@ export const updateReaderAnnotationRows = async ({
   tx,
   annotationId,
   change: body,
+  expectedUpdatedAt,
   organizationId,
   reach,
   recordAuditEvent,
@@ -89,17 +96,45 @@ export const updateReaderAnnotationRows = async ({
     id: { id: annotationId, organizationId, userId },
     tx,
   });
+  const wholeAnnotation = wholeAnnotationSql({
+    annotationId,
+    organizationId,
+    reach,
+    userId,
+  });
+  const locked =
+    expectedUpdatedAt === undefined
+      ? undefined
+      : await lockAnnotationForUpdate(tx, wholeAnnotation);
+  if (locked && expectedUpdatedAt !== undefined) {
+    const opened = locked.rows.find((row) => row.id === annotationId);
+    if (!opened) {
+      return [];
+    }
+    const conflict = enforceWritePrecondition({
+      type: "updatedAt",
+      field: "expectedUpdatedAt",
+      storedUpdatedAt: opened.updatedAt,
+      expectedUpdatedAt,
+      resource: "Annotation",
+    });
+    if (conflict) {
+      return conflict;
+    }
+  }
+  // Only a change of who sees the mark leaves the returned row without it.
+  const before =
+    body.change === "visibility"
+      ? await tx
+          .select({ visibility: legalReaderAnnotations.visibility })
+          .from(legalReaderAnnotations)
+          .where(wholeAnnotation)
+          .limit(1)
+      : [];
   const mutatedRows = await tx
     .update(legalReaderAnnotations)
     .set({ ...changesFor(body), updatedAt: new Date() })
-    .where(
-      wholeAnnotationSql({
-        annotationId,
-        organizationId,
-        reach,
-        userId,
-      }),
-    )
+    .where(locked ? locked.where(wholeAnnotation) : wholeAnnotation)
     .returning(ANNOTATION_TARGET_RETURNING);
   const first = mutatedRows.at(0);
   if (first !== undefined) {
@@ -113,6 +148,12 @@ export const updateReaderAnnotationRows = async ({
         : { workspaceId: subject.workspaceId }),
       metadata: { ...subject.metadata, change: body.change },
     });
+    announceAnnotationChange({
+      visibilities: [...before, first].map((row) =>
+        requireAnnotationVisibility(row.visibility),
+      ),
+      workspaceId: first.workspaceId,
+    });
   }
   return mutatedRows;
 };
@@ -125,6 +166,9 @@ export const updateReaderAnnotationHandler = async function* ({
     safeDb(async (tx) => await updateReaderAnnotationRows({ ...props, tx })),
   );
 
+  if (rows instanceof HandlerError) {
+    return Result.err(rows);
+  }
   if (rows.length === 0) {
     return Result.err(
       new HandlerError({ status: 404, message: "Annotation not found" }),

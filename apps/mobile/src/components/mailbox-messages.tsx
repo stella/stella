@@ -21,12 +21,14 @@ import { Loader } from "@stll/ui/loader";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
+import { BackIcon } from "@/components/direction-icons";
 import { EmailReading } from "@/components/email-reading";
 import {
   FilePartOpenerContext,
   FilePartSaveContext,
+  FilePartSummary,
 } from "@/components/file-part-list";
-import { ArrowLeftIcon, MailIcon, SaveIcon } from "@/icons.gen";
+import { MailIcon, SaveIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
 const ICON_SIZE = 18;
@@ -51,10 +53,12 @@ const MessageRow = ({
   divided,
   message,
   onOpen,
+  showFolder,
 }: {
   divided: boolean;
   message: MailboxMessage;
   onOpen: (message: MailboxMessage) => void;
+  showFolder: boolean;
 }) => {
   const email = useTranslations("email");
   const fileParts = useTranslations("fileParts");
@@ -62,28 +66,23 @@ const MessageRow = ({
   const ui = useUiColors();
   const subject = message.subject ?? email("noSubject");
   const details = [
-    ...mailboxMessageDetails(message, (date) =>
-      format.dateTime(date, MESSAGE_DATE_FORMAT),
+    ...mailboxMessageDetails(
+      showFolder ? message : { ...message, folder: null },
+      (date) => format.dateTime(date, MESSAGE_DATE_FORMAT),
     ),
     ...(message.unavailable === null
       ? []
       : [fileParts(`unavailable.${message.unavailable}`)]),
-    formatFileSize(message.sizeBytes, format),
-  ].join(" · ");
+  ];
+  const size = formatFileSize(message.sizeBytes, format);
+  const label = [subject, ...details, size].join(", ");
   const icon = (
     <View className="pt-0.5">
       <MailIcon color={ui.mutedForeground} size={ICON_SIZE} />
     </View>
   );
   const text = (
-    <View className="flex-1 gap-0.5">
-      <Text numberOfLines={2} variant="rowTitle">
-        {subject}
-      </Text>
-      <Text numberOfLines={2} variant="caption">
-        {details}
-      </Text>
-    </View>
+    <FilePartSummary title={subject} size={size} details={details} />
   );
   const separator = divided ? (
     <Separator className="absolute inset-x-0 bottom-0" />
@@ -92,7 +91,7 @@ const MessageRow = ({
     return (
       <View
         accessible
-        accessibilityLabel={`${subject}, ${details}`}
+        accessibilityLabel={label}
         className="min-h-11 w-full flex-row items-start gap-3 py-3 opacity-70"
       >
         {separator}
@@ -103,7 +102,7 @@ const MessageRow = ({
   }
   return (
     <Button
-      accessibilityLabel={`${subject}, ${details}`}
+      accessibilityLabel={label}
       icon={icon}
       onPress={() => {
         onOpen(message);
@@ -159,7 +158,7 @@ export const MailboxMessages = ({
     return (
       <View className="gap-4">
         <Button
-          icon={<ArrowLeftIcon color={ui.foreground} size={ICON_SIZE} />}
+          icon={<BackIcon color={ui.foreground} size={ICON_SIZE} />}
           onPress={() => {
             setOpen(null);
           }}
@@ -212,6 +211,10 @@ export const MailboxMessages = ({
   if (preview.messages.length === 0) {
     return <Text variant="caption">{t("noMessages")}</Text>;
   }
+  const showFolder =
+    new Set(
+      preview.messages.map(({ folder }) => folder?.trim()).filter(Boolean),
+    ).size > 1;
   const shown = preview.messages.flatMap((message, position) =>
     listRowMatches(
       [message.subject, message.from, message.folder, message.fileName],
@@ -251,6 +254,7 @@ export const MailboxMessages = ({
           onOpen={(opened) => {
             void read(opened);
           }}
+          showFolder={showFolder}
         />
       ))}
     </View>

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -55,6 +55,7 @@ const snapshots = fc
           name,
           readOnly,
           parentId: null,
+          entityFeatureGate: "open",
           currentVersionId: versions.at(-1)?.id ?? null,
           versions,
         } satisfies EntitySnapshot;
@@ -62,8 +63,8 @@ const snapshots = fc
     ),
   );
 
-test("entity-transfer.snapshot-order-invariance", () => {
-  assertProperty(
+test("entity-transfer.snapshot-order-invariance", async () => {
+  await assertProperty(
     "entity-transfer.snapshot-order-invariance",
     fc.property(snapshots, (source) => {
       const reordered = structuredClone(source).toReversed();
@@ -79,8 +80,8 @@ test("entity-transfer.snapshot-order-invariance", () => {
   );
 });
 
-test("entity-transfer.carried-state-invariance", () => {
-  assertProperty(
+test("entity-transfer.carried-state-invariance", async () => {
+  await assertProperty(
     "entity-transfer.carried-state-invariance",
     fc.property(snapshots, (source) => {
       for (const entity of source) {
@@ -90,6 +91,7 @@ test("entity-transfer.carried-state-invariance", () => {
           name: { name: `${entity.name} changed` },
           parentId: { parentId: toSafeId<"entity">("another_parent") },
           readOnly: { readOnly: !entity.readOnly },
+          entityFeatureGate: { entityFeatureGate: "legal-lists" },
           currentVersionId: { currentVersionId: null },
           versions: { versions: [] },
         } satisfies {

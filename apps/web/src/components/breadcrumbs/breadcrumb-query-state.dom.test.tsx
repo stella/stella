@@ -98,6 +98,8 @@ const persistedThread = {
   context: null,
   model: null,
   reasoningEffort: null,
+  runTarget: { kind: "cloud", approvals: "ask" },
+  runTargetSource: "chat",
 } satisfies ChatThreadFetched;
 const seedGroupedMiss = (client: InstanceType<typeof QueryClient>) => {
   client.setQueryData(groupedKey, {
@@ -125,6 +127,7 @@ const organizationSettings = {
   documentNamePattern: null,
   matterNumberPadding: 3,
   matterNumberingEnabled: true,
+  protectAiActivity: false,
   notificationDetailsHidden: false,
   citationStyle: null,
   myCitationStyle: null,
@@ -230,7 +233,7 @@ const cases = [
     component: () => (
       <FileChatTitleSlot
         activeOrganizationId={user.activeOrganizationId}
-        hasMessages
+        hasSentMessages
         persistedThread={persistedThread}
         threadRef={{ scope: "global", threadId: toChatThreadId("thread") }}
         usedAnonymization={false}

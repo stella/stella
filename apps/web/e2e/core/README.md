@@ -101,6 +101,8 @@ With the seeded browser stack configured, run
 `bun --filter @stll/web test:e2e:core` for the whole inventory.
 For diagnosis only, use `--grep @core-docx --reporter=list` to select the
 document cases without asserting that the other workflows ran.
+Start its API with `E2E_NOTIFICATION_EMAIL_DELAY_SECONDS=10`, as CI does: the
+email journey waits 30 seconds, and the default delay is 120.
 
 Run `bun apps/api/scripts/chat-mutation-matrix.ts --only docx-last-slot-leave`
 in an isolated checkout to exercise the save boundary. The matrix runs on

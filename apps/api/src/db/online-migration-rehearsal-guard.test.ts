@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -15,13 +15,27 @@ const repair = (name: string) =>
   ({
     name,
     introducedBy: "20260101000000_rehearsal_fixture",
-    readCompletion: async () => ({ type: "complete" }) as const,
-    repair: async () => ({ type: "complete" }) as const,
+    readCompletion: async () =>
+      ({
+        type: "complete",
+      }) as const,
+    repair: async () =>
+      ({
+        type: "complete",
+      }) as const,
   }) satisfies OnlineRepair;
 
 const checked = (name: string) =>
-  ({ type: "checked", name, completion: "complete" }) as const;
-const attempted = (name: string) => ({ type: "attempted", name }) as const;
+  ({
+    type: "checked",
+    name,
+    completion: "complete",
+  }) as const;
+const attempted = (name: string) =>
+  ({
+    type: "attempted",
+    name,
+  }) as const;
 const repairs = [repair("historical"), repair("current")];
 
 const assertCoverage = (records: readonly OnlineRepairRehearsalRecord[]) =>
@@ -106,8 +120,8 @@ describe("online repair rehearsal coverage", () => {
     ).toThrow("duplicate names");
   });
 
-  test("requires the census and attempts for every generated upgrade state", () => {
-    assertProperty(
+  test("requires the census and attempts for every generated upgrade state", async () => {
+    await assertProperty(
       "requires the census and attempts for every generated upgrade state",
       fc.property(
         fc.array(fc.constantFrom("complete", "pending", "incomplete"), {

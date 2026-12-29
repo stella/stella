@@ -21,6 +21,7 @@ import type {
 import { createOpenaiChat } from "@tanstack/ai-openai";
 import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
@@ -32,11 +33,17 @@ import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 import {
   AI_FAILURE_CODES,
   CHAT_DECISION_PASSAGE_HREF_PREFIX,
+  HARNESS_FAILURE_KINDS,
 } from "@stll/api-contract";
 import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
+import {
+  AI_ERROR_KINDS,
+  aiErrorKindFromMessage,
+  aiRunFailure,
+} from "@stll/api-contract/ai-errors";
 import {
   BROWSER_CONTROL_CONTENT_TRUST,
   BROWSER_CONTROL_PROTOCOL_VERSION,
@@ -51,11 +58,13 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import {
   VISUAL_PREVIEW_TOOL_NAME,
   type VisualPreviewOutput,
   visualPreviewToolOutputSchema,
 } from "@stll/api-contract/visual-preview";
+import { assertProperty } from "@stll/property-testing";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -90,6 +99,7 @@ import {
 } from "@/api/handlers/chat/decision-passage-numbers";
 import { createDocumentPassageStamper } from "@/api/handlers/chat/document-passage-citations";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
+import { deanonymizeFromBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
 import {
@@ -126,7 +136,11 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
-import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
+import { storedOriginalOf } from "@/api/lib/chat/thread-placeholders";
+import {
+  ModelOutputModeratedError,
+  ProviderCallError,
+} from "@/api/lib/errors/provider-call-error";
 import {
   ChatEmptyCompletionError,
   ChatLoopDetectedError,
@@ -153,6 +167,7 @@ import { richChatParts } from "./__fixtures__/rich-chat-parts";
 import { buildGlobalPromptParts } from "./chat-prompt";
 import type { GuardedChatSurfaces, StreamedTurnEnd } from "./stream-chat";
 import {
+  attachRestorationMetadata,
   chatMessageUsageFromTokenUsage,
   chatTurnRejectsStreamingTools,
   collectInitialRestorationPlaceholders,
@@ -648,7 +663,10 @@ describe("snapshot tool-result reconciliation", () => {
           arguments: "{}",
           input: {},
           state: "approval-requested",
-          approval: { id: "approval_snapshot-call", needsApproval: true },
+          approval: {
+            id: engineApprovalId("snapshot-call"),
+            needsApproval: true,
+          },
         } as const satisfies ToolCallPart;
         const result = {
           type: "tool-result",
@@ -1685,7 +1703,10 @@ test("whitespace rejected as an empty completion remains in the raw live process
   }
   expect(
     live.getMessages().findLast(({ role }) => role === "assistant")?.parts,
-  ).toContainEqual({ type: "text", content: whitespace });
+  ).toContainEqual({
+    type: "text",
+    content: whitespace,
+  });
 });
 
 /**
@@ -2281,7 +2302,10 @@ describe("admission lost before continuation production retains the original che
             name: "web_search",
             arguments: "{}",
             state: "approval-requested",
-            approval: { id: "original_approval", needsApproval: true },
+            approval: {
+              id: engineApprovalId("original_call"),
+              needsApproval: true,
+            },
           },
         ],
       });
@@ -2774,7 +2798,7 @@ describe("native continuation persistence", () => {
       {
         approval: {
           approved: true,
-          id: `approval_${toolCallId}`,
+          id: engineApprovalId(toolCallId),
           needsApproval: true,
         },
         arguments: '{"name":"Repro","source":"@title Repro"}',
@@ -3049,7 +3073,11 @@ describe("approved client tool with an output schema", () => {
     CHAT_TOOL_POLICY_KIND.external,
   );
   const approvedCall = {
-    approval: { approved: true, id: `approval_${callId}`, needsApproval: true },
+    approval: {
+      approved: true,
+      id: engineApprovalId(callId),
+      needsApproval: true,
+    },
     arguments: browserArguments,
     id: callId,
     input: { action: "open", url: "https://example.com/" },
@@ -4759,6 +4787,67 @@ describe("outgoing chat stream message ids", () => {
     expect(outcomes).toEqual(["failed"]);
   });
 
+  // Clients read the failure from this event alone until the thread is read
+  // again, so both ways a run ends must send what the shared reader reads.
+  const RUN_FAILURES = [
+    ...AI_ERROR_KINDS.map((kind) => ({
+      ends: "throws",
+      kind,
+      async *source(): AsyncIterable<StreamChunk> {
+        yield await Promise.resolve({
+          type: EventType.RUN_STARTED,
+          runId: "run-1",
+          threadId: "thread-1",
+        } as const);
+        throw new ProviderCallError({
+          model: { provider: "google", keySource: "byok" },
+          status: 502,
+          kind,
+          facts: { status: 503 },
+        });
+      },
+    })),
+    ...HARNESS_FAILURE_KINDS.map((kind) => ({
+      ends: "reports",
+      kind,
+      source: () =>
+        streamChunks([
+          { type: EventType.RUN_STARTED, runId: "run-1", threadId: "thread-1" },
+          {
+            type: EventType.RUN_ERROR,
+            message: "The computer stopped the turn",
+            code: AI_FAILURE_CODES[kind],
+          },
+        ]),
+    })),
+  ];
+
+  test.each(RUN_FAILURES)(
+    "a run that $ends $kind names it to the client",
+    async ({ kind, source }) => {
+      const messageId = toSafeId<"chatMessage">(
+        "11111111-1111-4111-8111-111111111111",
+      );
+      const stream = processServerChatStream({
+        abortSignal: new AbortController().signal,
+        deadlineSignal: new AbortController().signal,
+        getResponseMessage: () => null,
+        initialMessages: [],
+        mapMessageId: createChatMessageIdMapper(() => messageId),
+        onFinish: () => undefined,
+        processor: new StreamProcessor(),
+        source: source(),
+      });
+
+      const failure = (await collectChunks(stream)).at(-1);
+      if (failure?.type !== EventType.RUN_ERROR) {
+        panic("A failed run must end with a run error");
+      }
+      expect(failure).toMatchObject(aiRunFailure(kind));
+      expect(aiErrorKindFromMessage(failure.message)).toBe(kind);
+    },
+  );
+
   test("leaves a plain-text run error unclassified", async () => {
     const messageId = toSafeId<"chatMessage">(
       "11111111-1111-4111-8111-111111111111",
@@ -5505,6 +5594,255 @@ describe("chat stream client-disconnect persistence", () => {
     });
   }
 
+  // Each delta ends in what may still become a placeholder, so its end is held
+  // back when the turn ends.
+  const heldPieces = [
+    ...["Path C:\\", "See [PERSON", "Ask [PERSON_1]["].flatMap((delta) => [
+      { delta, kind: "text" as const },
+      { delta, kind: "reasoning" as const },
+    ]),
+    { delta: '{"names":["[PERSON_1]","[PERSON', kind: "arguments" as const },
+  ];
+  const HELD_IDS = {
+    arguments: "call-1",
+    reasoning: "reasoning-block",
+    text: messageId,
+  };
+  /** The pieces of one kind that were streamed, each with the id of what it
+   *  belongs to. */
+  const streamedPieces = (
+    chunks: readonly StreamChunk[],
+    kind: keyof typeof HELD_IDS,
+  ) =>
+    chunks.flatMap((chunk) => {
+      if (kind === "text" && chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+        return [{ id: chunk.messageId, text: chunk.delta }];
+      }
+      if (
+        kind === "reasoning" &&
+        chunk.type === EventType.REASONING_MESSAGE_CONTENT
+      ) {
+        return [{ id: chunk.messageId, text: chunk.delta }];
+      }
+      return kind === "arguments" && chunk.type === EventType.TOOL_CALL_ARGS
+        ? [{ id: chunk.toolCallId, text: chunk.delta }]
+        : [];
+    });
+  const storedPieces = (
+    { parts }: { parts: ChatMessage["parts"] },
+    kind: keyof typeof HELD_IDS,
+  ) =>
+    parts.flatMap((part) => {
+      if (
+        (kind === "text" && part.type === "text") ||
+        (kind === "reasoning" && part.type === "thinking")
+      ) {
+        return [part.content];
+      }
+      return kind === "arguments" && part.type === "tool-call"
+        ? [part.arguments]
+        : [];
+    });
+  const openingOf = (kind: keyof typeof HELD_IDS): PublicStreamChunk[] => {
+    switch (kind) {
+      case "text":
+        return [];
+      case "reasoning":
+        return [
+          { type: EventType.REASONING_START, messageId: HELD_IDS.reasoning },
+          {
+            type: EventType.REASONING_MESSAGE_START,
+            messageId: HELD_IDS.reasoning,
+            role: "reasoning",
+          },
+        ];
+      case "arguments":
+        return [
+          {
+            type: EventType.TOOL_CALL_START,
+            parentMessageId: "provider-message",
+            toolCallId: HELD_IDS.arguments,
+            toolCallName: "ask-user",
+          },
+        ];
+      default:
+        kind satisfies never;
+        return panic("Unhandled held content");
+    }
+  };
+  const pieceOf = (
+    kind: keyof typeof HELD_IDS,
+    delta: string,
+  ): PublicStreamChunk => {
+    switch (kind) {
+      case "text":
+        return {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          delta,
+          messageId: "provider-message",
+        };
+      case "reasoning":
+        return {
+          type: EventType.REASONING_MESSAGE_CONTENT,
+          delta,
+          messageId: HELD_IDS.reasoning,
+        };
+      case "arguments":
+        return {
+          type: EventType.TOOL_CALL_ARGS,
+          delta,
+          toolCallId: HELD_IDS.arguments,
+        };
+      default:
+        kind satisfies never;
+        return panic("Unhandled held content");
+    }
+  };
+
+  for (const { delta, kind } of heldPieces) {
+    for (const ending of [
+      "completed",
+      "run-error",
+      "source-error",
+      "stopped",
+      "owner-lost",
+      "deadline",
+      "disconnected",
+    ] as const) {
+      // A run that completes has ended its calls.
+      if (kind === "arguments" && ending === "completed") {
+        continue;
+      }
+      test(`${kind} "${delta}" is stored and streamed whole when the turn ends: ${ending}`, async () => {
+        let responseMessage: ChatMessage | null = null;
+        const processor = new StreamProcessor({
+          events: {
+            onStreamEnd: (message) => {
+              responseMessage = toChatMessage(message);
+            },
+          },
+        });
+        const control = new AbortController();
+        const deadline = new AbortController();
+        const stored: { outcome: string; pieces: string[] }[] = [];
+        const source = async function* (): AsyncIterable<PublicStreamChunk> {
+          yield* streamChunks([
+            {
+              type: EventType.RUN_STARTED,
+              runId: "run-1",
+              threadId: "thread-1",
+            },
+            {
+              type: EventType.TEXT_MESSAGE_START,
+              messageId: "provider-message",
+              role: "assistant",
+            },
+            ...openingOf(kind),
+            // The first piece is released at once.
+            pieceOf(kind, delta.slice(0, 2)),
+            pieceOf(kind, delta.slice(2)),
+          ]);
+          switch (ending) {
+            case "completed":
+              yield* normalizeStreamChunk({
+                type: EventType.RUN_FINISHED,
+                finishReason: "stop",
+                runId: "run-1",
+                threadId: "thread-1",
+              });
+              return;
+            case "run-error":
+              yield {
+                type: EventType.RUN_ERROR,
+                message: "provider_unavailable",
+                code: "provider_unavailable",
+              };
+              return;
+            case "source-error":
+              throw new TypeError("The source failed");
+            // The provider has more to say when the run is cut.
+            case "stopped":
+              control.abort(RUN_CANCEL_REASON);
+              await Promise.withResolvers<undefined>().promise;
+              return;
+            case "owner-lost":
+              control.abort(CHAT_TURN_OWNER_LOST_REASON);
+              await Promise.withResolvers<undefined>().promise;
+              return;
+            case "deadline":
+              deadline.abort();
+              control.abort();
+              await Promise.withResolvers<undefined>().promise;
+              return;
+            case "disconnected":
+              yield { type: EventType.CUSTOM, name: "last", value: null };
+              return;
+            default:
+              ending satisfies never;
+          }
+        };
+        const persistenceVisible = transformPersistenceVisibleStream({
+          boundary: createBoundary([["[PERSON_1]", "Klára Hollensteiner"]]),
+          initialRestorationPlaceholders: new Set(),
+          restorationPairs: [],
+          source: source(),
+        });
+        const stream = processServerChatStream({
+          abortSignal: control.signal,
+          deadlineSignal: deadline.signal,
+          flushPendingSource: persistenceVisible.flushPending,
+          getResponseMessage: () => responseMessage,
+          initialMessages: [],
+          mapMessageId: createChatMessageIdMapper(() => messageId),
+          onFinish: ({ outcome, responseMessage: message }) => {
+            stored.push({
+              outcome:
+                outcome.type === "interrupted"
+                  ? `interrupted: ${outcome.reason}`
+                  : outcome.type,
+              pieces: storedPieces(message, kind),
+            });
+          },
+          processor,
+          source: persistenceVisible,
+        });
+
+        const live: StreamChunk[] = [];
+        for await (const chunk of stream) {
+          if (chunk.type === EventType.CUSTOM && chunk.name === "last") {
+            break;
+          }
+          live.push(chunk);
+        }
+
+        const whole = delta.replace("[PERSON_1]", "Klára Hollensteiner");
+        expect(stored).toEqual([
+          {
+            outcome: {
+              // Thinking alone is no answer.
+              completed: kind === "reasoning" ? "failed" : "completed",
+              deadline: "interrupted: timeout",
+              disconnected: "interrupted: client-disconnected",
+              "owner-lost": "interrupted: owner-lost",
+              "run-error": "failed",
+              "source-error": "failed",
+              stopped: "cancelled",
+            }[ending],
+            pieces: [whole],
+          },
+        ]);
+        const pieces = streamedPieces(live, kind);
+        expect(new Set(pieces.map(({ id }) => id))).toEqual(
+          new Set([HELD_IDS[kind]]),
+        );
+        // Whoever left reads the stored answer.
+        if (ending !== "disconnected") {
+          expect(pieces.map(({ text }) => text).join("")).toBe(whole);
+        }
+      });
+    }
+  }
+
   test("runs the finish callback exactly once on natural completion", async () => {
     const { getResponseMessage, processor } = accumulatingProcessor();
     let finishCount = 0;
@@ -5927,6 +6265,7 @@ const createBoundary = (
   pipelineContext: createPipelineContext(),
   placeholderOffsets: new Map<string, number>(),
   literalPlaceholderAliases: new Map<string, string>(),
+  keeping: { type: "request" },
   historicalRedactionMap: new Map<string, string>(),
   redactionMap: new Map(pairs),
   sourcePlaceholders: new Set<string>(),
@@ -5974,6 +6313,8 @@ describe("native continuation third-party boundary", () => {
     };
 
     const prepared = await prepareResumeForThirdParty({
+      messages: [],
+      tools: {},
       boundary,
       resume: [
         {
@@ -6122,7 +6463,7 @@ describe("chat stream refs", () => {
           {
             approval: {
               approved: false,
-              id: "approval-1",
+              id: engineApprovalId("call-1"),
               needsApproval: true,
             },
             arguments: JSON.stringify({ name: `[NDA](${ref})` }),
@@ -6838,6 +7179,25 @@ describe("anonymized outgoing chat stream", () => {
     });
 
     expect([...placeholders]).toEqual(["[PERSON_1]", "[PERSON_2]"]);
+  });
+
+  test("lists each value as the thread stores it", () => {
+    const original = "Klára\0Hollensteiner \uD83D";
+    const stored = attachRestorationMetadata({
+      message: {
+        id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+        parts: [],
+        role: "assistant",
+      },
+      restorationPairs: [{ original, placeholder: "[PERSON_1]" }],
+    });
+
+    expect(stored.metadata?.anonRestorations).toEqual({
+      pairs: [
+        { original: storedOriginalOf(original), placeholder: "[PERSON_1]" },
+      ],
+    });
+    expect(storedOriginalOf(original)).toBe("Klára\u2400Hollensteiner \uFFFD");
   });
 
   test("does not emit system-context-only restoration pairs", async () => {
@@ -7778,6 +8138,235 @@ describe("decision passage court numbers", () => {
     const expected = `[as held](${passage(OPEN_ID, "p-8:6")})Jan Novak agreed.`;
     expect(textOf(stored.parts)).toBe(expected);
     expect(live).toBe(expected);
+  });
+
+  test("a text that only begins like a placeholder is held no longer than one", async () => {
+    const chunks = await collectChunks(
+      transformOutgoingStream({
+        boundary: createBoundary([["[PERSON_1]", "Klára Hollensteiner"]]),
+        initialRestorationPlaceholders: new Set(),
+        restorationPairs: [],
+        source: streamChunks([
+          {
+            type: EventType.TEXT_MESSAGE_CONTENT,
+            messageId: "answer",
+            delta: `[${"A".repeat(300)}`,
+          },
+          {
+            type: EventType.TEXT_MESSAGE_CONTENT,
+            messageId: "answer",
+            delta: " goes on",
+          },
+        ]),
+      }),
+    );
+
+    expect(chunks).toContainEqual(
+      expect.objectContaining({ delta: `[${"A".repeat(300)}` }),
+    );
+  });
+
+  test("a call's arguments in pieces name the value of an escaped placeholder", async () => {
+    const written = JSON.stringify({ to: String.raw`\[PERSON\_1\]` });
+    const chunks = await collectChunks(
+      transformOutgoingStream({
+        boundary: createBoundary([["[PERSON_1]", "Klára Hollensteiner"]]),
+        initialRestorationPlaceholders: new Set(),
+        restorationPairs: [],
+        source: streamChunks([
+          {
+            type: EventType.TOOL_CALL_START,
+            toolCallId: "call",
+            toolCallName: "ask",
+          },
+          ...Array.from(written, (delta): StreamChunk => ({
+            type: EventType.TOOL_CALL_ARGS,
+            toolCallId: "call",
+            delta,
+          })),
+          { type: EventType.TOOL_CALL_END, toolCallId: "call" },
+        ]),
+      }),
+    );
+
+    expect(
+      chunks
+        .map((chunk) =>
+          chunk.type === EventType.TOOL_CALL_ARGS ? chunk.delta : "",
+        )
+        .join(""),
+    ).toBe(JSON.stringify({ to: "Klára Hollensteiner" }));
+  });
+
+  test("a call's arguments in pieces are the JSON of its input", async () => {
+    const values = new Map([
+      ["[PERSON_1]", 'Klára "Kája" Hollensteiner'],
+      ["[PERSON_10]", "Tomáš\\Vrbický\n\t\u0001"],
+      ["[ORGANIZATION_1]", "Harbourline"],
+    ]);
+    const boundary = createBoundary([...values]);
+    const literal = String.raw`\[PERSON\_1\]`;
+    boundary.literalPlaceholderAliases.set("[LITERAL_PLACEHOLDER_1]", literal);
+    const meantBy = new Map([
+      ...values,
+      ["[LITERAL_PLACEHOLDER_1]", literal],
+      ...[...values].map(
+        ([placeholder, value]) =>
+          [
+            placeholder
+              .replace("[", () => String.raw`\[`)
+              .replace("_", () => String.raw`\_`)
+              .replace("]", () => String.raw`\]`),
+            value,
+          ] as const,
+      ),
+    ]);
+    const word = fc.constantFrom(
+      ...meantBy.keys(),
+      "[PERSON_9]",
+      "[",
+      '"',
+      "\n",
+      "{}",
+      "č",
+      "PERSON",
+    );
+    const inputOf = (
+      words: readonly (readonly string[])[],
+      meaning: (written: string) => string,
+    ) => ({
+      items: words.map((group) => group.map(meaning).join(" ")),
+      nested: { first: words.at(0)?.map(meaning), count: words.length },
+    });
+    await assertProperty(
+      "a call's arguments in pieces are the JSON of its input",
+      fc.property(
+        fc.array(fc.array(word, { minLength: 1, maxLength: 5 }), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        fc.array(fc.integer({ min: 1, max: 9 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        async (words, sizes) => {
+          const json = JSON.stringify(inputOf(words, (written) => written));
+          const deltas: string[] = [];
+          for (let piece = 0, read = 0; read < json.length; piece += 1) {
+            const size = sizes.at(piece % sizes.length) ?? 1;
+            deltas.push(json.slice(read, read + size));
+            read += size;
+          }
+          const chunks = await collectChunks(
+            transformOutgoingStream({
+              boundary,
+              initialRestorationPlaceholders: new Set(),
+              restorationPairs: [],
+              source: streamChunks([
+                {
+                  type: EventType.TOOL_CALL_START,
+                  toolCallId: "call",
+                  toolCallName: "ask",
+                },
+                ...deltas.map((delta): StreamChunk => ({
+                  type: EventType.TOOL_CALL_ARGS,
+                  toolCallId: "call",
+                  delta,
+                })),
+                { type: EventType.TOOL_CALL_END, toolCallId: "call" },
+              ]),
+            }),
+          );
+          const streamed: unknown = JSON.parse(
+            chunks
+              .map((chunk) =>
+                chunk.type === EventType.TOOL_CALL_ARGS ? chunk.delta : "",
+              )
+              .join(""),
+          );
+          expect(streamed).toEqual(
+            inputOf(words, (written) => meantBy.get(written) ?? written),
+          );
+        },
+      ),
+    );
+  });
+
+  test("an answer in pieces reads as the same answer in one", async () => {
+    const boundary = createBoundary([
+      ["[PERSON_1]", "Klára Hollensteiner"],
+      ["[PERSON_10]", "Tomáš Vrbický"],
+    ]);
+    boundary.literalPlaceholderAliases.set(
+      "[LITERAL_PLACEHOLDER_1]",
+      String.raw`\[PERSON\_1\]`,
+    );
+    await assertProperty(
+      "an answer in pieces reads as the same answer in one",
+      fc.property(
+        fc.array(
+          fc.constantFrom(
+            "[PERSON_1]",
+            "[PERSON_10]",
+            "[PERSON_9]",
+            String.raw`\[PERSON\_1\]`,
+            String.raw`[PERSON\_10]`,
+            String.raw`\\[PERSON_1\\]`,
+            String.raw`\[LITERAL\_PLACEHOLDER\_1\]`,
+            String.raw`PERSON\_1`,
+            "[LITERAL_PLACEHOLDER_1]",
+            "PERSON_1",
+            "ŽPERSON_1č",
+            "[",
+            "]",
+            "[PERSON",
+            "\\",
+            " ",
+            "č",
+          ),
+          { minLength: 1, maxLength: 8 },
+        ),
+        fc.array(fc.integer({ min: 1, max: 6 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        async (words, sizes) => {
+          const text = words.join("");
+          const deltas: string[] = [];
+          for (let start = 0; start < text.length;) {
+            const size = sizes[deltas.length % sizes.length] ?? 1;
+            deltas.push(text.slice(start, start + size));
+            start += size;
+          }
+          const chunks = await collectChunks(
+            transformOutgoingStream({
+              boundary,
+              initialRestorationPlaceholders: new Set(),
+              restorationPairs: [],
+              source: streamChunks([
+                ...deltas.map((delta): StreamChunk => ({
+                  type: EventType.TEXT_MESSAGE_CONTENT,
+                  messageId: "answer",
+                  delta,
+                })),
+                { type: EventType.TEXT_MESSAGE_END, messageId: "answer" },
+              ]),
+            }),
+          );
+
+          expect(
+            chunks
+              .map((chunk) =>
+                chunk.type === EventType.TEXT_MESSAGE_CONTENT
+                  ? chunk.delta
+                  : "",
+              )
+              .join(""),
+          ).toBe(deanonymizeFromBoundary({ boundary, text }));
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 
   test("a href split across chunk events reaches the stamp whole", async () => {

@@ -1,6 +1,6 @@
 import { TaggedError, UnhandledException } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as posthogSdk from "posthog-js/dist/module.slim";
 
 import {
@@ -55,7 +55,7 @@ type CapturedBrowserEvent = {
 };
 
 type PostHogInitOptions = {
-  __extensionClasses: Record<string, unknown>;
+  extensionClasses: Record<string, unknown>;
   advanced_disable_feature_flags: boolean;
   advanced_disable_flags: boolean;
   autocapture: boolean;
@@ -491,9 +491,9 @@ describe("PostHog browser analytics adapter", () => {
   test("loads only the exception capture and web vitals extensions", () => {
     createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" });
 
-    expect(
-      Object.keys(initOptions?.__extensionClasses ?? {}).toSorted(),
-    ).toEqual(["exceptionObserver", "exceptions", "webVitalsAutocapture"]);
+    expect(Object.keys(initOptions?.extensionClasses ?? {}).toSorted()).toEqual(
+      ["exceptionObserver", "exceptions", "webVitalsAutocapture"],
+    );
   });
 
   test("sends an uncaught error raw and unowned, as the SDK's autocapture does", () => {
@@ -1973,8 +1973,8 @@ describe("PostHog browser analytics adapter", () => {
     },
   );
 
-  test("server dot-segment frames retain only the basename", () => {
-    assertProperty(
+  test("server dot-segment frames retain only the basename", async () => {
+    await assertProperty(
       "server dot-segment frames retain only the basename",
       fc.property(
         fc.array(fc.constantFrom("src", "routes", "dist", "server")),
@@ -3482,10 +3482,10 @@ describe("PostHog browser analytics adapter", () => {
     expect(rejected?.properties).not.toContainKey("error_code");
   });
 
-  test("exception properties never carry arbitrary message text", () => {
+  test("exception properties never carry arbitrary message text", async () => {
     createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" });
 
-    assertProperty(
+    await assertProperty(
       "exception properties never carry arbitrary message text",
       fc.property(fc.string(), (message) => {
         const privateMessage = `Alex Doe <alex@example.test> document ${JSON.stringify(message)}`;

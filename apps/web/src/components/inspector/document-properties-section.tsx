@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type Ref, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
@@ -12,17 +12,15 @@ import {
   type DocumentPropertyValue,
   isAuthoredDocumentPropertyKey,
 } from "@stll/api-contract";
-import { Button } from "@stll/ui/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronRightIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
-import { cn } from "@stll/ui/utils";
 
+import {
+  MetadataFold,
+  type MetadataFoldState,
+  MetadataRow,
+} from "@/components/inspector/metadata-section";
+import type { UnusualFileProperty } from "@/components/inspector/unusual-file-properties.logic";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
@@ -32,6 +30,7 @@ import {
   documentPropertiesOptions,
   updateDocumentProperty,
 } from "@/lib/files/queries";
+import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp } from "@/lib/relative-time";
 
 /**
@@ -100,34 +99,92 @@ type PropertyRow =
     };
 
 type DocumentPropertiesSectionProps = {
+  foldRef?: Ref<HTMLDivElement> | undefined;
   workspaceId: string;
   fileFieldId: string;
+  openState: MetadataFoldState;
+  unusual: readonly UnusualFileProperty[];
 };
 
 /**
  * The metadata the file itself carries, read from the stored bytes: what Word
  * or the PDF producer wrote into it, not what stella or AI added afterwards.
+ * Folded, it still names the author, the one property people open it for.
  */
 export const DocumentPropertiesSection = ({
+  foldRef,
   workspaceId,
   fileFieldId,
+  openState,
+  unusual,
 }: DocumentPropertiesSectionProps) => {
   const t = useTranslations();
-  const format = useFormatter();
-  const [isAllOpen, setIsAllOpen] = useState(false);
-  const { data, isPending, isError } = useQuery(
-    documentPropertiesOptions({
-      workspaceId,
-      fieldId: fileFieldId,
-    }),
+  const properties = queryView(
+    useQuery(documentPropertiesOptions({ workspaceId, fieldId: fileFieldId })),
   );
+  if (properties.type === "error") {
+    return <QueryViewFeedback view={properties} />;
+  }
+  const summaryOf = (result: DocumentPropertiesResult): string | undefined => {
+    switch (result.status) {
+      case "available": {
+        const author = result.properties.find(
+          ({ key }) => key === "author",
+        )?.value;
+        return author?.type === "text" ? author.value : undefined;
+      }
+      case "unsupported-format":
+        return undefined;
+      // Folded, a file nobody could read must not look like a clean one; the
+      // open list says why.
+      case "password-protected":
+      case "too-large":
+      case "unreadable":
+        return t("inspector.metadata.foldNotRead");
+      default:
+        result satisfies never;
+        return panic("Unhandled document properties result");
+    }
+  };
 
-  if (isPending) {
-    return <Message>{t("common.loading")}</Message>;
-  }
-  if (isError) {
-    return <Message>{t("common.somethingWentWrong")}</Message>;
-  }
+  return (
+    <MetadataFold
+      openState={openState}
+      ref={foldRef}
+      summary={
+        properties.type === "items" ? summaryOf(properties.items) : undefined
+      }
+      title={t("inspector.metadata.documentProperties.heading")}
+    >
+      {/* A refused refresh keeps the rows, and what is typed in them. */}
+      <div className="px-4">
+        <QueryViewFeedback view={properties} />
+      </div>
+      {properties.type === "items" && (
+        <DocumentPropertiesList
+          fileFieldId={fileFieldId}
+          result={properties.items}
+          unusual={unusual}
+          workspaceId={workspaceId}
+        />
+      )}
+    </MetadataFold>
+  );
+};
+
+type DocumentPropertiesListProps = Pick<
+  DocumentPropertiesSectionProps,
+  "fileFieldId" | "unusual" | "workspaceId"
+> & { result: DocumentPropertiesResult };
+
+const DocumentPropertiesList = ({
+  workspaceId,
+  fileFieldId,
+  result: data,
+  unusual,
+}: DocumentPropertiesListProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
   if (data.status !== "available") {
     return <Message>{t(UNAVAILABLE_MESSAGE_KEYS[data.status])}</Message>;
   }
@@ -192,73 +249,32 @@ export const DocumentPropertiesSection = ({
     }
   }
 
-  const headline = rows.filter(isHeadlineRow);
-  const rest = rows.filter((candidate) => !isHeadlineRow(candidate));
-
-  const row = (property: PropertyRow) => (
-    <div
-      className="flex flex-col gap-1 rounded-md px-2 py-2"
-      key={property.key}
-    >
-      <span className="text-muted-foreground text-xs font-medium">
-        {t(PROPERTY_LABEL_KEYS[property.key])}
-      </span>
-      {property.kind === "editable" ? (
-        <EditablePropertyValue
-          // A draft belongs to one file and never follows to the next.
-          key={fileFieldId}
-          fileFieldId={fileFieldId}
-          label={t(PROPERTY_LABEL_KEYS[property.key])}
-          propertyKey={property.key}
-          value={property.value}
-          workspaceId={workspaceId}
-        />
-      ) : (
-        <span className="text-foreground text-sm wrap-break-word">
-          {renderValue(property.value)}
-        </span>
-      )}
-    </div>
-  );
-
   return (
-    <div className="flex flex-col gap-px px-2 pb-2">
-      {headline.map((property) => row(property))}
-      {rest.length > 0 && (
-        <Collapsible onOpenChange={setIsAllOpen} open={isAllOpen}>
-          <CollapsibleTrigger
-            render={<Button className="flex w-full" variant="plain" />}
-          >
-            <span className="text-muted-foreground hover:text-foreground flex w-full items-center gap-1 rounded-md px-2 py-2 text-xs font-medium">
-              <DirectionalIcon
-                className={cn(
-                  "size-3 shrink-0 transition-transform",
-                  isAllOpen && "rotate-90",
-                )}
-                flip={!isAllOpen}
-                icon={ChevronRightIcon}
-              />
-              {t("common.showAll")}
-            </span>
-          </CollapsibleTrigger>
-          <CollapsiblePanel>
-            {rest.map((property) => row(property))}
-          </CollapsiblePanel>
-        </Collapsible>
-      )}
+    <div className="flex flex-col px-2 pb-2">
+      {rows.map((property) => (
+        <MetadataRow
+          key={property.key}
+          label={t(PROPERTY_LABEL_KEYS[property.key])}
+          marked={unusual.some(({ key }) => key === property.key)}
+        >
+          {property.kind === "editable" ? (
+            <EditablePropertyValue
+              // A draft belongs to one file and never follows to the next.
+              key={fileFieldId}
+              fileFieldId={fileFieldId}
+              label={t(PROPERTY_LABEL_KEYS[property.key])}
+              propertyKey={property.key}
+              value={property.value}
+              workspaceId={workspaceId}
+            />
+          ) : (
+            renderValue(property.value)
+          )}
+        </MetadataRow>
+      ))}
     </div>
   );
 };
-
-/**
- * Shown without asking, because they are what someone opening the tab came for:
- * who the document says wrote it and which organisation it says produced it.
- * Everything else, including the generated facts, lives under the disclosure —
- * "0 words" from a generator that never recomputed its counters is noise until
- * you deliberately go looking for it.
- */
-const isHeadlineRow = (property: PropertyRow): boolean =>
-  property.key === "author" || property.key === "company";
 
 /**
  * Word writes one fact as two properties: `Application` ("Microsoft Office
@@ -300,11 +316,13 @@ const EditablePropertyValue = ({
 }: EditablePropertyValueProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState(value);
+  // Only what was typed is a draft; an untouched field follows the file.
+  const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
-    if (draft === value) {
+    if (draft === null || draft === value) {
+      setDraft(null);
       return;
     }
     setSaving(true);
@@ -327,39 +345,45 @@ const EditablePropertyValue = ({
       );
       return;
     }
-    await queryClient.invalidateQueries({
-      exact: true,
-      queryKey: documentPropertiesQueryKey({
-        workspaceId,
-        fieldId: fileFieldId,
-      }),
+    const queryKey = documentPropertiesQueryKey({
+      workspaceId,
+      fieldId: fileFieldId,
     });
+    await queryClient.invalidateQueries({ exact: true, queryKey });
+    // Until the file is read again, only the draft shows what was saved.
+    if (queryClient.getQueryState(queryKey)?.status === "success") {
+      setDraft(null);
+    }
   };
 
   return (
     <Input
       aria-label={label}
       disabled={saving}
+      inline
       onBlur={() => {
         detached(save(), "document-properties-section.save");
       }}
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={({ target }) =>
+        // Typed back to what the file says, there is nothing left to save.
+        setDraft(target.value === value ? null : target.value)
+      }
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.currentTarget.blur();
         }
         if (event.key === "Escape") {
-          setDraft(value);
+          setDraft(null);
         }
       }}
-      size="sm"
-      value={draft}
+      placeholder="—"
+      value={draft ?? value}
     />
   );
 };
 
 const Message = ({ children }: { children: string }) => (
-  <div className="px-4 py-4">
+  <div className="px-4 pb-3">
     <span className="text-muted-foreground text-sm">{children}</span>
   </div>
 );

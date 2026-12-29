@@ -1,3 +1,4 @@
+import { nativeOwnerScopes } from "../../.oxlint-plugins/no-native-ui-registry.ts";
 import repository from "../../oxlint.config.ts";
 import {
   DESIGN_LINT_MEASURED_RULES,
@@ -40,5 +41,7 @@ export default {
     ...SHADCN_LINT_POLICY_OVERRIDES,
     ...sizeLintPolicyOverrides(SIZE_LINT_UNMEASURED),
     ...repository.overrides.filter(isDesignLintLocalRuleScope),
+    // The filter above keeps only the scopes that switch a rule on.
+    ...nativeOwnerScopes(),
   ].map(nestedScope),
 } satisfies LintConfig;

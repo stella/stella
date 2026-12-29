@@ -40,8 +40,14 @@ const stream = (content: string | Buffer, entries = "") =>
     Buffer.from("\nendstream"),
   ]);
 
-/** A PDF with one Helvetica line of text per entry of each page. */
-export const textPdf = (pages: readonly (readonly string[])[]): Buffer => {
+/**
+ * A PDF with one Helvetica line of text per entry of each page, shown turned
+ * clockwise by `rotation` degrees.
+ */
+export const textPdf = (
+  pages: readonly (readonly string[])[],
+  { rotation = 0 }: { rotation?: 0 | 90 } = {},
+): Buffer => {
   const FONT = 3;
   const pageObject = (index: number) => FONT + 1 + index * 2;
   return assemblePdf([
@@ -51,12 +57,27 @@ export const textPdf = (pages: readonly (readonly string[])[]): Buffer => {
     ...pages.flatMap((lines, index) => {
       const runs = lines.map((line) => `(${escaped(line)}) Tj T*`).join(" ");
       return [
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${String(FONT)} 0 R >> >> /Contents ${String(pageObject(index) + 1)} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate ${String(rotation)} /Resources << /Font << /F1 ${String(FONT)} 0 R >> >> /Contents ${String(pageObject(index) + 1)} 0 R >>`,
         stream(`BT /F1 14 Tf 72 720 Td 24 TL ${runs} ET`),
       ];
     }),
   ]);
 };
+
+type ImagePdfOptions = { jpeg: Buffer; width: number; height: number };
+
+/** An A4 page that holds one picture and no text, as a scanner makes it. */
+export const imagePdf = ({ jpeg, width, height }: ImagePdfOptions): Buffer =>
+  assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Scan 4 0 R >> >> /Contents 5 0 R >>",
+    stream(
+      jpeg,
+      `/Type /XObject /Subtype /Image /Width ${String(width)} /Height ${String(height)} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode `,
+    ),
+    stream("q 595 0 0 842 0 0 cm /Scan Do Q"),
+  ]);
 
 /** The rotation and text of each page of a saved PDF. */
 export const readPdfPages = async (bytes: Buffer) => {

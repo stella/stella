@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
   isEligibleLegislationExpression,
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITIONS,
+  statedUntilFields,
 } from "@stll/api-contract/legislation-expression";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { assertProperty } from "@stll/property-testing";
@@ -29,6 +31,7 @@ import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { createSafeId } from "@/api/lib/branded-types";
 import { toRouteJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
+import { canonicalCorpusJson } from "@/api/lib/legal-search/corpus-aggregate-cache";
 import { wordingCheck } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
 import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
@@ -37,9 +40,17 @@ import { effectOpensVersion } from "@/api/lib/legal-search/legislation-validity-
 import { LIMITS } from "@/api/lib/limits";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
+import { projectPublicErrorBody } from "@/api/lib/search/public-error-response";
 import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
 import { responseSchemaByteBound } from "@/api/tests/helpers/response-schema-byte-bound";
 import { serveForTest } from "@/api/tests/helpers/test-server";
+
+import {
+  projectInconsistentVersion,
+  projectResolveStatutesResponse,
+  projectStatuteListItem,
+} from "./catalog-response";
+import { projectLegislationSearchHit } from "./search-response";
 
 /** The serialized bound the response schema's JSON Schema rendering implies. */
 const byteBound = (schema: v.GenericSchema) =>
@@ -76,6 +87,7 @@ const version = (text: string) =>
     language: text,
     documentType: text,
     status: "historical",
+    claimCutoff: null,
     effectiveDate: text,
     versionValidFrom: text,
     versionValidTo: text,
@@ -88,8 +100,8 @@ const version = (text: string) =>
     amendedBy: AMENDMENTS_NOT_TRACKED,
   }) as const;
 
-test("reader metadata is byte bounded while complete official text survives", () => {
-  assertProperty(
+test("reader metadata is byte bounded while complete official text survives", async () => {
+  await assertProperty(
     "reader metadata is byte bounded while complete official text survives",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
@@ -150,8 +162,8 @@ test("reader metadata is byte bounded while complete official text survives", ()
   );
 });
 
-test("version pages serialize within the bound derived from every metadata field", () => {
-  assertProperty(
+test("version pages serialize within the bound derived from every metadata field", async () => {
+  await assertProperty(
     "version pages serialize within the bound derived from every metadata field",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
@@ -187,14 +199,16 @@ test("a version list row states its kind and never a tested date", () => {
   }
 });
 
-test("provision history pages keep each preview wording inside its byte budget", () => {
-  assertProperty(
+test("provision history pages keep each preview wording inside its byte budget", async () => {
+  await assertProperty(
     "provision history pages keep each preview wording inside its byte budget",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
       const row = {
         documentId: id,
         allowsDerivedAi: true,
+
+        claimCutoff: null,
         documentStatus: "historical",
         versionValidFrom: text,
         versionValidTo: text,
@@ -226,8 +240,8 @@ test("provision history pages keep each preview wording inside its byte budget",
   );
 });
 
-test("citation previews cap block count and serialize within their derived byte budget", () => {
-  assertProperty(
+test("citation previews cap block count and serialize within their derived byte budget", async () => {
+  await assertProperty(
     "citation previews cap block count and serialize within their derived byte budget",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
@@ -239,6 +253,7 @@ test("citation previews cap block count and serialize within their derived byte 
         language: text,
         anchorId: text,
         citedAnchorId: text,
+        windowEnd: { type: "stated-until", on: "2030-01-01" },
         wordingOnDay: { status: "undated" },
         headings: Array.from(
           { length: PREVIEW_HEADING_MAX + 1 },
@@ -298,8 +313,8 @@ test("citation previews preserve their metadata through response encoding", asyn
   expect(await response.json()).toEqual(preview);
 });
 
-test("reader plain text keeps literal markup and entities as text", () => {
-  assertProperty(
+test("reader plain text keeps literal markup and entities as text", async () => {
+  await assertProperty(
     "reader plain text keeps literal markup and entities as text",
     fc.property(
       fc.array(fc.constantFrom("<mark>", "</mark>", "&amp;", "x", "ř"), {
@@ -327,6 +342,8 @@ test("reader plain text keeps literal markup and entities as text", () => {
           sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
           documentId: id,
           allowsDerivedAi: true,
+
+          claimCutoff: null,
           documentStatus: "unknown",
           versionValidFrom: null,
           versionValidTo: null,
@@ -727,4 +744,156 @@ test("effect dates label only eligible version openings across every expression 
       expect(effectOpensVersion(null, candidate)).toBe(false);
     }
   }
+});
+
+test("ordinary legislation keeps the recorded public response fields", async () => {
+  await assertProperty(
+    "ordinary legislation keeps the recorded public response fields",
+    fc.property(
+      fc.constantFrom(null, "2024-12-01"),
+      fc.constantFrom(...LEGISLATION_DOCUMENT_STATUSES),
+      fc.string({ maxLength: 30 }),
+      (versionValidTo, status, title) => {
+        const identity = {
+          id,
+          eli: "CZ/2024/15",
+          slug: null,
+          country: "CZE",
+          language: "cs",
+          title,
+        };
+        const dates = { versionValidFrom: "2024-01-01", versionValidTo };
+        const expression = {
+          expressionKind: "consolidation",
+          windowDisposition: "effective",
+          windowDispositionBasis: null,
+        } as const;
+        const metadata = {
+          ...identity,
+          ...dates,
+          status,
+          documentType: null,
+          effectiveDate: null,
+          sourceUrl: null,
+        };
+        const reader = { ...metadata, ...expression, documentUrl: null };
+        const versionRow = {
+          ...reader,
+          isDefault: true,
+          amendedBy: AMENDMENTS_NOT_TRACKED,
+        };
+        const detail = {
+          ...reader,
+          createdAt: new Date(0),
+          updatedAt: new Date(0),
+          pendingChanges: AMENDMENTS_NOT_TRACKED,
+          citedBy: { status: "counted", count: 0, tracking: "partly_tracked" },
+          allowsDerivedAi: true,
+          sections: null,
+          documentAst: {},
+          fulltext: title,
+          documentWindow: WHOLE_DOCUMENT_WINDOW,
+        } as const;
+        const history = {
+          ...dates,
+          ...expression,
+          documentId: id,
+          documentStatus: status,
+          country: "CZE",
+          slug: null,
+          sourceUrl: null,
+          allowsDerivedAi: true,
+          status: "unavailable",
+        } as const;
+        const listing = {
+          ...metadata,
+          documentUrl: null,
+          citedBy: detail.citedBy,
+          firstVersionValidFrom: null,
+          amendmentCount: 0,
+          lastAmendedOn: null,
+          validity: "in-force",
+        } as const;
+        const statute = {
+          ...identity,
+          ...dates,
+          ...expression,
+          status,
+          wordingCheck: "dated_wording",
+        } as const;
+        const work = {
+          country: "CZE",
+          eli: identity.eli,
+          asOf: dates.versionValidFrom,
+          basis: {
+            read: "wordings",
+            scope: identity.eli,
+            asOf: dates.versionValidFrom,
+            completeness: "complete",
+          },
+          unresolvedReason: null,
+        } as const;
+        const gap = { id, language: "cs", ...dates, basis: null };
+        const { id: documentId, ...fields } = metadata;
+        const hit = {
+          ...fields,
+          documentId,
+          match: { type: "strict" },
+          headline: null,
+          score: 1,
+        } as const;
+        const preview = {
+          documentId,
+          country: "CZE",
+          language: "cs",
+          url: null,
+          anchorId: "par_1",
+          citedAnchorId: null,
+          wordingOnDay: { status: "undated" },
+          headings: [],
+          heading: null,
+          blocks: [],
+        } as const;
+        const claimCutoff = null;
+        const actual = {
+          version: projectStatuteVersion({ ...versionRow, claimCutoff }),
+          detail: projectStatuteReader({ ...detail, claimCutoff }),
+          history: projectProvisionHistoryItem({ ...history, claimCutoff }),
+          listing: projectStatuteListItem({ ...listing, claimCutoff }),
+          resolved: projectResolveStatutesResponse({
+            items: [{ ...work, statute: { ...statute, claimCutoff } }],
+          }),
+          error: projectPublicErrorBody({
+            message: title,
+            versions: [{ ...gap, claimCutoff }],
+          }),
+          gap: projectInconsistentVersion({ ...gap, claimCutoff }),
+          search: projectLegislationSearchHit({
+            ...hit,
+            claimCutoff,
+            windowDispositionBasis: null,
+          }),
+          preview: projectProvisionPreview({
+            ...preview,
+            headings: [],
+            blocks: [],
+            ...statedUntilFields({ ...dates, ...expression, claimCutoff }),
+          }),
+        };
+        const unchecked = { wordingCheck: "date_unchecked" };
+        const recorded = {
+          version: { ...versionRow, ...unchecked, changes: null },
+          detail: { ...detail, ...unchecked },
+          history,
+          listing,
+          resolved: { items: [{ ...work, statute }] },
+          error: { message: title, versions: [gap] },
+          gap,
+          search: { ...hit, ...unchecked },
+          preview,
+        };
+        expect(canonicalCorpusJson(actual)).toBe(canonicalCorpusJson(recorded));
+      },
+    ),
+  );
 });

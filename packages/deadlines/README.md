@@ -105,7 +105,7 @@ record means there are no regional differences and the national holidays apply.
 ### Provenance and refresh
 
 The generated table is derived from a pinned export of
-[`vacanza/holidays`](https://github.com/vacanza/holidays) (`holidays==0.109`,
+[`vacanza/holidays`](https://github.com/vacanza/holidays) (version in `data/holidays/provenance.json`,
 MIT license) using `categories=("public",)` and `language="en_US"`:
 
 - `packages/deadlines/scripts/export-holidays.py` (PEP 723 metadata + hashed
@@ -115,11 +115,14 @@ MIT license) using `categories=("public",)` and `language="en_US"`:
 - `scripts/generate-holidays.ts` verifies the snapshot SHA-256 and structural
   invariants and writes `src/holidays.generated.ts`. CI runs `--check`.
 
-The exporter is a manual refresh tool and never runs in CI. To refresh or widen
-the snapshot:
+Every Tuesday at 06:41 UTC, the upstream pin workflow checks PyPI for releases
+at least five days old. When the pin advances, it updates the script lock,
+exports the data, regenerates the TypeScript table and runs the deadlines tests.
+The workflow proposes the changes in a pull request. To reproduce the export
+from the repository root:
 
 ```sh
-uv run --python 3.12 --script packages/deadlines/scripts/export-holidays.py
+uv run --locked --no-build --script packages/deadlines/scripts/export-holidays.py
 bun scripts/generate-holidays.ts --write
 bun --filter @stll/deadlines test
 ```

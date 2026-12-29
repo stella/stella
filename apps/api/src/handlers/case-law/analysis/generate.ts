@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * Generate AI analysis for a court decision.
  *
@@ -6,8 +7,6 @@
  * 202. The frontend polls until the analysis is ready, or until the run's
  * failure record tells it why there is none.
  */
-
-import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type {
@@ -17,6 +16,8 @@ import type {
 } from "@stll/api-contract";
 import { aiDisclosure } from "@stll/api-contract/ai-disclosure";
 import type { AiDisclosure } from "@stll/api-contract/ai-disclosure";
+import { isFixedInAISettings } from "@stll/api-contract/ai-errors";
+import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 import type { CaseLawIncompleteReason } from "@stll/api-contract/case-law-answer-completeness";
 import { booleanFromString } from "@stll/api-contract/http-input";
 import { pushEach } from "@stll/collections";
@@ -26,7 +27,7 @@ import type {
 } from "@stll/legal-ast/analysis";
 import { analysisHeadingInputSchema } from "@stll/legal-ast/analysis";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   type OrgAIConfig,
   resolveCaching,
@@ -71,6 +72,7 @@ import {
 } from "@/api/lib/errors/redacted-provider-diagnostic";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { logger } from "@/api/lib/observability/logger";
 import {
   createDetachedModelActionStarter,
   createModelActionAdmitter,
@@ -90,8 +92,10 @@ import {
   type ResolvedTanStackTextModel,
 } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
+import { noMatter, uncountedUsage } from "@/api/lib/usage/usage-attribution";
 
 import {
+  type AnalysisDecisionRead,
   type AnalysisInputResolution,
   analysisTextShownNow,
   resolveAnalysisInput,
@@ -163,6 +167,7 @@ export const ANALYSIS_FAILURE_CODE_BY_KIND = {
   local_runner_relinked: "provider_unavailable",
   local_runner_turned_off: "provider_unavailable",
   local_runner_unlinked: "provider_unavailable",
+  local_runner_access_ended: "provider_unavailable",
   local_runner_restoring: "provider_unavailable",
   local_runner_folder_unavailable: "provider_unavailable",
   local_runner_no_computer: "provider_unavailable",
@@ -203,6 +208,7 @@ const ANALYSIS_INCOMPLETE_REASON_BY_KIND = {
   local_runner_relinked: null,
   local_runner_turned_off: null,
   local_runner_unlinked: null,
+  local_runner_access_ended: null,
   local_runner_restoring: null,
   local_runner_folder_unavailable: null,
   local_runner_no_computer: null,
@@ -253,6 +259,8 @@ export type GenerateAnalysisResponse =
       error: string;
       key: AnalysisFailureKeyView;
       providerDiagnostic?: RedactedProviderDiagnostic | undefined;
+      /** Set where the organization fixes the failure in its AI settings. */
+      settingsFailure?: AISettingsFailureKind | undefined;
       /**
        * ISO time before which no new run starts, poll or retry, when the
        * provider named one that is still ahead.
@@ -284,6 +292,9 @@ const failureResponse = (
             failure.providerDiagnostic,
           ),
         }
+      : {}),
+    ...(view.source === "organization" && failure.settingsFailure !== undefined
+      ? { settingsFailure: failure.settingsFailure }
       : {}),
     ...(failure.retryAfter !== undefined && failureRetryPending(failure, now)
       ? { retryAt: failure.retryAfter.toISOString() }
@@ -361,15 +372,16 @@ type RunGenerationOptions = {
   /** The sentinel the claim wrote; cleanup releases exactly this one. */
   sentinel: AnalysisGenerating;
   organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
   promptCachingEnabled: boolean;
   reader: AnalysisReaderKey;
   store: AnalysisStore;
   resolveTextModel: AnalysisModelResolver | undefined;
-  resolveModelInfo: AnalysisModelInfoResolver | undefined;
-  streamAnalysis: AnalysisStreamer | undefined;
-  generateAnalysisObject: AnalysisGenerator | undefined;
+  resolveModelInfo?: AnalysisModelInfoResolver | undefined;
+  streamAnalysis?: AnalysisStreamer | undefined;
+  generateAnalysisObject?: AnalysisGenerator | undefined;
   nowMs: () => number;
   deadlineMs: number;
 };
@@ -391,6 +403,7 @@ type AnalysisGenerator = (options: {
 
 // The usage metering of one decision's analysis run.
 const analysisAnalytics = ({
+  safeDb,
   admission,
   country,
   decisionId,
@@ -399,6 +412,7 @@ const analysisAnalytics = ({
   organizationId,
 }: Pick<
   RunGenerationOptions,
+  | "safeDb"
   | "admission"
   | "country"
   | "decisionId"
@@ -413,6 +427,7 @@ const analysisAnalytics = ({
     organizationId,
     orgAIConfig,
     modelTier: admission.modelTier,
+    usageMetering: uncountedUsage(admission, safeDb, noMatter("public_corpus")),
     properties: {
       decision_id: decisionId,
       jurisdiction: country,
@@ -424,6 +439,7 @@ const analysisAnalytics = ({
   });
 
 export const runGeneration = async ({
+  safeDb,
   admission,
   anchorIds,
   contentHash,
@@ -445,6 +461,7 @@ export const runGeneration = async ({
 }: RunGenerationOptions) => {
   // audit: skip — background AI analysis output
   const aiAnalytics = analysisAnalytics({
+    safeDb,
     admission,
     country,
     decisionId,
@@ -453,6 +470,14 @@ export const runGeneration = async ({
     organizationId,
   });
 
+  const run = { decisionId, reader, sentinel, store };
+  const onFailure = async (error: unknown) =>
+    await handleGenerationFailure({ ...run, aiAnalytics, error });
+  const publication = { hidden: false };
+  const onHidden = async () => {
+    publication.hidden = true;
+    await settleHiddenRun(run);
+  };
   let analysis: DecisionAnalysis;
   try {
     const { modelId } =
@@ -501,7 +526,9 @@ export const runGeneration = async ({
       // Attempts are paced too: a superseded run's refused writes must not
       // turn into a write per streamed token.
       lastPublishedAt = now;
-      if (await store.savePartial({ decisionId, partialTree, sentinel })) {
+      if (
+        await store.savePartial({ decisionId, partialTree, sentinel, onHidden })
+      ) {
         unpublished = false;
       }
     };
@@ -558,12 +585,18 @@ export const runGeneration = async ({
               }
               processedCount = Math.max(processedCount, completeCount);
               await publishIfDue();
+              if (publication.hidden) {
+                return undefined;
+              }
             }
             return undefined;
           },
         ),
       catch: (error) => error,
     });
+    if (publication.hidden) {
+      return;
+    }
     if (Result.isOk(streamed)) {
       result = streamed.value;
     } else {
@@ -609,14 +642,7 @@ export const runGeneration = async ({
         count: 1,
       });
     }
-    await handleGenerationFailure({
-      aiAnalytics,
-      decisionId,
-      error,
-      reader,
-      sentinel,
-      store,
-    });
+    await onFailure(error);
     return;
   }
 
@@ -625,16 +651,33 @@ export const runGeneration = async ({
     contentHash,
     decisionId,
     persistence: store,
+    onHidden,
     sentinel,
-    onFailure: async (error) =>
-      await handleGenerationFailure({
-        aiAnalytics,
-        decisionId,
-        error,
-        reader,
-        sentinel,
-        store,
-      }),
+    onFailure,
+  });
+};
+
+const settleHiddenRun = async (
+  run: Pick<
+    RunGenerationOptions,
+    "decisionId" | "reader" | "sentinel" | "store"
+  >,
+) => {
+  const { decisionId, reader, sentinel } = run;
+  logger.info("case_law.analysis.save_refused", {
+    decisionId,
+    runId: sentinel.runId,
+    reason: "decision_not_public",
+  });
+  await recordFailedRun({
+    ...run,
+    keyTag: analysisFailureKeyTag(reader, decisionId),
+    failure: analysisFailureRecord({
+      code: "failed",
+      fingerprint: sentinel.inputFingerprint,
+      now: new Date(),
+      reader,
+    }),
   });
 };
 
@@ -668,8 +711,9 @@ const handleGenerationFailure = async ({
     );
   }
   aiAnalytics.captureError(error);
+  const kind = classifyAIError(error);
   const failure = analysisFailureRecord({
-    code: ANALYSIS_FAILURE_CODE_BY_KIND[classifyAIError(error)],
+    code: ANALYSIS_FAILURE_CODE_BY_KIND[kind],
     fingerprint: sentinel.inputFingerprint,
     now: new Date(),
     reader,
@@ -678,6 +722,9 @@ const handleGenerationFailure = async ({
     error instanceof ProviderCallError &&
     error.providerDiagnostic !== undefined
       ? { providerDiagnostic: error.providerDiagnostic }
+      : {}),
+    ...(reader.source === "organization" && isFixedInAISettings(kind)
+      ? { settingsFailure: kind }
       : {}),
   });
   await recordFailedRun({
@@ -731,13 +778,12 @@ const recordFailedRun = async ({
   );
 };
 
-type GenerateAnalysisOptions = {
+type GenerateAnalysisOptions = AnalysisDecisionRead & {
   /** Admits a background significance refresh. */
   admitModelAction: ModelActionAdmitter;
   /** Admits a new generation, held until it settles after the response. */
   startModelAction: DetachedModelActionStarter;
-  decisionId: SafeId<"caseLawDecision">;
-  scopedDb: ScopedDb;
+  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
   orgAIConfigStatus: OrgAIConfigStatus;
@@ -815,7 +861,8 @@ export const generateAnalysis = async ({
   admitModelAction,
   startModelAction,
   decisionId,
-  scopedDb,
+  caseLawDb,
+  safeDb,
   organizationId,
   orgAIConfig,
   orgAIConfigStatus,
@@ -830,7 +877,7 @@ export const generateAnalysis = async ({
   Result<GenerateAnalysisResponse, ActionAdmissionError | HandlerError>
 > => {
   // audit: skip — background AI analysis output
-  const resolved = await resolveAnalysisInput({ decisionId, scopedDb });
+  const resolved = await resolveAnalysisInput({ decisionId, caseLawDb });
   if (Result.isError(resolved)) {
     return Result.err(
       new HandlerError({
@@ -865,6 +912,7 @@ export const generateAnalysis = async ({
         detached(
           async () =>
             refreshSignificance({
+              safeDb,
               admitModelAction,
               analysis: stored.analysis,
               readGraphFacts: current.readGraphFacts,
@@ -1001,11 +1049,12 @@ export const generateAnalysis = async ({
         return;
       }
       const sentinel = claimed.value;
-      if (!(await analysisTextShownNow({ decisionId, scopedDb }))) {
+      if (!(await analysisTextShownNow({ decisionId, caseLawDb }))) {
         await store.clear({ decisionId, sentinel });
         return;
       }
       await runGeneration({
+        safeDb,
         admission,
         anchorIds,
         contentHash: decision.contentHash,
@@ -1018,9 +1067,6 @@ export const generateAnalysis = async ({
         promptCachingEnabled,
         reader,
         resolveTextModel,
-        resolveModelInfo: undefined,
-        streamAnalysis: undefined,
-        generateAnalysisObject: undefined,
         nowMs: () => performance.now(),
         sentinel,
         store,
@@ -1095,6 +1141,7 @@ const generateDecisionAnalysis = createSafeRootHandler(
     params: { decisionId },
     query,
     session,
+    safeDb,
     scopedDb,
     user,
     getOrgAISettings,
@@ -1123,7 +1170,7 @@ const generateDecisionAnalysis = createSafeRootHandler(
               actionKind: "case-law.analysis",
             }),
             decisionId,
-            scopedDb,
+            safeDb,
             organizationId: session.activeOrganizationId,
             orgAIConfig,
             orgAIConfigStatus,

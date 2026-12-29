@@ -59,6 +59,7 @@ import listMemories from "@/api/handlers/memories/list";
 import widenMemory from "@/api/handlers/memories/use-everywhere";
 import { resolveAgentAuditExecution } from "@/api/lib/agent-audit-principal";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import { plannedRunCredential } from "@/api/lib/auth/oauth-grant-admission";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
@@ -66,6 +67,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
+import { maskRunMessage } from "@/api/lib/desktop-runner/run-output-mask";
 import { persistRunMessage } from "@/api/lib/desktop-runner/store";
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
 import {
@@ -832,7 +834,7 @@ describe("memory from a coding agent and from outside clients", () => {
     const auditExecution = resolveAgentAuditExecution({
       credential:
         session.credential?.type === "agent_run"
-          ? session.credential
+          ? plannedRunCredential(session.credential.runId)
           : undefined,
       userId: context.userId,
     });
@@ -1144,7 +1146,7 @@ describe("memory from a coding agent and from outside clients", () => {
       }
       const stored = await persistRunMessage(db, {
         binding: { ...owner, desktopId, deviceJkt: "jkt", keyId: "key" },
-        message: parsed,
+        message: maskRunMessage(parsed),
         now: new Date(clock.now()),
         leaseMs: DESKTOP_RUNNER_TIMING.leaseMs,
         limits: DESKTOP_RUNNER_LIMITS,

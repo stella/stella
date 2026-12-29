@@ -3,7 +3,6 @@ import type { Identity as AccountDeletionRequestIdentity } from "./accountDeleti
 import type { Identity as AccountExportIdentity } from "./accountExport";
 import type { Identity as AgentSkillIdentity } from "./agentSkill";
 import type { Identity as AgentSkillProposalIdentity } from "./agentSkillProposal";
-import type { Identity as AutomatedFlowRunCapIdentity } from "./automatedFlowRunCap";
 import type { Identity as BillingCodeCapacityIdentity } from "./billingCodeCapacity";
 import type { Identity as BillingDraftSettingsIdentity } from "./billingDraftSettings";
 import type { Identity as CaseLawRepublicationIdentity } from "./caseLawRepublication";
@@ -37,6 +36,7 @@ import type { Identity as FolioCollabRoomIdentity } from "./folioCollabRoom";
 import type { Identity as InvoiceSendCapacityIdentity } from "./invoiceSendCapacity";
 import type { Identity as LegislationAddressIdentity } from "./legislationAddress";
 import type { Identity as LegislationAmendmentWorkIdentity } from "./legislationAmendmentWork";
+import type { Identity as McpConnectorIdentity } from "./mcpConnector";
 import type { Identity as McpOAuthStateIdentity } from "./mcpOAuthState";
 import type { Identity as MemberCleanupIdentity } from "./memberCleanup";
 import type { Identity as MemoryIdentity } from "./memory";
@@ -75,7 +75,6 @@ export type AggregateIdentities = {
   "accountExport": AccountExportIdentity;
   "agentSkill": AgentSkillIdentity;
   "agentSkillProposal": AgentSkillProposalIdentity;
-  "automatedFlowRunCap": AutomatedFlowRunCapIdentity;
   "billingCodeCapacity": BillingCodeCapacityIdentity;
   "billingDraftSettings": BillingDraftSettingsIdentity;
   "caseLawRepublication": CaseLawRepublicationIdentity;
@@ -109,6 +108,7 @@ export type AggregateIdentities = {
   "invoiceSendCapacity": InvoiceSendCapacityIdentity;
   "legislationAddress": LegislationAddressIdentity;
   "legislationAmendmentWork": LegislationAmendmentWorkIdentity;
+  "mcpConnector": McpConnectorIdentity;
   "mcpOAuthState": McpOAuthStateIdentity;
   "memberCleanup": MemberCleanupIdentity;
   "memory": MemoryIdentity;

@@ -20,14 +20,14 @@ type ListsShellProps = {
 
 /** The page before its first list: no side column, the page asks its name. */
 export const FirstListShell = ({ children }: { children: ReactNode }) => (
-  <main className="bg-background flex h-full min-h-0 flex-col">
+  <div className="bg-background flex h-full min-h-0 flex-col">
     <h1 className="sr-only">
       <PendingText id="folio.listsGroup" />
     </h1>
     <ScrollArea axis="vertical" className="flex-1">
       {children}
     </ScrollArea>
-  </main>
+  </div>
 );
 
 export const ListsShell = ({
@@ -37,7 +37,7 @@ export const ListsShell = ({
   lists,
   switcher,
 }: ListsShellProps) => (
-  <main aria-busy={busy} className="bg-background @container h-full min-h-0">
+  <div aria-busy={busy} className="bg-background @container h-full min-h-0">
     <h1 className="sr-only">
       <PendingText id="folio.listsGroup" />
     </h1>
@@ -58,7 +58,7 @@ export const ListsShell = ({
         {children}
       </section>
     </div>
-  </main>
+  </div>
 );
 
 export const ListsLabel = () => (

@@ -175,6 +175,7 @@ const storeSettings = async ({
       aiConfigIv: encryptedConfig.iv,
       promptCachingEnabled,
       managedAIResidency,
+      lawSuggestionsEnabledAt: new Date("2026-01-01T00:00:00Z"),
       webSearchApiKeyEncrypted: search.ciphertext,
       webSearchApiKeyIv: search.iv,
       urlFetchApiKeyEncrypted: fetch.ciphertext,
@@ -427,6 +428,7 @@ describe("organization settings under the request scope", () => {
     expect(own.orgAIConfigStatus).toBe(ORG_AI_CONFIG_STATUS.ok);
     expect(own.promptCachingEnabled).toBe(false);
     expect(own.managedAIResidency).toBe("us");
+    expect(own.lawSuggestions).toBe("on");
     expect(
       await scope(
         async (tx) =>
@@ -440,6 +442,7 @@ describe("organization settings under the request scope", () => {
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
       managedAIResidency: "eu",
       desktopAIActions: "preferred",
+      lawSuggestions: "off",
       promptCachingEnabled: true,
     });
   });
@@ -524,6 +527,7 @@ test("a jurisdiction-only settings row keeps the default chat provider available
     orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
     managedAIResidency: "eu",
     desktopAIActions: "preferred",
+    lawSuggestions: "off",
     promptCachingEnabled: true,
   });
   if (settings.orgAIConfigStatus !== ORG_AI_CONFIG_STATUS.ok) {
@@ -587,6 +591,7 @@ describe("absent and unreadable settings", () => {
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       managedAIResidency: "eu",
       desktopAIActions: "preferred",
+      lawSuggestions: "off",
       promptCachingEnabled: true,
     });
     expect(
@@ -625,6 +630,7 @@ describe("absent and unreadable settings", () => {
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
       managedAIResidency: null,
       desktopAIActions: null,
+      lawSuggestions: null,
       promptCachingEnabled: null,
     });
   });
@@ -671,6 +677,7 @@ describe("absent and unreadable settings", () => {
         orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
         managedAIResidency: null,
         desktopAIActions: null,
+        lawSuggestions: null,
         promptCachingEnabled: null,
       });
       expect(

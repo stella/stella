@@ -7,12 +7,9 @@ import { showNoticeOfPreviousDocument } from "@/lib/account/next-document-notice
 export const PreviousDocumentNotice = () => {
   const isReady = useI18nStore((state) => selectReadyCatalog(state) !== null);
   useExternalSyncEffect(() => {
-    if (!isReady) {
-      return undefined;
+    if (isReady) {
+      showNoticeOfPreviousDocument();
     }
-    // The toast manager listens only after the effects of its children.
-    const frame = requestAnimationFrame(showNoticeOfPreviousDocument);
-    return () => cancelAnimationFrame(frame);
   }, [isReady]);
   return null;
 };

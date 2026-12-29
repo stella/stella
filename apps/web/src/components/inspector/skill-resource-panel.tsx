@@ -126,7 +126,7 @@ const InstalledSkillResourcePanel = ({
   const t = useTranslations();
   const path = skillTabPath(tab);
   const renderMode = detectSkillFileRenderMode(tab.mimeType, tab.resourcePath);
-  const { access, detail, state } = useSkillView({
+  const { access, detail, missing, state } = useSkillView({
     lookAtDraft: tab.state === "draft",
     skillId: tab.skillId,
   });
@@ -158,6 +158,20 @@ const InstalledSkillResourcePanel = ({
       <SkillSaveFailure onTryAgain={text.owner.settle} text={text} />
     </>
   );
+
+  if (missing !== null) {
+    return (
+      <div className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        <InspectorTabHeader
+          label={basenameOf(tab.resourcePath)}
+          onClose={onClose}
+        />
+        <p className="text-muted-foreground p-4 text-sm">
+          {t("publicTools.notFound")}
+        </p>
+      </div>
+    );
+  }
 
   // The instructions gate themselves: non-managers still get them,
   // read-only, to comment and propose. The other files have no proposal flow,

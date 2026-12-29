@@ -1,7 +1,7 @@
 import type { ModelMessage } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { assertProperty } from "@stll/property-testing";
@@ -206,14 +206,24 @@ describe("turn prompt from the portable transcript", () => {
     }
   });
 
-  test("history stays within budget, keeps the newest turn and the request", () => {
-    assertProperty(
+  test("history stays within budget, keeps the newest turn and the request", async () => {
+    await assertProperty(
       "history stays within budget, keeps the newest turn and the request",
       fc.property(
-        fc.array(fc.string({ minLength: 1, maxLength: 30_000 }), {
-          minLength: 1,
-          maxLength: 30,
-        }),
+        // A repeated passage: drawing each character of a long turn is slow.
+        fc.array(
+          fc
+            .tuple(
+              fc.string({ minLength: 1, maxLength: 60 }),
+              fc.integer({ min: 1, max: 30_000 }),
+            )
+            .map(([passage, length]) =>
+              passage
+                .repeat(Math.ceil(length / passage.length))
+                .slice(0, length),
+            ),
+          { minLength: 1, maxLength: 30 },
+        ),
         (texts) => {
           const history = texts.map((text, index): ModelMessage => ({
             role: index % 2 === 0 ? "user" : "assistant",
@@ -225,12 +235,21 @@ describe("turn prompt from the portable transcript", () => {
             64 * 1024 + 256,
           );
           expect(text).toEndWith(`Current request:\n${request}`);
+          // No turn holds a line break, so no block holds more than one turn.
+          const longest = Math.max(
+            ...text
+              .split("\n\n")
+              .map((block) => new TextEncoder().encode(block).byteLength),
+          );
+          expect(longest).toBeLessThanOrEqual(
+            16 * 1024 + " [truncated]".length,
+          );
           // A turn's text is trimmed; its first words show it was kept.
           const newest = `turn ${texts.length - 1}: ${texts.at(-1) ?? ""}`;
           expect(text).toContain(newest.slice(0, 64).trim());
         },
       ),
-      { numRuns: 40 },
+      { numRuns: 40, examples: [[[" "]]] },
     );
   });
 
@@ -270,8 +289,8 @@ describe("bounded transcript selection for wire admission", () => {
   const serializedBytes = (messages: readonly ModelMessage[]) =>
     new TextEncoder().encode(JSON.stringify(messages)).byteLength;
 
-  test("bounded transcript keeps latest request intact, respects count and byte budgets, preserves complete turns, and is idempotent", () => {
-    assertProperty(
+  test("bounded transcript keeps latest request intact, respects count and byte budgets, preserves complete turns, and is idempotent", async () => {
+    await assertProperty(
       "bounded transcript keeps latest request intact, respects count and byte budgets, preserves complete turns, and is idempotent",
       fc.property(
         fc.array(

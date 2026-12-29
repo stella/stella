@@ -6,6 +6,7 @@ import {
   buildEso9Table,
   buildFlexibeeXml,
   buildInvoiceLinesTable,
+  buildInvoicePaymentsTable,
   buildInvoiceSummaryTable,
   buildIsdocFiles,
   buildKsefFa3Files,
@@ -31,6 +32,7 @@ import type { ExportTableInput } from "@/api/lib/views/table-export";
 export const INVOICE_EXPORT_FORMATS = [
   "xlsx",
   "xlsx_lines",
+  "xlsx_payments",
   "pohoda",
   "money_s3",
   "flexibee",
@@ -107,26 +109,45 @@ const textFile = (
   extension,
 });
 
+type PaymentTableInput = Parameters<typeof buildInvoicePaymentsTable>[0];
+type DocumentFormat = Exclude<InvoiceExportFormat, "xlsx_payments">;
+
 type BuildInvoiceExportOptions = {
-  format: InvoiceExportFormat;
-  records: readonly InvoiceExportRecord[];
   lang: InvoiceTableLanguage;
   packageId: string;
-};
+} & (
+  | ({ format: "xlsx_payments" } & PaymentTableInput)
+  | {
+      records: readonly InvoiceExportRecord[];
+      format: DocumentFormat;
+      ledger: PaymentTableInput["ledger"];
+    }
+  | {
+      records: readonly InvoiceExportRecord[];
+      format: Exclude<DocumentFormat, "xlsx">;
+      ledger?: never;
+    }
+);
 
 /** The export file for issued invoices in one of the supported formats. */
-export const buildInvoiceExportFile = async ({
-  format,
-  records,
-  lang,
-  packageId,
-}: BuildInvoiceExportOptions): Promise<
-  Result<InvoiceExportFile, InvoiceExportError>
-> => {
+export const buildInvoiceExportFile = async (
+  options: BuildInvoiceExportOptions,
+): Promise<Result<InvoiceExportFile, InvoiceExportError>> => {
+  const { format, records, lang, packageId } = options;
   switch (format) {
     case "xlsx":
       return Result.ok(
-        await xlsx(buildInvoiceSummaryTable(records, lang), "Invoices"),
+        await xlsx(
+          buildInvoiceSummaryTable({ records, ledger: options.ledger }, lang),
+          "Invoices",
+        ),
+      );
+    case "xlsx_payments":
+      return Result.ok(
+        await xlsx(
+          buildInvoicePaymentsTable({ records, ledger: options.ledger }, lang),
+          lang === "cs" ? "Úhrady a vratky" : "Payments and refunds",
+        ),
       );
     case "xlsx_lines":
       return Result.ok(

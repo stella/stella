@@ -171,7 +171,9 @@ stella-desktop-image-text = { path = "crates/image-text", version = "0.0.1" }
 stella-desktop-pkcs11 = { path = "crates/pkcs11", version = "0.0.1" }
 stella-desktop-recording = { path = "crates/recording", version = "0.0.1" }
 stella-desktop-signing-core = { path = "crates/signing-core", version = "0.0.1" }
-tokio = { version = "1", features = ["full"] }
+# `parking_lot` is no longer part of `full`. Its locks need no heap block, where
+# the standard ones allocate on first use on macOS.
+tokio = { version = "1", features = ["full", "parking_lot"] }
 # Frames and handshakes only: the runner socket is a desktop HTTP request
 # upgraded (http_client), so the crate opens no connection of its own.
 tokio-tungstenite = { version = "0.30", default-features = false, features = [
@@ -184,10 +186,10 @@ zeroize = "1"
 zip = { version = "9.0.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.6", features = ["fs", "process"] }
+rustix = { version = "=1.1.7", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus-secret-service-keyring-store = { version = "1", features = [
+zbus-secret-service-keyring-store = { version = "2", features = [
   "crypto-rust",
 ] }
 
@@ -247,18 +249,23 @@ local-file-guard-probe = []
 
 [dev-dependencies]
 dhat = "=0.3.3"
+# The version tokio uses: the allocation tests prepare the table it shares.
+parking_lot = "0.13"
 tokio = { version = "1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 ts-rs = "12.0.1"
 
 [[test]]
 name = "allocation_clipboard"
+harness = false
 required-features = ["allocation-tests"]
 
 [[test]]
 name = "allocation_session_gate"
+harness = false
 required-features = ["allocation-tests"]
 
 [[test]]
 name = "allocation_session_upload"
+harness = false
 required-features = ["allocation-tests"]

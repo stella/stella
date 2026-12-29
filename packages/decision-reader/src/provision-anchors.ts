@@ -24,9 +24,9 @@ import {
   isDigits,
   LETTER_LABEL_SOURCE,
   listContinuationItems,
-  type ListItem,
   type ListReference,
   listReference,
+  type ProvisionListItem,
   SUBSECTION_LABEL_SOURCE,
 } from "./provision-list-items";
 
@@ -794,7 +794,7 @@ const listItemsAfter = (
   text: string,
   end: number,
   reference: ProvisionAnchorSource["reference"],
-): ListItem[] => {
+): ProvisionListItem[] => {
   const parsed = listContinuationItems(text, end, listReference(reference));
   // A list of articles ends where an item prints a section sign
   // ("čl. 6 a § 7"): the sign names another unit.

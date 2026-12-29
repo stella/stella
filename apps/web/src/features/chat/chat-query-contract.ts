@@ -4,7 +4,13 @@ import type {
   DocxEditSnapshot,
   DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
+import type { ExternalChatEditorContext as ActiveExternalContext } from "@stll/api-contract/chat-external";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_SHARING,
+  type ChatThreadAccess,
+} from "@stll/api-contract/chat-thread-shares";
 import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
 
 import type { SearchQuery } from "@/components/collection-empty.logic";
@@ -73,16 +79,6 @@ type ActiveStatuteContext = {
   documentId: string;
 };
 
-type ActiveExternalContext = {
-  connectorSlug?: string | undefined;
-  provider?: string | undefined;
-  snippet?: string | undefined;
-  sourceToolName?: string | undefined;
-  text?: string | undefined;
-  title: string;
-  url: string;
-};
-
 type ActiveSkillContext = {
   /** The copy of the skill the chat runs. */
   state?: SkillState | undefined;
@@ -147,14 +143,32 @@ export type ChatThreadOptionsContext = {
     (() => DocxEditRepresentation | undefined) | undefined;
   getSendMode?: (() => ChatSendMode) | undefined;
   getUserContext?: (() => ChatUserContext) | undefined;
-  /** A surface's target override for the next turn, when it has one. */
-  getRunTarget?: (() => ChatRunTarget | undefined) | undefined;
   /**
    * Present on a surface that mounts a `suggest_changes` review-queue
    * bridge (the file overlay). Its presence, not its value, keys the
    * thread cache as "active-docx-edit"; see `getChatRuntimeContextKind`.
    */
   getDocxSuggestionSurface?: (() => DocxSuggestionSurface) | undefined;
+};
+
+/**
+ * The caller's own thread where the read says nothing of its shares: a draft
+ * not saved yet (shared with nobody), or a file thread seeded from its
+ * document, whose surface shows no sharing.
+ */
+export const OWN_THREAD_ACCESS: ChatThreadAccess = {
+  type: CHAT_THREAD_ACCESS_TYPE.owner,
+  sharing: CHAT_THREAD_SHARING.private,
+};
+
+/**
+ * What a surface that sends gives its runtime. Where its turns run is always
+ * part of it: a turn that names no place runs where the server last stored the
+ * chat, which the surface may not show.
+ */
+export type ChatSurfaceContext = ChatThreadOptionsContext & {
+  /** Where the next turn runs, as the surface shows it. */
+  getRunTarget: () => ChatRunTarget;
 };
 
 export type ChatRuntimeContextKind =
@@ -324,6 +338,31 @@ export const chatKeys = {
     ...chatKeys.queues(activeOrganizationId, userId),
     threadId,
   ],
+  /** People's comments in every chat of the reader, for one refresh. */
+  commentLists: (activeOrganizationId: string, userId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "comments",
+  ],
+  /** People's comments in one thread, whose `mine` is the reader's own. */
+  comments: (
+    activeOrganizationId: string,
+    userId: string,
+    threadId: string,
+  ) => [...chatKeys.commentLists(activeOrganizationId, userId), threadId],
+  /** Whom the reader can name in a comment in one thread. */
+  commentPeople: (
+    activeOrganizationId: string,
+    userId: string,
+    threadId: string,
+  ) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "comment-people",
+    threadId,
+  ],
   /** Every stored step of one thread, as a fork's copy completes them. */
   localRunStepOutputs: ({
     activeOrganizationId,
@@ -451,6 +490,16 @@ export const chatKeys = {
     messageId,
     rewriteId,
   ],
+  /** Where the thread's files were saved, in matters this reader can open. */
+  fileDocuments: (
+    activeOrganizationId: string,
+    userId: string,
+    threadRef: ChatThreadRef,
+  ) => [
+    ...chatKeys.threadPrefix(activeOrganizationId, threadRef),
+    "fileDocuments",
+    userId,
+  ],
   /** Whom the owner shared one of their threads with. */
   shares: (activeOrganizationId: string, threadRef: ChatThreadRef) => [
     ...chatKeys.threadPrefix(activeOrganizationId, threadRef),
@@ -550,6 +599,7 @@ export const CHAT_KEY_SCOPE = {
   groupedThreads: "collection",
   backgroundTaskCounts: "collection",
   queues: "collection",
+  commentLists: "collection",
   browserSiteGrants: "collection",
   browserSiteNotes: "collection",
   modelOptions: "collection",
@@ -559,6 +609,7 @@ export const CHAT_KEY_SCOPE = {
   thread: "thread",
   draftMeta: "thread",
   messageRewrite: "thread",
+  fileDocuments: "thread",
   shares: "thread",
   recap: "thread",
   suggestedPrompts: "thread",
@@ -568,6 +619,8 @@ export const CHAT_KEY_SCOPE = {
   localFilesUndo: "thread",
   backgroundTasks: "thread",
   queue: "thread",
+  comments: "thread",
+  commentPeople: "thread",
   localRunStepOutputs: "thread",
   localRunStepOutput: "thread",
   answerSnapshot: "thread",
@@ -577,6 +630,8 @@ export const CHAT_KEY_SCOPE = {
 const PER_USER_THREAD_QUERY_SEGMENTS: ReadonlySet<unknown> = new Set([
   "answer",
   "background-tasks",
+  "comment-people",
+  "comments",
   "local-files-undo",
   "local-run-step-output",
   "queue",

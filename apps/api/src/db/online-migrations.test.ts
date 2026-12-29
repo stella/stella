@@ -1923,6 +1923,336 @@ describe("online migrations", () => {
     }
   });
 
+  describe("an index that waits for a repair", () => {
+    const [index, sibling] = ONLINE_MIGRATION_INDEXES.filter(
+      ({ name }) => onlineStepLifecycle("index", name) === ONLINE_SCOPE.pending,
+    ).filter(declaresOnlineBuild);
+    if (!index || !sibling) {
+      throw new TypeError("Expected two pending indexes");
+    }
+    const held = {
+      type: "pending",
+      reason: "fixture hold",
+      cursor: null,
+      holdUntil: null,
+      heldSince: null,
+    } as const;
+    const repairStep = {
+      kind: "repair",
+      name: "required-fixture",
+      introducedBy: "20200101000000_required_fixture",
+    } as const;
+    const indexStep = {
+      kind: "index",
+      name: index.name,
+      introducedBy: index.introducedBy,
+    } as const;
+
+    /** Reads incomplete until `outcome` leaves it otherwise. */
+    const fixture = (outcome?: OnlineRepairCompletion) => {
+      const after = outcome ?? ({ type: "complete" } as const);
+      let completion: OnlineRepairCompletion = {
+        type: "incomplete",
+        reason: "fixture rows remain",
+      };
+      const calls = { reads: 0, repairs: 0 };
+      const repair = {
+        name: repairStep.name,
+        introducedBy: repairStep.introducedBy,
+        readCompletion: async () => {
+          calls.reads += 1;
+          return await Promise.resolve(completion);
+        },
+        repair: async () => {
+          calls.repairs += 1;
+          completion = after;
+          return await Promise.resolve({ type: "complete" } as const);
+        },
+      } satisfies OnlineRepair;
+      return { calls, repair };
+    };
+    const isBuild = (statement: string) =>
+      statement.includes("INDEX CONCURRENTLY");
+
+    type WalkOptions = {
+      missingIndexes?: readonly string[];
+      repair: OnlineRepair;
+      requiredRepairs?: ReadonlyMap<string, OnlineRepair>;
+      settledRepairs?: readonly string[];
+    };
+    const walk = async ({
+      missingIndexes = [index.name],
+      repair,
+      requiredRepairs,
+      settledRepairs = [],
+    }: WalkOptions) => {
+      const harness = createHarness({ missingIndexes, settledRepairs });
+      const records: unknown[] = [];
+      const steps: string[] = [];
+      const run = await Result.tryPromise({
+        try: async () =>
+          await runOnlineMigrations(harness.pool, {
+            repairs: [repair],
+            settlement: "tracked",
+            ...(requiredRepairs === undefined ? {} : { requiredRepairs }),
+            log: (record) => {
+              records.push(record);
+            },
+            timing: {
+              clock: () => 0,
+              emit: (record) => {
+                if (record.event === "migrate.online_step_duration") {
+                  steps.push(`${record.kind}:${record.name}`);
+                }
+              },
+            },
+          }),
+        catch: (cause: unknown) => cause,
+      });
+      return { harness, records, run, steps };
+    };
+
+    test("the repair runs once, just before its index; every other step keeps its order", async () => {
+      const declared = fixture();
+      const { harness, records, run, steps } = await walk({
+        repair: declared.repair,
+        requiredRepairs: new Map([[index.name, declared.repair]]),
+        settledRepairs: [repairStep.name],
+      });
+      expect(run).toEqual(Result.ok({ type: "complete" }));
+      // Read before and after its walk, and not again in the repair phase.
+      expect(declared.calls).toEqual({ reads: 2, repairs: 1 });
+      const repairAt = steps.indexOf(`repair:${repairStep.name}`);
+      expect(steps.at(repairAt + 1)).toBe(`index:${index.name}`);
+      // Reported as in the repair phase, and once.
+      expect(records).toEqual([
+        {
+          event: "migrate.online_repair_regressed",
+          severity: "ERROR",
+          repairs: [
+            {
+              name: repairStep.name,
+              introducedBy: repairStep.introducedBy,
+              reason: "fixture rows remain",
+            },
+          ],
+        },
+      ]);
+
+      const today = fixture();
+      const undeclared = await walk({
+        repair: today.repair,
+        settledRepairs: [repairStep.name],
+      });
+      // Undeclared, the same repair runs last, after every index.
+      expect(undeclared.steps.at(-1)).toBe(`repair:${repairStep.name}`);
+      expect(undeclared.records).toEqual(records);
+      const others = (all: readonly string[]) =>
+        all.filter((step) => !step.startsWith("repair:"));
+      expect(others(steps)).toEqual(others(undeclared.steps));
+      expect(harness.statements.filter(isBuild)).toEqual(
+        undeclared.harness.statements.filter(isBuild),
+      );
+    });
+
+    test("two indexes that wait for one repair have it run once", async () => {
+      const { calls, repair } = fixture();
+      const { harness, run } = await walk({
+        missingIndexes: [index.name, sibling.name],
+        repair,
+        requiredRepairs: new Map([
+          [index.name, repair],
+          [sibling.name, repair],
+        ]),
+      });
+      expect(run).toEqual(Result.ok({ type: "complete" }));
+      expect(calls).toEqual({ reads: 2, repairs: 1 });
+      expect(harness.statements.filter(isBuild)).toHaveLength(2);
+    });
+
+    test("an index already built leaves its repair to the repair phase", async () => {
+      const { calls, repair } = fixture();
+      const { steps } = await walk({
+        missingIndexes: [],
+        repair,
+        requiredRepairs: new Map([[index.name, repair]]),
+      });
+      expect(calls.repairs).toBe(1);
+      expect(steps.at(-1)).toBe(`repair:${repairStep.name}`);
+    });
+
+    test("a repair that fails stops the run before the index, by name", async () => {
+      const repair = {
+        ...fixture().repair,
+        repair: async () => {
+          await Promise.resolve();
+          throw new TypeError("fixture failure");
+        },
+      } satisfies OnlineRepair;
+      const { harness, records, run } = await walk({
+        missingIndexes: [index.name, sibling.name],
+        repair,
+        requiredRepairs: new Map([[index.name, repair]]),
+      });
+      expect(run.isErr() ? run.error : undefined).toMatchObject({
+        message: "fixture failure",
+      });
+      expect(harness.statements.filter(isBuild)).toEqual([]);
+      expect(records).toEqual([
+        {
+          event: "migrate.online_index_withheld",
+          index: index.name,
+          repair: repairStep.name,
+          reason:
+            "the repair failed; resolve what it reports, then run the migration again",
+        },
+      ]);
+    });
+
+    test("a held repair defers the run at the index", async () => {
+      const { repair } = fixture(held);
+      const { harness, records, run } = await walk({
+        missingIndexes: [index.name, sibling.name],
+        repair,
+        requiredRepairs: new Map([[index.name, repair]]),
+      });
+      expect(run).toEqual(
+        Result.ok({
+          type: "deferred",
+          step: repairStep.name,
+          retryAfterMs: healthyIndexGate.config.retryMs,
+          reason: "fixture hold",
+        }),
+      );
+      expect(harness.statements.filter(isBuild)).toEqual([]);
+      expect(records.at(-1)).toEqual({
+        event: "migrate.online_index_withheld",
+        index: index.name,
+        repair: repairStep.name,
+        reason: "the repair is held; the migration resumes it: fixture hold",
+      });
+    });
+
+    const runPendingUnit = async (
+      repair: OnlineRepair,
+      skip: readonly string[] = [],
+    ) => {
+      const harness = createHarness({
+        missingIndexes: [index.name, sibling.name],
+      });
+      const outcome = await runNextPendingOnlineUnit(harness.pool, {
+        indexGate: healthyIndexGate,
+        timing: { clock: () => 0, emit: () => undefined },
+        repairs: [],
+        requiredRepairs: new Map([[index.name, repair]]),
+        reserveObserver: reserveHealthyObserver,
+        log: () => undefined,
+        skip: new Set(skip),
+      });
+      return { outcome, builds: harness.statements.filter(isBuild) };
+    };
+
+    test("the pending runner walks the repair first, then builds the index", async () => {
+      const { calls, repair } = fixture();
+      const first = await runPendingUnit(repair);
+      expect(first).toEqual({
+        outcome: {
+          type: "ran",
+          step: repairStep,
+          heldBack: indexStep,
+          outcome: { type: "complete" },
+          proven: [],
+        },
+        builds: [],
+      });
+      const second = await runPendingUnit(repair);
+      expect(second.outcome).toEqual({
+        type: "ran",
+        step: indexStep,
+        outcome: { type: "complete" },
+        proven: [pendingOnlineUnitKey(repairStep)],
+      });
+      expect(second.builds).not.toEqual([]);
+      expect(calls.repairs).toBe(1);
+    });
+
+    test("a held repair holds back only its own index", async () => {
+      const { repair } = fixture(held);
+      const { outcome, builds } = await runPendingUnit(repair);
+      expect(outcome).toEqual({
+        type: "ran",
+        step: repairStep,
+        heldBack: indexStep,
+        outcome: { type: "held", reason: "fixture hold" },
+        proven: [],
+      });
+      expect(builds).toEqual([]);
+      const next = await runPendingUnit(repair, [
+        pendingOnlineUnitKey(repairStep),
+        pendingOnlineUnitKey(indexStep),
+      ]);
+      expect(next.outcome).toMatchObject({
+        type: "ran",
+        step: { kind: "index", name: sibling.name },
+        outcome: { type: "complete" },
+      });
+    });
+
+    test("a repair the caller skips is not walked again for another index", async () => {
+      const { calls, repair } = fixture();
+      const { outcome, builds } = await runPendingUnit(repair, [
+        pendingOnlineUnitKey(repairStep),
+      ]);
+      expect(outcome).toEqual({
+        type: "waiting",
+        step: indexStep,
+        repair: repairStep,
+        proven: [],
+      });
+      // Not read either: a failed read would replace why it was set aside.
+      expect(calls).toEqual({ reads: 0, repairs: 0 });
+      expect(builds).toEqual([]);
+    });
+
+    test("a legacy index stays while the index that replaces it is set aside", async () => {
+      const replacement = ONLINE_INDEX_REPLACEMENTS.find(
+        ({ legacyName, replacementNames }) =>
+          onlineStepLifecycle("replacement_drop", legacyName) ===
+            ONLINE_SCOPE.pending && replacementNames.length === 1,
+      );
+      const [replacing] = replacement?.replacementNames ?? [];
+      if (replacement === undefined || replacing === undefined) {
+        throw new TypeError("Expected a pending retirement");
+      }
+      const nextUnit = async (skip: readonly string[]) =>
+        await runNextPendingOnlineUnit(
+          createHarness({
+            missingIndexes: skip.length === 0 ? [] : [replacing],
+            retiredIndexes: ONLINE_INDEX_REPLACEMENTS.map(
+              ({ legacyName }) => legacyName,
+            ).filter((name) => name !== replacement.legacyName),
+          }).pool,
+          {
+            indexGate: healthyIndexGate,
+            timing: { clock: () => 0, emit: () => undefined },
+            repairs: [],
+            reserveObserver: reserveHealthyObserver,
+            log: () => undefined,
+            skip: new Set(skip),
+          },
+        );
+      expect(await nextUnit([])).toMatchObject({
+        type: "ran",
+        step: { kind: "replacement_drop", name: replacement.legacyName },
+      });
+      expect(
+        await nextUnit([
+          pendingOnlineUnitKey({ kind: "index", name: replacing }),
+        ]),
+      ).toEqual({ type: "idle", proven: [] });
+    });
+  });
+
   test("a deferred index is the last step reported, as deferred", async () => {
     const harness = createHarness({
       indexStates: { [REPORT_EXPORT_INDEX]: [undefined, undefined] },
@@ -3570,6 +3900,8 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 AS pass_open FROM public.database_backfill_states",
   // No claim written before asserted dates is left to read.
   "SELECT 1 FROM public.legal_list_claims",
+  // The move of list comments into `comments`: none left to move.
+  "SELECT 1 FROM public.legal_list_item_comments",
   // No chat turn stored before positions is left to number.
   "SELECT 1 FROM public.chat_turns",
   // No citation stored before its match key is left to key.
@@ -3599,6 +3931,8 @@ const COMPLETED_BILLING_REPAIR_QUERIES = [
   "FROM public.invoice_payments p",
   // Every allocated number is linked to its invoice.
   "public.number_series_allocations a",
+  // No issued invoice repeats a number of its seller unmarked.
+  "FROM public.invoices i WHERE NOT i.number_duplicate",
 ] as const;
 
 const createHarness = ({
@@ -4234,11 +4568,13 @@ describe("online repair observations", () => {
     );
     // The failure names the repair whose read failed and keeps its cause.
     expect(rejection).toBeInstanceOf(OnlineCompletionReadError);
-    expect(rejection).toMatchObject({
-      repair: "unreadable",
-      code: null,
-      cause: failure,
-    });
+    expect(rejection).toEqual(
+      expect.objectContaining({
+        repair: "unreadable",
+        code: null,
+        cause: failure,
+      }),
+    );
     expect(records).toEqual([]);
     expect(harness.released()).toBe(true);
   });

@@ -129,6 +129,7 @@ const WEB_LOCAL_RUN_KEYS = {
     retrying: ["chat", "localRun", "notices", "retrying"],
     retryingAttempt: ["chat", "localRun", "notices", "retryingAttempt"],
     signInEnding: ["chat", "localRun", "notices", "signInEnding"],
+    silent: ["chat", "localRun", "notices", "silent"],
     skillsUnavailable: ["chat", "localRun", "notices", "skillsUnavailable"],
   },
   steered: ["chat", "tool", "user_message"],
@@ -169,7 +170,24 @@ const WEB_LOCAL_RUN_KEYS = {
   limitResumeContinue: ["chat", "localRun", "limitResumeContinue"],
   limitResumeScheduled: ["chat", "localRun", "limitResumeScheduled"],
   limitReminderCancel: ["common", "cancel"],
+  stateLimitUntil: ["chat", "localRun", "stateLimitUntil"],
+  stateNeedsLogin: ["chat", "localRun", "stateNeedsLogin"],
+  stateNotInstalled: ["chat", "localRun", "stateNotInstalled"],
+  stateOffline: ["chat", "localRun", "stateOffline"],
+  stateOrganizationOff: ["chat", "localRun", "stateOrganizationOff"],
+  stateUnavailable: ["chat", "localRun", "stateUnavailable"],
+  stateUnsupported: ["chat", "localRun", "stateUnsupported"],
 } as const satisfies WebKeysOf<MobileMessages["chat"]["localRun"]>;
+
+/** Where the web keeps what names the place a chat runs in. */
+const WEB_RUN_ON_KEYS = {
+  chipLabel: ["chat", "runOn", "chipLabel"],
+  checkFailed: ["chat", "runOn", "checkFailed"],
+  cloud: ["chat", "runOn", "cloud"],
+  localPlace: ["chat", "runOn", "localPlace"],
+  startedInCloud: ["chat", "runOn", "startedInCloud"],
+  startedInCloudCheckFailed: ["chat", "runOn", "startedInCloudCheckFailed"],
+} as const satisfies WebKeysOf<MobileMessages["chat"]["runOn"]>;
 
 /** Where the web keeps the reason each failed turn gives (`AI_FAILURE_ERROR_KEYS`). */
 const WEB_FAILURE_KEYS = {
@@ -196,6 +214,7 @@ const WEB_FAILURE_KEYS = {
   errorTurnedOff: ["chat", "localRun", "errorTurnedOff"],
   errorUnavailable: ["chat", "localRun", "errorUnavailable"],
   errorUnlinked: ["chat", "localRun", "errorUnlinked"],
+  errorAccessEnded: ["chat", "localRun", "errorAccessEnded"],
   refusalFolderNotApproved: ["chat", "localRun", "refusalFolderNotApproved"],
   refusalHarnessUnavailable: ["chat", "localRun", "refusalHarnessUnavailable"],
   refusalModelUnavailable: ["chat", "localRun", "refusalModelUnavailable"],
@@ -224,6 +243,21 @@ const WEB_FAILURE_KEYS = {
   sendErrorStreamIncomplete: ["chat", "sendErrorStreamIncomplete"],
   sendErrorTurnTooLarge: ["chat", "sendErrorTurnTooLarge"],
 } as const satisfies WebKeysOf<MobileMessages["chat"]["failure"]>;
+
+/** Where the web keeps what it tells someone who may change the AI settings;
+ *  where to change them only the phone says. */
+const WEB_ACCOUNT_FAILURE_KEYS = {
+  billing: ["ai", "accountFailure", "billing"],
+  key: ["ai", "accountFailure", "key"],
+  openAICompatible: [
+    "organization",
+    "aiConfig",
+    "openAICompatible",
+    "provider",
+  ],
+} as const satisfies WebKeysOf<
+  Omit<MobileMessages["chat"]["accountFailure"], "whereToChange">
+>;
 
 /** A catalogue node with a web key path in place of each message. */
 type WebKeysOf<TNode> = {
@@ -281,6 +315,7 @@ describe("an answer's steps", () => {
     expect(at(web, ["chat", "reasoning"])).toBe(chat.reasoning);
     expect(at(web, ["chat", "historyTrimmed"])).toBe(chat.historyTrimmed);
     expect(webMessages(web, WEB_LOCAL_RUN_KEYS)).toEqual(chat.localRun);
+    expect(webMessages(web, WEB_RUN_ON_KEYS)).toEqual(chat.runOn);
   });
 });
 
@@ -291,6 +326,9 @@ describe("a failed answer", () => {
     const web = webCatalog(locale);
     const { chat } = CATALOGS[locale];
     expect(webMessages(web, WEB_FAILURE_KEYS)).toEqual(chat.failure);
+    const { whereToChange, ...accountFailure } = chat.accountFailure;
+    expect(webMessages(web, WEB_ACCOUNT_FAILURE_KEYS)).toEqual(accountFailure);
+    expect(whereToChange).not.toBe("");
     expect(at(web, ["chat", "resend"])).toBe(chat.resend);
   });
 
@@ -303,6 +341,7 @@ describe("a failed answer", () => {
   });
 
   test("gives each failure kind the text the web gives it", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the app cannot import the web app, so each holds its own copy
     const webSource = readFileSync(
       path.join(REPO_ROOT, "apps/web/src/lib/errors/ai-failure.ts"),
       "utf-8",
@@ -333,12 +372,14 @@ const WEB_QUEUE_KEYS = {
   attachments: ["chat", "queuedAttachmentCount"],
   actions: ["chat", "queue", "actions"],
   notSent: ["chat", "queue", "notSent"],
+  notSentComputerAway: ["chat", "queue", "notSentComputerAway"],
   pause: ["chat", "queue", "pause"],
   resume: ["chat", "queue", "resume"],
   replaceTitle: ["chat", "queue", "replaceTitle"],
   replaceDescription: ["chat", "queue", "replaceDescription"],
   noLongerQueued: ["chat", "queue", "noLongerQueued"],
   held: {
+    computer_away_expired: ["chat", "queue", "heldComputerAwayExpired"],
     "turn-failed": ["chat", "queue", "heldTurnFailed"],
     "turn-interrupted": ["chat", "queue", "heldTurnInterrupted"],
     member: ["chat", "queue", "heldByMember"],

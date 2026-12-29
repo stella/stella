@@ -7,11 +7,12 @@ import type { PermissionInput } from "@stll/permissions";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillComments,
+  agentSkillGrants,
   agentSkillProposals,
   agentSkillRevisions,
   agentSkills,
 } from "@/api/db/schema";
-import { createSafeDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { loadWritableProposal } from "@/api/lib/agent-skills/proposal-access";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -31,6 +32,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -63,8 +65,22 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+const memberScopedDb = () =>
+  driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+
 const memberSafeDb = (): SafeDb =>
   asTestRaw<SafeDb>(createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+
+const grantMemberEdit = async (skillId: SafeId<"agentSkill">) => {
+  await testDb.insert(agentSkillGrants).values({
+    skillId,
+    organizationId: ids.orgA,
+    granteeType: "user",
+    granteeUserId: ids.userA1,
+    tier: "edit",
+    createdBy: ids.userAdmin,
+  });
+};
 
 const insertTeamSkillWithProposal = async () => {
   const skillId = toSafeId<"agentSkill">(Bun.randomUUIDv7());
@@ -310,7 +326,7 @@ describe("a member reviewing a team skill", () => {
       createTestHandlerContext<
         Parameters<typeof createSkillProposal.handler>[0]
       >({
-        scopedDb: NO_DB,
+        scopedDb: memberScopedDb(),
         audit: auditRecorderDouble((batch) => {
           events.push(...batch);
         }),
@@ -389,14 +405,15 @@ describe("a member reviewing a team skill", () => {
     expect(events).toEqual([]);
   });
 
-  test("can comment on a revision", async () => {
+  test("can comment on a revision with edit access", async () => {
     const { skillId, revisionId } = await insertTeamSkillWithProposal();
 
+    await grantMemberEdit(skillId);
     await createSkillComment.handler(
       createTestHandlerContext<
         Parameters<typeof createSkillComment.handler>[0]
       >({
-        scopedDb: NO_DB,
+        scopedDb: memberScopedDb(),
         audit: auditRecorderDouble(),
         memberRole: sessionMemberRole("member"),
         session: { activeOrganizationId: ids.orgA },
@@ -458,7 +475,7 @@ describe("an owner saving a team skill a member anchored to", () => {
       createTestHandlerContext<
         Parameters<typeof createSkillProposal.handler>[0]
       >({
-        scopedDb: NO_DB,
+        scopedDb: memberScopedDb(),
         audit: auditRecorderDouble(),
         memberRole: sessionMemberRole("member"),
         session: { activeOrganizationId: ids.orgA },
@@ -556,11 +573,12 @@ describe("an owner's credential managing another author's proposal or comment", 
     "removes a peer comment only with update (%s)",
     async (_name, permissions, allowed) => {
       const { skillId, revisionId } = await insertTeamSkillWithProposal();
+      await grantMemberEdit(skillId);
       await createSkillComment.handler(
         createTestHandlerContext<
           Parameters<typeof createSkillComment.handler>[0]
         >({
-          scopedDb: NO_DB,
+          scopedDb: memberScopedDb(),
           audit: auditRecorderDouble(),
           memberRole: sessionMemberRole("member"),
           session: { activeOrganizationId: ids.orgA },

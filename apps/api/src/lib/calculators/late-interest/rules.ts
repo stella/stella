@@ -10,14 +10,15 @@ import type { ReferenceRateSeriesId } from "@/api/lib/reference-rates/series";
  * provision; the rate itself always comes from the stored official series.
  */
 
-export const LATE_INTEREST_JURISDICTIONS = ["CZ", "SK"] as const;
+export const LATE_INTEREST_JURISDICTIONS = ["CZ", "DE", "SK"] as const;
 export type LateInterestJurisdiction =
   (typeof LATE_INTEREST_JURISDICTIONS)[number];
 
 /**
  * Who owes whom. `commercial`: an obligation between businesses (in Slovakia,
- * one the Commercial Code governs); `consumer`: the debtor is a consumer;
- * `civil`: any other obligation.
+ * one the Commercial Code governs; in Germany, a claim to payment for goods or
+ * services with no consumer on either side); `consumer`: the debtor is a
+ * consumer; `civil`: any other obligation.
  */
 export const LATE_INTEREST_RELATIONSHIPS = [
   "commercial",
@@ -33,7 +34,7 @@ type RateBasis =
   | "half-year-of-default-start"
   /** SK: the first day of default, fixed for the whole default. */
   | "default-start"
-  /** SK commercial: the first day of each calendar half-year of the default, for that half-year. */
+  /** DE and SK commercial: the first day of each calendar half-year of the default, for that half-year. */
   | "each-half-year";
 
 export type ProvisionSpec = {
@@ -65,12 +66,24 @@ export type LateInterestRegime = {
    * answer states it as an assumption, since the input carries no such date.
    */
   obligationFrom: string;
+  /**
+   * Whether a year's rate is spread over 365 days in every year, or over the
+   * days of the calendar year. No German statute settles it; 366 days in a
+   * leap year is the usual count there.
+   */
+  yearBasis: "365-days" | "calendar-year";
   entitlement: readonly ProvisionSpec[];
   options: readonly [InterestOptionRule, ...InterestOptionRule[]];
   paymentOrder: (paymentDate: string) => {
     order: PaymentOrder;
     provision: ProvisionSpec;
   };
+  /** A fixed sum owed for the default itself, or null where none is applied. */
+  lumpSum: {
+    amount: string;
+    currency: string;
+    provision: ProvisionSpec;
+  } | null;
 };
 
 const CZ_CIVIL_CODE = { collection: "Sb.", year: "2012", number: "89" };
@@ -126,6 +139,7 @@ const czRegime = (
   // the Civil Code (§ 3028 odst. 3 OZ keeps older obligations on older law).
   coveredFrom: "2014-01-01",
   obligationFrom: "2014-01-01",
+  yearBasis: "365-days",
   entitlement: [
     cz(
       CZ_CIVIL_CODE,
@@ -145,6 +159,7 @@ const czRegime = (
       ],
     },
   ],
+  lumpSum: null,
   paymentOrder: (paymentDate) =>
     relationship === "consumer" &&
     paymentDate >= CZ_CONSUMER_PRINCIPAL_FIRST_FROM
@@ -157,6 +172,7 @@ const SK_CIVIL_REGIME: LateInterestRegime = {
   // 1 February 2013 keeps the rules in force on 31 January 2013.
   coveredFrom: "2013-02-01",
   obligationFrom: "2013-02-01",
+  yearBasis: "365-days",
   entitlement: [
     sk(
       SK_CIVIL_CODE,
@@ -181,6 +197,7 @@ const SK_CIVIL_REGIME: LateInterestRegime = {
       ],
     },
   ],
+  lumpSum: null,
   paymentOrder: () => ({
     order: "principal-first",
     provision: sk(
@@ -205,6 +222,7 @@ const SK_COMMERCIAL_REGIME: LateInterestRegime = {
   // obligations that arose before 1 February 2013 on the civil rules.
   coveredFrom: "2015-01-01",
   obligationFrom: "2013-02-01",
+  yearBasis: "365-days",
   entitlement: [SK_COMMERCIAL_ENTITLEMENT],
   options: [
     {
@@ -242,6 +260,7 @@ const SK_COMMERCIAL_REGIME: LateInterestRegime = {
       ],
     },
   ],
+  lumpSum: null,
   paymentOrder: () => ({
     order: "interest-first",
     provision: sk(
@@ -253,6 +272,58 @@ const SK_COMMERCIAL_REGIME: LateInterestRegime = {
   }),
 };
 
+const DE_CIVIL_CODE = { collection: "BGBl. I", year: "2002", number: "42" };
+
+const de = (section: string, role: CalculatorProvisionRole): ProvisionSpec => ({
+  country: "DEU",
+  // The code's promulgation of 2 January 2002, cited by its gazette page.
+  act: DE_CIVIL_CODE,
+  section,
+  citation: `${section} BGB`,
+  role,
+});
+
+const deRegime = (
+  relationship: LateInterestRelationship,
+): LateInterestRegime => ({
+  // Art. 229 § 34 EGBGB: the nine-point rate governs obligations that arose
+  // after 28 July 2014. The five-point rate dates from 1 January 2002
+  // (Art. 229 § 5 EGBGB), and the published base rate from 1 July 2002.
+  ...(relationship === "commercial"
+    ? { coveredFrom: "2014-07-29", obligationFrom: "2014-07-29" }
+    : { coveredFrom: "2002-07-01", obligationFrom: "2002-01-01" }),
+  yearBasis: "calendar-year",
+  entitlement: [de("§ 288 Abs. 1 Satz 1", "entitlement")],
+  options: [
+    {
+      id: "statutory",
+      series: "de-bundesbank-base",
+      basis: "each-half-year",
+      marginPercent: relationship === "commercial" ? "9" : "5",
+      provisions: [
+        relationship === "commercial"
+          ? de("§ 288 Abs. 2", "rate")
+          : de("§ 288 Abs. 1 Satz 2", "rate"),
+        de("§ 247 Abs. 1", "rate"),
+      ],
+    },
+  ],
+  // Owed by a debtor who is not a consumer, on a claim to payment for goods or
+  // services: the same claims the nine-point rate covers.
+  lumpSum:
+    relationship === "commercial"
+      ? {
+          amount: "40.00",
+          currency: "EUR",
+          provision: de("§ 288 Abs. 5 Satz 1", "entitlement"),
+        }
+      : null,
+  paymentOrder: () => ({
+    order: "interest-first",
+    provision: de("§ 367 Abs. 1", "payment-allocation"),
+  }),
+});
+
 /**
  * The regime for a jurisdiction and relationship. A Slovak consumer contract
  * is governed by the Civil Code first (§ 52 ods. 2 Občianskeho zákonníka), so a consumer
@@ -263,6 +334,11 @@ export const LATE_INTEREST_REGIMES = {
     commercial: czRegime("commercial"),
     civil: czRegime("civil"),
     consumer: czRegime("consumer"),
+  },
+  DE: {
+    commercial: deRegime("commercial"),
+    civil: deRegime("civil"),
+    consumer: deRegime("consumer"),
   },
   SK: {
     commercial: SK_COMMERCIAL_REGIME,

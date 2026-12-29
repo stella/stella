@@ -91,17 +91,18 @@ const holdRequest = async (page: Page, path: string) => {
 
 const expectSingleShell = async (page: Page) => {
   // Count the pending column and mounted sidebar with the same shell census.
-  expect(
-    await page
-      .locator(
-        '[data-slot="sidebar"]:visible, [data-slot="pending-sidebar"]:visible',
-      )
-      .count(),
-  ).toBe(1);
+  // Both are read once: a second shell must not show even for a moment.
+  const sidebarsNow = await page
+    .locator(
+      '[data-slot="sidebar"]:visible, [data-slot="pending-sidebar"]:visible',
+    )
+    .count();
+  expect(sidebarsNow).toBe(1);
   // Exclude hidden wordmarks without hiding a second rendered logo.
-  expect(await page.locator('svg[viewBox="0 0 573 151"]:visible').count()).toBe(
-    1,
-  );
+  const logosNow = await page
+    .locator('svg[viewBox="0 0 573 151"]:visible')
+    .count();
+  expect(logosNow).toBe(1);
 };
 
 for (const { path, listPath } of cases) {

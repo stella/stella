@@ -31,6 +31,7 @@ import { persistNativeExtractionProjection } from "@/api/lib/search/process-extr
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { observedTransaction } from "@/api/tests/helpers/observed-transaction";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
@@ -415,6 +416,105 @@ if (!databaseUrl || !runPostgresTests) {
     },
     15_000,
   );
+  test("a contact deletion waits at the contact while its documents are written", async () => {
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const setup = openClient();
+      const writing = openClient();
+      const deleting = openClient();
+      const observer = openClient();
+      const organizationId = mintAuthProviderId<"organization">();
+      const contactId = createSafeId<"contact">();
+      const paused = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const pending: Promise<unknown>[] = [];
+      const pidOf = async ({ sql: session }: typeof setup) => {
+        const rows = await session<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid`;
+        return rows.at(0)?.pid ?? panic("Session missing");
+      };
+      try {
+        await setup.db.insert(organization).values({
+          id: organizationId,
+          name: "Contact documents",
+          slug: organizationId,
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+        });
+        await insertOwnerContacts(setup.db, [
+          {
+            id: contactId,
+            organizationId,
+            type: "person",
+            displayName: "Projection contact",
+          },
+        ]);
+        await withOwnerOrganizationScope(
+          setup.db,
+          organizationId,
+          async (tx) => await upsertContactSearchDocument(contactId, tx),
+        );
+        const holdingPid = await pidOf(writing);
+        const waitingPid = await pidOf(deleting);
+        pending.push(
+          withOwnerOrganizationScope(
+            writing.db,
+            organizationId,
+            async (tx) =>
+              await upsertContactSearchDocument(
+                contactId,
+                observedTransaction(tx, async ({ sql: statement }) => {
+                  if (
+                    statement.includes("INSERT INTO contact_search_documents")
+                  ) {
+                    paused.resolve(undefined);
+                    await release.promise;
+                  }
+                }),
+              ),
+          ),
+        );
+        await withTimeout(async () => await paused.promise, {
+          label: "the contact documents to be written",
+          timeoutMs: 10_000,
+        });
+        pending.push(
+          withOwnerOrganizationScope(
+            deleting.db,
+            organizationId,
+            async (tx) =>
+              await tx.delete(contacts).where(eq(contacts.id, contactId)),
+          ),
+        );
+        await waitForBlockedPid(observer.sql, { waitingPid, holdingPid });
+        // NOWAIT raises if the waiting deletion already holds the contact.
+        const free = await withOwnerOrganizationScope(
+          observer.db,
+          organizationId,
+          async (tx) =>
+            await tx.execute(
+              sql`SELECT id FROM contacts WHERE id = ${contactId} FOR KEY SHARE NOWAIT`,
+            ),
+        );
+        expect(free).toHaveLength(1);
+        release.resolve(undefined);
+        const outcomes = await Promise.allSettled(pending);
+        expect(outcomes.map(({ status }) => status)).toEqual([
+          "fulfilled",
+          "fulfilled",
+        ]);
+        expect(
+          await setup.db
+            .select()
+            .from(contactSearchDocuments)
+            .where(eq(contactSearchDocuments.contactId, contactId)),
+        ).toEqual([]);
+      } finally {
+        release.resolve(undefined);
+        await Promise.allSettled(pending);
+        await deleteOrganizationsForTest(setup.db, [organizationId]);
+      }
+    });
+  });
   test("overlapping matter repairs serialize opposite input orders", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const setup = openClient();

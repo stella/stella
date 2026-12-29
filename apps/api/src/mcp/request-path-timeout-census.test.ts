@@ -3,6 +3,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import {
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_ANSWER_MS,
+  CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS,
+} from "@stll/api-contract/chat-local-run-document-call";
+
+import {
   MCP_TOOL_LATENCY_BUDGET_OVERRIDES,
   mcpToolLatencyBudgetMs,
 } from "@/api/mcp/tool-latency-budgets";
@@ -38,6 +43,7 @@ const REQUEST_PATH_ROOTS = [
   "apps/api/src/lib/legal-search/corpus-index-pagination.ts",
   "apps/api/src/lib/legal-search/document-fetch-budget.ts",
   "apps/api/src/lib/public-law-read-db.ts",
+  "apps/api/src/lib/templates/member-condition-preview.ts",
 ] as const;
 
 /** The public corpus route classes (`public-corpus-policy.ts`). */
@@ -389,6 +395,18 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Counts a gateway call against its rate limit; a slow Redis falls back to the in-process counter.",
   },
   {
+    site: "apps/api/src/mcp/run-document-calls.ts#Math.min(leftMs, pollMs)",
+    path: "request",
+    tools: ["suggest_changes"],
+    // The whole wait the polls add up to, not one of them.
+    budgetMs:
+      CHAT_LOCAL_RUN_DOCUMENT_CALL_CLAIM_MS +
+      CHAT_LOCAL_RUN_DOCUMENT_CALL_ANSWER_MS,
+    bound: "own",
+    onExpiry: "degrades",
+    why: "Waits for the page that shows the document; the run is then told that no page took the change, or that it is not confirmed.",
+  },
+  {
     site: "apps/api/src/mcp/document-file-upload.ts#60_000",
     path: "request",
     tools: ["upload_document_version"],
@@ -445,12 +463,12 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Downloads the template file the host shared.",
   },
   {
-    site: "apps/api/src/mcp/template-tools.ts#PREVIEW_TEMPLATE_CONDITIONS_TIMEOUT_MS",
+    site: "apps/api/src/lib/templates/member-condition-preview.ts#PREVIEW_TIMEOUT_MS",
     path: "request",
     tools: ["preview_template_conditions"],
     bound: "own",
     onExpiry: "fails-fast",
-    why: "Asks a model to evaluate the template's conditions.",
+    why: "Asks a cloud model to evaluate the template's conditions.",
   },
   {
     site: "apps/api/src/mcp/server-core.ts#mcpToolLatencyBudgetMs(metricToolName)",

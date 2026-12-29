@@ -71,6 +71,8 @@ export type MatchedSegment = TimedSegment & {
   recordedMatter: RecordedMatter;
   evidence: string[];
   drafted: boolean;
+  /** Held out of suggestions without counting as a saved entry. */
+  unconfirmed?: boolean;
 };
 /** What an app's windows showed and for how long, the longest-used title
  * first. */
@@ -175,6 +177,7 @@ type MatchDayOptions = {
   captureDetails: boolean;
   manualAssignments: readonly ActivityManualAssignment[];
   draftedEntries: readonly (ActivityRange & { entryId: string })[];
+  closedRanges?: readonly ActivityRange[];
   /** The member's rules and this computer's learned weights. */
   learning: MatterLearning;
   nowMs: number;
@@ -777,6 +780,17 @@ export const unresolvedMatterIds = ({
     .sort();
 };
 
+const reviewEdges = (ranges: readonly { startMs: number; endMs: number }[]) =>
+  [...new Set(ranges.flatMap(({ startMs, endMs }) => [startMs, endMs]))].sort(
+    (left, right) => left - right,
+  );
+
+const timedRange = <T extends ActivityRange>(range: T) => ({
+  ...range,
+  startMs: Temporal.Instant.from(range.start).epochMilliseconds,
+  endMs: Temporal.Instant.from(range.end).epochMilliseconds,
+});
+
 /** Splitting at every review boundary prevents assignments or receipts from
  * claiming time beyond the exact range the user selected. A matter recorded
  * under {@link BRIEF_MS} is listed among the brief touches instead of the
@@ -788,6 +802,7 @@ export const matchDay = ({
   captureDetails,
   manualAssignments,
   draftedEntries,
+  closedRanges = [],
   learning,
   nowMs,
 }: MatchDayOptions) => {
@@ -799,33 +814,26 @@ export const matchDay = ({
     left.id.localeCompare(right.id),
   );
   const distinctiveTokens = distinctiveTokenIndex(orderedCandidates);
-  const assignments = manualAssignments.map((range) => ({
-    ...range,
-    startMs: Temporal.Instant.from(range.start).epochMilliseconds,
-    endMs: Temporal.Instant.from(range.end).epochMilliseconds,
-  }));
-  const drafted = draftedEntries.map((range) => ({
-    ...range,
-    startMs: Temporal.Instant.from(range.start).epochMilliseconds,
-    endMs: Temporal.Instant.from(range.end).epochMilliseconds,
-  }));
-  const edges = [
-    ...new Set(
-      [...assignments, ...drafted].flatMap(({ startMs, endMs }) => [
-        startMs,
-        endMs,
-      ]),
-    ),
-  ].sort((left, right) => left - right);
+  const assignments = manualAssignments.map(timedRange);
+  const drafted = draftedEntries.map(timedRange);
+  const closed = closedRanges.map(timedRange);
+  const edges = reviewEdges([...assignments, ...drafted, ...closed]);
   let edgeIndex = 0;
   const matchedSegments: MatchedSegment[] = [];
+  // The recorder normally produces a single timeline. If two samples
+  // overlap, retain the first source for their shared minutes and only
+  // match the second source's uncovered tail. Saved entries are independent.
+  let recordedUntil = Number.NEGATIVE_INFINITY;
   for (const original of segments) {
-    while (
-      (edges.at(edgeIndex) ?? Number.POSITIVE_INFINITY) <= original.startMs
-    ) {
+    const from = Math.max(original.startMs, recordedUntil);
+    if (original.endMs <= from) {
+      continue;
+    }
+    recordedUntil = original.endMs;
+    while ((edges.at(edgeIndex) ?? Number.POSITIVE_INFINITY) <= from) {
       edgeIndex++;
     }
-    const boundaries = [original.startMs];
+    const boundaries = [from];
     while ((edges.at(edgeIndex) ?? Number.POSITIVE_INFINITY) < original.endMs) {
       const edge = edges.at(edgeIndex);
       if (edge !== undefined) {
@@ -847,25 +855,27 @@ export const matchDay = ({
           assignment = range;
         }
       }
-      matchedSegments.push(
-        matchSegment({
-          segment,
-          candidates: orderedCandidates,
-          access,
-          distinctiveTokens,
-          learning,
-          nowMs,
-          captureDetails,
-          assignment,
-          matchRule,
-          drafted: drafted.some((range) => containsRange(range, segment)),
-        }),
-      );
+      const matched = matchSegment({
+        segment,
+        candidates: orderedCandidates,
+        access,
+        distinctiveTokens,
+        learning,
+        nowMs,
+        captureDetails,
+        assignment,
+        matchRule,
+        drafted: drafted.some((range) => containsRange(range, segment)),
+      });
+      if (closed.some((range) => containsRange(range, segment))) {
+        matched.unconfirmed = true;
+      }
+      matchedSegments.push(matched);
     }
   }
   const grouped = new Map<string, MatchedSegment[]>();
   for (const segment of matchedSegments) {
-    if (segment.drafted || segment.matter === null) {
+    if (segment.drafted || segment.unconfirmed || segment.matter === null) {
       continue;
     }
     const group = grouped.get(segment.matter.id);
@@ -900,7 +910,8 @@ export const matchDay = ({
   };
   const openSessions = unmatchedSessions(
     matchedSegments.filter(
-      (segment) => !segment.drafted && segment.matter === null,
+      (segment) =>
+        !segment.drafted && !segment.unconfirmed && segment.matter === null,
     ),
   );
   const groups = [
@@ -1093,7 +1104,7 @@ const keepsOtherMinutes = (
   return segments.every(
     (segment) =>
       taken.has(segment) ||
-      (dayRow(segment) === row && !segment.drafted) ||
+      (dayRow(segment) === row && !segment.drafted && !segment.unconfirmed) ||
       after.get(segment) === before.get(segment),
   );
 };
@@ -1115,7 +1126,7 @@ type SliverRole =
   { matterId: string; type: "matter" } | { type: "free" } | { type: "taken" };
 
 const sliverRole = (segment: MatchedSegment | undefined): SliverRole => {
-  if (segment === undefined || segment.drafted) {
+  if (segment === undefined || segment.drafted || segment.unconfirmed) {
     return { type: "taken" };
   }
   if (segment.matter !== null) {
@@ -1325,13 +1336,9 @@ export const dayLine = ({
   outages,
   dayEntries,
 }: DayLineOptions): DayLine => {
-  let recordedMs = 0;
-  let unassignedMs = 0;
-  for (const segment of segments) {
-    const durationMs = segment.endMs - segment.startMs;
-    recordedMs += durationMs;
-    unassignedMs += segment.drafted ? 0 : durationMs;
-  }
+  const recordedMs = coveredMs(segments);
+  const unassignedMs =
+    recordedMs - coveredMs(segments.filter((segment) => segment.drafted));
   let timesheet: DayLineTimesheet;
   switch (dayEntries.type) {
     case "loading":

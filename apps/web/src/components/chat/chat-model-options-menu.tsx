@@ -15,6 +15,10 @@ import {
   RECOMMENDED_CHAT_MODELS,
 } from "@stll/ai-catalog";
 import {
+  type ChatCloudStart,
+  chatLocalHarnessOptionsFor,
+} from "@stll/api-contract/chat-local-run-state";
+import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunHarness,
   type ChatLocalRunTarget,
@@ -42,8 +46,8 @@ import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import {
   EFFORT_LABEL_KEY,
   getModelPickerView,
@@ -59,8 +63,6 @@ import {
   useHarnessHint,
 } from "@/components/chat/chat-run-target-menu";
 import {
-  type ChatCloudStart,
-  chatLocalHarnessOptionsFor,
   localRunMaxApprovals,
   localRunTargetFor,
   sameRunTarget,
@@ -133,19 +135,23 @@ export type ChatRunOn =
        */
       startedInCloud: ChatCloudStart | null;
     }
+  /** Not read yet, or not readable: no place is shown, and one can be picked. */
+  | { type: "unread"; select: (target: ChatRunTarget) => void }
   | { type: "cloud_only" };
 
 export const CHAT_RUN_ON_CLOUD_ONLY = {
   type: "cloud_only",
 } as const satisfies ChatRunOn;
 
-/** The target a composer's next turn runs on. */
-export const chatRunOnTarget = (runOn: ChatRunOn): ChatRunTarget => {
+/** The target a composer's next turn runs on; `null` while it is not read. */
+export const chatRunOnTarget = (runOn: ChatRunOn): ChatRunTarget | null => {
   switch (runOn.type) {
     case "choice":
       return runOn.selected;
     case "cloud_only":
       return CHAT_CLOUD_RUN_TARGET;
+    case "unread":
+      return null;
     default:
       runOn satisfies never;
       return panic("Unknown Run on choice");

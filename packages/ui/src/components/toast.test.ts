@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -16,6 +16,7 @@ const truncatingToastSurfaces = (source: string) =>
 
 describe("full toast error text", () => {
   test("every floating and anchored toast surface allows full text", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the toast surfaces; text is cut only once it is painted
     const source = await Bun.file(new URL("toast.tsx", import.meta.url)).text();
     const surfaces = [
       ...source.matchAll(/<Toast\.(Title|Description|Content)\b/gu),
@@ -99,7 +100,7 @@ describe("toast lifetime transitions", () => {
       { type: "info", plainTimeout: 4000, richTimeout: 4000 },
     ] as const;
 
-    assertProperty(
+    await assertProperty(
       "pending to terminal states own their dismissal timing",
       fc.property(
         fc.constantFrom(...terminalStates),

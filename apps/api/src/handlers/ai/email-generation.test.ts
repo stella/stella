@@ -249,12 +249,14 @@ const generate = async (
     managedAIResidency: "eu",
     caching: { enabled: false, reason: "org-disabled" },
     analytics: createTanStackAIAnalyticsCallbacks({
+      usageMetering: "no_organization",
       dataClass: "customer",
       feature: "email.summarize",
       modelTier: admission.modelTier,
       traceId: "email-helpers-test",
     }),
     abortSignal: new AbortController().signal,
+    deadlineMs: 55_000,
     resolveTextModel: model.resolveTextModel,
     completion: cloudOnlyCompletionDeps(),
   });

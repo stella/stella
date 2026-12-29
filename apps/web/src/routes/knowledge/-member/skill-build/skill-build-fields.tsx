@@ -16,11 +16,10 @@ import {
 } from "@stll/ui/combobox";
 import { Label } from "@stll/ui/label";
 
+import { LanguageCombobox } from "@/components/language-combobox";
 import { useFormatter } from "@/i18n/formatting-context";
 import {
-  type LanguagePickerOption,
   languagePickerOptions,
-  matchesLanguagePickerOption,
   selectedLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
@@ -144,12 +143,9 @@ export const SkillBuildFields = ({
         <Label htmlFor={`${id}-language`} variant="muted">
           {tNew("skillLanguage")}
         </Label>
-        <Combobox<LanguagePickerOption>
-          autoHighlight
-          filter={matchesLanguagePickerOption}
-          isItemEqualToValue={(a, b) => a.code === b.code}
-          items={languages}
-          itemToStringLabel={(item) => item.label}
+        <LanguageCombobox
+          clearable
+          id={`${id}-language`}
           onValueChange={(pick) => {
             const next =
               pick === null ? null : (toLanguageCode(pick.code) ?? pick.code);
@@ -157,28 +153,10 @@ export const SkillBuildFields = ({
               onLanguageChange(next);
             }
           }}
+          options={languages}
+          placeholder={t("translate.dialog.selectPlaceholder")}
           value={selectedLanguagePickerOption(languages, language)}
-        >
-          <ComboboxInput
-            clearLabel={t("common.clearSelection")}
-            id={`${id}-language`}
-            placeholder={t("translate.dialog.selectPlaceholder")}
-            showClear
-            triggerLabel={t("common.showOptions")}
-          />
-          <ComboboxPopup>
-            <ComboboxList>
-              {(item: LanguagePickerOption) => (
-                <ComboboxItem key={item.code} value={item}>
-                  {item.label}
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-            <ComboboxEmpty>
-              {t("translate.dialog.noLanguagesFound")}
-            </ComboboxEmpty>
-          </ComboboxPopup>
-        </Combobox>
+        />
       </div>
     </div>
   );

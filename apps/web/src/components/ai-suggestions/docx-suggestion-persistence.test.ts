@@ -294,8 +294,8 @@ test.each(
 );
 
 test.each([
-  { terminal: "aborted", attempts: 1, outcome: "failed" },
-  { terminal: "refused", attempts: 1, outcome: "failed" },
+  { terminal: "aborted", attempts: 1, outcome: "uncertain" },
+  { terminal: "refused", attempts: 1, outcome: "refused" },
   { terminal: "aborted", attempts: 2, outcome: "uncertain" },
   { terminal: "refused", attempts: 2, outcome: "uncertain" },
   { terminal: "timeout", attempts: 3, outcome: "uncertain" },
@@ -334,7 +334,7 @@ test.each([
       });
       expect(result.isErr() && result.error.type).toBe(outcome);
       expect(fetch).toHaveBeenCalledTimes(attempts);
-      expect(invalidate).toHaveBeenCalledTimes(outcome === "uncertain" ? 1 : 0);
+      expect(invalidate).toHaveBeenCalledTimes(attempts > 1 ? 1 : 0);
 
       fetch.mockClear();
       invalidate.mockClear();
@@ -350,7 +350,48 @@ test.each([
       });
       expect(resolved).toBe("failed");
       expect(fetch).toHaveBeenCalledTimes(attempts);
-      expect(invalidate).toHaveBeenCalledTimes(outcome === "uncertain" ? 1 : 0);
+      expect(invalidate).toHaveBeenCalledTimes(attempts > 1 ? 1 : 0);
+    } finally {
+      invalidate.mockRestore();
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  },
+);
+
+test.each([
+  { allowed: 0, requests: 1 },
+  { allowed: 1, requests: 2 },
+])(
+  "a save that may be sent again $allowed times ends as uncertain",
+  async ({ allowed, requests }) => {
+    const queryClient = new QueryClient();
+    const invalidate = spyOn(queryClient, "invalidateQueries");
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          throw new DOMException("Response lost", "TimeoutError");
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    let asked = 0;
+    try {
+      const result = await createDocxSuggestionsRequest({
+        queryClient,
+        workspaceId: "matter",
+        entityId: "document",
+        chatThreadId: undefined,
+        suggestions: [suggestion("pending")],
+        mayReplay: () => {
+          asked++;
+          return asked <= allowed;
+        },
+      });
+      expect(result.isErr() && result.error.type).toBe("uncertain");
+      expect(fetch).toHaveBeenCalledTimes(requests);
+      // The lost save may have landed, so the list is read again.
+      expect(invalidate).toHaveBeenCalledTimes(1);
     } finally {
       invalidate.mockRestore();
       fetch.mockRestore();
@@ -686,6 +727,7 @@ test("a server that gives no reason for a refusal is read without one", async ()
     });
     expect(rejected.unwrap()).toEqual({
       refused: [{ id: HELD_ID, reason: "decided" }],
+      landed: "synced",
     });
   } finally {
     fetch.mockRestore();
@@ -760,6 +802,7 @@ for (const { name, reason, text } of DRAFT_ENDS) {
       await endDraft();
       expect((await answer).unwrap()).toEqual({
         refused: [{ id: HELD_ID, reason }],
+        landed: "synced",
       });
       expect(server.bodies).toEqual([
         JSON.stringify({ suggestionIds: [OPEN_ID] }),
@@ -778,6 +821,7 @@ for (const { name, reason, text } of DRAFT_ENDS) {
         reviewEntityId: entityId,
         file: { workspaceId: "matter", entityId },
         settleWrites: async () => await Promise.resolve(),
+        readEditor: () => null,
         t: createTranslator({ locale: "en", messages: en }),
       });
       // It waits for the draft by then.

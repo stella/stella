@@ -128,3 +128,28 @@ test.each([
 ])("accepts a check that an empty list fails: %s", async (body) => {
   expect(await emptyListPasses(body)).toEqual([]);
 });
+
+const oneShotReads = async (body: string) =>
+  await lintSingleRule(
+    "no-one-shot-read",
+    `${DECLARATIONS}\nexport const spec = async () => {\n${body}\n};`,
+    { plugin: PLUGIN },
+  );
+
+test.each([
+  "expect(await row.count()).toBe(2);",
+  'expect(await row.locator("li").first().textContent(), "the text").toContain("a");',
+  'expect(await row.getAttribute("href")).not.toBe("/a");',
+])("rejects a page read once: %s", async (body) => {
+  expect(await oneShotReads(body)).toEqual([3]);
+});
+
+test.each([
+  "await expect(row).toHaveCount(2);",
+  "await expect(async () => { expect(await row.count()).toBe(2); }).toPass();",
+  "await expect.poll(async () => { expect(await row.count()).toBe(2); return true; }).toBe(true);",
+  "const shellsNow = await row.count(); expect(shellsNow).toBe(1);",
+  "expect(await response.json()).toEqual({});",
+])("accepts a read that waits or is a named sample: %s", async (body) => {
+  expect(await oneShotReads(body)).toEqual([]);
+});

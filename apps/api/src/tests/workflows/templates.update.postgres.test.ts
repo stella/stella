@@ -46,7 +46,7 @@ testPostgresWriteWorkflow(
           );
         });
         const url = "https://example.test/v1/templates";
-        const input = (role: "intern" | "owner") =>
+        const input = (role: "intern" | "owner", version = target.updatedAt) =>
           createTestHandlerContext<
             Parameters<typeof updateTemplate.handler>[0]
           >({
@@ -56,6 +56,7 @@ testPostgresWriteWorkflow(
             ),
             params: { templateId: target.id },
             body: v.parse(updateTemplate.config.body, {
+              expectedUpdatedAt: version.toISOString(),
               name: "Commercial lease",
               tags: [" Lease ", "Lease"],
               languages: ["EN-gb", "cs", "en"],
@@ -116,9 +117,11 @@ testPostgresWriteWorkflow(
               response: { code: "forbidden", message: "Forbidden" },
             },
             retry: () => {
+              const version =
+                requestTime === updatedAt ? target.updatedAt : updatedAt;
               setSystemTime(requestTime);
               requestTime = new Date("2026-01-02T10:05:00Z");
-              return input("owner");
+              return input("owner", version);
             },
             replay: "same-success",
             success: {

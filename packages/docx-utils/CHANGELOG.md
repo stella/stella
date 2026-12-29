@@ -1,5 +1,23 @@
 # @stll/docx-utils
 
+## 0.4.9
+
+### Patch Changes
+
+- [#13232](https://github.com/stella/stella/pull/13232) [`0e8b19f`](https://github.com/stella/stella/commit/0e8b19f62d0dd1228526b8bd3705b28e6d479bd6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update @stll/docx-core to 0.66.0 for Word document parsing and serialization.
+
+## 0.4.8
+
+### Patch Changes
+
+- [#12908](https://github.com/stella/stella/pull/12908) [`a72da97`](https://github.com/stella/stella/commit/a72da977c346bcf6c3cc5b36a45f711d579908eb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.65.0 for DOCX package operations.
+
+## 0.4.7
+
+### Patch Changes
+
+- [#12806](https://github.com/stella/stella/pull/12806) [`755c6de`](https://github.com/stella/stella/commit/755c6de7f936015083ef5668bc87c991dadb4096) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.64.0 for DOCX package operations.
+
 ## 0.4.6
 
 ### Patch Changes

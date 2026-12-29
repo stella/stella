@@ -96,6 +96,7 @@ const sendMessage = createSendMessage({
     builtRegistries.push(registry);
     return registry;
   },
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: async () => undefined,
   loadExternalMcpTools: loadExternalMcpToolsForTest,
   loadWebSearchProviders: async (tx) => {

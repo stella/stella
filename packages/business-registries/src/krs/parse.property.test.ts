@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   assertProperty,
@@ -103,8 +103,8 @@ const entity = fc
 
 test(
   "sparse nested extracts preserve the requested identifier and filed values",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "sparse nested extracts preserve the requested identifier and filed values",
       fc.property(
         entity,
@@ -162,8 +162,8 @@ test(
 
 test(
   "address parsing trims postal atoms without losing their spelling",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "address parsing trims postal atoms without losing their spelling",
       fc.property(address, registryExtras, (raw, extras) => {
         const enriched = { extraFields: extras, ...raw };

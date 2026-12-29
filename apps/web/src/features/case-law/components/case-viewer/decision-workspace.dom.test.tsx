@@ -50,7 +50,7 @@ afterAll(async () => {
 });
 
 test.each([400, 580, 1440])(
-  "the decision reader shares one pinned breadcrumb and zoom controls row at %ipx",
+  "the decision reader floats no controls over the text at %ipx",
   async (width) => {
     const view = render(<div />);
     const browserWindow = view.baseElement.ownerDocument.defaultView;
@@ -117,20 +117,34 @@ test.each([400, 580, 1440])(
         }),
       ).toBeTruthy();
     });
-    const breadcrumb = view.baseElement.querySelector(
-      '[data-slot="reader-breadcrumb"]',
-    );
-    const row = breadcrumb?.parentElement;
-    if (row === null || row === undefined) {
-      panic("The rendered reader requires a breadcrumb controls row");
-    }
-    expect(screen.getByRole("banner").contains(row)).toBe(false);
+    // The page's top row owns the text settings; nothing repeats them here.
+    expect(
+      view.baseElement.querySelector('[data-slot="reader-breadcrumb"]'),
+    ).toBeNull();
+    expect(
+      view.baseElement.querySelector('[data-slot="viewer-overlay-bar"]'),
+    ).toBeNull();
     for (const name of ["Zoom in", "Zoom out", "Reset zoom"]) {
-      expect(screen.getAllByRole("button", { name })).toHaveLength(1);
-      expect(within(row).getByRole("button", { name })).toBeTruthy();
-      expect(
-        view.baseElement.querySelectorAll(`button[aria-label="${name}"]`),
-      ).toHaveLength(1);
+      expect(screen.queryByRole("button", { name })).toBeNull();
     }
+    // The title names the court at every width; the top row need not.
+    const title = view.baseElement.querySelector(
+      'h1[data-slot="decision-title"]',
+    )?.textContent;
+    expect(title).toContain(dockedChatLegalPayloads.decision.caseNumber);
+    expect(title).toContain(dockedChatLegalPayloads.decision.court);
+    // This text never names its court, so a line above it does; the
+    // stylesheet shows that line only below the notes column's width.
+    const courtLine = view.baseElement.querySelector(
+      '[data-slot="decision-court-line"]',
+    );
+    expect(courtLine?.textContent).toBe(dockedChatLegalPayloads.decision.court);
+    expect(courtLine?.className).toContain("lg:hidden");
+    // The text itself is there, so the absences above mean something.
+    expect(
+      view.baseElement.querySelector(
+        '[data-slot="reader-document-column"] article',
+      ),
+    ).not.toBeNull();
   },
 );

@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Acceso que obtendrá",
-    "accessReadSearch": "Acceso de lectura y búsqueda",
     "approve": "Aprobar",
     "codeLabel": "Introduce el código mostrado por tu agente",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lectura y búsqueda",
     "connectedDescription": "Vuelve a tu agente para continuar.",
     "connectedTitle": "Tu agente está conectado",
-    "description": "Un agente de IA está solicitando acceso a tu espacio de trabajo de stella en tu nombre. Apruébalo solo si lo iniciaste tú.",
+    "description": "stella no conoce el nombre de esta aplicación. Aprueba solo un código que hayas solicitado tú.",
     "error": "Algo salió mal. Inténtalo de nuevo.",
     "errorExpired": "Esta solicitud ha caducado. Inicia la conexión de nuevo desde tu agente.",
     "errorInvalid": "Ese código no parece correcto. Compruébalo e inténtalo de nuevo.",
@@ -26,6 +24,10 @@
     "title": "Usa stella en tu asistente de IA"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} informa de un problema de facturación. Revisa el saldo y los datos de pago en la cuenta del proveedor y vuelve a intentarlo.",
+      "key": "{provider} no acepta la clave de API. Cámbiala en los ajustes de IA."
+    },
     "chooseRewriteInstruction": "Opciones de reescritura",
     "editWithAI": "Editar con IA",
     "enterRewriteInstruction": "Introduzca las instrucciones para reformular el texto.",
@@ -53,7 +55,8 @@
     "rewriting": "Reformulando el texto…"
   },
   "aiDisclosure": {
-    "caseLaw": "Los resúmenes, notas y análisis de resoluciones judiciales elaborados con IA los genera stella; no están avalados por los tribunales ni reflejan su propio razonamiento. Son herramientas de apoyo para profesionales del derecho, y solo el texto de la resolución tiene valor fehaciente."
+    "caseLaw": "Los resúmenes, notas y análisis de resoluciones judiciales elaborados con IA los genera stella; no están avalados por los tribunales ni reflejan su propio razonamiento. Son herramientas de apoyo para profesionales del derecho, y solo el texto de la resolución tiene valor fehaciente.",
+    "title": "Redactado por IA"
   },
   "capabilityActions": {
     "aiMissing": "La IA no está configurada.",
@@ -68,22 +71,18 @@
   },
   "chat": {
     "acceptAllCount": "Aceptar todo ({count})",
-    "actionExpand": {
-      "toastDescription": "El chat a pantalla completa llegará con conversaciones guardadas.",
-      "toastTitle": "La vista completa aún no está disponible"
-    },
     "activity": {
       "newerVersion": "Este contenido se muestra en una versión más reciente.",
       "review": "Actualización de la revisión"
     },
     "aiPrompt": "Campo de mensaje de IA",
-    "aiThread": "Conversación de IA",
+    "aiThread": "Chat de IA",
     "alreadyInNewChat": "Ya está en un chat nuevo.",
     "analyzingSources": "Analizando fuentes",
     "anonymizationPreview": {
       "answer": "<person1>María José Núñez</person1> puede reclamar a <person2>Íñigo Ibáñez</person2> la deuda más los intereses de demora.",
       "off": "El modo de IA anonimizado está desactivado: la IA recibe el texto tal como lo escribiste, con los datos personales.",
-      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta.",
+      "on": "El modo de IA anonimizado está activado: los datos personales se sustituyen por marcadores antes de que la IA los vea y se restauran en la respuesta. La precisión no es del 100 %.",
       "prompt": "Redacta una respuesta a <person1>María José Núñez</person1> (DNI <nationalId>48291736Q</nationalId>, <address>Calle Mayor 14, Sevilla</address>) sobre la deuda de <person2>Íñigo Ibáñez</person2>.",
       "steps": {
         "answered": "La IA responde",
@@ -160,7 +159,7 @@
       "tracked": "Sí, con control de cambios"
     },
     "approval": {
-      "allowInConversation": "Permitir en esta conversación",
+      "allowInConversation": "Permitir en este chat",
       "allowOnce": "Permitir una vez",
       "allowed": "Permitido",
       "alwaysAllow": "Permitir siempre",
@@ -199,7 +198,7 @@
       "externalMcpToolQuestion": "¿Puede stella ejecutar «{tool}» en {provider}?",
       "memory": {
         "noMatter": "No se guardará: este chat no tiene asunto",
-        "onlyYou": "Mis notas, solo visibles para ti",
+        "onlyYou": "Tu memoria, solo visible para ti",
         "replaces": "Sustituye a",
         "savedIn": "Se guarda en"
       },
@@ -212,7 +211,7 @@
       "answerRequired": "Complete las respuestas obligatorias.",
       "custom": "Escribir propia",
       "edit": "Editar respuestas",
-      "editWarning": "Reejecutar descartará las respuestas posteriores de esta conversación.",
+      "editWarning": "Reejecutar descartará las respuestas posteriores de este chat.",
       "noAnswer": "Sin respuesta",
       "noOptionsSelected": "No hay opciones seleccionadas que se puedan desmarcar.",
       "placeholder": "Su respuesta",
@@ -277,6 +276,14 @@
     "chatAbout": "Insertar en chat de IA",
     "choosePromptImprovementStrategy": "Opciones para mejorar el prompt",
     "commandsSection": "Comandos",
+    "comments": {
+      "cannotOpenYet": "{names}: aún sin acceso a este chat.",
+      "earlierVersion": "Comentarios sobre una versión anterior de la respuesta",
+      "notSharedYet": "Aún sin compartir",
+      "onlyPeople": "Cualquier persona con acceso a este chat puede leer su comentario. No se envía a la IA.",
+      "shareAndComment": "Compartir para ver y comentar",
+      "shareExplained": "Al compartirlo se ve todo el chat, también los mensajes posteriores. La IA deja entonces de usar aquí tu memoria personal y tus conectores."
+    },
     "composer": {
       "waitForChat": "Espere a que el chat esté listo para enviar mensajes."
     },
@@ -311,7 +318,7 @@
     "connectConnector": {
       "checkAction": "Comprobar conexión",
       "continuing": "Reanudando el chat…",
-      "description": "El asistente solicita conectar {connector} para usar sus herramientas en esta conversación.",
+      "description": "El asistente solicita conectar {connector} para usar sus herramientas en este chat.",
       "error": "No se pudo iniciar la conexión. Inténtalo de nuevo.",
       "notConnected": "Aún no está conectado. Termina de iniciar sesión y vuelve a comprobarlo.",
       "openTools": "Abrir herramientas",
@@ -347,9 +354,9 @@
     "contextMeter": {
       "attachments": "Documentos adjuntos",
       "autoCompact": "Al 100 % stella resume automáticamente los mensajes más antiguos para liberar espacio.",
-      "cache": "Las continuaciones rápidas reutilizan la conversación almacenada en caché. La parte fija (instrucciones del sistema, herramientas) siempre está en caché.",
+      "cache": "Las continuaciones rápidas reutilizan el chat almacenado en caché. La parte fija (instrucciones del sistema, herramientas) siempre está en caché.",
       "cached": "en caché",
-      "conversation": "Conversación",
+      "conversation": "Mensajes del chat",
       "full": "{percent}% lleno",
       "instructions": "Instrucciones del sistema",
       "percent": "{percent}%",
@@ -357,10 +364,10 @@
       "reportedTokens": "{used} de {total} tokens",
       "summary": "Resumen de los mensajes más antiguos",
       "summaryWithCount": "Resumen de {count, plural, one {# mensaje más antiguo} many {# mensajes más antiguos} other {# mensajes más antiguos}}",
-      "title": "Contexto de la conversación",
+      "title": "Contexto del chat",
       "tokens": "~{used} de {total} tokens",
       "tools": "Herramientas",
-      "triggerLabel": "Contexto de la conversación: {percent}% lleno"
+      "triggerLabel": "Contexto del chat: {percent}% lleno"
     },
     "contextPlaceholder": "Chat sobre {context}, / para habilidades, @ para añadir contexto",
     "createDocument": {
@@ -386,9 +393,9 @@
     "credentialPasteRequest": "Solicita esta credencial mediante una tarjeta privada.",
     "credentialPasteTitle": "Pegado de credenciales detenido",
     "credentialSendAction": "Enviar de todos modos",
-    "credentialSendDescription": "Envíalo solo si quieres compartir este valor en la conversación.",
+    "credentialSendDescription": "Envíalo solo si quieres compartir este valor en el chat.",
     "credentialSendTitle": "Este mensaje puede contener una credencial",
-    "deleteThread": "Eliminar conversación",
+    "deleteThread": "Eliminar chat",
     "describeWork": "Describe el trabajo",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop en tu ordenador pregunta en cada sitio web, incluso en los que siempre permites, hasta que lo actualices."
@@ -398,6 +405,8 @@
     "dictationDenied": "El dictado necesita el micrófono. Permítelo para este sitio en tu navegador.",
     "dictationFailed": "No se pudo transcribir la grabación. Inténtalo de nuevo.",
     "dictationFinish": "Terminar dictado",
+    "dictationMicrophoneEnded": "El micrófono dejó de funcionar. Se está transcribiendo lo grabado hasta ahora.",
+    "dictationMicrophoneMuted": "El micrófono está silenciado. Actívalo para seguir dictando.",
     "dictationNoMicrophone": "No se encontró ningún micrófono. Conecta un micrófono e inténtalo de nuevo.",
     "dictationSilent": "No se oyó ninguna voz.",
     "dictationTranscribing": "Transcribiendo…",
@@ -423,7 +432,7 @@
     "editableFilePlaceholderAction": "Chat o editar",
     "editorLoading": "Cargando el editor…",
     "emptyThreadDescription": "Pregunta sobre este asunto, redacta texto o pide una breve nota de investigación.",
-    "emptyThreadTitle": "Iniciar conversación",
+    "emptyThreadTitle": "Iniciar chat",
     "enterAuthorName": "Introduzca el nombre que se usará en el control de cambios.",
     "extractingContent": "Extrayendo contenido…",
     "fileThreadRebound": "El chat de este archivo ya se inició en otra sesión. Tu mensaje se ha conservado; envíalo de nuevo.",
@@ -456,14 +465,13 @@
         "powerpoint": "Presentación",
         "text": "Archivo de texto",
         "word": "Documento de Word"
-      },
-      "showLess": "Mostrar menos"
+      }
     },
     "generatedView": "Vista generada",
     "generatedViewDrill": "Busca resoluciones con el filtro de tribunal {court} y el año {year}.",
     "greeting": "¿En qué le gustaría trabajar?",
     "greetingSubtitle": "Empiece con un asunto, un documento o una pregunta sencilla.",
-    "hideThread": "Ocultar conversación",
+    "hideThread": "Ocultar chat",
     "history": {
       "matterUnavailable": "Este asunto no está disponible",
       "older": "Más antiguas",
@@ -474,7 +482,7 @@
       "overflow": "+{count, number}",
       "unnamed": "{count, plural, one {# más} many {# más} other {# más}}"
     },
-    "historyTrimmed": "No se pudieron resumir los mensajes anteriores, así que esta respuesta solo tiene en cuenta la parte más reciente de la conversación.",
+    "historyTrimmed": "No se pudieron resumir los mensajes anteriores, así que esta respuesta solo tiene en cuenta la parte más reciente del chat.",
     "improvePrompt": "Mejorar prompt",
     "improvePromptDraftChanged": "El borrador cambió, por lo que no se aplicó la mejora.",
     "improvePromptEmpty": "Escriba un prompt para mejorarlo.",
@@ -529,7 +537,7 @@
     "localRun": {
       "approvalAgentRemembers": "El agente de su ordenador decide qué recuerda de esta respuesta.",
       "approvalAlsoAllows": "Al permitirlo también permites:",
-      "approvalAlsoAllowsInConversation": "Al permitirlo en la conversación también permites, sin volver a preguntar:",
+      "approvalAlsoAllowsInConversation": "Al permitirlo en el chat también permites, sin volver a preguntar:",
       "approvalChangeAdd": "Crear archivo",
       "approvalChangeMove": "Mover archivo",
       "approvalChangeUpdate": "Editar archivo",
@@ -544,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {y # archivo más} many {y # archivos más} other {y # archivos más}}",
       "approvalPaths": "Archivos y carpetas",
       "approvalScopeUnknown": "No se sabe a qué archivos afecta ni qué más permite.",
+      "backgroundStopFailed": "{count, plural, one {No se pudo detener # tarea en segundo plano} other {No se pudieron detener # tareas en segundo plano} many {No se pudieron detener # tareas en segundo plano}}",
+      "backgroundStopUndelivered": "Tu ordenador se desconectó antes de confirmar la detención. {count, plural, one {Es posible que # tarea en segundo plano siga en curso allí.} other {Es posible que # tareas en segundo plano sigan en curso allí.} many {Es posible que # tareas en segundo plano sigan en curso allí.}}",
+      "backgroundStopping": "{count, plural, one {Deteniendo # tarea en segundo plano…} other {Deteniendo # tareas en segundo plano…} many {Deteniendo # tareas en segundo plano…}}",
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
       "desktopSettingsSteps": "En stella desktop, en tu ordenador, abre Configuración › General › Suscripciones de IA.",
+      "errorAccessEnded": "Tu acceso a un asunto de este chat o a los agentes en tu ordenador ha terminado, así que el agente se detuvo. Consulta a un administrador si todavía lo necesitas.",
       "errorActionsUnchecked": "El agente de programación de tu ordenador no pudo comprobar algunas de sus acciones, así que no se ejecutaron. Elige otra opción en Permisos para que te pregunte por ellas y vuelve a enviarlo.",
       "errorFailed": "El agente de tu ordenador terminó esta respuesta sin indicar el motivo. Vuelve a intentarlo.",
       "errorFolderUnavailable": "La carpeta vinculada a este chat no está disponible en tu ordenador. Revísala en stella desktop y vuelve a enviarlo.",
@@ -586,6 +598,7 @@
         "retrying": "El modelo no responde. El agente de programación de tu ordenador lo está intentando de nuevo.",
         "retryingAttempt": "El modelo no responde. El agente de programación de tu ordenador lo está intentando de nuevo (intento {attempt, number} de {maxAttempts, number}).",
         "signInEnding": "El agente de programación de tu ordenador necesitará que vuelvas a iniciar sesión entre el {from} y el {until}. Inicia sesión desde stella desktop antes de esa fecha.",
+        "silent": "El agente de programación de tu ordenador lleva un rato sin enviar nada. Puede que siga trabajando.",
         "skillsUnavailable": "No se pudieron cargar tus habilidades para este mensaje, así que el agente trabajó sin ellas."
       },
       "permissionAboveLimit": "Tu organización no lo permite",
@@ -610,7 +623,7 @@
       "refusalPermissionAboveLimit": "Tu organización no permite estos permisos. Elige otra opción en Permisos.",
       "refusalPermissionUnavailable": "El agente de programación de tu ordenador no puede ejecutarse con estos permisos. Elige otra opción en Permisos.",
       "refusalReasoningEffortUnavailable": "El agente de programación de tu ordenador no ofrece este nivel de razonamiento para el modelo. Elige otro en Nivel de razonamiento.",
-      "refusalTooLarge": "Esta conversación es demasiado larga para pasarla a tu ordenador. Empieza un chat nuevo para ejecutarla allí.",
+      "refusalTooLarge": "Este chat es demasiado largo para pasarlo a tu ordenador. Empieza un chat nuevo para ejecutarlo allí.",
       "refusalUnavailable": "Ejecutar chats en tu ordenador no está disponible para tu cuenta.",
       "request": {
         "cancelled": "Sin respuesta: esta respuesta se detuvo.",
@@ -640,11 +653,11 @@
       "secretPlaceholder": "Su respuesta permanece oculta"
     },
     "makeSkill": {
-      "command": "Crear una habilidad a partir de esta conversación",
+      "command": "Crear una habilidad a partir de este chat",
       "drafted": "El borrador de la habilidad está listo. Revísalo y después publícalo.",
-      "drafting": "Preparando un borrador de habilidad a partir de esta conversación…",
-      "emptyThread": "Envía un mensaje primero; después podrás crear una habilidad a partir de la conversación.",
-      "failed": "No se pudo crear una habilidad a partir de esta conversación",
+      "drafting": "Preparando un borrador de habilidad a partir de este chat…",
+      "emptyThread": "Envía un mensaje primero; después podrás crear una habilidad a partir del chat.",
+      "failed": "No se pudo crear una habilidad a partir de este chat",
       "review": {
         "description": "El borrador de la habilidad contiene estos nombres. Cualquier persona con acceso a esta habilidad podrá verlos.",
         "replaceHint": "Desmarca un nombre para sustituirlo por un marcador genérico.",
@@ -730,10 +743,9 @@
     "newChatRequiresMessage": "Envíe primero un mensaje en este chat.",
     "nextSteps": "Próximos pasos",
     "noPromptPresetOnly": "Sin mensaje, solo preajuste",
-    "noThreads": "Aún no hay conversaciones",
+    "noThreads": "Aún no hay chats",
     "officeCitationUnavailable": "Esta cita ya no está disponible.",
     "openCitation": "Abrir cita {label}",
-    "openThread": "Abrir conversación",
     "openingChat": "Abriendo el chat…",
     "overlayLoadFailed": "No se pudo cargar el chat del documento.",
     "overlayUpdated": "stella se ha actualizado. Recarga la página para usar el chat del documento.",
@@ -787,12 +799,14 @@
       "editNeedsComposer": "Abre este chat para editar un mensaje en cola.",
       "heldByMember": "Cola en pausa.",
       "heldComputerAway": "Esperando a tu ordenador: los mensajes en cola se envían en cuanto se conecte.",
+      "heldComputerAwayExpired": "No enviado: tu ordenador no se conectó en 3 días. Reanuda la cola para intentarlo de nuevo.",
       "heldSendRefused": "Cola en pausa: no se pudo enviar el primer mensaje. Edítalo o quítalo y luego reanuda.",
       "heldTurnFailed": "Cola en pausa: la última respuesta falló. Reanúdala para enviar el siguiente mensaje.",
       "heldTurnInterrupted": "Cola en pausa: la última respuesta se interrumpió. Reanúdala para enviar el siguiente mensaje.",
       "heldUsageLimit": "Cola en pausa: has alcanzado tu límite de uso. Reanúdala cuando se restablezca.",
       "noLongerQueued": "Ese mensaje ya no está en la cola.",
       "notSent": "No se pudo enviar",
+      "notSentComputerAway": "No enviado: tu ordenador no se conectó en 3 días. Elige «Enviar ahora» para intentarlo de nuevo.",
       "pause": "Pausar la cola",
       "replaceDescription": "Este chat espera tu respuesta. Si envías este mensaje ahora, se cancela la pregunta o aprobación que espera.",
       "replaceTitle": "¿Enviar este mensaje ahora?",
@@ -805,12 +819,12 @@
     "ranOnModel": "Ejecutado con {model}",
     "reasoning": "Razonamiento",
     "reasoningTokens": "{count, plural, one {# token de razonamiento} other {# tokens de razonamiento} many {# tokens de razonamiento}}",
-    "recapLoading": "Resumiendo la conversación…",
+    "recapLoading": "Resumiendo el chat…",
     "removeSuggestion": "(eliminar)",
-    "renameThread": "Cambiar el nombre de la conversación",
-    "renameUnavailableEmptyThread": "Envía un mensaje primero; después podrás cambiar el nombre de la conversación.",
+    "renameThread": "Cambiar el nombre del chat",
+    "renameUnavailableEmptyThread": "Envía un mensaje primero; después podrás cambiar el nombre del chat.",
     "replyKept": {
-      "answerUnconfirmed": "Es posible que tu respuesta haya llegado. Revisa la conversación antes de volver a enviarla.",
+      "answerUnconfirmed": "Es posible que tu respuesta haya llegado. Revisa el chat antes de volver a enviarla.",
       "messageRefused": "Se enviaron tus opciones, pero no tu mensaje",
       "messageUnconfirmed": "Es posible que el agente no haya recibido tu mensaje. Revisa su respuesta antes de volver a enviarlo.",
       "notSent": "Tu respuesta no se envió. Inténtalo de nuevo.",
@@ -847,7 +861,7 @@
       "valueLabel": "Credencial"
     },
     "resend": "Reenviar",
-    "resizeThread": "Cambiar tamaño de la conversación",
+    "resizeThread": "Cambiar tamaño del chat",
     "richContentLoading": "Cargando contenido interactivo…",
     "richContentTitle": "Contenido interactivo",
     "richContentUnavailable": "Este contenido no se puede mostrar de forma segura.",
@@ -898,6 +912,7 @@
     "sendErrorAgentRunsDisabled": "Las ejecuciones del agente no están disponibles aquí. Contacta con el administrador del espacio de trabajo.",
     "sendErrorAnonymizationBlocked": "stella no pudo anonimizar un archivo adjunto, así que no se envió nada. Quita el archivo o envía este mensaje sin anonimización.",
     "sendErrorAnonymizationFailed": "stella no pudo anonimizar este mensaje, así que no se envió nada. Inténtelo de nuevo en un momento.",
+    "sendErrorAnonymizationLimit": "Este chat ya no puede anonimizar más nombres ni datos. Continúe en un chat nuevo.",
     "sendErrorAnonymizedToolMedia": "Este chat contiene una imagen o un archivo de una herramienta que stella no puede anonimizar, así que no se envió nada. Inicie un chat nuevo o envíe este mensaje sin anonimización.",
     "sendErrorAttachmentNoText": "Un archivo adjunto no tiene texto que stella pueda leer. Quítalo o adjunta otro archivo.",
     "sendErrorAttachmentUnreadable": "No se pudo leer un archivo adjunto. Es posible que el archivo se haya movido o modificado después de adjuntarlo. Quita el archivo, vuelve a adjuntarlo y luego envía el mensaje.",
@@ -913,7 +928,7 @@
     "sendErrorLoopDetected": "La respuesta de IA se repitió demasiadas veces. Inténtalo de nuevo con una solicitud más concreta.",
     "sendErrorMessageEmpty": "Este mensaje no tiene texto para enviar. Escribe tu pregunta o adjunta un archivo y luego envíalo.",
     "sendErrorModelUnavailable": "El modelo de IA configurado ya no está disponible. Pídele al administrador del espacio de trabajo que actualice el modelo en la configuración de la organización.",
-    "sendErrorNotStarted": "La conversación sigue ocupada. Espere un momento e inténtelo de nuevo.",
+    "sendErrorNotStarted": "El chat sigue ocupado. Espere un momento e inténtelo de nuevo.",
     "sendErrorPdfHiddenText": "Un PDF contiene texto que no se ve y stella no ha podido excluirlo. Pide una copia limpia o envía el mensaje sin el archivo.",
     "sendErrorPreparationFailed": "No se pudo preparar el mensaje. Vuelva a abrir el chat e inténtelo de nuevo.",
     "sendErrorProviderBilling": "El proveedor de IA informó de un problema de facturación. Contacta con el administrador del espacio de trabajo.",
@@ -931,28 +946,36 @@
     "share": {
       "accessRemoved": "Acceso retirado",
       "action": "Compartir",
-      "addPerson": "Añadir a una persona",
+      "addPeople": "Añadir personas",
       "alreadyHasAccess": "Ya tiene acceso",
       "answeredAgainBy": "{name} pidió una nueva respuesta",
       "answering": "respuesta para {name}",
       "answeringEdit": "respuesta a la edición de {name}",
+      "confirmAllMatters": "Quienes tengan acceso ahora o más adelante a todos los asuntos usados en este chat podrán leer todos los mensajes, incluidos los anteriores.",
+      "confirmAllMattersCowork": "Quienes tengan acceso ahora o más adelante a todos los asuntos usados en este chat podrán leer todos los mensajes, incluidos los anteriores, y escribir en el chat.",
       "confirmMatter": "Todas las personas de este asunto, ahora y en el futuro, podrán leer cada mensaje de este chat, incluidos los anteriores.",
+      "confirmMatterCowork": "Todas las personas de este asunto, ahora y en el futuro, podrán leer cada mensaje de este chat, incluidos los anteriores, y escribir en el chat.",
+      "confirmMatters": "Quien tenga acceso a todos estos asuntos, ahora o más adelante, podrá leer todos los mensajes, incluidos los anteriores.",
+      "confirmMattersCowork": "Quien tenga acceso a todos estos asuntos, ahora o más adelante, podrá leer todos los mensajes, incluidos los anteriores, y escribir en el chat.",
       "confirmMember": "{name} podrá leer cada mensaje de este chat, incluidos los anteriores.",
+      "confirmMemberCowork": "{name} podrá leer cada mensaje de este chat, incluidos los anteriores, y escribir en el chat.",
       "confirmTitle": "¿Compartir todo el chat?",
       "continueInOwnChat": "Continuar en mi propio chat",
       "coworkPlaceholder": "Escribe aquí tu mensaje, @ para añadir contexto",
-      "description": "Elige qué puede hacer cada persona: ver el chat o colaborar en él y enviar mensajes en su propio nombre. Solo tú puedes cambiar su configuración o compartirlo con otros.",
       "earlierVersion": "Mostrar una versión anterior",
       "earlierVersions": "Versiones anteriores",
       "editOthersMessage": "Editar el mensaje de {name}",
       "editOthersMessageNotice": "Estás editando un mensaje de {name}. Al enviarlo, lo sustituyes junto con todos los mensajes posteriores, y figurarás como quien lo editó.",
       "editedBy": "Editado por {name}",
       "everyoneInMatter": "Todas las personas de este asunto",
+      "everyoneInMatters": "Todos en estos asuntos",
       "leave": "Salir",
       "leaveDescription": "Dejarás de ver este chat salvo que vuelvan a compartirlo contigo.",
       "leaveTitle": "¿Salir de este chat?",
       "leaving": "Saliendo…",
       "left": "Has salido del chat",
+      "mattersChanged": "Los asuntos han cambiado. Comprueba quién tiene acceso.",
+      "mattersFailed": "No se han podido cargar los asuntos.",
       "newShareRole": "Acceso para el próximo uso compartido",
       "noLongerShared": "Este chat ya no está compartido contigo.",
       "onlyYou": "Solo tú puedes ver este chat.",
@@ -962,7 +985,6 @@
       "readerFooter": "Puedes leer este chat. Solo {name} puede enviar mensajes en él.",
       "readerFooterFormerOwner": "Puedes leer este chat. Solo la persona propietaria puede enviar mensajes en él.",
       "refusalLacksMatterAccess": "{name} no puede abrir todos los asuntos de los que se nutre este chat ({matters}). Dale acceso primero y luego comparte el chat.",
-      "removeAccessFor": "Retirar el acceso a {name}",
       "roleCowork": "Colaboración",
       "roleCoworkDescription": "También envía mensajes en él, en su propio nombre.",
       "roleFor": "Acceso para {name}",
@@ -971,9 +993,7 @@
       "roleViewDescription": "Lee el chat y lo sigue a medida que avanza.",
       "seeEarlierAnswer": "Ver la respuesta anterior",
       "seeOriginalMessage": "Ver el mensaje original",
-      "selectPerson": "Elige a una persona con quien compartir el chat.",
       "sendsAs": "Aquí envías mensajes como {name}.",
-      "shareWithMatter": "Compartir con todas las personas de este asunto",
       "shared": "Compartido",
       "sharedBy": "Compartido por {name}",
       "sharedByFormerMember": "Compartido por un antiguo miembro",
@@ -981,9 +1001,8 @@
       "sharedWithMe": "Compartidos conmigo",
       "sharedWithPerson": "Compartido con {name}",
       "sharing": "Compartiendo…",
-      "stopSharingWithMatter": "Dejar de compartir con todas las personas de este asunto",
       "title": "Compartir este chat",
-      "whoHasAccess": "Quién tiene acceso"
+      "unavailableMatters": "{count, plural, one {Un asunto más que no puedes abrir} many {# asuntos más que no puedes abrir} other {# asuntos más que no puedes abrir}}"
     },
     "signInToChat": "Inicia sesión para chatear sobre este documento",
     "signInToChatAbout": "Inicia sesión para chatear sobre",
@@ -1048,7 +1067,7 @@
       }
     },
     "suggestTitle": "Sugerir un título",
-    "suggestTitleUnavailableAnonymized": "Las sugerencias de título no están disponibles para conversaciones anonimizadas.",
+    "suggestTitleUnavailableAnonymized": "Las sugerencias de título no están disponibles para chats anonimizados.",
     "suggestingTitle": "Sugiriendo un título…",
     "suggestionSeverity": {
       "style": "Estilo",
@@ -1080,6 +1099,8 @@
     "threadFiles": {
       "title": "Archivos de este chat"
     },
+    "threadGreeting": "¿Qué desea preguntar?",
+    "threadPlaceholder": "Escriba su pregunta",
     "tool": {
       "add_comment": "Añadiendo comentario",
       "add_matter_member": "Añadir un miembro al expediente",
@@ -1100,6 +1121,7 @@
       "compare_versions": "Comparando versiones",
       "configure_template_fields": "Configurar campos de la plantilla",
       "connect_connector": "Solicitando conectar un conector",
+      "copy_documents_to_folder": "Copiando archivos originales",
       "counterparty_check": "Verificando la contraparte",
       "create-document": "Preparando documento",
       "create_matter_document": "Creando documento",
@@ -1182,7 +1204,6 @@
       "spawn_subagents": "Delegando en subagentes",
       "suggestChangesApplied": "{applied, plural, one {Se aplicó # cambio} other {Se aplicaron # cambios} many {Se aplicaron # cambios}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Se aplicó # cambio} other {Se aplicaron # cambios} many {Se aplicaron # cambios}} ({skipped, plural, one {se omitió #} other {se omitieron #} many {se omitieron #}})",
-      "suggestChangesAuthorNameDialogDescription": "Las ediciones automáticas del documento se te atribuyen como autor de los cambios controlados. Define un nombre preferido para continuar.",
       "suggestChangesAuthorNameDialogTitle": "Define tu nombre para el control de cambios",
       "suggestChangesRepresentationDirect": "Reescribir",
       "suggestChangesRepresentationTrackedChanges": "Control de cambios",
@@ -1215,7 +1236,7 @@
       "interrupted": "Interrumpido antes de finalizar",
       "localOutput": {
         "arriving": "Todavía está llegando desde el ordenador que ejecutó este paso",
-        "conversation": "Conversación del subagente",
+        "conversation": "Chat del subagente",
         "conversationPrompt": "Tarea",
         "conversationReport": "Informe",
         "cut": "Se muestran los primeros {kept} de {total}",
@@ -1274,14 +1295,14 @@
       "answerDisclaimer": "Síntesis de los resultados web públicos que aparecen abajo. Contrástela con las fuentes enlazadas.",
       "fetchedFrom": "de {source}",
       "sources": "Fuentes",
-      "toggleDescription": "Permitir que el modelo busque en la web pública y lea páginas para esta conversación.",
+      "toggleDescription": "Permitir que el modelo busque en la web pública y lea páginas para este chat.",
       "toggleOff": "Desactivar búsqueda web",
       "toggleOn": "Activar búsqueda web"
     },
     "workedFor": "Tiempo de procesamiento: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Añada una nota para que el asistente la recuerde…",
+    "addPlaceholder": "Añadir a la memoria",
     "alreadyExistsToast": "Este recuerdo ya está guardado",
     "archivedEmpty": "No hay recuerdos archivados.",
     "archivedToast": "Recuerdo archivado",
@@ -1294,12 +1315,17 @@
     "enterMemory": "Introduzca el texto que desea guardar en la memoria.",
     "everywhere": {
       "action": "Usar en todos mis asuntos",
-      "alreadySaved": "Ya tienes guardada la misma nota para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
-      "changed": "Esta nota ha cambiado entretanto. Revísala e inténtalo de nuevo.",
-      "description": "El asistente podrá usar esta nota en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
-      "doneToast": "La nota ya se aplica en todos tus asuntos",
-      "title": "¿Usar esta nota en todos tus asuntos?"
+      "alreadySaved": "Ya tienes guardada la misma información para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
+      "changed": "Esta información ha cambiado entretanto. Revísala e inténtalo de nuevo.",
+      "description": "El asistente podrá usar esta información en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
+      "doneToast": "La información ya se aplica en todos tus asuntos",
+      "title": "¿Usar esta información en todos tus asuntos?"
     },
+    "exampleDate": "Escribe las fechas como 28 de diciembre de 2026.",
+    "exampleEmail": "Empieza los correos a clientes con la respuesta.",
+    "examples": "Ejemplos",
+    "firmInstruction": "Las instrucciones del despacho se aplican incluso con la memoria desactivada.",
+    "intro": "Qué recuerda stella de tu forma de trabajar",
     "kinds": {
       "decision": "Decisión",
       "instruction": "Instrucción",
@@ -1309,9 +1335,13 @@
     "matterPicker": {
       "empty": "Seleccione un asunto para ver su memoria."
     },
+    "off": "Solo se aplican las instrucciones del despacho. El chat no guardará nada en la memoria ni sugerirá qué guardar.",
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Solo en: {matters}",
+    "readOnly": "Solo lectura",
+    "remember": "Recordar",
+    "remove": "Quitar de la memoria",
     "restoredToast": "Recuerdo restaurado",
     "searchEmpty": "Nada en la memoria coincide con «{query}».",
     "searchPlaceholder": "Buscar en la memoria…",
@@ -1323,14 +1353,8 @@
     "suggestions": {
       "reviewing": "Registrando su decisión…"
     },
-    "suggestionsDescription": "El asistente propuso recordar esto. Acéptelo para conservarlo o recháicelo para descartarlo.",
-    "suggestionsTitle": "Sugerencias",
-    "tabs": {
-      "firm": "Biblioteca del equipo",
-      "matter": "Este asunto",
-      "mine": "Mis notas"
-    },
-    "useInAnswers": "Usar la memoria en las respuestas",
+    "suggestionsTitle": "¿Recordar esto?",
+    "useInAnswers": "Usar en las respuestas",
     "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de tu despacho.",
     "views": {
       "archived": "Archivados"
@@ -1390,15 +1414,15 @@
     "takeOverDraftChanged": "El borrador contiene otros cambios",
     "takeOverDraftChangedDescription": "Publíquelos o descártelos primero. La propuesta los sobrescribiría.",
     "takenOver": "Pasada al borrador",
-    "updateToCurrent": "Actualizar a la versión actual"
+    "updateToCurrent": "Actualizar a la versión actual",
+    "writtenInCloudInstead": "Redactada en la nube, porque ningún ordenador de un miembro se encargó de ella",
+    "writtenOnMemberComputer": "Redactada en el ordenador de un miembro · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Usa tus propias claves de API de búsqueda web para que el chat pueda buscar en la web y leer páginas con tu propia cuenta del proveedor. Sin ellas, el chat usa las claves compartidas de la plataforma cuando están disponibles. La lectura de páginas funciona sin clave; añade una para aumentar los límites de uso.",
-      "fetchTitle": "Clave del lector de páginas (Jina)",
-      "platformFallback": "Se está usando la clave compartida de la plataforma. Añade la tuya para usar tu propia cuenta y cuota del proveedor.",
-      "searchTitle": "Clave del proveedor de búsqueda (Tavily)",
-      "title": "Claves de búsqueda web"
+      "fetchDescription": "Lee páginas web para el chat. Funciona sin clave; la tuya aumenta los límites.",
+      "searchDescription": "Busca en la web para el chat."
     }
   }
 }

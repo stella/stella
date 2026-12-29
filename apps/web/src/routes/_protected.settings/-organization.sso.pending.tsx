@@ -27,10 +27,7 @@ export const OrganizationSsoPageShell = ({
   organization: ReactNode;
 }) => (
   <>
-    <SettingsPageHeaderPending
-      description="settings.organization.sso.intro"
-      title="settings.organization.sso.title"
-    />
+    <SettingsPageHeaderPending page="/settings/organization/sso" />
     {organization}
     {children}
   </>

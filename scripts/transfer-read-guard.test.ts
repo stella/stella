@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import type { BoundedMetadataTransferPolicy } from "../apps/api/src/lib/safe-outbound-fetch";
 import { addedEntries } from "./ledger-membership.ts";
@@ -7,6 +15,7 @@ import {
   compareTransferBaseline,
   findTransferReads,
   parseTransferBaseline,
+  scanTransferFiles,
   transferMembership,
 } from "./transfer-read-guard.ts";
 
@@ -713,6 +722,7 @@ test("a relocated contributor read retains its original budget without permittin
 test("production grouped lateral reads use the bounded owner without fixed-limit allowances", () => {
   const productionFile =
     "apps/api/src/lib/billing/invoice-prefill-operation.ts";
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the file is the input the guard is tried on, as it is and with a limit added
   const source = readFileSync(
     new URL(
       "../apps/api/src/lib/billing/invoice-prefill-operation.ts",
@@ -765,4 +775,64 @@ test("computed keys count only when they name a static timeout or response metho
       ).map(({ kind }) => kind),
     ).toEqual([...expected]);
   }
+});
+
+test("the named files alone get the verdict of the whole tree", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "transfer-read-files-"));
+  const source = `const load = async () => {
+  await fetch("/export", { signal: AbortSignal.timeout(1000) }).then((r) => r.text());
+};`;
+  const read = "apps/api/src/lib/read.ts";
+  const budget = (named: string, fn: string) => ({
+    file: named,
+    function: fn,
+    kind: "numeric-timeout" as const,
+    count: 1,
+    reason: "Existing budget",
+  });
+  try {
+    for (const named of [
+      read,
+      "apps/api/src/lib/read.test.ts",
+      "docs/read.ts",
+    ]) {
+      mkdirSync(path.dirname(path.join(root, named)), { recursive: true });
+      writeFileSync(path.join(root, named), source);
+    }
+    const found = scanTransferFiles([read], root);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found).toEqual(findTransferReads(read, source));
+    expect(compareTransferBaseline(found, []).unlisted).toEqual(found);
+    // Neither a test, a file outside the scanned folders nor a deleted file has a read.
+    const gone = "apps/api/src/lib/gone.ts";
+    expect(
+      scanTransferFiles(
+        ["apps/api/src/lib/read.test.ts", "docs/read.ts", gone],
+        root,
+      ),
+    ).toEqual([]);
+    expect(
+      compareTransferBaseline(scanTransferFiles([gone], root), [
+        budget(gone, "module/load"),
+      ]).stale,
+    ).toHaveLength(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("every budgeted file scanned by name matches its budgets", () => {
+  const baseline = parseTransferBaseline(
+    readFileSync(
+      path.join(import.meta.dir, "transfer-read-guard-baseline.json"),
+      "utf-8",
+    ),
+    "baseline",
+  );
+  const files = [...new Set(baseline.map((entry) => entry.file))];
+  expect(files.length).toBeGreaterThan(0);
+  expect(compareTransferBaseline(scanTransferFiles(files), baseline)).toEqual({
+    unlisted: [],
+    stale: [],
+  });
 });

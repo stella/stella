@@ -1,5 +1,6 @@
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiGet, apiWrite } from "../helpers/api";
+import { matterAgenda } from "../helpers/matter-page";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -21,19 +22,14 @@ test(
         body: { name: original },
       });
       await page.goto(`/workspaces/${workspace.id}`, { waitUntil: "commit" });
-      const upcoming = page.locator("section").filter({
-        has: page.getByRole("heading", {
-          name: "Upcoming agenda",
-          exact: true,
-        }),
-      });
+      const upcoming = matterAgenda(page);
       const pane = page.locator('[data-slot="inspector-dock-pane"]');
       const title = pane.locator('[data-slot="inspector-title"]');
       await upcoming
         .getByRole("button", { name: original, exact: true })
         .click(ready);
       await title.getByRole("button", { name: original }).click(ready);
-      const input = pane.locator('[data-slot="inline-rename-input"]');
+      const input = pane.getByRole("textbox", { name: "Name", exact: true });
       await expect(input).toHaveValue(original);
       await input.fill(edited);
       await expect(input).toBeFocused();

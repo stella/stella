@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 import type { WorkspaceNavigationItem } from "@/lib/memory-api";
 import { toSafeId } from "@/lib/safe-id";
@@ -154,7 +155,7 @@ const offeredAvailabilities = async () => {
   await openSelect(availabilityControl());
   await screen.findByRole("option", { name: tSkills.availabilityMatter });
   return [
-    messages.knowledge.skills.form.scopePrivate,
+    messages.inspector.matterPicker.allMatters,
     tSkills.availabilityMatter,
     tSkills.availabilityClient,
   ].filter((name) => screen.queryByRole("option", { name }) !== null);
@@ -163,7 +164,7 @@ const offeredAvailabilities = async () => {
 test("a member is not offered binding a skill to a client", async () => {
   mount({ canManageTeam: false });
   expect(await offeredAvailabilities()).toEqual([
-    messages.knowledge.skills.form.scopePrivate,
+    messages.inspector.matterPicker.allMatters,
     tSkills.availabilityMatter,
   ]);
 });
@@ -171,7 +172,7 @@ test("a member is not offered binding a skill to a client", async () => {
 test("an admin may bind a skill to a client", async () => {
   mount({ canManageTeam: true });
   expect(await offeredAvailabilities()).toEqual([
-    messages.knowledge.skills.form.scopePrivate,
+    messages.inspector.matterPicker.allMatters,
     tSkills.availabilityMatter,
     tSkills.availabilityClient,
   ]);
@@ -186,7 +187,7 @@ test("a member sharing with the team must bind the skill to a matter", async () 
   );
   await pick(
     await screen.findByRole("option", {
-      name: messages.knowledge.skills.form.scopeTeam,
+      name: messages.knowledge.agentSkills.settingsPage.whoTeam,
     }),
   );
   await waitFor(() => {
@@ -219,16 +220,14 @@ test("a skill created for one matter carries the matter's id", async () => {
     fireEvent.keyDown(matterInput, { key: "ArrowDown" });
   });
   await pick(await screen.findByRole("option", { name: /Novák v\. Horák/u }));
-  const blank = screen.getByRole("button", {
-    name: new RegExp(
-      messages.knowledge.skills.blueprintGallery.startBlank,
-      "u",
-    ),
-  });
-  await waitFor(() => expect(blank.getAttribute("aria-disabled")).toBeNull());
-  await act(async () => {
-    fireEvent.click(blank);
-  });
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", {
+      name: new RegExp(
+        messages.knowledge.skills.blueprintGallery.startBlank,
+        "u",
+      ),
+    }),
+  );
   await waitFor(() => {
     expect(created).toEqual([
       {

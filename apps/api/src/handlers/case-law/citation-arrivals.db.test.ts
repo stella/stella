@@ -3,7 +3,7 @@ import { eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import { resolveUsCourt } from "@stll/api-contract/us-courts";
@@ -51,7 +51,10 @@ import {
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
 import { CITATION_DECISION_TYPE_HINT } from "@/api/lib/case-law/citation-decision-type-hint";
 import type { CitationDecisionTypeHint } from "@/api/lib/case-law/citation-decision-type-hint";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  runCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_IDENTIFIER_MATCH_KEY_FUNCTION,
@@ -750,7 +753,7 @@ test(
   "a drain reopens exactly what the per-decision statement reopened, before, during and after the repair",
   async () => {
     const tally = emptyTally();
-    const samples = drawPropertySamples(corpusArbitrary, { numRuns: 12 });
+    const samples = await drawPropertySamples(corpusArbitrary, { numRuns: 12 });
     for (const { value: corpus, label } of samples) {
       const { decisionSeeds, citationSeeds } = seedsOf(corpus);
       // db-await-in-loop: one corpus at a time, each compared three ways
@@ -942,7 +945,7 @@ test("every write stores the key caseNumberMatchKey folds, whoever writes it", a
     [],
   );
   const citing = decisions.at(0)?.id ?? fail("no citing decision");
-  const samples = drawPropertySamples(
+  const samples = await drawPropertySamples(
     fc.record({
       key: keyArbitrary,
       value: fc.option(keyArbitrary, { nil: null }),
@@ -1057,13 +1060,19 @@ const removalWrite = async (
   decisionId: SafeId<"caseLawDecision">,
   remove: (tx: CaseLawRemovalTransaction) => Promise<void>,
 ) =>
-  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
-    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [decisionId] });
-    return await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
-      await remove(rowTx);
-      return { value: null, written: writtenDecisions([{ id: decisionId }]) };
-    });
-  });
+  await runExclusiveCitationGraphTransaction(
+    transactionScopedDb(db),
+    async (tx) => {
+      await lockCaseLawDecisionRowsForRemoval({
+        tx,
+        decisionIds: [decisionId],
+      });
+      return await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
+        await remove(rowTx);
+        return { value: null, written: writtenDecisions([{ id: decisionId }]) };
+      });
+    },
+  );
 
 type DrainTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1650,10 +1659,7 @@ test("a deleted decision takes its queued arrivals with it", async () => {
 test("a withdrawn citation is neither revived nor counted", async () => {
   const { citing, arriving, waiting } = await queueCorpus();
   await enqueue(arriving);
-  // The citing decision's erasure removes the citations it makes.
-  await removalWrite(citing.id, async (tx) => {
-    await CASE_LAW_REMOVAL_STORES.case_law_citations.erase(tx, citing.id);
-  });
+  await fence(citing.id);
   expect(await statusOf(waiting)).toBeUndefined();
   expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
     drained: 1,
@@ -2217,10 +2223,13 @@ test(
   "stored links follow every gain and loss of text as a fresh resolution would",
   async () => {
     let moved = 0;
-    for (const { value, label } of drawPropertySamples(versionsArbitrary, {
-      numRuns: 20,
-      seed: 20_261_215,
-    })) {
+    for (const { value, label } of await drawPropertySamples(
+      versionsArbitrary,
+      {
+        numRuns: 20,
+        seed: 20_261_215,
+      },
+    )) {
       // db-await-in-loop: one corpus at a time, through its whole history
       const { held, citationIds } = await storeVersions(value);
       const listingOnly = value.holders.map(
@@ -2455,10 +2464,13 @@ test(
   "stored links follow every regrouping as a fresh resolution would",
   async () => {
     const moved = { regrouping: 0, removal: 0 };
-    for (const { value, label } of drawPropertySamples(regroupingsArbitrary, {
-      numRuns: 30,
-      seed: 20_261_216,
-    })) {
+    for (const { value, label } of await drawPropertySamples(
+      regroupingsArbitrary,
+      {
+        numRuns: 30,
+        seed: 20_261_216,
+      },
+    )) {
       // db-await-in-loop: one corpus at a time, through its whole history
       const { held, citationIds } = await storeVersions({
         holders: [...value.versions, ...value.rulings],

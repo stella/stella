@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -490,7 +490,7 @@ describe("keyboard dictations", () => {
     expect(prepared()).toBe(1);
   });
 
-  test("a failed piece leaves a gap; the rest still arrives", async () => {
+  test("text with a gap is delivered as partial", async () => {
     const { answer, delivered, jobs } = harness();
     const done = jobs.take([piece(0, false), piece(1, false), piece(2, true)]);
     await settle();
@@ -499,8 +499,41 @@ describe("keyboard dictations", () => {
     answer(2).resolve(null);
     await done;
     expect(delivered).toEqual([
-      { jobId: JOB, outcome: { type: "text", text: "first" } },
+      { jobId: JOB, outcome: { type: "partial", text: "first" } },
     ]);
+  });
+
+  test.each([0, 1, 2])("text without piece %d is partial", async (lost) => {
+    const { answer, delivered, jobs } = harness();
+    const done = jobs.take(
+      parseKeyboardPieces(
+        [0, 1, 2].map((index) => ({
+          ...piece(index, index === 2),
+          ...(index === lost ? { uri: undefined, lost: true } : {}),
+        })),
+      ),
+    );
+    await settle();
+    const kept = [0, 1, 2].filter((index) => index !== lost);
+    for (const index of kept) {
+      answer(index).resolve(`text ${String(index)}`);
+    }
+    await done;
+    expect(delivered).toEqual([
+      {
+        jobId: JOB,
+        outcome: {
+          type: "partial",
+          text: kept.map((index) => `text ${String(index)}`).join(" "),
+        },
+      },
+    ]);
+  });
+
+  test("a dictation of one marked piece is a failure, not silence", async () => {
+    const { delivered, jobs } = harness();
+    await jobs.take([{ ...piece(0, true), uri: undefined, lost: true }]);
+    expect(delivered).toEqual([{ jobId: JOB, outcome: { type: "failed" } }]);
   });
 
   test("nothing heard is silent; nothing transcribed is a failure", async () => {
@@ -576,7 +609,7 @@ describe("keyboard dictations", () => {
   test("however pieces arrive and their texts return, the text keeps spoken order", async () => {
     await assertProperty(
       "however pieces arrive and their texts return, the text keeps spoken order",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 6 }).chain((count) =>
           fc.tuple(
             fc.constant(count),

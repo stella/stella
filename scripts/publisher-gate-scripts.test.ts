@@ -32,6 +32,8 @@ const UNREGISTERED_GATE_SCRIPTS = {
     "Takes the parser from the adapter and parses a synthetic document.",
   "apps/api/src/scripts/fold-pl-courts-reasons.ts":
     "Rewrites stored rows; its backfill is declared to send no publisher request.",
+  "apps/api/src/tests/fixtures/case-law-reread-interrupt.db.fixture.ts":
+    "Rereads one stored original its parent test hands over.",
 } as const satisfies Record<string, string>;
 
 /**
@@ -60,6 +62,8 @@ const UNFOLLOWED_GATE_MODULES = {
   "scripts/generate-mobile-folio-fonts.ts": "Loads the font catalogue.",
   "scripts/generate-online-migration-entries.ts": "Loads migration entries.",
   "scripts/lambda/bootstrap.ts": "Loads the function's own bundle.",
+  "scripts/mutation-query-census.ts":
+    "Loads the query library the web app installed.",
   "scripts/pr-regeneration.ts": "Loads the generated-file registry.",
   "scripts/record-eu-provision-reference.ts": "Loads a recorded baseline.",
 } as const satisfies Record<string, string>;
@@ -90,6 +94,7 @@ const UNPACED_GATE_TESTS = [
 
 /** Everything outside a test file that can register a gate of its own. */
 const GATE_REGISTRARS = [
+  "apps/api/scripts/reread.ts",
   ...UNPACED_GATE_IMPORTERS,
   // The shared gate.
   PUBLISHER_GATE_INSTALLER,

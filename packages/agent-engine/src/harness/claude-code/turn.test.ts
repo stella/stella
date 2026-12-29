@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { createDetached } from "@stll/errors";
@@ -198,7 +198,7 @@ describe("a Claude Code subagent's messages", () => {
   test("a subagent's message of any shape adds steps of the subagent or unsupported ones, never its text, and the turn completes", async () => {
     await assertProperty(
       "a subagent's message of any shape adds steps of the subagent or unsupported ones, never its text, and the turn completes",
-      fc.asyncProperty(
+      fc.property(
         fc.array(subagentMessage, { maxLength: 6 }),
         async (messages) => {
           const events = await eventsOf(messages);
@@ -446,7 +446,7 @@ describe("the text of a Claude Code response", () => {
   test("a response's text is one message for each passage", async () => {
     await assertProperty(
       "a response's text is one message for each passage",
-      fc.asyncProperty(
+      fc.property(
         fc.array(responseArb, { minLength: 1, maxLength: 4 }),
         async (responses) => {
           const frames: CliMessage[] = [];
@@ -681,6 +681,63 @@ describe("how a Claude Code result ends the turn", () => {
       });
     },
   );
+
+  /** A 429 the CLI reports as a rate limit, with a rejected main window. */
+  const rateLimited = async (extra: Readonly<Record<string, unknown>>) =>
+    (
+      await eventsOf(
+        [
+          {
+            type: "rate_limit_event",
+            rate_limit_info: {
+              status: "rejected",
+              resetsAt: 1_893_456_000,
+              rateLimitType: "five_hour",
+            },
+          },
+          {
+            type: "assistant",
+            error: "rate_limit",
+            message: { id: "msg-refused", content: [] },
+          },
+        ],
+        {
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result: "The request was refused.",
+          api_error_status: 429,
+          ...extra,
+        },
+      )
+    ).at(-1);
+
+  test("a model the plan runs only on usage credits is unavailable, not a limit that resets", async () => {
+    expect(
+      await rateLimited({ api_error: "model_requires_usage_credits" }),
+    ).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "model_unavailable",
+        message: "The request was refused.",
+      },
+    });
+  });
+
+  test.each([
+    { tag: "no tag", extra: {} },
+    { tag: "an unknown tag", extra: { api_error: "rate_limit" } },
+    { tag: "a tag of another shape", extra: { api_error: { code: 1 } } },
+  ])("a rate limit with $tag stays a limit that resets", async ({ extra }) => {
+    expect(await rateLimited(extra)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "usage_limit",
+        message: "The request was refused.",
+        resetsAt: "2030-01-01T00:00:00Z",
+      },
+    });
+  });
 
   test("a success marked as an error that says to run /login needs a new sign-in", async () => {
     const result = "Not logged in · Please run /login";

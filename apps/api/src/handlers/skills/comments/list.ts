@@ -5,7 +5,7 @@ import * as v from "valibot";
 import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import { agentSkillComments } from "@/api/db/schema";
-import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import { loadSkillForCollaboration } from "@/api/lib/agent-skills/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
@@ -120,7 +120,7 @@ const config = {
 
 const listSkillComments = createSafeRootHandler(
   config,
-  async function* ({ params, query, safeDb, session }) {
+  async function* ({ memberRole, params, query, safeDb, session }) {
     const cursor =
       query.cursor === undefined
         ? undefined
@@ -137,7 +137,8 @@ const listSkillComments = createSafeRootHandler(
 
     const page = yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
+        const skill = await loadSkillForCollaboration(tx, {
+          memberRole,
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });

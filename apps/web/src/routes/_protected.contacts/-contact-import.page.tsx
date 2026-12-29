@@ -20,7 +20,7 @@ import {
   type ContactType,
 } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
+import { Button, buttonVariants } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -52,11 +52,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
-import {
-  useFormatter,
-  useFormattingLocale,
-  useStepsMarkerStyle,
-} from "@/i18n/formatting-context";
+import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -75,6 +71,7 @@ import {
 import type { ImportReview } from "@/routes/_protected.contacts/-import-review";
 
 import {
+  ChooseFileContent,
   ContactImportShell,
   ImportSteps,
   UploadDropSurface,
@@ -188,8 +185,6 @@ const currentStep = (state: StudioState, hasResults: boolean): number => {
  *  imported. */
 export function ContactImportStudio() {
   const t = useTranslations();
-  const formattingLocale = useFormattingLocale();
-  const markerStyle = useStepsMarkerStyle();
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (context) => context.user.activeOrganizationId,
   });
@@ -381,12 +376,7 @@ export function ContactImportStudio() {
         )
       }
       steps={
-        <ImportSteps
-          current={step}
-          label={t("contacts.importStudio.title")}
-          lang={formattingLocale}
-          markerStyle={markerStyle}
-        />
+        <ImportSteps current={step} label={t("contacts.importStudio.title")} />
       }
       upload={state.status === "upload"}
     >
@@ -488,6 +478,11 @@ const UploadStep = ({
         {/* The drop surface: it fills the step and lights up while a file is
             dragged over the screen. */}
         <UploadDropSurface
+          action={
+            <span className={cn(buttonVariants({ size: "sm" }))}>
+              <ChooseFileContent />
+            </span>
+          }
           className={cn(
             isDropTarget &&
               "bg-primary/5 outline-primary/40 outline-2 -outline-offset-8 outline-dashed",

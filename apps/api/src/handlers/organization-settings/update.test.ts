@@ -137,6 +137,80 @@ describe("updateOrganizationSettingsHandler", () => {
     }
   });
 
+  test("only owners and admins may protect AI activity, and the change is audited", async () => {
+    expect(
+      v.is(updateOrganizationSettings.config.body, {
+        protectAiActivity: true,
+      }),
+    ).toBe(true);
+    expect(
+      v.is(updateOrganizationSettings.config.body, {
+        protectAiActivity: "yes",
+      }),
+    ).toBe(false);
+    for (const role of ["owner", "admin"] as const) {
+      expect(
+        hasMemberPermission(
+          sessionMemberRole(role),
+          updateOrganizationSettings.config.permissions,
+        ),
+        role,
+      ).toBe(true);
+    }
+    for (const role of ["member", "intern", "external"] as const) {
+      expect(
+        hasMemberPermission(
+          sessionMemberRole(role),
+          updateOrganizationSettings.config.permissions,
+        ),
+        role,
+      ).toBe(false);
+    }
+
+    let insertCount = 0;
+    let updateSet: Record<string, unknown> | undefined;
+    let auditEvent: Parameters<AuditRecorder>[1] | undefined;
+    const double = {
+      select: settingsSelectFixture(() => [
+        { organizationId, protectAiActivity: false },
+      ]),
+      insert: () => ({
+        values: () => {
+          insertCount += 1;
+          return insertCount === 1
+            ? { onConflictDoNothing: async () => {} }
+            : {
+                onConflictDoUpdate: async ({
+                  set,
+                }: {
+                  set: Record<string, unknown>;
+                }) => {
+                  updateSet = set;
+                },
+              };
+        },
+      }),
+    };
+    const tx = transactionDouble(double);
+    const safeDb: SafeDb = async (operation) => Result.ok(await operation(tx));
+    const recordAuditEvent: AuditRecorder = async (_auditTx, event) => {
+      auditEvent = event;
+    };
+    const result = await Result.gen(() =>
+      updateOrganizationSettingsHandler({
+        body: { protectAiActivity: true },
+        organizationId,
+        recordAuditEvent,
+        safeDb,
+      }),
+    );
+    expect(result).toEqual(Result.ok({ protectAiActivity: true }));
+    expect(updateSet).toMatchObject({ protectAiActivity: true });
+    expect(auditEvent).toMatchObject({
+      changes: { protectAiActivity: { old: false, new: true } },
+    });
+  });
+
   test("only owners and admins may keep details out of notification emails, and the change is audited", async () => {
     expect(
       v.is(updateOrganizationSettings.config.body, {

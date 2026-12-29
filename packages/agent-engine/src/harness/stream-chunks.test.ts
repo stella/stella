@@ -10,7 +10,7 @@ import {
   translateThreadEvents,
 } from "@tanstack/ai-codex";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -551,6 +551,10 @@ describe("local harness chunks", () => {
         type: "model_at_capacity",
         message: "Selected model is at capacity.",
       },
+      model_unavailable: {
+        type: "model_unavailable",
+        message: "The plan does not include this model.",
+      },
       provider_error: {
         type: "provider_error",
         message: "Model unavailable.",
@@ -915,7 +919,7 @@ describe("chunk stream invariants", () => {
   test("every chunk names the model the turn ran on when it was written", async () => {
     await assertProperty(
       "every chunk names the model the turn ran on when it was written",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { maxLength: 25 }),
         terminal,
         async (body, end) => {
@@ -970,7 +974,7 @@ describe("chunk stream invariants", () => {
   test("runs alternate, every tool call is paired and exactly one terminal chunk ends the stream", async () => {
     await assertProperty(
       "runs alternate, every tool call is paired and exactly one terminal chunk ends the stream",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { maxLength: 25 }),
         terminal,
         fc.array(event, { maxLength: 3 }),
@@ -1031,7 +1035,7 @@ describe("chunk stream invariants", () => {
   test("every request a turn announces is closed once, before the turn's end, and none outlives it", async () => {
     await assertProperty(
       "every request a turn announces is closed once, before the turn's end, and none outlives it",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { maxLength: 25 }),
         terminal,
         fc.array(event, { maxLength: 3 }),
@@ -1068,7 +1072,7 @@ describe("chunk stream invariants", () => {
   test("notices are reported once per change, each reads as the chat keeps it, and no retry is left under way at the turn's end", async () => {
     await assertProperty(
       "notices are reported once per change, each reads as the chat keeps it, and no retry is left under way at the turn's end",
-      fc.asyncProperty(
+      fc.property(
         fc.array(event, { maxLength: 25 }),
         terminal,
         async (body, end) => {
@@ -1166,6 +1170,34 @@ describe("what the run says about itself", () => {
     expect((await reports([started, retry(3)])).at(-1)).toMatchObject({
       status: "ended",
     });
+  });
+
+  test("a silence is reported as it is said, each time, and settles no retry", async () => {
+    const silence = (status: "silent" | "over"): HarnessEvent => ({
+      type: "notice",
+      notice: { kind: "silent", status },
+    });
+    const chunks = await localChunks([
+      started,
+      retry(1),
+      silence("silent"),
+      silence("over"),
+      silence("silent"),
+      { type: "turn.interrupted" },
+    ]);
+    const notices = chunks.flatMap((chunk): unknown[] =>
+      chunk.type === EventType.CUSTOM &&
+      chunk.name === DESKTOP_RUNNER_NOTICE_EVENT
+        ? [chunk.value]
+        : [],
+    );
+    expect(notices).toEqual([
+      { kind: "retrying", status: "retrying", attempt: 1, maxAttempts: 5 },
+      { kind: "silent", status: "silent" },
+      { kind: "silent", status: "over" },
+      { kind: "silent", status: "silent" },
+      { kind: "retrying", status: "ended", attempt: 1, maxAttempts: 5 },
+    ]);
   });
 
   test("a config warning is said once per run, and a missing capability once", async () => {

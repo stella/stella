@@ -6,9 +6,9 @@ import { LANGUAGES, UI_LANGUAGES } from "@stll/locales";
 import {
   languagePickerLabel,
   languagePickerOptions,
-  matchesLanguagePickerOption,
   selectedLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
+import { rankBySearchQuery } from "@/i18n/search-rank.logic";
 
 const codes = (options: readonly { code: string }[]) =>
   options.map(({ code }) => code).toSorted();
@@ -72,9 +72,11 @@ describe("languagePickerOptions", () => {
   test("a query finds a row by its label, its own name or its code", () => {
     const options = languagePickerOptions({ displayLocale: "en" });
     const found = (query: string) =>
-      options
-        .filter((option) => matchesLanguagePickerOption(option, query))
-        .map(({ code }) => code);
+      rankBySearchQuery({
+        items: options,
+        query,
+        fields: ({ searchTerms }) => searchTerms,
+      }).map(({ code }) => code);
     expect(found("German")).toEqual(["de"]);
     expect(found("deutsch")).toEqual(["de"]);
     expect(found("Cestina")).toEqual(["cs"]);

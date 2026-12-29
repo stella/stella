@@ -6,13 +6,21 @@ import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { AI_ERROR_KINDS } from "@stll/api-contract";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { usageEvents } from "@/api/db/schema";
+import { chatThreads, usageEvents } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
-import { deanonymizeFromBoundary } from "@/api/handlers/chat/third-party-boundary";
+import {
+  EMPTY_CHAT_HISTORY_SNAPSHOT,
+  readThreadPlaceholders,
+} from "@/api/handlers/chat/history-window";
+import {
+  createChatThirdPartyBoundary,
+  deanonymizeFromBoundary,
+} from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import {
@@ -21,6 +29,7 @@ import {
 } from "@/api/handlers/chat/tools/tool-policy";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
+import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   admitModelDispatch,
@@ -224,6 +233,7 @@ describe("a subagent run under an anonymizing boundary", () => {
       excludedCanonicals: Promise.resolve([]),
       gazetteerEntries: Promise.resolve([]),
       literalPlaceholderAliases: new Map<string, string>(),
+      keeping: { type: "request" },
       historicalRedactionMap: new Map<string, string>(),
       organizationId: ids.orgA,
       pipelineContext: createPipelineContext(),
@@ -257,6 +267,145 @@ describe("a subagent run under an anonymizing boundary", () => {
   });
 });
 
+describe("a subagent run in a thread that named a value before", () => {
+  test("sends the value under its placeholder in the brief and in tool results", async () => {
+    const boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }> = {
+      anonymizationScopeId: "workspace-A",
+      // Recognises nothing: the thread's earlier mapping is all there is.
+      anonymizeFields: async ({ fields }) =>
+        await Promise.resolve(
+          Result.ok({ entityCount: 0, fields, redactionMap: new Map() }),
+        ),
+      excludedCanonicals: Promise.resolve([]),
+      gazetteerEntries: Promise.resolve([]),
+      literalPlaceholderAliases: new Map<string, string>(),
+      keeping: { type: "request" },
+      historicalRedactionMap: new Map([
+        ["[PERSON_1]", "Tomáš Vrbický"],
+        ["[CUSTOM_1]", "Termination for convenience"],
+      ]),
+      organizationId: ids.orgA,
+      pipelineContext: createPipelineContext(),
+      placeholderOffsets: new Map<string, number>(),
+      redactionMap: new Map<string, string>(),
+      sourcePlaceholders: new Set<string>(),
+      type: "anonymized",
+    };
+    const sent: string[] = [];
+
+    const { result } = await runScriptedSubagent(
+      [lookupStep, { finishReason: "stop", text: "done", type: "text" }],
+      {
+        systemUntrusted: "Write to Tomáš Vrbický",
+        thirdPartyBoundary: boundary,
+        wrapAdapter: (adapter) => ({
+          ...adapter,
+          chatStream: (options) => {
+            sent.push(
+              JSON.stringify([options.systemPrompts, options.messages]),
+            );
+            return adapter.chatStream(options);
+          },
+        }),
+      },
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(sent).toHaveLength(2);
+    for (const request of sent) {
+      expect(request).toContain("Write to [PERSON_1]");
+      expect(request).not.toContain("Tomáš Vrbický");
+      expect(request).not.toContain("Termination for convenience");
+    }
+    expect(sent.at(1)).toContain("[CUSTOM_1]");
+  });
+});
+
+describe("a value only a subagent met", () => {
+  test("stays known to the thread's later runs", async () => {
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    await testDb.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      title: "Subagent placeholders",
+      userId: ids.userA1,
+    });
+    const clause = "Termination for convenience";
+    /** A run of a later request, whose detector recognises `values`. */
+    const runInNextRequest = async (values: readonly string[]) => {
+      const { listed, stored } = Result.unwrap(
+        await readThreadPlaceholders({
+          history: { messages: [], snapshot: EMPTY_CHAT_HISTORY_SNAPSHOT },
+          safeDb,
+          threadId,
+        }),
+      );
+      const sent: string[] = [];
+      const { result } = await runScriptedSubagent(
+        [lookupStep, { finishReason: "stop", text: "done", type: "text" }],
+        {
+          thirdPartyBoundary: createChatThirdPartyBoundary({
+            anonymizationScopeId: threadId,
+            anonymizeFields: async ({ fields }) => {
+              const found = values.filter((value) =>
+                fields.some((field) => field.includes(value)),
+              );
+              return await Promise.resolve(
+                Result.ok({
+                  entityCount: found.length,
+                  fields: fields.map((field) => {
+                    let text = field;
+                    for (const [index, value] of found.entries()) {
+                      text = text.replaceAll(
+                        value,
+                        () => `[CUSTOM_${index + 1}]`,
+                      );
+                    }
+                    return text;
+                  }),
+                  redactionMap: new Map(
+                    found.map((value, index) => [
+                      `[CUSTOM_${index + 1}]`,
+                      value,
+                    ]),
+                  ),
+                }),
+              );
+            },
+            organizationId: ids.orgA,
+            placeholderStore: { type: "thread", safeDb, stored, threadId },
+            scopedDb: driverScopedDb(
+              createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+            ),
+            sendMode: CHAT_SEND_MODE.anonymized,
+            threadRestorations: listed,
+          }),
+          wrapAdapter: (adapter) => ({
+            ...adapter,
+            chatStream: (options) => {
+              sent.push(JSON.stringify(options.messages));
+              return adapter.chatStream(options);
+            },
+          }),
+        },
+      );
+      expect(result.outcome).toBe("completed");
+      return sent.join("\n");
+    };
+
+    try {
+      for (const recognised of [[clause], []]) {
+        // db-await-in-loop: the second request starts after the first.
+        const sent = await runInNextRequest(recognised);
+        expect(sent).toContain("[CUSTOM_1]");
+        expect(sent).not.toContain(clause);
+      }
+    } finally {
+      await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+    }
+  });
+});
+
 describe("a subagent run whose anonymization output lost its field structure", () => {
   test("fails before any provider request", async () => {
     const dependencies = createRewritingAnonymizeDependencies((text) =>
@@ -269,6 +418,7 @@ describe("a subagent run whose anonymization output lost its field structure", (
       excludedCanonicals: Promise.resolve([]),
       gazetteerEntries: Promise.resolve([]),
       literalPlaceholderAliases: new Map<string, string>(),
+      keeping: { type: "request" },
       historicalRedactionMap: new Map<string, string>(),
       organizationId: ids.orgA,
       pipelineContext: createPipelineContext(),
@@ -327,6 +477,7 @@ describe("a subagent request through the real anonymizer", () => {
         gazetteerEntry("Acme A"),
       ]),
       literalPlaceholderAliases: new Map<string, string>(),
+      keeping: { type: "request" },
       historicalRedactionMap: new Map<string, string>(),
       organizationId: ids.orgA,
       pipelineContext: createPipelineContext(),

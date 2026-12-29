@@ -14,9 +14,10 @@ import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { SettingsPanel } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
 
-import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -33,13 +34,14 @@ import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SettingsFeedbackRow } from "@/routes/_protected.settings/-components/settings-feedback-row";
 
 import { OrganizationAuditArchive } from "./organization-audit-archive";
-import { OrganizationAuditArchivePending } from "./organization-audit-archive.pending";
 import {
-  OrganizationDangerZoneRow,
-  OrganizationDangerZoneSection,
-} from "./organization-danger-zone.pending";
+  OrganizationAuditArchiveFrame,
+  OrganizationAuditArchivePending,
+} from "./organization-audit-archive.pending";
+import { OrganizationDangerZoneRow } from "./organization-danger-zone.pending";
 
 type OrganizationDangerZoneProps = {
   organizationId: string;
@@ -269,7 +271,7 @@ export const OrganizationDangerZone = ({
 
   return (
     <>
-      <OrganizationDangerZoneSection>
+      <ul className="divide-y">
         <OrganizationDangerZoneRow
           action={
             <Button
@@ -286,21 +288,32 @@ export const OrganizationDangerZone = ({
               {t("admin.leaveOrganization")}
             </Button>
           }
-          description="admin.leaveDescription"
+          title="settings.organization.accessSummary"
+          description="settings.organization.leaveSummary"
         />
-        {isOwner && <SettledQueryViewFeedback view={auditExportView} />}
-        {isOwner && auditExportView.type === "pending" && (
-          <OrganizationAuditArchivePending />
+        {isOwner && (
+          <>
+            {auditExportView.type === "error" && (
+              <OrganizationAuditArchiveFrame>
+                <QueryViewFeedback view={auditExportView} />
+              </OrganizationAuditArchiveFrame>
+            )}
+            {auditExportView.type === "items" && (
+              <SettingsFeedbackRow view={auditExportView} />
+            )}
+            {auditExportView.type === "pending" && (
+              <OrganizationAuditArchivePending />
+            )}
+            {(auditExportView.type === "empty" ||
+              auditExportView.type === "items") && (
+              <OrganizationAuditArchive
+                status={auditArchive}
+                requestPending={requestAuditArchive.isPending}
+                onRequest={() => requestAuditArchive.mutate()}
+              />
+            )}
+          </>
         )}
-        {isOwner &&
-          (auditExportView.type === "empty" ||
-            auditExportView.type === "items") && (
-            <OrganizationAuditArchive
-              status={auditArchive}
-              requestPending={requestAuditArchive.isPending}
-              onRequest={() => requestAuditArchive.mutate()}
-            />
-          )}
         {isOwner && (
           <OrganizationDangerZoneRow
             action={
@@ -317,20 +330,23 @@ export const OrganizationDangerZone = ({
                 {t("admin.deleteOrganization")}
               </Button>
             }
-            description="admin.deleteDescription"
+            title="settings.organization.organizationData"
+            description="settings.organization.deleteSummary"
           />
         )}
         {outcome.status === "refused" && (
-          <div role="alert" className="flex flex-col gap-2 text-sm">
-            <p>{refusalMessage}</p>
-            {outcome.code === SUBSCRIPTION_RENEWS_CODE && (
-              <Link className="underline" to="/settings/organization/usage">
-                {t("admin.planAndUsage")}
-              </Link>
-            )}
-          </div>
+          <SettingsPanel>
+            <div role="alert" className="flex flex-col gap-2 text-sm">
+              <p>{refusalMessage}</p>
+              {outcome.code === SUBSCRIPTION_RENEWS_CODE && (
+                <Link className="underline" to="/settings/organization/usage">
+                  {t("admin.planAndUsage")}
+                </Link>
+              )}
+            </div>
+          </SettingsPanel>
         )}
-      </OrganizationDangerZoneSection>
+      </ul>
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
         confirmation={organizationName}

@@ -13,6 +13,7 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -51,9 +52,9 @@ type PickerProps = Parameters<typeof DatePickerPopover>[0];
 const ZonedPicker = ({
   timeZone,
   ...props
-}: Omit<PickerProps, "day"> & { timeZone: string }) => (
-  <DatePickerPopover {...props} day={useDayReading(timeZone)} />
-);
+}: Omit<Exclude<PickerProps, { variant: "field" }>, "day"> & {
+  timeZone: string;
+}) => <DatePickerPopover {...props} day={useDayReading(timeZone)} />;
 
 const renderPicker = (
   day: "organization" | "personal" | { timeZone: string },
@@ -141,7 +142,7 @@ test("no day is offered before the organization's day is known", async () => {
     preconnect: originalFetch.preconnect,
   });
   const picked = renderPicker("organization", null);
-  expect(screen.getByRole("button").hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(screen.getByRole("button"))).toBe(true);
   expect(todayCell()).toBeNull();
 
   settings.resolve(Response.json({ timeZone: "Pacific/Kiritimati" }));
@@ -178,3 +179,123 @@ test("a failed read of the organization's day is named and can be retried", asyn
     zone.mockRestore();
   }
 });
+
+test("an external day supersedes a draft and disabling closes the calendar", async () => {
+  const picked: (string | null)[] = [];
+  const picker = (value: string, disabled = false) => (
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en-US" timeZone="UTC">
+        <DatePickerPopover
+          day="personal"
+          yearlessDate="nearest"
+          variant="field"
+          disabled={disabled}
+          value={value}
+          onChange={(next) => {
+            picked.push(next);
+          }}
+        />
+      </FormattingProvider>
+    </IntlProvider>
+  );
+  const first = "2026-03-05";
+  const { rerender } = render(picker(first));
+  const field = () => screen.getByRole("textbox");
+  fireEvent.change(field(), { target: { value: "3/12/2026" } });
+  expect(field()).toHaveProperty("value", "3/12/2026");
+  rerender(picker("2026-04-07"));
+  expect(field()).toHaveProperty("value", "April 7, 2026");
+  rerender(picker(first));
+  expect(field()).toHaveProperty("value", "March 5, 2026");
+  fireEvent.blur(field());
+  fireEvent.click(screen.getByRole("button"));
+  await screen.findByRole("grid");
+  rerender(picker(first, true));
+  await waitFor(() => expect(screen.queryByRole("grid") === null).toBe(true));
+  expect(isDisabledControl(field())).toBe(true);
+  rerender(picker(first));
+  expect(screen.queryByRole("grid") === null).toBe(true);
+  expect(picked).toEqual([]);
+});
+
+test("the year is visible while typing and the resolved day must fit both bounds", () => {
+  const picked: (string | null)[] = [];
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en-US" timeZone="UTC">
+        <DatePickerPopover
+          day="personal"
+          variant="field"
+          yearlessDate="latest"
+          minDate="2025-12-29"
+          maxDate="2026-01-02"
+          value={null}
+          onChange={(value) => {
+            picked.push(value);
+          }}
+        />
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  const input = screen.getByRole("textbox");
+  for (const [text, preview] of [
+    ["12/28", "December 28, 2025"],
+    ["1/3", "January 3, 2026"],
+  ] as const) {
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: text } });
+    expect(screen.getByText(preview)).toBeTruthy();
+    fireEvent.blur(input);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+  }
+  expect(picked).toEqual([]);
+  fireEvent.change(input, { target: { value: "12/29" } });
+  fireEvent.blur(input);
+  expect(picked).toEqual(["2025-12-29"]);
+});
+
+test.each([
+  ["cs", "15.1.", "2027-01-15"],
+  ["en-GB", "15/1", "2027-01-15"],
+  ["en-US", "1/15", "2027-01-15"],
+  ["en-GB", "15/10", "2027-10-15"],
+  ["en-US", "2025-01-15", "2025-01-15"],
+  ["en-GB", "15/01/2025", "2025-01-15"],
+  ["en-GB", "nonsense", null],
+] as const)(
+  "calendar input reads %s %s with the caller's year rule",
+  async (locale, typed, expected) => {
+    setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    const picked: (string | null)[] = [];
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale={locale} timeZone="UTC">
+          <DatePickerPopover
+            day="personal"
+            defaultOpen
+            dateInputLabel={messages.tasks.dueDate}
+            yearlessDate="next"
+            value={null}
+            onChange={(next) => {
+              picked.push(next);
+            }}
+          />
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+    const field = await screen.findByLabelText(messages.tasks.dueDate, {
+      selector: "input",
+    });
+    fireEvent.change(field, { target: { value: typed } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    if (expected === null) {
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(
+        await screen.findByText(messages.common.datePicker.invalid),
+      ).toBeDefined();
+      expect(picked).toEqual([]);
+    } else {
+      expect(picked).toEqual([expected]);
+    }
+  },
+);

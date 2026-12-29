@@ -12,6 +12,8 @@ import {
   apiStatus,
 } from "../helpers/api";
 import { findFileFieldForProperty, readEntity } from "../helpers/docx";
+import { openGlobalSearch } from "../helpers/global-search";
+import { matterAgenda } from "../helpers/matter-page";
 import { createProfileTestSession } from "../helpers/profile-session";
 import type { ApiOk } from "../helpers/route-mock";
 import { apiJson, respond } from "../helpers/route-mock";
@@ -29,20 +31,7 @@ import {
 
 const openSearch = async (page: Page, route = "/workspaces") => {
   await page.goto(route, { waitUntil: "commit" });
-  await expect(page.locator('[data-slot="sidebar"]')).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-
-  const modifier = await page.evaluate(() =>
-    navigator.platform.includes("Mac") ? "Meta" : "Control",
-  );
-  await page.keyboard.press(`${modifier}+k`);
-
-  const input = page.getByRole("combobox").first();
-  await expect(input).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-  return input;
+  return await openGlobalSearch(page);
 };
 
 const assertActionsAboveFold = async (page: Page) => {
@@ -313,12 +302,7 @@ test.describe("global create actions", () => {
         .toBe(name);
 
       await page.reload({ waitUntil: "commit" });
-      const upcoming = page.locator("section").filter({
-        has: page.getByRole("heading", {
-          name: "Upcoming agenda",
-          exact: true,
-        }),
-      });
+      const upcoming = matterAgenda(page);
       // The row's accessible name can also include the assignee.
       await upcoming
         .getByRole("button")

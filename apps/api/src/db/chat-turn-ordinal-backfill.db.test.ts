@@ -12,7 +12,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql, type SQLChunk, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Verdict } from "@stll/db-load-gate/health";
 import { assertProperty } from "@stll/property-testing";
@@ -115,6 +115,10 @@ const withFixture = async (
         await transaction.execute(sql`RESET ROLE`);
         await transaction.execute(
           sql`DELETE FROM database_backfill_states WHERE name = 'chat-turn-ordinals'`,
+        );
+        // The repair numbers turns stored before the column was required.
+        await transaction.execute(
+          sql`ALTER TABLE chat_turns ALTER COLUMN ordinal DROP NOT NULL`,
         );
         await work(transaction);
         transaction.rollback();
@@ -490,7 +494,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
 test("chat turn positions stay unique, stable and ordered under any interleaving of inserts, deletes and the backfill", async () => {
   await assertProperty(
     "chat turn positions stay unique, stable and ordered under any interleaving of inserts, deletes and the backfill",
-    fc.asyncProperty(
+    fc.property(
       // Two threads of turns stored before positions, at a few microsecond
       // offsets so starts collide and differ below a millisecond.
       fc.tuple(

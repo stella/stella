@@ -11,6 +11,7 @@ import {
   createBilledMatter,
   createIncompleteSeller,
   HOURLY_RATE,
+  pressNext,
   setUpBilling,
 } from "../helpers/billing";
 import { test } from "../helpers/own-organization-test";
@@ -64,26 +65,44 @@ test(
       await page
         .getByRole("button", { name: "Continue to details" })
         .click(ready);
-      // The only button named after a date opens the invoice date's calendar.
+      const dateField = page.getByRole("textbox", {
+        name: "Invoice date",
+        exact: true,
+      });
+      const pickDate = page.getByRole("button", {
+        name: "Invoice date",
+        exact: true,
+      });
+      await dateField.fill("31/31");
+      await dateField.press("Tab");
+      await expect(dateField).toHaveAttribute("aria-invalid", "true");
       await page
-        .getByRole("button", { name: /^\D*\d{1,2}\D+\d{4}$/u })
+        .getByRole("button", { name: "Continue to issue" })
         .click(ready);
+      await expect(dateField).toHaveValue("31/31");
+      await pickDate.click(ready);
       const calendar = page.getByRole("dialog", { name: "Date picker" });
       await calendar
         .getByRole("button", { name: "Previous month", exact: true })
         .click(ready);
       // The six weeks shown never hold a second 15th.
       const day = calendar.locator('[data-date$="-15"]');
-      await day.click(ready);
-      await expect(day).toHaveAttribute("aria-selected", "true");
       const invoiceDate =
         (await day.getAttribute("data-date")) ??
         panic("The calendar's day has no date");
+      await day.click(ready);
+      await expect(calendar).toBeHidden(ready);
+      await expect(dateField).toBeFocused();
+      await pickDate.click(ready);
+      await expect(
+        calendar.locator(`[data-date="${invoiceDate}"]`),
+      ).toHaveAttribute("aria-selected", "true");
       await page.keyboard.press("Escape");
       await expect(calendar).toBeHidden(ready);
-      await page
-        .getByRole("button", { name: "Continue to issue" })
-        .click(ready);
+      await pressNext(
+        page.getByRole("button", { name: "Continue to issue" }),
+        ready,
+      );
       return invoiceDate;
     };
     const issue = page.getByRole("button", {
@@ -126,9 +145,10 @@ test(
     // The first number of the organization's only series, in the invoice's year.
     const number = `${invoiceDate.slice(0, 4)}-0001`;
     await expect(
-      page.getByText(
-        /^Excl\. VAT \D*5,400\.00\D* · VAT \D*1,134\.00\D* · Total \D*6,534\.00/u,
-      ),
+      page.getByRole("heading", { name: /^\D*6,534\.00\D*$/u }),
+    ).toBeVisible(ready);
+    await expect(
+      page.getByText(/^Excl\. VAT \D*5,400\.00\D* · VAT \D*1,134\.00\D*$/u),
     ).toBeVisible(ready);
 
     // Issue through the real endpoint, then drop only its reply. The page
@@ -156,7 +176,7 @@ test(
       },
     );
     await expect(reason).toHaveCount(0);
-    await issue.click(ready);
+    await pressNext(issue, ready);
     await expect(
       page.getByRole("heading", { name: /^Invoice \S+ issued$/u }),
     ).toBeVisible(ready);

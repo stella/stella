@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -6,16 +6,9 @@ import { useTranslations } from "use-intl";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronRightIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
-import { cn } from "@stll/ui/utils";
 
+import { MetadataFold } from "@/components/inspector/metadata-section";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
@@ -39,7 +32,6 @@ type DocumentCitationsProps = {
   citationsRetry?: DocumentCitationsRetry;
   hasMore: boolean;
   nextCursor: string | null;
-  heading: (children: ReactNode) => ReactNode;
   isLoading?: boolean;
   onLoadMore?: (cursor: string) => Promise<DocumentCitationsPage>;
   /** Reads the document again; settles once the new answer is in. */
@@ -126,14 +118,12 @@ export const DocumentCitations = ({
   citationsRetry,
   hasMore,
   nextCursor,
-  heading,
   isLoading = false,
   onLoadMore,
   onRetry,
 }: DocumentCitationsProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [isOpen, setIsOpen] = useState(false);
   const [storedPages, setStoredPages] = useState<LoadedPages | null>(null);
   const pages: LoadedPages =
     storedPages !== null && storedPages.continues === nextCursor
@@ -192,126 +182,100 @@ export const DocumentCitations = ({
   };
 
   return (
-    <Collapsible onOpenChange={setIsOpen} open={isOpen}>
-      {heading(
-        <CollapsibleTrigger
-          render={<Button className="w-full" size="sm" variant="muted" />}
-        >
-          <span className="flex w-full min-w-0 items-center gap-1.5 text-start">
-            <DirectionalIcon
-              className={cn(
-                "size-3 shrink-0 transition-transform",
-                isOpen && "rotate-90",
-              )}
-              flip={!isOpen}
-              icon={ChevronRightIcon}
-            />
-            <span className="min-w-0 flex-1">{t("common.citations")}</span>
-            {allCitations.length > 0 && (
-              <span className="text-muted-foreground shrink-0 text-xs font-normal tabular-nums">
-                {format.number(allCitations.length)}
-                {pages.hasMore ? "+" : ""}
-              </span>
-            )}
-          </span>
-        </CollapsibleTrigger>,
-      )}
-      <CollapsiblePanel>
-        {isLoading ? (
-          <div className="flex flex-col gap-2 px-4 py-3">
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-4 w-1/2" />
-          </div>
-        ) : (
-          <div className="border-b px-4 py-2">
-            {citationsStatus === "not_indexed" && allCitations.length === 0 && (
-              <p className="text-muted-foreground py-1 text-xs">
-                {t("inspector.metadata.citations.notIndexed")}
+    <MetadataFold
+      summary={
+        allCitations.length > 0
+          ? `${format.number(allCitations.length)}${pages.hasMore ? "+" : ""}`
+          : undefined
+      }
+      title={t("common.citations")}
+    >
+      {isLoading ? (
+        <div className="flex flex-col gap-2 px-4 pb-3">
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+        </div>
+      ) : (
+        <div className="px-4 pb-3">
+          {citationsStatus === "not_indexed" && allCitations.length === 0 && (
+            <p className="text-muted-foreground py-1 text-xs">
+              {t("inspector.metadata.citations.notIndexed")}
+            </p>
+          )}
+          {citationsStatus === "none_found" && allCitations.length === 0 && (
+            <p className="text-muted-foreground py-1 text-xs">
+              {t("inspector.metadata.citations.noneFound")}
+            </p>
+          )}
+          {citationsStatus === "failed" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-1">
+              <p className="text-muted-foreground min-w-0 text-xs">
+                {t("inspector.metadata.citations.failed")}
               </p>
-            )}
-            {citationsStatus === "none_found" && allCitations.length === 0 && (
-              <p className="text-muted-foreground py-1 text-xs">
-                {t("inspector.metadata.citations.noneFound")}
-              </p>
-            )}
-            {citationsStatus === "failed" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 py-1">
-                <p className="text-muted-foreground min-w-0 text-xs">
-                  {t("inspector.metadata.citations.failed")}
-                </p>
-                {citationsRetry === "pending" && onRetry !== undefined && (
-                  <Button
-                    onClick={() => {
-                      detached(onRetry(), "document-citations.retry");
-                    }}
-                    size="xs"
-                    variant="ghost"
-                  >
-                    {t("common.tryAgain")}
-                  </Button>
-                )}
-              </div>
-            )}
-            {citationsStatus === "maximum_reached" && (
-              <p className="text-muted-foreground py-1 text-xs">
-                {t("inspector.metadata.citations.maximumReached")}
-              </p>
-            )}
-            {allCitations.length > 0 && (
-              <ol className="divide-y">
-                {allCitations.map((occurrence) => (
-                  <CitationRow
-                    key={occurrence.ordinal}
-                    occurrence={occurrence}
-                  />
-                ))}
-              </ol>
-            )}
-            {pages.status === "failed" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                <p className="text-muted-foreground min-w-0 text-xs">
-                  {t("inspector.metadata.citations.loadMoreFailed")}
-                </p>
+              {citationsRetry === "pending" && onRetry !== undefined && (
                 <Button
                   onClick={() => {
-                    detached(handleLoadMore(), "document-citations.load-more");
+                    detached(onRetry(), "document-citations.retry");
                   }}
                   size="xs"
                   variant="ghost"
                 >
                   {t("common.tryAgain")}
                 </Button>
+              )}
+            </div>
+          )}
+          {citationsStatus === "maximum_reached" && (
+            <p className="text-muted-foreground py-1 text-xs">
+              {t("inspector.metadata.citations.maximumReached")}
+            </p>
+          )}
+          {allCitations.length > 0 && (
+            <ol className="divide-y">
+              {allCitations.map((occurrence) => (
+                <CitationRow key={occurrence.ordinal} occurrence={occurrence} />
+              ))}
+            </ol>
+          )}
+          {pages.status === "failed" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <p className="text-muted-foreground min-w-0 text-xs">
+                {t("inspector.metadata.citations.loadMoreFailed")}
+              </p>
+              <Button
+                onClick={() => {
+                  detached(handleLoadMore(), "document-citations.load-more");
+                }}
+                size="xs"
+                variant="ghost"
+              >
+                {t("common.tryAgain")}
+              </Button>
+            </div>
+          )}
+          {pages.hasMore &&
+            pages.nextCursor !== null &&
+            onLoadMore !== undefined && (
+              <div className="pt-2">
+                <Button
+                  className="w-full"
+                  disabled={isLoadingMore}
+                  disabledReason={t("inspector.metadata.citations.loadingMore")}
+                  onClick={() => {
+                    detached(handleLoadMore(), "document-citations.load-more");
+                  }}
+                  size="sm"
+                  variant="ghost"
+                >
+                  {isLoadingMore
+                    ? t("inspector.metadata.citations.loadingMore")
+                    : t("common.showMore")}
+                </Button>
               </div>
             )}
-            {pages.hasMore &&
-              pages.nextCursor !== null &&
-              onLoadMore !== undefined && (
-                <div className="pt-2">
-                  <Button
-                    className="w-full"
-                    disabled={isLoadingMore}
-                    disabledReason={t(
-                      "inspector.metadata.citations.loadingMore",
-                    )}
-                    onClick={() => {
-                      detached(
-                        handleLoadMore(),
-                        "document-citations.load-more",
-                      );
-                    }}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    {isLoadingMore
-                      ? t("inspector.metadata.citations.loadingMore")
-                      : t("common.showMore")}
-                  </Button>
-                </div>
-              )}
-          </div>
-        )}
-      </CollapsiblePanel>
-    </Collapsible>
+        </div>
+      )}
+    </MetadataFold>
   );
 };

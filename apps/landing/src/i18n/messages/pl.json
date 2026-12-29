@@ -207,7 +207,7 @@
       "sections": {
         "0": {
           "bullets": {
-            "0": "Sprawy, dokumenty i kontakty w jednej rozmowie",
+            "0": "Sprawy, dokumenty i kontakty na jednym czacie",
             "1": "Dodaj dane firm i rejestrów do tego samego wątku",
             "2": "Przekaż agentowi AI przegląd tabelaryczny i dopytuj"
           },
@@ -256,11 +256,11 @@
           "title": "Działa w czacie i w przeglądzie"
         },
         "2": {
-          "body": "Dodaj własne terminy i listy nazw swojej organizacji, żeby ważne dla Ciebie nazwy zawsze zostały wychwycone.",
+          "body": "Dodaj nazwiska, nazwy i słowa, których stella ma zawsze szukać.",
           "title": "Twoje własne terminy"
         },
         "3": {
-          "body": "Pokazuje zanonimizowany dokument w kontekście, więc potwierdzasz, co opuszcza sprawę.",
+          "body": "Zanonimizowany dokument możesz przejrzeć przed wysłaniem. Dokładność nie wynosi 100%.",
           "title": "Wynik do sprawdzenia"
         }
       },

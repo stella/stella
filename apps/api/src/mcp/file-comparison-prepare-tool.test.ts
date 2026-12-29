@@ -14,8 +14,13 @@ import {
   FILE_COMPARISON_OUTSTANDING_BYTE_LIMIT,
   FILE_COMPARISON_OUTSTANDING_ROW_LIMIT,
 } from "@/api/lib/uploads/file-comparison/uploads";
-import { handlePrepareFileComparisonTool } from "@/api/mcp/file-comparison-prepare-tool";
+import {
+  handlePrepareFileComparisonTool,
+  PREPARE_FILE_COMPARISON_TOOL_DEFINITION,
+} from "@/api/mcp/file-comparison-prepare-tool";
 import type { PrepareFileComparisonDependencies } from "@/api/mcp/file-comparison-prepare-tool";
+import { boundaryInputSchema } from "@/api/mcp/opaque-cursor-markers";
+import { wordToolResponse } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -141,7 +146,10 @@ const createHarness = ({
     presignedKeys,
     updates,
     run: async (args: Record<string, unknown>) =>
-      await handlePrepareFileComparisonTool({ args, context }, dependencies),
+      wordToolResponse(
+        await handlePrepareFileComparisonTool({ args, context }, dependencies),
+        boundaryInputSchema(PREPARE_FILE_COMPARISON_TOOL_DEFINITION),
+      ),
   };
 };
 

@@ -22,7 +22,8 @@
 
 import { panic } from "better-result";
 
-import { cents, type CentsAmount, isMinorUnitAmount } from "./cents";
+import { cents, type CentsAmount } from "./cents";
+import { isMinorUnitAmount } from "./minor-unit-amount";
 
 export { type CentsAmount, cents, unsafeCents } from "./cents";
 
@@ -267,13 +268,15 @@ export class MoneyTotals {
 
 export {
   currencyMinorUnitDigits,
+  formatMoneyCents,
+  type FormatMoneyCentsParams,
+} from "./display";
+export {
   EMPTY_LOCALE_INPUT_TEXT,
   formatLocaleDecimalInput,
   type FormatLocaleDecimalInputParams,
   formatLocaleMinorUnitsInput,
   type FormatLocaleMinorUnitsInputParams,
-  formatMoneyCents,
-  type FormatMoneyCentsParams,
   type LocaleAmountParseError,
   type LocaleInputSource,
   type LocaleInputText,

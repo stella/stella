@@ -357,6 +357,7 @@ test("maintenance release classification never invokes rendered comparison", () 
 });
 
 test("maintenance automation cannot select the rendered CLI boundary", () => {
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the script opens a release branch when it runs
   const source = readFileSync(
     new URL("prepare-maintenance-release.ts", import.meta.url),
     "utf-8",

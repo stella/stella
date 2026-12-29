@@ -1,14 +1,21 @@
 /** The per-version document language written by native extraction. */
 
-import { and, eq, isNull } from "drizzle-orm";
+import { isNull } from "drizzle-orm";
 
 import type { DocumentTranslationSourceLanguageCode } from "@stll/api-contract/document-translation";
 
 import { entityVersions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { updateEntityVersion } from "@/api/lib/entity-versions/update-entity-version";
+
+type VersionLanguageDatabase = {
+  transaction: <T>(run: (tx: Transaction) => Promise<T>) => Promise<T>;
+};
 
 type RecordEntityVersionDetectedLanguageOptions = {
+  entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
   workspaceId: SafeId<"workspace">;
   language: DocumentTranslationSourceLanguageCode;
@@ -21,22 +28,24 @@ type RecordEntityVersionDetectedLanguageOptions = {
  * call is a no-op instead of a competing overwrite.
  */
 export const recordEntityVersionDetectedLanguage = async (
-  db: Pick<Transaction, "update">,
+  db: VersionLanguageDatabase,
   {
+    entityId,
     entityVersionId,
     workspaceId,
     language,
   }: RecordEntityVersionDetectedLanguageOptions,
 ): Promise<void> => {
-  await db
-    .update(entityVersions)
-    .set({ detectedLanguage: language })
-    .where(
-      and(
-        eq(entityVersions.id, entityVersionId),
-        eq(entityVersions.workspaceId, workspaceId),
-        isNull(entityVersions.deletedAt),
-        isNull(entityVersions.detectedLanguage),
-      ),
-    );
+  await withAggregateTransaction(
+    db,
+    async (tx) =>
+      await updateEntityVersion({
+        tx,
+        workspaceId,
+        entityId,
+        versionId: entityVersionId,
+        set: { detectedLanguage: language },
+        where: isNull(entityVersions.detectedLanguage),
+      }),
+  );
 };

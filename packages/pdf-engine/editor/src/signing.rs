@@ -225,6 +225,10 @@ impl SignatureField {
             offset: 0,
         }
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Keep the positional JavaScript binding stable"
+    )]
     pub fn font(
         &mut self,
         editor: &mut DocumentEditor,
@@ -238,8 +242,7 @@ impl SignatureField {
         embed_font(
             &mut editor.0,
             &mut self.fonts,
-            resource,
-            name,
+            (resource, name),
             file,
             cmap,
             metrics,

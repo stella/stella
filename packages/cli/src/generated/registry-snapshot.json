@@ -1941,6 +1941,9 @@
         "contactId": {
           "type": "string"
         },
+        "updatedAt": {
+          "type": "string"
+        },
         "external": {
           "type": ["object", "null"],
           "properties": {
@@ -2038,6 +2041,7 @@
       },
       "required": [
         "contactId",
+        "updatedAt",
         "external",
         "type",
         "displayName",
@@ -3160,6 +3164,20 @@
           },
           "required": ["status"]
         },
+        "windowEnd": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "examples": ["stated-until"],
+              "type": "string"
+            },
+            "on": {
+              "type": "string",
+              "maxLength": 10
+            }
+          },
+          "required": ["type", "on"]
+        },
         "headings": {
           "type": "array",
           "items": {
@@ -3542,6 +3560,10 @@
                 "examples": ["dated_wording", "date_unchecked"],
                 "type": "string"
               },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "versionValidFrom": {
                 "type": ["string", "null"]
               },
@@ -3799,6 +3821,20 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "windowEnd": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "examples": ["stated-until"],
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              },
+              "required": ["type", "on"]
             },
             "expressionKind": {
               "examples": [
@@ -4074,6 +4110,10 @@
               "versionValidTo": {
                 "type": ["string", "null"]
               },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "expressionKind": {
                 "examples": [
                   "consolidation",
@@ -4259,6 +4299,10 @@
                   "unknown"
                 ],
                 "type": "string"
+              },
+              "windowEnd": {
+                "type": "object",
+                "additionalProperties": true
               },
               "expressionKind": {
                 "examples": [
@@ -4759,7 +4803,8 @@
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": ["CZE", "EU", "HUN", "POL", "SVK"]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -5229,7 +5274,8 @@
           "x-stella-agent-input": {
             "kind": "country",
             "country": {
-              "spelling": "alpha-3"
+              "spelling": "alpha-3",
+              "admitted": ["CZE", "SVK"]
             },
             "invalidValueDisposition": "handler-owned"
           }
@@ -5389,26 +5435,12 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": [
-                    "none_found",
-                    "not_read",
-                    "upheld",
-                    "overturned",
-                    "partly",
-                    "under_review",
-                    "unknown"
-                  ],
                   "type": "string"
                 },
                 "reason": {
-                  "examples": [
-                    "no_link_in_corpus",
-                    "reviews_not_extracted_check_court_register"
-                  ],
                   "type": "string"
                 },
                 "basis": {
-                  "examples": ["available_corpus"],
                   "type": "string"
                 },
                 "reviewedBy": {
@@ -5460,6 +5492,20 @@
             },
             "versionValidTo": {
               "type": ["string", "null"]
+            },
+            "windowEnd": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "examples": ["stated-until"],
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              },
+              "required": ["type", "on"]
             },
             "inForce": {
               "type": "object",
@@ -5797,6 +5843,9 @@
               "id": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "name": {
                 "type": "string"
               },
@@ -5822,6 +5871,7 @@
             },
             "required": [
               "id",
+              "updatedAt",
               "name",
               "fieldCount",
               "tags",
@@ -6495,7 +6545,7 @@
       "localFileBase64Prop": "docx_base64"
     },
     "name": "create_template",
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. Use file (preferred, up to 200 MB) or docx_base64 (max 196608 decoded bytes) and never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring. Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -6505,6 +6555,10 @@
           "type": "string",
           "format": "uuid",
           "description": "Omit to create a new template. Set it ONLY to a template id a previous call returned, to publish a new version over that template or rename it"
+        },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_templates"
         },
         "name": {
           "type": "string",
@@ -7396,7 +7450,7 @@
       "inputOnly": ["values"]
     },
     "name": "preview_template_conditions",
-    "description": "Ask what current values decide without filling. Returns every AI condition with `path`, `label`, and either `state: \"decided\"`, its `value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` for model answers; or `state: \"undecided\"` and `reason` (`failed` or `refusal`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in `values` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns each AI condition's `path`, `label` and either `state: \"decided\"`, `value`, `decidedBy` (`user`, `decision_model`, `generative_model`), and `probability` for model answers; or `state: \"undecided\"` and `reason` (`failed`, `refusal`, `at_generation`: the fill decides). The generative model answers what the decision model cannot. Consumes AI usage. Booleans in `values` win. Writes nothing.",
     "inputSchema": {
       "type": "object",
       "required": ["template_id", "values"],
@@ -7461,7 +7515,8 @@
                   "no_decision_model",
                   "below_floor",
                   "failed",
-                  "refusal"
+                  "refusal",
+                  "at_generation"
                 ],
                 "type": "string"
               }
@@ -9878,12 +9933,22 @@
               "status": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "writeMethod": {
                 "examples": ["set_field_value", "unsupported"],
                 "type": "string"
               }
             },
-            "required": ["id", "name", "valueType", "status", "writeMethod"]
+            "required": [
+              "id",
+              "name",
+              "valueType",
+              "status",
+              "updatedAt",
+              "writeMethod"
+            ]
           }
         },
         "nextCursor": {
@@ -9905,7 +9970,7 @@
       "scope": "documents_write"
     },
     "name": "set_field_value",
-    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property with expected_field_id. Empty content clears the cell.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id", "property_id", "content"],
@@ -9915,6 +9980,19 @@
           "type": "string",
           "format": "uuid",
           "description": "Document ID whose cell to set"
+        },
+        "expected_field_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "enum": ["empty"],
+              "type": "string"
+            }
+          ],
+          "description": "Field ID from read_document or 'empty' for an unset cell."
         },
         "property_id": {
           "type": "string",
@@ -10902,6 +10980,10 @@
           "format": "uuid",
           "description": "Update ID; omit to create"
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from read_contact or save_contact"
+        },
         "type": {
           "enum": ["person", "organization"],
           "type": "string",
@@ -11079,9 +11161,12 @@
           "properties": {
             "contactId": {
               "type": "string"
+            },
+            "updatedAt": {
+              "type": "string"
             }
           },
-          "required": ["contactId"]
+          "required": ["contactId", "updatedAt"]
         },
         {
           "type": "object",
@@ -12511,12 +12596,16 @@
       "scope": "matters_write"
     },
     "name": "save_task",
-    "description": "Create or update a task and its assignees and links. Omit task_id to create (matter_id and name required). Pass task_id to update name, item_type, status, priority or due_date (ISO YYYY-MM-DD; null clears). Assign a matter member by ID or email (assignee), or unassign by remove_assignee_user_id. Link with link_entity_id; unlink with unlink_link_id. Returns the task ID.",
+    "description": "Create with matter_id and name. Edit fields with task_id and expected_updated_at. Null clears due_date. Assign by ID or email, remove by user ID, link by entity ID or unlink by link ID.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "When changing task fields copy detail.updatedAt from a full list_tasks read."
+        },
         "task_id": {
           "type": "string",
           "format": "uuid",
@@ -12525,7 +12614,7 @@
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to create the task in; required when creating."
+          "description": "Matter ID required on creation."
         },
         "name": {
           "type": "string",
@@ -12610,7 +12699,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 320,
-          "description": "Organization member ID or email; must belong to the matter"
+          "description": "Organization member ID or email; must have matter access"
         },
         "remove_assignee_user_id": {
           "type": "string",
@@ -13232,7 +13321,7 @@
       "scope": "knowledge_write"
     },
     "name": "save_clause",
-    "description": "Create or update a library clause. Omit clause_id to create (title and body required); include it to update. body contains ordered paragraphs. Use balanced {% ... %} tags; keep num(), ref(), clause() and ai(adapt=true) in the template body. Clear category_id, language, description, usage_notes or metadata with null. Set snapshot_version true to append a body version on update. Returns the clause id.",
+    "description": "Create with title and ordered body paragraphs. Update with clause_id and expected_updated_at. Balance {% ... %} tags. Reserve num(), ref(), clause() and ai(adapt=true) for templates. Null clears optional metadata. snapshot_version appends a version.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13333,6 +13422,10 @@
           "minItems": 1,
           "description": "Ordered clause body paragraphs; required when creating. Each paragraph carries text and optional formatting."
         },
+        "expected_updated_at": {
+          "type": "string",
+          "description": "On update copy updatedAt from list_clauses with full detail"
+        },
         "expected_body": {
           "type": "array",
           "items": {
@@ -13347,7 +13440,7 @@
             "additionalProperties": {}
           },
           "minItems": 1,
-          "description": "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving."
+          "description": "Require this exact body. Reread on conflict."
         },
         "category_id": {
           "anyOf": [
@@ -14263,6 +14356,9 @@
               "createdAt": {
                 "type": "string"
               },
+              "updatedAt": {
+                "type": "string"
+              },
               "passages": {
                 "type": "array",
                 "items": {
@@ -14281,6 +14377,7 @@
               "mine",
               "authorName",
               "createdAt",
+              "updatedAt",
               "passages"
             ]
           }
@@ -14463,16 +14560,20 @@
       "scope": "knowledge_write"
     },
     "name": "update_reader_annotation",
-    "description": "Change one of the user's highlights or comments: a comment's words, a highlight's colour or style, or who sees it. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
+    "description": "Edit a highlight or comment. Only the user's own marks can be changed; a colleague's shared mark reads as not found.",
     "inputSchema": {
       "type": "object",
       "required": ["annotation_id", "change"],
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "type": "string",
+          "description": "Copy updatedAt from list_reader_annotations."
+        },
         "annotation_id": {
           "type": "string",
           "format": "uuid",
-          "description": "The mark to change: annotationId from list_reader_annotations, or the mark id the chat lists beside the user's marks."
+          "description": "annotationId from list_reader_annotations or chat."
         },
         "change": {
           "description": "One change: { type: body, body } rewrites a comment; { type: color, color } and { type: style, style } restyle a highlight; { type: visibility, visibility } shares or unshares either.",
@@ -15161,6 +15262,574 @@
       "title": "Remember",
       "destructiveHint": true,
       "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "cli": {
+      "command": ["document", "suggest-changes"],
+      "excluded": true,
+      "scope": "documents_write"
+    },
+    "name": "suggest_changes",
+    "description": "Propose edits to the document body only for human review. Copy block ids and precondition.blockContentHash from the latest document snapshot. Nothing is applied until accepted.\nSupported operations: replaceInBlock (replace an exact text match inside one block (`find` -> `replace`)); insertAfterBlock (insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing); insertBeforeBlock (insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing); replaceBlock (replace one block's entire text); deleteBlock (delete one block); commentOnBlock (attach a comment to one block, optionally quoting text within it); insertSignatureTable (insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory); insertTableRow (insert a table row next to the row containing a cell block); deleteTableRow (delete the table row containing a cell block); insertTableColumn (insert one or `columnCount` adjacent table columns next to the column containing a cell block); deleteTableColumn (delete the table column containing a cell block); splitTableCell (split a previously merged table cell).\nStructural edits: set `pageBreakBefore: true` on an insert to start it on a new page; set `styleId` on an insert or replaceBlock to apply a paragraph style such as a clause heading. Inserts also accept direct `alignment` and `spacing`, with null restoring style inheritance. Never emit directive markers or markdown syntax as paragraph text.\nSignature blocks: use insertSignatureTable with `parties`, naming each party once and listing everyone who signs for it under its `signatories`; never draw one out of paragraphs.\nThis surface cannot change run formatting (fonts, bold/italic/underline, size, or colour); do not promise run-formatting changes.\nLimits: at most 200 operations per call (batch larger edits across calls); each text field at most 100,000 characters.\nEvery operation must set `severity` (low, medium, or high) and a short `area` label; the review queue sorts and groups by them.\nAn insert with `hardPageBreak` still needs `text`, set to \"\".",
+    "inputSchema": {
+      "type": "object",
+      "required": ["operations"],
+      "additionalProperties": false,
+      "properties": {
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "replaceInBlock",
+                  "insertAfterBlock",
+                  "insertBeforeBlock",
+                  "replaceBlock",
+                  "deleteBlock",
+                  "commentOnBlock",
+                  "insertSignatureTable",
+                  "insertTableRow",
+                  "deleteTableRow",
+                  "insertTableColumn",
+                  "deleteTableColumn",
+                  "splitTableCell"
+                ],
+                "type": "string",
+                "description": "The kind of edit: replaceInBlock (replace an exact text match inside one block (`find` -> `replace`)); insertAfterBlock (insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing); insertBeforeBlock (insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing); replaceBlock (replace one block's entire text); deleteBlock (delete one block); commentOnBlock (attach a comment to one block, optionally quoting text within it); insertSignatureTable (insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory); insertTableRow (insert a table row next to the row containing a cell block); deleteTableRow (delete the table row containing a cell block); insertTableColumn (insert one or `columnCount` adjacent table columns next to the column containing a cell block); deleteTableColumn (delete the table column containing a cell block); splitTableCell (split a previously merged table cell)."
+              },
+              "id": {
+                "type": "string",
+                "description": "Optional caller-supplied operation id, echoed back in `applied` / `queued` / `skipped`. Generated when omitted. An id names one operation for the whole document: resending an operation that already landed (a retry) changes nothing and lists it under `replayed`; reusing an id for a different operation fails the call."
+              },
+              "blockId": {
+                "type": "string",
+                "description": "The block to edit, from `read_document` or `find_text`."
+              },
+              "severity": {
+                "enum": ["low", "medium", "high"],
+                "type": "string",
+                "description": "Review severity of this edit, used to sort a review queue."
+              },
+              "area": {
+                "type": "string",
+                "description": "Short review area label (e.g. \"Payment terms\"), used to group a review queue."
+              },
+              "precondition": {
+                "type": "object",
+                "properties": {
+                  "blockContentHash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{32}$",
+                    "description": "The target block's content hash from a prior document read: 32 lowercase hexadecimal digits covering its text, images, fields, note references, comments and bookmarks."
+                  }
+                },
+                "required": ["blockContentHash"],
+                "additionalProperties": false,
+                "description": "Guard against editing a block that changed since you read it: echo the `blockContentHash` returned for this block by read_document / read_section / find_text, or by an earlier suggest_changes result. Required for `replaceBlock`, `deleteBlock`, `mergeBlockWithNext`; optional elsewhere. The operation is skipped (reason `preconditionFailed`) unless the block's current content hash still matches."
+              },
+              "columnCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 63,
+                "description": "For column insertion, how many adjacent columns to insert (default 1); they are one change, accepted or rejected together."
+              },
+              "find": {
+                "type": "string",
+                "description": "Required for `replaceInBlock`: the exact text to find within the block, up to 100,000 characters. Without an exact match, a space also matches a no-break space."
+              },
+              "replace": {
+                "type": "string",
+                "description": "Required for `replaceInBlock` and `replaceRange`: replacement text, up to 100,000 characters."
+              },
+              "text": {
+                "type": "string",
+                "description": "Required for `insertAfterBlock` / `insertBeforeBlock` / `replaceBlock`: the text to insert or replace the block with, up to 100,000 characters."
+              },
+              "quote": {
+                "type": "string",
+                "description": "For `commentOnBlock`: optional exact text within the block the comment is about, up to 100,000 characters."
+              },
+              "styleId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Paragraph style id; it must name a paragraph style the document defines, or the operation skips with `missingStyle`. null clears the direct style."
+                  },
+                  {
+                    "type": "null",
+                    "description": "Paragraph style id; it must name a paragraph style the document defines, or the operation skips with `missingStyle`. null clears the direct style."
+                  }
+                ]
+              },
+              "outlineLevel": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": ["heading"],
+                        "type": "string"
+                      },
+                      "level": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8
+                      }
+                    },
+                    "required": ["kind", "level"],
+                    "additionalProperties": false,
+                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": ["bodyText"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": false,
+                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide."
+                  },
+                  {
+                    "type": "null",
+                    "description": "Direct outline level (`w:outlineLvl`): a heading level from 0 (top) to 8, or body text. null removes it and lets the paragraph style decide."
+                  }
+                ]
+              },
+              "pageBreakBefore": {
+                "type": "boolean",
+                "description": "For inserts: start the inserted paragraph on a new page."
+              },
+              "inheritFormatting": {
+                "type": "boolean",
+                "description": "For inserts: inherit the anchor block's formatting for the inserted paragraph."
+              },
+              "alignment": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "start",
+                      "center",
+                      "end",
+                      "both",
+                      "mediumKashida",
+                      "distribute",
+                      "numTab",
+                      "highKashida",
+                      "lowKashida",
+                      "thaiDistribute",
+                      "left",
+                      "right"
+                    ],
+                    "type": "string",
+                    "description": "For inserts: direct paragraph alignment; null restores style inheritance."
+                  },
+                  {
+                    "type": "null",
+                    "description": "For inserts: direct paragraph alignment; null restores style inheritance."
+                  }
+                ]
+              },
+              "spacing": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "spaceBefore": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "Non-negative space before, in twips."
+                      },
+                      "spaceAfter": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "Non-negative space after, in twips."
+                      },
+                      "lineSpacing": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991,
+                        "description": "Signed line spacing: 240ths of a line with the auto rule, otherwise twips."
+                      },
+                      "lineSpacingRule": {
+                        "enum": ["auto", "exact", "atLeast"],
+                        "type": "string",
+                        "description": "How `lineSpacing` is interpreted."
+                      },
+                      "beforeAutospacing": {
+                        "type": "boolean",
+                        "description": "Whether the application determines spacing before automatically."
+                      },
+                      "afterAutospacing": {
+                        "type": "boolean",
+                        "description": "Whether the application determines spacing after automatically."
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "description": "Complete direct paragraph spacing (`w:spacing`); omitted attributes stay absent, while zero and false remain explicit. Null removes the direct spacing child and restores style inheritance."
+                  },
+                  {
+                    "type": "null",
+                    "description": "Complete direct paragraph spacing (`w:spacing`); omitted attributes stay absent, while zero and false remain explicit. Null removes the direct spacing child and restores style inheritance."
+                  }
+                ]
+              },
+              "indentation": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "indentLeft": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "indentRight": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "indentFirstLine": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "hangingIndent": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "description": "Complete direct paragraph indentation (`w:ind`); null removes the direct child and restores style inheritance."
+                  },
+                  {
+                    "type": "null",
+                    "description": "Complete direct paragraph indentation (`w:ind`); null removes the direct child and restores style inheritance."
+                  }
+                ]
+              },
+              "textFormat": {
+                "enum": ["markdown"],
+                "type": "string",
+                "description": "Parse text as Markdown paragraphs, headings, or a standalone flat list. For insertTable, supply one plain Markdown table without rows. Use without insertion formatting fields, moveId, or a comment."
+              },
+              "lineBreakMode": {
+                "enum": ["paragraph", "inline"],
+                "type": "string",
+                "description": "For inserts: interpret line breaks as paragraph boundaries (default) or inline breaks."
+              },
+              "formattingScope": {
+                "enum": ["firstParagraph", "allParagraphs"],
+                "type": "string",
+                "description": "For inserts: which paragraphs split from `text` get the operation's paragraph formatting. `firstParagraph` (default) formats only the first; `allParagraphs` formats every paragraph alike, for several list items in one operation."
+              },
+              "tablePlacement": {
+                "enum": ["inCell", "besideTable"],
+                "type": "string",
+                "description": "For inserts anchored in a table cell: `inCell` (default) puts the paragraph in that cell, beside the anchor; `besideTable` puts it beside the outermost table, the way to add a paragraph before a table that starts the document."
+              },
+              "numbering": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": ["none"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": ["inherit"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": ["levelOnly"],
+                        "type": "string"
+                      },
+                      "ilvl": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8
+                      }
+                    },
+                    "required": ["kind", "ilvl"],
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": ["reference"],
+                        "type": "string"
+                      },
+                      "numId": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "ilvl": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8
+                      }
+                    },
+                    "required": ["kind", "numId"],
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": ["newList"],
+                        "type": "string"
+                      },
+                      "format": {
+                        "enum": ["bullet", "numbered"],
+                        "type": "string"
+                      },
+                      "level": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8
+                      },
+                      "numFmt": {
+                        "enum": [
+                          "decimal",
+                          "upperRoman",
+                          "lowerRoman",
+                          "upperLetter",
+                          "lowerLetter",
+                          "ordinal",
+                          "cardinalText",
+                          "ordinalText",
+                          "hex",
+                          "chicago",
+                          "ideographDigital",
+                          "japaneseCounting",
+                          "aiueo",
+                          "iroha",
+                          "decimalFullWidth",
+                          "decimalHalfWidth",
+                          "japaneseLegal",
+                          "japaneseDigitalTenThousand",
+                          "decimalEnclosedCircle",
+                          "decimalFullWidth2",
+                          "aiueoFullWidth",
+                          "irohaFullWidth",
+                          "decimalZero",
+                          "bullet",
+                          "ganada",
+                          "chosung",
+                          "decimalEnclosedFullstop",
+                          "decimalEnclosedParen",
+                          "decimalEnclosedCircleChinese",
+                          "ideographEnclosedCircle",
+                          "ideographTraditional",
+                          "ideographZodiac",
+                          "ideographZodiacTraditional",
+                          "taiwaneseCounting",
+                          "ideographLegalTraditional",
+                          "taiwaneseCountingThousand",
+                          "taiwaneseDigital",
+                          "chineseCounting",
+                          "chineseLegalSimplified",
+                          "chineseCountingThousand",
+                          "koreanDigital",
+                          "koreanCounting",
+                          "koreanLegal",
+                          "koreanDigital2",
+                          "vietnameseCounting",
+                          "russianLower",
+                          "russianUpper",
+                          "none",
+                          "numberInDash",
+                          "hebrew1",
+                          "hebrew2",
+                          "arabicAlpha",
+                          "arabicAbjad",
+                          "hindiVowels",
+                          "hindiConsonants",
+                          "hindiNumbers",
+                          "hindiCounting",
+                          "thaiLetters",
+                          "thaiNumbers",
+                          "thaiCounting",
+                          "bahtText",
+                          "dollarText"
+                        ],
+                        "type": "string"
+                      },
+                      "lvlText": {
+                        "type": "string"
+                      },
+                      "start": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["kind", "format"],
+                    "additionalProperties": false,
+                    "description": "A paragraph numbering request: `none` cancels numbering, `inherit` removes the direct numbering reference, `levelOnly` sets only `w:ilvl`, `reference` selects a defined numbering instance with an optional level override, and `newList` starts a list with the requested template and optional numbering format, label text, and start value at the selected level."
+                  }
+                ]
+              },
+              "hardPageBreak": {
+                "type": "object",
+                "properties": {
+                  "clear": {
+                    "enum": ["none", "left", "right", "all"],
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "description": "Insert an empty hard page-break run; it cannot be combined with text, pageBreakBefore, or lineBreakMode."
+              },
+              "preserveFormatting": {
+                "type": "boolean",
+                "description": "For `replaceBlock`: keep the block's existing formatting for the replacement text."
+              },
+              "position": {
+                "enum": ["after", "before"],
+                "type": "string",
+                "description": "For row, column, or signature-table insertion, place the new structure after the anchor (default) or before it."
+              },
+              "parties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Party name (rendered bold)."
+                    },
+                    "signatories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "description": "Name of the person signing."
+                          },
+                          "title": {
+                            "type": "string",
+                            "description": "Their role or title (rendered in italics)."
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false
+                      },
+                      "description": "The people signing for this party, one signing line each, in order. Empty leaves one blank line to sign by hand."
+                    }
+                  },
+                  "required": ["name", "signatories"],
+                  "additionalProperties": false
+                },
+                "description": "For `insertSignatureTable`: the signing parties, one table cell per party. Name each party once and list everyone signing for it under its `signatories`."
+              },
+              "cellTexts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "description": "For row or column insertion, initial text for new physical cells in reading order (row by row, left to right), up to 100,000 characters per cell."
+              },
+              "moveId": {
+                "type": "string",
+                "description": "Links one `deleteBlock` to one insertion as a single relocation, written as `w:moveFrom` / `w:moveTo`. An id that does not name exactly one of each applies as an ordinary deletion and insertion."
+              },
+              "comment": {
+                "type": "string",
+                "description": "Optional comment explaining this edit, attached to the affected text, up to 100,000 characters. Required for comment operations."
+              }
+            },
+            "required": ["type", "severity", "area"],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 200,
+          "description": "The edits to propose, applied in order. At most 200 per call."
+        }
+      }
+    },
+    "outputSchema": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "examples": [
+                "waiting_for_review",
+                "partly_waiting_for_review",
+                "nothing_placed"
+              ],
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "editor": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "required": ["status", "message", "editor"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "applied": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "resultOmitted": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "reason": {
+              "examples": ["result_too_large"],
+              "type": "string"
+            }
+          },
+          "required": ["applied", "resultOmitted", "reason"]
+        }
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Suggest changes",
+      "destructiveHint": false,
+      "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false
     }
@@ -16579,7 +17248,7 @@
         "reassign_to": {
           "type": "string",
           "minLength": 1,
-          "description": "Reassign work to this member; omit to unassign"
+          "description": "Takes over work, needs access; omit to unassign"
         },
         "confirm": {
           "type": "boolean",

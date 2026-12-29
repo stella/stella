@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { DECISION_HEADNOTE_TRUNCATION_MARK } from "@stll/api-contract/case-law-text-field";
 import {
@@ -22,8 +22,8 @@ const headnoteTextArbitrary = fc.oneof(
 );
 
 describe("headnote text fits one row", () => {
-  test("never exceeds the budget and never carries stray whitespace", () => {
-    assertProperty(
+  test("never exceeds the budget and never carries stray whitespace", async () => {
+    await assertProperty(
       "never exceeds the budget and never carries stray whitespace",
       fc.property(headnoteTextArbitrary, (raw) => {
         const headnote = normalizeDecisionHeadnote(raw);
@@ -105,8 +105,8 @@ describe("headnote text fits one row", () => {
     );
   });
 
-  test("the preview is the whole line's own opening", () => {
-    assertProperty(
+  test("the preview is the whole line's own opening", async () => {
+    await assertProperty(
       "the preview is the whole line's own opening",
       fc.property(headnoteTextArbitrary, (raw) => {
         const whole = collapseDecisionHeadnote(raw);
@@ -141,10 +141,10 @@ describe("headnote text fits one row", () => {
 });
 
 describe("headnote cuts are explicit word-boundary decisions", () => {
-  test("preserves short text and cuts arbitrary long text only between segments", () => {
+  test("preserves short text and cuts arbitrary long text only between segments", async () => {
     const segmenter = new Intl.Segmenter("und", { granularity: "word" });
 
-    assertProperty(
+    await assertProperty(
       "preserves short text and cuts arbitrary long text only between segments",
       fc.property(headnoteTextArbitrary, (text) => {
         const headnote = truncateDecisionHeadnote(text);

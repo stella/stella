@@ -21,6 +21,7 @@ import {
 // The reply loads this on its first use, outside the model's schedule.
 import "@stll/chat/html-to-markdown";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { createChatCommandClient } from "@/features/chat/chat-fetch";
 import type { ChatCommandClient } from "@/features/chat/chat-fetch";
@@ -522,7 +523,7 @@ const createRuntime = ({
     commands,
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: null,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
     initialMessages,
     onError: () => undefined,

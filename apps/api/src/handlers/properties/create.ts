@@ -22,6 +22,7 @@ import { CREATE_PROPERTY_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/tabl
 
 const config = {
   effect: "write",
+  idempotency: { type: "replay" },
   contract: "patch",
   description:
     "Add one property (a column) to a matter: its name, value type, and " +

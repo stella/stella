@@ -25,6 +25,7 @@ import {
   deriveCorpusIndexProjectionDescriptor,
   type LegislationV2ProjectionInput,
 } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
+import { corpusProjectionDesiredStateHolds } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 
 const REVISION = toSafeId<"corpusIndexProjectionIntent">(
@@ -271,11 +272,11 @@ const FROZEN_CONTRACTS = {
       "01ad7f4e57a505dc5c8ac558fd98e40f5a7193251b0796d9719f2067c289fbe2",
   },
   case_law_v13: {
-    groups: "60fabac78a4ddcb771e1116f33c90ea6db280bee70809b4ffb025a2151006b6b",
+    groups: "7812b58250b8a0843e24913f51266bc7456e191a3b66960868f8b7684a7481af",
     fingerprints:
-      "9244eeee0c191c7f122fb167dd1d5d27a453ee1829424ed9fc0349e442ac17fd",
+      "1911701b4541c7c37eccc7c9a8ff3da2f5b269b303959af03578f0dc31820de8",
     documents:
-      "325a8135695fbfd227a79af8093a5f281b0d5f200c95e6205615db9561e1bdd1",
+      "99909050875e65ae4242e59c092e60b93481cef8b44981341a9deeffb4ab026d",
   },
   legislation_v2: {
     groups: "42013b5f1ae0430d68165adf80e2094e438916f75ded71661bdaca7094180384",
@@ -353,4 +354,20 @@ test("the sampled decision of a group that reads its keys carries them on every 
       ]),
     );
   }
+});
+
+test("v11 keeps the deployed desired state", () => {
+  const descriptor = deriveCorpusIndexProjectionDescriptor(
+    CORPUS_INDEX_MANIFESTS.case_law_v11,
+    decisionOf("CZE"),
+  );
+  const deployed = {
+    desiredEpoch: 1n,
+    desiredAction: "upsert",
+    desiredFingerprint:
+      "fde9508418359568b3b1b1384c5e313c97dc9125134bd819bc6afaef7b42142b",
+    desiredIndexId: "case_law_v11_cze",
+  } as const;
+  const holds = corpusProjectionDesiredStateHolds(deployed, 1n, descriptor);
+  expect(holds).toBe(true);
 });

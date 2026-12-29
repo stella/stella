@@ -29,14 +29,17 @@ import {
 import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
 import { rememberProviderProof } from "@/api/lib/auth/address-proof";
+import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import { classifyEntraIssuer } from "@/api/lib/auth/microsoft-identity";
 import { grantsProfileRead } from "@/api/lib/auth/microsoft365/capabilities";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isOrganizationVerifiedDomain } from "@/api/lib/db/sso-management";
 import { parseSsoOidcConfig } from "@/api/lib/db/sso-provider-config";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
+import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
@@ -192,7 +195,7 @@ export const isResolvedSsoSignIn = async (
   return verified !== undefined && verified.providerId === providerId;
 };
 
-/** The domains, comma-separated in the provider row, it may create accounts for. */
+/** The domains, comma-separated in the provider row, the provider signs in for. */
 const providerDomains = (domainList: string): ReadonlySet<string> =>
   new Set(
     domainList
@@ -204,9 +207,9 @@ const providerDomains = (domainList: string): ReadonlySet<string> =>
 /**
  * Decides who an SSO sign-in is. An identity already bound to this provider
  * (provider id and subject) signs in as its account. Otherwise it may only
- * create a new account: never link one that exists, which waits for domain
- * verification, and only for an address the provider verified in one of the
- * provider's domains.
+ * create a new account: never link one that exists, and only for an address
+ * the provider verified, in one of the provider's domains that its
+ * organization holds as verified when the callback's transaction reads it.
  */
 const resolveSsoUser = async (
   input: SSOUserResolutionInput,
@@ -267,6 +270,7 @@ const resolveSsoUser = async (
   let photoSource: AuthenticatedProvider["photoSource"] = "none";
   if (bound === null) {
     const provider = await database.findOne<{
+      organizationId: string | null;
       domain: string;
       oidcConfig: string | null;
     }>({
@@ -275,10 +279,17 @@ const resolveSsoUser = async (
         { field: "id", value: source.recordId },
         { field: "providerId", value: input.providerId },
       ],
-      select: ["domain", "oidcConfig"],
+      select: ["organizationId", "domain", "oidcConfig"],
     });
     const domain = email.slice(email.lastIndexOf("@") + 1);
-    if (provider === null || !providerDomains(provider.domain).has(domain)) {
+    if (
+      typeof provider?.organizationId !== "string" ||
+      !providerDomains(provider.domain).has(domain) ||
+      !(await isOrganizationVerifiedDomain(requireAuthAdapterTransaction(), {
+        organizationId: brandPersistedOrganizationId(provider.organizationId),
+        domain,
+      }))
+    ) {
       return reject(SSO_REJECTION_CODE.emailDomainNotAllowed);
     }
     const existing = await database.findOne<{ id: string }>({

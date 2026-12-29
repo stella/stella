@@ -425,9 +425,9 @@ describe("SSE fan-out during a Valkey outage", () => {
   });
 });
 
-test(
-  "authenticated tenant and public reads fail closed during a real store outage",
-  async () => {
+test.each(["tenant", "public", "both"] as const)(
+  "authenticated %s reads fail closed during a real store outage",
+  async (readClass) => {
     const policy = {
       windowMs: 701,
       maxEntries: 7,
@@ -435,20 +435,17 @@ test(
       public: { organizationBytes: 61, userBytes: 37 },
     };
     try {
-      for (const readClass of ["tenant", "public", "both"] as const) {
-        const outcome = await chargeMcpReadBytes({
-          organizationId: toSafeId<"organization">("outage_read_org"),
-          userId: toSafeId<"user">("outage_read_user"),
-          bytes: 11,
-          readClass,
-          enabled: true,
-          policy,
-        });
-        expect(Result.isError(outcome)).toBe(true);
-        if (Result.isError(outcome)) {
-          expect(outcome.error.code).toBe("limiter_store_unavailable");
-        }
-        closeMcpReadFenceRedis();
+      const outcome = await chargeMcpReadBytes({
+        organizationId: toSafeId<"organization">("outage_read_org"),
+        userId: toSafeId<"user">("outage_read_user"),
+        bytes: 11,
+        readClass,
+        enabled: true,
+        policy,
+      });
+      expect(Result.isError(outcome)).toBe(true);
+      if (Result.isError(outcome)) {
+        expect(outcome.error.code).toBe("limiter_store_unavailable");
       }
     } finally {
       closeMcpReadFenceRedis();

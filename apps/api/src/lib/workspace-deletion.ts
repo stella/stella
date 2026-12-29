@@ -8,12 +8,13 @@ import {
 
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
-import { documentProcessingRuns, flowRuns, workspaces } from "@/api/db/schema";
+import { documentProcessingRuns, workspaces } from "@/api/db/schema";
 import { captureError, createErrorCapture } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  lockChatThreadsBeforeMatterOnTx,
   lockMatterAccessAssignments,
   lockMemberAccessRow,
   lockOrganizationObjectIntentsForLifecycle,
@@ -21,12 +22,15 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { transactionResult } from "@/api/lib/db/transaction-abort";
+import { endRunsWithoutMattersSoon } from "@/api/lib/desktop-runner/access-ended";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
+  chatsOfDeletedMatter,
   completeWorkspaceDeletion,
   WorkspaceBillingHistoryError,
   workspaceRetainsBillingHistory,
@@ -46,7 +50,8 @@ import {
   sealMattersForDeletion,
 } from "@/api/lib/workspaces/status-transition";
 
-const WORKSPACE_DELETION_DEADLOCK_RETRIES = 2;
+/** After a deadlock, or a chat of the matter that was being written. */
+const WORKSPACE_DELETION_RETRIES = 2;
 
 export type WorkspaceDeletionDatabase = {
   transaction: <TResult>(
@@ -192,6 +197,16 @@ export const executeAuthorizedWorkspaceDeletion = async (
             return Result.ok({ status: "not-authorized" } as const);
           }
 
+          // Before the matter's row, as every writer of a chat takes them.
+          const chats = await chatsOfDeletedMatter({
+            organizationId,
+            tx,
+            workspaceId,
+          });
+          await lockChatThreadsBeforeMatterOnTx({
+            threadIds: chats.map(({ id }) => id),
+            tx,
+          });
           await lockWorkspaceLifecycle(tx, workspaceId);
           const closing = await lockMattersForSealing({
             tx,
@@ -249,8 +264,7 @@ export const executeAuthorizedWorkspaceDeletion = async (
             return Result.ok({ status: "workspace-unavailable" } as const);
           }
 
-          // A running OCR run or AI flow may still write into the matter; one
-          // statement finds either.
+          // A running OCR run may still write into the matter.
           const runningWork = await tx
             .select({ running: sql<number>`1`.as("running") })
             .from(documentProcessingRuns)
@@ -259,17 +273,6 @@ export const executeAuthorizedWorkspaceDeletion = async (
                 eq(documentProcessingRuns.workspaceId, workspaceId),
                 eq(documentProcessingRuns.status, "running"),
               ),
-            )
-            .unionAll(
-              tx
-                .select({ running: sql<number>`1`.as("running") })
-                .from(flowRuns)
-                .where(
-                  and(
-                    eq(flowRuns.workspaceId, workspaceId),
-                    eq(flowRuns.status, "running"),
-                  ),
-                ),
             )
             .limit(1);
           if (runningWork.length > 0) {
@@ -316,8 +319,9 @@ export const executeAuthorizedWorkspaceDeletion = async (
       );
     } catch (error) {
       if (
-        getPgErrorCode(error) === PG_ERROR.DEADLOCK_DETECTED &&
-        attempt < WORKSPACE_DELETION_DEADLOCK_RETRIES
+        (getPgErrorCode(error) === PG_ERROR.DEADLOCK_DETECTED ||
+          (HandlerError.is(error) && error.retryable === true)) &&
+        attempt < WORKSPACE_DELETION_RETRIES
       ) {
         return await runTransaction(attempt + 1);
       }
@@ -363,12 +367,18 @@ export const executeAuthorizedWorkspaceDeletion = async (
 
 /**
  * The request entry point: binds the owner connection and the post-commit
- * search flush once, so the command above keeps both as required inputs.
+ * search flush once, so the command above keeps both as required inputs, and
+ * ends the runs on members' computers that hold the deleted matter.
  */
 export const executeAuthorizedWorkspaceDeletionWithRoot = async (
   options: ExecuteAuthorizedWorkspaceDeletionOptions,
-) =>
-  await executeAuthorizedWorkspaceDeletion(options, {
+) => {
+  const outcome = await executeAuthorizedWorkspaceDeletion(options, {
     database: rootDb,
     flushWorkspaceSearchRepairs,
   });
+  if (outcome.isOk() && outcome.value.status === "deleted") {
+    endRunsWithoutMattersSoon({ organizationId: options.organizationId });
+  }
+  return outcome;
+};

@@ -4,10 +4,13 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { getColumns, getTableName } from "drizzle-orm";
 import type { Column, InferInsertModel } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
+import path from "node:path";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { defaultConfig } from "@stll/db-load-gate/health";
 import { rejectionCause } from "@stll/errors/rejection-cause";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { systemClock } from "@stll/test-kit";
 
 import {
@@ -20,6 +23,8 @@ import {
   caseLawIndexJobs,
   caseLawMatterLinks,
   caseLawReconciliationItems,
+  caseLawRereadItems,
+  caseLawRereadRuns,
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
@@ -50,10 +55,13 @@ import {
   LIBRARY_USAGE_ORGANIZATION_KEYS,
 } from "./library-usage-org-keys";
 import { DEFAULT_LOCK_RETRY_RUNTIME } from "./lock-retry-ladder";
+import { runMigrationsUntilSettled } from "./migration-runner";
 import {
   createUngatedTableGateForTests,
+  OnlineConstraintViolatedError,
   validateConstraint,
 } from "./online-ddl";
+import type { OnlineIndexGateOptions } from "./online-index-gate";
 import type {
   OnlineMigrationConnection,
   OnlineRepair,
@@ -61,8 +69,10 @@ import type {
 import {
   ONLINE_CONSTRAINT_VALIDATIONS,
   ONLINE_MIGRATION_REPAIRS,
+  runOnlineMigrations,
 } from "./online-migrations";
 import unseeded from "./online-repairs-unseeded.json";
+import { ONLINE_UNIQUE_INDEX_NAMES } from "./online-unique-indexes";
 import { INGESTION_ROLE_NAME } from "./role-names";
 import { terminateReserved } from "./sql-close";
 
@@ -88,6 +98,8 @@ const FIXTURE_SESSION = `INSERT INTO "session" (id, token, user_id, expires_at, 
 const FIXTURE_CHAT_THREAD = `INSERT INTO chat_threads (id, user_id, title, organization_id) VALUES ('${ID}', 'user', 'Thread', 'org')`;
 /** A current-format message on the fixture thread. */
 const FIXTURE_CHAT_MESSAGE = `INSERT INTO chat_messages (id, thread_id, user_id, role, content) VALUES ('${ID_2}', '${ID}', 'user', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb)`;
+/** A comment on the fixture message. */
+const FIXTURE_THREAD_COMMENT = `INSERT INTO comments (id, thread_id, message_id, author_id, body, entity_feature_gate) VALUES ('${ID_3}', '${ID}', '${ID_2}', 'user', 'Checked', 'open')`;
 const FIXTURE_CASE_LAW_SOURCE = `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`;
 /** A decision of the fixture source. */
 const FIXTURE_CASE_LAW_DECISION = `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`;
@@ -128,7 +140,9 @@ const SHAREPOINT_CREATE_ATTEMPT_INSERT = `INSERT INTO sharepoint_push_attempts (
 /** An uploaded certified email; its source entity is the fixture entity. */
 const CORRESPONDENCE_PEC = `INSERT INTO correspondence (id, organization_id, workspace_id, direction, channel, source, source_entity_id, original_signature, certified_email_envelope, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'in', 'pec', 'upload', '${ENTITY_ID}', '{"status":"unverified"}', '{"system":"pec"}', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'open')`;
 /** A chat turn its owner handed over, waiting for another task to adopt it. */
-const HANDED_OVER_CHAT_TURN = `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, status, assistant_message_id, lease_expires_at) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 'handed-over', '${ENTITY_ID}', now() + interval '90 seconds')`;
+const HANDED_OVER_CHAT_TURN = `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, ordinal, status, assistant_message_id, lease_expires_at) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 1, 'handed-over', '${ENTITY_ID}', now() + interval '90 seconds')`;
+/** A queued message that waited an hour for its sender's computer. */
+const WAITED_QUEUED_MESSAGE = `INSERT INTO chat_queued_messages (id, organization_id, user_id, thread_id, position, request, computer_wait_started_at, computer_wait_ended_at) VALUES ('${ID}', 'org', 'user', '${ID_2}', 1, '{}', now() - interval '1 hour', now())`;
 const EXTERNAL_REF_COLUMNS =
   "external_source, external_id, external_change_key, imported_at";
 const EXTERNAL_REF_VALUES = "'fixture', 'external-1', 'change-1', now()";
@@ -568,10 +582,7 @@ const skillBindingNoRowSeed = (constraint: string): NoRowSeed => ({
       async (scoped) => await snapshotRows(scoped, ["agent_skills"]),
     ),
   seed: async (client) => {
-    await exec(client, [
-      "INSERT INTO organization (id, name, slug, created_at) VALUES ('org', 'Org', 'org', now())",
-      `INSERT INTO "user" (id, name, email) VALUES ('user', 'User', 'user@example.invalid')`,
-    ]);
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
     await invalidateConstraint(client, "agent_skills", constraint, async () => {
       await withFixtureAuthor(client, async (scoped) => {
         await scoped.unsafe(
@@ -624,7 +635,7 @@ const libraryUsageOrganizationKeySeed = (
   snapshot: async (client) =>
     await snapshotRows(client, ["library_usage_items"]),
   seed: async (client) => {
-    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
     await writeItem(client);
     await exec(client, [
       `INSERT INTO library_usage_items (organization_id, item_kind, item_id, ${column}) VALUES ('org', '${itemKind}', '${ID}', '${ID}')`,
@@ -713,6 +724,29 @@ const libraryLastEditorReferenceSeed = (table: LibraryTableName) =>
   );
 
 const LIBRARY_LAST_EDITOR_SEEDS = {
+  clauses_body_updated_by_user_id_fk: noRowSeed(
+    "clauses",
+    "clauses_body_updated_by_user_id_fk",
+    LIBRARY_ITEM_INSERTS.clauses,
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+      },
+    },
+  ),
+  clause_versions_body_updated_by_user_id_fk: noRowSeed(
+    "clause_versions",
+    "clause_versions_body_updated_by_user_id_fk",
+    `INSERT INTO clause_versions (id, organization_id, clause_id, version, body) VALUES ('${ID}', 'org', '${ID}', 1, '[]'::jsonb)`,
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await withoutFixtureGuards(client, ["clauses"], async () => {
+          await client.unsafe(LIBRARY_ITEM_INSERTS.clauses);
+        });
+      },
+    },
+  ),
   "library-last-editor-templates": libraryLastEditorSeed("templates"),
   "library-last-editor-clauses": libraryLastEditorSeed("clauses"),
   "library-last-editor-style-sets": libraryLastEditorSeed("style_sets"),
@@ -1117,7 +1151,11 @@ const proposalSeed = (constraint: string) =>
     {
       scoped: true,
       parents: async (client) => {
-        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await exec(client, [
+          FIXTURE_ORGANIZATION,
+          FIXTURE_USER,
+          FIXTURE_MEMBER,
+        ]);
         await withFixtureAuthor(client, async (scoped) => {
           await scoped.unsafe(LIBRARY_ITEM_INSERTS.agent_skills);
         });
@@ -1169,6 +1207,11 @@ const SEEDS = {
     "agent_skill_proposals_law_signal_fk",
   ),
 
+  signal_events_type_check: noRowSeed(
+    "signal_events",
+    "signal_events_type_check",
+    `INSERT INTO signal_events (id, organization_id, signal_id, type) VALUES ('${ID_2}', 'org', '${ID}', 'reopened')`,
+  ),
   signals_kind_check: signalSeed("signals_kind_check"),
   signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
   "agent-skill-default-grants": {
@@ -1179,9 +1222,11 @@ const SEEDS = {
     ),
     seed: async (client) => {
       await seedTeamSkill(client);
-      await client.unsafe(
+      // Defaults are owed only while no policy lets anybody take a grant away.
+      await exec(client, [
+        "DROP POLICY skill_grant_delete ON agent_skill_grants",
         `DELETE FROM agent_skill_grants WHERE skill_id = '${ID}'`,
-      );
+      ]);
     },
     writerLock: { id: ID, table: "agent_skills" },
   },
@@ -1484,6 +1529,29 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "templates" },
   },
+  // A comment on a list item a writer holds: the moved row leaves its table,
+  // so the writer contends for the item both tables reference.
+  "list-comments-into-comments": {
+    kind: "row-work",
+    ...repairedWhen(
+      "list-comments-into-comments",
+      "SELECT EXISTS (SELECT 1 FROM comments WHERE entity_id = $1::uuid AND body = 'Checked') AND NOT EXISTS (SELECT 1 FROM legal_list_item_comments WHERE item_entity_id = $1::uuid) AS repaired",
+    ),
+    seed: async (client) => {
+      await exec(client, [
+        FIXTURE_ORGANIZATION,
+        FIXTURE_USER,
+        FIXTURE_WORKSPACE,
+      ]);
+      await withFixtureEntity(client);
+      await exec(client, [
+        `INSERT INTO legal_lists (id, workspace_id, name, created_by) VALUES ('${ID_2}', '${WORKSPACE_ID}', 'List', 'user')`,
+        `INSERT INTO legal_list_items (entity_id, workspace_id, list_id, position, added_by) VALUES ('${ENTITY_ID}', '${WORKSPACE_ID}', '${ID_2}', 'a', 'user')`,
+        `INSERT INTO legal_list_item_comments (id, workspace_id, list_id, item_entity_id, body, author_id) VALUES ('${ID}', '${WORKSPACE_ID}', '${ID_2}', '${ENTITY_ID}', 'Checked', 'user')`,
+      ]);
+    },
+    writerLock: { id: ENTITY_ID, table: "entities" },
+  },
   // A usage row recorded before uses counted all time, its recount waiting
   // for the window to move: the carry marks it due while a writer holds it.
   "library-usage-all-time-uncounted": {
@@ -1637,6 +1705,11 @@ const SEEDS = {
     "organization_settings_sharepoint_access_policy_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
+  owed_work_kind_check: noRowSeed(
+    "owed_work",
+    "owed_work_kind_check",
+    `INSERT INTO owed_work (kind, source_id, organization_id, payload, run_at) VALUES ('task_comment_mention', '${ID}', 'org', '{}', now())`,
+  ),
   desktop_runner_runs_lost_reason_check: noRowSeed(
     "desktop_runner_runs",
     "desktop_runner_runs_lost_reason_check",
@@ -1779,6 +1852,7 @@ const SEEDS = {
   agent_skills_bound_client_fk: skillBindingNoRowSeed(
     "agent_skills_bound_client_fk",
   ),
+  agent_skills_icon_check: skillBindingNoRowSeed("agent_skills_icon_check"),
   agent_skills_publication_check: skillBindingNoRowSeed(
     "agent_skills_publication_check",
   ),
@@ -1867,6 +1941,25 @@ const SEEDS = {
       );
     },
   ),
+  "invoice-number-duplicates": {
+    kind: "row-work",
+    ...repairedWhen(
+      "invoice-number-duplicates",
+      "SELECT number_duplicate AS repaired FROM invoices WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency) VALUES ('${ID_3}', 'org', 'Example Law Office', 'EUR')`,
+        );
+      });
+      await client.unsafe(
+        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'inv-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T11:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z')`,
+      );
+    },
+    writerLock: { id: ID, table: "invoices" },
+  },
   "client-invoice-tenant-key": {
     kind: "no-row-work",
     tables: ["invoices"],
@@ -2048,6 +2141,43 @@ const SEEDS = {
       identityKey: "document:fixture",
       payload: { documentId: "fixture" },
       status: "owed",
+    },
+  ),
+  case_law_reread_items_prior_keys_match_state: typedNoRowSeed(
+    caseLawRereadItems,
+    "case_law_reread_items_prior_keys_match_state",
+    {
+      runId: toSafeId(ID_2),
+      seq: 1,
+      decisionId: toSafeId(ID_3),
+      inputDigest: "fixture-input",
+      outputDigest: "fixture-output",
+      state: "pending",
+    },
+    {
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          `INSERT INTO case_law_reread_runs (id, source_id, listed_count, parser_version) VALUES ('${ID_2}', '${ID}', 1, 1)`,
+        ]);
+      },
+    },
+  ),
+  case_law_reread_runs_status_values: typedNoRowSeed(
+    caseLawRereadRuns,
+    "case_law_reread_runs_status_values",
+    {
+      id: toSafeId(ID_2),
+      sourceId: toSafeId(ID),
+      listedCount: 0,
+      parserVersion: 1,
+      status: "stopped",
+      stopReason: "technical",
+    },
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
+      },
     },
   ),
   case_law_identifier_retry_shape: noRowSeed(
@@ -2237,12 +2367,62 @@ const SEEDS = {
   notifications_kind_check: noRowSeed(
     "notifications",
     "notifications_kind_check",
-    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture')`,
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
+  ),
+  notifications_comment_id_comments_id_fkey: noRowSeed(
+    "notifications",
+    "notifications_comment_id_comments_id_fkey",
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'announcement', '{}', 'fixture', 'open')`,
+  ),
+  case_law_analysis_failures_settings_failure_values: noRowSeed(
+    "case_law_analysis_failures",
+    "case_law_analysis_failures_settings_failure_values",
+    `INSERT INTO case_law_analysis_failures (decision_id, key_tag, input_fingerprint, code, key_source, provider, settings_failure, recorded_at) VALUES ('${ID_2}', 'fixture', 'fixture', 'provider_refused', 'organization', 'google', 'provider_billing', now())`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          FIXTURE_CASE_LAW_DECISION,
+        ]);
+      },
+    },
+  ),
+  organization_sso_pending_member_requested_through_check: noRowSeed(
+    "organization_sso_pending_member",
+    "organization_sso_pending_member_requested_through_check",
+    `INSERT INTO organization_sso_pending_member (id, organization_id, user_id, email, requested_through, reason) VALUES ('request', 'org', 'user', 'user@example.invalid', 'company_sign_in', 'admin_approval')`,
+  ),
+  comments_thread_fk: noRowSeed(
+    "comments",
+    "comments_thread_fk",
+    FIXTURE_THREAD_COMMENT,
+    {
+      parents: withFixtureMessage,
+    },
+  ),
+  comments_parent_check: noRowSeed(
+    "comments",
+    "comments_parent_check",
+    FIXTURE_THREAD_COMMENT,
+    {
+      parents: withFixtureMessage,
+    },
+  ),
+  comment_mentions_comment_id_fk: noRowSeed(
+    "comment_mentions",
+    "comment_mentions_comment_id_fk",
+    `INSERT INTO comment_mentions (id, comment_id, user_id, start, "end", entity_feature_gate) VALUES ('${ID}', '${ID_3}', 'user', 0, 4, 'open')`,
+    {
+      parents: async (client) => {
+        await withFixtureMessage(client);
+        await client.unsafe(FIXTURE_THREAD_COMMENT);
+      },
+    },
   ),
   notifications_entity_type_check: noRowSeed(
     "notifications",
     "notifications_entity_type_check",
-    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_type, entity_id) VALUES ('${ID}', 'user', 'org', 'task_assigned', '{}', 'fixture', 'task', '${ID_2}')`,
+    `INSERT INTO notifications (id, user_id, organization_id, kind, metadata, idempotency_key, entity_type, entity_id, entity_feature_gate) VALUES ('${ID}', 'user', 'org', 'task_assigned', '{}', 'fixture', 'task', '${ID_2}', 'open')`,
   ),
   "invoice-sent-at": {
     kind: "row-work",
@@ -2741,7 +2921,17 @@ const SEEDS = {
   chat_turns_interaction_values_check: noRowSeed(
     "chat_turns",
     "chat_turns_interaction_values_check",
-    `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, status, assistant_message_id, interaction_type, interaction_tool_call_id) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 'awaiting-user', '${ENTITY_ID}', 'approval', 'call')`,
+    `INSERT INTO chat_turns (id, organization_id, user_id, thread_id, user_message_id, ordinal, status, assistant_message_id, interaction_type, interaction_tool_call_id) VALUES ('${ID}', 'org', 'user', '${ID_2}', '${ID_3}', 1, 'awaiting-user', '${ENTITY_ID}', 'approval', 'call')`,
+  ),
+  chat_queued_messages_accepted_approvals_check: noRowSeed(
+    "chat_queued_messages",
+    "chat_queued_messages_accepted_approvals_check",
+    WAITED_QUEUED_MESSAGE,
+  ),
+  chat_queued_messages_computer_wait_check: noRowSeed(
+    "chat_queued_messages",
+    "chat_queued_messages_computer_wait_check",
+    WAITED_QUEUED_MESSAGE,
   ),
   chat_limit_reminders_on_reset_check: noRowSeed(
     "chat_limit_reminders",
@@ -2753,6 +2943,11 @@ const SEEDS = {
     "chat_message_rewrites",
     "chat_message_rewrites_kept_for_check",
     `INSERT INTO chat_message_rewrites (id, rewrite_id, thread_id, message_id, fate, kind, kept_for, role, content, message_created_at) VALUES ('${ID}', '${ID_2}', '${ID_3}', '${ENTITY_ID}', 'replaced', 'edit', 'legal_hold', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb, now())`,
+  ),
+  chat_turns_placed_approvals_check: noRowSeed(
+    "chat_turns",
+    "chat_turns_placed_approvals_check",
+    HANDED_OVER_CHAT_TURN,
   ),
   chat_turns_status_values_check: noRowSeed(
     "chat_turns",
@@ -3187,6 +3382,217 @@ const assertForcedRowSecurityValidationsSeeded = async () => {
     }
   });
 };
+
+/** Admits a build at once: the database and its disk report good health. */
+const HEALTHY_INDEX_GATE: OnlineIndexGateOptions = {
+  config: {
+    health: { ...defaultConfig, busyWindows: [], longTxMaxAgeMs: 3_600_000 },
+    pollMs: 1,
+    retryMs: 2,
+    maxSnapshotWaitMs: 600_000,
+    clientConnectionCheckMs: 10,
+    idleHolderMs: 3_600_000,
+    longHolderMs: 3_600_000,
+    parallelWorkers: 1,
+    maintenanceWorkMemMb: 16,
+  },
+  ebs: {
+    type: "reader",
+    read: async () => ({
+      indicator: "ebs_balance",
+      kind: "normal",
+      value: 100,
+      threshold: 70,
+      observedAt: new Date(systemClock.now()).toISOString(),
+      reason: "injected healthy metric",
+    }),
+  },
+  log: () => undefined,
+};
+
+const RECORD_INDEX =
+  ONLINE_UNIQUE_INDEX_NAMES.CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX;
+/** Built after `RECORD_INDEX`, and dropped with it to show what a stop skips. */
+const LATER_INDEX =
+  ONLINE_UNIQUE_INDEX_NAMES.CORRESPONDENCE_WS_SOURCE_ENTITY_UIDX;
+const RECORD_TABLE = "case_law_ingestion_failures";
+
+type RequiredRepairRun = {
+  owner: SQL;
+  /** One plain migrate, with every registered repair and the given one. */
+  migrate: (options: {
+    repair: OnlineRepair["repair"];
+    sleep?: (milliseconds: number) => Promise<void>;
+  }) => Promise<string>;
+  indexes: () => Promise<{ record: string | null; later: string | null }>;
+};
+
+/** Settles the record two rows name, as a repair before its index does. */
+const settleRepeatedRecord: OnlineRepair["repair"] = async (connection) => {
+  await connection.execute(
+    `UPDATE ${RECORD_TABLE} SET record_identity = NULL WHERE id = $1`,
+    [ID_3],
+  );
+  return { type: "complete" };
+};
+
+/**
+ * A database without the two indexes, as one that skipped the releases which
+ * introduced them, holding two rows of one record.
+ */
+const withRepeatedRecord = async (
+  name: string,
+  work: (run: RequiredRepairRun) => Promise<void>,
+) => {
+  await withScratch(name, async ({ openClient }) => {
+    const owner = openClient().sql;
+    await owner.unsafe(FIXTURE_CASE_LAW_SOURCE);
+    await owner.unsafe(`DROP INDEX public."${RECORD_INDEX}"`);
+    await owner.unsafe(`DROP INDEX public."${LATER_INDEX}"`);
+    await owner.unsafe(
+      `INSERT INTO ${RECORD_TABLE} (id, source_id, case_number, error_type, error_message, record_identity) VALUES ('${ID_2}', '${ID}', '1', 'fixture', 'fixture', 'record-1'), ('${ID_3}', '${ID}', '1', 'fixture', 'fixture', 'record-1')`,
+    );
+    const session = await openClient().sql.reserve();
+    const observer = await openClient().sql.reserve();
+    const reserveObserver = async () => ({
+      ...adapter(observer),
+      release: () => undefined,
+    });
+    try {
+      await work({
+        owner,
+        migrate: async ({ repair, sleep }) => {
+          const required: OnlineRepair = {
+            name: "fixture-repeated-records",
+            introducedBy: "20261003122600_fixture",
+            readCompletion: async (connection) =>
+              (
+                await connection.query(
+                  `SELECT 1 FROM ${RECORD_TABLE} WHERE record_identity IS NOT NULL GROUP BY source_id, record_identity HAVING count(*) > 1`,
+                )
+              ).length === 0
+                ? { type: "complete" }
+                : { type: "incomplete", reason: "a record has two rows" },
+            repair,
+          };
+          const { status } = await runMigrationsUntilSettled({
+            connection: session,
+            databaseUrl: databaseUrl ?? panic("DATABASE_URL required"),
+            migrationsFolder: path.resolve(import.meta.dir, "../../drizzle"),
+            ebs: { type: "disabled" },
+            reserveSchemaObserver: reserveObserver,
+            timing: { clock: systemClock.now, emit: () => undefined },
+            runOnline: async (pool, options) =>
+              await runOnlineMigrations(pool, {
+                ...options,
+                indexGate: HEALTHY_INDEX_GATE,
+                reserveObserver,
+                repairs: [...ONLINE_MIGRATION_REPAIRS, required],
+                requiredRepairs: new Map([[RECORD_INDEX, required]]),
+                log: () => undefined,
+              }),
+            sleep: sleep ?? (() => panic("This migrate never defers")),
+          });
+          return status;
+        },
+        indexes: async () =>
+          (
+            await owner<{ record: string | null; later: string | null }[]>`
+              SELECT to_regclass(${`public.${RECORD_INDEX}`})::text AS record,
+                     to_regclass(${`public.${LATER_INDEX}`})::text AS later`
+          ).at(0) ?? panic("Expected one row"),
+      });
+    } finally {
+      await session.release();
+      await observer.release();
+    }
+  });
+};
+
+describe.skipIf(!enabled)("an index that waits for a repair", () => {
+  const built = { record: RECORD_INDEX, later: LATER_INDEX };
+  const missing = { record: null, later: null };
+
+  test("one plain migrate repairs the rows and builds the index; a second one changes nothing", async () => {
+    await withRepeatedRecord(
+      "required_repair",
+      async ({ owner, migrate, indexes }) => {
+        let repairs = 0;
+        const repair: OnlineRepair["repair"] = async (...args) => {
+          repairs += 1;
+          expect(await indexes()).toEqual(missing);
+          return await settleRepeatedRecord(...args);
+        };
+        expect(await migrate({ repair })).toBe("applied");
+        expect(await indexes()).toEqual(built);
+        const readState = async () => ({
+          rows: await snapshotRows(owner, [RECORD_TABLE]),
+          index: await owner.unsafe<{ file: number }[]>(
+            `SELECT relfilenode::int AS file FROM pg_class WHERE relname = '${RECORD_INDEX}'`,
+          ),
+        });
+        const settled = await readState();
+        expect(await migrate({ repair })).toBe("applied");
+        expect(await readState()).toEqual(settled);
+        expect(repairs).toBe(1);
+      },
+    );
+  });
+
+  test("a deferred repair stops the run at the index, and the next run resumes there", async () => {
+    await withRepeatedRecord(
+      "required_repair_deferred",
+      async ({ migrate, indexes }) => {
+        let repairs = 0;
+        const sleeps: number[] = [];
+        const status = await migrate({
+          repair: async (...args) => {
+            repairs += 1;
+            return repairs === 1
+              ? { type: "deferred", step: "fixture", retryAfterMs: 7 }
+              : await settleRepeatedRecord(...args);
+          },
+          sleep: async (milliseconds) => {
+            sleeps.push(milliseconds);
+            expect(await indexes()).toEqual(missing);
+          },
+        });
+        expect(status).toBe("applied");
+        expect(sleeps).toEqual([7]);
+        expect(repairs).toBe(2);
+        expect(await indexes()).toEqual(built);
+      },
+    );
+  });
+
+  test("a blocked repair ends the run, names what to resolve, and builds no index after it", async () => {
+    await withRepeatedRecord(
+      "required_repair_blocked",
+      async ({ owner, migrate, indexes }) => {
+        const rows = await snapshotRows(owner, [RECORD_TABLE]);
+        const stopped = await rejectionOf(
+          migrate({
+            repair: async () => {
+              await Promise.resolve();
+              throw new OnlineConstraintViolatedError({
+                message: "two rows name one record; correct those rows",
+                tableName: RECORD_TABLE,
+                constraintName: "fixture",
+                blockingKey: "Key (record_identity)=(record-1)",
+                cause: undefined,
+              });
+            },
+          }),
+        );
+        expect(stopped).toMatchObject({
+          message: `Online index ${RECORD_INDEX} is not built: the repair fixture-repeated-records it needs is blocked on ${RECORD_TABLE}, Key (record_identity)=(record-1): two rows name one record; correct those rows. Resolve that, then run the migration again`,
+        });
+        expect(await indexes()).toEqual(missing);
+        expect(await snapshotRows(owner, [RECORD_TABLE])).toEqual(rows);
+      },
+    );
+  });
+});
 
 describe.skipIf(!enabled)("online repairs run beside writers", () => {
   test(

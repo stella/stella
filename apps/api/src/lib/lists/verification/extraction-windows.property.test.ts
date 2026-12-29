@@ -8,7 +8,7 @@
 
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -50,10 +50,19 @@ const WORD = fc.constantFrom(
 );
 const SEPARATOR = fc.constantFrom(" ", ". ", ".\n", "\n", "\n\n", ", ");
 
-/** Text from a few words to several pages, laid out as prose and lines. */
-const prose = fc
-  .array(fc.tuple(WORD, SEPARATOR), { minLength: 1, maxLength: 3000 })
+const phrase = fc
+  .array(fc.tuple(WORD, SEPARATOR), { minLength: 1, maxLength: 10 })
   .map((parts) => parts.map(([word, separator]) => word + separator).join(""));
+
+/** Text from a few words to several pages, laid out as prose and lines. Its
+ *  length comes from repeated phrases: a draw of thousands of words would take
+ *  minutes to shrink. */
+const prose = fc
+  .array(fc.tuple(phrase, fc.integer({ min: 1, max: 300 })), {
+    minLength: 1,
+    maxLength: 6,
+  })
+  .map((parts) => parts.map(([text, times]) => text.repeat(times)).join(""));
 
 const passages = fc
   .array(fc.tuple(prose, fc.boolean(), fc.nat(), fc.nat(), fc.boolean()), {
@@ -78,8 +87,8 @@ const passages = fc
     }),
   );
 
-test("no window is over budget, and every piece is asked about exactly once", () => {
-  assertProperty(
+test("no window is over budget, and every piece is asked about exactly once", async () => {
+  await assertProperty(
     "no window is over budget, and every piece is asked about exactly once",
     fc.property(passages, (input) => {
       const pieces = extractionPieces(input);
@@ -100,8 +109,8 @@ test("no window is over budget, and every piece is asked about exactly once", ()
   );
 });
 
-test("pieces round-trip to the passage text in whole-block offsets", () => {
-  assertProperty(
+test("pieces round-trip to the passage text in whole-block offsets", async () => {
+  await assertProperty(
     "pieces round-trip to the passage text in whole-block offsets",
     fc.property(passages, (input) => {
       const pieces = extractionPieces(input);
@@ -124,31 +133,46 @@ test("pieces round-trip to the passage text in whole-block offsets", () => {
         if (own.length === 1) {
           expect(own[0]?.id).toBe(passage.block.id);
         } else {
-          for (const piece of own) {
-            expect(piece.id.startsWith(`${passage.block.id}~`)).toBe(true);
-          }
+          expect(own.map(({ id }) => id)).toEqual(
+            own.map((_, index) => `${passage.block.id}~${String(index + 1)}`),
+          );
         }
       }
     }),
   );
 });
 
-test("context around a window is the nearest text, within its budget", () => {
-  assertProperty(
+test("context around a window is the nearest text, within its budget", async () => {
+  await assertProperty(
     "context around a window is the nearest text, within its budget",
     fc.property(passages, (input) => {
       const pieces = extractionPieces(input);
       for (const window of extractionWindows(pieces)) {
         const { before, after } = windowContext(pieces, window);
-        for (const side of [before, after]) {
-          const bytes = side.reduce(
-            (sum, piece) =>
-              sum + Buffer.byteLength(pieceLine(piece.id, piece.text)) + 1,
-            0,
-          );
-          expect(bytes).toBeLessThanOrEqual(
-            EXTRACTION_CONTEXT_TOKENS * BYTES_PER_TOKEN_ESTIMATE,
-          );
+        for (const { side, wholes } of [
+          {
+            side: before.toReversed(),
+            wholes: pieces.slice(0, window.from).toReversed(),
+          },
+          { side: after, wholes: pieces.slice(window.to) },
+        ]) {
+          const room =
+            EXTRACTION_CONTEXT_TOKENS * BYTES_PER_TOKEN_ESTIMATE -
+            side.reduce(
+              (sum, piece) =>
+                sum + Buffer.byteLength(pieceLine(piece.id, piece.text)) + 1,
+              0,
+            );
+          expect(room).toBeGreaterThanOrEqual(0);
+          // Text is left out only where not one more character fits.
+          const next = wholes[side.length];
+          if (side.at(-1)?.text !== wholes[side.length - 1]?.text) {
+            expect(room).toBeLessThan(4);
+          } else if (next) {
+            expect(room).toBeLessThan(
+              Buffer.byteLength(pieceLine(next.id, "")) + 1 + 4,
+            );
+          }
         }
         // Before: the pieces just ahead of the window, the farthest one
         // possibly cut to its end.
@@ -176,6 +200,31 @@ test("context around a window is the nearest text, within its budget", () => {
       }
     }),
   );
+});
+
+test("a passage or a pair of them splits at one byte past the budget", () => {
+  const budget = EXTRACTION_WINDOW_TOKENS * BYTES_PER_TOKEN_ESTIMATE;
+  const windowsOf = (...lengths: readonly number[]) => {
+    const pieces = extractionPieces(
+      lengths.map((length, index): VerificationPassage => {
+        const id = `b${String(index)}`;
+        const block: VerificationBlock = {
+          id,
+          text: "x".repeat(length),
+          source: { type: "docx-block", blockId: id },
+        };
+        return { block, start: 0, end: length };
+      }),
+    );
+    return { pieces: pieces.length, windows: extractionWindows(pieces).length };
+  };
+  // A piece keeps room for the longest id a split can give it.
+  const alone = budget - "[b0~000000] ".length;
+  expect(windowsOf(alone)).toEqual({ pieces: 1, windows: 1 });
+  expect(windowsOf(alone + 1)).toEqual({ pieces: 2, windows: 2 });
+  const beside = budget - "[b0] ".length - "\n[b1] ".length - 100;
+  expect(windowsOf(beside, 100)).toEqual({ pieces: 2, windows: 1 });
+  expect(windowsOf(beside + 1, 100)).toEqual({ pieces: 2, windows: 2 });
 });
 
 test("a long page is cut after a sentence or a blank line, not mid-word", () => {

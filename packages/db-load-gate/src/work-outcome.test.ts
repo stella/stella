@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -15,8 +15,8 @@ const options = fc.record({
   quarantine: fc.constantFrom("timed" as const, "untimed" as const),
 });
 
-test("backoffs double from the base, never shorter than it nor past the cap, then quarantine", () => {
-  assertProperty(
+test("backoffs double from the base, never shorter than it nor past the cap, then quarantine", async () => {
+  await assertProperty(
     "backoffs double from the base, never shorter than it nor past the cap, then quarantine",
     fc.property(
       options,
@@ -66,8 +66,8 @@ test("backoffs double from the base, never shorter than it nor past the cap, the
   );
 });
 
-test("any number of failures in a row backs off exactly the cap, never past it", () => {
-  assertProperty(
+test("any number of failures in a row backs off exactly the cap, never past it", async () => {
+  await assertProperty(
     "any number of failures in a row backs off exactly the cap, never past it",
     fc.property(
       fc.integer({ min: 1, max: 600_000 }),

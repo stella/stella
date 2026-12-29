@@ -6,12 +6,16 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { canRunAIAction } from "@stll/api-contract/organization-ai-availability";
-import type { AIActionKind } from "@stll/api-contract/organization-ai-availability";
+import type {
+  AIActionKind,
+  ComputerAIAvailability,
+} from "@stll/api-contract/organization-ai-availability";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { MenuItem } from "@stll/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
+import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { api } from "@/lib/api";
 import { roleOptions } from "@/lib/auth-queries";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -21,6 +25,7 @@ import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { optionalOrganizationSettingsOptions } from "@/queries/organization-settings";
 
 import {
@@ -35,17 +40,22 @@ import type {
   Capability,
 } from "./action-capabilities.logic";
 
+/** Whether the deployment reads scans now: a state of its workers. */
 const documentOcrAvailabilityOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: ["document-ocr-availability", organizationId],
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api["organization-settings"]["document-ocr-availability"].get({
-          fetch: { signal },
-        }),
-      ),
-    staleTime: 30_000,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["document-ocr-availability", organizationId],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["organization-settings"]["document-ocr-availability"].get({
+            fetch: { signal },
+          }),
+        ),
+      staleTime: 30_000,
+    }),
+    // Whether the deployment's OCR worker runs; no saved setting decides it.
+    { type: "independent" },
+  );
 
 const ActionCapabilitiesContext = createContext<ActionCapabilities | null>(
   null,
@@ -88,7 +98,7 @@ const useLiveActionCapabilities = (
       (capability === "translation" && (value === "ai" || value === "deepl")));
   const aiQuery = useQuery({
     ...aiAvailabilityOptions({ organizationId, userId: user?.id ?? "" }),
-    enabled: needs("ai") || needs("chat"),
+    enabled: needs("ai") || needs("chat") || needs("cloudChat"),
     retry: false,
   });
   const deeplQuery = useQuery(
@@ -132,6 +142,9 @@ const useLiveActionCapabilities = (
             canRunAIAction(items, aiActionKind),
           ),
     chat: capabilityObservation(ai, canStartChat),
+    cloudChat: capabilityObservation(ai, (items) =>
+      canRunAIAction(items, "chat.send"),
+    ),
     deepl: capabilityObservation(deepl, (items) => items.configured),
     ocr: capabilityObservation(ocr, (items) => items),
     desktop: capabilityObservation(desktop, (items) => items.type),
@@ -196,6 +209,26 @@ export const useAIActionAvailability = (
       view satisfies never;
       return panic("Unknown AI availability view");
   }
+};
+
+/**
+ * What the server knows of the member's own computers, for work it hands them
+ * itself; undefined until it is read. An action asks by its kind instead.
+ */
+export const useMemberComputer = ():
+  ComputerAIAvailability["status"] | undefined => {
+  const user = useMaybeAuthenticatedUser();
+  const view = queryView(
+    useChromeQuery({
+      ...aiAvailabilityOptions({
+        organizationId: user?.activeOrganizationId ?? "",
+        userId: user?.id ?? "",
+      }),
+      enabled: user !== null,
+    }),
+  );
+  useQueryViewError(view, "useMemberComputer:query");
+  return view.type === "items" ? view.items.computer.status : undefined;
 };
 
 /**

@@ -134,7 +134,7 @@ const DevicePrivacySwitches = ({
 
   return (
     <View className="gap-1.5">
-      <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
+      <View className="border-border bg-background overflow-hidden rounded-xl border">
         {biometricsAvailable ? (
           <View className="border-border/60 min-h-14 flex-row items-center gap-3 border-b px-4 py-3">
             <View className="flex-1 gap-0.5">

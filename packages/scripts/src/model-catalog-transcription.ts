@@ -41,12 +41,17 @@ export const REVIEWED_UNOFFERED_TRANSCRIPTION_MODELS: Readonly<
     "2026-12-21: Scribe v3 is offered directly through ElevenLabs. The OpenRouter route has not been evaluated for dictation.",
   "fish-audio/transcribe-1": "2026-11-16: not yet evaluated for dictation",
   "fish-audio/transcribe-1-pro": "2026-11-16: not yet evaluated for dictation",
+  "inworld/inworld-stt-1.5": "2026-12-26: not yet evaluated for dictation",
   "microsoft/mai-transcribe-1.5": "2026-11-16: superseded by MAI-Transcribe 2",
   "microsoft/mai-transcribe-2.5": "2026-12-09: not yet evaluated for dictation",
   "mistralai/voxtral-mini-3b-2507":
     "2026-11-16: superseded by Voxtral Mini Transcribe 3.0",
+  "mistralai/voxtral-mini-transcribe-3-1":
+    "2026-12-26: not yet evaluated for dictation",
   "mistralai/voxtral-small-24b-2507-stt":
     "2026-11-16: superseded by Voxtral Small Transcribe 3.0",
+  "mistralai/voxtral-small-transcribe-3-1":
+    "2026-12-26: not yet evaluated for dictation",
   "moondream/parakeet-ultra": "2026-11-16: not yet evaluated for dictation",
   "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b":
     "2026-11-16: streaming model; dictation sends whole chunks",

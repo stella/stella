@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -14,6 +14,7 @@ import {
 } from "@stll/api-contract/case-law-filter-scope";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   caseLawDecisions,
@@ -403,7 +404,7 @@ test(
     let run = 0;
     let freshReads = 0;
     let staleReads = 0;
-    const apply = async (step: Step, live: string[]) => {
+    const apply = async (step: Step, live: string[], redacted: Set<string>) => {
       const at = (index: number) => live.at(index % Math.max(live.length, 1));
       switch (step.type) {
         case "insert": {
@@ -423,6 +424,9 @@ test(
               step.decision.publication === "redacted" ? REDACTED_AT : null,
           });
           live.push(id);
+          if (step.decision.publication === "redacted") {
+            redacted.add(id);
+          }
           return;
         }
         case "rename":
@@ -439,6 +443,7 @@ test(
           if (step.type === "delete") {
             await db.delete(caseLawDecisions).where(where);
             live.splice(live.indexOf(id), 1);
+            redacted.delete(id);
             return;
           }
           const change = {
@@ -450,7 +455,34 @@ test(
               sourceId: step.type === "move" ? step.sourceId : undefined,
             },
           }[step.type];
+          if (step.type === "publish" && redacted.has(id)) {
+            const before = await db
+              .select({
+                metadata: caseLawDecisions.metadata,
+                redactedAt: caseLawDecisions.redactedAt,
+              })
+              .from(caseLawDecisions)
+              .where(where);
+            const refused = await rejectionOf(
+              db.update(caseLawDecisions).set(change).where(where),
+            );
+            expect(Bun.inspect(refused)).toContain(
+              "Cannot clear redacted_at on an erased case-law decision",
+            );
+            const after = await db
+              .select({
+                metadata: caseLawDecisions.metadata,
+                redactedAt: caseLawDecisions.redactedAt,
+              })
+              .from(caseLawDecisions)
+              .where(where);
+            expect(after).toEqual(before);
+            return;
+          }
           await db.update(caseLawDecisions).set(change).where(where);
+          if (step.type === "redact") {
+            redacted.add(id);
+          }
           return;
         }
         case "fold":
@@ -515,7 +547,7 @@ test(
     try {
       await assertProperty(
         "population scope equals the published-view probes on fresh counts and never refuses more on stale ones",
-        fc.asyncProperty(
+        fc.property(
           fc.array(stepArbitrary, { minLength: 1, maxLength: 24 }),
           async (steps) => {
             run += 1;
@@ -528,9 +560,10 @@ test(
               );
             await drainPopulation(client);
             const live: string[] = [];
+            const redacted = new Set<string>();
             for (const step of steps) {
               // db-await-in-loop: generated steps are ordered writes and reads.
-              await apply(step, live);
+              await apply(step, live, redacted);
             }
           },
         ),

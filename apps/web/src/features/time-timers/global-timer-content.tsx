@@ -134,7 +134,7 @@ export const GlobalTimerContent = ({
         <PopoverTrigger
           render={
             <Button
-              className="min-h-11"
+              size={active ? "default" : "icon-sm"}
               variant="ghost"
               aria-label={t("billing.globalTimer.title")}
               tooltip={t("billing.globalTimer.title")}

@@ -38,6 +38,13 @@ const visualLoaders = {
       return { default: AppealReviewsPlayground };
     },
   },
+  "kept-document": {
+    load: async () => {
+      const { KeptDocumentPlayground } =
+        await import("./-components/kept-document-playground");
+      return { default: KeptDocumentPlayground };
+    },
+  },
   "mcp-reconnect": {
     load: async () => {
       const { McpReconnectPlayground } =
@@ -64,13 +71,6 @@ const visualLoaders = {
       const { TaskMetadataPlayground } =
         await import("./-components/task-metadata-playground");
       return { default: TaskMetadataPlayground };
-    },
-  },
-  "overview-stat-cards": {
-    load: async () => {
-      const { OverviewStatCardsPlayground } =
-        await import("./-components/overview-stat-cards-playground");
-      return { default: OverviewStatCardsPlayground };
     },
   },
   "column-composer": {
@@ -169,6 +169,27 @@ const visualLoaders = {
       const { ButtonLabelPlayground } =
         await import("./-components/button-label-playground");
       return { default: ButtonLabelPlayground };
+    },
+  },
+  "duration-input": {
+    load: async () => {
+      const { DurationInputPlayground } =
+        await import("./-components/duration-input-playground");
+      return { default: DurationInputPlayground };
+    },
+  },
+  "decision-button": {
+    load: async () => {
+      const { DecisionButtonPlayground } =
+        await import("./-components/decision-button-playground");
+      return { default: DecisionButtonPlayground };
+    },
+  },
+  "entry-row": {
+    load: async () => {
+      const { EntryRowPlayground } =
+        await import("./-components/entry-row-playground");
+      return { default: EntryRowPlayground };
     },
   },
   "sortable-head": {
@@ -364,6 +385,13 @@ const visualLoaders = {
       const { InspectorPhoneHeaderPlayground } =
         await import("./-components/inspector-phone-header-playground");
       return { default: InspectorPhoneHeaderPlayground };
+    },
+  },
+  "task-add-menu": {
+    load: async () => {
+      const { TaskAddMenuPlayground } =
+        await import("./-components/task-add-menu-playground");
+      return { default: TaskAddMenuPlayground };
     },
   },
   "playbook-editor": {

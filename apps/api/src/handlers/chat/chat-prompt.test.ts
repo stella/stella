@@ -131,6 +131,7 @@ describe("browser extension line in the chat prompt", () => {
         messages: [
           {
             id: toSafeId<"chatMessage">("00000000-0000-4000-8000-000000000b01"),
+            parts: [],
             role: "user",
           },
         ],
@@ -395,6 +396,7 @@ describe("active statute prompt", () => {
     title: "89/2012 Sb., občanský zákoník",
     versionValidFrom: "2024-01-01",
     versionValidTo: null,
+    claimCutoff: null,
     expressionKind: "consolidation",
     windowDisposition: "effective",
     windowDispositionBasis: null,
@@ -449,6 +451,27 @@ describe("active statute prompt", () => {
     expect(prompt).toContain("/eli/cz/sb/2012/89");
     expect(prompt).toContain("This wording applies from: 2024-01-01");
     expect(prompt).toContain("This wording has no recorded end date.");
+  });
+
+  test("limits a publisher statement without asserting the wording ended", () => {
+    const selection = selectStatuteProvisions({
+      annotatedAnchorIds: [],
+      blocks: provision("par_1", 40),
+      maxChars: 5000,
+    });
+    for (const windowDisposition of ["effective", "withdrawn"] as const) {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        fulltext: "",
+        selection,
+        claimCutoff: "2025-01-01",
+        windowDisposition,
+      });
+      expect(prompt).toContain("From 2024-01-01, stated until 2025-01-01");
+      expect(prompt).toContain("Force unknown from then on");
+      expect(prompt).not.toContain("This wording applies");
+      expect(prompt).not.toContain("no recorded end date");
+    }
   });
 
   test("never presents the dates of a wording that cannot apply as a period it applied in", () => {
@@ -2308,6 +2331,7 @@ describe("system prompt tool-reference guard", () => {
   // The sections above are listed by hand; the source holds every section, so
   // one this file never renders cannot name a read that does not exist.
   test("the prompt source names no read a script cannot call", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- an older check, still to be replaced by the reads that every built prompt names, once the module lists all of its sections
     const source = await Bun.file(
       new URL("chat-prompt.ts", import.meta.url),
     ).text();

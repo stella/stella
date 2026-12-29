@@ -8,6 +8,7 @@ import { IntlProvider, useFormatter, useTranslations } from "use-intl";
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { Heading } from "@stll/ui/heading";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
@@ -405,7 +406,9 @@ const App = () => {
   return (
     <main className="space-y-4 p-4">
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-lg font-semibold">{t("graphTitle")}</h1>
+        <Heading level={1} variant="section">
+          {t("graphTitle")}
+        </Heading>
         <div className="hidden gap-2 min-[600px]:flex">
           <Button
             variant="outline"

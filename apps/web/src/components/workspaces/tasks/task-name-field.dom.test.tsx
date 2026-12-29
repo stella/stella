@@ -25,6 +25,7 @@ const renderField = (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <TaskNameField
+          updatedAt="2026-01-01T00:00:00.000Z"
           autoEdit={false}
           name="File the reply"
           onRename={onRename}
@@ -77,4 +78,14 @@ test("clearing a task name commits an empty value", async () => {
     await Promise.resolve();
   });
   expect(saved).toEqual([""]);
+});
+
+test("Enter saves a pasted multiline title as one line", async () => {
+  const saved: string[] = [];
+  renderField((value) => {
+    saved.push(value);
+  });
+  const field = await editName("First\r\nsecond\u2028third");
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(saved).toEqual(["First second third"]);
 });

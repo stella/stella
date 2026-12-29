@@ -27,7 +27,7 @@ import {
 type CreateViewVars = Omit<
   Parameters<ReturnType<typeof api.views>["put"]>[0],
   "id"
-> & { id: string };
+>;
 
 /** Every write here reports its own failure once; a caller adds no notice. */
 export const useCreateView = (
@@ -41,13 +41,18 @@ export const useCreateView = (
 
   return useIdempotentMutation({
     idempotencyScope: workspaceId,
-    mutationFn: async (body: CreateViewVars) => {
+    mutationFn: async (body: CreateViewVars, request) => {
       const response = await api
         .views({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .put({
-          ...body,
-          id: toSafeId<"workspaceView">(body.id),
-        });
+        .put(
+          {
+            ...body,
+            // The view is named after its request, so a repeated request
+            // names the same view.
+            id: toSafeId<"workspaceView">(request.headers["Idempotency-Key"]),
+          },
+          request,
+        );
       return unwrapApiResponse(response);
     },
     onSuccess: async (_data, variables) => {
@@ -208,6 +213,7 @@ export const useConvertView = (workspaceId: string) => {
 };
 
 type ReorderViewsVars = {
+  expectedOrder: string;
   viewIds: string[];
 };
 
@@ -217,13 +223,14 @@ export const useReorderViews = (workspaceId: string) => {
   const cache = viewOrderCache({ queryClient, workspaceId });
 
   return useMutation({
-    mutationFn: async ({ viewIds }: ReorderViewsVars) => {
+    mutationFn: async ({ viewIds, expectedOrder }: ReorderViewsVars) => {
       readQueryResult(
         ensureViewMutationAvailable({ queryClient, workspaceId, viewIds }),
       );
       const response = await api
         .views({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .reorder.post({
+          expectedOrder,
           viewIds: viewIds.map((viewId) => toSafeId<"workspaceView">(viewId)),
         });
       return unwrapApiResponse(response);

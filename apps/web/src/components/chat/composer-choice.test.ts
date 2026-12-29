@@ -39,9 +39,14 @@ const harness = () => {
   }[] = [];
   const arrived: PromiseWithResolvers<undefined>[] = [];
   const stored: ComposerChoice[] = [];
-  const failures: WriteRefused[] = [];
-  const server = { choice: STORED };
+  const failures: (ComposerChoiceSuperseded | WriteRefused)[] = [];
+  const server: { choice: ComposerChoice; reads: "answered" | "failed" } = {
+    choice: STORED,
+    reads: "answered",
+  };
   let refetches = 0;
+  /** What the reads after a failed one wait for. */
+  let readable: Promise<unknown> = Promise.resolve();
   const owner = createComposerChoice<WriteRefused>({
     write: async (choice) => {
       const answer = Promise.withResolvers<Result<void, WriteRefused>>();
@@ -58,12 +63,17 @@ const harness = () => {
     },
     refetch: async () => {
       refetches += 1;
+      if (server.reads === "failed") {
+        return await Promise.resolve(refused());
+      }
+      await readable;
       stored.push(server.choice);
-      await Promise.resolve();
+      return await Promise.resolve(ok());
     },
     failed: (error) => {
       failures.push(error);
     },
+    shown: () => stored.at(-1) ?? STORED,
   });
   /** The `index`th write, once the owner has sent it. */
   const write = async (index: number) => {
@@ -82,6 +92,13 @@ const harness = () => {
     server,
     write,
     refetches: () => refetches,
+    holdReads: () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      readable = promise;
+      return () => {
+        resolve(undefined);
+      };
+    },
   };
 };
 
@@ -169,4 +186,94 @@ test("a pick made after a failure is written as usual", async () => {
   owner.pick(STORED, { runTarget: CODEX });
   (await write(1)).answer.resolve(ok());
   expect(await owner.settled()).toEqual(ok());
+});
+
+test("a failed write stops the sends that wait for it, and no later one", async () => {
+  const { owner, write, stored, failures } = harness();
+  owner.pick(STORED, { runTarget: CODEX });
+  owner.pick(STORED, { model: CLOUD_MODEL, reasoningEffort: null });
+  const waiting = [owner.settled(), owner.settled()];
+  (await write(0)).answer.resolve(refused());
+  for (const send of waiting) {
+    expect(Result.isError(await send)).toBe(true);
+  }
+  // Said once, and the stored choice shows again: the next send goes there.
+  expect(failures).toHaveLength(1);
+  expect(stored.at(-1)).toEqual(STORED);
+  expect(await owner.settled()).toEqual(ok());
+  expect(failures).toHaveLength(1);
+});
+
+test("while the stored choice cannot be read after a failed write, each send says so, and goes once it can", async () => {
+  const { owner, write, failures, server, stored } = harness();
+  server.reads = "failed";
+  owner.pick(STORED, { runTarget: CODEX });
+  (await write(0)).answer.resolve(refused());
+  await owner.settled();
+  expect(failures).toHaveLength(1);
+
+  expect(Result.isError(await owner.settled())).toBe(true);
+  expect(failures).toHaveLength(2);
+  expect(stored).toEqual([]);
+
+  server.reads = "answered";
+  expect(await owner.settled()).toEqual(ok());
+  expect(stored).toEqual([STORED]);
+  expect(failures).toHaveLength(2);
+});
+
+test("a send whose stored choice turns out to be another one than was shown does not go, and the next one does", async () => {
+  const elsewhere: ComposerChoice[] = [
+    { ...STORED, runTarget: CODEX },
+    { ...STORED, model: CLOUD_MODEL },
+  ];
+  for (const choice of elsewhere) {
+    const { owner, write, failures, server, stored } = harness();
+    server.reads = "failed";
+    owner.pick(STORED, { model: "openai::gpt-5-mini" });
+    (await write(0)).answer.resolve(refused());
+    await owner.settled();
+
+    // Another device stored it meanwhile.
+    server.choice = choice;
+    server.reads = "answered";
+    const held = await owner.settled();
+    expect(
+      Result.isError(held) && ComposerChoiceSuperseded.is(held.error),
+    ).toBe(true);
+    expect(stored).toEqual([choice]);
+    expect(failures).toHaveLength(2);
+
+    expect(await owner.settled()).toEqual(ok());
+    expect(failures).toHaveLength(2);
+  }
+});
+
+test("a pick made while a send reads the stored choice again stands, and the send goes on to it", async () => {
+  const { owner, write, failures, server, holdReads } = harness();
+  server.reads = "failed";
+  owner.pick(STORED, { model: CLOUD_MODEL });
+  (await write(0)).answer.resolve(refused());
+  await owner.settled();
+  expect(failures).toHaveLength(1);
+
+  // Another device stored a choice meanwhile, and the member picks their own
+  // before it is read.
+  const elsewhere = { ...STORED, model: "openai::gpt-5-mini" };
+  server.choice = elsewhere;
+  server.reads = "answered";
+  const release = holdReads();
+  const send = owner.settled();
+  owner.pick(STORED, { runTarget: CODEX });
+  release();
+
+  expect(await send).toEqual(ok());
+  expect(failures).toHaveLength(1);
+  expect(owner.desired()?.runTarget).toEqual(CODEX);
+  // The send asks again, and waits for the pick's own write.
+  const goesOn = owner.settled();
+  (await write(1)).answer.resolve(ok());
+  expect(await goesOn).toEqual(ok());
+  expect(owner.desired()).toBeNull();
+  expect(server.choice.runTarget).toEqual(CODEX);
 });

@@ -14,9 +14,10 @@ import { getChatTurnDurationMs } from "@stll/api-contract/chat-turn-duration";
 import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { getChatAssistantTurnError } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
   createChatRuntime,
@@ -118,7 +119,7 @@ type Page = {
   scheduler: ManualScheduler;
 };
 
-const openPage = (context?: ChatThreadOptionsContext): Page => {
+const openPage = (context: ChatSurfaceContext = CLOUD_CHAT_SURFACE): Page => {
   const errors: Error[] = [];
   const heard: Snapshot[] = [];
   const scheduler = createManualScheduler();
@@ -368,6 +369,7 @@ describe("chat runtime emits while a response streams", () => {
       { preconnect: previousFetch.preconnect },
     );
     const page = openPage({
+      ...CLOUD_CHAT_SURFACE,
       getActiveDecision: () => {
         if (!contextReady) {
           throw failure;

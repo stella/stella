@@ -25,7 +25,7 @@ const WAITING_TYPE = "Comfort letter";
 const SENT_BY_API = "Letter of wishes";
 const SHARED_WORD = "Osprey";
 const NOT_ALLOWED = "You do not have permission to do this.";
-const NOT_FOUND = "We could not find what you requested.";
+const NOT_FOUND = "This page is not available";
 // What the role menu says each role may do.
 const ROLES = {
   admin: "Manages members, invitations, and organization settings.",
@@ -136,8 +136,12 @@ test(
         await page.goto("/settings/organization/members", {
           waitUntil: "commit",
         });
+        await page
+          .getByRole("button")
+          .filter({ hasText: deputy.email })
+          .click(ready);
         const role = page
-          .getByRole("row")
+          .getByRole("listitem")
           .filter({ hasText: deputy.email })
           .getByRole("combobox", { name: "Role", exact: true });
         await expect(role).toHaveText(from, ready);
@@ -259,9 +263,13 @@ test(
       );
 
       await page.reload({ waitUntil: "commit" });
+      await page
+        .getByRole("button")
+        .filter({ hasText: deputy.email })
+        .click(ready);
       await expect(
         page
-          .getByRole("row")
+          .getByRole("listitem")
           .filter({ hasText: deputy.email })
           .getByRole("combobox", { name: "Role", exact: true }),
       ).toHaveText("Admin", ready);

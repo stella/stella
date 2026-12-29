@@ -83,6 +83,16 @@ export const useDocxEditOpening = ({
     return await open();
   });
 
+  // A request that fails re-arms the next one itself; the automatic open stays
+  // spent until the editor leaves edit mode.
+  const openOnRequest = useLatestCallback(async () => {
+    const opened = await openSession();
+    if (!opened) {
+      didOpenRef.current = false;
+    }
+    return opened;
+  });
+
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const abandonUnsafeEditAttempt = useCallback(() => {
     // Editing is blocked because Folio can't safely rewrite this DOCX. The
@@ -130,20 +140,14 @@ export const useDocxEditOpening = ({
       return { type: "blocked", reason: "collaboration" };
     }
 
-    return await waitUntilEditable(async () => {
-      const opened = await openSession();
-      if (!opened) {
-        didOpenRef.current = false;
-      }
-      return opened;
-    });
+    return await waitUntilEditable(openOnRequest);
   }, [
     access.type,
     compatibility?.canSafelyEdit,
     canUnlock,
     collaborationEnabled,
     fieldId,
-    openSession,
+    openOnRequest,
     pendingEditRequestRef,
     previewFile,
     requestCollaboration,
@@ -249,7 +253,7 @@ export const useDocxEditOpening = ({
       state.status === "idle" &&
       !didOpenRef.current
     ) {
-      detached(openSession(), "docx-browser-editor.open");
+      detached(openOnRequest(), "docx-browser-editor.open");
     }
   };
 

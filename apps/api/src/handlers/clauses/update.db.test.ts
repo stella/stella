@@ -1,7 +1,7 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import { eq, inArray, type SQL, sql } from "drizzle-orm";
+import * as fc from "fast-check";
 
 import { CLAUSE_VERSION_LIMIT_ERROR_CODE } from "@stll/api-contract";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -9,6 +9,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  auditLogs,
   clauses,
   clauseVersions,
   templateClauses,
@@ -17,7 +18,10 @@ import {
 import { createScopedDb } from "@/api/db/scoped";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
-import type { AuditEvent } from "@/api/lib/audit-log";
+import {
+  type AuditEvent,
+  createBackgroundAuditRecorder,
+} from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { type ClauseBody, isClauseBody } from "@/api/lib/clauses/types";
@@ -30,6 +34,7 @@ import { fillTemplateDocx } from "@/api/lib/templates/template-fill-service";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   createTestHandlerContext,
+  NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
@@ -50,6 +55,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { importHandler } from "./import";
 import { getClauseHandler } from "./read";
 import updateClause, { updateClauseHandler } from "./update";
+import getClauseVersion from "./versions/get";
 import restoreClauseVersion from "./versions/restore";
 
 let testDb: TestDatabase;
@@ -73,13 +79,15 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const seedClause = async (body: ClauseBody = initialBody) => {
+const opened = new Date("2026-01-02T09:00:00Z");
+const seedClause = async (body: ClauseBody | SQL = initialBody) => {
   const clauseId = createSafeId<"clause">();
   clauseIds.push(clauseId);
   await testDb.insert(clauses).values({
     id: clauseId,
     organizationId: ids.orgA,
     title: "Clause precondition",
+    updatedAt: opened,
     body,
     createdBy: ids.userA1,
   });
@@ -87,6 +95,203 @@ const seedClause = async (body: ClauseBody = initialBody) => {
 };
 
 describe("clause body preconditions", () => {
+  test.each([
+    { kind: "string", raw: "  Původní text  " },
+    { kind: "object", raw: { text: "  Původní text  " } },
+  ])(
+    "replacing a stored JSON $kind preserves the original in the audit alone",
+    async ({ raw }) => {
+      const clauseId = await seedClause(
+        sql`${JSON.stringify(raw)}::text::jsonb`,
+      );
+      const organizationId = ids.orgA;
+      const context = { safeDb, organizationId, clauseId };
+      const id = createSafeId<"clauseVersion">();
+      await testDb.insert(clauseVersions).values({
+        id,
+        organizationId,
+        clauseId,
+        version: 1,
+        body: initialBody,
+      });
+
+      (
+        await Result.gen(() =>
+          updateClauseHandler({
+            ...context,
+            editorId: ids.userA1,
+            body: { body: nextBody, expectedUpdatedAt: opened.toISOString() },
+            recordAuditEvent: createBackgroundAuditRecorder({
+              organizationId,
+              workspaceId: null,
+              userId: ids.userA1,
+              execution: {
+                performer: { type: "user", id: ids.userA1 },
+                trigger: { type: "direct" },
+              },
+            }),
+          }),
+        )
+      ).unwrap();
+
+      const detail = (
+        await Result.gen(() => getClauseHandler(context))
+      ).unwrap();
+      expect(detail.body).toEqual(nextBody);
+      expect(detail.versions).toMatchObject([{ id, version: 1 }]);
+      expect(detail.autosaves).toBeUndefined();
+      const audit = await testDb
+        .select({ changes: auditLogs.changes })
+        .from(auditLogs)
+        .where(eq(auditLogs.resourceId, clauseId));
+      expect(audit).toStrictEqual([
+        { changes: { body: { old: raw, new: nextBody } } },
+      ]);
+    },
+  );
+
+  test("an imported working text keeps its original fields and unknown author on a normalized replay", async () => {
+    const raw = [{ text: "Initial text", extra: "preserved" }];
+    const clauseId = await seedClause(raw);
+    const context = { safeDb, organizationId: ids.orgA, clauseId };
+    const save = async (
+      editorId: SafeId<"user">,
+      body: Parameters<typeof updateClauseHandler>[0]["body"],
+    ) =>
+      (
+        await Result.gen(() =>
+          updateClauseHandler({
+            ...context,
+            editorId,
+            body,
+            recordAuditEvent: async () => undefined,
+          }),
+        )
+      ).unwrap();
+    const read = async () =>
+      await testDb.query.clauses.findFirst({ where: { id: { eq: clauseId } } });
+    const unchanged = await save(ids.userA1, {
+      body: initialBody,
+      expectedUpdatedAt: opened.toISOString(),
+    });
+    expect(unchanged.updatedAt).toEqual(opened);
+    expect(await read()).toMatchObject({
+      body: raw,
+      bodyUpdatedBy: null,
+      bodyUpdatedAt: null,
+    });
+    // A compatible rollback must clear attribution left by a newer writer.
+    await testDb
+      .update(clauses)
+      .set({
+        bodyUpdatedBy: ids.userA2,
+        bodyUpdatedAt: opened,
+        updatedAt: opened,
+      })
+      .where(eq(clauses.id, clauseId));
+    const first = await save(ids.userA1, {
+      body: nextBody,
+      expectedUpdatedAt:
+        (await read())?.updatedAt.toISOString() ?? panic("Missing clause"),
+    });
+    expect(await read()).toMatchObject({
+      body: nextBody,
+      bodyUpdatedBy: null,
+      bodyUpdatedAt: null,
+    });
+    // The earlier writer only updates the body and the general revision.
+    const olderEdit = new Date(first.updatedAt.getTime() + 1);
+    await testDb
+      .update(clauses)
+      .set({ body: initialBody, updatedAt: olderEdit, updatedBy: ids.userA1 })
+      .where(eq(clauses.id, clauseId));
+    await save(ids.userA2, {
+      title: "New title",
+      expectedUpdatedAt:
+        (await read())?.updatedAt.toISOString() ?? panic("Missing clause"),
+    });
+    expect(await read()).toMatchObject({
+      body: initialBody,
+      bodyUpdatedBy: null,
+      bodyUpdatedAt: null,
+    });
+  });
+
+  test("only a saved draft adds a kind to the version response", async () => {
+    const clauseId = await seedClause();
+    const read = async (versionId: SafeId<"clauseVersion">) =>
+      await getClauseVersion.handler(
+        createTestHandlerContext<
+          Parameters<typeof getClauseVersion.handler>[0]
+        >({
+          scopedDb: NO_DB,
+          safeDb,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          params: { clauseId, versionId },
+          audit: NO_AUDIT,
+        }),
+      );
+    const publication = {
+      id: createSafeId<"clauseVersion">(),
+      version: 1,
+      body: initialBody,
+      createdAt: opened,
+    };
+    const autosave = {
+      id: createSafeId<"clauseVersion">(),
+      version: -1,
+      kind: "autosave" as const,
+      body: nextBody,
+      createdAt: opened,
+    };
+    await testDb.insert(clauseVersions).values([
+      { ...publication, organizationId: ids.orgA, clauseId },
+      { ...autosave, organizationId: ids.orgA, clauseId },
+    ]);
+    expect(await read(createSafeId<"clauseVersion">())).toMatchObject({
+      code: 404,
+    });
+    expect(await read(publication.id)).toStrictEqual(publication);
+    expect(await read(autosave.id)).toStrictEqual(autosave);
+  });
+
+  test("a historical autosave can be inspected but cannot be restored as a publication", async () => {
+    const clauseId = await seedClause();
+    const versionId = createSafeId<"clauseVersion">();
+    const context = { safeDb, organizationId: ids.orgA, clauseId };
+    await testDb.insert(clauseVersions).values({
+      id: versionId,
+      organizationId: ids.orgA,
+      clauseId,
+      version: -1,
+      kind: "autosave",
+      body: nextBody,
+      bodyUpdatedBy: ids.userA1,
+      bodyUpdatedAt: opened,
+    });
+    const detail = (await Result.gen(() => getClauseHandler(context))).unwrap();
+    expect(detail.versions).toHaveLength(0);
+    expect(detail.autosaves?.[0]).toMatchObject({
+      id: versionId,
+      authorName: "User A1",
+      bodyUpdatedAt: opened,
+    });
+    const restore = await restoreClauseVersion.handler(
+      createTestHandlerContext<
+        Parameters<typeof restoreClauseVersion.handler>[0]
+      >({
+        scopedDb: NO_DB,
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA2 },
+        params: { clauseId, versionId },
+        body: { expectedBody: initialBody },
+        audit: async () => undefined,
+      }),
+    );
+    expect(restore).toMatchObject({ code: 404 });
+  });
   test("restore honors its precondition and returns the audited server head", async () => {
     const clauseId = await seedClause();
     const versionId = createSafeId<"clauseVersion">();
@@ -161,8 +366,9 @@ describe("clause body preconditions", () => {
     });
   });
 
-  test("a committed snapshot can be replayed with the original precondition", async () => {
+  test("a committed snapshot can be replayed with the returned timestamp and original body", async () => {
     const clauseId = await seedClause();
+    let token = opened.toISOString();
     const replay = () =>
       updateClauseHandler({
         editorId: ids.userA1,
@@ -170,6 +376,7 @@ describe("clause body preconditions", () => {
         organizationId: ids.orgA,
         clauseId,
         body: {
+          expectedUpdatedAt: token,
           body: nextBody,
           expectedBody: initialBody,
           snapshotVersion: true,
@@ -179,6 +386,7 @@ describe("clause body preconditions", () => {
     for (let request = 0; request < 2; request += 1) {
       const result = await Result.gen(replay);
       expect(Result.isOk(result)).toBe(true);
+      token = result.unwrap().updatedAt.toISOString();
     }
     expect(
       await testDb.$count(
@@ -283,17 +491,23 @@ describe("clause body preconditions", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           usageNotes: "Notes",
+          expectedUpdatedAt: read["updatedAt"],
           expectedBody: importedBody,
         }),
       }),
     );
     expect(rawPreconditionResponse.status).toBe(200);
+    const saved = await rawPreconditionResponse.json();
+    if (!isRecord(saved)) {
+      throw new Error("Missing clause save result");
+    }
     const invalidBodyResponse = await app.fetch(
       new Request("http://localhost/clause", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           body: importedBody,
+          expectedUpdatedAt: saved["updatedAt"],
           expectedBody: read["body"],
         }),
       }),
@@ -303,7 +517,11 @@ describe("clause body preconditions", () => {
       new Request("http://localhost/clause", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body: nextBody, expectedBody: read["body"] }),
+        body: JSON.stringify({
+          body: nextBody,
+          expectedBody: read["body"],
+          expectedUpdatedAt: saved["updatedAt"],
+        }),
       }),
     );
     expect(savedResponse.status).toBe(200);
@@ -319,7 +537,7 @@ describe("clause body preconditions", () => {
   test("clause body preconditions preserve paragraph content and order", async () => {
     await assertProperty(
       "clause body preconditions preserve paragraph content and order",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             text: fc
@@ -344,7 +562,11 @@ describe("clause body preconditions", () => {
               safeDb,
               organizationId: ids.orgA,
               clauseId,
-              body: { body: changedBody, expectedBody },
+              body: {
+                expectedUpdatedAt: opened.toISOString(),
+                body: changedBody,
+                expectedBody,
+              },
               recordAuditEvent: async () => undefined,
             }),
           );
@@ -355,7 +577,11 @@ describe("clause body preconditions", () => {
               safeDb,
               organizationId: ids.orgA,
               clauseId,
-              body: { body: paragraphs, expectedBody },
+              body: {
+                expectedUpdatedAt: opened.toISOString(),
+                body: paragraphs,
+                expectedBody,
+              },
               recordAuditEvent: async () => undefined,
             }),
           );
@@ -391,6 +617,7 @@ describe("clause body preconditions", () => {
           organizationId: ids.orgA,
           clauseId,
           body: {
+            expectedUpdatedAt: opened.toISOString(),
             body: nextBody,
             expectedBody: [{ text: "Older text" }],
             snapshotVersion,
@@ -432,6 +659,7 @@ describe("clause body preconditions", () => {
           organizationId: ids.orgA,
           clauseId,
           body: {
+            expectedUpdatedAt: opened.toISOString(),
             body: nextBody,
             snapshotVersion: true,
             ...(precondition === "matching"
@@ -481,7 +709,11 @@ describe("clause body preconditions", () => {
         safeDb,
         organizationId: ids.orgA,
         clauseId,
-        body: { body: nextBody, expectedBody },
+        body: {
+          expectedUpdatedAt: opened.toISOString(),
+          body: nextBody,
+          expectedBody,
+        },
         recordAuditEvent: async () => undefined,
       }),
     );
@@ -504,7 +736,11 @@ describe("clause body preconditions", () => {
         safeDb,
         organizationId: ids.orgA,
         clauseId,
-        body: { title: "Changed title", expectedBody: nextBody },
+        body: {
+          expectedUpdatedAt: opened.toISOString(),
+          title: "Changed title",
+          expectedBody: nextBody,
+        },
         recordAuditEvent: async () => {
           audits += 1;
         },
@@ -524,6 +760,78 @@ describe("clause body preconditions", () => {
     expect(audits).toBe(0);
   });
 
+  test("a full autosave list leaves publication and restore available up to their own limit", async () => {
+    const clauseId = await seedClause();
+    const context = { safeDb, organizationId: ids.orgA, clauseId };
+    const published = LIMITS.clauseVersionsPerClause - 2;
+    const versions = Array.from({ length: published }, (_, i) => ({
+      id: createSafeId<"clauseVersion">(),
+      organizationId: ids.orgA,
+      clauseId,
+      version: i + 1,
+      body: initialBody,
+    }));
+    const saved = Array.from(
+      { length: LIMITS.clauseAutosavesPerClause },
+      (_, i) => ({
+        id: createSafeId<"clauseVersion">(),
+        organizationId: ids.orgA,
+        clauseId,
+        version: -(i + 1),
+        kind: "autosave" as const,
+        body: nextBody,
+      }),
+    );
+    await testDb.insert(clauseVersions).values([...versions, ...saved]);
+    const [head] = await testDb
+      .update(clauses)
+      .set({ currentVersion: published })
+      .where(eq(clauses.id, clauseId))
+      .returning({ updatedAt: clauses.updatedAt });
+    const publish = await Result.gen(() =>
+      updateClauseHandler({
+        ...context,
+        editorId: ids.userA1,
+        body: {
+          expectedUpdatedAt:
+            head?.updatedAt.toISOString() ?? panic("Missing clause"),
+          body: nextBody,
+          snapshotVersion: true,
+        },
+        recordAuditEvent: async () => undefined,
+      }),
+    );
+    expect(publish.unwrap().currentVersion).toBe(published + 1);
+    const restore = await restoreClauseVersion.handler(
+      createTestHandlerContext<
+        Parameters<typeof restoreClauseVersion.handler>[0]
+      >({
+        scopedDb: NO_DB,
+        safeDb,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        params: {
+          clauseId,
+          versionId: versions[0]?.id ?? panic("Missing version"),
+        },
+        body: { expectedBody: nextBody },
+        audit: async () => undefined,
+      }),
+    );
+    expect(restore).toMatchObject({
+      currentVersion: published + 2,
+      body: initialBody,
+    });
+    const detail = (await Result.gen(() => getClauseHandler(context))).unwrap();
+    expect(detail.versions).toHaveLength(LIMITS.clauseVersionsPerClause);
+    expect(detail.autosaves?.map((row) => row.id)).toEqual(
+      saved.toReversed().map((row) => row.id),
+    );
+    expect(detail.autosaves?.every((row) => row.authorName === null)).toBe(
+      true,
+    );
+  });
+
   test("the version cap refuses new snapshots and permits equivalent snapshots", async () => {
     const clauseId = await seedClause();
     await testDb.insert(clauseVersions).values(
@@ -539,6 +847,13 @@ describe("clause body preconditions", () => {
       .update(clauses)
       .set({ currentVersion: LIMITS.clauseVersionsPerClause })
       .where(eq(clauses.id, clauseId));
+    const token =
+      (
+        await testDb.query.clauses.findFirst({
+          where: { id: { eq: clauseId } },
+          columns: { updatedAt: true },
+        })
+      )?.updatedAt.toISOString() ?? panic("Missing clause");
     let audits = 0;
     const refused = await Result.gen(() =>
       updateClauseHandler({
@@ -547,6 +862,7 @@ describe("clause body preconditions", () => {
         organizationId: ids.orgA,
         clauseId,
         body: {
+          expectedUpdatedAt: token,
           body: nextBody,
           expectedBody: initialBody,
           snapshotVersion: true,
@@ -579,6 +895,7 @@ describe("clause body preconditions", () => {
         organizationId: ids.orgA,
         clauseId,
         body: {
+          expectedUpdatedAt: token,
           body: initialBody,
           expectedBody: initialBody,
           snapshotVersion: true,
@@ -664,7 +981,11 @@ test("an incomplete working copy persists and reloads while publication refuses 
         safeDb,
         organizationId: ids.orgA,
         clauseId,
-        body: { body, snapshotVersion },
+        body: {
+          expectedUpdatedAt: opened.toISOString(),
+          body,
+          snapshotVersion,
+        },
         recordAuditEvent: async () => undefined,
       }),
     );
@@ -695,7 +1016,7 @@ test("snapshot without a supplied body preserves an invalid working copy without
       safeDb,
       organizationId: ids.orgA,
       clauseId,
-      body: { snapshotVersion: true },
+      body: { expectedUpdatedAt: opened.toISOString(), snapshotVersion: true },
       recordAuditEvent: async () => undefined,
     }),
   );

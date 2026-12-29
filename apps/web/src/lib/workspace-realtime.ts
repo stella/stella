@@ -25,6 +25,7 @@ import {
   RESOURCE_TYPE,
   type ResourceChange,
   type ResourceType,
+  type SKILL_ACCESS_RESOURCE_TYPES,
   type WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
@@ -58,7 +59,6 @@ import {
   contactsQueryRoot,
   correspondenceQueryRoot,
   expensesQueryRoot,
-  flowRunsQueryRoot,
   invoicesQueryRoot,
   legalListsQueryRoot,
   mcpQueryRoot,
@@ -116,6 +116,8 @@ type SaveMeta = {
   failureReport?: string;
   /** Set by `INLINE_FIELD_SAVE`. */
   draft?: string;
+  /** Revision a restored field can retry without another choice. */
+  draftRevision?: string | undefined;
 };
 
 declare module "@tanstack/react-query" {
@@ -170,6 +172,9 @@ export function useResourceQuery<
   return useQuery(resourceQueryOptions(options, resourceReads), queryClient);
 }
 
+/** The guard reads each list below as written, so the shared one is its type. */
+type SkillAccessResources = typeof SKILL_ACCESS_RESOURCE_TYPES;
+
 /**
  * What each resource mutation changes: the resources whose readers refresh
  * after it commits, and the variable naming the one entity it changes, when
@@ -192,6 +197,21 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   deleteWorkspace: {
     resources: [RESOURCE_TYPE.WORKSPACE],
+  },
+  // The passages an answer cites, marked on their pages.
+  generateAnswerMarks: {
+    resources: [RESOURCE_TYPE.WORKSPACE],
+  },
+  importLinkedRecord: {
+    resources: [
+      RESOURCE_TYPE.CONTACT,
+      RESOURCE_TYPE.WORKSPACE,
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.LEGAL_LIST,
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.PROPERTY,
+    ],
   },
   createContact: {
     resources: [RESOURCE_TYPE.CONTACT],
@@ -218,6 +238,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   // A reader leaving a chat shared with them by name.
   leaveChatThread: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  // What people say about a chat's messages; naming someone can share it too.
+  createThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  updateThreadComment: {
+    resources: [RESOURCE_TYPE.CHAT_THREAD],
+  },
+  deleteThreadComment: {
     resources: [RESOURCE_TYPE.CHAT_THREAD],
   },
   // The member's own reminder for when a chat's usage limit resets.
@@ -280,6 +310,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
+  acknowledgeWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
   advanceWorkObligation: {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
@@ -289,6 +323,23 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // Any change to a task, its status included. A task is an entity: its own
     // queries and every entity collection, the matter's tasks and its
     // overview included, refresh.
+    changedEntity: "entityId",
+  },
+  createTaskLink: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  // A comment's readers refresh with its task's.
+  createTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  updateTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  deleteTaskComment: {
+    resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
   transferEntities: {
@@ -428,8 +479,37 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemberBillingAccess: {
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
+  shareSkill: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies SkillAccessResources,
+  },
+  manageSkillAccess: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies SkillAccessResources,
+  },
+  // Whoever joins or leaves a group gets or loses the skills shared with it.
   manageOrganizationGroups: {
-    resources: [RESOURCE_TYPE.ORGANIZATION],
+    resources: [
+      RESOURCE_TYPE.ORGANIZATION,
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies readonly [
+      typeof RESOURCE_TYPE.ORGANIZATION,
+      ...SkillAccessResources,
+    ],
   },
   // An owner or admin chooses who may connect AI assistants, or allows one
   // member; the organization's AI assistant settings refresh.
@@ -577,6 +657,14 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   removeOrganizationAutoConnectIssuer: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  updateLawSuggestions: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  // The member's own answer, and stopping what their computer writes. Whether
+  // any member agreed is part of the organization's settings.
+  changeLawSuggestionsOnComputer: {
+    resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
+  },
   updateVerificationDecisionModel: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
@@ -595,6 +683,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   // The author's own edit of the build, starting it when there is none; the
   // build read takes the answer in place.
+  decideSkillCitation: { resources: [RESOURCE_TYPE.AGENT_SKILL] },
   editSkillBuild: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
@@ -825,6 +914,8 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // The member's own previews; what they may use, the matters navigation and
   // their computers included, is read again.
   changeFeatureEnrolment: { resources: [RESOURCE_TYPE.USER] },
+  // Who was invited to the organization, listed with its members.
+  inviteMembers: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   // Turning SharePoint on may also let members save files to it.
   setSharepointEnablement: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   // A file of a skill, edited in its editor or where the billing drafts
@@ -1447,7 +1538,6 @@ const RESOURCE_QUERY_SCOPE = {
   ENTITIES: "entities",
   EXPENSES: "expenses",
   FILES: "files",
-  FLOW_RUNS: "flow_runs",
   FLOW_STATE: "flow_state",
   INVOICES: "invoices",
   JUSTIFICATIONS: "justifications",
@@ -1491,6 +1581,7 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.CLAUSE_VARIANT]: [],
   [RESOURCE_TYPE.CLAUSE_VERSION]: [],
   [RESOURCE_TYPE.CONTACT]: [RESOURCE_QUERY_SCOPE.CONTACTS],
+  [RESOURCE_TYPE.CORRESPONDENCE]: [RESOURCE_QUERY_SCOPE.CORRESPONDENCE],
   [RESOURCE_TYPE.DOCUMENT_TYPE]: [],
   [RESOURCE_TYPE.ENTITY]: [
     RESOURCE_QUERY_SCOPE.ENTITIES,
@@ -1503,7 +1594,6 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.FIELD]: [RESOURCE_QUERY_SCOPE.ENTITIES],
   [RESOURCE_TYPE.FLOW_DEFINITION]: [],
   [RESOURCE_TYPE.FLOW_RUN]: [
-    RESOURCE_QUERY_SCOPE.FLOW_RUNS,
     RESOURCE_QUERY_SCOPE.FLOW_STATE,
     RESOURCE_QUERY_SCOPE.ENTITIES,
   ],
@@ -1516,6 +1606,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   // Only registered readers (the run, its review history, the graph) hold a
   // verification as reviewers see it; nothing else is refreshed.
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: [],
+  // Only the open file's or claim's registered reader holds its marks.
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: [],
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: [],
   [RESOURCE_TYPE.LEGISLATION_SOURCE]: [],
   [RESOURCE_TYPE.MCP_CONNECTOR]: [
@@ -1587,8 +1679,6 @@ const getResourceQueryScopeKeys = (
       return [expensesQueryRoot(workspaceId)];
     case RESOURCE_QUERY_SCOPE.FILES:
       return [filesQueryRoot()];
-    case RESOURCE_QUERY_SCOPE.FLOW_RUNS:
-      return [flowRunsQueryRoot(workspaceId)];
     case RESOURCE_QUERY_SCOPE.FLOW_STATE:
       return [
         workspaceWorkflowQueryRoot(workspaceId),
@@ -2084,14 +2174,6 @@ const getResourceEventQueryActions = (
   workspaceId: string,
 ): WorkspaceRealtimeQueryAction[] => {
   switch (event.type) {
-    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
-      return getResourceQueryScopeKeys(
-        RESOURCE_QUERY_SCOPE.CORRESPONDENCE,
-        workspaceId,
-      ).map((queryKey) => ({
-        type: WORKSPACE_REALTIME_QUERY_ACTION.INVALIDATE,
-        queryKey,
-      }));
     case REALTIME_EVENT_TYPE.RESOURCE_UPDATED:
       return getResourceChangeQueryActions(
         {
@@ -2123,7 +2205,6 @@ const getResourceEventQueryActions = (
     case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
       return getResourceSetUpdatedQueryActions(event.resourceType, workspaceId);
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       return [];
     default:
       event satisfies never;
@@ -2152,8 +2233,6 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resourceType);
       break;
     case REALTIME_EVENT_TYPE.WORKFLOW_EXTRACTION_PREVIEW:
-    case REALTIME_EVENT_TYPE.CORRESPONDENCE_CHANGED:
-    case REALTIME_EVENT_TYPE.FLOW_RUN_UPDATE:
       break;
     default:
       event satisfies never;

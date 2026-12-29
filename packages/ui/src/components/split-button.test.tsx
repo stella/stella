@@ -49,6 +49,27 @@ test("a text primary gets no tooltip", () => {
   expect(primaryHasTooltip(markup)).toBe(false);
 });
 
+test("a running action shows its loader, on the primary half only", () => {
+  const markup = renderToStaticMarkup(
+    <SplitButton
+      menu={null}
+      menuLabel="Select a matter"
+      onPrimaryClick={() => undefined}
+      primaryContent={BUTTON_CONTENT.icon}
+      primaryDisabledReason="Saving"
+      primaryLabel="Save"
+      primaryLoading
+    >
+      <FileTextIcon aria-hidden="true" />
+    </SplitButton>,
+  );
+  const [primary = "", menu = ""] = markup.match(/<button[^>]*>/gu) ?? [];
+  expect(primary).toContain('aria-busy="true"');
+  expect(primary).toContain('aria-disabled="true"');
+  expect(menu).not.toContain("aria-busy");
+  expect(markup.split('data-slot="button-loader"')).toHaveLength(2);
+});
+
 test("a menu disabled with a reason keeps its chevron focusable and says why", () => {
   const markup = renderToStaticMarkup(
     <SplitButton

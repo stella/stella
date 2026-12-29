@@ -56,7 +56,6 @@ import {
   emptyCitationTotals,
   emptyLawLinkTotals,
 } from "@/api/handlers/case-law/ingestion/replay-citations";
-import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -64,6 +63,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import { CASE_LAW_MAINTENANCE_LANE_LINE } from "@/api/lib/db/case-law-maintenance-lane-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {

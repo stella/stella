@@ -15,10 +15,6 @@ export const MEMBER_RUN_QUEUES = [
     module: "apps/api/src/lib/document-review/run-queue.ts",
   },
   {
-    queue: "flow-run",
-    module: "apps/api/src/lib/flows/flow-run-worker.ts",
-  },
-  {
     queue: "document-translation-runs",
     module: "apps/api/src/lib/document-translation/run-queue.ts",
   },
@@ -33,6 +29,10 @@ export const MEMBER_RUN_QUEUES = [
   {
     queue: "report-exports",
     module: "apps/api/src/handlers/reports/report-export-queue.ts",
+  },
+  {
+    queue: "sharepoint-write-runs",
+    module: "apps/api/src/handlers/sharepoint/write-runs/run-queue.ts",
   },
   {
     queue: "skill-blind-tests",
@@ -198,15 +198,6 @@ export const QUEUE_AUTHORITY = {
     worker: "apps/api/src/lib/file-derivative-queue.ts",
     reason: "Derived renditions stored back on the workspace's own file.",
   },
-  "flow-run": {
-    authority: "member-run",
-    worker: "apps/api/src/lib/flows/flow-run-worker.ts",
-    executors: ["apps/api/src/lib/flows/flow-executor.ts"],
-    revocationTest:
-      "apps/api/src/lib/flows/flow-run-worker.integration.test.ts",
-    reason:
-      "Acts as the member who launched the run, or for an automated run the definition's author.",
-  },
   "legal-list-generation-runs": {
     authority: "member-run",
     worker: "apps/api/src/lib/lists/generation/run-queue.ts",
@@ -255,11 +246,26 @@ export const QUEUE_AUTHORITY = {
       "apps/api/src/handlers/reports/report-export-queue.integration.test.ts",
     reason: "An export the requesting member started.",
   },
+  "sharepoint-write-runs": {
+    authority: "member-run",
+    worker: "apps/api/src/handlers/sharepoint/write-runs/run-queue.ts",
+    revocationTest:
+      "apps/api/src/handlers/sharepoint/write-runs/write-runs.integration.test.ts",
+    reason:
+      "A write to SharePoint the requesting member started, with that member's own Microsoft account.",
+  },
   "timer-activity-updates": {
     authority: "org-automation",
     worker: "apps/api/src/lib/push/timer-activity-worker.ts",
     reason:
       "Brings a person's own registered phones in step with their own timers; the job names only the person and organization whose timers changed, and matter names are read under the person's current membership before anything is sent.",
+  },
+  "skill-law-suggestions": {
+    authority: "org-automation",
+    worker: "apps/api/src/lib/agent-skills/law-suggestion-queue.ts",
+    executors: ["apps/api/src/lib/agent-skills/law-proposals.ts"],
+    reason:
+      "Drafts the organization's own proposal for a skill whose cited law changed, with its own AI key; nobody asked for it, and it is admitted and metered as a member who may edit the skill when it runs.",
   },
   "style-set-package-cleanup": {
     authority: "org-automation",

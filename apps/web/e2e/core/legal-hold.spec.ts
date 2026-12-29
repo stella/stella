@@ -18,6 +18,7 @@ import {
 } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import { e2eEnv } from "../helpers/env";
+import { openMatterInfo } from "../helpers/matter-page";
 import { readOrganizationSession } from "../helpers/member-test";
 import { newMatterButton } from "../helpers/new-matter-button";
 import { test } from "../helpers/own-organization-test";
@@ -150,9 +151,7 @@ test(
         await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
           waitUntil: "commit",
         });
-        await page
-          .getByRole("button", { name: "Matter info", exact: true })
-          .click(ready);
+        await openMatterInfo(page, ready);
         await page
           .getByRole("button", { name: "Delete matter", exact: true })
           .click(ready);

@@ -279,16 +279,127 @@ export const chatRunTargetSchema = v.variant("kind", [
 ]);
 export type ChatRunTarget = v.InferOutput<typeof chatRunTargetSchema>;
 
+/**
+ * The place a chat runs in, as a client that offers no choice of it shows it:
+ * stella's models, or one agent on the member's computer.
+ */
+export const chatRunPlaceSchema = v.variant("kind", [
+  v.strictObject({ kind: v.literal(CHAT_RUN_TARGET_KIND.cloud) }),
+  v.strictObject({
+    kind: v.literal(CHAT_RUN_TARGET_KIND.local),
+    harness: v.picklist(CHAT_LOCAL_RUN_HARNESSES),
+  }),
+]);
+export type ChatRunPlace = v.InferOutput<typeof chatRunPlaceSchema>;
+
+export const chatRunPlaceOf = (target: ChatRunTarget): ChatRunPlace =>
+  target.kind === CHAT_RUN_TARGET_KIND.cloud
+    ? { kind: target.kind }
+    : { kind: target.kind, harness: target.harness };
+
+/** Whether a turn on `target` runs in `place`. */
+export const runsInPlace = (
+  target: ChatRunTarget,
+  place: ChatRunPlace,
+): boolean =>
+  target.kind === CHAT_RUN_TARGET_KIND.local
+    ? place.kind === target.kind && place.harness === target.harness
+    : place.kind === target.kind;
+
+/**
+ * Where the member last chose to run turns in an organization: stella's
+ * models, or an agent, model and reasoning effort on their computer. Never a
+ * permission or a folder; those belong to one chat.
+ */
+export const chatLastRunOnSchema = v.variant("kind", [
+  v.strictObject({ kind: v.literal(CHAT_RUN_TARGET_KIND.cloud) }),
+  v.omit(chatLocalRunTargetSchema, ["approvals", "folder"]),
+]);
+export type ChatLastRunOn = v.InferOutput<typeof chatLastRunOnSchema>;
+
+/** What of a target is remembered as the member's last Run on choice. */
+export const chatLastRunOnOf = (target: ChatRunTarget): ChatLastRunOn =>
+  target.kind === CHAT_RUN_TARGET_KIND.cloud
+    ? { kind: target.kind }
+    : {
+        kind: target.kind,
+        harness: target.harness,
+        model: target.model,
+        reasoningEffort: target.reasoningEffort,
+      };
+
+/**
+ * Where a stored last choice comes from. `picked`: the member changed the
+ * place itself now, and it replaces the one before. `adjusted`: they changed
+ * the model or its effort where a chat runs, which updates the stored choice
+ * of that same agent and is no choice of the place. `browser`: a browser
+ * remembered it from before the server did; it never replaces a stored one.
+ */
+export const CHAT_LAST_RUN_ON_ORIGIN = {
+  picked: "picked",
+  adjusted: "adjusted",
+  browser: "browser",
+} as const;
+export const chatLastRunOnUpdateSchema = v.strictObject({
+  lastRunOn: chatLastRunOnSchema,
+  origin: v.picklist(Object.values(CHAT_LAST_RUN_ON_ORIGIN)),
+});
+export type ChatLastRunOnUpdate = v.InferOutput<
+  typeof chatLastRunOnUpdateSchema
+>;
+
+/**
+ * Whether the client that reads a chat lets its member change where it runs.
+ * One that does not (`none`) starts a new chat on their computer only when
+ * they chose that before, or when no cloud model can answer.
+ */
+export const CHAT_PLACE_CHOICE = { offered: "offered", none: "none" } as const;
+export type ChatPlaceChoice =
+  (typeof CHAT_PLACE_CHOICE)[keyof typeof CHAT_PLACE_CHOICE];
+
+/**
+ * Why a chat's run target is what it is. `chat`: the chat's own, because it
+ * holds a message or its member chose a place for it. The other two are where
+ * a chat without either would start now, which nothing stores before its first
+ * send: at the member's last choice, or where they can get an answer.
+ */
+export const CHAT_RUN_TARGET_SOURCE = {
+  chat: "chat",
+  lastChoice: "last_choice",
+  available: "available",
+} as const;
+export type ChatRunTargetSource =
+  (typeof CHAT_RUN_TARGET_SOURCE)[keyof typeof CHAT_RUN_TARGET_SOURCE];
+
 /** A turn on stella's own models at the default permission level. */
 export const CHAT_CLOUD_RUN_TARGET = {
   kind: CHAT_RUN_TARGET_KIND.cloud,
   approvals: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
 } as const satisfies ChatRunTarget;
 
+/**
+ * Where a new chat starts whose member's other chats would start at `start`.
+ * Only stella's own models run an anonymized turn, so an anonymized chat never
+ * starts on a computer, which would refuse its first message.
+ */
+export const newChatStartTarget = ({
+  anonymized,
+  start,
+}: {
+  anonymized: boolean;
+  start: ChatRunTarget;
+}): ChatRunTarget =>
+  anonymized && start.kind === CHAT_RUN_TARGET_KIND.local
+    ? CHAT_CLOUD_RUN_TARGET
+    : start;
+
 /** A turn on stella's own models at the permission level `approvals`. */
 export const chatCloudRunTarget = (
   approvals: DesktopRunnerApprovalMode,
-): ChatCloudRunTarget => ({ kind: CHAT_RUN_TARGET_KIND.cloud, approvals });
+): ChatCloudRunTarget => ({
+  kind: CHAT_RUN_TARGET_KIND.cloud,
+  approvals,
+});
 
 /** Whether two run targets send turns to the same place in the same way. */
 export const sameChatRunTarget = (

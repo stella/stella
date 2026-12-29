@@ -11,6 +11,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
+import { ABSENT_AI_CONFIG_REVISION } from "@stll/api-contract/organization-ai-config";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -20,6 +21,8 @@ import {
   serializeProviderDrafts,
 } from "@/components/ai-config-role-models.logic";
 import type { ProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
+import { AIProviderRefusal } from "@/components/ai-provider-refusal";
+import { providerRefusalsFromThrown } from "@/components/ai-provider-refusal.logic";
 import { picturedCountries } from "@/components/setup/country-sources.logic";
 import { DownloadStep } from "@/components/setup/download-step";
 import {
@@ -45,7 +48,6 @@ import { useSingleFlight } from "@/hooks/use-single-flight";
 import { changeActiveOrganization } from "@/lib/account/session-change";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
 import { refreshAuthQueries } from "@/lib/auth-queries";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -64,6 +66,10 @@ import {
   suggestedCountryCodes as getSuggestedCountryCodes,
 } from "@/lib/jurisdictions";
 import { invalidateAIConfigurationCaches } from "@/lib/organization/ai-config-cache";
+import {
+  invitationsMutation,
+  unsentAddresses,
+} from "@/lib/organization/send-invitations";
 import { queryView } from "@/lib/query-view.logic";
 import { afterOnboardingNavigation } from "@/lib/redirect";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -289,6 +295,7 @@ export const OnboardingWizard = () => {
             mutationFn: async (chosen: ProviderCredentialDraft) =>
               unwrapApiResponse(
                 await api["organization-settings"]["ai-config"].post({
+                  revision: ABSENT_AI_CONFIG_REVISION,
                   providers: serializeProviderDrafts([chosen]),
                   overrideModels: null,
                 }),
@@ -307,7 +314,15 @@ export const OnboardingWizard = () => {
                 handlerId: "OnboardingWizard:failure-4",
               },
             });
+            // Setup has moved past the key's fields, so the notice carries
+            // what the provider said.
+            const refusal = providerRefusalsFromThrown(
+              savedAIProviders.error,
+            ).at(0);
             stellaToast.add({
+              ...(refusal === undefined
+                ? {}
+                : { description: <AIProviderRefusal {...refusal} /> }),
               title: t("onboarding.aiConfigFailed"),
               type: "warning",
             });
@@ -343,7 +358,7 @@ export const OnboardingWizard = () => {
             stellaToast.add({
               title: t("onboarding.aiSubscriptionFailed", {
                 feature: t("settings.account.betaLocalAgents"),
-                page: t("settings.account.beta"),
+                page: t("common.profile"),
               }),
               type: "warning",
             });
@@ -352,32 +367,23 @@ export const OnboardingWizard = () => {
 
         // Send invitations
         if (finalData.emails.length > 0) {
-          const inviteResults = await Promise.all(
-            finalData.emails.map(
-              async (email) =>
-                await authClient.organization.inviteMember({
-                  email,
-                  role: "member",
-                }),
-            ),
-          );
-
-          const failures = inviteResults.flatMap(({ error }) =>
-            error ? [error] : [],
-          );
-          for (const failure of failures) {
-            analytics.captureError(toAuthClientError(failure), {
-              fingerprintKey: "OnboardingWizard:invite",
-              scope: { type: "handler", handlerId: "OnboardingWizard:invite" },
-            });
-          }
-          const failedCount = failures.length;
-
-          if (failedCount > 0) {
-            stellaToast.add({
-              title: t("onboarding.someInvitesFailed", {
-                count: failedCount,
+          const outcomes = await invitationsMutation(queryClient)({
+            emails: finalData.emails,
+            onError: (error) =>
+              analytics.captureError(error, {
+                fingerprintKey: "OnboardingWizard:invite",
+                scope: {
+                  type: "handler",
+                  handlerId: "OnboardingWizard:invite",
+                },
               }),
+            role: "member",
+          });
+          const unsent = unsentAddresses(outcomes);
+          if (unsent.length > 0) {
+            stellaToast.add({
+              description: unsent.join(", "),
+              title: t("organization.invitations.checkThese"),
               type: "warning",
             });
           }

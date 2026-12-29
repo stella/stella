@@ -45,6 +45,7 @@ const SURFACE_LITERAL = {
 const CONSUMERS = {
   // Decisions and IDs resolved by identity.
   "apps/api/src/handlers/legal-resolve/decision.ts": "identity",
+  "apps/api/src/mcp/legal-resolve-input.ts": "identity",
   // Decision and statute pages, and the API reads that serve them.
   "apps/api/src/handlers/case-law/decisions/lookup-by-identity.ts": "pages",
   "apps/api/src/handlers/case-law/public-routes.ts": "pages",
@@ -60,6 +61,8 @@ const CONSUMERS = {
   "apps/web/src/components/chat/chat-decision-citation.tsx": "pages",
   "apps/web/src/components/chat/source-chips.logic.ts": "pages",
   "apps/web/src/features/statutes/statute-route-resolution.ts": "pages",
+  "apps/web/src/routes/knowledge/-components/skill-citation-review.tsx":
+    "pages",
   // The iOS app opens decisions as the web's decision pages do.
   "apps/mobile/src/state/case-law.ts": "pages",
   // Jurisdiction and court hubs: crawlable pages that link into decisions.

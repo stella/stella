@@ -3,7 +3,6 @@ import { useSyncExternalStore } from "react";
 import { useSearch } from "@tanstack/react-router";
 
 import { usePendingCache } from "@/components/pending-cache";
-import { env } from "@/env";
 import { IntelligenceLibraryPendingView } from "@/features/knowledge/views/intelligence-library.pending";
 import {
   creatableLibraryKinds,
@@ -65,7 +64,6 @@ export const KnowledgeLandingPending = framePendingView(() => {
     } else if (cache !== null) {
       sections = memberLandingSections({
         styleSetsGranted: cachedRoleGrants(cache, { styleSet: ["use"] }),
-        workflowsEnabled: env.VITE_WORKFLOWS_ENABLED,
       });
     }
   }

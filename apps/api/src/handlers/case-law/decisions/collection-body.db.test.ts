@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -65,6 +65,8 @@ const {
   readCollectionBody,
   readCollectionPublications,
 } = await import("./collection-body");
+const { resolveAnnotationTarget } =
+  await import("@/api/handlers/legal-reader/annotations/document-blocks");
 const { readDecisionHandler } = await import("./get");
 const { projectDecisionReader, readDecisionSuccessResponseSchema } =
   await import("./read-response");
@@ -72,6 +74,7 @@ const { readDecisionReaderSource } = await import("./reader");
 
 const sourceId = createSafeId<"caseLawSource">();
 const collectionSourceId = createSafeId<"caseLawSource">();
+const polishSourceId = createSafeId<"caseLawSource">();
 const decisionId = createSafeId<"caseLawDecision">();
 const observedAt = "2026-10-09T12:00:00.000Z";
 const collectionText = "The official collection supplies the court's reasons.";
@@ -131,6 +134,17 @@ const blocks = async (id = decisionId) =>
     }),
   });
 
+/** The text an agent's listing places saved marks in. */
+const annotationText = async (id = decisionId) => {
+  const target = await resolveAnnotationTarget(
+    { targetId: id, targetType: "decision" },
+    { caseLawDb },
+  );
+  return target.status === "available"
+    ? await target.readTextPieces()
+    : panic("Expected a decision open to an agent");
+};
+
 // timeout: constructing the embedded database and its role policies is bounded setup, not a request wait.
 testState.beforeAll(async () => {
   client = await createTestPglite();
@@ -141,6 +155,10 @@ testState.beforeAll(async () => {
     caseLawSourceRow({
       id: collectionSourceId,
       adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+    }),
+    caseLawSourceRow({
+      id: polishSourceId,
+      adapterKey: ADAPTER_KEYS.PL_COURTS,
     }),
   ]);
   await fixture.db.insert(caseLawDecisions).values({
@@ -157,6 +175,12 @@ afterAll(async () => {
   store.stop();
   await client.close();
 });
+
+/** The attachment of the first test; others attach theirs to the same source. */
+const ownAttachment = and(
+  eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId),
+  eq(caseLawHeldDecisionAttachments.sourceDocumentId, "123"),
+);
 
 test("public API and MCP blocks share attachment-to-host body selection and provenance", async () => {
   const hostNote = "Publisher 📖 headnote: § 1 applies.";
@@ -251,6 +275,8 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   const selected = JSON.stringify(await blocks());
   expect(selected).toContain(collectionText);
   expect(selected).toContain('"textSource":"collection"');
+  // The listing does not read the collection, so it claims nothing about it.
+  expect(await annotationText()).toEqual({ type: "unreadable" });
   await fixture.db
     .update(caseLawDecisions)
     .set({ fulltext: hostText })
@@ -260,6 +286,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   const replaced = JSON.stringify(await blocks());
   expect(replaced).toContain(hostText);
   expect(replaced).not.toContain(collectionText);
+  expect(JSON.stringify(await annotationText())).toContain(hostText);
   expect(store.requests.length).toBe(before);
   // An unreadable stored object is not an empty publisher response.
   await fixture.db
@@ -345,7 +372,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   await fixture.db
     .update(caseLawHeldDecisionAttachments)
     .set({ hostDecisionId: retiredId, sourceRawS3Key: retiredKey })
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
+    .where(ownAttachment);
   store.put(
     envBase.S3_BUCKET,
     retiredKey,
@@ -371,14 +398,14 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   await fixture.db
     .update(caseLawHeldDecisionAttachments)
     .set({ sourceRawS3Key: wrongEntryKey })
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
+    .where(ownAttachment);
   expect((await readApi()).documentReadFailed).toBe(true);
 
   const requestsBeforeForeignKey = store.requests.length;
   await fixture.db
     .update(caseLawHeldDecisionAttachments)
     .set({ sourceRawS3Key: key })
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
+    .where(ownAttachment);
   expect((await readApi()).documentReadFailed).toBe(true);
   expect(store.requests.length).toBe(requestsBeforeForeignKey);
   await fixture.db
@@ -388,7 +415,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
       metadata: null,
       hostWithdrawnAt: new Date(observedAt),
     })
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
+    .where(ownAttachment);
   const withdrawn = await readApi();
   expect(withdrawn.bodySource).toEqual({ textSource: "host" });
   expect(withdrawn.fulltext).not.toContain(collectionText);
@@ -397,13 +424,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
 test("retained Polish publication parts compose through public readers and yield to a later host body", async () => {
   const ownId = createSafeId<"caseLawDecision">();
   const canonicalId = createSafeId<"caseLawDecision">();
-  const collectionId = createSafeId<"caseLawSource">();
-  await fixture.db.insert(caseLawSources).values(
-    caseLawSourceRow({
-      id: collectionId,
-      adapterKey: ADAPTER_KEYS.PL_COURTS,
-    }),
-  );
+  const collectionId = polishSourceId;
   const identity = {
     caseNumber: "III CZP 1/2025",
     court: "Sąd Najwyższy",
@@ -586,7 +607,16 @@ test("retained Polish publication parts compose through public readers and yield
       observedAt: caseLawHeldDecisionAttachments.observedAt,
     })
     .from(caseLawHeldDecisionAttachments)
-    .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionId));
+    .where(
+      and(
+        eq(caseLawHeldDecisionAttachments.sourceId, collectionId),
+        inArray(caseLawHeldDecisionAttachments.sourceDocumentId, [
+          "part-1",
+          "part-2",
+          "complete",
+        ]),
+      ),
+    );
   expect(retainedRows).toHaveLength(3);
   expect(
     retainedRows.every(
@@ -843,20 +873,7 @@ test("an empty retained snapshot does not attest an empty publisher page", async
 test("already preferred collection keeps every paragraph, anchor and citation offset", async () => {
   expect(corpusStorageMode()).toBe("dual-write");
   const id = createSafeId<"caseLawDecision">();
-  await fixture.db
-    .insert(caseLawSources)
-    .values(
-      caseLawSourceRow({
-        id: createSafeId<"caseLawSource">(),
-        adapterKey: ADAPTER_KEYS.PL_COURTS,
-      }),
-    )
-    .onConflictDoNothing();
-  const [publisher] = await fixture.db
-    .select({ id: caseLawSources.id })
-    .from(caseLawSources)
-    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
-  const source = publisher?.id ?? panic("Missing collection publisher");
+  const source = polishSourceId;
   const identity = {
     caseNumber: "III CZP 2/2026",
     court: "Sąd Najwyższy",
@@ -1044,6 +1061,8 @@ test("already preferred collection keeps every paragraph, anchor and citation of
       textSource: "collection",
       extent: "complete",
     });
+    // The reader shows the collection even where the host has a judgment.
+    expect(await annotationText(id)).toEqual({ type: "unreadable" });
     const expectedPieces = decisionReaderTextPieces({
       ...actual,
       documentAst: baseline.documentAst,

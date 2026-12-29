@@ -110,7 +110,8 @@ stop_group() {
   local group="$1" grace="$2" started="$SECONDS"
   kill -TERM -- "-$group" 2>/dev/null || true
   while kill -0 -- "-$group" 2>/dev/null && ((SECONDS - started <= grace)); do
-    sleep 0.1
+    # A signal to this script's group can end the pause early.
+    { sleep 0.1; } 2>/dev/null || true
   done
   if kill -0 -- "-$group" 2>/dev/null; then
     kill -KILL -- "-$group" 2>/dev/null || true
@@ -120,17 +121,26 @@ stop_group() {
 # Asks this shell's job table, not the process table: an exited command is
 # reaped at once, and another process can take its ID.
 attempt_is_running() {
-  [[ -n "$(jobs -pr; jobs -ps)" ]]
+  [[ -n "$(
+    jobs -pr
+    jobs -ps
+  )" ]]
 }
 
 # A bounded attempt has its own process group, so a signal sent to this shell
 # alone does not reach it.
 attempt_group=""
 forward_signal() {
-  local group
-  trap '' TERM INT HUP
-  # A signal can arrive after the fork and before the assignment.
-  for group in ${attempt_group:-$(jobs -p)}; do
+  local group groups
+  # Not '': bash reports a signal already pending when its trap becomes that.
+  trap ':' TERM INT HUP
+  # A signal can arrive after the fork and before the assignment, and a
+  # repeated one can end the substitution.
+  groups=$attempt_group
+  if [[ -z "$groups" ]]; then
+    until groups=$(jobs -p); do :; done
+  fi
+  for group in $groups; do
     stop_group "$group" "${signal_graces[nesting]}"
   done
   exit "$1"

@@ -67,6 +67,9 @@ const SIDE_CALL_TEXT = "Scripted side answer";
 type ThreadScripts = {
   /** See `ScriptedProviderFindings`. */
   changedToolResults: unknown[];
+  /** The model each of the thread's scripted calls asked, not yet taken by
+   *  `takeModels`. */
+  models: string[];
   /** The provider options of every model call the thread made, in order. */
   modelOptions: unknown[];
   /** Resolves the current `stalled` promise and arms the next one. */
@@ -97,6 +100,7 @@ type ThreadScripts = {
 const newThreadScripts = (): ThreadScripts => {
   const scripts: ThreadScripts = {
     changedToolResults: [],
+    models: [],
     modelOptions: [],
     onStall: () => undefined,
     promptLedger: createPromptPrefixLedger(),
@@ -296,6 +300,7 @@ const adapter: AnyTextAdapter = {
       active = { index: 0, run: next };
       runs.set(runId, active);
     }
+    scripts.models.push(model);
     // Read now: the engine keeps building on the arrays it hands over.
     scripts.promptLedger.record(
       promptBlocksOf({ messages, systemPrompts, tools }),
@@ -443,6 +448,10 @@ export const installScriptedProvider = ({
      *  message. */
     promptsOf: (threadId: string): readonly (readonly string[])[] =>
       scriptsOf(threadId).prompts,
+    /** The model each of `threadId`'s scripted calls asked since the last
+     *  call, cleared on read. */
+    takeModels: (threadId: string): string[] =>
+      scriptsOf(threadId).models.splice(0),
     /** `threadId`'s model calls since the last call, as handed to the
      *  provider, cleared on read. */
     takeRequests: (threadId: string): ProviderRequest[] =>

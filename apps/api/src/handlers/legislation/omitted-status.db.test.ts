@@ -35,7 +35,7 @@ import type {
 import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type { McpToolResponse } from "@/api/mcp/tool-types";
-import { serializeToolResult } from "@/api/mcp/tool-utils";
+import { serializeToolResult, wordToolResponse } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
@@ -260,10 +260,11 @@ const toolAnswer = async (
   const result = await call(
     asTestRaw<AuthorizedMcpRequestContext>({ testDependencies }),
   );
-  if (isMcpEgressPlan(result)) {
+  const worded = wordToolResponse(result, {});
+  if (isMcpEgressPlan(worded)) {
     return panic("Expected a finished statute read");
   }
-  const content = serializeToolResult(result).content.at(0);
+  const content = serializeToolResult(worded).content.at(0);
   return content?.type === "text"
     ? JSON.parse(content.text)
     : panic("Missing statute answer");

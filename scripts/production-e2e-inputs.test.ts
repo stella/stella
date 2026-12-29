@@ -29,15 +29,9 @@ const directory = mkdtempSync(path.join(tmpdir(), "production-e2e-inputs-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 test("production input scope follows the config's testDir and imported modules", () => {
-  const config = readFileSync(productionConfig, "utf-8");
-  const testDir = /\btestDir:\s*["']([^"']+)["']/u.exec(config)?.[1];
-  expect(testDir).toBeDefined();
-  if (testDir === undefined) {
-    throw new TypeError("Production config has no testDir");
-  }
   const { testDirectory, files } = productionE2eInputs(productionConfig);
   expect(testDirectory).toBe(
-    path.resolve(path.dirname(productionConfig), testDir),
+    path.resolve(path.dirname(productionConfig), "specs"),
   );
   const relativeFiles = [...files].map((file) =>
     repoRelativePath(path.dirname(productionConfig), file),

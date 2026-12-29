@@ -22,7 +22,7 @@ export const PublicLawHubLayout = ({
   crumbs?: ReactNode;
   header: ReactNode;
 }>) => (
-  <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 p-3 sm:p-6">
+  <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 p-4 sm:p-8">
     {crumbs}
     {header}
     {children}
@@ -40,13 +40,13 @@ const PublicLawHubHeaderPending = () => (
     <Heading level={1} variant="title">
       <FaceLabelPending className="w-56 max-w-full" />
     </Heading>
-    <div className="text-muted-foreground text-sm">
+    <div className="sr-only">
       <FaceLabelPending className="w-80 max-w-full" />
     </div>
   </header>
 );
 
-const PENDING_LINKS = 9;
+const PENDING_LINKS = 12;
 
 /** A section's heading and its grid of links, at the rows' height. */
 const PublicLawHubSectionPending = () => (
@@ -54,9 +54,12 @@ const PublicLawHubSectionPending = () => (
     <div className="text-xs font-medium">
       <FaceLabelPending className="w-24" />
     </div>
-    <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
       {Array.from({ length: PENDING_LINKS }, (_, index) => (
-        <div className="flex min-h-11 items-center px-2 text-sm" key={index}>
+        <div
+          className="flex min-h-12 items-center border-b px-2 text-sm"
+          key={index}
+        >
           <FaceLabelPending className="w-40 max-w-full" />
         </div>
       ))}
@@ -69,7 +72,7 @@ const PublicLawHubSectionPending = () => (
  * the scroll area's root and viewport boxes.
  */
 export const PublicLawHubPending = () => (
-  <main className="flex min-h-0 flex-1 flex-col">
+  <div className="flex min-h-0 flex-1 flex-col">
     {/* `ScrollArea`'s root and viewport boxes, without the scrolling. */}
     <div className="flex size-full min-h-0 flex-1 flex-col">
       <div className="relative min-h-0 flex-1 overflow-hidden rounded-[inherit]">
@@ -78,5 +81,5 @@ export const PublicLawHubPending = () => (
         </PublicLawHubLayout>
       </div>
     </div>
-  </main>
+  </div>
 );

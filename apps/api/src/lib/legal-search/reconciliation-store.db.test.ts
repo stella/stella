@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   LISTING_EXCLUSION_EVIDENCE,
@@ -1211,13 +1211,15 @@ test("coordinates preserve retry state within a slice, and a publication slice m
   expect(moved?.slice).toBe("0000pub:2026-09-01");
   expect(moved?.payload).toEqual({ content: "decision", position: 2 });
   expect(moved?.attempts).toBe(before.attempts);
-  expect(moved).toMatchObject({
-    status: RECONCILIATION_ITEM_STATUS.PARKED,
-    nextAttemptAt: now,
-    lastError: null,
-    lastAttemptAt: null,
-    revivalCount: before.revivalCount,
-  });
+  expect(moved).toEqual(
+    expect.objectContaining({
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      nextAttemptAt: now,
+      lastError: null,
+      lastAttemptAt: null,
+      revivalCount: before.revivalCount,
+    }),
+  );
   expect(await readListingAudit()).toEqual([
     ...afterFirstRefresh,
     { actor, counts: { writtenItems: 1 } },
@@ -1267,39 +1269,49 @@ test("a double listing reopens only the winning slice move and a withdrawn owner
     ).at(0)?.version;
 
   await retire(peer, startedAt);
-  expect(await list(owner, startedAt)).toMatchObject({
-    outcome: "refreshed",
-    refreshedIdentityKeys: new Set([DOCUMENT_KEY]),
-  });
-  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
-    slice: owner,
-    status: RECONCILIATION_ITEM_STATUS.PARKED,
-    listingObservedAt: startedAt,
-  });
+  expect(await list(owner, startedAt)).toEqual(
+    expect.objectContaining({
+      outcome: "refreshed",
+      refreshedIdentityKeys: new Set([DOCUMENT_KEY]),
+    }),
+  );
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual(
+    expect.objectContaining({
+      slice: owner,
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      listingObservedAt: startedAt,
+    }),
+  );
   await retire(owner, startedAt);
   const owned = await readRow(sourceId, DOCUMENT_KEY);
   const ownedVersion = await version();
   expect(ownedVersion).toBeDefined();
-  expect(await list(peer, later)).toMatchObject({
-    outcome: "refreshed",
-    trackedIdentityKeys: new Set([DOCUMENT_KEY]),
-    refreshedIdentityKeys: new Set(),
-    accountedByOwnerIdentityKeys: new Set([DOCUMENT_KEY]),
-  });
-  expect(await list(owner, later)).toMatchObject({
-    outcome: "refreshed",
-    refreshedIdentityKeys: new Set(),
-  });
+  expect(await list(peer, later)).toEqual(
+    expect.objectContaining({
+      outcome: "refreshed",
+      trackedIdentityKeys: new Set([DOCUMENT_KEY]),
+      refreshedIdentityKeys: new Set(),
+      accountedByOwnerIdentityKeys: new Set([DOCUMENT_KEY]),
+    }),
+  );
+  expect(await list(owner, later)).toEqual(
+    expect.objectContaining({
+      outcome: "refreshed",
+      refreshedIdentityKeys: new Set(),
+    }),
+  );
   expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual(owned);
   expect(await version()).toBe(ownedVersion);
 
   expect(await withdraw(peer)).toEqual({ outcome: "pruned", removed: 0 });
   expect(await withdraw(owner)).toEqual({ outcome: "pruned", removed: 1 });
   expect(await readRow(sourceId, DOCUMENT_KEY)).toBeUndefined();
-  expect(await list(peer, later)).toMatchObject({
-    outcome: "refreshed",
-    trackedIdentityKeys: new Set(),
-  });
+  expect(await list(peer, later)).toEqual(
+    expect.objectContaining({
+      outcome: "refreshed",
+      trackedIdentityKeys: new Set(),
+    }),
+  );
   await parkReconciliationItem(scopedDb, {
     ...revision,
     ...coordinate,
@@ -1308,11 +1320,13 @@ test("a double listing reopens only the winning slice move and a withdrawn owner
     listingObservedAt: later,
     errorTag: "detail-unavailable",
   });
-  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
-    slice: peer,
-    status: RECONCILIATION_ITEM_STATUS.PARKED,
-    listingObservedAt: later,
-  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual(
+    expect.objectContaining({
+      slice: peer,
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      listingObservedAt: later,
+    }),
+  );
 });
 
 test("a locked revision mismatch refuses the entire refresh batch with a typed conflict", async () => {
@@ -1476,12 +1490,14 @@ test.each([
       nextAttemptAt: null,
     });
     await refresh(changed);
-    expect(await read()).toMatchObject({
-      payload: changed,
-      status: "parked",
-      revivalCount: 1,
-      nextAttemptAt: now,
-    });
+    expect(await read()).toEqual(
+      expect.objectContaining({
+        payload: changed,
+        status: "parked",
+        revivalCount: 1,
+        nextAttemptAt: now,
+      }),
+    );
   },
 );
 
@@ -1871,10 +1887,10 @@ test("held-item batch resolution uses stored revisions despite lossy JSON number
   }
 });
 
-test("owed batches keep listing order and close at the byte bound first, then the row bound", () => {
+test("owed batches keep listing order and close at the byte bound first, then the row bound", async () => {
   const sizeOf = (payload: unknown) =>
     Buffer.byteLength(JSON.stringify(payload));
-  assertProperty(
+  await assertProperty(
     "owed batches keep listing order and close at the byte bound first, then the row bound",
     fc.property(
       fc.array(fc.string({ maxLength: 40 }), { maxLength: 60 }),

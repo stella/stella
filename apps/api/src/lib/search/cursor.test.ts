@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -34,8 +34,8 @@ describe("search cursor encoding — properties", () => {
     .double({ noNaN: true, noDefaultInfinity: true })
     .filter((n) => !Object.is(n, -0));
 
-  test("encode → decode round-trips finite score + id pairs", () => {
-    assertProperty(
+  test("encode → decode round-trips finite score + id pairs", async () => {
+    await assertProperty(
       "encode → decode round-trips finite score + id pairs",
       fc.property(arbScore, arbId, (score, id) => {
         expect(decodeCursor(encodeCursor(score, id))).toEqual({ score, id });
@@ -44,8 +44,8 @@ describe("search cursor encoding — properties", () => {
     );
   });
 
-  test("decode is total — never throws on arbitrary strings", () => {
-    assertProperty(
+  test("decode is total — never throws on arbitrary strings", async () => {
+    await assertProperty(
       "decode is total — never throws on arbitrary strings",
       fc.property(fc.string(), (input) => {
         const result = decodeCursor(input);

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -16,11 +17,7 @@ import {
   SSR_SLOT_OVERDUE_MS,
   ssrAdmissionLimitsFor,
 } from "./ssr-admission";
-import type {
-  HoldRenderWork,
-  ScheduleTimeout,
-  SsrRenderReport,
-} from "./ssr-admission";
+import type { HoldRenderWork, SsrRenderReport } from "./ssr-admission";
 import { SSR_BUSY_CAUSE, SSR_BUSY_CAUSE_HEADER } from "./ssr-busy";
 import { createSharedRenderRefusalLog } from "./ssr-single-flight";
 
@@ -549,7 +546,7 @@ describe("SSR admission", () => {
   test("every interleaving keeps the bound and returns each slot exactly when its work stops", async () => {
     await assertProperty(
       "every interleaving keeps the bound and returns each slot exactly when its work stops",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: LARGEST_BOUND }),
         fc.array(stepArbitrary, { maxLength: MOST_STEPS, size: "max" }),
         async (bound, steps) => {

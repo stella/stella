@@ -432,7 +432,7 @@ jobs:
 
       - name: Mint staging power token
         id: power-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
@@ -512,7 +512,7 @@ jobs:
       # the workflow revision; the copy is removed before it can enter the build
       # context.
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -758,7 +758,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -1011,6 +1011,7 @@ jobs:
             scripts/flaky-test-quarantine-action.ts
             scripts/flaky-test-quarantine-preload.ts
             scripts/flaky-test-quarantine.json
+            scripts/flaky-test-evidence.ts
             scripts/flaky-test-history.ts
             scripts/flaky-test-quarantine.ts
             scripts/api-test-shard-plan.ts
@@ -1053,7 +1054,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
+        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 

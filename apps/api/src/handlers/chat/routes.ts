@@ -5,8 +5,18 @@ import listBrowserSiteGrants from "@/api/handlers/chat/browser-site-grants/list"
 import deleteBrowserSiteNote from "@/api/handlers/chat/browser-site-notes/delete";
 import listBrowserSiteNotes from "@/api/handlers/chat/browser-site-notes/list";
 import deleteBrowserSiteNotesSite from "@/api/handlers/chat/browser-site-notes/sites/delete";
+import createThreadComment from "@/api/handlers/chat/comments/create";
+import createThreadCommentSharing from "@/api/handlers/chat/comments/create-sharing";
+import deleteThreadComment from "@/api/handlers/chat/comments/delete";
+import listThreadComments from "@/api/handlers/chat/comments/list";
+import listThreadPeople from "@/api/handlers/chat/comments/people";
+import updateThreadComment from "@/api/handlers/chat/comments/update";
 import getDecisionChatThread from "@/api/handlers/chat/decision-threads/get";
+import answerDocumentCall from "@/api/handlers/chat/document-calls/answer";
+import claimDocumentCall from "@/api/handlers/chat/document-calls/claim";
 import createMessageExport from "@/api/handlers/chat/export/create";
+import saveChatFileDocument from "@/api/handlers/chat/file-documents/create";
+import listChatFileDocuments from "@/api/handlers/chat/file-documents/list";
 import forkThread from "@/api/handlers/chat/fork/create";
 import getModelOptions from "@/api/handlers/chat/get-model-options";
 import getSuggestedPrompts from "@/api/handlers/chat/get-suggested-prompts";
@@ -68,6 +78,7 @@ import getThreads from "@/api/handlers/chat/threads/list";
 import updateChatThreadPinState from "@/api/handlers/chat/threads/pin-state/update";
 import updateChatThreadReadState from "@/api/handlers/chat/threads/read-state/update";
 import renameThread from "@/api/handlers/chat/threads/rename";
+import stopBackgroundTasks from "@/api/handlers/chat/threads/stop-background-tasks";
 import updateThread from "@/api/handlers/chat/threads/update";
 import readChatToolGrantCoverage from "@/api/handlers/chat/tool-grants/coverage";
 import createChatToolGrant from "@/api/handlers/chat/tool-grants/create";
@@ -141,6 +152,18 @@ export const chatRoute = routes(
       DELETE: removeChatThreadMatterShare,
     },
     "/threads/:threadId/shares/me": { DELETE: leaveChatThread },
+    "/threads/:threadId/shares/messages/:messageId/comments": {
+      POST: createThreadCommentSharing,
+    },
+    "/threads/:threadId/people": { GET: listThreadPeople },
+    "/threads/:threadId/comments": { GET: listThreadComments },
+    "/threads/:threadId/comments/:commentId": {
+      PATCH: updateThreadComment,
+      DELETE: deleteThreadComment,
+    },
+    "/threads/:threadId/messages/:messageId/comments": {
+      POST: createThreadComment,
+    },
     "/threads/:threadId/title": { PATCH: renameThread, GET: getThreadTitle },
     "/threads/:threadId/title/suggest": { POST: suggestThreadTitle },
     "/threads/:threadId/messages": { GET: getMessages },
@@ -171,11 +194,18 @@ export const chatRoute = routes(
     "/threads/:threadId/turns/:turnId/requests/:requestId/answer": {
       POST: answerTurnRequest,
     },
+    "/threads/:threadId/document-calls/:callId/claim": {
+      POST: claimDocumentCall,
+    },
+    "/threads/:threadId/document-calls/:callId/answer": {
+      POST: answerDocumentCall,
+    },
     "/threads/:threadId/messages/:messageId/local-files/undo": {
       GET: readLocalFilesUndo,
       POST: undoLocalFiles,
     },
     "/threads/:threadId/background-tasks": { GET: readBackgroundTasks },
+    "/threads/:threadId/background-tasks/stop": { POST: stopBackgroundTasks },
     "/threads/:threadId/queue": {
       GET: readChatQueue,
       POST: enqueueChatMessage,
@@ -197,6 +227,10 @@ export const chatRoute = routes(
     },
     "/threads/:threadId/browser-downloads": {
       POST: fileChatThreadBrowserDownload,
+    },
+    "/threads/:threadId/file-documents": { GET: listChatFileDocuments },
+    "/threads/:threadId/files/:fileId/document": {
+      POST: saveChatFileDocument,
     },
     "/threads/:threadId/fork": { POST: forkThread },
     "/threads/:threadId/export": { POST: createMessageExport },

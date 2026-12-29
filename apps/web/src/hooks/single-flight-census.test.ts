@@ -32,6 +32,15 @@ const FLIGHT_HOOKS: ReadonlySet<string> = new Set([
   "@/hooks/use-single-flight#useSingleFlight",
 ]);
 
+/** Forms that run their `onSubmit` under a flight of their own. */
+const BLOCKING_FORMS: ReadonlyMap<string, string> = new Map([
+  ["@/components/blocking-form#BlockingForm", "components/blocking-form.tsx"],
+  [
+    "@/components/comments/comment-box#CommentBox",
+    "components/comments/comment-box.tsx",
+  ],
+]);
+
 const CREATE_HOOK_DEFINITION =
   /^export const (use(?:Create|Add)[A-Z]\w*) = /gmu;
 const FORM_MARKER = /<(?:Dialog|Form)\b|onSubmit=/u;
@@ -95,8 +104,7 @@ const submissionBindings = (program: Node) => {
         handlers.push({
           body,
           guarded:
-            name === "onSubmit" &&
-            imports.get(tag) === "@/components/blocking-form#BlockingForm",
+            name === "onSubmit" && BLOCKING_FORMS.has(imports.get(tag) ?? ""),
         });
       } else {
         bindings.set(`${tag}:${name}`, body);
@@ -256,6 +264,13 @@ describe("create forms submit once", () => {
   test("finds the create hooks it guards", () => {
     expect(hooks.has("useCreateContact")).toBe(true);
     expect(hooks.has("useCreateTimeEntry")).toBe(true);
+  });
+
+  test("every form trusted to block a second submit does", () => {
+    for (const file of BLOCKING_FORMS.values()) {
+      const source = sources.find(({ relativePath }) => relativePath === file);
+      expect(source?.sourceText).toContain("useBlockingSubmission(");
+    }
   });
 
   test("a write under a shared flight keeps its request id as long as the flight", () => {

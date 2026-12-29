@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -940,8 +940,8 @@ describe("save_playbook position input mirrors positionSchema", () => {
 });
 
 describe("save_playbook position merge, over the input class", () => {
-  test("positions a call does not name come back as the same objects", () => {
-    assertProperty(
+  test("positions a call does not name come back as the same objects", async () => {
+    await assertProperty(
       "positions a call does not name come back as the same objects",
       fc.property(
         storedArbitrary,
@@ -971,8 +971,8 @@ describe("save_playbook position merge, over the input class", () => {
     );
   });
 
-  test("the merged playbook never holds two positions with one issue or one sourceId", () => {
-    assertProperty(
+  test("the merged playbook never holds two positions with one issue or one sourceId", async () => {
+    await assertProperty(
       "the merged playbook never holds two positions with one issue or one sourceId",
       fc.property(
         storedArbitrary,
@@ -1004,8 +1004,8 @@ describe("save_playbook position merge, over the input class", () => {
     );
   });
 
-  test("reading a position through the chat projection and saving it unchanged is a fixed point", () => {
-    assertProperty(
+  test("reading a position through the chat projection and saving it unchanged is a fixed point", async () => {
+    await assertProperty(
       "reading a position through the chat projection and saving it unchanged is a fixed point",
       fc.property(storedArbitrary, fc.nat(), (stored, pick) => {
         const index = pick % stored.length;
@@ -1024,7 +1024,7 @@ describe("save_playbook position merge, over the input class", () => {
     );
   });
 
-  test("whatever the merge writes passes the shared position checks, and every other entry is refused by path", () => {
+  test("whatever the merge writes passes the shared position checks, and every other entry is refused by path", async () => {
     // Two line texts, so a ladder repeats a line often.
     const line = fc.record({ text: fc.constantFrom("a", "b") });
     const tiersArbitrary = fc.record(
@@ -1037,7 +1037,7 @@ describe("save_playbook position merge, over the input class", () => {
       { requiredKeys: [] },
     );
 
-    assertProperty(
+    await assertProperty(
       "whatever the merge writes passes the shared position checks, and every other entry is refused by path",
       fc.property(
         storedArbitrary,
@@ -1080,8 +1080,8 @@ describe("save_playbook position merge, over the input class", () => {
     );
   });
 
-  test("a replace that leaves out enabled keeps the stored value", () => {
-    assertProperty(
+  test("a replace that leaves out enabled keeps the stored value", async () => {
+    await assertProperty(
       "a replace that leaves out enabled keeps the stored value",
       fc.property(storedArbitrary, fc.nat(), (stored, pick) => {
         const index = pick % stored.length;

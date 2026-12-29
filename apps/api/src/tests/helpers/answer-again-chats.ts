@@ -2,14 +2,18 @@ import { panic } from "better-result";
 import { afterAll, expect } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessageRevisions,
   chatMessageRewrites,
   chatMessages,
+  chatQueuedMessages,
   chatThreads,
   chatThreadShares,
   chatTurns,
+  desktopRunnerRuns,
   legalHolds,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
@@ -22,6 +26,7 @@ import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { webChatRunId } from "@/api/tests/helpers/web-chat-run-id";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -71,6 +76,7 @@ export type AnswerAgainRequest = {
   id?: SafeId<"chatMessage">;
   messageId: SafeId<"chatMessage">;
   question: Question;
+  runTarget?: ChatRunTarget | undefined;
   threadId: SafeId<"chatThread">;
 };
 
@@ -81,6 +87,7 @@ export const answerAgainContext = (
     id = newMessageId(),
     messageId,
     question,
+    runTarget,
     threadId,
   }: AnswerAgainRequest,
 ) =>
@@ -91,7 +98,8 @@ export const answerAgainContext = (
       toolCallId: question.callId,
     },
     message: { id, parts: [], role: "assistant" },
-    runId: `run-${Bun.randomUUIDv7()}`,
+    runId: webChatRunId(),
+    runTarget,
     threadId,
   });
 
@@ -198,6 +206,10 @@ export const createAnswerAgainChats = (testState: AnswerAgainTestState) => {
   /** Everything a refused request must leave as it was. */
   const storedChat = async (threadId: SafeId<"chatThread">) => ({
     messages: await storedRows(threadId),
+    queued: await testDb
+      .select()
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, threadId)),
     revisions: await testDb
       .select()
       .from(chatMessageRevisions)
@@ -206,6 +218,10 @@ export const createAnswerAgainChats = (testState: AnswerAgainTestState) => {
       .select()
       .from(chatMessageRewrites)
       .where(eq(chatMessageRewrites.threadId, threadId)),
+    runs: await testDb
+      .select()
+      .from(desktopRunnerRuns)
+      .where(eq(desktopRunnerRuns.chatThreadId, threadId)),
     turns: await storedTurns(threadId),
   });
 

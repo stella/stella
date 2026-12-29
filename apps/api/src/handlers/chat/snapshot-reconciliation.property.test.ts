@@ -9,13 +9,14 @@ import type {
 } from "@tanstack/ai";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { MCP_APP_RESOURCE_MIME_TYPE } from "@stll/api-contract";
 import {
   CHAT_TOOL_EXECUTOR_METADATA_KEY,
   chatToolExecutor,
 } from "@stll/api-contract/chat";
+import { engineApprovalId } from "@stll/api-contract/tests/engine-approval-id";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -68,6 +69,17 @@ const scheduleArbitrary = fc.record({
   // filtering lets shrinking retain valid within-part lifecycle ordering.
   schedule: fc.array(fc.nat({ max: 100 }), { minLength: 1, maxLength: 50 }),
 });
+
+const QUIET_SCHEDULE = {
+  token: " ",
+  textDelta: false,
+  thinkingDelta: false,
+  callDelta: false,
+  resultDelta: false,
+  approvalDelta: false,
+  approved: false,
+  schedule: [0],
+};
 
 const callEvents = (call: ToolCallPart): StreamChunk[] => [
   {
@@ -279,7 +291,7 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves generated interleavings across live persistence and reload",
-      fc.asyncProperty(scheduleArbitrary, async (scenario) => {
+      fc.property(scheduleArbitrary, async (scenario) => {
         // Distinct markers make missing, duplicated or substituted content visible.
         const text = `Answer ${scenario.token}`;
         const thinking = `Reason ${scenario.token}`;
@@ -319,7 +331,10 @@ test(
           state: "streaming",
           content: JSON.stringify({ progress: scenario.token }),
         } as const satisfies ToolResultPart;
-        const approval = { id: "approval_id", needsApproval: true };
+        const approval = {
+          id: engineApprovalId("approval-call"),
+          needsApproval: true,
+        };
         const requested = {
           ...call,
           id: "approval-call",
@@ -509,7 +524,30 @@ test(
         // the deliberately stale active/approval-requested replays.
         expectTerminalMonotonicity(emitted);
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [{ ...QUIET_SCHEDULE, resultDelta: true, schedule: [0, 51] }],
+          [{ ...QUIET_SCHEDULE, textDelta: true, schedule: [0, 7] }],
+          [
+            {
+              ...QUIET_SCHEDULE,
+              textDelta: true,
+              callDelta: true,
+              schedule: [86, 0],
+            },
+          ],
+          [
+            {
+              ...QUIET_SCHEDULE,
+              textDelta: true,
+              thinkingDelta: true,
+              schedule: [71, 20, 75],
+            },
+          ],
+          [QUIET_SCHEDULE],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),
@@ -529,8 +567,8 @@ const activityUpdatesArbitrary = fc.array(
 // reconciliation owner; this does not change the standalone event protocol.
 test(
   "activity part provenance preserves SDK deltas against later snapshots",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "activity part provenance preserves SDK deltas against later snapshots",
       fc.property(activityUpdatesArbitrary, (updates) => {
         const owner = new SnapshotPartReconciler([]);
@@ -785,7 +823,10 @@ const resegmentationAncillary = (token: string) => {
     state: "streaming",
     content: JSON.stringify({ progress: token }),
   } as const satisfies ToolResultPart;
-  const approval = { id: "reshape-approval", needsApproval: true };
+  const approval = {
+    id: engineApprovalId("reshape-approval-call"),
+    needsApproval: true,
+  };
   const requested = {
     ...call,
     id: "reshape-approval-call",
@@ -843,7 +884,7 @@ test(
   async () => {
     await assertProperty(
       "textual snapshots preserve segmentation changes and delta content",
-      fc.asyncProperty(resegmentationArbitrary, async (scenario) => {
+      fc.property(resegmentationArbitrary, async (scenario) => {
         const reference: Record<TextualKind, TextualReference> = {
           text: { origin: "snapshot-derived", segments: scenario.text },
           thinking: { origin: "snapshot-derived", segments: scenario.thinking },
@@ -861,10 +902,18 @@ test(
           },
           snapshot([
             ...scenario.text.map(
-              (content) => ({ type: "text", content }) as const,
+              (content) =>
+                ({
+                  type: "text",
+                  content,
+                }) as const,
             ),
             ...scenario.thinking.map(
-              (content) => ({ type: "thinking", content }) as const,
+              (content) =>
+                ({
+                  type: "thinking",
+                  content,
+                }) as const,
             ),
           ]),
         ];
@@ -1018,7 +1067,62 @@ test(
         }
         expectTerminalMonotonicity(emitted);
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [
+            {
+              text: ["A", "A"],
+              thinking: ["A", "A"],
+              updates: [
+                {
+                  kind: "text",
+                  type: "snapshot",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "text",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+              ],
+            },
+          ],
+          [
+            {
+              text: ["A", "A"],
+              thinking: ["A", "A"],
+              updates: [
+                {
+                  kind: "thinking",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "thinking",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+                {
+                  kind: "text",
+                  type: "delta",
+                  snapshotMode: "reshape",
+                  token: "A",
+                  cuts: [],
+                },
+              ],
+            },
+          ],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),
@@ -1059,7 +1163,10 @@ const orderedTurn = (snapshots: UIMessage["parts"][]): StreamChunk[] => [
 const subagentLifecycleArbitrary = fc.record({
   cycles: fc.array(
     fc.record({ suspended: fc.string(), resumed: fc.string() }),
-    { minLength: 1, maxLength: 5 },
+    {
+      minLength: 1,
+      maxLength: 5,
+    },
   ),
   terminal: fc.constantFrom("finished", "error"),
   stale: fc.array(
@@ -1110,7 +1217,7 @@ test(
   async () => {
     await assertProperty(
       "subagent snapshots preserve suspend resume cycles and terminal finality",
-      fc.asyncProperty(subagentLifecycleArbitrary, async (scenario) => {
+      fc.property(subagentLifecycleArbitrary, async (scenario) => {
         const active = [
           subagentLifecyclePart("running", "Initial child transcript"),
         ];
@@ -1200,18 +1307,28 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves exact ordered parts around lifecycle anchors",
-      fc.asyncProperty(orderedSnapshotsArbitrary, async (layouts) => {
+      fc.property(orderedSnapshotsArbitrary, async (layouts) => {
         const anchors = resegmentationAncillary("ordered").expected;
         const snapshots = layouts.map((gaps) => {
           const parts: UIMessage["parts"] = [];
           for (const [index, gap] of gaps.entries()) {
             const text = partitionContent(gap.text, gap.textCuts).map(
-              (content) => ({ type: "text", content }) as const,
+              (content) =>
+                ({
+                  type: "text",
+                  content,
+                }) as const,
             );
             const thinking = partitionContent(
               gap.thinking,
               gap.thinkingCuts,
-            ).map((content) => ({ type: "thinking", content }) as const);
+            ).map(
+              (content) =>
+                ({
+                  type: "thinking",
+                  content,
+                }) as const,
+            );
             parts.push(
               ...(gap.thinkingFirst
                 ? [...thinking, ...text]
@@ -1268,7 +1385,7 @@ test(
   async () => {
     await assertProperty(
       "mixed provenance preserves exact delta placement and snapshot insertions",
-      fc.asyncProperty(orderedMixedArbitrary, async (scenario) => {
+      fc.property(orderedMixedArbitrary, async (scenario) => {
         const call = {
           type: "tool-call",
           metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
@@ -1434,7 +1551,7 @@ const terminalCallScenario = (
     ...(terminal === "denied"
       ? {
           approval: {
-            id: "terminal-approval",
+            id: engineApprovalId("terminal-call"),
             needsApproval: true,
             approved: false,
           },
@@ -1486,7 +1603,7 @@ test(
   async () => {
     await assertProperty(
       "terminal calls without sibling results preserve settled payloads across later result snapshots",
-      fc.asyncProperty(terminalCallArbitrary, async (scenario) => {
+      fc.property(terminalCallArbitrary, async (scenario) => {
         for (const output of [scenario.output, undefined]) {
           for (const contentMode of ["text", "parts"] as const) {
             const { call, before, after, stale } = terminalCallScenario(
@@ -1546,7 +1663,21 @@ test(
           }
         }
       }),
-      { numRuns: 100 },
+      {
+        numRuns: 100,
+        examples: [
+          [
+            {
+              terminal: "complete",
+              output: "A",
+              updates: [
+                { state: "streaming", content: "A" },
+                { state: "streaming", content: "A" },
+              ],
+            },
+          ],
+        ],
+      },
     );
   },
   propertyTestTimeout(15_000),
@@ -1765,7 +1896,7 @@ test(
   async () => {
     await assertProperty(
       "streamed textual completions preserve newly introduced lifecycle anchors",
-      fc.asyncProperty(introducedAnchorsArbitrary, async (scenario) => {
+      fc.property(introducedAnchorsArbitrary, async (scenario) => {
         for (const completion of [scenario.completion, ""]) {
           const content = scenario.streamed + completion;
           const layout = anchoredText(
@@ -2219,7 +2350,7 @@ test(
   async () => {
     await assertProperty(
       "snapshot reconciliation preserves duplicate occurrences of every SDK part kind",
-      fc.asyncProperty(duplicateOccurrencesArbitrary, async (scenario) => {
+      fc.property(duplicateOccurrencesArbitrary, async (scenario) => {
         for (const references of ["distinct", "aliased"] as const) {
           const examples = Object.values(occurrenceFixtures(scenario.token));
           const approval = {
@@ -2232,7 +2363,7 @@ test(
             state: "error",
             output: "Denied",
             approval: {
-              id: "occurrence-decision",
+              id: engineApprovalId("occurrence-approval"),
               needsApproval: true,
               approved: false,
             },

@@ -1,6 +1,6 @@
 {
   "name": "@stll/workspace-ui",
-  "version": "0.28.1",
+  "version": "0.30.2",
   "description": "Reusable workspace presentation components and view helpers for Stella.",
   "keywords": [
     "calculations",
@@ -77,12 +77,12 @@
     "use-intl": "catalog:"
   },
   "devDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
-    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
+    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.1",
     "@base-ui/react": "catalog:",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
-    "@tanstack/react-table": "9.3.1",
+    "@tanstack/react-table": "9.3.7",
     "@types/react": "catalog:react19",
     "@types/react-dom": "catalog:react19",
     "bun-types": "catalog:",
@@ -92,8 +92,8 @@
     "tailwindcss": "catalog:"
   },
   "peerDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
-    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
+    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.1",
     "@base-ui/react": "^1.7.0",
     "@tanstack/react-table": "^9.1.2",
     "@types/react": ">=19",

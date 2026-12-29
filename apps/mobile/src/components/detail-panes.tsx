@@ -3,16 +3,16 @@ import { useTranslations } from "use-intl";
 import { ChatThreadView } from "@/components/chat-thread-view";
 import { EntityDetailSheet } from "@/components/entity-detail-sheet";
 import { KeyboardAvoidingPane } from "@/components/keyboard-avoiding-pane";
-import { MatterEntities } from "@/components/matter-entities";
 import { MatterName } from "@/components/matter-name";
+import { MatterOverview } from "@/components/matter-overview";
 import { Pane } from "@/components/pane";
 import { useSelection } from "@/components/selection";
+import { SafeAreaView } from "@/components/ui/safe-area-view";
 import type {
   MatterSelection,
   TaskSelection,
   ThreadSelection,
-} from "@/components/selection";
-import { SafeAreaView } from "@/components/ui/safe-area-view";
+} from "@/components/use-selections";
 import { useSession } from "@/connection/session-provider";
 
 /**
@@ -20,11 +20,11 @@ import { useSession } from "@/connection/session-provider";
  * message box, which rides above the keyboard as on the thread's own screen.
  */
 export const ThreadPane = ({ thread }: { thread: ThreadSelection }) => {
-  const t = useTranslations("chat");
+  const t = useTranslations("tabs");
   const { state } = useSession();
 
   return (
-    <Pane title={thread.title ?? t("threadTitle")}>
+    <Pane title={thread.title ?? t("chat")}>
       <KeyboardAvoidingPane>
         {state.status === "signed-in" ? (
           <ChatThreadView
@@ -41,7 +41,7 @@ export const ThreadPane = ({ thread }: { thread: ThreadSelection }) => {
   );
 };
 
-/** The matter selected in the matters' list, beside it: its documents and tasks. */
+/** The matter selected in the matters' list, beside it, as its own screen opens. */
 export const MatterPane = ({ matter }: { matter: MatterSelection }) => {
   const { state } = useSession();
 
@@ -54,8 +54,8 @@ export const MatterPane = ({ matter }: { matter: MatterSelection }) => {
       }
     >
       {state.status === "signed-in" ? (
-        <MatterEntities
-          // Another matter is another list.
+        <MatterOverview
+          // Another matter is another overview.
           key={matter.workspaceId}
           source={state.source}
           workspaceId={matter.workspaceId}

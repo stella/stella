@@ -2,7 +2,6 @@ import type { ComponentType } from "react";
 
 import {
   BellIcon,
-  BlocksIcon,
   CaseLawIcon,
   Clock3Icon,
   InboxIcon,
@@ -23,7 +22,6 @@ type WorkspacePrimaryRoute =
   | "/knowledge"
   | "/law"
   | "/time"
-  | "/tools"
   | "/workspaces";
 
 type WorkspacePrimaryNavItem = {
@@ -41,6 +39,16 @@ type WorkspacePrimaryNavItem = {
       readonly to: WorkspacePrimaryRoute;
     }
 );
+
+/** Matters: the settings menu draws its entry about them with this icon. */
+export const MATTERS_NAV_ITEM = {
+  icon: MattersNavIcon,
+  id: "matters",
+  audience: "authenticated",
+  kind: "route",
+  labelKey: "common.matters",
+  to: "/workspaces",
+} as const satisfies WorkspacePrimaryNavItem;
 
 const WORKSPACE_PRIMARY_NAV_ITEMS = [
   {
@@ -66,14 +74,7 @@ const WORKSPACE_PRIMARY_NAV_ITEMS = [
     labelKey: "navigation.inbox",
     to: "/inbox",
   },
-  {
-    icon: MattersNavIcon,
-    id: "matters",
-    audience: "authenticated",
-    kind: "route",
-    labelKey: "common.matters",
-    to: "/workspaces",
-  },
+  MATTERS_NAV_ITEM,
   {
     icon: Clock3Icon,
     id: "timesheets",
@@ -89,17 +90,6 @@ const WORKSPACE_PRIMARY_NAV_ITEMS = [
     kind: "route",
     labelKey: "common.legalDatabase",
     to: "/law",
-  },
-  {
-    icon: BlocksIcon,
-    id: "tools",
-    audience: "public",
-    kind: "route",
-    // Reuse the canonical "Tools" label; no per-surface variant.
-    labelKey: "knowledge.sections.tools.title",
-    // The older top-level tools pages; this entry goes with them once the
-    // Knowledge flag is permanent.
-    to: "/tools",
   },
   {
     icon: LibraryBigIcon,
@@ -139,13 +129,11 @@ type WorkspacePrimaryNavEntry =
 export const getWorkspacePrimaryNavItems = ({
   includeInbox,
   includePublicLaw,
-  includePublicTools,
   includeTimesheets,
   publicKnowledge,
 }: {
   includeInbox: boolean;
   includePublicLaw: boolean;
-  includePublicTools: boolean;
   includeTimesheets: boolean;
   /** Knowledge is readable without an account, and holds the tools. */
   publicKnowledge: boolean;
@@ -156,9 +144,6 @@ export const getWorkspacePrimaryNavItems = ({
     }
     if (item.id === "inbox") {
       return includeInbox ? [item] : [];
-    }
-    if (item.id === "tools") {
-      return includePublicTools && !publicKnowledge ? [item] : [];
     }
     if (item.id === "timesheets") {
       return includeTimesheets ? [item] : [];

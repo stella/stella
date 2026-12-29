@@ -303,7 +303,7 @@ describe("background action admission", () => {
         execution: "queued-kickoff",
         periodReservation: "on-acceptance",
         periodIdentity: {
-          actionKind: "flow.start",
+          actionKind: "workflow.start",
           logicalPhaseId: `server-run-${outcome}`,
         },
         periodPolicy: { periodMs: 86_400_000, limit: 10 },

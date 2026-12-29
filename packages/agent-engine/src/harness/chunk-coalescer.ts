@@ -1,5 +1,7 @@
 import { EventType, type StreamChunk } from "@tanstack/ai";
 
+import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
+
 /**
  * Merges the text and reasoning deltas a harness streams before they become
  * stored run messages. A harness reports a delta every few tokens, and each
@@ -48,23 +50,10 @@ const mergeKey = (chunk: ContentChunk) => {
 const encoder = new TextEncoder();
 const utf8Length = (text: string) => encoder.encode(text).byteLength;
 
-/** Schedules `flush` after `delayMs` and returns what cancels it. */
-export type CoalesceSchedule = (
-  flush: () => void,
-  delayMs: number,
-) => () => void;
-
-export const scheduleTimeout: CoalesceSchedule = (flush, delayMs) => {
-  const timer = setTimeout(flush, delayMs);
-  return () => {
-    clearTimeout(timer);
-  };
-};
-
 export type ChunkCoalescerOptions = {
   /** Sends one chunk on; called in the order the chunks arrived. */
   emit: (chunk: StreamChunk) => void;
-  schedule: CoalesceSchedule;
+  schedule: ScheduleTimeout;
   windowMs?: number;
   maxDeltaBytes?: number;
 };

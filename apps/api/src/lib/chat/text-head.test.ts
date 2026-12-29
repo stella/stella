@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
 import { headOf } from "@/api/lib/chat/text-head";
 
-test("headOf is the longest start of whole characters that fits", () => {
-  assertProperty(
+test("headOf is the longest start of whole characters that fits", async () => {
+  await assertProperty(
     "headOf is the longest start of whole characters that fits",
     fc.property(
       fc.string({ unit: "binary", maxLength: 40 }),

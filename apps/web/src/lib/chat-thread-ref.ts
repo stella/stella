@@ -39,15 +39,21 @@ export const createChatThreadId = (): ChatThreadId =>
   toChatThreadId(createUuid());
 
 export const chatThreadRoute = ({
+  commentId,
   threadId,
   workspaceId,
 }: {
+  /** The comment to open the chat at. */
+  commentId?: string | null | undefined;
   threadId: string;
   workspaceId?: string | null | undefined;
-}): ChatThreadRoute =>
-  workspaceId
+}): ChatThreadRoute => {
+  const atComment = commentId ? { search: { comment: commentId } } : {};
+  return workspaceId
     ? {
         to: "/chat/workspaces/$workspaceId/$threadId",
         params: { workspaceId, threadId },
+        ...atComment,
       }
-    : { to: "/chat/$threadId", params: { threadId } };
+    : { to: "/chat/$threadId", params: { threadId }, ...atComment };
+};

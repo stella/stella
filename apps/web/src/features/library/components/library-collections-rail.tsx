@@ -821,7 +821,7 @@ export const LibraryCollectionsRail = <TError,>({
       </div>
 
       <div className="flex items-center justify-between border-t px-3 pt-2.5 pb-1">
-        <span className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
+        <span className="text-muted-foreground text-2xs font-medium">
           {t("internalLibrary.collectionsHeading")}
         </span>
         {canCreate ? (

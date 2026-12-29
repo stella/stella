@@ -89,17 +89,12 @@ test(
       commitButton.click(ready),
     ]);
     await expect.poll(() => interruptedOnce, ready).toBe(true);
-    // The message lies over the button that sends the import again, so the
-    // reader closes it first.
+    // The message leaves the button free that sends the import again.
     const failure = page.locator('[data-slot="toast-title"]').filter({
       hasText:
         "Network error. Please check your internet connection and try again.",
     });
     await expect(failure).toBeVisible(ready);
-    await page
-      .getByRole("button", { name: "Close notification", exact: true })
-      .click(ready);
-    await expect(failure).toHaveCount(0, ready);
     await expect(commitButton).toBeEnabled(ready);
     await expect(stagingDialog).toBeVisible(ready);
 

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { ChatReconnectError } from "@stll/chat/durable-transport";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -32,23 +33,32 @@ const DRAFTING = {
 
 const openLoadedTurn = (answer: PersistedChatMessage = DRAFTING) => {
   const errors: Error[] = [];
+  let memberWaits = 0;
   let reloads = 0;
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">("018f0000-0000-7000-8000-00000000000a"),
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: [answer],
     key: { scope: "global", threadId: toChatThreadId("thread-rejoin") },
     onError: (error) => {
       errors.push(error);
     },
     onFinish: () => undefined,
+    onMemberWait: () => {
+      memberWaits += 1;
+    },
     reloadThread: () => {
       reloads += 1;
       notifyChange();
     },
   });
-  return { runtime, errors, reloads: () => reloads };
+  return {
+    runtime,
+    errors,
+    memberWaits: () => memberWaits,
+    reloads: () => reloads,
+  };
 };
 
 const awaitProbe = async (
@@ -172,6 +182,67 @@ test("a transient server failure retries the runtime probe before refreshing set
   expect(page.errors).toEqual([]);
   expect(page.runtime.getSnapshot().turnAbandoned).toBe(true);
 });
+
+test.each([
+  { ending: "RUN_FINISHED", waits: 1 },
+  { ending: "RUN_ERROR", waits: 0 },
+])(
+  "a rejoined run's question waits on the member unless the run failed: $ending",
+  async ({ ending, waits }) => {
+    const run = { runId: "run-question", threadId: "thread-rejoin" };
+    const call = { toolCallId: "ask", toolCallName: "ask-user" };
+    const events = [
+      { type: "RUN_STARTED", ...run },
+      { type: "TEXT_MESSAGE_START", messageId: "partial", role: "assistant" },
+      {
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "partial",
+        delta: "Drafting",
+      },
+      { type: "TOOL_CALL_START", ...call, parentMessageId: "partial" },
+      { type: "TOOL_CALL_ARGS", toolCallId: "ask", delta: '{"questions":[]}' },
+      { type: "TOOL_CALL_END", ...call, input: { questions: [] } },
+      { type: ending, ...run, message: "Run failed" },
+    ];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        await Promise.resolve();
+        const url = input instanceof Request ? input.url : input.toString();
+        return url.includes("/join")
+          ? new Response(
+              events
+                .map(
+                  (event, id) =>
+                    `id: ${id}\ndata: ${JSON.stringify(event)}\n\n`,
+                )
+                .join(""),
+              { headers: { "Content-Type": "text/event-stream" } },
+            )
+          : Response.json({ type: "running", turnId: "turn-ask", ...run });
+      },
+      { preconnect: () => undefined },
+    );
+    const page = openLoadedTurn();
+    const joined = Promise.withResolvers<undefined>();
+    let loaded = false;
+    const unsubscribe = page.runtime.subscribe(() => {
+      const { isLoading } = page.runtime.getSnapshot();
+      loaded ||= isLoading;
+      if (loaded && !isLoading) {
+        joined.resolve(undefined);
+      }
+    });
+    await joined.promise;
+    unsubscribe();
+    expect(
+      page.runtime
+        .getSnapshot()
+        .messages.at(-1)
+        ?.parts.some((part) => part.type === "tool-call"),
+    ).toBe(true);
+    expect(page.memberWaits()).toBe(waits);
+  },
+);
 
 /** A search as its tool answered it, and as the database reads it back: the
  *  same value, its keys in another order. */

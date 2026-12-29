@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -21,8 +21,8 @@ describe("own-key table lookups", () => {
     }
   });
 
-  test("a key resolves exactly when the table has it as its own entry", () => {
-    assertProperty(
+  test("a key resolves exactly when the table has it as its own entry", async () => {
+    await assertProperty(
       "a key resolves exactly when the table has it as its own entry",
       fc.property(
         fc.dictionary(fc.string(), fc.jsonValue()),

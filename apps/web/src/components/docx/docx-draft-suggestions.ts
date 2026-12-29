@@ -47,9 +47,12 @@ export type DocxDraft = {
   readonly entityId: string;
 };
 
-/** One accepted change in the editor's undo history. */
+/** One accepted change of an edit session's document. */
 export type DraftApply = {
   readonly draft: DocxDraft;
+  /** An inserted text has its step in the editor's undo history. One that stood
+   *  there already has none, and nothing the review list does takes it out. */
+  readonly placement: "inserted" | "already-there";
   /** The suggestions whose text it is, without those decided elsewhere. */
   suggestions: readonly AcceptedSuggestion[];
   /** Set while its text is out of the document. */
@@ -72,6 +75,9 @@ type DraftCopy = {
 type DraftStatus = {
   /** Moves with every change to what the next save names. */
   revision: number;
+  /** Moves when the server has a row for text this draft holds unnamed. Until
+   *  a save names it, a reload would offer that text once more. */
+  namedLate: number;
   /** The suggestions whose text the copy the server confirmed has. */
   stored: ReadonlySet<string>;
   /** The copies the editor gave since, in that order. Each is known by the
@@ -300,6 +306,12 @@ export const nameStoredSuggestions = (
     });
     noteListChanged(apply.draft);
   }
+  const holders = new Set(
+    applies.filter(isInDocument).map(({ draft }) => draft),
+  );
+  for (const draft of holders) {
+    changeStatus(draft, ({ namedLate }) => ({ namedLate: namedLate + 1 }));
+  }
 };
 
 const idsOf = (suggestions: readonly DraftSuggestion[]) =>
@@ -478,12 +490,16 @@ export const leftSavedDrafts = async (
     : (answer.refused.at(0)?.reason ?? "left");
 };
 
-/** What this tab's open draft of the document contains; null without one. */
-export const readOpenDraft = (entityId: string): ReadonlySet<string> | null => {
-  const draft = [...useDocxDraftStore.getState().drafts.keys()].find(
+/** This tab's open draft of the document; null without one. */
+export const findOpenDraft = (entityId: string): DocxDraft | null =>
+  [...useDocxDraftStore.getState().drafts.keys()].find(
     (candidate) => candidate.entityId === entityId,
-  );
-  return draft === undefined
+  ) ?? null;
+
+/** What that draft contains; null without one. */
+export const readOpenDraft = (entityId: string): ReadonlySet<string> | null => {
+  const draft = findOpenDraft(entityId);
+  return draft === null
     ? null
     : new Set(readAccepted(contentOf(draft)).map(({ id }) => id));
 };
@@ -570,6 +586,7 @@ const releaseDraftRows = ({
         ...row,
         status: "accepted",
         draftApply: undefined,
+        publishedApply: undefined,
         resumedFromDraft: undefined,
       };
     }
@@ -587,7 +604,7 @@ const releaseDraftRows = ({
       draftApply?.suggestions.some(({ id }) => id === row.id) === true &&
       published.has(draftApply)
     ) {
-      return { ...row, draftApply: undefined };
+      return { ...row, draftApply: undefined, publishedApply: draftApply };
     }
     // A row the server never stored has nothing to be read again from.
     if (!isPersisted(row)) {
@@ -674,6 +691,7 @@ export const openDocxDraft = ({
   useDocxDraftStore.setState(({ drafts }) => ({
     drafts: new Map(drafts).set(draft, {
       revision: 0,
+      namedLate: 0,
       stored: ids,
       copies: new Map(),
       failedSaves: 0,
@@ -806,6 +824,7 @@ type DraftEditor = {
   readDraft: () => DocxDraft | null;
   noteApply: (
     suggestions: readonly AcceptedSuggestion[],
+    placement: DraftApply["placement"],
   ) => DraftApply | undefined;
 };
 
@@ -842,12 +861,15 @@ export const asReviewEdit = <T>(editor: EditorWithView, edit: () => T): T => {
   }
 };
 
-/** Ties the suggestions to the edit that just put their text in, when it
- *  belongs to an edit session. Belongs in the same step as that edit. */
+/** Ties the suggestions to the edit that just put their text in, or to the text
+ *  that stood there already, when it belongs to an edit session. Belongs in the
+ *  same step as that edit. */
 export const noteDraftApply = (
   editor: EditorWithView,
   suggestions: readonly AcceptedSuggestion[],
-): DraftApply | undefined => draftEditorOf(editor)?.noteApply(suggestions);
+  placement: DraftApply["placement"],
+): DraftApply | undefined =>
+  draftEditorOf(editor)?.noteApply(suggestions, placement);
 
 /** The text left the document, so its suggestions are open again. */
 const takeOut = (apply: DraftApply) => {
@@ -936,16 +958,23 @@ export const createDraftHistoryFollower = (
   let history = createDraftHistory();
   const noteApplyIn =
     (owner: typeof history): DraftEditor["noteApply"] =>
-    (suggestions) => {
+    (suggestions, placement) => {
       const draft = readDraft();
       if (draft === null) {
         return undefined;
       }
-      const apply: DraftApply = { draft, suggestions, takenOut: null };
+      const apply: DraftApply = {
+        draft,
+        placement,
+        suggestions,
+        takenOut: null,
+      };
       const content = contentOf(draft);
       content.applies = [...content.applies, apply];
-      owner.note(apply);
-      applyHistories.set(apply, owner);
+      if (placement === "inserted") {
+        owner.note(apply);
+        applyHistories.set(apply, owner);
+      }
       noteListChanged(draft);
       return apply;
     };
@@ -959,8 +988,10 @@ export const createDraftHistoryFollower = (
       },
     }),
     /** The same as `noteDraftApply`, for the view that is mounted. */
-    noteApply: (suggestions: readonly AcceptedSuggestion[]) =>
-      noteApplyIn(history)(suggestions),
+    noteApply: (
+      suggestions: readonly AcceptedSuggestion[],
+      placement: DraftApply["placement"],
+    ) => noteApplyIn(history)(suggestions, placement),
     onCanonicalHistory: (effect: HistoryEffect) => {
       for (const apply of history.follow(effect)) {
         if (apply.takenOut === null) {

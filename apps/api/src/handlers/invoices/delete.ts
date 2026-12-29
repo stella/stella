@@ -11,8 +11,8 @@ import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { deleteInvoiceAsAllowed } from "@/api/lib/billing/invoice-removal";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { PG_ERROR } from "@/api/lib/pg-error";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isRowStillReferenced } from "@/api/lib/pg-error";
 
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
@@ -48,7 +48,9 @@ const deleteInvoice = createSafeHandler(
     description:
       "Delete an invoice as its removal (read with invoices.get) allows, " +
       "returning every time entry and expense on it to approved, unbilled " +
-      "status. A never-issued draft is deleted outright. An issued invoice " +
+      "status. For an invoice that replaces a corrected one, workOnRemoval " +
+      "(invoices.get) says what happens to the work billed on the original. " +
+      "A never-issued draft is deleted outright. An issued invoice " +
       "needs reason and confirm set to its removal.type: deletable-unsent " +
       "(no delivery recorded in stella) or deletable-sent-non-vat (the " +
       "client has it; it was issued as a non-VAT payer's invoice, and its " +
@@ -93,11 +95,7 @@ const deleteInvoice = createSafeHandler(
         }),
     );
     // A record this caller cannot see may still reference the invoice.
-    if (
-      result.isErr() &&
-      DatabaseError.is(result.error) &&
-      result.error.code === PG_ERROR.FOREIGN_KEY_VIOLATION
-    ) {
+    if (result.isErr() && isRowStillReferenced(result.error)) {
       return Result.err(
         new HandlerError({
           status: 409,

@@ -13,6 +13,7 @@ export const IDENTITY_ENTRYPOINTS = {
     "apps/api/src/server.ts",
     "apps/api/scripts/backfill-document-citations.ts",
     "apps/api/scripts/classify-citations.ts",
+    "apps/api/scripts/reread.ts",
     "apps/api/src/scripts/eu-completion-tick.ts",
     "apps/api/src/scripts/file-derivative-worker.ts",
     "apps/api/src/scripts/import-cz-us-roster.ts",

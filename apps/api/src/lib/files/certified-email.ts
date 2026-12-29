@@ -130,7 +130,14 @@ const boundedText = (
     .join("")
     .replace(/\s+/gu, " ")
     .trim();
-  return text ? text.slice(0, limits.maxFieldCharacters) : null;
+  if (!text) {
+    return null;
+  }
+  // The cut leaves neither half a surrogate pair nor a space at the end.
+  return text
+    .slice(0, limits.maxFieldCharacters)
+    .replace(/[\uD800-\uDBFF]$/u, "")
+    .trimEnd();
 };
 
 const children = (element: Element, localName: string) =>

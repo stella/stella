@@ -1,4 +1,7 @@
+import { useSyncExternalStore } from "react";
+
 import {
+  CancelledError,
   hashKey,
   type QueryClient,
   useIsMutating,
@@ -14,10 +17,15 @@ import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isVersionConflict,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { queryResultWithExpectedRefusal } from "@/lib/errors/query-result";
 import {
   notifyUserError,
+  notifyUserProblem,
   reportUserVisibleError,
 } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
@@ -53,6 +61,8 @@ type InvoiceTransitionTarget = {
   workspaceId: string;
   invoiceId: string;
   action: InvoiceTransitionAction;
+  /** The `updatedAt` of the invoice the person decided on, once it was read. */
+  seenVersion?: string | undefined;
 };
 
 export type InvoiceDetail = Awaited<
@@ -227,7 +237,7 @@ export const transitionInvoice = async ({
   onFoundUndone,
   ...target
 }: TransitionInvoiceOptions): Promise<InvoiceTransitionOutcome> => {
-  const { workspaceId, invoiceId, action } = target;
+  const { workspaceId, invoiceId, action, seenVersion } = target;
   const reply = await queryResultWithExpectedRefusal({
     run: async () =>
       await invokeCapability("invoices.transition", async (request) =>
@@ -236,10 +246,15 @@ export const transitionInvoice = async ({
             .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
               invoiceId: toSafeId<"invoice">(invoiceId),
             })
-            .transition.post({ action }, request),
+            .transition.post(
+              { action, expectedUpdatedAt: seenVersion },
+              request,
+            ),
         ),
       ),
-    isExpectedRefusal: leavesStatusOpen,
+    // A changed invoice is read again, so the next decision is on what it is.
+    isExpectedRefusal: (error): error is APIError =>
+      leavesStatusOpen(error) || isVersionConflict(error),
   });
   if (Result.isOk(reply)) {
     await settleInvoiceReads(queryClient, workspaceId, invoiceId);
@@ -310,10 +325,17 @@ const unreadStateOf = (
 
 /** The invoice's own query, which the caller already observes. */
 type InvoiceRead = {
+  data: Pick<InvoiceDetail, "updatedAt"> | undefined;
   dataUpdatedAt: number;
+  error: unknown;
   isFetching: boolean;
+  isRefetchError: boolean;
   refetch: () => Promise<unknown>;
 };
+
+/** A cancelled read ended early; it says nothing about the invoice. */
+const isReadFailed = ({ error, isRefetchError }: InvoiceRead): boolean =>
+  isRefetchError && !(error instanceof CancelledError);
 
 /** The shown invoice may predate the last transition. */
 type UnreadTransitionState =
@@ -325,22 +347,30 @@ type InvoiceTransitionState =
   | { type: "idle" }
   /** The action is null when another view of the invoice started it. */
   | { type: "running"; action: InvoiceTransitionAction | null }
+  /** The last read failed, so the shown amounts and status may be old. */
+  | { type: "read_failed" }
   | UnreadTransitionState;
 
 type InvoiceTransitionResult =
   | InvoiceTransitionOutcome
   /** The API named why it refused. */
   | { type: "refused"; error: unknown }
-  /** Another change is running or the last one was not read yet. */
+  /** Another change is running, or the invoice as it is now was not read. */
   | { type: "not_started" };
 
 type InvoiceTransitionRunOptions = {
   /** Who says why a change did not happen: a toast, or the open dialog. */
   errorOwner: "toast" | "dialog";
+  /** The version the person decided on, where it was shown earlier. */
+  seenVersion?: string | undefined;
 };
 
 export type InvoiceTransition = {
   state: InvoiceTransitionState;
+  /** The version of the shown invoice; undefined before it was read. */
+  version: string | undefined;
+  /** Whether the shown invoice is known to be old and is being read again. */
+  isOutdated: boolean;
   /** Never rejects: the result names a failure. */
   run: (
     action: InvoiceTransitionAction,
@@ -358,7 +388,8 @@ type UseInvoiceTransitionOptions = {
 
 /**
  * The status actions of one invoice. One runs at a time, across every view of
- * the invoice, and none runs until the invoice was read after the last. Buttons
+ * the invoice, and none runs until the invoice was read after the last, or
+ * while its last read failed. Buttons
  * render through `InvoiceTransitionButton`, which shows this state.
  */
 export const useInvoiceTransition = ({
@@ -375,6 +406,10 @@ export const useInvoiceTransition = ({
   ];
   const isRunning = useIsMutating({ mutationKey }) > 0;
   const notifyFailed = (error: unknown) => {
+    if (isVersionConflict(error)) {
+      notifyUserProblem("expected", t("billing.invoices.changedMeanwhile"));
+      return;
+    }
     notifyUserError(error, t("common.somethingWentWrong"));
   };
   const changeStatus = resourceMutation({
@@ -427,7 +462,22 @@ export const useInvoiceTransition = ({
   const own =
     mutation.variables?.invoiceId === invoiceId ? mutation : undefined;
   const unread = unreadStateOf(lastOutcome, read.dataUpdatedAt);
-  let state: InvoiceTransitionState = unread ?? { type: "idle" };
+  const readFailed = isReadFailed(read);
+  const detailKey = invoicesKeys.byId(workspaceId, invoiceId);
+  // A write here or elsewhere marks the invoice as old until it is read again.
+  const isInvalidated = useSyncExternalStore(
+    (onStoreChange) =>
+      subscribeQueryCacheKey({
+        queryClient,
+        queryKey: detailKey,
+        exact: true,
+        onStoreChange,
+      }),
+    () => queryClient.getQueryState(detailKey)?.isInvalidated === true,
+  );
+  const version = read.data?.updatedAt;
+  let state: InvoiceTransitionState =
+    unread ?? (readFailed ? { type: "read_failed" } : { type: "idle" });
   if (isRunning) {
     state = {
       type: "running",
@@ -437,9 +487,15 @@ export const useInvoiceTransition = ({
 
   return {
     state,
-    run: async (action, { errorOwner }) => {
+    version,
+    isOutdated: isInvalidated && read.isFetching,
+    run: async (action, { errorOwner, seenVersion = version }) => {
       // The rendered state trails a second press; the cache does not.
-      if (unread !== null || queryClient.isMutating({ mutationKey }) > 0) {
+      if (
+        unread !== null ||
+        readFailed ||
+        queryClient.isMutating({ mutationKey }) > 0
+      ) {
         return { type: "not_started" };
       }
       const settled = await Result.tryPromise({
@@ -449,6 +505,7 @@ export const useInvoiceTransition = ({
             invoiceId,
             action,
             errorOwner,
+            seenVersion,
           }),
         catch: (cause) => cause,
       });

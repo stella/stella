@@ -1,6 +1,8 @@
 /** Maximum stored task or activity code length. */
 export const BILLING_CODE_MAX_LENGTH = 20;
 
+export const INVOICE_NOTES_MAX_LENGTH = 10_000;
+
 /** A timer's description becomes the work narrative when the timer is confirmed. */
 export const TIME_ENTRY_NARRATIVE_MAX_LENGTH = 10_000;
 
@@ -341,6 +343,10 @@ export const INVOICE_LINE_SOURCE = {
   CREDITED_LINE: "credited_line",
 } as const satisfies Record<string, InvoiceLineSource>;
 
+/** The unit of a line that bills time: the symbol for the hour, the same in
+ *  every language. */
+export const INVOICE_HOUR_UNIT = "h";
+
 type MissingInvoiceLineSource = Exclude<
   InvoiceLineSource,
   (typeof INVOICE_LINE_SOURCE)[keyof typeof INVOICE_LINE_SOURCE]
@@ -365,6 +371,15 @@ export const INVOICE_REMOVAL_BLOCKERS = [
   "active_payments",
   "draft_credit_note",
   "issued_credit_note",
+  // The replacement was voided, and the invoice may be credited in full.
+  "voided_replacement",
+  // The replacement was voided, and credit notes that can be voided credit
+  // the invoice without making its work billable again.
+  "credit_note_keeps_work",
+  // A credit note that cannot be voided credits recorded work by its whole
+  // amount: the client owes nothing for it, and it stays billed here for good.
+  "credited_work_kept",
+  "live_replacement",
   "advance_deducted",
   "credit_note_document",
   "deducts_advances",
@@ -432,6 +447,67 @@ true satisfies [ConfirmedInvoiceRemovalType] extends [
   ? true
   : never;
 
+/**
+ * What deleting or voiding an invoice does to the time entries and expenses
+ * it stands for. An invoice that replaces a corrected one leaves its work
+ * billed on that original, named here with the credit note that decides:
+ * - `freed`: the work returns to unbilled.
+ * - `freed_when_credited`: it stays billed on the original until the draft
+ *   credit note is issued, then returns to unbilled.
+ * - `freed_when_reissued`: the original's credit note was issued and reverted
+ *   to draft. Issued again before this invoice goes, it returns what it
+ *   credits in full to unbilled; issued and then voided, it leaves the work
+ *   billed on the original.
+ * - `partly_freed`: what is credited in full returns to unbilled, now or once
+ *   the draft credit note is issued; the rest stays billed on the original.
+ * - `stays_billed`: no credit note credits any of it in full, so it all stays
+ *   billed on the original.
+ */
+export type InvoiceWorkOnRemoval =
+  | { type: "freed" }
+  | {
+      type: "freed_when_credited";
+      invoiceId: string;
+      invoiceNumber: string | null;
+      creditNoteId: string;
+    }
+  | {
+      type: "freed_when_reissued" | "partly_freed" | "stays_billed";
+      invoiceId: string;
+      invoiceNumber: string | null;
+    };
+
+/**
+ * What a draft replacement waits for before it can be issued: its original is
+ * credited in full, or voided, first.
+ * - `ready`: nothing.
+ * - `issue_credit_note`: this draft credit note is issued first.
+ * - `credit_the_rest`: the drafts would not credit the original in full, so
+ *   another credit note is needed for what is left of it.
+ * - `correct_the_vat`: the credit notes state other VAT than the original, so
+ *   one of them is voided and issued again.
+ */
+export type InvoiceReplacementIssue =
+  | { type: "ready" }
+  | { type: "issue_credit_note"; creditNoteId: string }
+  | { type: "credit_the_rest"; invoiceId: string }
+  | { type: "correct_the_vat"; invoiceId: string };
+
+/**
+ * The invoice that replaces the one a credit note credits, voided ones aside.
+ * - `waiting`: never issued; the original is not credited in full yet.
+ * - `waiting_for_vat`: never issued; the credit notes state other VAT than the
+ *   original, so one of them is voided and issued again.
+ * - `ready`: never issued; it is issued next.
+ * - `issued`: issued, perhaps back in draft since, and it holds the credit
+ *   note where it is until it is voided.
+ */
+export type CreditNoteReplacement = {
+  type: "waiting" | "waiting_for_vat" | "ready" | "issued";
+  invoiceId: string;
+  invoiceNumber: string | null;
+};
+
 /** The longest reason a deletion of an issued invoice records. */
 export const INVOICE_REMOVAL_REASON_MAX_CHARS = 1000;
 
@@ -461,6 +537,7 @@ export const DEFAULT_INVOICE_DUE_DAYS = 14;
 export const INVOICE_LINE_INPUT_LIMITS = {
   descriptionMinChars: 1,
   descriptionMaxChars: 10_000,
+  exemptionReasonMaxChars: 500,
   quantityPrecision: 18,
   quantityScale: 4,
   unitMaxChars: 32,

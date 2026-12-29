@@ -71,6 +71,7 @@ import {
   McpAuthenticationError,
   McpGatewayLoadError,
   McpOrganizationAccessError,
+  McpRunEndedError,
   McpTokenVerificationError,
 } from "@/api/mcp/errors";
 import { toMcpTools } from "@/api/mcp/gateway/list-tools";
@@ -1116,6 +1117,12 @@ describe("handleMcpHttpRequest", () => {
         status: 401,
         message: "Invalid or expired token",
       },
+      // Its own words reach the caller, which is told not to call again.
+      McpRunEndedError: {
+        error: () => new McpRunEndedError({ message: "This run has ended" }),
+        status: 403,
+        message: "This run has ended",
+      },
       McpOrganizationAccessError: {
         error: () =>
           new McpOrganizationAccessError({ message: "Membership removed" }),
@@ -2022,11 +2029,65 @@ describe("handleMcpHttpRequest", () => {
       requests.map(async (request) => await handleMcpHttpRequest(request)),
     );
 
-    for (const response of responses) {
-      const contentType = response.headers.get("content-type") ?? "";
+    expect(
+      responses.map((response) => ({
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+      })),
+    ).toEqual([
+      { status: 200, contentType: "application/json" },
+      { status: 405, contentType: "application/json" },
+    ]);
+    expect(await responses[0]?.json()).toMatchObject({
+      id: 1,
+      result: { tools: expect.any(Array) },
+    });
+  });
 
-      expect(contentType).not.toContain("text/event-stream");
+  // fill_template ends its texts within the time one body has. A protocol whose
+  // tool answers are streamed instead can give them longer.
+  test("answers a tool call with one body on both protocols", async () => {
+    authenticateMcpRequestMock.mockResolvedValue(
+      Result.ok({
+        organizationId: "org_1",
+        scopes: ["stella:read"],
+        userId: "user_1",
+      }),
+    );
+    resolveMcpSessionContextMock.mockResolvedValue({ type: "mcp-context" });
+    getMcpToolDefinitionMock.mockResolvedValue({
+      name: "get_document",
+      scope: "stella:read",
+      access: "read",
+      permissions: { type: "open-read", reason: "reads only fixture data" },
+      description: "Read a document",
+      inputSchema: { type: "object", properties: {} },
+    });
+    handleMcpToolCallMock.mockResolvedValue({
+      content: [{ type: "text", text: "Read." }],
+    });
+    const params = { name: "get_document", arguments: {} };
+    const responses = {
+      legacy: await handleMcpHttpRequest(
+        createMcpRequest({
+          id: 7,
+          jsonrpc: "2.0",
+          method: "tools/call",
+          params,
+        }),
+      ),
+      modern: await handleMcpHttpRequest(
+        createModernMcpRequest({ id: 7, method: "tools/call", params }),
+      ),
+    };
+    for (const [protocol, response] of Object.entries(responses)) {
+      expect({
+        protocol,
+        status: response.status,
+        type: response.headers.get("content-type")?.split(";").at(0),
+      }).toEqual({ protocol, status: 200, type: "application/json" });
     }
+    expect(handleMcpToolCallMock).toHaveBeenCalledTimes(2);
   });
 
   test("answers a gateway load fault during tools/call with a retryable internal_error, not unknown_tool", async () => {

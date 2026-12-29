@@ -1,13 +1,13 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { mcpConnectors } from "@/api/db/schema";
+import { removeOrgMcpConnector } from "@/api/db/root";
+import { toSafeDbError } from "@/api/db/safe-db";
 import { mcpConnectorRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { removeMcpConnector } from "@/api/lib/mcp-upstream/connector-removal";
 
 const routeParams = v.object({
   slug: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
@@ -21,47 +21,31 @@ const config = {
   realtime: mcpConnectorRealtimeUpdates,
   mcp: { type: "internal", reason: "mcp_transport" },
   params: routeParams,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Serialized inside removeOrgMcpConnector via withAggregateTransaction and withAggregateLock on mcpConnector.",
+  },
 } satisfies HandlerConfig;
 
 const deleteMcpConnector = createSafeRootHandler(
   config,
-  async function* ({
-    params: requestParams,
-    safeDb,
-    session,
-    recordAuditEvent,
-  }) {
-    const deleted = yield* Result.await(
-      safeDb(async (tx) => {
-        const rows = await tx
-          .delete(mcpConnectors)
-          .where(
-            and(
-              eq(mcpConnectors.slug, requestParams.slug),
-              eq(mcpConnectors.organizationId, session.activeOrganizationId),
-            ),
-          )
-          .returning({ slug: mcpConnectors.slug });
-
-        const row = rows.at(0);
-        if (row) {
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.DELETE,
-            resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-            resourceId: session.activeOrganizationId,
-            metadata: {
-              field: "mcpConnector",
-              slug: row.slug,
+  async function* ({ params: { slug }, session, recordAuditEvent }) {
+    const removed = yield* Result.await(
+      Result.tryPromise({
+        try: async () =>
+          await removeOrgMcpConnector({
+            removal: {
+              organizationId: session.activeOrganizationId,
+              slug,
+              recordAuditEvent,
             },
-          });
-        }
-
-        return rows;
+            removeInTransaction: removeMcpConnector,
+          }),
+        catch: toSafeDbError,
       }),
     );
-
-    const connector = deleted.at(0);
-    if (!connector) {
+    if (removed === null) {
       return Result.err(
         new HandlerError({
           status: 404,
@@ -69,8 +53,7 @@ const deleteMcpConnector = createSafeRootHandler(
         }),
       );
     }
-
-    return Result.ok(connector);
+    return Result.ok(removed);
   },
 );
 

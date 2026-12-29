@@ -93,6 +93,7 @@ describe("classifying a playbook run's workflow start", () => {
           where: async () => [{ id: entityId, kind: "document" }],
         }),
       }),
+      $count: async () => 1,
     });
     const scopedDb: ScopedDb = async (read) => await read(transaction);
     const result = await startWorkflow({

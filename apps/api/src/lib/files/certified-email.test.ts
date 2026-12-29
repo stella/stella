@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as pkijs from "pkijs";
 import PostalMime from "postal-mime";
 
@@ -466,13 +466,25 @@ describe("certification data", () => {
     ).toBe(false);
   });
 
-  test("every stated field is one bounded line of text", () => {
+  test.each([
+    { cut: "inside a word", rest: "ab", kept: "a" },
+    { cut: "after a word", rest: " b", kept: "" },
+    { cut: "inside a character", rest: "😀", kept: "" },
+  ])("a field cut $cut ends in a whole character", ({ kept, rest }) => {
+    const start = "x".repeat(CERTIFIED_EMAIL_LIMITS.maxFieldCharacters - 1);
+    const data = read(
+      pecDaticert().replace(PEC_FIXTURE.subject, () => `${start}${rest}`),
+    );
+    expect(data?.subject).toBe(`${start}${kept}`);
+  });
+
+  test("every stated field is one bounded line of text", async () => {
     const escape = (value: string) =>
       value
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;");
-    assertProperty(
+    await assertProperty(
       "every stated field is one bounded line of text",
       fc.property(fc.string({ unit: "binary", maxLength: 9000 }), (value) => {
         const text = escape(Array.from(value).filter(isXmlCharacter).join(""));

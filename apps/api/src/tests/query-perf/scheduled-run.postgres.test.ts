@@ -48,9 +48,7 @@ describe.skipIf(!enabled)("scheduled receipt measurement (postgres)", () => {
       process.env["DATABASE_URL"] ?? panic("Missing PostgreSQL test URL"),
       async ({ openClient }) => {
         const { db } = openClient();
-        const fixture = await flowReviewGateFixture(db, {
-          intermediate: false,
-        });
+        const fixture = await flowReviewGateFixture(db);
         const expiredId = createSafeId<"requestIdempotencyReceipt">();
         const liveId = createSafeId<"requestIdempotencyReceipt">();
         const now = new Date("2026-01-10T12:00:00Z");
@@ -323,6 +321,10 @@ describe.skipIf(!enabled)("scheduled export measurement (postgres)", () => {
               scaleViolations({
                 size: smaller.metrics.sharedBlocks,
                 double: measured.metrics.sharedBlocks,
+                indexSearches: {
+                  size: smaller.readIndexSearches,
+                  double: measured.readIndexSearches,
+                },
               }),
               JSON.stringify({
                 planCacheMode,

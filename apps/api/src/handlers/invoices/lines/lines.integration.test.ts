@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { calculateDocumentTotals } from "@stll/invoicing";
 import { assertProperty } from "@stll/property-testing";
@@ -850,7 +850,7 @@ describe("invoice lines", () => {
   test("invoice line overrides preserve recorded work and reset exactly", async () => {
     await assertProperty(
       "invoice line overrides preserve recorded work and reset exactly",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 480 }),
         fc.integer({ min: 0, max: 100_000 }),
         fc.integer({ min: 0, max: 40 }),
@@ -987,7 +987,7 @@ describe("invoice lines", () => {
   test("invoice quantity overrides retain distinct high-precision decimals", async () => {
     await assertProperty(
       "invoice quantity overrides retain distinct high-precision decimals",
-      fc.asyncProperty(fc.integer({ min: 0, max: 9998 }), async (fraction) => {
+      fc.property(fc.integer({ min: 0, max: 9998 }), async (fraction) => {
         const invoiceId = await seedInvoice();
         const quantity = `99999999999999.${fraction.toString().padStart(4, "0")}`;
         const changedQuantity = `99999999999999.${(fraction + 1).toString().padStart(4, "0")}`;
@@ -1238,11 +1238,13 @@ describe("invoice lines", () => {
           id: invoiceId,
         });
         const refinalized = await readContent();
-        expect(refinalized.invoice).toMatchObject({
-          ...before.invoice,
-          status: INVOICE_STATUS.FINALIZED,
-          updatedAt: expect.any(Date),
-        });
+        expect(refinalized.invoice).toEqual(
+          expect.objectContaining({
+            ...before.invoice,
+            status: INVOICE_STATUS.FINALIZED,
+            updatedAt: expect.any(Date),
+          }),
+        );
         expect(refinalized.lines).toEqual(before.lines);
         expect(refinalized.time).toEqual(before.time);
         expect(refinalized.expenses).toEqual(before.expenses);
@@ -1287,11 +1289,13 @@ describe("invoice lines", () => {
     const after = await testDb.query.invoices.findFirst({
       where: { id: { eq: legacy.invoiceId } },
     });
-    expect(after).toMatchObject({
-      ...before,
-      status: INVOICE_STATUS.FINALIZED,
-      updatedAt: expect.any(Date),
-    });
+    expect(after).toEqual(
+      expect.objectContaining({
+        ...before,
+        status: INVOICE_STATUS.FINALIZED,
+        updatedAt: expect.any(Date),
+      }),
+    );
   });
 
   test("releasing an invoice's expenses changes only the expenses still on it", async () => {
@@ -1329,7 +1333,6 @@ describe("invoice lines", () => {
           await releaseInvoiceExpenses(testTransaction(tx), {
             invoiceId,
             selection: { type: "invoice" },
-            now: new Date("2026-12-08T09:00:00Z"),
             recordAuditEvent: async (_tx, recorded) => {
               events.push(...(Array.isArray(recorded) ? recorded : [recorded]));
             },

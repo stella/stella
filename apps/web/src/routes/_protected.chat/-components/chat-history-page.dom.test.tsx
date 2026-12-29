@@ -83,6 +83,7 @@ const thread = (id: string, title: string, updatedAt: string): ThreadSlice => ({
   createdAt: updatedAt,
   decision: null,
   id,
+  hasSentMessages: true,
   origin: "original",
   pinState: "unpinned",
   readState: "read",
@@ -966,7 +967,7 @@ describe("chat history page", () => {
       ui
         .getByRole("link", { name: messages.chat.newChat })
         .getAttribute("href"),
-    ).toBe("/chat");
+    ).toBe("/chat/new");
   });
 
   test("a search with no matches says so and offers to clear it", async () => {

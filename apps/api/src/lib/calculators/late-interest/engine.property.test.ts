@@ -1,20 +1,20 @@
 import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
+import {
+  formatMinorUnits,
+  parseMinorUnits,
+} from "@/api/lib/calculators/amounts";
 import type {
   LateInterestAnswer,
   LateInterestRates,
   LateInterestRequest,
 } from "@/api/lib/calculators/late-interest/engine";
-import {
-  calculateLateInterest,
-  formatMinorUnits,
-  parseMinorUnits,
-} from "@/api/lib/calculators/late-interest/engine";
+import { calculateLateInterest } from "@/api/lib/calculators/late-interest/engine";
 import {
   LATE_INTEREST_JURISDICTIONS,
   LATE_INTEREST_RELATIONSHIPS,
@@ -88,6 +88,7 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
           dueDate: dueDate.toString(),
           endDate: endDate.toString(),
           payments: paid,
+          expenses: [],
         },
         extraDays: Math.min(
           extraDays,
@@ -109,8 +110,8 @@ const accrued = (answer: LateInterestAnswer): readonly bigint[] =>
   answer.options.map(({ totals }) => minor(totals.interestAccrued));
 
 describe("late-payment interest invariants", () => {
-  test("interest never falls when the default lasts longer", () => {
-    assertProperty(
+  test("interest never falls when the default lasts longer", async () => {
+    await assertProperty(
       "interest never falls when the default lasts longer",
       fc.property(caseArbitrary, ({ request, extraDays }) => {
         const longer = calculate({
@@ -128,8 +129,8 @@ describe("late-payment interest invariants", () => {
     );
   });
 
-  test("interest never falls when the principal is larger", () => {
-    assertProperty(
+  test("interest never falls when the principal is larger", async () => {
+    await assertProperty(
       "interest never falls when the principal is larger",
       fc.property(caseArbitrary, ({ request, extraPrincipal }) => {
         const base = { ...request, payments: [] };
@@ -148,8 +149,8 @@ describe("late-payment interest invariants", () => {
     );
   });
 
-  test("partial payments never increase the interest", () => {
-    assertProperty(
+  test("partial payments never increase the interest", async () => {
+    await assertProperty(
       "partial payments never increase the interest",
       fc.property(caseArbitrary, ({ request }) => {
         const withPayments = calculate(request);
@@ -162,8 +163,8 @@ describe("late-payment interest invariants", () => {
     );
   });
 
-  test("every unit owed or paid is accounted for", () => {
-    assertProperty(
+  test("every unit owed or paid is accounted for", async () => {
+    await assertProperty(
       "every unit owed or paid is accounted for",
       fc.property(caseArbitrary, ({ request }) => {
         const answer = calculate(request);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -52,6 +52,7 @@ test("the widget build uses an app-owned Metro config and retains runtime stubs"
   expect(result.stderr).toBe("");
   expect(result.status).toBe(0);
 
+  // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the script bundles the app when it runs
   const build = readFileSync(
     path.join(import.meta.dir, "build-widget-bundle.mjs"),
     "utf-8",
@@ -139,7 +140,7 @@ const podfileContents = fc.oneof(
 test("widget Podfile generation preserves contents and reaches a fixed point", async () => {
   await assertProperty(
     "widget Podfile generation preserves contents and reaches a fixed point",
-    fc.asyncProperty(podfileContents, async (contents) => {
+    fc.property(podfileContents, async (contents) => {
       const config = { name: "stella", slug: "stella" };
       const expected = contents.includes(WIDGETS_BUNDLE_HOOK)
         ? contents

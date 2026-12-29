@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { rootDb } from "@/api/db/root";
@@ -205,6 +206,7 @@ test.each<[string, SchedulerTask]>([
   const created = await withLostCommitEffects(
     async () =>
       await createSearchSummaryChatThread({
+        runTarget: CHAT_CLOUD_RUN_TARGET,
         accessibleWorkspaceIds: [ids.wsA1],
         grantedScopes: undefined,
         organizationId: ids.orgA,
@@ -228,6 +230,7 @@ test.each<[string, SchedulerTask]>([
           limit: 5,
           mimeTypes: [],
           query: "nájem",
+          sendMode: "rawOverride",
           summary,
           title,
           types: [],

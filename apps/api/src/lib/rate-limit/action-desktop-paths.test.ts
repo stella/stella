@@ -32,6 +32,7 @@ describe("action desktop paths", () => {
       "dictation.transcribe": "audio_input",
       "recording-transcription.start": "audio_input",
       "recording-transcription.background": "audio_input",
+      "sharepoint-write.background": "no_model",
       "mcp.services/call": "no_model",
       "mcp.data/call": "no_model",
     });

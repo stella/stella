@@ -31,11 +31,13 @@ const recipient: PushRecipient & { pushEnabled: boolean } = {
 
 const notification: PushNotificationPointer = {
   id: NOTIFICATION_ID,
-  kind: "flow_run_awaiting_approval",
+  kind: "task_assigned",
   organizationId: "org-1",
   workspaceId: "ws-1",
-  entityType: "flow_run",
-  entityId: "run-1",
+  entityType: "task",
+  entityId: "task-1",
+  commentId: null,
+  documentComment: null,
   details: null,
 };
 
@@ -121,24 +123,27 @@ describe("push delivery", () => {
     ]);
     expect(sent.map(({ payload }) => payload.aps)).toEqual([
       {
-        alert: { body: "A workflow is waiting for your approval" },
+        alert: { body: "A task was assigned to you" },
         sound: "default",
         badge: 4,
       },
       {
-        alert: { body: "Pracovní postup čeká na vaše schválení" },
+        alert: { body: "Byl vám přidělen úkol" },
         sound: "default",
         badge: 4,
       },
     ]);
     expect(sent[0]?.payload[MOBILE_PUSH_DATA_KEY]).toEqual({
       v: 1,
-      kind: "flow_run_awaiting_approval",
+      kind: "task_assigned",
       notificationId: NOTIFICATION_ID,
       organizationId: "org-1",
       workspaceId: "ws-1",
-      entityType: "flow_run",
-      entityId: "run-1",
+      entityType: "task",
+      entityId: "task-1",
+      commentId: null,
+      documentCommentId: null,
+      documentPropertyId: null,
     });
   });
 
@@ -147,7 +152,7 @@ describe("push delivery", () => {
       pointer: {
         ...notification,
         details: [
-          { field: "workflow", value: "Engagement letter intake" },
+          { field: "task", value: "Engagement letter intake" },
           { field: "matter", value: "Harbrook v. Northgate" },
         ],
       },
@@ -157,7 +162,7 @@ describe("push delivery", () => {
       {
         title: "Engagement letter intake",
         subtitle: "Harbrook v. Northgate",
-        body: "A workflow is waiting for your approval",
+        body: "A task was assigned to you",
       },
     ]);
   });

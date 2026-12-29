@@ -19,6 +19,7 @@ import {
 import {
   readSkillFolder,
   readSkillFolderFiles,
+  skillReadOptions,
   skillStateQuery,
 } from "@/api/lib/agent-skills/skill-folder";
 import {
@@ -106,6 +107,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
   createSafeRootHandler(
     config,
     async function* ({
+      memberRole,
       params: { skillId },
       query: { resourceId, state },
       session,
@@ -113,6 +115,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
       safeDb,
       recordAuditEvent,
     }) {
+      const options = skillReadOptions(memberRole, state);
       const organizationId = session.activeOrganizationId;
       // The skill row policy also enforces matter and client bindings.
       const read = yield* Result.await(
@@ -120,7 +123,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
           const folder = await readSkillFolder(tx, {
             organizationId,
             skillId,
-            state,
+            ...options,
           });
           if (Result.isError(folder)) {
             return folder;
@@ -131,7 +134,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
             : await readSkillFolderFiles(tx, {
                 selection: { resourceIds: [resourceId] },
                 skillId,
-                state,
+                state: options.state,
               });
         }),
       );

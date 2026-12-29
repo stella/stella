@@ -1,31 +1,29 @@
+import type { ReactNode } from "react";
+
 import { ButtonFace } from "@stll/ui/control-face";
 
 import { PendingText } from "@/components/pending-text";
 
-/**
- * A labelled `CopyControl`'s face (`@/components/copy-control`) at the default
- * size: the button box, the glyph's cell at its size, and the Copy and
- * Copied labels sharing one cell as the live control stacks them, so the
- * control that loads keeps the wider label's width. The glyph itself is
- * `CopyButton`'s alone (it turns into a check in place), so the face keeps
- * only its box.
- */
-export const CopyControlFace = ({
-  variant,
-}: {
-  variant: "outline" | "ghost";
-}) => (
-  <ButtonFace size="default" variant={variant}>
-    <span className="grid place-items-center">
-      <span className="col-start-1 row-start-1 size-3.5" />
-    </span>
-    <span className="grid">
-      <span className="col-start-1 row-start-1">
-        <PendingText barClassName="w-8" id="common.copy" />
-      </span>
-      <span className="col-start-1 row-start-1 opacity-0">
-        <PendingText barClassName="w-10" id="common.copied" />
-      </span>
-    </span>
+const CopiedFace = () => (
+  <ButtonFace size="sm" variant="ghost">
+    {/* The glyph is `CopyButton`'s alone (it turns into a check in place), so
+        the face keeps only its box. */}
+    <span className="size-3.5" />
+    <PendingText barClassName="w-8" id="common.copied" />
   </ButtonFace>
+);
+
+/**
+ * A labelled Copy at the end of a row (`CopyControl` with
+ * `labelWidth="shown"`). The room Copied needs is held before the button, not
+ * after its label, so the label ends where the row's other actions do and
+ * nothing beside it moves when it changes.
+ */
+export const CopyActionSlot = ({ children }: { children: ReactNode }) => (
+  <span className="grid justify-items-end *:col-start-1 *:row-start-1">
+    <span className="invisible">
+      <CopiedFace />
+    </span>
+    {children}
+  </span>
 );

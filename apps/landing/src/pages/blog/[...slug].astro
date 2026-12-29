@@ -85,7 +85,7 @@ const blogPostingJsonLd = {
             <span>{post.data.author}</span>
           </div>
           <h1
-            class="mt-4 font-display text-4xl font-medium tracking-tight sm:text-5xl"
+            class="mt-4 text-4xl font-light tracking-tight sm:text-5xl"
           >
             {post.data.title}
           </h1>
@@ -120,7 +120,6 @@ const blogPostingJsonLd = {
     :global(.post-body h2),
     :global(.post-body h3) {
       color: var(--foreground);
-      font-family: "Cabinet Grotesk", system-ui, sans-serif;
       font-weight: 500;
       letter-spacing: -0.01em;
       margin-top: 2.25rem;
@@ -128,6 +127,7 @@ const blogPostingJsonLd = {
 
     :global(.post-body h2) {
       font-size: 1.75rem;
+      font-weight: 300;
       line-height: 1.2;
     }
 

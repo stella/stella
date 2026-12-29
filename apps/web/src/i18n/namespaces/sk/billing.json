@@ -6,9 +6,12 @@
       "download": "Stiahnuť ZIP",
       "fallback": "Pri dokladoch bez dátumu dodania sa použije dátum vystavenia.",
       "large": "Prehľad je príliš veľký. Exportujte jednotlivé spisy zvlášť.",
+      "legacyHint": "Tieto záznamy ovplyvňujú zostatok. Dátum ani spôsob úhrady nie sú známe, preto sumy nie sú zahrnuté do platieb a vratiek.",
+      "legacySettlements": "Prevzaté vyrovnania",
       "noImport": "Bez importu do účtovníctva",
       "outstanding": "Zostáva uhradiť za tieto doklady",
       "received": "Prijaté platby",
+      "recordDate": "Dátum záznamu",
       "refunded": "Vrátené",
       "scope": "Všetky dostupné spisy. Platby a vratky sa riadia vlastným dátumom.",
       "title": "Mesačné podklady pre účtovníka",
@@ -21,13 +24,18 @@
       "approveAll": "{count, plural, one {Schváliť # záznam} few {Schváliť # záznamy} many {Schváliť # záznamu} other {Schváliť všetkých # záznamov}}",
       "approveSelected": "Schváliť {count, plural, one {# vybraný záznam} few {# vybrané záznamy} many {# vybraného záznamu} other {# vybraných záznamov}}",
       "billedTotal": "Účtované {duration}",
-      "empty": "V spise nič nečaká na schválenie.",
+      "changedFrom": "{field}, predtým: <bdi>{value}</bdi>",
+      "changedTo": "predtým <bdi>{before}</bdi>, teraz <bdi>{now}</bdi>",
+      "choiceLeft": "Vybrané záznamy už v tomto zozname nie sú.",
+      "empty": "V spise nič nečaká na schválenie",
       "emptyWeek": "Tento týždeň nečaká nič na schválenie. Odoslaný čas sa zobrazí tu.",
+      "entryChanged": "Záznam sa medzitým zmenil",
       "everyone": "Všetci",
-      "failed": "Zmenu sa nepodarilo uložiť. Skúste to znova.",
+      "loggedDuration": "Zaznamenané {duration}",
       "myTime": "Môj čas",
       "pending": "{count, plural, one {# záznam na schválenie} few {# záznamy na schválenie} many {# záznamu na schválenie} other {# záznamov na schválenie}}",
       "refusals": {
+        "changed": "Záznam sa medzitým zmenil. Pozrite si ho a schváľte ho znova.",
         "invalidEntry": "Doplňte popis a skontrolujte dátum práce, potom záznam schváľte.",
         "notApprover": "Záznam môže schváliť len jeho priradený schvaľovateľ alebo správca.",
         "notFound": "Tento záznam už neexistuje. Obnovte zoznam.",
@@ -36,9 +44,11 @@
         "unpriced": "Záznam nemá sadzbu. Nastavte pre tento spis sadzbu a potom záznam schváľte.",
         "wrongStatus": "Tento záznam už nie je koncept. Obnovte zoznam."
       },
+      "return": "Vrátiť",
       "returnComment": "Dôvod vrátenia",
       "returnCommentRequired": "Zadajte dôvod vrátenia časového záznamu.",
       "returnRefusals": {
+        "changed": "Záznam sa medzitým zmenil. Pozrite si ho a vráťte ho znova.",
         "invalidEntry": "Skontrolujte dátum práce pri zázname a potom ho vráťte.",
         "notApprover": "Záznam môže vrátiť len jeho priradený schvaľovateľ alebo správca.",
         "notFound": "Tento záznam už neexistuje, a preto ho nemožno vrátiť. Obnovte zoznam.",
@@ -48,6 +58,7 @@
         "wrongStatus": "Fakturovaný alebo odpísaný čas nemožno vrátiť jeho autorovi."
       },
       "returnSelected": "Vrátiť {count, plural, one {# vybraný záznam} few {# vybrané záznamy} many {# vybraného záznamu} other {# vybraných záznamov}}",
+      "roundedUpFrom": "Zaokrúhlené z {duration}",
       "selectEntry": "Vybrať záznam",
       "timeEntries": "Časové záznamy",
       "title": "Schvaľovanie"
@@ -95,14 +106,21 @@
       "teamCodes": "Fakturačné kódy tímu",
       "teamCodesDescription": "Ponúkajú sa v každom spise popri jeho vlastných kódoch."
     },
-    "decimalHours": "({hours} hod.)",
     "deleteSelected": "Odstrániť vybrané",
     "duration": "Trvanie",
+    "durationField": {
+      "hint": "Napríklad 1:30, 1,5 alebo 90 min",
+      "notWhole": "Nevychádza na celé minúty.",
+      "pick": "Vybrať hodiny a minúty",
+      "tooLong": "Jeden záznam môže mať najviac 24 hodín.",
+      "unclear": "Napíšte trvanie, napríklad 1:30, 1,5 alebo 90 min."
+    },
     "editEntry": "Upraviť záznam",
     "elapsed": "Uplynutý čas",
     "enterNarrative": "Najprv zadajte opis.",
     "enterNarrativeName": "Zadajte názov tohto opisu.",
     "expenses": {
+      "addExpense": "Pridať výdavok",
       "categories": {
         "courier": "Kuriér",
         "expert_witness": "Znalec",
@@ -115,9 +133,9 @@
       "deleteConsequence": "Výdavok vo výške {amount} bude odstránený. Túto akciu nie je možné vrátiť.",
       "deleteExpense": "Odstrániť výdavok",
       "descriptionPlaceholder": "Popíšte výdavok…",
+      "editExpense": "Upraviť výdavok",
       "invoiceDescription": "Popis na faktúre",
-      "markup": "Prirážka (%)",
-      "noExpenses": "Za toto obdobie žiadne výdavky"
+      "markup": "Prirážka (%)"
     },
     "exportLEDES": "Exportovať LEDES",
     "exportPDF": "Exportovať PDF",
@@ -135,6 +153,7 @@
       "durationSummary": "Odpracované {elapsed} · fakturované {billedMinutes} min",
       "matterInaccessible": "Vyberte spis, ku ktorému máte prístup.",
       "narrativeRequired": "Pred potvrdením času pridajte popis.",
+      "originalEntryChanged": "Časový záznam prepojený s týmto časovačom sa zmenil. Skontrolujte ho a potom časovač zahoďte.",
       "pause": "Pozastaviť",
       "periodLocked": "Tento mesiac je uzamknutý. Požiadajte správcu o jeho odomknutie.",
       "resume": "Pokračovať",
@@ -147,6 +166,18 @@
     "invoiceComposer": {
       "addItemsFirst": "Pridajte aspoň jednu položku faktúry.",
       "addSellerProfile": "Pridajte profil dodávateľa v nastaveniach fakturácie",
+      "aiNote": {
+        "anonymization": "anonymizácia",
+        "assistant": "úlohy asistenta",
+        "background": "úlohy na pozadí",
+        "chat": "v chate",
+        "count": "{kind} {count, plural, one {#×} few {#×} many {#×} other {#×}}",
+        "privateLine": "Vidíte len vy: {details} ({month})",
+        "research": "rešerš",
+        "subtotal": "Medzisúčet bez dane",
+        "title": "Poznámka o AI",
+        "transcription": "prepis"
+      },
       "billedHours": "Účtované hodiny",
       "buyer": "Klient (odberateľ)",
       "continueToDetails": "Pokračovať na údaje",
@@ -164,11 +195,9 @@
       "issuedTitle": "Faktúra {number} vystavená",
       "issuedWithoutNumberTitle": "Faktúra vystavená",
       "lines": "Riadky faktúry",
-      "loggedHours": "zapísané {hours} h",
+      "loggedHours": "zapísané {hours}",
       "noCharge": "Bez úhrady",
       "noClient": "Tento spis nemá klienta, faktúra preto zatiaľ nemá odberateľa.",
-      "noExpenses": "V spise nie sú žiadne schválené nevyfakturované výdavky.",
-      "noTime": "V spise nie je žiadny schválený nevyfakturovaný čas.",
       "noVat": "Bez DPH",
       "notReadyDescription": "Koncept môžete uložiť hneď a vystaviť ho, keď bude všetko nastavené.",
       "notReadyTitle": "Zatiaľ sa nedá vystaviť",
@@ -176,7 +205,7 @@
       "openInvoice": "Otvoriť faktúru",
       "otherCurrency": "{count, plural, one {# položka je vedená} few {# položky sú vedené} many {# položky je vedených} other {# položiek je vedených}} v inej mene ako {currency} a fakturujú sa samostatne.",
       "outsideScope": "Nie je predmetom dane v tuzemsku, 0 %",
-      "pendingApprovals": "{count, plural, one {Na schválenie čaká # položka} few {Na schválenie čakajú # položky} many {Na schválenie čaká # položky} other {Na schválenie čaká # položiek}}. Skontrolovať schválenia.",
+      "pendingApprovals": "Skontrolovať {count, plural, one {# čakajúcu položku} few {# čakajúce položky} many {# čakajúcej položky} other {# čakajúcich položiek}}",
       "rate": "Sadzba",
       "readyDescription": "Vystavením sa faktúre pridelí ďalšie číslo z vášho číselného radu a faktúra sa uzamkne. Koncept sa dá ďalej upravovať.",
       "readyTitle": "Pripravené na vystavenie",
@@ -197,9 +226,8 @@
       "tax": "Daň a mena",
       "taxableSupplyDate": "Dátum dodania",
       "timeEntries": "Časové záznamy",
-      "timeSummary": "{count, plural, one {# záznam} few {# záznamy} many {# záznamu} other {# záznamov}} · {hours} h",
+      "timeSummary": "{count, plural, one {# záznam} few {# záznamy} many {# záznamu} other {# záznamov}} · {hours}",
       "title": "Nová faktúra",
-      "totalsSummary": "Bez DPH {net} · DPH {vat} · Spolu {total}",
       "vat": "Režim DPH",
       "vatRate": "DPH {rate} %",
       "vatReasons": {
@@ -211,7 +239,8 @@
         "outsideScope": "IČ DPH klienta je registrované mimo EÚ, miesto plnenia je preto v zahraničí",
         "reverseCharge": "IČ DPH klienta je registrované v inej krajine",
         "sellerNotVatPayer": "Dodávateľ nie je platiteľom DPH"
-      }
+      },
+      "vatSummary": "Bez DPH {net} · DPH {vat}"
     },
     "invoiceNarrative": "Popis faktúry",
     "invoiceNarrativePlaceholder": "Popis pre klienta (nepovinné)",
@@ -223,8 +252,10 @@
         "fillIn": "Zadajte popis a sumu"
       },
       "allDocuments": "Všetky typy dokladov",
-      "confirmDelete": "Týmto natrvalo odstránite tento koncept faktúry a odpojíte všetky záznamy. Túto akciu nie je možné vrátiť späť.",
-      "confirmVoid": "Zrušením tejto faktúry sa odpoja všetky časové záznamy a výdavky a vrátia sa do predchádzajúceho stavu.",
+      "amountInclVat": "Čiastka vrátane DPH",
+      "changedMeanwhile": "Faktúra sa medzitým zmenila. Pozrite si ju a skúste to znova.",
+      "confirmDelete": "Týmto natrvalo odstránite tento koncept faktúry. Túto akciu nie je možné vrátiť späť.",
+      "confirmVoid": "Zrušenú faktúru nemožno obnoviť.",
       "createInvoice": "Vytvoriť faktúru",
       "credit": {
         "amount": "Čiastočná suma",
@@ -232,17 +263,25 @@
         "chooseLine": "Vyberte aspoň jednu položku na dobropisovanie",
         "create": "Vytvoriť dobropis",
         "description": "Položku dobropisovanú v plnej výške bude po vystavení dobropisu možné znova vyfakturovať. Pri čiastočnej sume zostáva práca vyfakturovaná.",
+        "exceedsOriginal": "Dobropisy by spolu presiahli sumu pôvodnej faktúry.",
+        "exceedsOriginalChangedLine": "Táto položka môže byť najviac {amount} bez dane. Pri vyššej sume by dobropisy presiahli pôvodnú faktúru.",
+        "exceedsOriginalLastLine": "Posledná dobropisovaná položka môže byť najviac {amount} bez dane. Pri vyššej sume by dobropisy presiahli pôvodnú faktúru.",
+        "exceedsOriginalNothingLeft": "Dobropisy už vyčerpali celú sumu pôvodnej faktúry, nič ďalšie preto dobropisovať nemožno.",
         "full": "V plnej výške",
         "none": "Nedobropisovať"
       },
+      "creditExcess": "Preplatok {amount}",
       "creditFor": "Dobropis k faktúre {invoiceNumber}",
       "creditNotes": "Dobropisy",
+      "creditPreview": "Pôvodná faktúra teraz · {current}. Po vystavení dobropisu · {projected}.",
+      "creditPreviewUnavailable": "Pri tomto návrhu nemožno vypočítať vplyv na pôvodnú faktúru.",
       "creditedInFull": "Dobropisované v plnej výške",
       "deduction": {
         "advanceDeducted": "Túto zálohu odpočítava faktúra. Najprv tú faktúru zrušte alebo odpočet odstráňte z jej konceptu.",
         "advanceMeta": "Vystavené {date} · uhradené {paid} · odpočítané inde {deducted}",
         "amountDue": "Na úhradu po odpočte záloh: {amount}",
         "amountTooHigh": "Odpočítať možno najviac {amount}",
+        "checkOnVoid": "V tomto prehľade sa nedajú zobraziť všetky odpočty. Server ich pred stornovaním platby skontroluje.",
         "deduct": "Odpočítať",
         "deductAdvance": "Odpočítať zálohu",
         "deductedAdvances": "Odpočítané zálohy",
@@ -250,11 +289,14 @@
         "description": "Uhradené zálohy vystavené tomuto klientovi rovnakým dodávateľom v mene {currency}. Každý odpočet odpočíta DPH uvedenú na zálohe.",
         "exportUnsupported": "Tento formát odpočty záloh nevie zapísať. Exportujte faktúru ako ISDOC alebo UBL, alebo si stiahnite PDF.",
         "none": "Žiadna uhradená záloha už na odpočet nezostáva.",
+        "overTotal": "Odpočty presahujú sumu faktúry o {amount}.",
+        "projected": "Na úhradu po prijatí odpočtov: {amount}",
         "refused": "Odpočet zálohy bol odmietnutý. Skontrolujte sumy, dodávateľa a menu faktúry.",
         "save": "Uložiť odpočty",
         "skip": "Neodpočítať",
         "title": "Odpočítať uhradené zálohy",
-        "tooMany": "Uhradených záloh je viac, než tento dialóg zobrazí."
+        "tooMany": "Uhradených záloh je viac, než tento dialóg zobrazí.",
+        "unlisted": "Uložením odstránite existujúce odpočty, ktoré v tomto zozname chýbajú."
       },
       "deleteDraftTitle": "Odstrániť tento koncept faktúry?",
       "dueDate": "Dátum splatnosti",
@@ -270,11 +312,12 @@
         "peppolSk": "Peppol (Slovensko)",
         "spreadsheets": "Tabuľky",
         "xlsx": "Faktúry (XLSX)",
-        "xlsxLines": "Položky faktúr (XLSX)"
+        "xlsxLines": "Položky faktúr (XLSX)",
+        "xlsxPayments": "Úhrady a vratky (XLSX)"
       },
       "finalize": "Finalizovať",
+      "finalizedHere": "Faktúra {number} je finalizovaná. Ak ju vrátite do konceptu, číslo jej zostane.",
       "invoiceDate": "Dátum faktúry",
-      "invoiceDetail": "Detail faktúry",
       "invoiceNumber": "Číslo faktúry",
       "issueCreditNote": "Vystaviť dobropis",
       "lineOverrides": {
@@ -285,14 +328,26 @@
       "linkedExpenses": "Prepojené výdavky",
       "linkedTimeEntries": "Prepojené časové záznamy",
       "markSent": "Označiť ako odoslanú",
+      "markSentConsequence": "Aplikácia stella nič neodošle. Faktúru už potom nebude možné vrátiť do konceptu.",
+      "markSentTitle": "Označiť túto faktúru ako odoslanú?",
       "newAdvance": "Nová zálohová faktúra",
       "noEntries": "K tejto faktúre nie sú pripojené žiadne záznamy",
+      "noNumberYet": "Zatiaľ bez čísla",
+      "nothingOutstanding": "Nič na úhradu",
+      "overdue": "Po splatnosti",
+      "overdueByAge": {
+        "over90": "Viac ako 90 dní po splatnosti",
+        "through30": "1 až 30 dní po splatnosti",
+        "through60": "31 až 60 dní po splatnosti",
+        "through90": "61 až 90 dní po splatnosti"
+      },
+      "overdueCount": "{count, plural, one {# faktúra po splatnosti} few {# faktúry po splatnosti} many {# faktúry po splatnosti} other {# faktúr po splatnosti}}",
       "paidAt": "Uhradená",
       "payments": {
         "amountTooHigh": "Čiastka prevyšuje zostávajúcu dlžnú čiastku {amount}.",
         "confirmVoid": "Platba zostane v evidencii ako zrušená a do úhrady tejto faktúry sa už nezapočíta.",
         "credited": "Dobropisovaná",
-        "empty": "Zatiaľ nie sú zaznamenané žiadne platby",
+        "legacySettlement": "Prevzaté vyrovnanie",
         "method": "Spôsob platby",
         "methods": {
           "bank_transfer": "Bankový prevod",
@@ -301,15 +356,19 @@
           "other": "Iný spôsob"
         },
         "outstandingAmount": "Zostáva uhradiť {amount}",
+        "outstandingOf": "Zostáva uhradiť {amount} z {total}",
+        "paidAmount": "Uhradené {amount}",
         "paidOn": "Dátum platby",
         "partiallyPaid": "Čiastočne uhradená",
         "record": "Zaznamenať platbu",
         "refundAmount": "Na vrátenie {amount}",
         "refundDue": "Na vrátenie",
-        "summary": "Uhradené {paid}, zostáva uhradiť {outstanding}",
+        "remainingAfter": "Po tejto platbe by zostalo uhradiť {amount}.",
         "title": "Platby",
         "unconfirmed": "Platba už môže byť zaevidovaná. Pred opätovným zadaním skontrolujte platby na tejto faktúre.",
+        "unverified": "Dátum a spôsob úhrady nie sú overené",
         "void": "Zrušiť platbu",
+        "voidPreview": "Po stornovaní tejto platby · {balance}.",
         "voidTitle": "Zrušiť platbu {amount}?",
         "voided": "Zrušená"
       },
@@ -320,10 +379,13 @@
         "correctInvoice": "Opraviť faktúru",
         "correctTitle": "Opraviť faktúru {number}?",
         "correctsInvoice": "Opravuje faktúru {number}",
+        "creditNoteLinesMixed": "Ručne zapísané položky a položky, pri ktorých ste zmenili DPH, dajte na samostatný dobropis. Dobropis na celé položky už nemožno zrušiť.",
+        "creditNoteSellerDiffers": "Tento dobropis má iného dodávateľa ako pôvodná faktúra. Odstráňte tento koncept a vytvorte dobropis znova.",
+        "creditedWorkKept": "Za časť práce na tejto faktúre klient už nič nedlhuje, jej čas však zostáva označený ako vyfakturovaný tu. Ak sa má táto práca ešte vyfakturovať, zadajte ju ručne na novú faktúru.",
         "deleteInvoice": "Odstrániť faktúru",
-        "deleteSentDescription": "Faktúra {number} už bola klientovi odoslaná. Odstránením mu ju neodoberiete, preto mu dajte vedieť, že ju rušíte. Jej časové záznamy a výdavky sa vrátia medzi nevyfakturované.",
+        "deleteSentDescription": "Faktúra {number} už bola klientovi odoslaná. Odstránením mu ju neodoberiete, preto mu dajte vedieť, že ju rušíte.",
         "deleteSentTitle": "Odstrániť faktúru, ktorú klient už má?",
-        "deleteUnsentDescription": "Odoslanie tejto faktúry nie je v aplikácii stella zaznamenané; ak ste ju poslali inak, klient ju stále má. Odstráni sa aj s položkami a jej časové záznamy a výdavky sa vrátia medzi nevyfakturované.",
+        "deleteUnsentDescription": "Odoslanie tejto faktúry nie je v aplikácii stella zaznamenané; ak ste ju poslali inak, klient ju stále má. Odstráni sa aj s položkami.",
         "deleteUnsentTitle": "Odstrániť faktúru {number}?",
         "numberGap": "Číslo {number} sa znovu nevydá, v rade preto zostane medzera.",
         "numberManual": "Číslo {number} bolo zadané ručne, preto sa neuvoľní žiadne číslo z radu.",
@@ -331,7 +393,23 @@
         "reasonHint": "Uloží sa do histórie aktivít.",
         "reasonPlaceholder": "Prečo faktúru rušíte?",
         "reasonRequired": "Zadajte dôvod",
-        "sentAcknowledge": "Beriem na vedomie, že klient faktúru už dostal"
+        "replacementAfterCreditNote": "Najprv vystavte dobropis k pôvodnej faktúre.",
+        "replacementAfterRest": "Pôvodná faktúra ešte nie je dobropisovaná celá. Najprv vystavte dobropis na zvyšok.",
+        "replacementAfterVat": "DPH na dobropisoch nezodpovedá pôvodnej faktúre. Dobropis s nesprávnou DPH opravte, skôr než ho vystavíte. Ak už je vystavený, zrušte ho a vystavte správny.",
+        "replacementIssued": "Opravená faktúra je už vystavená. Najprv ju zrušte.",
+        "replacementLive": "Túto faktúru nahrádza iná faktúra. Najprv ju odstráňte alebo zrušte.",
+        "replacementNext": "Teraz vystavte opravenú faktúru",
+        "replacementNumber": "Opravená faktúra {number}",
+        "replacementReopened": "Opravená faktúra už bola vystavená a je späť v koncepte. Vystavte ju znova a potom ju zrušte.",
+        "replacementVoided": "Opravená faktúra bola zrušená. Ak chcete prácu znova vyfakturovať, vystavte dobropis na celé položky a potom novú faktúru.",
+        "replacementVoidedCreditNote": "Opravená faktúra bola zrušená, práca je však stále vyfakturovaná tu. Ak ju chcete vyfakturovať znova, zrušte dobropis a vystavte nový na celé položky. Ak klient zrušený dobropis má, oznámte mu, že ho nahrádza nový.",
+        "replacementVoidedCreditNoteNumber": "Opravená faktúra bola zrušená, práca je však stále vyfakturovaná tu. Ak ju chcete vyfakturovať znova, zrušte dobropis {number} a vystavte nový na celé položky. Ak klient zrušený dobropis má, oznámte mu, že ho nahrádza nový.",
+        "sentAcknowledge": "Beriem na vedomie, že klient faktúru už dostal",
+        "workFreed": "Časové záznamy a výdavky na tejto faktúre sa vrátia medzi nevyfakturované.",
+        "workFreedWhenCredited": "Časové záznamy a výdavky zostanú vyfakturované na faktúre {number}. Medzi nevyfakturované sa vrátia, keď k nej vystavíte dobropis.",
+        "workFreedWhenReissued": "Dobropis k faktúre {number} je znova koncept. Keď ho vystavíte skôr, než túto faktúru odstránite, časové záznamy a výdavky, ktoré dobropisuje v plnej výške, sa vrátia medzi nevyfakturované. Ak majú zostať vyfakturované na faktúre {number}, dobropis vystavte a potom ho zrušte.",
+        "workPartlyFreed": "Časť časových záznamov a výdavkov zostane vyfakturovaná na faktúre {number}. Zvyšok sa vráti medzi nevyfakturované, keď bude dobropisovaný v plnej výške.",
+        "workStaysBilled": "Časové záznamy a výdavky zostanú vyfakturované na faktúre {number}."
       },
       "removeEntries": "Odstrániť záznamy",
       "removeEntryConsequence": "Zaznamenaný čas alebo výdavok zostane a možno ho znova vyfakturovať.",
@@ -342,7 +420,6 @@
       "sendByEmail": "Odoslať e-mailom",
       "sending": {
         "failed": "Faktúru sa nepodarilo odoslať",
-        "historyEmpty": "Táto faktúra zatiaľ nebola odoslaná e-mailom.",
         "historyTitle": "Odoslané e-mailom",
         "linkInfo": "Príjemcovia dostanú zabezpečený odkaz, cez ktorý si faktúru zobrazia a stiahnu. K e-mailu sa nič neprikladá.",
         "linkStatus": {
@@ -370,7 +447,6 @@
         "revokeConfirm": "Príjemcovia už faktúru cez tento odkaz neotvoria. Ak im chcete dať nový odkaz, odošlite faktúru znova.",
         "revokeTitle": "Zrušiť tento odkaz?",
         "revoked": "Odkaz bol zrušený",
-        "sendAgain": "Odoslať znova",
         "sent": "Faktúra odoslaná",
         "sentBy": "{date}, odosielateľ: {name}",
         "sentPartial": "Faktúra odoslaná, ale na tieto adresy ju nebolo možné doručiť: {addresses}",
@@ -397,11 +473,25 @@
     "markNonBillableSelected": "Označiť ako nefakturovateľné",
     "matterRequired": "Vyberte spis",
     "minutes": "Minúty",
+    "month": {
+      "addExpenseOn": "Pridať výdavok: {date}",
+      "closed": "Uzavretý mesiac",
+      "expensesDescription": "Zaznamenávajte, čo ste v tomto spise zaplatili, napríklad súdne poplatky alebo cestovné, a vyfakturujte to klientovi",
+      "lastExpense": "Posledný výdavok {date}",
+      "lastLogged": "Posledný záznam {date}",
+      "logTimeOn": "Zaznamenať čas: {date}",
+      "loggedByYou": "Váš zaznamenaný čas",
+      "noExpenses": "V tomto mesiaci nie sú žiadne výdavky",
+      "noTime": "V tomto mesiaci nie je zaznamenaný žiadny čas",
+      "notBillable": "{amount} nefakturovateľné",
+      "timeDescription": "Zaznamenávajte čas strávený na tomto spise, aby na faktúre nič nechýbalo",
+      "tooOld": "Príliš starý na úpravy"
+    },
     "moveEntryHint": "Uložením sa záznam presunie do tohto spisu a ocení sa podľa jeho sadzieb.",
     "narrative": "Popis",
     "narrativePlaceholder": "Opíšte vykonanú prácu…",
     "noActiveTimer": "Žiadny aktívny časovač",
-    "noEntries": "Žiadne časové záznamy za toto obdobie",
+    "noEntries": "V tento deň nie je zaznamenaný žiadny čas",
     "nonBillable": "Nefakturovateľné",
     "numberSeries": {
       "add": "Pridať číselný rad",
@@ -431,15 +521,19 @@
       "title": "Číselné rady"
     },
     "quickEntry": {
+      "changed": "Záznam sa medzitým zmenil. Pozrite si ho a skúste to znova.",
       "editWindowLimit": "Čas možno zaznamenať najviac {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}} spätne, najskôr k dátumu {date}. So starším dátumom sa obráťte na správcu.",
       "entrySaved": "Časový záznam uložený",
       "expenseSaved": "Výdavok uložený",
       "expenseTitle": "Pridať výdavok",
       "futureDate": "Vyberte dnešný alebo skorší dátum.",
+      "gone": "Tento záznam bol odstránený alebo presunutý inam. Čo ste napísali, tu zostalo na skopírovanie.",
       "invalidDate": "Vyberte platný dátum práce.",
       "lockedThroughLimit": "Čas je uzamknutý do {date} vrátane. Vyberte neskorší dátum.",
       "minimumUnit": "Čas sa zaokrúhľuje nahor na minimálnu účtovaciu jednotku.",
       "narrativeRequired": "Pred uložením času pridajte popis.",
+      "noLongerDraft": "Tento záznam už nemožno zmeniť. Čo ste napísali, tu zostáva na skopírovanie.",
+      "notReadAgain": "Zmenený záznam sa nepodarilo načítať. Čo ste napísali, tu zostalo. Skúste ho uložiť znova.",
       "outsideEditWindow": "Tento dátum je mimo lehoty na úpravy. O zmenu požiadajte správcu.",
       "periodLocked": "Tento mesiac je uzamknutý.",
       "positiveDurationRequired": "Zadajte trvanie väčšie ako nula.",
@@ -448,6 +542,9 @@
       "recordedOutsideWindow": "Záznam je starší ako {days, plural, one {# deň} few {# dni} many {# dňa} other {# dní}}, preto ho nemôžete upraviť ani presunúť na iný deň. Požiadajte o to správcu.",
       "saveAndAddExpense": "Uložiť a pridať výdavok",
       "saveAndNew": "Uložiť a pridať ďalší",
+      "storedNow": "Medzitým zmenené: <bdi>{value}</bdi>",
+      "unopenedItem": "položka, ktorú nemôžete otvoriť",
+      "useStored": "Prevziať",
       "viewDay": "Zobraziť deň"
     },
     "rates": {
@@ -500,16 +597,18 @@
       "tableNamePlaceholder": "napr. Štandard 2025"
     },
     "refunds": {
-      "confirmVoid": "Suma bude opäť vedená ako nevrátená.",
+      "confirmVoid": "Vratka zostane v evidencii ako stornovaná. Peniaze sa neprevedú.",
       "date": "Dátum vrátenia",
-      "empty": "Zatiaľ žiadne vratky",
+      "historical": "Pri skoršom dátume závisí limit vratky od vtedajšieho zostatku a všetkých neskôr zaznamenaných vratiek.",
       "record": "Zaznamenať vratku",
+      "remainingAfter": "Po tejto vratke by bolo možné vrátiť ešte najviac {amount}.",
       "summary": "Vrátené {amount}",
       "title": "Vratky",
       "unavailable": "Skontrolujte, či dátum vratky nepredchádza vystaveniu dobropisu a suma nepresahuje zostatok na vrátenie.",
       "unconfirmed": "Pred ďalším pokusom skontrolujte históriu vratiek. Vratka už môže byť zaznamenaná.",
       "void": "Stornovať vratku",
       "voidFirst": "Pred stornovaním platby stornujte súvisiace záznamy o vratkách.",
+      "voidPreview": "Po stornovaní budú na tomto dobropise evidované vratky v celkovej výške {amount}.",
       "voidTitle": "Stornovať vratku {amount}?"
     },
     "revertToDraft": "Vrátiť do konceptu",
@@ -585,13 +684,19 @@
     "suggestions": {
       "actionCount": "{count, plural, one {# akcia} few {# akcie} other {# akcií} many {# akcie}}",
       "activeVsLogged": "Aktivita {active} · Vykázané {logged}",
+      "activityTitle": "Návrhy z <detail>vašej aktivity</detail>",
       "alreadyCovered": "Už pokryté zaznamenaným časom",
       "engagedTime": "{duration} skutočnej aktivity",
+      "engagedTimeRounded": "{duration} skutočnej aktivity, zaokrúhlené nahor na {rounded}",
       "keyboardHint": "Enter prijme, E upraví pred prijatím, Delete zamietne",
+      "noneThisDay": "Na tento deň nie sú žiadne návrhy.",
+      "nothingRecorded": "Nič sa nezaznamená, kým návrh neprijmete.",
+      "onlyYou": "Vidíte ich len vy",
       "privacyNote": "Vidíte ich len vy. Nič sa nezaznamená, kým návrh neprijmete.",
       "title": "Návrhy z vašej aktivity",
       "unnamedRecord": "Záznam v spise"
     },
+    "timeAndExpenses": "Čas a výdavky",
     "timeEntry": {
       "checkRate": "Skontrolujte hodinovú sadzbu a menu."
     },
@@ -661,6 +766,8 @@
     "writeOff": "Odpísať"
   },
   "contacts": {
+    "addDetails": "Pridať údaje",
+    "addNote": "Pridať poznámku",
     "alsoPartyIn": "Vystupuje tiež ako strana v {count, plural, one {# ďalšom spise} few {# ďalších spisoch} other {# ďalších spisoch} many {# ďalšieho spisu}}",
     "attorneys": {
       "none": "Nepriradený",
@@ -671,10 +778,12 @@
     "billing": {
       "addBankAccount": "Pridať bankový účet",
       "noBillingData": "Žiadne fakturačné údaje.",
+      "ratePerHour": "{amount} za hodinu",
       "removeBankAccount": "Odstrániť bankový účet",
       "selectCurrencyForRate": "Na nastavenie hodinovej sadzby vyberte menu.",
       "title": "Fakturačné údaje"
     },
+    "changedMeanwhile": "Údaj sa počas úprav zmenil, vaša verzia sa preto neuložila. Skontrolujte, čo stránka ukazuje teraz, a skúste to znova.",
     "columns": {
       "phone": "Telefón"
     },
@@ -686,13 +795,10 @@
       "addresses": "Adresy",
       "alreadyExists": "Tento kontaktný údaj už existuje.",
       "dataBoxPlaceholder": "ID dátovej schránky",
-      "dataBoxes": "Dátové schránky",
       "emailPlaceholder": "meno@example.com",
-      "emails": "E-maily",
       "invalidDataBox": "ID dátovej schránky musí mať 7 písmen alebo číslic.",
       "invalidEmail": "Zadajte platnú e-mailovú adresu.",
       "phonePlaceholder": "+421…",
-      "phones": "Telefóny",
       "title": "Komunikácia"
     },
     "create": {
@@ -705,13 +811,13 @@
       "displayNameOrganizationHint": "Voliteľné prepísanie; inak sa vytvorí z názvu organizácie.",
       "displayNamePersonHint": "Voliteľné prepísanie; inak sa vytvorí z mena a priezviska.",
       "icoPlaceholder": "IČO",
-      "invalidIco": "Zadajte 8-miestne IČO."
+      "invalidIco": "Zadajte 8-miestne IČO.",
+      "personNameRequired": "Zadajte meno alebo priezvisko."
     },
     "createOrganization": "Vytvoriť \"{name}\" ako organizáciu",
     "createPerson": "Vytvoriť \"{name}\" ako osobu",
     "customFields": {
       "addField": "Pridať pole",
-      "empty": "Zatiaľ žiadne vlastné polia.",
       "label": "Názov poľa",
       "labelPlaceholder": "Názov poľa",
       "labelRequired": "Názov poľa je povinný.",
@@ -801,7 +907,6 @@
         "semicolon": "Oddelené bodkočiarkami",
         "tab": "Oddelené tabulátormi"
       },
-      "description": "Priraďte stĺpce k poliam stella, skontrolujte každý riadok a potom importujte všetky platné kontakty.",
       "dropFile": "Presuňte sem súbor s kontaktmi",
       "fields": {
         "address_line_1": "Adresa, riadok 1",
@@ -873,10 +978,9 @@
     },
     "invalidDateOfBirth": "Zadajte platný dátum narodenia.",
     "invalidNationalityCodes": "Zadajte platné kódy štátnej príslušnosti.",
-    "mattersAsClient": "Spisy ako klient",
     "newContact": "Nový klient",
+    "noActiveMatters": "Žiadne aktívne spisy",
     "noContactsFound": "Žiadni klienti nenájdení",
-    "noMattersAsClient": "Tento kontakt nie je klientom žiadneho spisu.",
     "personalDetails": "Osobné údaje",
     "phoneTypes": {
       "fax": "Fax",
@@ -901,7 +1005,8 @@
     }
   },
   "invoiceLink": {
-    "credited": "Táto faktúra je v plnej výške dobropisovaná; nič nie je na úhradu.",
+    "credited": "Táto faktúra je v plnej výške dobropisovaná",
+    "creditedDescription": "Nič nie je na úhradu.",
     "downloadEInvoice": {
       "isdoc": "Stiahnuť ISDOC",
       "peppol_sk": "Stiahnuť e-faktúru (Peppol)",
@@ -922,8 +1027,9 @@
         "title": "Tento odkaz už nie je dostupný"
       }
     },
-    "overpaid": "Zaplatili ste o {amount} viac, než bolo splatné; odosielateľ vám túto sumu dlhuje.",
-    "paid": "Táto faktúra je uhradená.",
+    "overpaid": "Zaplatili ste o {amount} viac, než bolo splatné",
+    "overpaidDescription": "Odosielateľ vám túto sumu dlhuje.",
+    "paid": "Táto faktúra je uhradená",
     "paymentQr": "QR kód na platbu",
     "validUntil": "Odkaz je platný do {date}."
   }

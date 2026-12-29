@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { and, asc, eq, getColumns, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
@@ -40,6 +40,8 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawFailureEvidenceRetryRecords,
@@ -51,6 +53,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
+import { huBhgyAdapter } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import {
   applyCaseLawIngestionBatch,
@@ -76,6 +79,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/item-build-failure-hold";
 import {
+  PROCESS_DECISION_KEPT,
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   processResultForCorpusOutcome,
@@ -132,7 +136,10 @@ afterAll(async () => {
 
 const originalFetchPage = czNsAdapter.fetchPage;
 
+const originalHuFetchPage = huBhgyAdapter.fetchPage;
+
 afterEach(() => {
+  huBhgyAdapter.fetchPage = originalHuFetchPage;
   czNsAdapter.fetchPage = originalFetchPage;
 });
 
@@ -646,6 +653,41 @@ const decisionRows = async (sourceId: SafeId<"caseLawSource">) =>
     .where(eq(caseLawDecisions.sourceId, sourceId))
     .orderBy(asc(caseLawDecisions.sourceDocumentId));
 
+test("an ordinary write reports a takedown when text is withdrawn during transfer", async () => {
+  const sourceId = await recordSource();
+  const textWithdrawnAt = new Date("2026-01-02T00:00:00Z");
+  const { corpus } = landingTransfer(async () => {
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt })
+      .where(eq(caseLawDecisions.sourceId, sourceId));
+  });
+  const result = await processDecision({
+    input: record(1),
+    sourceId,
+    scopedDb,
+    observedAt: new Date("2026-01-01T00:00:00Z"),
+    observationOrder: 1n,
+    corpus,
+  });
+  expect(result.unwrap()).toMatchObject({
+    status: PROCESS_DECISION_STATUS.COMPLETE,
+    inserted: false,
+    kept: PROCESS_DECISION_KEPT.TAKEN_DOWN,
+  });
+  expect(
+    await db
+      .select({
+        textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
+        text: caseLawDecisions.textS3Key,
+        normalized: caseLawDecisions.normalizedS3Key,
+        ast: caseLawDecisions.astS3Key,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId)),
+  ).toEqual([{ textWithdrawnAt, text: null, normalized: null, ast: null }]);
+});
+
 const ledgerRows = async (sourceId: SafeId<"caseLawSource">) =>
   await db
     .select({ caseNumber: caseLawIngestionFailures.caseNumber })
@@ -741,7 +783,11 @@ const crawlCaller: Caller = {
   apply: async ({ sourceId, decisions, corpus, batchRecordLimit }) => {
     const sourceLease = await leaseFor(sourceId);
     const nextCursor = `${sourceLease.source.syncCursor ?? "page"}+`;
-    czNsAdapter.fetchPage = async () =>
+    const adapter =
+      sourceLease.source.adapterKey === ADAPTER_KEYS.HU_BHGY
+        ? huBhgyAdapter
+        : czNsAdapter;
+    adapter.fetchPage = async () =>
       await Promise.resolve(
         Result.ok({
           decisions: [...decisions],
@@ -809,13 +855,63 @@ const prepared = (
   return Result.isOk(batch) ? batch.value : panic(batch.error.message);
 };
 
+test.each(["CL001", "55P03"])(
+  "crawl settles the middle decision by SQLSTATE %s",
+  async (code) => {
+    const sourceId = await crawlSource();
+    const apply = async () =>
+      await crawlCaller.apply({
+        sourceId,
+        decisions: records(3),
+        corpus: landingTransfer().corpus,
+      });
+    await client.exec(`
+    CREATE FUNCTION pg_temp.refuse_decision() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Publication unavailable' USING ERRCODE = '${code}'; END $$;
+    CREATE TRIGGER refuse_decision AFTER INSERT ON case_law_decisions
+      FOR EACH ROW WHEN (NEW.source_document_id = 'batch-record-2')
+      EXECUTE FUNCTION pg_temp.refuse_decision();
+  `);
+    let result: Applied;
+    try {
+      result = await apply();
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_decision ON case_law_decisions; DROP FUNCTION pg_temp.refuse_decision()",
+      );
+    }
+    const persisted = async () =>
+      (await decisionRows(sourceId)).map((row) => row.sourceDocumentId);
+    expect(await ledgerRows(sourceId)).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(caseLawIngestionFailureEvidence)
+        .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId)),
+    ).toEqual([]);
+    if (code === "CL001") {
+      expect(result.type).toBe("certified");
+      expect(await persisted()).toEqual(["batch-record-1", "batch-record-3"]);
+    } else {
+      expect(result.type).toBe("held");
+      expect(await persisted()).not.toContain("batch-record-2");
+      expect((await apply()).type).toBe("certified");
+      expect(await persisted()).toEqual([
+        "batch-record-1",
+        "batch-record-2",
+        "batch-record-3",
+      ]);
+    }
+  },
+);
+
 describe("crawl cancellation", () => {
   test(
     "cancelled decisions remain reachable on replay",
     async () => {
       await assertProperty(
         "cancelled decisions remain reachable on replay",
-        fc.asyncProperty(fc.integer({ min: 3, max: 10 }), async (cancelAt) => {
+        fc.property(fc.integer({ min: 3, max: 10 }), async (cancelAt) => {
           const sourceId = await crawlSource();
           const decisions = records(4);
           const transfer = landingTransfer();
@@ -1330,6 +1426,150 @@ const directCaller: Caller = {
     lease: CASE_LAW_BATCH_FAILURE.LEASE_LOST,
   },
 };
+
+test.each([
+  "stored unchanged",
+  "date policy",
+  "replaced anchors",
+  "mirror pending",
+])("a retired document completes the page with %s", async (kind) => {
+  const sourceId = await crawlSource();
+  const { corpus, landed } = landingTransfer();
+  const original = record(1);
+  const owner = record(2);
+  const { sourceDocumentId: _id, ...fallback } = original;
+  const listed = kind === "date policy" ? original : fallback;
+  expect(
+    await crawlCaller.apply({
+      sourceId,
+      decisions: [owner],
+      corpus: { ...corpus, mode: "off" },
+    }),
+  ).toMatchObject({ type: "certified" });
+  expect(
+    await crawlCaller.apply({
+      sourceId,
+      decisions: [listed],
+      corpus,
+    }),
+  ).toMatchObject({ type: "certified" });
+  const rows = await decisionRows(sourceId);
+  const retired = rows.find(
+    (row) => row.sourceDocumentId !== owner.sourceDocumentId,
+  );
+  const canonical = rows.find(
+    (row) => row.sourceDocumentId === owner.sourceDocumentId,
+  );
+  if (!retired || !canonical) {
+    panic("expected two documents");
+  }
+  // The fallback row has no publisher claim. The dated row predates reservations.
+  await db
+    .delete(caseLawDecisionSourceIdentities)
+    .where(eq(caseLawDecisionSourceIdentities.decisionId, retired.id));
+  if (kind === "mirror pending" || kind === "date policy") {
+    await db
+      .update(caseLawDecisions)
+      .set({
+        corpusMirrorStatus:
+          kind === "mirror pending"
+            ? CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
+            : CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+        textS3Key: null,
+        normalizedS3Key: null,
+        astS3Key: null,
+        contentHash: null,
+      })
+      .where(eq(caseLawDecisions.id, retired.id));
+  }
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: retired.id,
+    canonicalDecisionId: canonical.id,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+  });
+  if (kind === "date policy") {
+    await db
+      .update(caseLawSources)
+      .set({ adapterKey: ADAPTER_KEYS.HU_BHGY })
+      .where(eq(caseLawSources.id, sourceId));
+    // Change the policy basis between the identity read and the locked snapshot.
+    await db.execute(sql`CREATE FUNCTION move_date_basis() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          UPDATE case_law_decisions
+          SET decision_date = CASE WHEN decision_date = '2008-12-17'
+            THEN DATE '2008-12-18' ELSE DATE '2008-12-17' END
+          WHERE id = NEW.decision_id;
+          -- Keep the lookup unclaimed across reconciliation attempts.
+          RETURN NULL;
+        END $$`);
+    await db.execute(sql`CREATE TRIGGER move_date_basis BEFORE INSERT ON case_law_decision_source_identities
+        FOR EACH ROW EXECUTE FUNCTION move_date_basis()`);
+  }
+  const read = async () =>
+    await db
+      .select()
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId))
+      .orderBy(asc(caseLawDecisions.caseNumber));
+  const before = await read();
+  expect(before).toHaveLength(2);
+  expect(before[0]?.fulltext).toBeNull();
+  expect(before[0]?.retiredAt).toBeTruthy();
+  const page = async () =>
+    await crawlCaller.apply({
+      sourceId,
+      decisions: [{ ...listed, rawHash: "revised-listing" }],
+      corpus: kind === "replaced anchors" ? { ...corpus, mode: "off" } : corpus,
+    });
+  try {
+    expect(await page()).toEqual({ type: "certified", applied: null });
+  } finally {
+    if (kind === "date policy") {
+      await db.execute(sql`DROP FUNCTION move_date_basis() CASCADE`);
+    }
+  }
+  const after = await read();
+  if (!before[0] || !before[1] || !after[0]) {
+    panic("expected the linked pair");
+  }
+  expect(after).toEqual(
+    kind === "date policy"
+      ? [
+          {
+            ...before[0],
+            decisionDate: "2008-12-17",
+            contentChangedAt: after[0].contentChangedAt,
+          },
+          before[1],
+        ]
+      : before,
+  );
+  expect(await page()).toEqual({ type: "certified", applied: null });
+  expect(await read()).toEqual(after);
+  expect(landed).toHaveLength(1);
+  expect(await ledgerRows(sourceId)).toEqual([]);
+
+  // The canonical document still accepts its own next publisher revision.
+  const revision = plainTextIngestionResult({
+    ...owner,
+    fulltext: "Nejvyšší správní soud po doplnění podkladů návrhu vyhověl.",
+    rawHash: "revised-owner",
+  });
+  expect(
+    await crawlCaller.apply({
+      sourceId,
+      decisions: [revision],
+      corpus: { ...corpus, mode: "off" },
+    }),
+  ).toEqual({ type: "certified", applied: null });
+  const updated = await read();
+  expect(updated).toHaveLength(2);
+  expect(updated[0]).toEqual(after[0]);
+  expect(updated[1]).toMatchObject({
+    id: canonical.id,
+    fulltext: revision.fulltext,
+  });
+});
 
 /** An asymmetric matcher standing in for each settled decision row. */
 const settledRows = (count: number) =>
@@ -1918,8 +2158,8 @@ describe("the batch bounds", () => {
     );
   });
 
-  test("a binary payload weighs its byte length, as a Buffer or a Uint8Array", () => {
-    assertProperty(
+  test("a binary payload weighs its byte length, as a Buffer or a Uint8Array", async () => {
+    await assertProperty(
       "a binary payload weighs its byte length, as a Buffer or a Uint8Array",
       fc.property(fc.uint8Array({ maxLength: 4096 }), (bytes) => {
         const asBuffer = Buffer.from(bytes);

@@ -15,6 +15,7 @@ import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import { fillTemplate } from "@/api/lib/docx/patch-template";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { testRequestBudget } from "@/api/tests/helpers/request-budget";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { readTestJson } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -467,6 +468,7 @@ describe("handler MIME validation", () => {
 
   test("fill rejects non-DOCX file", async () => {
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -492,6 +494,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -513,6 +516,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -534,6 +538,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -555,6 +560,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -576,6 +582,7 @@ describe("fill handler validation", () => {
     const buf = await makeEmptyDocx();
     const file = await makeDocxFile(buf);
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -618,6 +625,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -648,6 +656,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -672,6 +681,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -699,6 +709,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -742,6 +753,7 @@ describe("fill handler required fields", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -768,6 +780,7 @@ describe("fill handler diagnostics", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -788,6 +801,7 @@ describe("fill handler diagnostics", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -811,6 +825,7 @@ describe("fill handler diagnostics", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,
@@ -846,6 +861,7 @@ describe("fill handler diagnostics", () => {
     );
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb,
       scopedDb,
       organizationId: fakeOrgId,
@@ -889,6 +905,7 @@ describe("fill handler download response", () => {
     const file = await makeDocxFile(buf);
 
     const result = await fillHandler({
+      budget: testRequestBudget(),
       safeDb: stubSafeDb,
       scopedDb: stubScopedDb,
       organizationId: fakeOrgId,

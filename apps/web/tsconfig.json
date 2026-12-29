@@ -41,6 +41,8 @@
       "@stll/errors": ["../../packages/errors/src/index.ts"],
       "@stll/infosoud": ["../../packages/infosoud/src/index.ts"],
       "@stll/money": ["../../packages/money/src/index.ts"],
+      "@stll/money/cents": ["../../packages/money/src/cents.ts"],
+      "@stll/money/display": ["../../packages/money/src/display.ts"],
       "@stll/permissions": ["../../packages/permissions/src/index.ts"],
       "@stll/skills": ["../../packages/skills/src/index.ts"],
       "@stll/template-conditions": [

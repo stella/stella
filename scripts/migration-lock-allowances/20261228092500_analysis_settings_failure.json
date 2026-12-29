@@ -1,0 +1,4 @@
+{
+  "add-column": "nullable column without a default: a catalogue-only change on a table that keeps recent failures only, bounded by the 1 s lock timeout",
+  "add-constraint": "added NOT VALID, so no row is scanned under the lock; the online phase validates it"
+}

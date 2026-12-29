@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 
@@ -19,6 +21,9 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useCalendarCreateTask } =
@@ -54,6 +59,11 @@ const createClient = () => {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(
+    aiAvailabilityOptions({ organizationId: "org", userId: "user" }).queryKey,
+    aiAvailableResponse(),
+  );
+  client.setQueryData(roleOptions.queryKey, "member");
   return client;
 };
 const Providers = ({
@@ -267,7 +277,7 @@ test("kanban keys its task create for replay and writes the subgroup field witho
   });
 });
 
-test("the organizer creates folders before move rename and delete without a replay header", async () => {
+test("the organizer keys its folder create for replay before it moves, renames and deletes", async () => {
   const requests = serveRequests((request) => {
     const path = new URL(request.url).pathname;
     if (path.endsWith("organize-suggestions")) {
@@ -316,16 +326,7 @@ test("the organizer creates folders before move rename and delete without a repl
       name: messages.workspaces.importOrganizer.generateAi,
     }),
   );
-  await waitFor(() =>
-    expect(
-      rendered
-        .getByRole("button", {
-          name: messages.workspaces.importOrganizer.apply,
-        })
-        .hasAttribute("disabled"),
-    ).toBe(false),
-  );
-  fireEvent.click(
+  await pressWhenEnabled(() =>
     rendered.getByRole("button", {
       name: messages.workspaces.importOrganizer.apply,
     }),
@@ -345,7 +346,9 @@ test("the organizer creates folders before move rename and delete without a repl
     ["PATCH", `/v1/entities/${workspaceId}/rename`],
     ["DELETE", `/v1/entities/${workspaceId}`],
   ]);
-  expect(writes.at(0)?.headers.get("Idempotency-Key")).toBeNull();
+  expect(
+    writes.map((request) => request.headers.get("Idempotency-Key")),
+  ).toEqual([expect.any(String), null, null, null]);
   expect(await writes.at(1)?.json()).toMatchObject({
     entityId,
     parentId: folderId,

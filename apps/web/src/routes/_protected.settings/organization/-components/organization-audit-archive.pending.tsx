@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { PendingText } from "@/components/pending-text";
 
@@ -12,31 +13,40 @@ import { PendingText } from "@/components/pending-text";
  * face of the request action an organization without an archive gets.
  */
 
-/** The archive in both phases: the line over its state. */
+/** The archive's row in both phases: the line over its state, and its action
+ *  at the end. */
 export const OrganizationAuditArchiveFrame = ({
+  action,
   children,
 }: {
-  /** The archive's state (its action, its progress), or the action's face. */
-  children: ReactNode;
+  /** What the state offers next, or that button's face. */
+  action?: ReactNode;
+  /** The archive's state: its progress, or what became of it. */
+  children?: ReactNode;
 }) => (
-  <div className="flex flex-col items-start gap-3">
-    <p className="text-muted-foreground text-sm">
+  <SettingsRow
+    title={
+      <PendingText barClassName="w-32" id="settings.organization.activityLog" />
+    }
+    description={
       <PendingText
         barClassName="w-80 max-w-full"
-        id="admin.auditArchiveDescription"
+        id="settings.organization.archiveSummary"
       />
-    </p>
-    {children}
-  </div>
+    }
+    footer={children}
+  >
+    {action}
+  </SettingsRow>
 );
 
 /** The archive while its state is read. */
 export const OrganizationAuditArchivePending = () => (
-  <OrganizationAuditArchiveFrame>
-    <div>
-      <ButtonFace size="sm" variant="outline">
-        <FaceLabelPending className="w-28" />
+  <OrganizationAuditArchiveFrame
+    action={
+      <ButtonFace size="default" variant="outline">
+        <FaceLabelPending className="w-32" />
       </ButtonFace>
-    </div>
-  </OrganizationAuditArchiveFrame>
+    }
+  />
 );

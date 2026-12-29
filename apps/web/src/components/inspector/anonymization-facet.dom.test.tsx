@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
@@ -247,15 +248,11 @@ test.each(["during", "after"])(
       mountTerms();
       const store = useInspectorAnonymizationStore.getState();
       act(() => store.markAnonymizationPipelineRan(FIELD));
-      const button = screen.getByRole("button", {
-        name: messages.inspector.anonymization.downloadAction,
-      });
-      await waitFor(() =>
-        expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+      await pressWhenEnabled(() =>
+        screen.getByRole("button", {
+          name: messages.inspector.anonymization.downloadAction,
+        }),
       );
-      await act(async () => {
-        fireEvent.click(button);
-      });
       await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
       act(() => store.markAnonymizationPipelineStarted(FIELD));
       if (timing === "after") {
@@ -384,7 +381,7 @@ test("observed organization terms stay read-only across detections and exception
     });
     store.markAnonymizationPipelineRan(FIELD);
   });
-  await view.findByText("Matching workspace terms (1)");
+  await view.findByText("Matching matter terms (1)");
   view.getByRole("heading", {
     name: "Organization terms in this document (2)",
   });
@@ -594,15 +591,11 @@ test("an export names the limit its own search ran into", async () => {
         .getState()
         .markAnonymizationPipelineRan(FIELD),
     );
-    const button = view.getByRole("button", {
-      name: messages.inspector.anonymization.downloadAction,
-    });
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    await pressWhenEnabled(() =>
+      view.getByRole("button", {
+        name: messages.inspector.anonymization.downloadAction,
+      }),
     );
-    await act(async () => {
-      fireEvent.click(button);
-    });
     await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
     expect(notify.mock.calls.at(0)?.at(0)).toMatchObject({
       title: overLimitMessage,

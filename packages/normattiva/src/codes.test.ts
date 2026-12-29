@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -47,8 +47,8 @@ describe("Italian code table", () => {
     );
   });
 
-  test("normattiva.codes: every code builds a URN into its own act and annex", () => {
-    assertProperty(
+  test("normattiva.codes: every code builds a URN into its own act and annex", async () => {
+    await assertProperty(
       "normattiva.codes: every code builds a URN into its own act and annex",
       fc.property(
         fc.constantFrom(...ITALIAN_CODE_IDS),
@@ -70,8 +70,8 @@ describe("Italian code table", () => {
     );
   });
 
-  test("normattiva.codes: an annex code is suggested for its enacting act's URN", () => {
-    assertProperty(
+  test("normattiva.codes: an annex code is suggested for its enacting act's URN", async () => {
+    await assertProperty(
       "normattiva.codes: an annex code is suggested for its enacting act's URN",
       fc.property(
         fc.constantFrom(
@@ -100,13 +100,13 @@ describe("Italian code table", () => {
     );
   });
 
-  test("normattiva.codes: a normattiva.it code link rewrites to the code's URN", () => {
+  test("normattiva.codes: a normattiva.it code link rewrites to the code's URN", async () => {
     const aliased = ITALIAN_CODE_IDS.flatMap((code) => {
       const { websiteAlias } = getItalianCode(code);
       return websiteAlias === undefined ? [] : [{ code, websiteAlias }];
     });
     expect(aliased.length).toBeGreaterThan(0);
-    assertProperty(
+    await assertProperty(
       "normattiva.codes: a normattiva.it code link rewrites to the code's URN",
       fc.property(
         fc.constantFrom(...aliased),

@@ -27,6 +27,8 @@ export const Route = createFileRoute("/knowledge/tools_/skills/new")({
         to: "/knowledge/tools",
       },
     ),
+    // The page opens the chat that builds the skill when it mounts.
+    inspector: "opens-page-tab",
   },
   beforeLoad: async ({ context: { queryClient } }) => {
     await turnAwaySignedOutVisitor({

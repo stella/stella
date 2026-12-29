@@ -64,8 +64,6 @@ const deleteInvoiceLine = createSafeHandler(
     params,
     recordAuditEvent,
   }) {
-    const now = new Date();
-
     const result = yield* Result.await(
       resultTx(
         safeDb,
@@ -159,7 +157,6 @@ const deleteInvoiceLine = createSafeHandler(
                 invoiceId: null,
                 invoiceAttachment: INVOICE_ATTACHMENT.CHARGED,
                 status: BILLING_STATUS.APPROVED,
-                updatedAt: now,
               })
               .where(
                 and(
@@ -191,7 +188,6 @@ const deleteInvoiceLine = createSafeHandler(
               .set({
                 invoiceId: null,
                 status: BILLING_STATUS.APPROVED,
-                updatedAt: now,
               })
               .where(
                 and(
@@ -222,7 +218,6 @@ const deleteInvoiceLine = createSafeHandler(
           const totals = await recalculateInvoiceTotals(
             tx,
             { invoiceId: params.invoiceId, workspaceId },
-            now,
             recordAuditEvent,
           );
 

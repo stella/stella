@@ -52,7 +52,7 @@ export const InspectorEntityTab = ({
            * value could still carry one, and a JSX child beats a spread
            * `children` positionally. */}
           {!active && glyph !== undefined ? (
-            <span className="text-[9px] leading-none font-semibold tracking-tight uppercase">
+            <span className="text-[9px] leading-none font-semibold tracking-tight">
               {glyph}
             </span>
           ) : (
@@ -130,17 +130,17 @@ export type InspectorEntityTabProps = {
 
 /**
  * Short abbreviation for a rail tab's inactive glyph: the filename stem,
- * the first `length` characters; the cell uppercases it.
+ * the first `length` characters, in capitals.
  *
  * A leading dot is part of the name, not an extension separator — a
  * dotfile's own extension (a second dot further in) still drops, but the
  * leading dot itself survives into the glyph: `entityTabGlyph(".gitignore")`
- * is `".gi"`, not `""`.
+ * is `".GI"`, not `""`.
  */
 export const entityTabGlyph = (name: string, length = 3): string => {
   const leadingDot = name.startsWith(".") ? "." : "";
   const rest = leadingDot === "" ? name : name.slice(1);
   const dot = rest.lastIndexOf(".");
   const stem = dot === -1 ? rest : rest.slice(0, dot);
-  return (leadingDot + stem).slice(0, length);
+  return (leadingDot + stem).slice(0, length).toUpperCase();
 };

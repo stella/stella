@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
@@ -14,6 +14,7 @@ import {
   timeEntries,
   workObligations,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import calendarTasks from "@/api/handlers/tasks/calendar/list";
@@ -22,6 +23,10 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { isAccountDeletionActiveTaskStatus } from "@/api/lib/account-deletion-reassignment";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
+import {
+  approvalQueueScope,
+  countApprovalQueue,
+} from "@/api/lib/billing/approval-queue";
 import { createSafeId } from "@/api/lib/branded-types";
 import { TASK_STATUS } from "@/api/lib/entity-constants";
 import { LIMITS } from "@/api/lib/limits";
@@ -29,6 +34,7 @@ import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { taskAssigneeCondition } from "@/api/lib/tasks/assigned";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -46,6 +52,7 @@ afterAll(async () => {
 });
 const dependencies = {
   broadcastSessionEvent: () => undefined,
+  endRunsWithoutAccessSoon: () => undefined,
   broadcastWorkspaceResourceSetUpdated: () => undefined,
   closeSessionConnections: () => undefined,
   revokeWorkspaceSseAccess: async () => {
@@ -58,17 +65,25 @@ const dependencies = {
 test.each([
   "unassigned",
   "replacement",
+  "replacement-by-role",
   "existing-assignee",
   "invalid",
 ] as const)(
   "matter removal preserves tasks with %s disposition",
   async (disposition) => {
     const { testDb, ids } = fixture;
-    const nextAssignee = disposition === "unassigned" ? null : ids.userA2;
+    // An organization owner who is not on the matter's team opens it by role.
+    const replacement =
+      disposition === "replacement-by-role" ? ids.userAdmin : ids.userA2;
+    const nextAssignee = disposition === "unassigned" ? null : replacement;
     const result = await Result.tryPromise(async () => {
       await testDb.transaction(async (tx) => {
         const taskId = createSafeId<"entity">();
         const otherTaskId = createSafeId<"entity">();
+        await tx
+          .update(workspaces)
+          .set({ visibility: "admins_and_assigned" })
+          .where(eq(workspaces.id, ids.wsA2));
         await tx.insert(entities).values([
           {
             id: taskId,
@@ -140,7 +155,7 @@ test.each([
               ? {}
               : {
                   reassignTo:
-                    disposition === "invalid" ? ids.userB1 : ids.userA2,
+                    disposition === "invalid" ? ids.userB1 : replacement,
                 }),
           }),
         );
@@ -167,8 +182,9 @@ test.each([
         } else {
           expectedAssignees = [
             {
-              userId: ids.userA2,
-              role: disposition === "replacement" ? "assignee" : "reviewer",
+              userId: replacement,
+              role:
+                disposition === "existing-assignee" ? "reviewer" : "assignee",
             },
           ];
         }
@@ -269,7 +285,7 @@ test.each([
                   changes: expect.objectContaining({
                     assigneeUserId: {
                       old: ids.userA1,
-                      new: disposition === "unassigned" ? null : ids.userA2,
+                      new: nextAssignee,
                     },
                   }),
                 }),
@@ -291,7 +307,7 @@ test.each([
 test("membership-removal.task-preservation", async () => {
   await assertProperty(
     "membership-removal.task-preservation",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(
         null,
         TASK_STATUS.OPEN,
@@ -392,14 +408,14 @@ test("membership-removal.task-preservation", async () => {
   );
 });
 
-test("matter removal returns only that matter's pending approvals to the pool", async () => {
+test("matter removal returns only that matter's undecided entries to the pool", async () => {
   const { testDb, ids } = fixture;
   const result = await Result.tryPromise(
     async () =>
       await testDb.transaction(async (tx) => {
         const entry = (
           workspaceId: typeof ids.wsA2 | null,
-          status: "draft" | "approved",
+          status: "draft" | "submitted" | "approved",
         ) => ({
           id: createSafeId<"timeEntry">(),
           organizationId: ids.orgA,
@@ -420,6 +436,7 @@ test("matter removal returns only that matter's pending approvals to the pool", 
           narrative: "Review",
         });
         const pending = entry(ids.wsA2, "draft");
+        const submitted = entry(ids.wsA2, "submitted");
         const approved = entry(ids.wsA2, "approved");
         const elsewhere = entry(ids.wsA1, "draft");
         const internal = {
@@ -431,7 +448,18 @@ test("matter removal returns only that matter's pending approvals to the pool", 
         };
         await tx
           .insert(timeEntries)
-          .values([pending, approved, elsewhere, internal]);
+          .values([pending, submitted, approved, elsewhere, internal]);
+        const ownerQueue = async () =>
+          await countApprovalQueue(testTransaction(tx), {
+            organizationId: ids.orgA,
+            scope: approvalQueueScope({
+              organizationId: ids.orgA,
+              userId: ids.userA2,
+              memberRole: sessionMemberRole("owner"),
+              matter: ids.wsA2,
+            }),
+          });
+        const waitingBefore = await ownerQueue();
         const safeDb = asTestRaw<SafeDb>(
           createMembershipSafeDb(markRlsDatabase(tx), {
             organizationId: ids.orgA,
@@ -470,6 +498,7 @@ test("matter removal returns only that matter's pending approvals to the pool", 
               .where(
                 inArray(timeEntries.id, [
                   pending.id,
+                  submitted.id,
                   approved.id,
                   elsewhere.id,
                   internal.id,
@@ -478,6 +507,8 @@ test("matter removal returns only that matter's pending approvals to the pool", 
           ).map((row) => [row.id, row.approverUserId]),
         );
         expect(approvers.get(pending.id)).toBeNull();
+        expect(approvers.get(submitted.id)).toBeNull();
+        expect(await ownerQueue()).toBe(waitingBefore + 1);
         expect(approvers.get(approved.id)).toBe(ids.userA1);
         expect(approvers.get(elsewhere.id)).toBe(ids.userA1);
         expect(approvers.get(internal.id)).toBe(ids.userA1);
@@ -485,12 +516,12 @@ test("matter removal returns only that matter's pending approvals to the pool", 
           await tx
             .select({ changes: auditLogs.changes })
             .from(auditLogs)
-            .where(eq(auditLogs.resourceId, pending.id)),
-        ).toEqual([
-          expect.objectContaining({
+            .where(inArray(auditLogs.resourceId, [pending.id, submitted.id])),
+        ).toEqual(
+          Array.from({ length: 2 }, () => ({
             changes: { approverUserId: { old: ids.userA1, new: null } },
-          }),
-        ]);
+          })),
+        );
         throw new TransactionRollbackError();
       }),
   );

@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { setChatConsult } from "@/features/chat/chat-consult-store";
 import {
@@ -213,7 +214,7 @@ test("answering a card on a page opened while its turn waited shows the next car
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: storedMessages,
     key: { scope: "global", threadId: THREAD_ID },
     onError: (error) => {
@@ -285,9 +286,12 @@ const openTwoCards = async (
   respond: (init: RequestInit | undefined) => Response,
   {
     earlier = [],
+    placed = null,
     targets = {},
   }: {
     earlier?: PersistedChatMessage[];
+    /** The level the server says the turn runs at. */
+    placed?: DesktopRunnerApprovalMode | null;
     targets?: Targets;
   } = {},
 ) => {
@@ -312,7 +316,11 @@ const openTwoCards = async (
   );
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: { getRunTarget: () => targets.picked },
+    activeTurnApprovals: placed,
+    context: {
+      getRunTarget: () =>
+        targets.picked ?? targets.stored ?? CHAT_CLOUD_RUN_TARGET,
+    },
     approvalCeiling: {
       read: () => targets.ceiling,
       subscribe: () => () => undefined,
@@ -740,7 +748,7 @@ test.each(SINCE_FULL_AUTO)(
     const { answer, posted, runtime, unsubscribe } = await openTwoCards(
       true,
       finishedRun,
-      { targets: { stored: FULL_AUTO_CLOUD, ...now } },
+      { placed: "full_auto", targets: { stored: FULL_AUTO_CLOUD, ...now } },
     );
     try {
       const first = answer(FIRST_CALL_ID, "Buyer words");
@@ -752,6 +760,45 @@ test.each(SINCE_FULL_AUTO)(
       expect(runTargetsOf(posted)).toEqual([sent]);
       // The turn's steps in the browser go on at the level it was sent.
       expect(runtime.browserGate.levelFor(NEXT_CALL_ID)).toBe(sent.approvals);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each([
+  { placed: "plan", sent: "plan" },
+  { placed: "ask", sent: "ask" },
+  { placed: "auto", sent: "auto" },
+  { placed: null, sent: "ask" },
+] as const)(
+  "an answer to a turn placed at $placed goes at $sent once its chat was raised",
+  async ({ placed, sent }) => {
+    const { answer, posted, runtime, unsubscribe } = await openTwoCards(
+      true,
+      finishedRun,
+      {
+        placed,
+        targets: {
+          picked: FULL_AUTO_CLOUD,
+          stored: FULL_AUTO_CLOUD,
+          ceiling: "full_auto",
+        },
+      },
+    );
+    try {
+      expect(runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(sent);
+      const answers = [
+        answer(FIRST_CALL_ID, "Buyer words"),
+        answer(NEXT_CALL_ID, "Seller words"),
+      ];
+      expect(
+        await Promise.all(answers.map(async ({ delivery }) => await delivery)),
+      ).toEqual(["sent", "sent"]);
+      expect(runTargetsOf(posted)).toEqual([
+        { kind: "cloud", approvals: sent },
+      ]);
+      expect(runtime.browserGate.levelFor(NEXT_CALL_ID)).toBe(sent);
     } finally {
       unsubscribe();
     }
@@ -931,7 +978,7 @@ test.each(TWO_CARDS_PAGES)(
               },
               403,
             ),
-      { targets },
+      { placed: "full_auto", targets },
     );
     const answerBoth = async () =>
       await Promise.all([

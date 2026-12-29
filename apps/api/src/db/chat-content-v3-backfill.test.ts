@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { deepEquals } from "bun";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { assertProperty } from "@stll/property-testing";
@@ -14,6 +14,7 @@ import { errorToolResult } from "@/api/handlers/chat/chat-turn-settlement";
 import { normalizeStoredChatToolExecutor } from "@/api/handlers/chat/legacy-tool-compat";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { unsafeFixture } from "@/api/tests/helpers/chat-fixtures";
 
 import goldenFixtures from "./__fixtures__/chat-content-v3-legacy-goldens.json" with { type: "json" };
 import refusalFixtures from "./__fixtures__/chat-content-v3-legacy-refusals.json" with { type: "json" };
@@ -299,7 +300,14 @@ test("SDK approval fields without a v3 representation refuse with a typed accoun
               toolCallId: "call_x",
               state: "approval-responded",
               input: {},
-              approval: { id: "approval_x", approved: false, [field]: "x" },
+              approval: {
+                id: unsafeFixture(
+                  "an id as an older release stored it",
+                  "approval_x",
+                ),
+                approved: false,
+                [field]: "x",
+              },
             },
           ],
         }),
@@ -445,8 +453,8 @@ test("v2 tool arguments convert only when every number survives parsing exactly"
   }
 });
 
-test("v1 canonical tool calls preserve name state and raw argument bytes across reload", () => {
-  assertProperty(
+test("v1 canonical tool calls preserve name state and raw argument bytes across reload", async () => {
+  await assertProperty(
     "v1 canonical tool calls preserve name state and raw argument bytes across reload",
     fc.property(canonicalToolPart, (part) => {
       if (!isChatPart(part)) {
@@ -591,7 +599,10 @@ const malformedLegacyParts = [
     name: "search",
     arguments: "{}",
     state: "input-complete",
-    approval: { id: 42, needsApproval: true },
+    approval: {
+      id: unsafeFixture("an id that is no string", 42),
+      needsApproval: true,
+    },
   },
   ...Object.values(malformedCanonicalParts),
 ];
@@ -646,8 +657,8 @@ test("v1 step-start markers are dropped and a marker with any other field reject
   });
 });
 
-test("every legacy input part is preserved in order or causes a typed whole-message failure", () => {
-  assertProperty(
+test("every legacy input part is preserved in order or causes a typed whole-message failure", async () => {
+  await assertProperty(
     "every legacy input part is preserved in order or causes a typed whole-message failure",
     fc.property(
       fc.constantFrom(1, 2),
@@ -682,7 +693,7 @@ test("every legacy input part is preserved in order or causes a typed whole-mess
   );
 });
 
-test("supported content and promoted metadata are accounted for or reject the whole legacy message", () => {
+test("supported content and promoted metadata are accounted for or reject the whole legacy message", async () => {
   const capturedParts: unknown[] = [];
   for (const { input } of goldenFixtures) {
     capturedParts.push(...input.data);
@@ -705,7 +716,7 @@ test("supported content and promoted metadata are accounted for or reject the wh
       workspaceId: "workspace_1",
     },
   }));
-  assertProperty(
+  await assertProperty(
     "supported content and promoted metadata are accounted for or reject the whole legacy message",
     fc.property(
       fc.array(

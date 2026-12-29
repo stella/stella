@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -9,6 +9,27 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: () => undefined,
 });
 const { loadMcpHandoff } = await import("./mcp-handoff");
+
+/** The address the page is replaced with; the call itself never settles. */
+const openedBy = async (load: () => Promise<unknown>) => {
+  const opened = Promise.withResolvers<string>();
+  const replaced = spyOn(window.location, "replace").mockImplementation(
+    (href) => opened.resolve(new URL(href).href),
+  );
+  const reloaded = spyOn(window.location, "reload").mockImplementation(() =>
+    opened.resolve(window.location.href),
+  );
+  try {
+    return await Promise.race([
+      opened.promise,
+      load().then((outcome) => ({ settled: outcome })),
+    ]);
+  } finally {
+    replaced.mockRestore();
+    reloaded.mockRestore();
+  }
+};
+const at = (path: string) => new URL(path, "http://localhost:3000").href;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -52,19 +73,19 @@ test.each([
       { preconnect: () => undefined },
     );
 
-    const refused = await loadMcpHandoff();
-    expect(refused?.options.href).toBe(
-      kind === "public"
-        ? destination
-        : `/auth?redirectTo=${encodeURIComponent(destination)}`,
+    expect(await openedBy(loadMcpHandoff)).toBe(
+      at(
+        kind === "public"
+          ? destination
+          : `/auth?redirectTo=${encodeURIComponent(destination)}`,
+      ),
     );
     expect(await loadMcpHandoff()).toBeUndefined();
     expect(requests).toBe(1);
 
     transport = "available";
     pending = captured;
-    const redeemed = await loadMcpHandoff();
-    expect(redeemed?.options.href).toBe(destination);
+    expect(await openedBy(loadMcpHandoff)).toBe(at(destination));
     expect(requests).toBe(2);
   },
 );

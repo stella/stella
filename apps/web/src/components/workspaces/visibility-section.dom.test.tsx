@@ -10,6 +10,8 @@ import {
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 const WORKSPACE_ID = "matter-share-purchase";
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
@@ -136,8 +138,7 @@ test("a person who may not change visibility sees it without a working control",
     messages.workspaces.visibility.adminsAndAssigned,
   );
   expect(
-    trigger().hasAttribute("disabled") ||
-      trigger().getAttribute("aria-disabled") === "true" ||
+    isDisabledControl(trigger()) ||
       Object.hasOwn(trigger().dataset, "disabled"),
   ).toBe(true);
 });

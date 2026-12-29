@@ -114,6 +114,25 @@ const FOOTER_PAST_MEDIA_CLASS = {
 } as const satisfies Record<SettingsRowDepth, string>;
 
 /**
+ * In a narrow window, a field or picker takes its own line by default.
+ * A short value or chooser stays beside its name when it fits. Use fill
+ * for a group that always needs a full line, such as an ID with Copy.
+ */
+// Keep the original end option for callers that request it explicitly.
+type SettingsRowControl = "field" | "value" | "fill" | "end";
+
+const FIELD_FILLS_CLASS =
+  "max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:w-full max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:*:first:min-w-24 max-sm:has-[[data-slot=select-trigger],input:not([type=checkbox],[type=radio],[type=file])]:*:first:flex-1";
+
+const ROW_CONTROL_CLASS = {
+  field: FIELD_FILLS_CLASS,
+  end: FIELD_FILLS_CLASS,
+  value: "",
+  // The first part keeps a readable width; actions with no room wrap.
+  fill: "max-sm:w-full max-sm:*:first:min-w-24 max-sm:*:first:flex-1",
+} as const satisfies Record<SettingsRowControl, string>;
+
+/**
  * What a press on the row's text does. `label`: the text is the label of
  * the control whose id is `settingsRowIds(id).control` (a switch or a
  * checkbox), so a press on it flips the control. The text, not the whole
@@ -138,6 +157,7 @@ type SettingsRowProps = SettingsRowInteraction & {
   description?: React.ReactNode;
   /** The trailing control, value, status or link. */
   children?: React.ReactNode;
+  control?: SettingsRowControl | undefined;
   /** Under the row and inside it, without a divider: a warning or an error
    *  about this row's value. */
   footer?: React.ReactNode;
@@ -156,6 +176,7 @@ type SettingsRowProps = SettingsRowInteraction & {
 const SettingsRow = (props: SettingsRowProps) => {
   const {
     children,
+    control = "field",
     depth = "top",
     description,
     disabled = false,
@@ -168,19 +189,22 @@ const SettingsRow = (props: SettingsRowProps) => {
   const ids = id === undefined ? undefined : settingsRowIds(id);
   const controlId =
     props.interaction === "label" ? settingsRowIds(props.id).control : null;
+  // `dir="auto"` aligns a line by its own language; hugging the line keeps a
+  // Latin name at the row's start edge in a right-to-left interface.
+  const described = rendersSomething(description);
   const text = (
     <>
       <span
-        className="text-foreground text-sm font-medium text-pretty wrap-break-word"
+        className="text-foreground max-w-full self-start text-sm font-medium text-pretty wrap-break-word [&_[data-slot=dotted-detail]]:text-inherit"
         data-slot="settings-row-title"
         dir="auto"
         id={ids?.label}
       >
         {title}
       </span>
-      {rendersSomething(description) && (
+      {described && (
         <span
-          className="text-muted-foreground text-xs text-pretty wrap-break-word"
+          className="text-muted-foreground max-w-full self-start text-xs text-pretty wrap-break-word"
           data-slot="settings-row-description"
           dir="auto"
           id={ids?.description}
@@ -192,6 +216,8 @@ const SettingsRow = (props: SettingsRowProps) => {
   );
   const textClass = cn(
     "flex min-w-48 flex-1 basis-48 flex-col justify-center gap-0.5 self-stretch",
+    // A title alone needs less room, so a short action stays on its line.
+    !described && "max-sm:min-w-32 max-sm:basis-32",
     disabled && "opacity-64",
   );
   return (
@@ -226,7 +252,10 @@ const SettingsRow = (props: SettingsRowProps) => {
         )}
         {rendersSomething(children) && (
           <span
-            className="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2"
+            className={cn(
+              "ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2",
+              ROW_CONTROL_CLASS[control],
+            )}
             data-slot="settings-row-control"
           >
             {children}

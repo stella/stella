@@ -78,7 +78,10 @@ const runReorder = async (
       decisions: new Map(),
     }),
     scopedDb: createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-    body: { viewIds },
+    body: {
+      expectedOrder: (await readPositions()).map((row) => row.id).join(","),
+      viewIds,
+    },
     createAuditRecorder: () => async () => undefined,
     memberRole: sessionMemberRole("owner"),
     recordAuditEvent: async () => undefined,

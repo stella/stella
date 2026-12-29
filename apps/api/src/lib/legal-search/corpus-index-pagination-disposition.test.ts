@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -270,7 +270,7 @@ test("a caller-owned counter combines all pages and canonical read counts withou
 test("valid hits retain their physical score and id order across every disposition mode", async () => {
   await assertProperty(
     "valid hits retain their physical score and id order across every disposition mode",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.boolean(), { minLength: 1, maxLength: 30 }),
       async (validity) => {
         const hits = validity.map((valid, index) => ({

@@ -6,19 +6,24 @@ import {
   parseChatTransportErrorMessage,
 } from "@stll/anonymize-chat";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
-import { AI_FAILURE_CODES } from "@stll/api-contract";
+import {
+  AI_FAILURE_CODES,
+  aiErrorKindFromMessage,
+} from "@stll/api-contract/ai-errors";
 
 import type { TranslationKey } from "@/i18n/types";
-import {
-  AI_FAILURE_ERROR_KEYS,
-  aiErrorKindFromMessage,
-} from "@/lib/errors/ai-failure";
+import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
 import type { AIFailureTranslationKey } from "@/lib/errors/ai-failure";
 import { CHAT_TRANSPORT_ERROR_KEYS, chatRefusal } from "@/lib/errors/api";
 
 export class ChatRequestError extends TaggedError("ChatRequestError")<{
   kind:
-    "preparation_failed" | "connection_failed" | "timed_out" | "not_started";
+    | "preparation_failed"
+    | "connection_failed"
+    | "timed_out"
+    | "not_started"
+    | "computer_cannot_take"
+    | "shared_chat_on_computer";
   message: string;
   cause?: unknown;
 }> {}
@@ -29,6 +34,9 @@ export const CHAT_REQUEST_ERROR_TRANSLATION_KEYS = {
   connection_failed: "chat.sendErrorConnectionFailed",
   timed_out: "chat.sendErrorTimedOut",
   not_started: "chat.sendErrorNotStarted",
+  computer_cannot_take: "chat.localRun.refusalHarnessUnavailable",
+  shared_chat_on_computer:
+    "errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking",
 } as const satisfies Record<ChatRequestError["kind"], TranslationKey>;
 
 /** SDK transport wrappers retain the typed cause; replay may lose it. */

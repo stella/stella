@@ -5,6 +5,7 @@ import type { ChatSendMode } from "@stll/anonymize-chat";
 import type { BrowserExtensionStatus } from "./browser-control";
 import type { ChatConsultRequest } from "./chat-consult";
 import type { DocxEditSnapshot } from "./chat-docx-suggestions";
+import type { ExternalChatContext } from "./chat-external";
 import type { ChatRunTarget } from "./chat-run-target";
 import type {
   ChatAnswerAgain,
@@ -179,15 +180,7 @@ type ChatSendRequestBase = {
   activeDecision?: {
     decisionId: SafeId<"caseLawDecision">;
   };
-  activeExternal?: {
-    connectorSlug?: string;
-    provider?: string;
-    snippet?: string;
-    sourceToolName?: string;
-    text?: string;
-    title: string;
-    url: string;
-  };
+  activeExternal?: ExternalChatContext;
   activeDraft?: {
     docxEditSnapshot: DocxEditSnapshot;
     fileName: string;

@@ -1,9 +1,15 @@
 import { panic, Result, TaggedError } from "better-result";
 import { timingSafeEqual } from "node:crypto";
+import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
 import type { StellaSandboxMcpBinding } from "../sandbox";
+import {
+  COPY_DOCUMENTS_TOOL,
+  COPY_DOCUMENTS_TOOL_NAME,
+  type DocumentCopies,
+} from "./document-copies";
 
 /**
  * The MCP endpoint a local harness talks to. It listens on 127.0.0.1 only,
@@ -14,6 +20,9 @@ import type { StellaSandboxMcpBinding } from "../sandbox";
  * secret is worthless once the run ends. A harness process kept for the
  * chat's next turn keeps its endpoint parked: it forwards nothing until that
  * turn's run adopts it, with the run's own token.
+ *
+ * One tool is answered here instead of forwarded: the copy of documents into
+ * the run's folder (`document-copies.ts`), added to the tools stella lists.
  *
  * What it refuses:
  * - an upstream whose origin is not the configured stella API origin, or
@@ -60,6 +69,8 @@ type McpProxyRun = {
   upstreamUrl: string;
   token: string;
   expiresAt: string;
+  /** Copies documents into the run's folder; absent where a run has none. */
+  documents?: DocumentCopies | undefined;
 };
 
 export type McpProxy = {
@@ -107,6 +118,42 @@ type HeldRun = {
   /** `null` while parked: no run forwards through it. */
   token: string | null;
   expiresAtMs: number;
+  documents: DocumentCopies | null;
+};
+
+const rpcRequestSchema = v.object({
+  id: v.union([v.string(), v.number()]),
+  jsonrpc: v.literal("2.0"),
+  method: v.string(),
+  params: v.optional(v.unknown()),
+});
+const toolCallSchema = v.object({
+  name: v.string(),
+  arguments: v.optional(v.unknown()),
+});
+const toolsListedSchema = v.looseObject({
+  result: v.looseObject({ tools: v.array(v.unknown()) }),
+});
+
+const parsedJson = (text: string): unknown =>
+  Result.try((): unknown => JSON.parse(text)).unwrapOr(null);
+
+/** stella's tool list with the tool this proxy serves, after the others. */
+const withDocumentsTool = async (response: Response) => {
+  const text = await response.text();
+  const listed = v.safeParse(toolsListedSchema, parsedJson(text));
+  const { headers, status } = response;
+  if (!response.ok || !listed.success) {
+    return new Response(text, { headers, status });
+  }
+  const { result } = listed.output;
+  return Response.json(
+    {
+      ...listed.output,
+      result: { ...result, tools: [...result.tools, COPY_DOCUMENTS_TOOL] },
+    },
+    { headers, status },
+  );
 };
 
 /** Epoch milliseconds of an ISO instant; `null` when it is not one. */
@@ -156,6 +203,63 @@ const isAllowedUpstream = (upstream: URL, apiOrigin: string) =>
   upstream.username === "" &&
   upstream.password === "";
 
+const forward = async (
+  request: Request,
+  held: HeldRun,
+  token: string,
+  body: string | null,
+) => {
+  const headers = copyHeaders(request.headers, FORWARDED_REQUEST_HEADERS);
+  headers.set("authorization", `Bearer ${token}`);
+  const upstream = await Result.tryPromise(async () =>
+    fetch(held.upstream, {
+      method: request.method,
+      headers,
+      body,
+      redirect: "manual",
+      signal: request.signal,
+    }),
+  );
+  if (Result.isError(upstream)) {
+    return refusal(502);
+  }
+  const response = upstream.value;
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    return refusal(502);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    headers: copyHeaders(response.headers, FORWARDED_RESPONSE_HEADERS),
+  });
+};
+
+const serve = async (request: Request, held: HeldRun, token: string) => {
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const body = hasBody ? await request.text() : null;
+  const { documents } = held;
+  const call =
+    documents === null || body === null
+      ? null
+      : v.safeParse(rpcRequestSchema, parsedJson(body));
+  if (documents === null || call?.success !== true) {
+    return await forward(request, held, token, body);
+  }
+  const { id, method, params } = call.output;
+  if (method === "tools/list") {
+    return await withDocumentsTool(await forward(request, held, token, body));
+  }
+  const tool =
+    method === "tools/call" ? v.safeParse(toolCallSchema, params) : null;
+  return tool?.success === true && tool.output.name === COPY_DOCUMENTS_TOOL_NAME
+    ? Response.json({
+        jsonrpc: "2.0",
+        id,
+        result: await documents.call(tool.output.arguments),
+      })
+    : await forward(request, held, token, body);
+};
+
 export const startMcpProxy = ({
   apiOrigin,
 }: {
@@ -172,33 +276,6 @@ export const startMcpProxy = ({
   };
   /** `127.0.0.1:<port>`, the only `Host` a request may name. */
   const listener = { host: "" };
-
-  const forward = async (request: Request, held: HeldRun, token: string) => {
-    const headers = copyHeaders(request.headers, FORWARDED_REQUEST_HEADERS);
-    headers.set("authorization", `Bearer ${token}`);
-    const hasBody = request.method !== "GET" && request.method !== "HEAD";
-    const upstream = await Result.tryPromise(async () =>
-      fetch(held.upstream, {
-        method: request.method,
-        headers,
-        body: hasBody ? request.body : null,
-        redirect: "manual",
-        signal: request.signal,
-      }),
-    );
-    if (Result.isError(upstream)) {
-      return refusal(502);
-    }
-    const response = upstream.value;
-    if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel();
-      return refusal(502);
-    }
-    return new Response(response.body, {
-      status: response.status,
-      headers: copyHeaders(response.headers, FORWARDED_RESPONSE_HEADERS),
-    });
-  };
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -226,7 +303,7 @@ export const startMcpProxy = ({
       if (!presentsSecret(request, held)) {
         return refusal(401);
       }
-      return forward(request, held, token);
+      return await serve(request, held, token);
     },
   });
   const port = server.port ?? panic("The MCP proxy listener has no TCP port.");
@@ -280,6 +357,7 @@ export const startMcpProxy = ({
         token: run.token,
         // An unreadable expiry is held as the earliest, so any refresh wins.
         expiresAtMs: instantMs(run.expiresAt) ?? 0,
+        documents: run.documents ?? null,
       });
       runs.set(run.runId, run.runId);
       return Result.ok(binding(run, run.runId, secret));
@@ -315,6 +393,7 @@ export const startMcpProxy = ({
       }
       held.token = null;
       held.expiresAtMs = 0;
+      held.documents = null;
       return key;
     },
     adopt: (key, run) => {
@@ -338,6 +417,7 @@ export const startMcpProxy = ({
       held.upstream = upstream.value;
       held.token = run.token;
       held.expiresAtMs = instantMs(run.expiresAt) ?? 0;
+      held.documents = run.documents ?? null;
       runs.set(run.runId, key);
       return Result.ok(binding(run, key, held.secret.toString()));
     },

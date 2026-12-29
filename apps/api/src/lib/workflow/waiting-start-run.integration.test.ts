@@ -25,6 +25,7 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 
 import {
+  cellMetadata,
   entities,
   entityVersions,
   extractionRuns as extractionRunsTable,
@@ -40,6 +41,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
+import { MAX_WAITING_START_ATTEMPTS } from "@/api/lib/extraction-runs/waiting-starts";
 import { LIMITS } from "@/api/lib/limits";
 import * as rootScopedDb from "@/api/lib/root-scoped-db";
 import {
@@ -61,9 +63,14 @@ import {
   testExtractionStartAuthority,
 } from "@/api/tests/helpers/extraction-start-authority";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  executeRowsDatabase,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
+import { workflowQueueJobs } from "@/api/tests/helpers/workflow-queue-jobs";
+import type { QueuedWorkflowJob } from "@/api/tests/helpers/workflow-queue-jobs";
 import { createWorkflowRunRedis } from "@/api/tests/helpers/workflow-run-redis";
 import {
   getRlsFixture,
@@ -83,6 +90,7 @@ let matter: { organizationId: TestIds["orgA"]; workspaceId: TestIds["wsA1"] };
 
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
+  workflowQueueJobs.install();
   database = applicationRoleDatabase(testDb);
   extractionRuns = createExtractionRunStore(executeRowsDatabase(testDb));
   matter = { organizationId: ids.orgA, workspaceId: ids.wsA1 };
@@ -95,18 +103,13 @@ class TestQueueError extends TaggedError("TestQueueError")<{
   message: string;
 }> {}
 
-type WorkflowQueue = NonNullable<Parameters<typeof startWorkflow>[0]["queue"]>;
-type QueuedJob = Parameters<WorkflowQueue["addBulk"]>[0][number];
-
 /** Documents the model was asked about, in order. */
 let asked: string[] = [];
 let duringModelCall: () => Promise<void> = async () => undefined;
 
-let takeJobs: (jobs: QueuedJob[]) => Promise<void> = async () => undefined;
-
 /** Jobs by id, as the queue keeps them: a second job under an id is ignored. */
-let queued = new Map<string, QueuedJob>();
-const enqueue = (jobs: readonly QueuedJob[]) => {
+let queued = new Map<string, QueuedWorkflowJob>();
+const enqueue = (jobs: readonly QueuedWorkflowJob[]) => {
   for (const job of jobs) {
     const id = job.opts?.jobId ?? panic("A workflow job needs its id");
     if (!queued.has(id)) {
@@ -122,21 +125,8 @@ const actorOf = (userId: SafeId<"user">, runId: SafeId<"extractionRun">) =>
     database,
   );
 
-// Not a spy: the queue's client binds the method it is made with, for every
-// test of the file.
-const addBulk =
-  Object.getOwnPropertyDescriptor(Queue.prototype, "addBulk") ??
-  panic("The queue has no addBulk");
-Object.defineProperty(Queue.prototype, "addBulk", {
-  ...addBulk,
-  value: async (jobs: QueuedJob[]) => {
-    await takeJobs(jobs);
-    return [];
-  },
-});
-
 /** What a worker does with one job. */
-const work = async ({ data }: QueuedJob) => {
+const work = async ({ data }: QueuedWorkflowJob) => {
   const actor = actorOf(
     brandPersistedUserId(data.userId),
     brandPersistedExtractionRunId(data.requestId),
@@ -260,7 +250,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  Object.defineProperty(Queue.prototype, "addBulk", addBulk);
+  workflowQueueJobs.restore();
   await releaseRlsFixture();
 });
 
@@ -310,7 +300,8 @@ const waitingStarts = async () =>
       attempts: waitingExtractionStarts.attempts,
       id: waitingExtractionStarts.id,
     })
-    .from(waitingExtractionStarts);
+    .from(waitingExtractionStarts)
+    .orderBy(waitingExtractionStarts.createdAt);
 
 /** Answers the id its run will have. */
 const keepStart = async (entityIds: SafeId<"entity">[]) => {
@@ -333,8 +324,7 @@ const keepStart = async (entityIds: SafeId<"entity">[]) => {
       },
     }),
   });
-  const [kept] = await waitingStarts();
-  return kept?.id ?? panic("The start was not kept");
+  return (await waitingStarts()).at(-1)?.id ?? panic("The start was not kept");
 };
 
 const startWaiting = async () =>
@@ -349,6 +339,12 @@ const startWaitingNow = async () => {
   await startWaiting();
 };
 
+const useUpTries = async () => {
+  await testDb
+    .update(waitingExtractionStarts)
+    .set({ attempts: MAX_WAITING_START_ATTEMPTS });
+};
+
 const holderOfMatter = async () =>
   await rootRunStateStore
     .getRootWorkflowRunStateStore()
@@ -361,11 +357,11 @@ const queueJobs = ({
   dieAt,
   failAt,
 }: { dieAt?: number; failAt?: number } = {}) => {
-  const batches: QueuedJob[][] = [];
+  const batches: QueuedWorkflowJob[][] = [];
   const died = Promise.withResolvers<undefined>();
   const { promise: never } = Promise.withResolvers<never>();
   let calls = 0;
-  takeJobs = async (batch) => {
+  workflowQueueJobs.takeWith(async (batch) => {
     calls += 1;
     if (calls === dieAt) {
       died.resolve(undefined);
@@ -376,7 +372,7 @@ const queueJobs = ({
     }
     batches.push(batch);
     enqueue(batch);
-  };
+  });
   spyOn(Queue.prototype, "remove").mockImplementation(async (jobId) => {
     queued.delete(jobId);
     return await Promise.resolve(1);
@@ -388,7 +384,7 @@ const queueJobs = ({
 const expectOneRunOf = async (
   documents: readonly SafeId<"entity">[],
   runId: SafeId<"extractionRun">,
-  jobs: readonly QueuedJob[],
+  jobs: readonly QueuedWorkflowJob[],
 ) => {
   for (const job of jobs) {
     await work(job);
@@ -408,15 +404,15 @@ const expectOneRunOf = async (
 
 describe("a start kept behind a run", () => {
   test("is queued by the end of that run, for the person who asked", async () => {
-    const batches: QueuedJob[][] = [];
+    const batches: QueuedWorkflowJob[][] = [];
     const secondBatch = Promise.withResolvers<undefined>();
-    takeJobs = async (jobs) => {
+    workflowQueueJobs.takeWith(async (jobs) => {
       batches.push(jobs);
       if (batches.length === 2) {
         secondBatch.resolve(undefined);
       }
       await Promise.resolve();
-    };
+    });
     const start = async (userId: SafeId<"user">) => {
       const { inputDb } = actorOf(userId, createSafeId<"extractionRun">());
       return await startWorkflow({
@@ -675,6 +671,110 @@ describe("a start kept behind a run", () => {
     expect(await holderOfMatter()).toBe(other);
   });
 
+  test("that is given up frees the matter its own run holds", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const runId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const [first, second] = queued.values();
+      await work(first ?? panic("No job was queued"));
+      await useUpTries();
+
+      await startWaitingNow();
+
+      expect(await waitingStarts()).toEqual([]);
+      expect(await runsOfMatter()).toEqual([
+        expect.objectContaining({ id: runId, status: "failed" }),
+      ]);
+      expect(await holderOfMatter()).toBeNull();
+      await work(second ?? panic("No second job was queued"));
+      expect(asked, "the ended run asks no model any more").toHaveLength(1);
+    });
+  });
+
+  test("that is given up stays until the matter was freed", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const runId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      await useUpTries();
+      const runState = rootRunStateStore.getRootWorkflowRunStateStore();
+      const endRun = spyOn(runState, "endRun").mockRejectedValueOnce(
+        new TestQueueError({ message: "The run state did not answer" }),
+      );
+
+      await startWaitingNow();
+
+      expect(endRun).toHaveBeenCalledTimes(1);
+      expect((await waitingStarts()).map(({ id }) => id)).toEqual([runId]);
+      expect(await runsOfMatter()).toEqual([
+        expect.objectContaining({ id: runId, status: "planning" }),
+      ]);
+      expect(await holderOfMatter()).toBe(runId);
+
+      await startWaitingNow();
+
+      expect(await waitingStarts()).toEqual([]);
+      expect(await runsOfMatter()).toEqual([
+        expect.objectContaining({ id: runId, status: "failed" }),
+      ]);
+      expect(await holderOfMatter()).toBeNull();
+    });
+  });
+
+  test("that is given up leaves the matter to the run that holds it", async () => {
+    const other = createSafeId<"extractionRun">();
+    await rootRunStateStore.getRootWorkflowRunStateStore().tryClaim({
+      requestId: other,
+      runLockTtlSec: 60,
+      workspaceId: matter.workspaceId,
+    });
+    await keepStart([ids.entityA1]);
+    await useUpTries();
+
+    await startWaitingNow();
+
+    expect(await waitingStarts()).toEqual([]);
+    expect(await holderOfMatter()).toBe(other);
+  });
+
+  test("that is given up while a document is read leaves the next run alone", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
+      const givenUp = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const [first] = queued.values();
+      queued = new Map();
+      const next = await keepStart(documents.slice(0, 1));
+      duringModelCall = async () => {
+        duringModelCall = async () => undefined;
+        await testDb
+          .update(waitingExtractionStarts)
+          .set({ attempts: MAX_WAITING_START_ATTEMPTS })
+          .where(eq(waitingExtractionStarts.id, givenUp));
+        queueJobs();
+        await startWaitingNow();
+        await startWaitingNow();
+        expect(await holderOfMatter()).toBe(next);
+      };
+
+      await work(first ?? panic("No job was queued"));
+
+      expect(await holderOfMatter(), "the next run goes on").toBe(next);
+      const [nextJob] = queued.values();
+      await work(nextJob ?? panic("The next run has no job"));
+      expect(await holderOfMatter()).toBeNull();
+      const runs = await runsOfMatter();
+      expect(runs).toHaveLength(2);
+      expect(runs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: givenUp, status: "failed" }),
+          expect.objectContaining({ id: next, status: "completed" }),
+        ]),
+      );
+    });
+  });
+
   test("whose missing documents were deleted ends with what it has done", async () => {
     await withDocuments(MORE_THAN_ONE_BATCH, async (documents) => {
       const runId = await keepStart(documents);
@@ -711,6 +811,413 @@ describe("a start kept behind a run", () => {
   });
 });
 
+describe("a column", () => {
+  const statusOfColumn = async (column = propertyId) =>
+    (
+      await testDb
+        .select({ status: properties.status })
+        .from(properties)
+        .where(eq(properties.id, column))
+    ).map(({ status }) => status);
+
+  const everyDocument = async () =>
+    (
+      await testDb
+        .select({ id: entities.id })
+        .from(entities)
+        .where(
+          sql`${entities.workspaceId} = ${ids.wsA1} AND ${entities.kind} = 'document'`,
+        )
+    ).map(({ id }) => id);
+
+  /** Start a run as a person does, and work its jobs. */
+  const runOver = async (
+    entityIds?: SafeId<"entity">[],
+    propertyIds?: SafeId<"property">[],
+  ) => {
+    queued = new Map();
+    queueJobs();
+    const actor = actorOf(ids.userA1, createSafeId<"extractionRun">());
+    const started = await startWorkflow({
+      authority: await testExtractionStartAuthority({
+        ...matter,
+        userId: ids.userA1,
+      }),
+      scopedDb: executeRowsScopedDb(actor.inputDb),
+      ...(entityIds && { entityIds }),
+      ...(propertyIds && { propertyIds }),
+      extractionRunStore: extractionRuns,
+    });
+    const jobs = [...queued.values()];
+    for (const job of jobs) {
+      await work(job);
+    }
+    return { status: started.status, documents: jobs.length };
+  };
+
+  test("filled for one document is not up to date, so a run over all reaches the rest", async () => {
+    await withDocuments(1, async (documents) => {
+      expect(await runOver(documents.slice(0, 1))).toEqual({
+        status: "started",
+        documents: 1,
+      });
+      expect(await statusOfColumn()).toEqual(["stale"]);
+
+      const rest = await runOver();
+
+      expect(rest.status).toBe("started");
+      expect(rest.documents).toBeGreaterThanOrEqual(documents.length);
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+      expect(
+        await testDb.$count(fields, eq(fields.propertyId, propertyId)),
+      ).toBe(rest.documents);
+      expect((await runOver()).status).toBe("skipped");
+    });
+  });
+
+  test("filled for every document by name is up to date", async () => {
+    await withDocuments(1, async () => {
+      const documents = await everyDocument();
+      expect((await runOver(documents)).documents).toBe(documents.length);
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+    });
+  });
+
+  /** Once, while the model reads the first document of a run. */
+  const duringFirstRead = (change: () => Promise<void>) => {
+    duringModelCall = async () => {
+      duringModelCall = async () => undefined;
+      await change();
+    };
+  };
+
+  const addDocument = async () => {
+    const entityId = createSafeId<"entity">();
+    await testDb.insert(entities).values({
+      id: entityId,
+      workspaceId: ids.wsA1,
+      kind: "document",
+      name: "Annex",
+    });
+    await addVersion(entityId);
+    return entityId;
+  };
+
+  const addVersion = async (entityId: SafeId<"entity">) => {
+    const versionId = createSafeId<"entityVersion">();
+    await testDb.insert(entityVersions).values({
+      id: versionId,
+      workspaceId: ids.wsA1,
+      entityId,
+      versionNumber: 2,
+    });
+    await testDb
+      .update(entities)
+      .set({ currentVersionId: versionId })
+      .where(eq(entities.id, entityId));
+    return versionId;
+  };
+
+  const valueOf = async (versionId: SafeId<"entityVersion">) =>
+    await testDb.$count(
+      fields,
+      sql`${fields.propertyId} = ${propertyId} AND ${fields.entityVersionId} = ${versionId}`,
+    );
+
+  const expectAddedDocumentReached = async (
+    chosen: () => Promise<SafeId<"entity">[] | undefined>,
+  ) => {
+    await withDocuments(1, async () => {
+      const planned = await chosen();
+      let added: SafeId<"entity"> | undefined;
+      duringFirstRead(async () => {
+        added = await addDocument();
+      });
+      try {
+        const first = await runOver(planned);
+        expect(first.status).toBe("started");
+        expect(added).toBeDefined();
+        expect(await statusOfColumn()).toEqual(["stale"]);
+
+        expect((await runOver()).status).toBe("started");
+        expect(await statusOfColumn()).toEqual(["fresh"]);
+        expect((await runOver()).status).toBe("skipped");
+      } finally {
+        if (added !== undefined) {
+          await testDb.delete(entities).where(eq(entities.id, added));
+        }
+      }
+    });
+  };
+
+  test("a run over the matter leaves stale for a document added meanwhile, and the next run reaches it", async () => {
+    await expectAddedDocumentReached(
+      async () => await Promise.resolve(undefined),
+    );
+  });
+
+  test("a run over every document by name leaves stale for a document added meanwhile, and the next run reaches it", async () => {
+    await expectAddedDocumentReached(everyDocument);
+  });
+
+  test("stays stale for a version that became current meanwhile, and the next run reaches it", async () => {
+    await withDocuments(2, async (documents) => {
+      const revised = documents.at(1) ?? panic("The matter has no document");
+      let versionId: SafeId<"entityVersion"> | undefined;
+      // The last document, so the revised one was read before or is being read.
+      const total = (await everyDocument()).length;
+      duringModelCall = async () => {
+        if (asked.length === total) {
+          duringModelCall = async () => undefined;
+          versionId = await addVersion(revised);
+        }
+      };
+
+      await runOver();
+      expect(await statusOfColumn()).toEqual(["stale"]);
+
+      expect((await runOver()).status).toBe("started");
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+      expect(
+        await valueOf(versionId ?? panic("The version was not added")),
+      ).toBe(1);
+    });
+  });
+
+  /** A second column, filled from the first, so a run has two levels. */
+  const withSecondLevel = async (
+    run: (column: SafeId<"property">) => Promise<void>,
+  ) => {
+    const column = createSafeId<"property">();
+    await testDb.insert(properties).values({
+      id: column,
+      workspaceId: ids.wsA1,
+      name: "Jurisdiction",
+      content: { version: 1, type: "text" },
+      tool: { version: 1, type: "ai-model", prompt: "Jurisdiction" },
+      status: "stale",
+    });
+    await testDb.insert(propertyDependencies).values({
+      id: createSafeId<"propertyDependency">(),
+      workspaceId: ids.wsA1,
+      propertyId: column,
+      dependsOnPropertyId: propertyId,
+    });
+    try {
+      await run(column);
+    } finally {
+      await testDb.delete(fields).where(eq(fields.propertyId, column));
+      await testDb
+        .delete(propertyDependencies)
+        .where(eq(propertyDependencies.propertyId, column));
+      await testDb.delete(properties).where(eq(properties.id, column));
+    }
+  };
+
+  test("added while a run is continued stays stale, and the next run fills it for every document", async () => {
+    await withDocuments(MORE_THAN_ONE_BATCH, async () => {
+      const documents = await everyDocument();
+      const runId = await keepStart(documents);
+      queueJobs({ failAt: 2 });
+      await startWaiting();
+      const finished = [...queued.values()].slice(0, 2);
+      for (const job of finished) {
+        await work(job);
+      }
+
+      await withSecondLevel(async (column) => {
+        queueJobs();
+        await startWaitingNow();
+        for (const job of [...queued.values()].slice(finished.length)) {
+          await work(job);
+        }
+
+        expect(await runsOfMatter()).toEqual([
+          expect.objectContaining({ id: runId, status: "completed" }),
+        ]);
+        expect(await statusOfColumn()).toEqual(["fresh"]);
+        expect(await statusOfColumn(column)).toEqual(["stale"]);
+
+        expect((await runOver()).documents).toBe(documents.length);
+        expect(await statusOfColumn(column)).toEqual(["fresh"]);
+        expect(await testDb.$count(fields, eq(fields.propertyId, column))).toBe(
+          documents.length,
+        );
+      });
+    });
+  });
+
+  test("stays stale for a document whose job fails after its first level, and the next run reaches it", async () => {
+    await withDocuments(1, async () => {
+      await withSecondLevel(async (column) => {
+        const requester = sql`${workspaceMembers.workspaceId} = ${ids.wsA1} AND ${workspaceMembers.userId} = ${ids.userA1}`;
+        const memberships = await testDb
+          .select()
+          .from(workspaceMembers)
+          .where(requester);
+        const total = (await everyDocument()).length;
+        // While the first level of the last document is read, its requester
+        // leaves the matter; its second level is refused.
+        duringModelCall = async () => {
+          if (asked.length === 2 * total - 1) {
+            duringModelCall = async () => undefined;
+            await testDb.delete(workspaceMembers).where(requester);
+          }
+        };
+        try {
+          await runOver();
+        } finally {
+          await testDb
+            .insert(workspaceMembers)
+            .values(memberships)
+            .onConflictDoNothing();
+        }
+        expect(asked).toHaveLength(2 * total - 1);
+        expect(await statusOfColumn(column)).toEqual(["stale"]);
+
+        expect((await runOver()).status).toBe("started");
+        expect(await statusOfColumn(column)).toEqual(["fresh"]);
+        expect(await testDb.$count(fields, eq(fields.propertyId, column))).toBe(
+          total,
+        );
+      });
+    });
+  });
+
+  test("reads one version of a document through every level, and the next run reaches the version that came between them", async () => {
+    await withDocuments(1, async (documents) => {
+      await withSecondLevel(async (column) => {
+        const revised = documents.at(1) ?? panic("The matter has no document");
+        const [planned] = await testDb
+          .select({ versionId: entities.currentVersionId })
+          .from(entities)
+          .where(eq(entities.id, revised));
+        const plannedVersion = planned?.versionId ?? panic("No version");
+        let versionId: SafeId<"entityVersion"> | undefined;
+        duringModelCall = async () => {
+          if (asked.at(-1) === plannedVersion) {
+            duringModelCall = async () => undefined;
+            versionId = await addVersion(revised);
+          }
+        };
+
+        await runOver();
+
+        const added = versionId ?? panic("The version was not added");
+        expect(asked.filter((id) => id === plannedVersion)).toHaveLength(2);
+        expect(asked).not.toContain(added);
+        expect(await statusOfColumn(column)).toEqual(["stale"]);
+
+        await runOver();
+        expect(asked.filter((id) => id === added)).toHaveLength(2);
+        expect(await statusOfColumn(column)).toEqual(["fresh"]);
+      });
+    });
+  });
+
+  test("is up to date for a version that became current before its document was read", async () => {
+    await withDocuments(2, async (documents) => {
+      const revised = documents.at(-1) ?? panic("The matter has no document");
+      let versionId: SafeId<"entityVersion"> | undefined;
+      duringFirstRead(async () => {
+        versionId = await addVersion(revised);
+      });
+
+      await runOver();
+
+      expect(
+        await valueOf(versionId ?? panic("The version was not added")),
+      ).toBe(1);
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+    });
+  });
+
+  test("is up to date with a document whose value was locked, and with one added in another kind", async () => {
+    await withDocuments(1, async (documents) => {
+      const folder = createSafeId<"entity">();
+      const [locked] = await testDb
+        .select({ versionId: entities.currentVersionId })
+        .from(entities)
+        .where(eq(entities.id, documents.at(1) ?? panic("No document")));
+      await testDb.insert(cellMetadata).values({
+        workspaceId: ids.wsA1,
+        propertyId,
+        entityVersionId: locked?.versionId ?? panic("No version"),
+        metadata: {
+          version: 1,
+          manualFlags: [],
+          flagProvenance: {},
+          locked: true,
+        },
+      });
+      duringFirstRead(async () => {
+        await testDb.insert(entities).values({
+          id: folder,
+          workspaceId: ids.wsA1,
+          kind: "folder",
+          name: "Correspondence",
+        });
+      });
+      try {
+        await runOver();
+
+        expect(await statusOfColumn()).toEqual(["fresh"]);
+        expect((await runOver()).status).toBe("skipped");
+      } finally {
+        await testDb.delete(entities).where(eq(entities.id, folder));
+      }
+    });
+  });
+
+  test("left out of a run over every document stays stale", async () => {
+    const leftOut = createSafeId<"property">();
+    await testDb.insert(properties).values({
+      id: leftOut,
+      workspaceId: ids.wsA1,
+      name: "Notice period",
+      content: { version: 1, type: "text" },
+      tool: { version: 1, type: "ai-model", prompt: "Notice period" },
+      status: "stale",
+    });
+    await testDb.insert(propertyDependencies).values({
+      id: createSafeId<"propertyDependency">(),
+      workspaceId: ids.wsA1,
+      propertyId: leftOut,
+      dependsOnPropertyId: ids.filePropertyA1,
+    });
+    try {
+      await runOver(await everyDocument(), [propertyId]);
+
+      expect(await statusOfColumn()).toEqual(["fresh"]);
+      expect(await statusOfColumn(leftOut)).toEqual(["stale"]);
+    } finally {
+      await testDb.delete(properties).where(eq(properties.id, leftOut));
+    }
+  });
+
+  test("filled for a choice with other kinds in it is not up to date without every document", async () => {
+    await withDocuments(1, async () => {
+      const [, ...documents] = await everyDocument();
+      const others = (["folder", "task"] as const).map((kind) => ({
+        id: createSafeId<"entity">(),
+        workspaceId: ids.wsA1,
+        kind,
+        name: "Correspondence",
+      }));
+      const otherIds = others.map(({ id }) => id);
+      await testDb.insert(entities).values(others);
+      try {
+        // As many as the matter has documents, and one more.
+        await runOver([...documents, ...otherIds]);
+
+        expect(await statusOfColumn()).toEqual(["stale"]);
+      } finally {
+        await testDb.delete(entities).where(inArray(entities.id, otherIds));
+      }
+    });
+  });
+});
+
 test("the last job of a run ends it, also when an earlier try only recorded the document", async () => {
   await withDocuments(1, async (documents) => {
     const runId = await keepStart(documents);
@@ -723,6 +1230,7 @@ test("the last job of a run ends it, also when an earlier try only recorded the 
       .getRootWorkflowRunStateStore()
       .recordEntityCompletion({
         entityId: brandPersistedEntityId(lastJob.data.entityId),
+        readVersionId: null,
         requestId: runId,
         runLockTtlSec: 60,
         workspaceId: matter.workspaceId,

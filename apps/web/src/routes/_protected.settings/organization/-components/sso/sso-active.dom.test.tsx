@@ -1,8 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { panic } from "better-result";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import type { OrganizationSsoSettingsResponse } from "@stll/api-contract/sso";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/sso",
@@ -11,7 +14,7 @@ const originalFetch = globalThis.fetch;
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { createTranslator, IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -19,6 +22,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { SsoActive } = await import("./sso-active");
 
+const { SsoOverview } = await import("./sso-overview");
 const copy = messages.settings.organization.sso.active;
 const t = createTranslator({ locale: "en", messages });
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -35,7 +39,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const SETTINGS = {
+const SETTINGS: OrganizationSsoSettingsResponse = {
   requirement: "optional",
   provisioningMode: "invite_only",
   seatLimit: null,
@@ -63,12 +67,13 @@ const SETTINGS = {
   ],
   domains: [],
   pendingMembers: [],
+  truncatedLists: [],
   scimTokens: [],
-} satisfies OrganizationSsoSettingsResponse;
+};
 
 type PolicyRequest = { method: string; path: string; body: unknown };
 
-/** Answers the policy save with `respond`; records every request sent. */
+/** Answers a policy save or the provider's removal with `respond`; records every request sent. */
 const serve = (respond: () => Response) => {
   const requests: PolicyRequest[] = [];
   globalThis.fetch = Object.assign(
@@ -84,7 +89,11 @@ const serve = (respond: () => Response) => {
         path,
         body: text === "" ? null : JSON.parse(text),
       });
-      if (path.endsWith("/organization-settings/sso/policy")) {
+      if (
+        path.endsWith("/organization-settings/sso/policy") ||
+        (request.method === "DELETE" &&
+          path.endsWith("/sso/providers/sso_saml_example"))
+      ) {
         return respond();
       }
       throw new Error(`Unexpected request: ${request.method} ${path}`);
@@ -94,7 +103,7 @@ const serve = (respond: () => Response) => {
   return requests;
 };
 
-const mount = async (settings: typeof SETTINGS = SETTINGS) => {
+const mount = async (settings = SETTINGS) => {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -107,14 +116,23 @@ const mount = async (settings: typeof SETTINGS = SETTINGS) => {
   const page = router.createRoute({
     getParentRoute: () => root,
     path: "/settings/organization/sso",
-    component: () => (
-      <SsoActive
-        onChanged={async () => {
-          changed.push("refreshed");
-        }}
-        settings={settings}
-      />
-    ),
+    component: () =>
+      settings.providers.length === 0 ? (
+        <SsoOverview
+          domains={settings.domains}
+          domainsTruncated={false}
+          onChanged={async () => {
+            changed.push("refreshed");
+          }}
+        />
+      ) : (
+        <SsoActive
+          onChanged={async () => {
+            changed.push("refreshed");
+          }}
+          settings={settings}
+        />
+      ),
   });
   const appRouter = router.createRouter({
     history: router.createMemoryHistory({
@@ -208,26 +226,190 @@ test("a refused save says so instead of passing silently", async () => {
   }
 });
 
+test("technical details stay searchable and the setup action names SCIM", async () => {
+  await mount();
+  expect(
+    await screen.findByRole("button", {
+      name: copy.scimSetupLabel,
+    }),
+  ).toBeDefined();
+  const provider = SETTINGS.providers.at(0) ?? panic("no provider");
+  const issuer = screen.getByText(provider.issuer);
+  const panel =
+    issuer.closest('[hidden="until-found"]') ??
+    panic("missing searchable technical details");
+  fireEvent(panel, new Event("beforematch", { bubbles: true }));
+  await waitFor(() => expect(issuer.closest("[hidden]") === null).toBe(true));
+});
+
+test("the full sign-in requirement is visible and describes the choice before confirmation", async () => {
+  await mount(SETTINGS);
+  const choice = await screen.findByRole("radio", {
+    name: new RegExp(copy.requiredTitle, "u"),
+  });
+  const warning = screen.getByText(copy.requireConfirmBody);
+  expect(choice.getAttribute("aria-describedby")?.split(" ")).toContain(
+    warning.id,
+  );
+  expect(isDisabledControl(choice)).toBe(false);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
 test("SSO only stays closed, with how many members still have to sign in, until everyone has", async () => {
   await mount({ ...SETTINGS, membersWithoutSsoCount: 2 });
 
   const required = await screen.findByRole("radio", {
     name: new RegExp(copy.requiredTitle, "u"),
   });
-  expect(required.hasAttribute("disabled")).toBe(true);
+  expect(isDisabledControl(required)).toBe(true);
   expect(
     screen.getByText(
-      t("settings.organization.sso.active.requiredBlocked", { count: "2" }),
+      t("settings.organization.sso.active.requiredBlocked", { count: 2 }),
     ),
   ).toBeDefined();
   expect(
-    screen
-      .getByRole("radio", { name: new RegExp(copy.optionalTitle, "u") })
-      .hasAttribute("disabled"),
+    isDisabledControl(
+      screen.getByRole("radio", { name: new RegExp(copy.optionalTitle, "u") }),
+    ),
   ).toBe(false);
 });
 
-test("the seat count sits under the seat limit it qualifies", async () => {
+for (const verified of [false, true]) {
+  test(`setup reads all four numbers and reports completion only after verification (verified=${verified})`, async () => {
+    const domain = "example.test";
+    await mount({
+      ...SETTINGS,
+      providers: [],
+      domains: [
+        {
+          id: domain,
+          domain,
+          status: verified ? "verified" : "pending",
+          txtHost: "_stella-verification.example.test",
+          txtValue: "stella-sso-verify=x",
+          verifiedAt: verified ? "2026-11-30T10:00:00.000Z" : null,
+          lastCheckedAt: null,
+          createdAt: "2026-11-30T10:00:00.000Z",
+        },
+      ],
+    });
+    const steps = messages.settings.organization.sso.overview;
+    for (const [index, title] of [
+      steps.domainTitle,
+      steps.providerTitle,
+      steps.testTitle,
+      steps.rulesTitle,
+    ].entries()) {
+      const row =
+        (await screen.findByText(title)).parentElement ?? panic("no step");
+      expect(
+        within(row)
+          .getByText(`${index + 1}.`)
+          .closest('[aria-hidden="true"]'),
+      ).toBeNull();
+    }
+    const domainStep = `1. ${steps.domainTitle}`;
+    expect(
+      screen.getByRole("button", {
+        name: verified ? `${domainStep} ${steps.stepDone}` : domainStep,
+      }),
+    ).toBeDefined();
+  });
+}
+
+describe("a settings list with more entries than the page shows", () => {
+  const LISTS: OrganizationSsoSettingsResponse = {
+    ...SETTINGS,
+    domains: ["a.example.test", "b.example.test"].map((domain) => ({
+      id: domain,
+      domain,
+      status: "verified",
+      txtHost: `_stella-verification.${domain}`,
+      txtValue: "stella-sso-verify=x",
+      verifiedAt: "2026-11-30T10:00:00.000Z",
+      lastCheckedAt: null,
+      createdAt: "2026-11-30T10:00:00.000Z",
+    })),
+    pendingMembers: ["one", "two", "three"].map((name) => ({
+      id: name,
+      userId: name,
+      email: `${name}@example.test`,
+      name: null,
+      reason: "admin_approval",
+      status: "pending",
+      createdAt: "2026-11-30T10:00:00.000Z",
+    })),
+  };
+  const cut = (count: number) =>
+    t("common.listTruncated", { count: String(count) });
+  const waiting = (count: string) =>
+    t("settings.organization.sso.active.pendingTitle", { count });
+
+  test.each([
+    { list: "providers", shown: 1, title: waiting("3") },
+    { list: "domains", shown: 2, title: waiting("3") },
+    { list: "pendingMembers", shown: 3, title: waiting("3+") },
+  ] as const)("says so for $list only", async ({ list, shown, title }) => {
+    await mount({ ...LISTS, truncatedLists: [list] });
+
+    expect(await screen.findByText(cut(shown))).toBeDefined();
+    for (const other of [1, 2, 3].filter((count) => count !== shown)) {
+      expect(screen.queryByText(cut(other))).toBeNull();
+    }
+    expect(screen.getByRole("heading", { name: title })).toBeDefined();
+  });
+
+  test("says nothing while every entry is shown", async () => {
+    await mount(LISTS);
+
+    expect(
+      await screen.findByRole("heading", { name: waiting("3") }),
+    ).toBeDefined();
+    for (const count of [1, 2, 3]) {
+      expect(screen.queryByText(cut(count))).toBeNull();
+    }
+  });
+});
+
+test("removing a provider members still need says to make SSO an option first", async () => {
+  const provider = SETTINGS.providers.at(0) ?? panic("no provider");
+  serve(() =>
+    Response.json(
+      {
+        code: "sso_provider_in_use_while_required",
+        message: "Disable required SSO first",
+      },
+      { status: 400 },
+    ),
+  );
+  const { changed } = await mount();
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.delete }),
+  );
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog.textContent).toContain(
+    t("settings.organization.sso.active.providerRemoval", {
+      provider: provider.providerId,
+    }),
+  );
+  expect(dialog.textContent).toContain("example.test");
+  expect(changed).toEqual([]);
+  fireEvent.change(within(dialog).getByRole("textbox"), {
+    target: { value: provider.providerId },
+  });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: messages.common.delete }),
+  );
+
+  expect(
+    await screen.findByText(
+      messages.errors.apiCodes.ssoProviderInUseWhileRequired,
+    ),
+  ).toBeDefined();
+  expect(changed).toEqual([]);
+});
+
+test("the seat count names the row and Save appears only for an edited limit", async () => {
   await mount();
 
   const field = await screen.findByRole("textbox", {
@@ -236,7 +418,14 @@ test("the seat count sits under the seat limit it qualifies", async () => {
   const count = screen.getByText(
     t("settings.organization.sso.active.seatsActive", { count: 3 }),
   );
-  expect(count.closest('[data-slot="field"]')).toBe(
-    field.closest('[data-slot="field"]'),
-  );
+  const row = field.closest('[data-slot="settings-row"]');
+  expect(row).not.toBeNull();
+  expect(count.closest('[data-slot="settings-row"]')).toBe(row);
+  const save = () =>
+    screen.queryByRole("button", { name: messages.common.save });
+  expect(save()).toBeNull();
+  fireEvent.change(field, { target: { value: "5" } });
+  expect(save()).not.toBeNull();
+  fireEvent.change(field, { target: { value: "" } });
+  expect(save()).toBeNull();
 });

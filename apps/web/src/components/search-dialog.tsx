@@ -2,10 +2,8 @@ import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import type {
   ComponentProps,
   CSSProperties,
-  Dispatch,
   KeyboardEvent as ReactKeyboardEvent,
   ReactElement,
-  SetStateAction,
 } from "react";
 
 import {
@@ -42,18 +40,22 @@ import { DIALOG_MOBILE_LAYOUT } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   useDebouncedCallback,
+  useDebouncedValue,
   useExternalSyncEffect,
   useKeyedState,
   useLatestCallback,
 } from "@stll/ui/effects";
+import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import {
   AiActionIcon,
+  BookmarkIcon,
   ChevronRightIcon,
   PanelRightIcon,
   XIcon,
 } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { MenuSection } from "@stll/ui/menu-section";
+import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { contentDir } from "@stll/ui/use-content-dir";
@@ -95,14 +97,12 @@ import {
   SearchableFacetGroup,
   TimeFacetGroup,
 } from "@/components/search-dialog-facets";
-import {
-  RecentFilePreviewPanel,
-  SearchPreviewPanel,
-} from "@/components/search-dialog-preview";
+import { SearchPreviewPanel } from "@/components/search-dialog-preview";
 import {
   CommandActionItem,
   SearchRecents,
   SearchResultItem,
+  SearchSummaryAction,
   SearchSummaryItem,
 } from "@/components/search-dialog-results";
 import {
@@ -154,6 +154,7 @@ import {
 } from "@/components/use-open-search-hit";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
+import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
 import { invalidateGroupedChatThreads } from "@/features/chat/queries";
 import { useCommandActions } from "@/features/command-palette/hooks/use-command-actions";
@@ -164,6 +165,7 @@ import {
   useOwnerScopedState,
   useStorageOwner,
 } from "@/lib/account/use-owner-scoped-state";
+import { useUserStorageState } from "@/lib/account/use-user-storage-state";
 import { useAnalytics } from "@/lib/analytics/provider";
 import {
   searchTiming,
@@ -173,14 +175,18 @@ import { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { defaultCaseLawCountryForLocale } from "@/lib/case-law-route";
-import { getChatSendMode } from "@/lib/chat-anonymized-store";
+import {
+  getChatSendMode,
+  getDefaultChatSendMode,
+} from "@/lib/chat-anonymized-store";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { createChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { FILE_OPEN_TARGET, resolveFileOpenTarget } from "@/lib/file-open.logic";
+import { writesText } from "@/lib/hotkeys";
 import {
   CapabilityAction,
   useActionCapabilities,
@@ -196,6 +202,7 @@ import {
 } from "@/lib/search";
 import type { SearchAISummaryParams } from "@/lib/search";
 import {
+  clearRecentSearches,
   forgetRecentFilesOfMatters,
   isSearchRecentsScopeCurrent,
   readRecentFiles,
@@ -235,17 +242,9 @@ const DEBOUNCE_MS = 300;
 const PREVIEW_HIGHLIGHT_DEBOUNCE_MS = 180;
 const VIRTUAL_HIT_ESTIMATE_PX = 76;
 const VIRTUAL_HIT_OVERSCAN = 6;
-// Draggable column bounds (px). The results column keeps a readable floor so
-// neither divider can crush it.
-const SEARCH_FACETS_DEFAULT_WIDTH = 224;
-const SEARCH_FACETS_MIN_WIDTH = 176;
-const SEARCH_FACETS_MAX_WIDTH = 400;
 const SEARCH_PREVIEW_MIN_WIDTH = 288;
 const SEARCH_PREVIEW_MAX_WIDTH = 800;
-/** Nominal width of the preview column before the user drags it — the
- * 32rem arm of the CSS default `min(44%, 32rem)`; used for the
- * separator's reported value until a drag pins an explicit width. */
-const SEARCH_PREVIEW_DEFAULT_WIDTH = 512;
+const SEARCH_PREVIEW_DEFAULT_WIDTH = 768;
 const SEARCH_RESULTS_MIN_WIDTH = 320;
 
 const observeSearchResultsRect: typeof observeElementRect = (
@@ -266,23 +265,17 @@ const observeSearchResultsRect: typeof observeElementRect = (
 };
 
 type SearchColumnsStyle = CSSProperties & {
-  "--search-facets-w"?: string;
   "--search-preview-w"?: string;
 };
 
 type SearchColumnsStyleOptions = {
-  facetsWidth: number | null;
   previewWidth: number | null;
 };
 
 const getSearchColumnsStyle = ({
-  facetsWidth,
   previewWidth,
 }: SearchColumnsStyleOptions): SearchColumnsStyle => {
   const style: SearchColumnsStyle = {};
-  if (facetsWidth !== null) {
-    style["--search-facets-w"] = `${String(facetsWidth)}px`;
-  }
   if (previewWidth !== null) {
     style["--search-preview-w"] = `${String(previewWidth)}px`;
   }
@@ -428,17 +421,6 @@ type SupplementalPreview =
 const registryExpansionPreview = (expanded: boolean): SupplementalPreview =>
   expanded ? { type: "registry" } : { type: "internal" };
 
-/** Matter filters do not apply to the Case law scope's corpus search. */
-const responsiveFacetVisibility = (
-  showPreview: boolean,
-  scope: SearchScope,
-) => {
-  if (scope === "case-law") {
-    return undefined;
-  }
-  return showPreview ? "xl:block" : "sm:block";
-};
-
 /** The Case law scope: a prompt until a query is typed, then its section. */
 const SearchCaseLawScope = ({
   prompt,
@@ -564,7 +546,9 @@ const SearchSupplementalGroups = ({
           variant="ghost"
           onClick={() => onRegistryExpandedChange(true)}
         >
-          <DirectionalIcon icon={ChevronRightIcon} className="size-4" />
+          <span className="flex size-5 items-center justify-center">
+            <DirectionalIcon icon={ChevronRightIcon} className="size-4" />
+          </span>
           {t("search.searchRegistries")}
         </Button>
       </section>
@@ -812,6 +796,81 @@ const isGlobalHitsReadyForTiming = ({
   !isPlaceholderData &&
   query.trim() === matterSearchQuery;
 
+type PreviewSelectionInput = {
+  highlightedHitId: string | null;
+  settledHitId: string | null;
+  allHits: readonly GlobalSearchHit[];
+  citationHits: readonly { id: string }[];
+  isPlaceholderData: boolean;
+  hasVisibleSearch: boolean;
+  isMobile: boolean;
+  previewEnabled: boolean;
+};
+
+const searchPreviewSelection = ({
+  highlightedHitId,
+  allHits,
+  isPlaceholderData,
+  hasVisibleSearch,
+  isMobile,
+  previewEnabled,
+  settledHitId,
+  citationHits,
+}: PreviewSelectionInput) => {
+  const previewHit = selectSearchPreviewHit({
+    highlightedHitId,
+    hits: allHits,
+    isPlaceholderData,
+  });
+  const showPreview =
+    hasVisibleSearch && shouldShowSearchPreview({ isMobile, previewEnabled });
+  const displayedPreviewHit = selectDisplayedSearchPreviewHit({
+    hit:
+      settledHitId !== highlightedHitId ||
+      citationHits.some((hit) => hit.id === highlightedHitId)
+        ? null
+        : previewHit,
+    showPreview,
+  });
+  return { previewHit, showPreview, displayedPreviewHit };
+};
+
+const PreviewToggle = ({
+  visible,
+  enabled,
+  onToggle,
+}: {
+  visible: boolean;
+  enabled: boolean;
+  onToggle: () => void;
+}) => {
+  const t = useTranslations();
+  if (!visible) {
+    return null;
+  }
+  return (
+    <Button size="sm" variant="ghost" onClick={onToggle}>
+      <DirectionalIcon className="size-4" icon={PanelRightIcon} />
+      {enabled ? t("search.hidePreview") : t("search.showPreview")}
+    </Button>
+  );
+};
+
+const searchWindowClass = (
+  recents: boolean,
+  fileCount: number,
+  searchCount: number,
+  showPreview: boolean,
+) =>
+  cn(
+    recents && fileCount === 0 && searchCount === 0
+      ? "sm:h-auto sm:max-h-[calc(100dvh-80px)]"
+      : "sm:h-[min(820px,calc(100dvh-80px))]",
+    showPreview
+      ? "sm:w-[min(1120px,calc(100vw-32px))] xl:w-[min(1280px,calc(100vw-48px))]"
+      : "sm:w-[min(960px,calc(100vw-32px))]",
+  );
+
 export const SearchDialog = ({
   open,
   onOpenChange,
@@ -830,6 +889,7 @@ export const SearchDialog = ({
   const queryClient = useQueryClient();
   const user = useAuthenticatedUser();
   const isMobile = useIsMobile();
+  const [savedOpen, setSavedOpen] = useState(false);
   const publicLawEnabled = isPublicLawEnabled();
   const [closeActionQueue] = useState(createDialogCloseActionQueue);
   const owner = useStorageOwner();
@@ -844,12 +904,13 @@ export const SearchDialog = ({
   const [resultsElement, setResultsElement] = useState<HTMLDivElement | null>(
     null,
   );
-  const [hitsScrollMargin, setHitsScrollMargin] = useState(0);
+  const [hitsContainer, setHitsContainer] = useState<HTMLDivElement | null>(
+    null,
+  );
   // Draggable column widths. `null` keeps the default responsive classes;
   // a drag pins the column to a px width via the CSS variables below
   // (session-only, like the inspector pane resize).
-  const contentAreaRef = useRef<HTMLDivElement>(null);
-  const [facetsWidth, setFacetsWidth] = useState<number | null>(null);
+  const [contentArea, setContentArea] = useState<HTMLDivElement | null>(null);
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   // Cmd/Ctrl held while activating a result switches "open the hit" to
   // "open its matter location". Tracked at the window (state, not a ref, so
@@ -889,10 +950,17 @@ export const SearchDialog = ({
   const [caseLawExpansion, setCaseLawExpansion] =
     useState<CaseLawExpansion | null>(null);
   const [supplementalPreview, setSupplementalPreview] =
-    useState<SupplementalPreview>({ type: "internal" });
+    useState<SupplementalPreview>({
+      type: "internal",
+    });
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
-  const [highlightedHitId, setHighlightedHitId] = useState<string | null>(null);
-  const [previewEnabled, setPreviewEnabled] = useState(true);
+  const { value: previewEnabled, updateValue: setPreviewEnabled } =
+    useUserStorageState({
+      baseKey: "stella.search.preview:",
+      area: "local",
+      decode: (raw) => raw !== "hidden",
+      encode: (enabled) => (enabled ? "visible" : "hidden"),
+    });
   const readSearches = useCallback(
     () => (open ? readRecentSearches(searchRecentsScope) : []),
     [open, searchRecentsScope],
@@ -927,11 +995,13 @@ export const SearchDialog = ({
     const workspaceName = openMatterNames.get(file.workspaceId);
     return workspaceName === undefined ? [] : [{ ...file, workspaceName }];
   });
-  const [recentPreviewFile, setRecentPreviewFile] =
-    useState<RecentFileWithIdentity | null>(null);
+
   const [filters, setFilterState] = useState<SearchFilters>(() =>
     initialFiltersForMode(mode, initialWorkspaceId),
   );
+  // The command owns the active option. Typing can reset it while a
+  // saved query or a filter can retain it, even when the input changes.
+  const [highlightedHitId, setHighlightedHitId] = useState<string | null>(null);
   const setFilters = (update: SearchFiltersUpdate) => {
     setFilterState((current) =>
       filtersForMode(
@@ -945,8 +1015,8 @@ export const SearchDialog = ({
   const debouncedSetQuery = useDebouncedCallback((value: string) => {
     setDebouncedQuery(value);
   }, DEBOUNCE_MS);
-  const debouncedSetHighlightedHitId = useDebouncedCallback(
-    setHighlightedHitId,
+  const settledHitId = useDebouncedValue(
+    highlightedHitId,
     PREVIEW_HIGHLIGHT_DEBOUNCE_MS,
   );
 
@@ -1133,18 +1203,17 @@ export const SearchDialog = ({
     data?.pages.at(0)?.previewLocatorCandidates ??
     EMPTY_SEARCH_PREVIEW_LOCATOR_CANDIDATES;
   const getHitVirtualKey = (index: number) => allHits.at(index)?.id ?? index;
-  const previewHit = selectSearchPreviewHit({
-    highlightedHitId,
-    hits: allHits,
-    isPlaceholderData,
-  });
-  const showPreview = shouldShowSearchPreview({ isMobile, previewEnabled });
-  const displayedPreviewHit = selectDisplayedSearchPreviewHit({
-    hit: citationHits.some((hit) => hit.id === highlightedHitId)
-      ? null
-      : previewHit,
-    showPreview,
-  });
+  const { previewHit, showPreview, displayedPreviewHit } =
+    searchPreviewSelection({
+      highlightedHitId,
+      allHits,
+      isPlaceholderData,
+      hasVisibleSearch,
+      isMobile,
+      previewEnabled,
+      settledHitId,
+      citationHits,
+    });
   const supplementalDisplay = resolveSupplementalPreview({
     searchScope,
     registryGroupActive,
@@ -1155,14 +1224,6 @@ export const SearchDialog = ({
     internalHit: displayedPreviewHit,
     query,
   });
-  const displayedRecentFile =
-    showPreview &&
-    !hasVisibleSearch &&
-    recentPreviewFile !== null &&
-    openMatterNames.has(recentPreviewFile.workspaceId)
-      ? recentPreviewFile
-      : null;
-
   // Facets and total count arrive from the parallel aggregations request so
   // ranked hits paint immediately; ignore them while the query is empty or
   // blocked so a cleared input doesn't leave stale numbers in the sidebar.
@@ -1207,6 +1268,48 @@ export const SearchDialog = ({
   const filterMimeTypesKey = filters.mimeTypes.join("|");
   const filterWorkspaceIdsKey = filters.workspaceIds.join("|");
 
+  const summarizeSearchMutation = useMutation({
+    mutationFn: async (params: SearchAISummaryParams) => {
+      const response = await api.search.summary.post({
+        query: params.query,
+        locale: params.locale,
+        ...(params.originalQuery !== undefined && {
+          originalQuery: params.originalQuery,
+        }),
+        workspaceIds: params.workspaceIds.map((id) =>
+          toSafeId<"workspace">(id),
+        ),
+        types: params.types,
+        editedByUserIds: params.editedByUserIds,
+        mimeTypes: params.mimeTypes,
+        ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
+        ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
+        ...(params.limit !== undefined ? { limit: params.limit } : {}),
+      });
+
+      return unwrapApiResponse(response);
+    },
+    onError: (error) => {
+      analytics.captureError(error, {
+        fingerprintKey: "SearchDialog:failure",
+        scope: { type: "handler", handlerId: "SearchDialog:failure" },
+      });
+    },
+  });
+
+  // Measure in layout pixels. The opening animation scales viewport coordinates.
+  const hitsScrollMargin = useLayoutMeasurement(
+    hitsContainer,
+    (element) => element.offsetTop,
+    [
+      resultsElement,
+      citationHits.length,
+      totalCount,
+      chatCoveragePartial,
+      summarizeSearchMutation.data,
+    ],
+    0,
+  );
   const hitVirtualizer = useVirtualizer({
     count: allHits.length,
     enabled: open && resultsElement !== null,
@@ -1237,14 +1340,12 @@ export const SearchDialog = ({
     setRegistryExpanded(false);
     setCaseLawExpansion(null);
     setSupplementalPreview({ type: "internal" });
-    setRecentPreviewFile(null);
   }
   if (owner !== lastRecentsOwner) {
     setLastRecentsOwner(owner);
     setRegistryExpanded(false);
     setCaseLawExpansion(null);
     setSupplementalPreview({ type: "internal" });
-    setRecentPreviewFile(null);
   }
 
   const searchFilterParams = {
@@ -1279,10 +1380,10 @@ export const SearchDialog = ({
   // "Ask about these results" chat (POST /search/summary/chat) both
   // require chat:create; hide the AI summary control for roles that
   // lack it instead of surfacing a 403 on click.
-  const { ai: askCapability } = useActionCapabilities({
-    capability: "ai",
-    actionKind: "chat.send",
-  }).capabilities;
+  // Ask AI sends at once and offers no Run on choice; a chat opened about the
+  // summary is a thread whose composer does.
+  const { chat: chatCapability, cloudChat: askCapability } =
+    useActionCapabilities({ capability: "cloudChat" }).capabilities;
   const canSummarizeSearch = usePermissions({ chat: ["create"] });
   const showSearchSummary = canShowSearchSummary({
     canSummarizeSearch,
@@ -1300,35 +1401,6 @@ export const SearchDialog = ({
     closeActionQueue.schedule(() => executeAction(actionId));
     onOpenChange(false);
   };
-
-  const summarizeSearchMutation = useMutation({
-    mutationFn: async (params: SearchAISummaryParams) => {
-      const response = await api.search.summary.post({
-        query: params.query,
-        locale: params.locale,
-        ...(params.originalQuery !== undefined && {
-          originalQuery: params.originalQuery,
-        }),
-        workspaceIds: params.workspaceIds.map((id) =>
-          toSafeId<"workspace">(id),
-        ),
-        types: params.types,
-        editedByUserIds: params.editedByUserIds,
-        mimeTypes: params.mimeTypes,
-        ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
-        ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
-        ...(params.limit !== undefined ? { limit: params.limit } : {}),
-      });
-
-      return unwrapApiResponse(response);
-    },
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "SearchDialog:failure",
-        scope: { type: "handler", handlerId: "SearchDialog:failure" },
-      });
-    },
-  });
 
   const refineSearchMutation = useMutation({
     mutationFn: async (vars: { query: string; locale: string }) => {
@@ -1349,6 +1421,7 @@ export const SearchDialog = ({
 
   const createSummaryChatMutation = useMutation({
     mutationFn: async (vars: CreateSearchSummaryChatVars) => {
+      await unsettledLastRunOn(searchRecentsScope.organizationId)?.();
       const response = await api.search.summary.chat.post({
         query: vars.query,
         title: vars.title,
@@ -1366,6 +1439,7 @@ export const SearchDialog = ({
         ...(vars.updatedFrom ? { updatedFrom: vars.updatedFrom } : {}),
         ...(vars.updatedTo ? { updatedTo: vars.updatedTo } : {}),
         ...(vars.limit !== undefined ? { limit: vars.limit } : {}),
+        sendMode: getDefaultChatSendMode(),
       });
 
       return unwrapApiResponse(response);
@@ -1394,14 +1468,14 @@ export const SearchDialog = ({
             allowMissingThread: true,
             getUserContext,
             getContextMatterIds: () => [],
-            // No composer here offers a Run on choice; the question runs on
-            // stella.
-            getRunTarget: undefined,
             getSendMode: () => getChatSendMode(threadRef),
           },
           files: [],
           html: toAskAIMessageHtml(queryText),
           queryClient,
+          // No composer here offers a Run on choice; the question runs
+          // where the server starts a new chat.
+          runTarget: undefined,
           threadRef,
         }),
       );
@@ -1420,7 +1494,6 @@ export const SearchDialog = ({
     debouncedSetQuery.cancel();
     setQuery("");
     setDebouncedQuery("");
-    setRecentPreviewFile(null);
     summarizeSearchMutation.reset();
   };
 
@@ -1431,16 +1504,6 @@ export const SearchDialog = ({
     setSupplementalPreview({ type: "internal" });
     setSearchScope("all");
     setFilters(initialFiltersForMode(mode, initialWorkspaceId));
-  };
-
-  const escapeAction = hasVisibleSearch ? "clear" : "close";
-  const handleEscape = (event: ReactKeyboardEvent<HTMLElement>) => {
-    handleSearchDialogEscape({
-      action: escapeAction,
-      clearSearch,
-      event,
-      focusInput: () => searchInputRef.current?.focus(),
-    });
   };
 
   const handleSummarizeResults = () => {
@@ -1486,7 +1549,7 @@ export const SearchDialog = ({
     const trimmedQuery = matterSearchQuery.trim();
     const summaryData = summarizeSearchMutation.data;
     if (
-      askCapability.type !== "available" ||
+      chatCapability.type !== "available" ||
       !summarizeSearchMutation.isSuccess ||
       summaryData === undefined ||
       !trimmedQuery ||
@@ -1584,7 +1647,6 @@ export const SearchDialog = ({
     if (!isSearchRecentsScopeCurrent(searchRecentsScope)) {
       return;
     }
-    setRecentPreviewFile(null);
     setQuery(recent.query);
     setDebouncedQuery(recent.query);
     summarizeSearchMutation.reset();
@@ -1832,6 +1894,11 @@ export const SearchDialog = ({
     if (hasVisibleSearch) {
       return;
     }
+    if (writesText(event) || event.key === "Backspace") {
+      // The browser types into whatever holds the focus once this returns.
+      searchInputRef.current?.focus();
+      return;
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
       return;
     }
@@ -1860,45 +1927,15 @@ export const SearchDialog = ({
 
   // Divider drags report the pointer's clientX; widths are measured from the
   // start edge of the columns row, so the math flips under RTL.
-  const resizeFacetsColumn = (clientX: number) => {
-    const container = contentAreaRef.current;
-    if (!container) {
-      return;
-    }
-    const rect = container.getBoundingClientRect();
-    const isRtl = getComputedStyle(container).direction === "rtl";
-    const next = isRtl ? rect.right - clientX : clientX - rect.left;
-    // The results column absorbs what the facets take, so its current slack
-    // over the floor bounds the growth — whatever width the preview column
-    // holds right now (dragged or CSS default), the results never drop
-    // below their minimum whichever divider moves second.
-    const resultsWidth = resultsElement?.getBoundingClientRect().width;
-    const maxBesideResults =
-      resultsWidth === undefined
-        ? SEARCH_FACETS_MAX_WIDTH
-        : (facetsWidth ?? SEARCH_FACETS_DEFAULT_WIDTH) +
-          resultsWidth -
-          SEARCH_RESULTS_MIN_WIDTH;
-    setFacetsWidth(
-      Math.max(
-        SEARCH_FACETS_MIN_WIDTH,
-        Math.min(SEARCH_FACETS_MAX_WIDTH, maxBesideResults, next),
-      ),
-    );
-  };
-
   const resizePreviewColumn = (clientX: number) => {
-    const container = contentAreaRef.current;
+    const container = contentArea;
     if (!container) {
       return;
     }
     const rect = container.getBoundingClientRect();
     const isRtl = getComputedStyle(container).direction === "rtl";
     const next = isRtl ? clientX - rect.left : rect.right - clientX;
-    const maxBesideResults =
-      rect.width -
-      (facetsWidth ?? SEARCH_FACETS_DEFAULT_WIDTH) -
-      SEARCH_RESULTS_MIN_WIDTH;
+    const maxBesideResults = rect.width - SEARCH_RESULTS_MIN_WIDTH;
     setPreviewWidth(
       Math.max(
         SEARCH_PREVIEW_MIN_WIDTH,
@@ -1907,13 +1944,30 @@ export const SearchDialog = ({
     );
   };
 
-  const columnsStyle = getSearchColumnsStyle({ facetsWidth, previewWidth });
+  const columnsStyle = getSearchColumnsStyle({ previewWidth });
+  const windowClass = searchWindowClass(
+    scopeVisibility.recents,
+    recentFiles.length,
+    recentSearches.length,
+    showPreview,
+  );
+  const renderedPreviewWidth = useLayoutMeasurement(
+    contentArea,
+    (area) =>
+      area.lastElementChild instanceof HTMLElement
+        ? area.lastElementChild.offsetWidth
+        : SEARCH_PREVIEW_DEFAULT_WIDTH,
+    [previewWidth, showPreview],
+    SEARCH_PREVIEW_DEFAULT_WIDTH,
+  );
 
   const applySavedSearch = (criteria: SavedSearchCriteria) => {
     setSearchScope("all");
+    setRegistryExpanded(false);
+    setCaseLawExpansion(null);
+    setSupplementalPreview({ type: "internal" });
     const savedFilters = toSearchFilters(criteria);
     debouncedSetQuery.cancel();
-    setRecentPreviewFile(null);
     setQuery(criteria.query);
     setDebouncedQuery(criteria.query);
     setFilters({
@@ -1928,6 +1982,38 @@ export const SearchDialog = ({
     searchInputRef.current?.focus();
   };
 
+  const supplementalGroups = (
+    <SearchSupplementalGroups
+      visible={showLazySearchGroups}
+      scope={searchScope}
+      companySearch={companySearch}
+      registryExpanded={registryExpanded}
+      onRegistryBack={() => {
+        setSearchScope("all");
+        setRegistryExpanded(false);
+        setSupplementalPreview({ type: "internal" });
+        searchInputRef.current?.focus();
+      }}
+      onRegistryExpandedChange={(expanded) => {
+        setRegistryExpanded(expanded);
+        setSupplementalPreview(registryExpansionPreview(expanded));
+      }}
+      onRegistrySelect={() => setSupplementalPreview({ type: "registry" })}
+      caseLawEnabled={registryResultsPane.caseLawEnabled}
+      caseLawProps={{
+        ...caseLawResultsProps,
+        query,
+        expanded: caseLawExpanded,
+        onExpandedChange: (expanded) => {
+          setCaseLawExpansion({
+            query: caseLawExpansionQuery,
+            expanded,
+          });
+          setSupplementalPreview({ type: "internal" });
+        },
+      }}
+    />
+  );
   return (
     <>
       <CommandDialog
@@ -1950,13 +2036,10 @@ export const SearchDialog = ({
           aria-label={t("common.search")}
           mobileLayout={DIALOG_MOBILE_LAYOUT.fullscreen}
           className={cn(
-            "flex h-full w-full max-w-none flex-col overflow-clip sm:h-[min(720px,calc(100dvh-96px))]",
-            showPreview
-              ? "sm:w-[min(1120px,calc(100vw-32px))] xl:w-[min(1280px,calc(100vw-48px))]"
-              : "sm:w-[min(960px,calc(100vw-32px))]",
+            "flex h-full w-full max-w-none flex-col overflow-clip",
+            windowClass,
           )}
           layer="search"
-          onKeyDownCapture={handleEscape}
           showCloseButton={false}
         >
           <RenderStormRegion name="search-dialog">
@@ -1967,7 +2050,7 @@ export const SearchDialog = ({
               mode="none"
               onItemHighlighted={(_, eventDetails) => {
                 if (eventDetails.index < 0) {
-                  debouncedSetHighlightedHitId.cancel();
+                  setHighlightedHitId(null);
                   return;
                 }
                 const highlightedHit = commandHits.at(eventDetails.index);
@@ -1979,7 +2062,6 @@ export const SearchDialog = ({
                         : { type: "internal" },
                     );
                   }
-                  debouncedSetHighlightedHitId.cancel();
                   setHighlightedHitId(highlightedHit.id);
                   if (eventDetails.reason === "keyboard" && resultsElement) {
                     resultsElement.scrollTop = 0;
@@ -1987,12 +2069,13 @@ export const SearchDialog = ({
                   return;
                 }
                 if (highlightedHit) {
-                  setSupplementalPreview({ type: "internal" });
-                  if (eventDetails.reason === "keyboard") {
-                    debouncedSetHighlightedHitId.cancel();
-                    setHighlightedHitId(highlightedHit.id);
-                  } else {
-                    debouncedSetHighlightedHitId(highlightedHit.id);
+                  setHighlightedHitId(highlightedHit.id);
+                  if (eventDetails.reason !== "none") {
+                    setSupplementalPreview((previous) =>
+                      previous.type === "internal"
+                        ? previous
+                        : { type: "internal" },
+                    );
                   }
                 }
                 if (eventDetails.reason === "keyboard") {
@@ -2009,7 +2092,6 @@ export const SearchDialog = ({
                   return;
                 }
                 setQuery(value);
-                setRecentPreviewFile(null);
                 if (searchScope !== "registries") {
                   searchTiming.requested("global", value);
                 }
@@ -2027,6 +2109,7 @@ export const SearchDialog = ({
               {/* Search input */}
               <div className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
                 <SearchScopeInput
+                  compact={isMobile}
                   scope={searchScope}
                   showPrompt={scopeVisibility.showPrompt}
                   onOpenFilter={() => setScopeFilterOpen(true)}
@@ -2035,6 +2118,17 @@ export const SearchDialog = ({
                     autoFocus
                     className="text-sm"
                     dir={contentDir(query)}
+                    onKeyDownCapture={(event) => {
+                      if (
+                        event.key === "Escape" &&
+                        !event.nativeEvent.isComposing &&
+                        !event.defaultPrevented
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onOpenChange(false);
+                      }
+                    }}
                     onKeyDown={(event) => {
                       if (
                         supplementalDisplay.registryKeyboard &&
@@ -2106,35 +2200,9 @@ export const SearchDialog = ({
                     <AiActionIcon className="size-4" />
                   )}
                 </Button>
-                <SearchScopeFilter
-                  scope={searchScope}
-                  open={scopeFilterOpen}
-                  onOpenChange={setScopeFilterOpen}
-                  visible={mode.type === "browse"}
-                  caseLawEnabled={publicLawEnabled}
-                  onChange={(scope) => {
-                    setSearchScope(scope);
-                    setFilters(initialFiltersForMode(mode, initialWorkspaceId));
-                    setHighlightedHitId(null);
-                    setRecentPreviewFile(null);
-                    setRegistryExpanded(false);
-                    setSupplementalPreview({ type: "internal" });
-                  }}
-                />
-                <SavedSearches
-                  filters={filters}
-                  showTrigger={
-                    searchScope === "all" || searchScope === "matters"
-                  }
-                  isOpen={open}
-                  onApply={applySavedSearch}
-                  overlayLayer="search-child"
-                  query={query}
-                  showList={false}
-                />
                 {hasVisibleSearch && (
                   <Button
-                    className="min-h-11 shrink-0 sm:hidden"
+                    className="shrink-0"
                     onClick={clearSearch}
                     size="sm"
                     variant="ghost"
@@ -2145,7 +2213,7 @@ export const SearchDialog = ({
                 {/* Full screen on a phone leaves no backdrop to tap. */}
                 <Button
                   aria-label={t("common.close")}
-                  className="shrink-0 sm:hidden"
+                  className="shrink-0"
                   onClick={() => onOpenChange(false)}
                   size="icon-lg"
                   title={t("common.close")}
@@ -2155,87 +2223,138 @@ export const SearchDialog = ({
                 </Button>
               </div>
 
+              <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 sm:px-4">
+                <SearchScopeFilter
+                  scope={searchScope}
+                  open={scopeFilterOpen}
+                  onOpenChange={setScopeFilterOpen}
+                  visible={mode.type === "browse"}
+                  caseLawEnabled={publicLawEnabled}
+                  onChange={(scope) => {
+                    setSearchScope(scope);
+                    setFilters(initialFiltersForMode(mode, initialWorkspaceId));
+                    setRegistryExpanded(false);
+                    setSupplementalPreview({ type: "internal" });
+                  }}
+                />
+                {(searchScope === "all" || searchScope === "matters") && (
+                  <Popover>
+                    <PopoverTrigger
+                      render={<Button size="sm" variant="outline" />}
+                    >
+                      {t("common.filters")}
+                    </PopoverTrigger>
+                    <PopoverPopup
+                      layer="search-child"
+                      align="start"
+                      className="flex max-h-[min(44rem,80dvh,var(--available-height))] w-72 flex-col overflow-hidden"
+                      padding="none"
+                    >
+                      <ScrollArea axis="vertical">
+                        {hasActiveSearch && (
+                          <QueryViewFeedback view={aggregationsView} />
+                        )}
+                        <SearchFacetsBody
+                          aggregationsPending={aggregationsPending}
+                          editorBuckets={editorBuckets}
+                          facetSearchParams={facetSearchParams}
+                          filters={filters}
+                          hasSearchCriteria={hasSearchCriteria}
+                          locale={locale}
+                          mimeTypeBuckets={mimeTypeBuckets}
+                          publicLawEnabled={publicLawEnabled}
+                          setFilters={setFilters}
+                          typeBuckets={typeBuckets}
+                          workspaceBuckets={workspaceBuckets}
+                        />
+                      </ScrollArea>
+                    </PopoverPopup>
+                  </Popover>
+                )}
+                <div className="ms-auto" />
+                {(searchScope === "all" || searchScope === "matters") && (
+                  <Popover open={savedOpen} onOpenChange={setSavedOpen}>
+                    <PopoverTrigger
+                      render={
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={t("search.savedSearches")}
+                        />
+                      }
+                    >
+                      <BookmarkIcon className="size-4" />
+                      <span className="hidden sm:inline">
+                        {t("common.saved")}
+                      </span>
+                    </PopoverTrigger>
+                    <PopoverPopup
+                      layer="search-child"
+                      align="end"
+                      className="flex max-h-[65dvh] w-80 flex-col overflow-hidden"
+                      padding="none"
+                    >
+                      <ScrollArea axis="vertical">
+                        <SavedSearches
+                          filters={filters}
+                          isOpen={savedOpen}
+                          onApply={(criteria) => {
+                            setSavedOpen(false);
+                            applySavedSearch(criteria);
+                          }}
+                          overlayLayer="search-child"
+                          query={query}
+                        />
+                      </ScrollArea>
+                    </PopoverPopup>
+                  </Popover>
+                )}
+                <PreviewToggle
+                  visible={hasVisibleSearch && !isMobile}
+                  enabled={previewEnabled}
+                  onToggle={() => setPreviewEnabled((value) => !value)}
+                />
+              </div>
+
               {/* Content area */}
               <div
                 className="group/search-content flex min-h-0 flex-1 overflow-hidden"
                 data-registry-search={registryResultsPane.hideMatterChrome}
-                ref={contentAreaRef}
+                ref={setContentArea}
                 style={columnsStyle}
               >
-                {/* Matter filters do not apply to external registry or case-law searches. */}
-                <div
-                  className={cn(
-                    "hidden min-h-0 w-[var(--search-facets-w,14rem)] shrink-0 border-e group-data-[registry-search=true]/search-content:hidden",
-                    responsiveFacetVisibility(showPreview, searchScope),
-                  )}
-                >
-                  <ScrollArea axis="vertical">
-                    {hasActiveSearch && (
-                      <QueryViewFeedback view={aggregationsView} />
-                    )}
-                    <SearchFacetsBody
-                      aggregationsPending={aggregationsPending}
-                      editorBuckets={editorBuckets}
-                      facetSearchParams={facetSearchParams}
-                      filters={filters}
-                      hasSearchCriteria={hasSearchCriteria}
-                      locale={locale}
-                      mimeTypeBuckets={mimeTypeBuckets}
-                      publicLawEnabled={publicLawEnabled}
-                      setFilters={setFilters}
-                      typeBuckets={typeBuckets}
-                      workspaceBuckets={workspaceBuckets}
-                    />
-                  </ScrollArea>
-                </div>
-
-                <SearchColumnResizeHandle
-                  className={cn(
-                    "hidden group-data-[registry-search=true]/search-content:hidden",
-                    responsiveFacetVisibility(showPreview, searchScope),
-                  )}
-                  label={t("search.resizeFilters")}
-                  max={SEARCH_FACETS_MAX_WIDTH}
-                  min={SEARCH_FACETS_MIN_WIDTH}
-                  onResize={resizeFacetsColumn}
-                  value={facetsWidth ?? SEARCH_FACETS_DEFAULT_WIDTH}
-                />
-
                 {/* Results */}
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                   {!registryResultsPane.hideMatterChrome && (
                     <CommandList
                       className={cn(
-                        "max-h-none min-w-0 flex-1 group-data-[registry-search=true]/search-content:hidden",
-                        hasVisibleSearch
+                        "relative max-h-none min-w-0 flex-1 group-data-[registry-search=true]/search-content:hidden",
+                        hasVisibleSearch || scopeVisibility.recents
                           ? "overflow-y-auto"
                           : "flex min-h-0 flex-col overflow-hidden",
                       )}
                       onKeyDown={handleEmptyScreenListKeyDown}
                       ref={setResultsElement}
                     >
-                      <div
-                        className="min-h-0 flex-1"
-                        hidden={!scopeVisibility.recents}
-                      >
-                        <ScrollArea axis="vertical">
-                          <SearchRecentsScreen
-                            filters={filters}
-                            onApplySavedSearch={applySavedSearch}
-                            onFileClick={openRecentFile}
-                            onFilePreview={setRecentPreviewFile}
-                            onSearchClick={applyRecentSearch}
-                            open={open}
-                            previewedFileId={
-                              displayedRecentFile?.entityId ?? null
+                      {scopeVisibility.recents && (
+                        <SearchRecents
+                          onFileClick={openRecentFile}
+                          onClear={() => {
+                            if (clearRecentSearches(searchRecentsScope)) {
+                              setRecentSearches([]);
+                            } else {
+                              notifyUserProblem(
+                                "missing-cause",
+                                t("search.clearRecentFailed"),
+                              );
                             }
-                            query={query}
-                            recentFiles={recentFiles}
-                            recentSearches={recentSearches}
-                            visible={scopeVisibility.recents}
-                          />
-                        </ScrollArea>
-                      </div>
+                            searchInputRef.current?.focus();
+                          }}
+                          onSearchClick={applyRecentSearch}
+                          recentFiles={recentFiles}
+                          recentSearches={recentSearches}
+                        />
+                      )}
                       <SearchCaseLawScope
                         {...caseLawResultsProps}
                         prompt={scopeVisibility.caseLawPrompt}
@@ -2279,18 +2398,11 @@ export const SearchDialog = ({
                         status={resultsStatus}
                       >
                         <SearchHitResults
-                          measureContainer={(element) => {
-                            if (element && resultsElement) {
-                              // The result heading precedes the virtual rows.
-                              setHitsScrollMargin(
-                                element.getBoundingClientRect().top -
-                                  resultsElement.getBoundingClientRect().top +
-                                  resultsElement.scrollTop,
-                              );
-                            }
-                          }}
+                          measureContainer={setHitsContainer}
+                          query={matterSearchQuery}
                           hits={allHits}
                           indexOffset={citationHits.length}
+                          selectedId={showPreview ? previewHit?.id : undefined}
                           onOpenResult={openSearchResult}
                           pagination={{
                             fetchNextPage,
@@ -2302,9 +2414,10 @@ export const SearchDialog = ({
                           summary={{
                             isOpeningChat: createSummaryChatMutation.isPending,
                             onOpenChat: handleOpenSummaryChat,
-                            onSummarize: handleSummarizeResults,
                             summarizeMutation: summarizeSearchMutation,
-                            visible: showSearchSummary,
+                            visible:
+                              showSearchSummary &&
+                              summarizeSearchMutation.isSuccess,
                           }}
                           chatCoveragePartial={chatCoveragePartial}
                           totalCount={totalCount}
@@ -2316,55 +2429,23 @@ export const SearchDialog = ({
                           }}
                         />
                       </SearchResultsContent>
+                      {supplementalGroups}
                     </CommandList>
                   )}
-                  <div className="bg-background max-h-[60%] min-h-0 shrink-0 overflow-y-auto overscroll-contain group-data-[registry-search=true]/search-content:max-h-none group-data-[registry-search=true]/search-content:flex-1">
-                    <SearchSupplementalGroups
-                      visible={showLazySearchGroups}
-                      scope={searchScope}
-                      companySearch={companySearch}
-                      registryExpanded={registryExpanded}
-                      onRegistryBack={() => {
-                        setSearchScope("all");
-                        setRegistryExpanded(false);
-                        setSupplementalPreview({ type: "internal" });
-                        searchInputRef.current?.focus();
-                      }}
-                      onRegistryExpandedChange={(expanded) => {
-                        setRegistryExpanded(expanded);
-                        setSupplementalPreview(
-                          registryExpansionPreview(expanded),
-                        );
-                      }}
-                      onRegistrySelect={() =>
-                        setSupplementalPreview({ type: "registry" })
-                      }
-                      caseLawEnabled={registryResultsPane.caseLawEnabled}
-                      caseLawProps={{
-                        ...caseLawResultsProps,
-                        query,
-                        expanded: caseLawExpanded,
-                        onExpandedChange: (expanded) => {
-                          setCaseLawExpansion({
-                            query: caseLawExpansionQuery,
-                            expanded,
-                          });
-                          setSupplementalPreview({ type: "internal" });
-                        },
-                      }}
-                    />
-                  </div>
+                  {registryResultsPane.hideMatterChrome && (
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                      {supplementalGroups}
+                    </div>
+                  )}
                 </div>
                 <SearchPreviewColumn
                   companyHit={supplementalDisplay.companyHit}
                   displayedHit={supplementalDisplay.displayedHit}
-                  displayedRecentFile={displayedRecentFile}
                   locationModifierHeld={locationModifierHeld}
-                  onOpenRecentFile={openRecentFile}
                   onOpenSearchResult={openSearchResult}
                   onResize={resizePreviewColumn}
                   previewLocatorCandidates={previewLocatorCandidates}
-                  previewWidth={previewWidth}
+                  previewWidth={renderedPreviewWidth}
                   query={matterSearchQuery}
                   scope={searchRecentsScope}
                   visible={showPreview}
@@ -2376,13 +2457,18 @@ export const SearchDialog = ({
                 here so the input row stays a plain input. */}
               <SearchDialogFooter
                 scope={searchScope}
-                escapeAction={escapeAction}
+                summaryAction={
+                  <SearchSummaryAction
+                    visible={showSearchSummary && shouldShowResults}
+                    hideMatterChrome={registryResultsPane.hideMatterChrome}
+                    onClick={handleSummarizeResults}
+                    summarizeMutation={summarizeSearchMutation}
+                  />
+                }
                 canAskAI={canSummarizeSearch}
                 isAskingAI={askAIMutation.isPending}
                 mode={mode.type}
                 onAskAI={handleAskAI}
-                previewEnabled={previewEnabled}
-                setPreviewEnabled={setPreviewEnabled}
               />
             </Command>
           </RenderStormRegion>
@@ -2547,9 +2633,7 @@ const SearchFacetsBody = ({
 type SearchPreviewColumnProps = {
   companyHit: ReturnType<typeof useCompanyRegistrySearch>["selectedHit"];
   displayedHit: ComponentProps<typeof SearchPreviewPanel>["hit"] | null;
-  displayedRecentFile: RecentFileWithIdentity | null;
   locationModifierHeld: boolean;
-  onOpenRecentFile: (file: RecentFileWithIdentity) => void;
   onOpenSearchResult: ComponentProps<typeof SearchPreviewPanel>["onOpen"];
   onResize: (clientX: number) => void;
   previewLocatorCandidates: ComponentProps<
@@ -2564,9 +2648,7 @@ type SearchPreviewColumnProps = {
 const SearchPreviewColumn = ({
   companyHit,
   displayedHit,
-  displayedRecentFile,
   locationModifierHeld,
-  onOpenRecentFile,
   onOpenSearchResult,
   onResize,
   previewLocatorCandidates,
@@ -2602,16 +2684,6 @@ const SearchPreviewColumn = ({
         userId={scope.userId}
       />
     );
-  } else if (displayedRecentFile !== null) {
-    content = (
-      <RecentFilePreviewPanel
-        file={displayedRecentFile}
-        locationModifierHeld={locationModifierHeld}
-        organizationId={scope.organizationId}
-        onOpen={() => onOpenRecentFile(displayedRecentFile)}
-        userId={scope.userId}
-      />
-    );
   } else {
     content = (
       <div
@@ -2636,56 +2708,22 @@ const SearchPreviewColumn = ({
   );
 };
 
-const ESCAPE_HINT_KEYS = {
-  clear: "search.hintClear",
-  close: "search.hintClose",
-} as const;
-
-type SearchDialogEscapeAction = keyof typeof ESCAPE_HINT_KEYS;
-
-type HandleSearchDialogEscapeOptions = {
-  action: SearchDialogEscapeAction;
-  clearSearch: () => void;
-  event: ReactKeyboardEvent<HTMLElement>;
-  focusInput: () => void;
-};
-
-const handleSearchDialogEscape = ({
-  action,
-  clearSearch,
-  event,
-  focusInput,
-}: HandleSearchDialogEscapeOptions) => {
-  if (event.key !== "Escape" || action !== "clear") {
-    return;
-  }
-  event.preventDefault();
-  event.stopPropagation();
-  clearSearch();
-  focusInput();
-};
-
 type SearchDialogFooterProps = {
   scope: SearchScope;
-  /** What the next Esc does: it clears an active search before it closes. */
-  escapeAction: SearchDialogEscapeAction;
+  summaryAction: ReactElement | null;
   canAskAI: boolean;
   isAskingAI: boolean;
   mode: SearchDialogMode["type"];
   onAskAI: () => void;
-  previewEnabled: boolean;
-  setPreviewEnabled: Dispatch<SetStateAction<boolean>>;
 };
 
 const SearchDialogFooter = ({
   scope,
-  escapeAction,
+  summaryAction,
   canAskAI,
   isAskingAI,
   mode,
   onAskAI,
-  previewEnabled,
-  setPreviewEnabled,
 }: SearchDialogFooterProps) => {
   const t = useTranslations();
   return (
@@ -2704,7 +2742,7 @@ const SearchDialogFooter = ({
         )}
         {canAskAI && mode === "browse" && scope !== "registries" && (
           <CapabilityAction
-            action={{ capability: "ai", actionKind: "chat.send" }}
+            action={{ capability: "cloudChat" }}
             surface="control"
           >
             {(capabilityProps) => (
@@ -2719,6 +2757,7 @@ const SearchDialogFooter = ({
                 variant="muted"
                 {...capabilityProps}
               >
+                {!isAskingAI && <AiActionIcon className="size-3.5" />}
                 {isAskingAI && (
                   <Loader className="size-3" size="sm" variant="decorative" />
                 )}
@@ -2730,74 +2769,10 @@ const SearchDialogFooter = ({
             )}
           </CapabilityAction>
         )}
-        <SearchFooterHint translationKey={ESCAPE_HINT_KEYS[escapeAction]} />
+        <SearchFooterHint translationKey="search.hintClose" />
       </div>
-      <div className="ms-auto flex shrink-0 items-center gap-1">
-        <Button
-          aria-label={t("common.preview")}
-          aria-pressed={previewEnabled}
-          className="hidden size-8 shrink-0 md:inline-flex"
-          onClick={() => setPreviewEnabled((enabled) => !enabled)}
-          size="icon-sm"
-          title={t("common.preview")}
-          variant={previewEnabled ? "secondary" : "ghost"}
-        >
-          <DirectionalIcon className="size-4" icon={PanelRightIcon} />
-        </Button>
-      </div>
+      <div className="ms-auto min-w-0">{summaryAction}</div>
     </div>
-  );
-};
-
-type SearchRecentsScreenProps = {
-  filters: SearchFilters;
-  onApplySavedSearch: (criteria: SavedSearchCriteria) => void;
-  onFileClick: (file: RecentFileWithIdentity) => void;
-  onFilePreview: (file: RecentFileWithIdentity) => void;
-  onSearchClick: (search: RecentSearch) => void;
-  open: boolean;
-  previewedFileId: string | null;
-  query: string;
-  recentFiles: RecentFileWithIdentity[];
-  recentSearches: RecentSearch[];
-  visible: boolean;
-};
-
-const SearchRecentsScreen = ({
-  filters,
-  onApplySavedSearch,
-  onFileClick,
-  onFilePreview,
-  onSearchClick,
-  open,
-  previewedFileId,
-  query,
-  recentFiles,
-  recentSearches,
-  visible,
-}: SearchRecentsScreenProps) => {
-  if (!visible) {
-    return null;
-  }
-  return (
-    <>
-      <SavedSearches
-        filters={filters}
-        isOpen={open}
-        onApply={onApplySavedSearch}
-        overlayLayer="search-child"
-        query={query}
-        showTrigger={false}
-      />
-      <SearchRecents
-        onFileClick={onFileClick}
-        onFilePreview={onFilePreview}
-        onSearchClick={onSearchClick}
-        previewedFileId={previewedFileId}
-        recentFiles={recentFiles}
-        recentSearches={recentSearches}
-      />
-    </>
   );
 };
 
@@ -2867,9 +2842,11 @@ const SearchResultsContent = ({
 };
 
 type SearchHitResultsProps = {
+  query: string;
   measureContainer: (element: HTMLDivElement | null) => void;
   hits: readonly GlobalSearchHit[];
   indexOffset: number;
+  selectedId: string | undefined;
   onOpenResult: ComponentProps<typeof SearchResultItem>["onClick"];
   pagination: {
     fetchNextPage: () => Promise<unknown>;
@@ -2881,7 +2858,6 @@ type SearchHitResultsProps = {
   summary: {
     isOpeningChat: boolean;
     onOpenChat: () => void;
-    onSummarize: () => void;
     summarizeMutation: ComponentProps<
       typeof SearchSummaryItem
     >["summarizeMutation"];
@@ -2898,11 +2874,13 @@ type SearchHitResultsProps = {
 };
 
 const SearchHitResults = ({
+  query,
   chatCoveragePartial,
   measureContainer,
   hits,
   indexOffset,
   onOpenResult,
+  selectedId,
   pagination,
   summary,
   totalCount,
@@ -2926,7 +2904,6 @@ const SearchHitResults = ({
               onOpenResult(hit);
             }
           }}
-          onClick={summary.onSummarize}
           onOpenChat={summary.onOpenChat}
           summarizeMutation={summary.summarizeMutation}
         />
@@ -2952,10 +2929,11 @@ const SearchHitResults = ({
               }}
             >
               <SearchResultItem
+                query={query}
                 hit={hit}
                 index={indexOffset + virtualHit.index}
                 onClick={onOpenResult}
-                resultNumber={virtualHit.index + 1}
+                selected={hit.id === selectedId}
               />
             </div>
           );

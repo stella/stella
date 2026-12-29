@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   chmodSync,
   existsSync,
@@ -803,20 +803,20 @@ const imageSmokePlan = (files: readonly string[]) =>
 
 const releaseExtraFiles = fc.array(fc.string(), { maxLength: 8 });
 
-test("every release requires both final image smokes regardless of other changed paths", () => {
-  const cases = drawPropertySamples(releaseExtraFiles, { numRuns: 30 }).flatMap(
-    ({ value: files, label }) => {
-      const safeFiles = files.filter((file) => !file.includes("\0"));
-      return [
-        ["VERSION", ...safeFiles],
-        [...safeFiles, "VERSION"],
-      ].map((changed) => ({
-        files: changed,
-        outputs: IMAGE_SMOKE_OUTPUTS,
-        label,
-      }));
-    },
-  );
+test("every release requires both final image smokes regardless of other changed paths", async () => {
+  const cases = (
+    await drawPropertySamples(releaseExtraFiles, { numRuns: 30 })
+  ).flatMap(({ value: files, label }) => {
+    const safeFiles = files.filter((file) => !file.includes("\0"));
+    return [
+      ["VERSION", ...safeFiles],
+      [...safeFiles, "VERSION"],
+    ].map((changed) => ({
+      files: changed,
+      outputs: IMAGE_SMOKE_OUTPUTS,
+      label,
+    }));
+  });
   for (const { item, plan } of planSelector(cases)) {
     expect(plan, `${item.label} ${JSON.stringify(item.files)}`).toEqual([
       "true",
@@ -879,15 +879,15 @@ test("base image pull changes require every image build", () => {
 
 const unrelatedDocNames = fc.array(fc.uuid(), { maxLength: 8 });
 
-test("unrelated paths do not schedule final image smokes", () => {
+test("unrelated paths do not schedule final image smokes", async () => {
   expect(imageSmokePlan([])).toEqual(["false", "false"]);
-  const cases = drawPropertySamples(unrelatedDocNames, { numRuns: 30 }).map(
-    ({ value: names, label }) => ({
-      files: names.map((name) => `docs/${name}.md`),
-      outputs: IMAGE_SMOKE_OUTPUTS,
-      label,
-    }),
-  );
+  const cases = (
+    await drawPropertySamples(unrelatedDocNames, { numRuns: 30 })
+  ).map(({ value: names, label }) => ({
+    files: names.map((name) => `docs/${name}.md`),
+    outputs: IMAGE_SMOKE_OUTPUTS,
+    label,
+  }));
   for (const { item, plan } of planSelector(cases)) {
     expect(plan, `${item.label} ${JSON.stringify(item.files)}`).toEqual([
       "false",
@@ -904,7 +904,7 @@ test("everything the API image is built from requires the API image smoke", () =
     "packages/template-packs/src/catalogue.ts",
     "patches/some-package@1.0.0.patch",
     "apps/web/package.json",
-    "apps/landing/public/fonts/CabinetGrotesk-Regular.otf",
+    "apps/landing/public/fonts/DMSans-Light.ttf",
     "docker/postgres/init.sql",
     "docker/postgres/prod-parity.conf",
     "docker/postgres/server.conf",
@@ -938,7 +938,7 @@ test("paths outside the API image do not schedule its smoke", () => {
   for (const file of [
     "apps/web/src/routes/index.tsx",
     "apps/landing/src/pages/index.astro",
-    "apps/landing/public/fonts/CabinetGrotesk-Bold.otf",
+    "apps/landing/public/fonts/DMSans-Bold.ttf",
     "apps/desktop/src-tauri/src/main.rs",
     "docker/postgres/README.md",
     "scripts/ci-plan.test.ts",
@@ -1389,11 +1389,13 @@ test("a fix pull request that changes an API test plans the fix-tests-on-base ch
 
 const apiSourceSiblings = fc.array(fc.uuid(), { maxLength: 4 });
 
-test("a pull request builds the API image for arm64 unless it releases or is armed", () => {
+test("a pull request builds the API image for arm64 unless it releases or is armed", async () => {
   const outputs = ["api_image_platforms"] as const;
-  const expectations = drawPropertySamples(apiSourceSiblings, {
-    numRuns: 10,
-  }).flatMap(({ value: names, label }) => {
+  const expectations = (
+    await drawPropertySamples(apiSourceSiblings, {
+      numRuns: 10,
+    })
+  ).flatMap(({ value: names, label }) => {
     const files = ["apps/api/src/server.ts", ...names.map((n) => `${n}.ts`)];
     return [
       { files, outputs, suiteDepth: "fast", platforms: ["linux/arm64"], label },
@@ -1875,6 +1877,17 @@ test("package notes retain source selection when a reader cannot resolve", () =>
 
 test.each([
   ["apps/mobile/modules/document-files/android/build.gradle", "true"],
+  ["apps/mobile/modules/keyboard-dictation/android/build.gradle", "true"],
+  [
+    "apps/mobile/modules/keyboard-dictation/android/src/main/java/app/stll/keyboarddictation/KeyboardCapture.kt",
+    "true",
+  ],
+  [
+    "apps/mobile/modules/keyboard-dictation/android/src/test/java/app/stll/keyboarddictation/KeyboardCaptureTest.kt",
+    "true",
+  ],
+  ["apps/mobile/scripts/configure-android.sh", "true"],
+  ["apps/mobile/scripts/test-android-keyboard.sh", "true"],
   ["apps/mobile/src/i18n/langs/en.json", "true"],
   ["apps/mobile/package.json", "true"],
   ["apps/mobile/src/architecture.test.ts", "false"],

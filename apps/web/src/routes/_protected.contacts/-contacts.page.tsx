@@ -762,14 +762,41 @@ function ContactsTable({ columns, table, state, notice }: ContactsTableProps) {
 const trimmedString = (maxLength: number) =>
   v.pipe(v.string(), v.trim(), v.maxLength(maxLength));
 
-const requiredTrimmedString = (maxLength: number, message: string) =>
-  v.pipe(v.string(), v.trim(), v.nonEmpty(message), v.maxLength(maxLength));
+/** The name typed for the contact, else the one its other names make. */
+const contactDisplayName = ({
+  type,
+  displayName,
+  firstName,
+  lastName,
+  organizationName,
+}: {
+  type: (typeof CONTACT_TYPES)[number];
+  displayName: string;
+  firstName: string;
+  lastName: string;
+  organizationName: string;
+}): string => {
+  if (displayName !== "") {
+    return displayName;
+  }
+  return type === "organization"
+    ? organizationName
+    : [firstName, lastName].filter((part) => part !== "").join(" ");
+};
 
-const createContactSchema = (requiredMessage: string) =>
+type CreateContactMessages = {
+  organizationNameRequired: string;
+  personNameRequired: string;
+};
+
+const createContactSchema = ({
+  organizationNameRequired,
+  personNameRequired,
+}: CreateContactMessages) =>
   v.pipe(
     v.strictObject({
       type: v.picklist(CONTACT_TYPES),
-      displayName: requiredTrimmedString(512, requiredMessage),
+      displayName: trimmedString(512),
       firstName: trimmedString(256),
       lastName: trimmedString(256),
       organizationName: trimmedString(512),
@@ -780,10 +807,24 @@ const createContactSchema = (requiredMessage: string) =>
         [["type"], ["organizationName"]],
         ({ type, organizationName }) =>
           type !== "organization" || organizationName.length > 0,
-        requiredMessage,
+        organizationNameRequired,
       ),
       ["organizationName"],
     ),
+    v.forward(
+      v.partialCheck(
+        [["type"], ["displayName"], ["firstName"], ["lastName"]],
+        ({ type, displayName, firstName, lastName }) =>
+          type !== "person" ||
+          [displayName, firstName, lastName].some((name) => name !== ""),
+        personNameRequired,
+      ),
+      ["firstName"],
+    ),
+    v.transform((contact) => ({
+      ...contact,
+      displayName: contactDisplayName(contact),
+    })),
   );
 
 type BillingAddress = {
@@ -862,7 +903,10 @@ const CreateContactDialog = ({
   const aresBillingAddress = aresMatch?.address ?? null;
   const createContact = useCreateContact();
   const extraction = useProcuracaoExtraction();
-  const schema = createContactSchema(t("common.required"));
+  const schema = createContactSchema({
+    organizationNameRequired: t("common.required"),
+    personNameRequired: t("contacts.create.personNameRequired"),
+  });
   const mcpCatalogQuery = useQuery({
     ...mcpConnectorsOptions(activeOrganizationId),
     enabled: open,

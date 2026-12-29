@@ -46,6 +46,7 @@ test(
       await apiUploadDocxVersion(request, {
         workspaceId: workspace.id,
         entityId,
+        expectedFieldId: fieldId,
         file: { ...file, buffer: revision },
       });
 

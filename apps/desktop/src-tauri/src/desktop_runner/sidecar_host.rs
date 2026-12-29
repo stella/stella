@@ -51,7 +51,7 @@ use super::harness::{
   EmitError, FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports,
   JournaledRun, NotForwarded, RunOutput, RunSink, ServedAccount,
 };
-use super::journal::SharedJournal;
+use super::journal::{AccountReports, SharedJournal};
 use super::run_folders;
 use crate::harness_sidecar::{
   self, BackgroundTasks, DictatedJson, DictationOutcome, DictationWarm, DiffOutcome,
@@ -357,6 +357,18 @@ impl SidecarHarnessHost {
     });
   }
 
+  /// Stores `report` as a probe that found it does.
+  #[cfg(all(test, unix))]
+  pub(crate) fn store_report(&self, harness: Harness, report: HarnessReport) {
+    self.shared.store(harness, Cached::new(report, None));
+  }
+
+  /// Whether a reader of the reports would get them now, without waiting.
+  #[cfg(all(test, unix))]
+  pub(crate) fn reports_can_be_read(&self) -> bool {
+    self.shared.cache.try_lock().is_ok()
+  }
+
   /// How many restore requests the host was handed, repeats included.
   #[cfg(all(test, unix))]
   pub(crate) fn restores_asked(&self) -> usize {
@@ -513,13 +525,15 @@ impl Shared {
     let usable = cache.iter().any(|(id, held)| {
       *id == harness && matches!(held.report, HarnessReport::Ready(_))
     });
+    if harness == Harness::ClaudeCode && !usable {
+      // Signed out, removed or out of its plan's allowance. Sent before anyone
+      // can read the report, so it never ends a process that was started for
+      // a later one.
+      self.cool_dictation(None);
+    }
     drop(cache);
     #[cfg(all(test, unix))]
     self.observed_changed();
-    if harness == Harness::ClaudeCode && !usable {
-      // Signed out, removed or out of its plan's allowance.
-      self.cool_dictation(None);
-    }
     if changed {
       self
         .changes
@@ -977,18 +991,48 @@ async fn journal(
   }
 }
 
+/// A kept process has a four-hour idle limit. Allow time for it to shut
+/// down, but never block sleep indefinitely if a disconnect hid the zero.
+pub(super) const BACKGROUND_HOLD_LIMIT: Duration = Duration::from_secs(5 * 60 * 60);
+
 /// Hand every background task count and every lost session of a kept
-/// process a holder reports to the journal, which the runner sends upstream.
-async fn relay_background(
-  journal: Arc<SharedJournal>,
+/// process a holder reports to the account it works for, whose runner sends
+/// them upstream.
+pub(super) async fn relay_background(
+  account: AccountReports,
   mut reports: mpsc::UnboundedReceiver<KeptReport>,
+  awake: Arc<crate::keep_awake::KeepAwake>,
 ) {
-  while let Some(report) = reports.recv().await {
+  use tokio::time::{Instant, timeout_at};
+
+  // The holder outlives runner sockets. Dropping its channel releases all
+  // remaining holds, including those for runs still waiting for a zero.
+  let mut holds = HashMap::<String, (Instant, crate::keep_awake::WorkHold)>::new();
+  loop {
+    let report = match holds.values().map(|(until, _)| *until).min() {
+      None => reports.recv().await,
+      Some(until) => match timeout_at(until, reports.recv()).await {
+        Ok(report) => report,
+        Err(_) => {
+          let now = Instant::now();
+          holds.retain(|_, (until, _)| *until > now);
+          continue;
+        }
+      },
+    };
+    let Some(report) = report else { break };
     match report {
       KeptReport::Background(BackgroundTasks { run_id, count }) => {
-        journal.report_background(run_id, count);
+        if count == 0 {
+          holds.remove(&run_id);
+        } else {
+          holds
+            .entry(run_id.clone())
+            .or_insert_with(|| (Instant::now() + BACKGROUND_HOLD_LIMIT, awake.hold()));
+        }
+        account.background(run_id, count);
       }
-      KeptReport::SessionLost(lost) => journal.report_session_lost(lost),
+      KeptReport::SessionLost(lost) => account.session_lost(lost),
     }
   }
 }
@@ -1436,7 +1480,15 @@ impl HarnessHost for SidecarHarnessHost {
     }
     match sidecar.watch_background() {
       Ok(reports) => {
-        tokio::spawn(relay_background(Arc::clone(&self.shared.journal), reports));
+        let kept = AccountReports::new(
+          account.namespace.to_owned(),
+          Arc::clone(&self.shared.journal),
+        );
+        tokio::spawn(relay_background(
+          kept,
+          reports,
+          Arc::clone(crate::keep_awake::global()),
+        ));
       }
       Err(error) => {
         tracing::warn!(
@@ -1696,6 +1748,12 @@ impl HarnessHost for SidecarHarnessHost {
 
   fn cancel(&self, run_id: &str) -> Forwarded {
     self.forward("cancel", |sidecar| sidecar.cancel(run_id))
+  }
+
+  fn stop_background(&self, run_id: &str) -> Forwarded {
+    self.forward("background stop", |sidecar| {
+      sidecar.stop_background(run_id.to_owned())
+    })
   }
 
   fn token(&self, refresh: RunTokenRefresh) -> Forwarded {

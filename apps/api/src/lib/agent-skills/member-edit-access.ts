@@ -6,6 +6,7 @@ import { member } from "@/api/db/auth-schema";
 import { agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { skillEditAccess } from "@/api/lib/agent-skills/access";
+import { callerSkillTier } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -29,10 +30,7 @@ export const memberSkillEditAccess = async (
     .select({
       role: member.role,
       origin: agentSkills.origin,
-      scope: agentSkills.scope,
-      userId: agentSkills.userId,
-      boundClientId: agentSkills.boundClientId,
-      boundWorkspaceId: agentSkills.boundWorkspaceId,
+      tier: callerSkillTier,
     })
     .from(agentSkills)
     .innerJoin(
@@ -57,6 +55,5 @@ export const memberSkillEditAccess = async (
   return skillEditAccess({
     memberRole: sessionMemberRole(role),
     skill,
-    userId,
   });
 };

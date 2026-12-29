@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   UNTRUSTED_CONTENT_CLOSE,
@@ -9,8 +9,11 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   containsModelRoleControlTokens,
+  documentPrompt,
   neutralizePromptText,
+  promptDirective,
   promptJson,
+  promptJsonLists,
   quotedPromptName,
   sanitizeForPrompt,
   sanitizePromptJsonText,
@@ -295,8 +298,8 @@ describe("cleaning reaches everything the first time", () => {
     expect(neutralizePromptText("<<<UNTR<|x|>USTED>>>")).toBe(" ");
   });
 
-  test("prompt text cleaning is a fixed point", () => {
-    assertProperty(
+  test("prompt text cleaning is a fixed point", async () => {
+    await assertProperty(
       "prompt text cleaning is a fixed point",
       fc.property(markerSoup, (text) => {
         const cleaned = neutralizePromptText(text);
@@ -309,8 +312,8 @@ describe("cleaning reaches everything the first time", () => {
     );
   });
 
-  test("prompt line cleaning is a fixed point on one line", () => {
-    assertProperty(
+  test("prompt line cleaning is a fixed point on one line", async () => {
+    await assertProperty(
       "prompt line cleaning is a fixed point on one line",
       fc.property(markerSoup, fc.nat({ max: 200 }), (text, maxLength) => {
         const line = sanitizePromptLine({ maxLength, text });
@@ -352,6 +355,32 @@ describe("line breaks other than a newline", () => {
   );
 });
 
+describe("a list's first items", () => {
+  test("are written as the list of only those items is", async () => {
+    await assertProperty(
+      "are written as the list of only those items is",
+      fc.property(
+        fc.array(
+          fc.record({
+            blockId: fc.string(),
+            text: fc.oneof(
+              fc.string({ unit: "binary" }),
+              fc.constantFrom("\u0085", "\u2028", "\u2029", "\ud800", '"\\'),
+            ),
+          }),
+          { maxLength: 6 },
+        ),
+        (items) => {
+          const listOf = promptJsonLists(items);
+          for (let shown = 0; shown <= items.length; shown += 1) {
+            expect(listOf(shown)).toBe(promptJson(items.slice(0, shown)));
+          }
+        },
+      ),
+    );
+  });
+});
+
 describe("a quoted name", () => {
   test("shows other quotation marks as they are and escapes its own", () => {
     expect(quotedPromptName({ maxLength: 200, text: "„Alfa“ a. s." })).toBe(
@@ -362,8 +391,8 @@ describe("a quoted name", () => {
     );
   });
 
-  test("a quoted prompt name reads back as the cleaned name", () => {
-    assertProperty(
+  test("a quoted prompt name reads back as the cleaned name", async () => {
+    await assertProperty(
       "a quoted prompt name reads back as the cleaned name",
       fc.property(markerSoup, fc.nat({ max: 200 }), (text, maxLength) => {
         const quoted = quotedPromptName({ maxLength, text });
@@ -376,8 +405,8 @@ describe("a quoted name", () => {
     );
   });
 
-  test("a quoted prompt name has a known greatest length", () => {
-    assertProperty(
+  test("a quoted prompt name has a known greatest length", async () => {
+    await assertProperty(
       "a quoted prompt name has a known greatest length",
       fc.property(
         fc.array(fc.constantFrom('"', "\\", "\ud83d", "\ude00", "\u2028", "a")),
@@ -392,4 +421,15 @@ describe("a quoted name", () => {
       ),
     );
   });
+});
+
+test("document prompts preserve task instructions and delimit each source once", () => {
+  const request = documentPrompt`${promptDirective("Translate into Czech.")}
+Name: ${"Draft.docx"}
+Text: ${"First line\nSecond line"}`;
+  const [task, name, body] = request.split(UNTRUSTED_CONTENT_OPEN);
+  expect(task).toContain("Translate into Czech.");
+  expect(name).toBe(`\nDraft.docx\n${UNTRUSTED_CONTENT_CLOSE}\nText: `);
+  expect(body).toBe(`\nFirst line\nSecond line\n${UNTRUSTED_CONTENT_CLOSE}`);
+  expect(request.split(UNTRUSTED_CONTENT_CLOSE)).toHaveLength(3);
 });

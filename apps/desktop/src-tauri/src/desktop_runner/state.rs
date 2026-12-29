@@ -11,6 +11,9 @@ pub(crate) enum RunnerState {
   Connecting {
     attempt: u32,
   },
+  /// The API took the socket; the runner says hello, waits for `welcome` and
+  /// resends what the API has not stored.
+  Resuming,
   Connected,
   Retrying {
     attempt: u32,
@@ -50,10 +53,15 @@ impl Backoff {
 
   /// The delay before the next attempt; `unit` is uniform in `[0, 1)`.
   pub(crate) fn next_delay(&mut self, unit: f64) -> Duration {
+    self.next_delay_within(self.cap, unit)
+  }
+
+  /// As `next_delay`, with `cap` in place of its own.
+  pub(crate) fn next_delay_within(&mut self, cap: Duration, unit: f64) -> Duration {
     let ceiling = self
       .base
       .checked_mul(1_u32.checked_shl(self.attempt.min(31)).unwrap_or(u32::MAX))
-      .map_or(self.cap, |delay| delay.min(self.cap));
+      .map_or(cap, |delay| delay.min(cap));
     self.attempt = self.attempt.saturating_add(1);
     let half = ceiling / 2;
     half + half.mul_f64(unit.clamp(0.0, 1.0))
@@ -86,6 +94,18 @@ mod tests {
     assert_eq!(backoff.attempt(), 10);
     backoff.reset();
     assert_eq!(backoff.next_delay(1.0), Duration::from_secs(1));
+  }
+
+  #[test]
+  fn a_wait_with_its_own_cap_grows_past_the_usual_one() {
+    let usual = Duration::from_secs(60);
+    let longer = Duration::from_secs(300);
+    let mut backoff = Backoff::new(Duration::from_secs(1), usual);
+    for _ in 0..10 {
+      backoff.next_delay_within(longer, 1.0);
+    }
+    assert_eq!(backoff.next_delay_within(longer, 1.0), longer);
+    assert_eq!(backoff.next_delay(1.0), usual);
   }
 
   #[test]

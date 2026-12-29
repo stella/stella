@@ -1,5 +1,6 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdirSync,
@@ -31,6 +32,7 @@ import {
   expiredWaiverFailures,
   expiryInstant,
   isExpiryPolicySource,
+  loadWaivers,
   PENDING_CONTRACT_MIGRATIONS_SOURCE,
   type ProbeKind,
   readTestQuarantines,
@@ -509,7 +511,7 @@ const exceptionInventory = (contents: string) =>
     releaseAgeSources: { "docker-compose.yml": contents },
   }).filter(({ kind }) => kind === "release-age-exception");
 
-test("all waiver kinds retain their keys when unrelated lines shift their locators", () => {
+test("all waiver kinds retain their keys when unrelated lines shift their locators", async () => {
   const idOnly: Readonly<Record<string, string>> = {
     "scripts/guard-rollouts/fixture-guard.json": '{"id":"fixture-guard"}',
     "apps/web/e2e/core/exceptions/fixture-gaps.json": '{"id":"fixture-gaps"}',
@@ -548,7 +550,7 @@ test("all waiver kinds retain their keys when unrelated lines shift their locato
   expect(Object.keys(RECHECK_INSTRUCTIONS).toSorted()).toEqual(
     original.map(({ kind }) => kind).toSorted(),
   );
-  assertProperty(
+  await assertProperty(
     "all waiver kinds retain their keys when unrelated lines shift their locators",
     fc.property(fc.integer({ min: 1, max: 30 }), (lines) => {
       const shifted = entriesAt("\n".repeat(lines));
@@ -1146,10 +1148,13 @@ test("base materialization preserves owner blobs, distinguishes new files, and f
     git("add", ".");
     git("commit", "-qm", "initial");
     const before = git("rev-parse", "HEAD");
-    const owner = path.join(directory, PENDING_CONTRACT_MIGRATIONS_SOURCE);
+    // Only a file that holds a waiver now is read from the base, so take one
+    // from the inventory: any single registry may be empty.
+    const source =
+      loadWaivers([]).at(0)?.source ?? panic("The waiver inventory is empty");
+    const owner = path.join(directory, source);
     mkdirSync(path.dirname(owner), { recursive: true });
-    const blob =
-      'export const PENDING_CONTRACT_MIGRATIONS = [{ name: "original", expiresAt: "2026-10-29", relations: ["table"] }];\n';
+    const blob = "the owner as the base holds it\n";
     writeFileSync(owner, blob);
     git("add", ".");
     git("commit", "-qm", "owner");
@@ -1157,8 +1162,8 @@ test("base materialization preserves owner blobs, distinguishes new files, and f
     const tracked = path.join(directory, "tracked");
     const changed = path.join(directory, "changed");
     const output = path.join(directory, "base.json");
-    writeFileSync(tracked, `${PENDING_CONTRACT_MIGRATIONS_SOURCE}\0`);
-    writeFileSync(changed, `${PENDING_CONTRACT_MIGRATIONS_SOURCE}\0`);
+    writeFileSync(tracked, `${source}\0`);
+    writeFileSync(changed, `${source}\0`);
     const materialize = (base: string) =>
       Bun.spawnSync(
         [
@@ -1175,7 +1180,7 @@ test("base materialization preserves owner blobs, distinguishes new files, and f
       );
     expect(materialize(withOwner).exitCode).toBe(0);
     expect(JSON.parse(readFileSync(output, "utf-8"))).toEqual({
-      [PENDING_CONTRACT_MIGRATIONS_SOURCE]: blob,
+      [source]: blob,
     });
     for (const base of [before, ""]) {
       expect(materialize(base).exitCode).toBe(0);

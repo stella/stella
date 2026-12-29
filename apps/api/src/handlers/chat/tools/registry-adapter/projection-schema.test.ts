@@ -7,7 +7,7 @@ import {
   expectTypeOf,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import {
@@ -671,6 +671,7 @@ describe("projectForChat", () => {
             matterReference: "REF-1",
             detail: {
               taskId: toSafeId<"entity">(ENTITY_UUID),
+              updatedAt: "2026-01-01T00:00:00.000Z",
               name: "Call the counterparty",
               status: "todo",
               priority: null,
@@ -1071,7 +1072,7 @@ describe("projectForChat", () => {
     expect(allTelemetry()).not.toContain(ROGUE_UUID);
   });
 
-  test("masking keeps every non-id character of a data string and leaves no raw UUID", () => {
+  test("masking keeps every non-id character of a data string and leaves no raw UUID", async () => {
     const schema: ChatProjectionSchema = v.strictObject({
       content: unenumeratedJson(),
       headings: v.array(contentText()),
@@ -1108,7 +1109,7 @@ describe("projectForChat", () => {
         raw: parts.map(([text, id]) => `${text}${id ?? ""}`).join(""),
       }));
 
-    assertProperty(
+    await assertProperty(
       "masking keeps every non-id character of a data string and leaves no raw UUID",
       fc.property(
         textWithIds,
@@ -1202,10 +1203,10 @@ describe("projectForChat", () => {
     expect(allTelemetry()).not.toContain(ROGUE_UUID);
   });
 
-  test("a data string without a UUID is forwarded byte for byte, with no degrade report", () => {
+  test("a data string without a UUID is forwarded byte for byte, with no degrade report", async () => {
     const schema: ChatProjectionSchema = v.strictObject({ text: v.string() });
 
-    assertProperty(
+    await assertProperty(
       "a data string without a UUID is forwarded byte for byte, with no degrade report",
       fc.property(
         fc

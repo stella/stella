@@ -171,6 +171,7 @@ export const previousWordingVersion = <V extends ActVersion>(
 type DatedVersion = ActVersion & {
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  claimCutoff: string | null;
   windowDispositionBasis: LegislationWindowDispositionBasis | null;
 };
 
@@ -198,10 +199,11 @@ export const runWindow = <V extends DatedVersion>(
   isFuture: (version: V) => boolean,
 ): RunWindow => {
   const oldest = members.at(-1);
+  const newest = members.at(0);
   const past = members.filter((member) => !isFuture(member));
   const future = members.filter(isFuture);
-  const newestPast = past.at(0);
-  if (newestPast === undefined) {
+  const end = newest === undefined ? null : legislationWindowEnd(newest);
+  if (end === null || (past.length === 0 && end.type !== "stated-until")) {
     return { type: "future", from: oldest?.versionValidFrom ?? null };
   }
   return {
@@ -210,9 +212,12 @@ export const runWindow = <V extends DatedVersion>(
     // The wording outlives the newest version in force when a later one
     // keeps it, so the window ends with the newest member, open or not,
     // rather than the day before that later version.
-    end: legislationWindowEnd(future.at(0) ?? newestPast),
+    end,
     count: past.length,
-    alsoFrom: future.at(-1)?.versionValidFrom ?? null,
+    alsoFrom:
+      end.type === "stated-until"
+        ? null
+        : (future.at(-1)?.versionValidFrom ?? null),
   };
 };
 

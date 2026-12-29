@@ -2,8 +2,12 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, getColumns, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
-import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  wordSchemaRefusal,
+} from "@stll/agent-input";
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { displayNameSchema } from "@stll/api-contract/display-name";
 import {
   mcpAliasConflictMessage,
@@ -30,15 +34,11 @@ import {
   templateCursorCreatedAt,
   templateListCursorCondition,
 } from "@/api/handlers/templates/list-cursor";
-import { resolveCaching } from "@/api/lib/ai-config";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
-  loadManagedAIResidency,
-  loadOrgAIConfig,
+  loadOrgSettingsForAuth,
+  type OrgSettingsForAuth,
 } from "@/api/lib/ai-config-loader";
 import { captureError } from "@/api/lib/analytics/capture";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
-import { authorizeHandlerUsage } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -51,14 +51,7 @@ import {
 } from "@/api/lib/chat/projections";
 import { clauseDirectiveWarningSchema } from "@/api/lib/clauses/clause-directives";
 import { columnWidth } from "@/api/lib/db/column-width";
-import { CONDITION_DECISION_ID } from "@/api/lib/docx/ai-condition-question";
-import {
-  buildAiConditionDecider,
-  buildAiFieldGenerator,
-  buildAiOccurrenceAdapter,
-} from "@/api/lib/docx/ai-field-generator";
 import { extractTextForPreview } from "@/api/lib/docx/extract-text";
-import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { DocxValidationFailure } from "@/api/lib/entity-versions/validate-docx-buffer";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -82,21 +75,20 @@ import { observeScanFailures } from "@/api/lib/file-scan/scan-upload-handler";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { createCursorPage } from "@/api/lib/pagination";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { snapshotOperationInput } from "@/api/lib/proofs/checked-transaction";
 import {
-  type AdmittedModelAction,
-  createModelActionAdmitter,
-  modelActionRefusal,
-} from "@/api/lib/rate-limit/model-action-admission";
-import {
   brandPersistedEntityId,
   brandPersistedTemplateId,
 } from "@/api/lib/safe-id-boundaries";
-import { DOCX_EXT_RE, sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
+import {
+  docxFileName,
+  fileNameWithExtension,
+} from "@/api/lib/sanitize-filename";
 import type { FieldConfigurationIssue } from "@/api/lib/templates/configure-field-input";
 import {
   conditionReferencesOnlySelf,
@@ -104,11 +96,20 @@ import {
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
 import {
+  computerFillTime,
+  webFillTime,
+} from "@/api/lib/templates/fill-request-time";
+import {
+  filledDocumentAuthority,
+  lostDocumentAuthority,
+} from "@/api/lib/templates/filled-document-authority";
+import {
   libraryUseOperationKey,
   recordLibraryUses,
   recordLibraryUsesAfterCommit,
   templateUse,
 } from "@/api/lib/templates/library-usage/record";
+import { previewMemberConditions } from "@/api/lib/templates/member-condition-preview";
 import {
   recordTemplateExecution,
   recordTemplateFill,
@@ -116,7 +117,6 @@ import {
 import { renameStoredTemplate } from "@/api/lib/templates/rename-template";
 import { containsNull } from "@/api/lib/templates/template-data";
 import {
-  decideTemplateConditions,
   templateConditionPreviewSchema,
   templateDecideConditionsLogic,
 } from "@/api/lib/templates/template-decide-conditions";
@@ -134,8 +134,6 @@ import {
   templateFillCompletionModeSchema,
 } from "@/api/lib/templates/template-fill-completion";
 import type {
-  AiFillAdmission,
-  AiFillCollaborators,
   FilledTemplateWithText,
   MissingRequiredField,
 } from "@/api/lib/templates/template-fill-service";
@@ -145,8 +143,9 @@ import {
   fillStoredTemplateWithText,
   fillStoredTemplateWithTextStrict,
 } from "@/api/lib/templates/template-fill-service";
-import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
+import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
+import { isRecord } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
 import { withEarlierInputNames } from "@/api/mcp/deprecated-aliases";
 import { OPENAI_FILE_REFERENCE_SCHEMA } from "@/api/mcp/document-file-upload";
@@ -174,6 +173,7 @@ import {
 } from "@/api/mcp/reformat-into-template-tool";
 import {
   TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA,
+  TEMPLATE_CONDITION_PREVIEW_OUTPUT_SCHEMA,
   TEMPLATE_UNDECIDED_CONDITION_OUTPUT_SCHEMA,
   toFillConditionDecision,
   toPreviewConditionDecision,
@@ -205,6 +205,7 @@ import {
 import type {
   InternalToolErrorResult,
   InternalToolSuccess,
+  InternalToolUnwordedValidationResult,
   McpToolDefinition,
   McpToolHandler,
   TypedMcpToolHandler,
@@ -216,6 +217,7 @@ import {
   ensureActiveWorkspace,
   ensureWorkspaceAccess,
   errorResult,
+  extractValibotIssues,
   internalFailureResult,
   invalidCursorResult,
   isToolErrorResult,
@@ -244,7 +246,6 @@ import {
 /** Max assembled-text length returned inline; full bytes ride along as base64. */
 const TEMPLATE_FILL_TEXT_MAX_CHARS = 16_000;
 const SAVE_FILLED_TEMPLATE_RENDER_TIMEOUT_MS = 300_000;
-const PREVIEW_TEMPLATE_CONDITIONS_TIMEOUT_MS = 10_000;
 
 /**
  * What `fill_template` sends back. `text` is the rendered preview a caller
@@ -281,6 +282,12 @@ const createTemplateArgsSchema = nullAsAbsent(
           "Omit to create a new template. Set it ONLY to a template id a previous call returned, to publish a new version over that template or rename it",
         ),
       ),
+      expected_updated_at: v.optional(
+        v.pipe(
+          v.string(),
+          v.description("On update copy updatedAt from list_templates"),
+        ),
+      ),
       name: v.optional(
         v.pipe(
           displayNameSchema(),
@@ -304,6 +311,15 @@ const createTemplateArgsSchema = nullAsAbsent(
       ),
       file: v.optional(OPENAI_FILE_REFERENCE_SCHEMA),
     }),
+    v.forward(
+      v.partialCheck(
+        [["template_id"], ["expected_updated_at"]],
+        ({ template_id, expected_updated_at }) =>
+          template_id === undefined || expected_updated_at !== undefined,
+        "expected_updated_at is required to update a template",
+      ),
+      ["expected_updated_at"],
+    ),
     v.forward(
       v.partialCheck(
         [["template_id"], ["docx_base64"], ["file"]],
@@ -364,18 +380,9 @@ export const CREATE_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "openai/fileParams": ["file"],
   },
   description:
-    "Create a template from a DOCX, or publish a new version of one. To " +
-    "create, pass a name and the document. To publish over an existing " +
-    "template, pass its template_id with the document; template_id with only " +
-    "a name renames it. A name never matches an existing template. For the " +
-    "document, pass file (preferred, " +
-    `up to ${MAX_DOCX_MEGABYTES} MB) or the original bytes as docx_base64 ` +
-    `(max ${MAX_INLINE_DOCX_BYTES} decoded bytes); never retype the ` +
-    `file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} ` +
-    "before authoring: markers are the docxtpl dialect of Jinja, and a value " +
-    "marker's filters ARE its field's configuration. Returns the template " +
-    "id, its fields, arrays, conditions, computed values and warnings; " +
-    "configure_template_fields writes those filters.",
+    "Create with name and DOCX. To publish or rename, pass template_id and expected_updated_at from list_templates. Name alone never identifies a template. " +
+    `Use file (preferred, up to ${MAX_DOCX_MEGABYTES} MB) or docx_base64 (max ${MAX_INLINE_DOCX_BYTES} decoded bytes) and never retype the file or strip parts out to fit. Read ${TEMPLATE_MARKER_REFERENCE_URI} before authoring. ` +
+    "Markers use docxtpl Jinja. configure_template_fields writes filters that configure each field.",
   inputSchema: createTemplateArgsSchema,
   jsonSchemaProjectionWaiver: {
     ignoreActions: ["partial_check"],
@@ -421,13 +428,13 @@ const previewTemplateConditionsArgsSchema = nullAsAbsent(
 const PREVIEW_TEMPLATE_CONDITIONS_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   description:
-    "Ask what current values decide without filling. Returns every AI " +
-    'condition with `path`, `label`, and either `state: "decided"`, its ' +
-    "`value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` " +
+    "Ask what current values decide without filling. Returns each AI " +
+    'condition\'s `path`, `label` and either `state: "decided"`, ' +
+    "`value`, `decidedBy` (`user`, `decision_model`, `generative_model`), and `probability` " +
     'for model answers; or `state: "undecided"` and `reason` ' +
-    "(`failed` or `refusal`). The decision model uses the generative model " +
-    "when it cannot settle a question. Consumes AI usage. A boolean in " +
-    "`values` wins. Nothing is written.",
+    "(`failed`, `refusal`, `at_generation`: the fill decides). The " +
+    "generative model answers what the decision model cannot. " +
+    "Consumes AI usage. Booleans in `values` win. Writes nothing.",
   inputSchema: previewTemplateConditionsArgsSchema,
   annotations: {
     title: "Preview template conditions",
@@ -723,19 +730,6 @@ const handleListTemplatesTool: TypedMcpToolHandler<
     return selection.refusal;
   }
 
-  // A full read adds one template's field configuration to its row.
-  let detail: TemplateDetailPayload | undefined;
-  if (selection.full !== undefined) {
-    const described = await describeTemplateForAgent({
-      context,
-      templateId: brandPersistedTemplateId(selection.full),
-    });
-    if (isToolErrorResult(described)) {
-      return described;
-    }
-    detail = described;
-  }
-
   let boundary:
     NonNullable<ReturnType<typeof decodeTemplateListCursor>> | undefined;
   if (requestedCursor !== undefined) {
@@ -755,6 +749,7 @@ const handleListTemplatesTool: TypedMcpToolHandler<
       .select({
         id: templates.id,
         cursorCreatedAt: templateCursorCreatedAt,
+        updatedAt: templates.updatedAt,
         name: templates.name,
         fieldCount: templates.fieldCount,
         tags: templates.tags,
@@ -780,6 +775,21 @@ const handleListTemplatesTool: TypedMcpToolHandler<
       .limit(limit + 1),
   );
 
+  // Read the token before describing the document. An edit between reads
+  // can cause a conflict, but can never give old content a newer token.
+  // A full read adds one template's field configuration to its row.
+  let detail: TemplateDetailPayload | undefined;
+  if (selection.full !== undefined) {
+    const described = await describeTemplateForAgent({
+      context,
+      templateId: brandPersistedTemplateId(selection.full),
+    });
+    if (isToolErrorResult(described)) {
+      return described;
+    }
+    detail = described;
+  }
+
   const page = createCursorPage({
     rows,
     limit,
@@ -790,7 +800,10 @@ const handleListTemplatesTool: TypedMcpToolHandler<
   // scope. Only the org-authored free text (name, usage guidance, tags) is
   // redacted; ids and field counts pass through.
   let listed: ListedTemplate[] = page.items.map(
-    ({ cursorCreatedAt: _cursorCreatedAt, ...item }) => item,
+    ({ cursorCreatedAt: _cursorCreatedAt, updatedAt, ...item }) => ({
+      ...item,
+      updatedAt: updatedAt.toISOString(),
+    }),
   );
   if (selection.full !== undefined) {
     // A full read answers the one template it names, or says it is not there.
@@ -926,11 +939,12 @@ const FILL_TEMPLATE_OUTPUT_SCHEMA = v.union([
 ]);
 
 /** What the decision-model dry run reports: one entry per AI-decided
- *  condition, in the shape `fill_template` reports its own decisions in, plus
- *  the versioned model that answered (null when none could). */
+ *  condition, in the shape `fill_template` reports its own decisions in (or as
+ *  one only the fill decides), plus the versioned model that answered (null
+ *  when none could). */
 const PREVIEW_TEMPLATE_CONDITIONS_OUTPUT_SCHEMA = v.strictObject({
   preview: v.optional(templateConditionPreviewSchema),
-  conditions: v.array(TEMPLATE_CONDITION_DECISION_OUTPUT_SCHEMA),
+  conditions: v.array(TEMPLATE_CONDITION_PREVIEW_OUTPUT_SCHEMA),
   model: v.nullable(v.string()),
 });
 
@@ -1018,13 +1032,17 @@ const gateTemplateFillCompletion = ({
     };
   }
 
+  const outOfTime = completion.blocking.aiFieldErrors.some(
+    ({ code }) => code === AI_FAILURE_CODES.deadline_exceeded,
+  );
+
   // The summary `message` stays short; the full set of blocking entries
   // always travels in `issues` so one retry can address every item.
   return {
     type: "rejected",
     result: structuredErrorResult({
       code: "validation_error",
-      message: `Template fill incomplete; ${describeFillShortfall(completion.blocking)}`,
+      message: `Template fill incomplete; ${outOfTime ? "the time for AI texts ran out; " : ""}${describeFillShortfall(completion.blocking)}`,
       issues: refusalIssues(
         fillShortfallIssues(completion.blocking).map(({ path, message }) => ({
           path,
@@ -1032,7 +1050,7 @@ const gateTemplateFillCompletion = ({
           reason: AGENT_INPUT_REFUSAL_REASON.missing,
         })),
       ),
-      hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.",
+      hint: `${outOfTime ? "Set completion_mode to allow_partial to get the document with the AI texts written in time, or try again. " : ""}Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.`,
     }),
   };
 };
@@ -1070,123 +1088,17 @@ const persistedFillDiagnostics = (
   unrestoredFields: [...diagnostics.unrestoredFields],
 });
 
-type OrgAIConfigRead = Awaited<ReturnType<typeof loadOrgAIConfig>>;
-
-/**
- * Read the org AI config at most once, and only when the fill service actually
- * asks for a usage preflight or AI collaborators. A deterministic template
- * declares no AI field, so it must not pay for that read.
- */
-const deferOrgAIConfig = (context: AuthorizedMcpRequestContext) => {
-  let pending: Promise<OrgAIConfigRead> | undefined;
-  return async (): Promise<OrgAIConfigRead> => {
+/** Read only when a manifest declares an AI field. */
+const templateAISettings =
+  (context: AuthorizedMcpRequestContext) =>
+  async (): Promise<Readonly<OrgSettingsForAuth>> => {
     const reader = {
       organizationId: context.organizationId,
       userId: context.userId,
     };
-    pending ??= (
-      context.testDependencies?.loadOrgAIConfig?.(reader) ??
-      context.scopedDb(async (tx) => await loadOrgAIConfig(tx, reader))
-    ).then((result) => result.map((config) => snapshotOperationInput(config)));
-    return await pending;
+    return await (context.testDependencies?.loadOrgSettingsForAuth?.(reader) ??
+      context.scopedDb(async (tx) => await loadOrgSettingsForAuth(tx, reader)));
   };
-};
-
-/**
- * The config an AI collaborator builder runs on. The fill service builds
- * collaborators only after the preflight passed, and the preflight returns
- * this same refusal, so an error here is a broken call order.
- */
-const readConfigPastPreflight = async (
-  readOrgAIConfig: () => Promise<OrgAIConfigRead>,
-): Promise<OrgAIConfig | null> => {
-  const config = await readOrgAIConfig();
-  if (Result.isError(config)) {
-    return panic("template fill AI collaborators built past a refusal");
-  }
-  return config.value;
-};
-
-/**
- * Usage preflight for a template fill, invoked by the fill service only once
- * the manifest is known to declare an AI field, before any model call, so a
- * deterministic fill never spends quota. Skips only when no provider could run
- * a model at all: with an instance provider but no org BYOK the fill still
- * calls the fast model (the metering layer prices it at the non-BYOK rate), so
- * the quota check must still apply.
- */
-const assertTemplateFillUsage = async ({
-  context,
-  readOrgAIConfig,
-  workspaceId,
-}: {
-  context: AuthorizedMcpRequestContext;
-  readOrgAIConfig: () => Promise<OrgAIConfigRead>;
-  workspaceId: SafeId<"workspace"> | null;
-}) => {
-  const config = await readOrgAIConfig();
-  if (Result.isError(config)) {
-    return config.error;
-  }
-  const orgAIConfig = config.value;
-  if (!orgAIConfig && !hasTanStackInstanceProvider()) {
-    return null;
-  }
-  const authorization = await authorizeHandlerUsage({
-    metering: { actionType: "chat", modelTask: "short-text" },
-    organizationId: context.organizationId,
-    orgAIConfig,
-    workspaceId,
-    userId: context.userId,
-    safeDb: context.safeDb,
-  });
-  if (Result.isError(authorization)) {
-    return authorization.error;
-  }
-  return await authorization.value.execute(() => null);
-};
-
-/**
- * A fill's AI admission: the usage preflight, then the fill inside one
- * admitted action held until its last model call settles. The fill service
- * runs it only for a manifest with AI fields. Inside the tool call's own
- * admission it joins that action rather than drawing another.
- */
-const admitTemplateFillAi = ({
-  context,
-  readOrgAIConfig,
-  workspaceId,
-  collaborators,
-}: {
-  context: AuthorizedMcpRequestContext;
-  readOrgAIConfig: () => Promise<OrgAIConfigRead>;
-  workspaceId: SafeId<"workspace"> | null;
-  collaborators: (
-    admitted: AdmittedModelAction,
-  ) => Promise<AiFillCollaborators>;
-}): AiFillAdmission<
-  | NonNullable<Awaited<ReturnType<typeof assertTemplateFillUsage>>>
-  | HandlerError<403 | 429 | 503>
-> => {
-  const admitModelAction = createModelActionAdmitter({
-    organizationId: context.organizationId,
-    userId: context.userId,
-    organizationStateDb: context.scopedDb,
-    actionKind: "templates.fill",
-  });
-  return async (fill) =>
-    await runAdmittedAiFill({
-      admitModelAction,
-      preflight: async () =>
-        await assertTemplateFillUsage({
-          context,
-          readOrgAIConfig,
-          workspaceId,
-        }),
-      collaborators,
-      fill,
-    });
-};
 
 const deliverFilledTemplateDocx = async ({
   context,
@@ -1289,63 +1201,29 @@ const handleFillTemplateTool: McpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
-  // The org's AI config makes AI-fillable / aiAdapt fields behave exactly as
-  // they do in the chat tools and web fill routes; a missing config simply
-  // leaves those fields unfilled rather than erroring. Read lazily: the fill
-  // service asks for it only when the manifest declares an AI field.
-  const readOrgAIConfig = deferOrgAIConfig(context);
-  // Built only when the manifest declares an AI field, so a deterministic fill
-  // opens no metered trace. fill_template is org-scoped (no matter binding),
-  // so there is no workspace id to redact tenant ids against.
-  const aiCollaborators = async ({
-    signal,
-    admission,
-  }: AdmittedModelAction) => {
-    const orgAIConfig = await readConfigPastPreflight(readOrgAIConfig);
-    const shared = {
-      admission,
-      operationSignal: signal,
-      orgAIConfig,
-      managedAIResidency:
-        await (context.testDependencies?.loadManagedAIResidency?.(
-          context.organizationId,
-        ) ??
-          context.scopedDb(
-            async (tx) =>
-              await loadManagedAIResidency(tx, context.organizationId),
-          )),
-      organizationId: context.organizationId,
-      aiAnalytics: createTanStackAIAnalyticsCallbacks({
-        dataClass: "customer",
-        usageMetering: {
-          actionType: "chat",
-          organizationId: context.organizationId,
-          safeDb: context.safeDb,
-          serviceTier: "standard",
-          userId: context.userId,
-          workspaceId: null,
-        },
-        feature: "templates.fill",
-        modelTask: "short-text",
-        orgAIConfig,
-        modelTier: admission.modelTier,
-        properties: { organization_id: context.organizationId },
-        traceId: Bun.randomUUIDv7(),
-      }),
-      tenantWorkspaceIds: [],
-    };
-    return {
-      generateAiValue: buildAiFieldGenerator(shared),
-      decideAiCondition: buildAiConditionDecider(shared),
-      adaptAiValue: buildAiOccurrenceAdapter(shared),
-    };
-  };
-
-  const aiFill = admitTemplateFillAi({
-    context,
-    readOrgAIConfig,
-    workspaceId: null,
-    collaborators: aiCollaborators,
+  const { request } = context;
+  const budget = createRequestBudget({
+    workMs: REQUEST_WORK_LIMIT_MS,
+    signal: request?.signal ?? new AbortController().signal,
+  });
+  // AI fields behave here as in the web fill routes, except that a skill an
+  // instruction links stays plain text. fill_template is org-scoped (no matter
+  // binding), so there is no workspace id to redact tenant ids against.
+  const { aiFill } = buildTemplateFillAiWiring({
+    organizationId: context.organizationId,
+    userId: context.userId,
+    safeDb: context.safeDb,
+    scopedDb: context.scopedDb,
+    feature: "templates.fill",
+    linkedSkills: "plain-text",
+    // Every protocol version answers a tool call over HTTP with one body, so
+    // the texts keep to the time that answer has.
+    modelTime:
+      request === undefined
+        ? computerFillTime(budget)
+        : webFillTime(budget, "docx"),
+    getOrgAISettings: templateAISettings(context),
+    completionDeps: context.testDependencies?.completionDeps,
   });
 
   const fillStoredTemplate =
@@ -1478,17 +1356,6 @@ const handleFillTemplateTool: McpToolHandler<
       decisions: filled.conditionDecisions.map(toFillConditionDecision),
     }),
   );
-};
-
-const resolveFilledDocxName = ({
-  requested,
-  fallback,
-}: {
-  requested: string | undefined;
-  fallback: string;
-}): string => {
-  const sanitized = sanitizeFilename((requested ?? fallback).trim());
-  return DOCX_EXT_RE.test(sanitized) ? sanitized : `${sanitized}.docx`;
 };
 
 const validateFilledTemplateDestination = async ({
@@ -1642,6 +1509,17 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   if (workspaceId === null) {
     return notFoundResult("Matter not found or not accessible");
   }
+  const { request } = context;
+  const modelTime =
+    request === undefined
+      ? undefined
+      : webFillTime(
+          createRequestBudget({
+            workMs: REQUEST_WORK_LIMIT_MS,
+            signal: request.signal,
+          }),
+          "docx",
+        );
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
   const templateId = brandPersistedTemplateId(input.template_id);
 
@@ -1766,65 +1644,27 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     return errorResult(destinationError);
   }
 
-  const readOrgAIConfig = deferOrgAIConfig(context);
-
   const renderDeadline = AbortSignal.timeout(
     SAVE_FILLED_TEMPLATE_RENDER_TIMEOUT_MS,
   );
   const operationSignal =
-    context.request === undefined
+    request === undefined
       ? renderDeadline
-      : AbortSignal.any([context.request.signal, renderDeadline]);
-  // Built only when the manifest declares an AI field: the fill service defers
-  // this, so a deterministic fill opens no metered trace.
-  const aiCollaborators = async ({
-    signal,
-    admission,
-  }: AdmittedModelAction) => {
-    const orgAIConfig = await readConfigPastPreflight(readOrgAIConfig);
-    const shared = {
-      admission,
-      orgAIConfig,
-      managedAIResidency:
-        await (context.testDependencies?.loadManagedAIResidency?.(
-          context.organizationId,
-        ) ??
-          context.scopedDb(
-            async (tx) =>
-              await loadManagedAIResidency(tx, context.organizationId),
-          )),
-      organizationId: context.organizationId,
-      skillContext: {
-        organizationId: context.organizationId,
-        safeDb: context.safeDb,
-        userId: context.userId,
-      },
-      aiAnalytics: createTanStackAIAnalyticsCallbacks({
-        dataClass: "customer",
-        usageMetering: {
-          actionType: "chat",
-          organizationId: context.organizationId,
-          safeDb: context.safeDb,
-          serviceTier: "standard",
-          userId: context.userId,
-          workspaceId,
-        },
-        feature: "templates.fill",
-        modelTask: "short-text",
-        orgAIConfig,
-        modelTier: admission.modelTier,
-        properties: { organization_id: context.organizationId },
-        traceId: Bun.randomUUIDv7(),
-      }),
-      operationSignal: AbortSignal.any([operationSignal, signal]),
-      tenantWorkspaceIds: [workspaceId],
-    };
-    return {
-      generateAiValue: buildAiFieldGenerator(shared),
-      decideAiCondition: buildAiConditionDecider(shared),
-      adaptAiValue: buildAiOccurrenceAdapter(shared),
-    };
-  };
+      : AbortSignal.any([request.signal, renderDeadline]);
+  const { aiFill } = buildTemplateFillAiWiring({
+    organizationId: context.organizationId,
+    userId: context.userId,
+    safeDb: context.safeDb,
+    scopedDb: context.scopedDb,
+    workspaceId,
+    feature: "templates.fill",
+    operationSignal,
+    // As in fill_template: the texts end while the caller still waits, so the
+    // document can be stored with those written.
+    modelTime,
+    getOrgAISettings: templateAISettings(context),
+    completionDeps: context.testDependencies?.completionDeps,
+  });
   const filledResult = await Result.tryPromise(
     async () =>
       await withTimeout(
@@ -1840,12 +1680,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             thirdPartyOutboundPermit: context.thirdPartyOutboundPermit,
             workspaceId,
             requiredFields: "enforce",
-            aiFill: admitTemplateFillAi({
-              context,
-              readOrgAIConfig,
-              workspaceId,
-              collaborators: aiCollaborators,
-            }),
+            aiFill,
           }),
         {
           label: "save filled template render",
@@ -1899,10 +1734,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     completionStatus: completion.completionStatus,
     ...persistedFillDiagnostics(diagnostics),
   };
-  const fileName = resolveFilledDocxName({
-    requested: input.name,
-    fallback: filled.fileName,
-  });
+  const fileName = docxFileName(input.name ?? filled.fileName);
   const recordPersistedFill = async (
     tx: Transaction,
     result: TemplatePersistenceResult,
@@ -1957,7 +1789,12 @@ const handleSaveFilledTemplateTool: McpToolHandler<
           context.testDependencies?.persistFilledTemplateDocument ??
           persistFilledTemplateDocument
         )({
-          authority: CALLER_AUTHORIZED,
+          authority: filledDocumentAuthority({
+            organizationId: context.organizationId,
+            userId: context.userId,
+            workspaceId,
+            writes: "create",
+          }),
           scopedDb: context.scopedDb,
           organizationId: context.organizationId,
           workspaceId,
@@ -2000,7 +1837,12 @@ const handleSaveFilledTemplateTool: McpToolHandler<
         context.testDependencies?.persistFilledTemplateVersion ??
         persistFilledTemplateVersion
       )({
-        authority: CALLER_AUTHORIZED,
+        authority: filledDocumentAuthority({
+          organizationId: context.organizationId,
+          userId: context.userId,
+          workspaceId,
+          writes: "update",
+        }),
         safeDb: context.safeDb,
         organizationId: context.organizationId,
         workspaceId,
@@ -2018,7 +1860,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             action: "create_version",
             entityId,
             entityVersionId: persisted.entityVersionId,
-            fileName,
+            fileName: persisted.fileName,
             ...receiptDiagnostics,
             versionNumber: persisted.versionNumber,
           };
@@ -2038,6 +1880,13 @@ const handleSaveFilledTemplateTool: McpToolHandler<
   });
   if (Result.isError(persistence)) {
     await releaseClaim();
+    const lost = lostDocumentAuthority(persistence.error);
+    if (lost === "role") {
+      return errorResult("Forbidden");
+    }
+    if (lost === "matter") {
+      return notFoundResult("Matter not found or not accessible");
+    }
     return internalFailureResult(
       persistence.error,
       "mcp.handleSaveFilledTemplateTool.persistence_error",
@@ -2373,11 +2222,13 @@ const createTemplateDocxSource = (input: {
  */
 const upsertStoredTemplate = async ({
   file,
+  expectedUpdatedAt,
   context,
   name,
   templateId,
 }: {
   file: ScannedFile | null;
+  expectedUpdatedAt: string;
   context: AuthorizedMcpRequestContext;
   name: string | undefined;
   templateId: SafeId<"template">;
@@ -2388,6 +2239,7 @@ const upsertStoredTemplate = async ({
         safeDb: context.safeDb,
         organizationId: context.organizationId,
         templateId,
+        expectedUpdatedAt,
         name: name ?? panic("rename branch reached without a name"),
         editorId: context.userId,
         recordAuditEvent: context.recordAuditEvent,
@@ -2406,7 +2258,7 @@ const upsertStoredTemplate = async ({
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       templateId,
-      mode: { type: "new-version" },
+      mode: { type: "new-version", expectedUpdatedAt },
       editorId: context.userId,
       ...(name === undefined ? {} : { metadata: { name } }),
       recordAuditEvent: context.recordAuditEvent,
@@ -2469,6 +2321,9 @@ const handleCreateTemplateTool: TypedMcpToolHandler<
     const templateId = brandPersistedTemplateId(input.template_id);
     const upserted = await upsertStoredTemplate({
       file,
+      expectedUpdatedAt:
+        input.expected_updated_at ??
+        panic("Template update requires a version"),
       context,
       name: input.name,
       templateId,
@@ -2500,7 +2355,7 @@ const handleCreateTemplateTool: TypedMcpToolHandler<
       userId: context.userId,
       file: file ?? panic("create branch reached without a DOCX"),
       name,
-      fileName: `${name}.docx`,
+      fileName: fileNameWithExtension({ name, extension: ".docx" }),
       recordAuditEvent: context.recordAuditEvent,
     }),
   );
@@ -2663,6 +2518,24 @@ const droppablePath = (
  * field — dropping that would silently turn a derived field into a question
  * for the person filling.
  */
+const fieldEntryJsonSchema = (): Record<string, unknown> => {
+  const def = TEMPLATE_TOOL_DEFINITIONS.find(
+    (tool) => tool.name === "configure_template_fields",
+  );
+  const fieldsProp = def?.inputSchema.properties?.["fields"];
+  return isRecord(fieldsProp) && isRecord(fieldsProp["items"])
+    ? fieldsProp["items"]
+    : {};
+};
+
+const wordFieldEntryIssue = (issue: v.BaseIssue<unknown>): string => {
+  const worded = wordSchemaRefusal(
+    fieldEntryJsonSchema(),
+    extractValibotIssues([issue]),
+  );
+  return worded.issues[0].message;
+};
+
 const repairForIssue = (
   issue: v.BaseIssue<unknown>,
   entry: unknown,
@@ -2684,7 +2557,7 @@ const repairForIssue = (
     : {
         type: "drop-property",
         path,
-        message: `\`${path.at(-1) ?? property}\` was dropped: ${issue.message}`,
+        message: `\`${path.at(-1) ?? property}\` was dropped: ${wordFieldEntryIssue(issue)}`,
       };
 };
 
@@ -2743,7 +2616,10 @@ const withoutCircularCondition = (
 };
 
 export type ConfigureEntries =
-  | { type: "rejected"; result: InternalToolErrorResult }
+  | {
+      type: "rejected";
+      result: InternalToolErrorResult | InternalToolUnwordedValidationResult;
+    }
   | {
       type: "parsed";
       templateId: string;
@@ -2904,7 +2780,7 @@ export const parseConfigureEntries = (
       issues.push({
         path: fieldConfigurationIssuePath(position),
         index: position,
-        message: issue.message,
+        message: wordFieldEntryIssue(issue),
         hint: `Fix this entry against ${TEMPLATE_FIELD_REFERENCE_URI} and send it again; the other entries were applied.`,
       });
     }
@@ -3046,11 +2922,17 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
 
 /** Curated template failures and expected usage or admission refusals. */
 const templateFailureResult = (
-  error: HandlerError<402 | 403 | 404 | 422 | 428 | 429 | 500 | 503>,
+  error: HandlerError,
 ): InternalToolErrorResult => {
   switch (error.status) {
+    case 400:
+    case 401:
+    case 409:
+    case 413:
+    case 426:
     case 428:
-      // A register nobody configured: its own code and setup hint.
+      // Refusals with their own code and reason: a register nobody
+      // configured, AI on a computer that takes no work now.
       return structuredErrorResult(projectMcpRefusal(error));
     case 404:
       return notFoundResult(
@@ -3078,6 +2960,7 @@ const templateFailureResult = (
     case 403:
     case 429:
     case 500:
+    case 502:
       return internalFailureResult(error, "mcp.templateFailureResult.error");
     default:
       error.status satisfies never;
@@ -3115,95 +2998,20 @@ const handlePreviewTemplateConditionsTool: TypedMcpToolHandler<
     templateId: brandPersistedTemplateId(parsed.output.template_id),
     body: { values: parsed.output.values },
     abortSignal: context.request?.signal ?? new AbortController().signal,
-    runDecisions: async ({ fields, values, abortSignal }) => {
-      const readOrgAIConfig = deferOrgAIConfig(context);
-      const config = await readOrgAIConfig();
-      if (Result.isError(config)) {
-        return Result.err(config.error);
-      }
-      const orgAIConfig = config.value;
-      const usageError = await assertTemplateFillUsage({
-        context,
-        readOrgAIConfig,
-        workspaceId: null,
-      });
-      if (usageError !== null) {
-        return Result.err(usageError);
-      }
-      const admitModelAction = createModelActionAdmitter({
+    runDecisions: async ({ fields, values, abortSignal }) =>
+      await previewMemberConditions({
+        abortSignal,
+        completionDeps: context.testDependencies?.completionDeps,
+        decideConditions: context.testDependencies?.decideTemplateConditions,
+        fields,
+        getOrgAISettings: templateAISettings(context),
         organizationId: context.organizationId,
+        safeDb: context.safeDb,
+        scopedDb: context.scopedDb,
+        templateId: brandPersistedTemplateId(parsed.output.template_id),
         userId: context.userId,
-        organizationStateDb: context.scopedDb,
-        actionKind: "templates.fill",
-      });
-      const admitted = await admitModelAction(async ({ signal, admission }) => {
-        const usageMetering = {
-          actionType: "chat" as const,
-          organizationId: context.organizationId,
-          safeDb: context.safeDb,
-          serviceTier: "standard" as const,
-          userId: context.userId,
-          workspaceId: null,
-        };
-        return await (
-          context.testDependencies?.decideTemplateConditions ??
-          decideTemplateConditions
-        )({
-          fields,
-          values,
-          orgAIConfig,
-          skillContext: {
-            organizationId: context.organizationId,
-            userId: context.userId,
-            safeDb: context.safeDb,
-          },
-          abortSignal: AbortSignal.any([
-            signal,
-            abortSignal,
-            AbortSignal.timeout(PREVIEW_TEMPLATE_CONDITIONS_TIMEOUT_MS),
-          ]),
-          usageMetering: { ...usageMetering, callId: Bun.randomUUIDv7() },
-          generation: {
-            completion: CONDITION_DECISION_ID,
-            dataClass: "customer",
-            userId: context.userId,
-            managedAIResidency:
-              await (context.testDependencies?.loadManagedAIResidency?.(
-                context.organizationId,
-              ) ??
-                context.scopedDb(
-                  async (tx) =>
-                    await loadManagedAIResidency(tx, context.organizationId),
-                )),
-            orgAIConfig,
-            organizationId: context.organizationId,
-            admission,
-            tenantWorkspaceIds: [],
-            task: "classify",
-            serviceTier: "standard",
-            caching: resolveCaching({
-              promptCachingEnabled: false,
-              task: "classify",
-              scopeKey: parsed.output.template_id,
-            }),
-            prompt: "Decide the template conditions from the supplied values.",
-            analytics: createTanStackAIAnalyticsCallbacks({
-              dataClass: "customer",
-              feature: "templates.preview-conditions",
-              modelTask: "classify",
-              orgAIConfig,
-              modelTier: admission.modelTier,
-              organizationId: context.organizationId,
-              traceId: Bun.randomUUIDv7(),
-              usageMetering,
-            }),
-          },
-        });
-      });
-      return Result.isError(admitted)
-        ? Result.err(modelActionRefusal(admitted.error))
-        : Result.ok(admitted.value);
-    },
+        values,
+      }),
   });
   if (Result.isError(decided)) {
     if (isActionAdmissionCode(decided.error.code)) {

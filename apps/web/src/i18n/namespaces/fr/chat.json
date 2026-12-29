@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Accès qu'il obtiendra",
-    "accessReadSearch": "Accès en lecture et recherche",
     "approve": "Approuver",
     "codeLabel": "Saisissez le code affiché par votre agent",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lecture et recherche",
     "connectedDescription": "Retournez à votre agent pour continuer.",
     "connectedTitle": "Votre agent est connecté",
-    "description": "Un agent IA demande l'accès à votre espace de travail stella en votre nom. N'approuvez que si vous en êtes à l'origine.",
+    "description": "stella ne connaît pas le nom de cette application. N’approuvez qu’un code que vous avez demandé vous-même.",
     "error": "Une erreur s'est produite. Veuillez réessayer.",
     "errorExpired": "Cette demande a expiré. Relancez la connexion depuis votre agent.",
     "errorInvalid": "Ce code ne semble pas correct. Vérifiez-le et réessayez.",
@@ -26,6 +24,10 @@
     "title": "Utilisez stella dans votre assistant IA"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} signale un problème de facturation. Vérifiez vos crédits et vos informations de paiement auprès du fournisseur, puis réessayez.",
+      "key": "{provider} n’accepte pas la clé API. Remplacez-la dans les paramètres IA."
+    },
     "chooseRewriteInstruction": "Options de réécriture",
     "editWithAI": "Modifier avec l’IA",
     "enterRewriteInstruction": "Saisissez les consignes de reformulation.",
@@ -53,7 +55,8 @@
     "rewriting": "Reformulation du texte…"
   },
   "aiDisclosure": {
-    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi."
+    "caseLaw": "Les résumés, notes et analyses de décisions de justice produits par l’IA sont générés par stella ; ils ne sont pas approuvés par les juridictions et ne reflètent pas leur propre raisonnement. Ce sont des outils d’aide destinés aux professionnels du droit ; seul le texte de la décision fait foi.",
+    "title": "Rédigé par l’IA"
   },
   "capabilityActions": {
     "aiMissing": "L’IA n’est pas configurée.",
@@ -68,10 +71,6 @@
   },
   "chat": {
     "acceptAllCount": "Tout accepter ({count})",
-    "actionExpand": {
-      "toastDescription": "L’affichage des conversations en plein écran arrivera avec leur enregistrement.",
-      "toastTitle": "Vue plein écran pas encore disponible"
-    },
     "activity": {
       "newerVersion": "Ce contenu s’affiche dans une version plus récente.",
       "review": "Mise à jour de la révision"
@@ -83,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Hélène Lefèvre</person1> peut réclamer à <person2>François Dubois</person2> le paiement de la dette, intérêts de retard compris.",
       "off": "Le mode IA anonymisé est désactivé : l’IA reçoit votre texte tel que vous l’avez écrit, données personnelles comprises.",
-      "on": "Le mode IA anonymisé est activé : les données personnelles sont remplacées par des marqueurs avant l’envoi à l’IA, puis rétablies dans la réponse.",
+      "on": "Le mode IA anonymisé est activé : les données personnelles sont remplacées par des marqueurs avant l’envoi à l’IA, puis rétablies dans la réponse. La précision n’est pas de 100 %.",
       "prompt": "Rédige une réponse à <person1>Hélène Lefèvre</person1> (NIR <nationalId>2 85 12 69 114 027 63</nationalId>, <address>14 rue des Lilas, Lyon</address>) au sujet de la dette de <person2>François Dubois</person2>.",
       "steps": {
         "answered": "L’IA répond",
@@ -199,7 +198,7 @@
       "externalMcpToolQuestion": "stella peut-elle exécuter « {tool} » dans {provider} ?",
       "memory": {
         "noMatter": "Non enregistré : cette conversation n’est liée à aucun dossier",
-        "onlyYou": "Mes notes, visibles uniquement par vous",
+        "onlyYou": "Votre mémoire, visible uniquement par vous",
         "replaces": "Remplace",
         "savedIn": "Enregistré dans"
       },
@@ -277,6 +276,14 @@
     "chatAbout": "Insérer dans la conversation IA",
     "choosePromptImprovementStrategy": "Options d’amélioration du prompt",
     "commandsSection": "Commandes",
+    "comments": {
+      "cannotOpenYet": "{names} : pas encore d’accès à cette conversation.",
+      "earlierVersion": "Commentaires sur une version antérieure de la réponse",
+      "notSharedYet": "Pas encore partagé",
+      "onlyPeople": "Toute personne ayant accès à cette conversation peut lire votre commentaire. Il n’est pas envoyé à l’IA.",
+      "shareAndComment": "Partager en lecture et commenter",
+      "shareExplained": "Le partage montre toute la conversation, y compris les messages à venir. L’IA cesse alors d’utiliser ici votre mémoire personnelle et vos connecteurs."
+    },
     "composer": {
       "waitForChat": "Attendez que l’envoi soit de nouveau possible dans cette conversation."
     },
@@ -349,7 +356,7 @@
       "autoCompact": "À 100 %, stella résume automatiquement les anciens messages pour libérer de la place.",
       "cache": "Les suites rapides réutilisent la conversation mise en cache. La partie fixe (instructions système, outils) est toujours en cache.",
       "cached": "en cache",
-      "conversation": "Conversation",
+      "conversation": "Messages de la conversation",
       "full": "{percent} % plein",
       "instructions": "Instructions système",
       "percent": "{percent} %",
@@ -398,6 +405,8 @@
     "dictationDenied": "La dictée a besoin du micro. Autorisez-le pour ce site dans votre navigateur.",
     "dictationFailed": "L’enregistrement n’a pas pu être transcrit. Réessayez.",
     "dictationFinish": "Terminer la dictée",
+    "dictationMicrophoneEnded": "Le micro s’est arrêté. Ce qui a été enregistré jusqu’ici est en cours de transcription.",
+    "dictationMicrophoneMuted": "Le micro est coupé. Réactivez-le pour continuer à dicter.",
     "dictationNoMicrophone": "Aucun micro n'a été détecté. Branchez un micro et réessayez.",
     "dictationSilent": "Aucune parole n’a été entendue.",
     "dictationTranscribing": "Transcription…",
@@ -456,8 +465,7 @@
         "powerpoint": "Présentation",
         "text": "Fichier texte",
         "word": "Document Word"
-      },
-      "showLess": "Afficher moins"
+      }
     },
     "generatedView": "Vue générée",
     "generatedViewDrill": "Recherche les décisions avec le filtre de juridiction {court} pour l’année {year}.",
@@ -544,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {et # autre fichier} many {et # autres fichiers} other {et # autres fichiers}}",
       "approvalPaths": "Fichiers et dossiers",
       "approvalScopeUnknown": "On ne sait pas quels fichiers sont concernés ni ce que cela autorise d’autre.",
+      "backgroundStopFailed": "{count, plural, one {Impossible d'arrêter # tâche en arrière-plan} other {Impossible d'arrêter # tâches en arrière-plan} many {Impossible d'arrêter # tâches en arrière-plan}}",
+      "backgroundStopUndelivered": "Votre ordinateur s'est déconnecté avant de confirmer l'arrêt. {count, plural, one {# tâche en arrière-plan y est peut-être encore en cours.} other {# tâches en arrière-plan y sont peut-être encore en cours.} many {# tâches en arrière-plan y sont peut-être encore en cours.}}",
+      "backgroundStopping": "{count, plural, one {Arrêt de # tâche en arrière-plan…} other {Arrêt de # tâches en arrière-plan…} many {Arrêt de # tâches en arrière-plan…}}",
       "backgroundTasks": "{count, plural, one {# tâche en arrière-plan en cours} other {# tâches en arrière-plan en cours} many {# tâches en arrière-plan en cours}}",
       "desktopSettingsSteps": "Dans stella desktop sur votre ordinateur, ouvrez Paramètres › Général › Abonnements IA.",
+      "errorAccessEnded": "Votre accès à un dossier de cette conversation ou aux agents sur votre ordinateur a pris fin, l’agent s’est donc arrêté. Adressez-vous à un administrateur si vous en avez encore besoin.",
       "errorActionsUnchecked": "L’agent de code de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’il vous les soumette, puis renvoyez votre message.",
       "errorFailed": "L’agent de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
@@ -586,6 +598,7 @@
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
         "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
         "signInEnding": "L’agent de code de votre ordinateur vous demandera de vous reconnecter entre le {from} et le {until}. Connectez-vous depuis stella desktop avant cette date.",
+        "silent": "L’agent de code de votre ordinateur n’a rien envoyé depuis un moment. Il est peut-être encore en train de travailler.",
         "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "permissionAboveLimit": "Non autorisé par votre organisation",
@@ -733,7 +746,6 @@
     "noThreads": "Aucune conversation",
     "officeCitationUnavailable": "Cette citation n’est plus disponible.",
     "openCitation": "Ouvrir la citation {label}",
-    "openThread": "Ouvrir la conversation",
     "openingChat": "Ouverture de la conversation…",
     "overlayLoadFailed": "Impossible de charger la conversation du document.",
     "overlayUpdated": "stella a été mise à jour. Rechargez la page pour utiliser la conversation du document.",
@@ -787,12 +799,14 @@
       "editNeedsComposer": "Ouvrez cette conversation pour modifier un message en file d'attente.",
       "heldByMember": "File d’attente en pause.",
       "heldComputerAway": "En attente de votre ordinateur : les messages en file d’attente partent dès qu’il se connecte.",
+      "heldComputerAwayExpired": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Reprenez la file pour réessayer.",
       "heldSendRefused": "File d’attente en pause : le premier message n’a pas pu être envoyé. Modifiez-le ou retirez-le, puis reprenez.",
       "heldTurnFailed": "File d’attente en pause : la dernière réponse a échoué. Reprenez pour envoyer le message suivant.",
       "heldTurnInterrupted": "File d’attente en pause : la dernière réponse a été interrompue. Reprenez pour envoyer le message suivant.",
       "heldUsageLimit": "File d’attente en pause : votre limite d’utilisation est atteinte. Reprenez une fois qu’elle sera réinitialisée.",
       "noLongerQueued": "Ce message n’est plus dans la file d’attente.",
       "notSent": "Envoi impossible",
+      "notSentComputerAway": "Non envoyé : votre ordinateur ne s’est pas connecté dans les 3 jours. Choisissez « Envoyer maintenant » pour réessayer.",
       "pause": "Mettre la file en pause",
       "replaceDescription": "Cette conversation attend votre réponse. Envoyer ce message maintenant annule la question ou l’approbation qu’elle attend.",
       "replaceTitle": "Envoyer ce message maintenant ?",
@@ -898,6 +912,7 @@
     "sendErrorAgentRunsDisabled": "Les exécutions de l’agent ne sont pas disponibles ici. Contactez l’administrateur de l’espace de travail.",
     "sendErrorAnonymizationBlocked": "stella n’a pas pu anonymiser une pièce jointe, donc rien n’a été envoyé. Retirez le fichier ou envoyez ce message sans anonymisation.",
     "sendErrorAnonymizationFailed": "stella n’a pas pu anonymiser ce message, donc rien n’a été envoyé. Réessayez dans un instant.",
+    "sendErrorAnonymizationLimit": "Cette conversation ne peut plus anonymiser d’autres noms ni données. Veuillez continuer dans une nouvelle conversation.",
     "sendErrorAnonymizedToolMedia": "Cette conversation contient une image ou un fichier provenant d’un outil que stella ne peut pas anonymiser, donc rien n’a été envoyé. Commencez une nouvelle conversation ou envoyez ce message sans anonymisation.",
     "sendErrorAttachmentNoText": "Un fichier joint ne contient aucun texte que stella puisse lire. Retirez-le ou joignez un autre fichier.",
     "sendErrorAttachmentUnreadable": "Une pièce jointe n’a pas pu être lue. Le fichier a peut-être été déplacé ou modifié après avoir été joint. Retirez le fichier, joignez-le à nouveau, puis envoyez le message.",
@@ -931,28 +946,36 @@
     "share": {
       "accessRemoved": "Accès retiré",
       "action": "Partager",
-      "addPerson": "Ajouter une personne",
+      "addPeople": "Ajouter des personnes",
       "alreadyHasAccess": "A déjà accès",
       "answeredAgainBy": "{name} a demandé une nouvelle réponse",
       "answering": "réponse pour {name}",
       "answeringEdit": "réponse à la modification de {name}",
+      "confirmAllMatters": "Toute personne ayant accès, maintenant ou plus tard, à tous les dossiers utilisés dans cette conversation pourra lire tous les messages, y compris les précédents.",
+      "confirmAllMattersCowork": "Toute personne ayant accès, maintenant ou plus tard, à tous les dossiers utilisés dans cette conversation pourra lire tous les messages, y compris les précédents, et écrire dans la conversation.",
       "confirmMatter": "Toutes les personnes de ce dossier, maintenant et à l’avenir, pourront lire chaque message de cette conversation, y compris les précédents.",
+      "confirmMatterCowork": "Toutes les personnes de ce dossier, maintenant et à l’avenir, pourront lire chaque message de cette conversation, y compris les précédents, et écrire dans la conversation.",
+      "confirmMatters": "Toute personne ayant accès à tous ces dossiers, maintenant ou plus tard, pourra lire tous les messages, même les précédents.",
+      "confirmMattersCowork": "Toute personne ayant accès à tous ces dossiers, maintenant ou plus tard, pourra lire tous les messages, même les précédents, et écrire dans la conversation.",
       "confirmMember": "{name} pourra lire chaque message de cette conversation, y compris les précédents.",
+      "confirmMemberCowork": "{name} pourra lire chaque message de cette conversation, y compris les précédents, et écrire dans la conversation.",
       "confirmTitle": "Partager toute la conversation ?",
       "continueInOwnChat": "Continuer dans ma propre conversation",
       "coworkPlaceholder": "Saisissez votre message ici, @ pour ajouter du contexte",
-      "description": "Choisissez ce que chaque personne peut faire : lire la conversation, ou y collaborer et envoyer des messages en son propre nom. Vous seul pouvez modifier ses paramètres ou la partager à votre tour.",
       "earlierVersion": "Afficher une version antérieure",
       "earlierVersions": "Versions antérieures",
       "editOthersMessage": "Modifier le message de {name}",
       "editOthersMessageNotice": "Vous modifiez un message de {name}. L’envoi le remplace, ainsi que tous les messages qui suivent, et vous désigne comme auteur de la modification.",
       "editedBy": "Modifié par {name}",
       "everyoneInMatter": "Toutes les personnes de ce dossier",
+      "everyoneInMatters": "Tout le monde dans ces dossiers",
       "leave": "Quitter",
       "leaveDescription": "Vous ne verrez plus cette conversation, sauf si elle est de nouveau partagée avec vous.",
       "leaveTitle": "Quitter cette conversation ?",
       "leaving": "Départ en cours…",
       "left": "Vous avez quitté la conversation",
+      "mattersChanged": "Les dossiers ont changé. Vérifiez qui y a accès.",
+      "mattersFailed": "Impossible de charger les dossiers.",
       "newShareRole": "Accès pour le prochain partage",
       "noLongerShared": "Cette conversation n’est plus partagée avec vous.",
       "onlyYou": "Cette conversation n’est visible que par vous.",
@@ -962,7 +985,6 @@
       "readerFooter": "Vous pouvez lire cette conversation. Seule la personne à qui elle appartient, {name}, peut y envoyer des messages.",
       "readerFooterFormerOwner": "Vous pouvez lire cette conversation. Seule la personne à qui elle appartient peut y envoyer des messages.",
       "refusalLacksMatterAccess": "{name} ne peut pas ouvrir tous les dossiers sur lesquels s’appuie cette conversation ({matters}). Donnez-lui d’abord accès, puis partagez la conversation.",
-      "removeAccessFor": "Retirer l’accès de {name}",
       "roleCowork": "Collaboration",
       "roleCoworkDescription": "Y envoie aussi des messages, en son propre nom.",
       "roleFor": "Accès pour {name}",
@@ -971,9 +993,7 @@
       "roleViewDescription": "Lit la conversation et la suit au fil de l'eau.",
       "seeEarlierAnswer": "Voir la réponse précédente",
       "seeOriginalMessage": "Voir le message d’origine",
-      "selectPerson": "Choisissez une personne avec qui partager la conversation.",
       "sendsAs": "Vous envoyez ici des messages en tant que {name}.",
-      "shareWithMatter": "Partager avec toutes les personnes de ce dossier",
       "shared": "Partagée",
       "sharedBy": "Partagée par {name}",
       "sharedByFormerMember": "Partagée par un ancien membre",
@@ -981,9 +1001,8 @@
       "sharedWithMe": "Partagées avec moi",
       "sharedWithPerson": "Partagée avec {name}",
       "sharing": "Partage en cours…",
-      "stopSharingWithMatter": "Ne plus partager avec toutes les personnes de ce dossier",
       "title": "Partager cette conversation",
-      "whoHasAccess": "Qui a accès"
+      "unavailableMatters": "{count, plural, one {Un autre dossier que vous ne pouvez pas ouvrir} many {# autres dossiers que vous ne pouvez pas ouvrir} other {# autres dossiers que vous ne pouvez pas ouvrir}}"
     },
     "signInToChat": "Connectez-vous pour discuter de ce document",
     "signInToChatAbout": "Connectez-vous pour discuter de",
@@ -1080,6 +1099,8 @@
     "threadFiles": {
       "title": "Fichiers de cette conversation"
     },
+    "threadGreeting": "Quelle question souhaitez-vous poser ?",
+    "threadPlaceholder": "Saisissez votre question",
     "tool": {
       "add_comment": "Ajout d’un commentaire",
       "add_matter_member": "Ajouter un membre au dossier",
@@ -1100,6 +1121,7 @@
       "compare_versions": "Comparaison des versions",
       "configure_template_fields": "Configurer les champs du modèle",
       "connect_connector": "Demande de connexion d’un connecteur",
+      "copy_documents_to_folder": "Copie des fichiers d’origine",
       "counterparty_check": "Vérification de la contrepartie",
       "create-document": "Préparation du document",
       "create_matter_document": "Création du document",
@@ -1182,7 +1204,6 @@
       "spawn_subagents": "Délégation à des sous-agents",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
-      "suggestChangesAuthorNameDialogDescription": "Les modifications automatiques du document vous sont attribuées en tant qu’auteur des modifications suivies. Définissez un nom préféré pour continuer.",
       "suggestChangesAuthorNameDialogTitle": "Définir votre nom pour le suivi des modifications",
       "suggestChangesRepresentationDirect": "Réécrire",
       "suggestChangesRepresentationTrackedChanges": "Suivre les modifications",
@@ -1281,7 +1302,7 @@
     "workedFor": "Temps de traitement : {duration}"
   },
   "memory": {
-    "addPlaceholder": "Ajoutez une note dont l'assistant se souviendra…",
+    "addPlaceholder": "Ajouter à la mémoire",
     "alreadyExistsToast": "Cette mémoire est déjà enregistrée",
     "archivedEmpty": "Aucune mémoire archivée.",
     "archivedToast": "Mémoire archivée",
@@ -1294,12 +1315,17 @@
     "enterMemory": "Saisissez le texte à conserver en mémoire.",
     "everywhere": {
       "action": "Utiliser dans tous mes dossiers",
-      "alreadySaved": "La même note est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
-      "changed": "Cette note a changé entre-temps. Vérifiez-la, puis réessayez.",
-      "description": "L'assistant pourra utiliser cette note dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
-      "doneToast": "La note s'applique désormais à tous vos dossiers",
-      "title": "Utiliser cette note dans tous vos dossiers ?"
+      "alreadySaved": "La même information est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
+      "changed": "Cette information a changé entre-temps. Vérifiez-la, puis réessayez.",
+      "description": "L'assistant pourra utiliser cette information dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
+      "doneToast": "L’information s'applique désormais à tous vos dossiers",
+      "title": "Utiliser cette information dans tous vos dossiers ?"
     },
+    "exampleDate": "Écris les dates sous la forme 28 décembre 2026.",
+    "exampleEmail": "Commence les e-mails aux clients par la réponse.",
+    "examples": "Exemples",
+    "firmInstruction": "Les consignes du cabinet s’appliquent même si la mémoire est désactivée.",
+    "intro": "Ce que stella retient de votre façon de travailler",
     "kinds": {
       "decision": "Décision",
       "instruction": "Instruction",
@@ -1309,9 +1335,13 @@
     "matterPicker": {
       "empty": "Sélectionnez un dossier pour afficher sa mémoire."
     },
+    "off": "Seules les consignes du cabinet s’appliquent. La conversation ne mémorise rien et ne propose rien à mémoriser.",
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Uniquement dans : {matters}",
+    "readOnly": "Lecture seule",
+    "remember": "Mémoriser",
+    "remove": "Retirer de la mémoire",
     "restoredToast": "Mémoire restaurée",
     "searchEmpty": "Rien en mémoire ne correspond à « {query} ».",
     "searchPlaceholder": "Rechercher dans la mémoire…",
@@ -1323,14 +1353,8 @@
     "suggestions": {
       "reviewing": "Enregistrement de votre décision…"
     },
-    "suggestionsDescription": "L'assistant a proposé de mémoriser ces éléments. Acceptez pour les conserver ou refusez pour les ignorer.",
-    "suggestionsTitle": "Suggestions",
-    "tabs": {
-      "firm": "Bibliothèque de l'équipe",
-      "matter": "Ce dossier",
-      "mine": "Mes notes"
-    },
-    "useInAnswers": "Utiliser la mémoire dans les réponses",
+    "suggestionsTitle": "Mémoriser ceci ?",
+    "useInAnswers": "Utiliser dans les réponses",
     "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",
     "views": {
       "archived": "Archivées"
@@ -1390,15 +1414,15 @@
     "takeOverDraftChanged": "Le brouillon contient d’autres modifications",
     "takeOverDraftChangedDescription": "Publiez-les ou abandonnez-les d’abord. La proposition les écraserait.",
     "takenOver": "Reprise dans le brouillon",
-    "updateToCurrent": "Mettre à jour vers la version actuelle"
+    "updateToCurrent": "Mettre à jour vers la version actuelle",
+    "writtenInCloudInstead": "Rédigée dans le cloud, car aucun ordinateur d’un membre ne s’en est chargé",
+    "writtenOnMemberComputer": "Rédigée sur l’ordinateur d’un membre · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Utilisez vos propres clés d’API de recherche web pour que l’IA puisse, dans les conversations, chercher sur le web et lire des pages avec votre propre compte fournisseur. Sans elles, elle utilise les clés partagées de la plateforme lorsqu’elles sont disponibles. La lecture de pages fonctionne sans clé ; ajoutez-en une pour relever les limites de débit.",
-      "fetchTitle": "Clé du lecteur de pages (Jina)",
-      "platformFallback": "La clé partagée de la plateforme est utilisée. Ajoutez la vôtre pour utiliser votre propre compte et quota auprès du fournisseur.",
-      "searchTitle": "Clé du fournisseur de recherche (Tavily)",
-      "title": "Clés de recherche web"
+      "fetchDescription": "Lit des pages web pour les conversations. Fonctionne sans clé ; la vôtre relève les limites.",
+      "searchDescription": "Recherche sur le web pour les conversations."
     }
   }
 }

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Element, Root } from "hast";
 import { defaultRehypePlugins } from "streamdown";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { rehypeCodeFirstLine } from "@/components/chat/rehype-code-first-line";
 import { rehypeMarkdownSourceOffsets } from "@/components/chat/rehype-markdown-source-offsets";
 import {
   ANSWER_ID_PREFIX,
@@ -46,8 +47,8 @@ describe("answer id scoping", () => {
     );
   });
 
-  test("encoded hash links resolve to every declared answer name", () => {
-    assertProperty(
+  test("encoded hash links resolve to every declared answer name", async () => {
+    await assertProperty(
       "encoded hash links resolve to every declared answer name",
       fc.property(answerName, (name) => {
         const tree: Root = {
@@ -151,9 +152,10 @@ describe("answer id scoping", () => {
     ).toEqual(answerBaseRehypePlugins("answer"));
   });
 
-  test("the answer chain keeps every Streamdown plugin, then scopes answer ids", () => {
+  test("the answer chain prepares code blocks, keeps every Streamdown plugin, then scopes answer ids", () => {
     const plugins = answerBaseRehypePlugins("answer");
     expect(plugins).toEqual([
+      rehypeCodeFirstLine,
       ...Object.values(defaultRehypePlugins),
       [rehypeScopeAnswerIds, "answer"],
     ]);

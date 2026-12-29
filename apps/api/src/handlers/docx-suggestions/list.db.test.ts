@@ -17,7 +17,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { docxSuggestions, entities } from "@/api/db/schema";
+import {
+  desktopEditSessions,
+  docxSuggestions,
+  entities,
+} from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -309,5 +313,119 @@ describe("docx suggestion cursors issued before the microsecond fix", () => {
     const result = await listPage(twinEntityId, "not-a-cursor");
 
     expect("items" in result).toBe(false);
+  });
+});
+
+describe("the mode a suggestion was applied in", () => {
+  const appliedEntityId = toSafeId<"entity">(Bun.randomUUIDv7());
+  const seededAt = (second: number) =>
+    new Date(Date.UTC(2026, 4, 1, 9, 0, second));
+  const NEVER_EXPIRES = new Date("9999-01-01T00:00:00Z");
+
+  const openSession = async (
+    createdBy: SafeId<"user">,
+    propertyId: SafeId<"property">,
+  ) => {
+    const id = toSafeId<"desktopEditSession">(Bun.randomUUIDv7());
+    await testDb.insert(desktopEditSessions).values({
+      id,
+      workspaceId: ids.wsA1,
+      entityId: appliedEntityId,
+      propertyId,
+      baseVersionId: ids.entityVersionA1,
+      createdBy,
+      fileType: "docx",
+      fileName: "Agreement.docx",
+      checkpointFileId: toSafeId<"userFile">(Bun.randomUUIDv7()),
+      sessionTokenHash: id.replaceAll("-", "").padEnd(64, "0"),
+      tokenExpiresAt: NEVER_EXPIRES,
+      status: "open",
+    });
+    return id;
+  };
+
+  test("is shown once the text is in a draft or decided, not for an acceptance without its text", async () => {
+    await testDb.insert(entities).values({
+      id: appliedEntityId,
+      workspaceId: ids.wsA1,
+      name: "Applied suggestions",
+    });
+    const own = await openSession(ids.userA1, ids.propertyA1);
+    const colleague = await openSession(ids.userA2, ids.filePropertyA1);
+    const base = {
+      workspaceId: ids.wsA1,
+      entityId: appliedEntityId,
+      opPayload: {},
+      severity: "medium",
+      area: "clause",
+      appliedMode: "tracked-changes",
+    } as const;
+    await testDb.insert(docxSuggestions).values([
+      {
+        ...base,
+        status: "pending",
+        editSessionId: own,
+        createdAt: seededAt(0),
+      },
+      {
+        ...base,
+        status: "pending",
+        editSessionId: own,
+        draftHeldAt: seededAt(0),
+        createdAt: seededAt(1),
+      },
+      {
+        ...base,
+        status: "pending",
+        editSessionId: colleague,
+        createdAt: seededAt(2),
+      },
+      {
+        ...base,
+        status: "accepted",
+        resolvedAt: seededAt(0),
+        createdAt: seededAt(3),
+      },
+    ]);
+
+    const { items } = expectPage(
+      await listDocxSuggestions.handler(
+        createTestHandlerContext<ListCtx>({
+          audit: NO_AUDIT,
+          scopedDb: NO_DB,
+          workspaceId: ids.wsA1,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+          safeDb: scopedSafeDb(),
+          params: { workspaceId: ids.wsA1, entityId: appliedEntityId },
+          query: { limit: PAGE_LIMIT },
+        }),
+      ),
+    );
+
+    expect(
+      items.map(({ status, draftHolder, appliedMode }) => ({
+        status,
+        draftHolder,
+        appliedMode,
+      })),
+    ).toEqual([
+      { status: "pending", draftHolder: null, appliedMode: null },
+      {
+        status: "pending",
+        draftHolder: "self",
+        appliedMode: "tracked-changes",
+      },
+      {
+        status: "pending",
+        draftHolder: "other",
+        appliedMode: "tracked-changes",
+      },
+      {
+        status: "accepted",
+        draftHolder: null,
+        appliedMode: "tracked-changes",
+      },
+    ]);
   });
 });

@@ -25,6 +25,7 @@ import {
   DESKTOP_RUNNER_PROTOCOL,
 } from "@stll/api-contract/desktop-runner";
 
+import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatLocalRunStepContents,
@@ -54,9 +55,12 @@ import {
   type DesktopRunnerDb,
   readOpenRunChatThread,
 } from "@/api/lib/desktop-runner/store";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { AGENT_RUN_TOKEN_PURPOSE } from "@/api/mcp/constants";
+import { CREDENTIALS } from "@/api/tests/helpers/credential-fixtures";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { runStandingAnswers } from "@/api/tests/helpers/run-standing-answers";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -261,6 +265,9 @@ const PNG = new Uint8Array(
 
 const text = (value: string) => new File([value], "content");
 
+/** Whether an image's write commits without the route hearing of it. */
+let losesImageAnswer = false;
+
 const stepControl = (): StepContentControl => ({
   storeStepText: async (options) =>
     Result.ok(await storeStepText(runnerDb(), options)),
@@ -268,8 +275,18 @@ const stepControl = (): StepContentControl => ({
     Result.ok(await recordStepTooLarge(runnerDb(), options)),
   openStepImage: async (options) =>
     Result.ok(await openStepImage(runnerDb(), options)),
-  storeStepImage: async (options) =>
-    Result.ok(await storeStepImage(runnerDb(), options)),
+  storeStepImage: async (options) => {
+    const stored = await storeStepImage(runnerDb(), options);
+    return losesImageAnswer
+      ? Result.err(
+          new DatabaseError({
+            message: "Database query failed",
+            cause: new TypeError("connection lost"),
+            code: "08006",
+          }),
+        )
+      : Result.ok(stored);
+  },
 });
 
 /** The computer a late request claims to be, and the moment it is judged at. */
@@ -284,6 +301,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   const store = createStoreRunStepContent({
+    admissionDb: asTestRaw<Pick<typeof rootDb, "select">>(testDb),
     verifyToken: async (token) => {
       const claims = tokens.get(token);
       if (claims === undefined) {
@@ -390,6 +408,28 @@ describe("a run sending what a step produced", () => {
     });
   });
 
+  test("is taken from a run that is stopping, and not from one that ended", async () => {
+    const { runId } = await seedRun();
+    const token = tokenFor(runId);
+    const answers = await runStandingAnswers({
+      ask: async () =>
+        await put(runId, stepKey(), {
+          token,
+          kind: "command",
+          totalBytes: 4,
+          content: text("done"),
+        }),
+      owner: { organizationId: ids.orgA, userId: ids.userA1 },
+      runId,
+      testDb,
+    });
+    expect(answers).toEqual({
+      going: 200,
+      stopping: 200,
+      ended: 404,
+    });
+  });
+
   test("a step is written once: a retry answers as stored, other text is refused", async () => {
     const run = await seedRun();
     const key = stepKey();
@@ -410,6 +450,35 @@ describe("a run sending what a step produced", () => {
       code: CHAT_LOCAL_RUN_STEP_CONTENT_CONFLICT_CODE,
     });
     expect(await read(run, key)).toMatchObject({ text: "first" });
+  });
+
+  test("a credential in a step's output is masked before it is stored, and a retry answers as stored", async () => {
+    const run = await seedRun();
+    const token = tokenFor(run.runId);
+    const output = (credential: string) =>
+      `--- a/.env\n+++ b/.env\n@@ -1 +1 @@\n-REGION=eu-central-1\n+${credential}\n`;
+    const sent = output(CREDENTIALS.aws);
+    const kept = output("[redacted-secret]");
+    const key = stepKey();
+    for (const _attempt of ["first", "retry"]) {
+      expect(
+        await stateOf(
+          await put(run.runId, key, {
+            token,
+            kind: "diff",
+            totalBytes: Buffer.byteLength(sent),
+            content: text(sent),
+          }),
+        ),
+      ).toBe("stored");
+    }
+    expect(await read(run, key)).toEqual({
+      type: "text",
+      kind: "diff",
+      totalBytes: Buffer.byteLength(kept),
+      storedBytes: Buffer.byteLength(kept),
+      text: kept,
+    });
   });
 
   test("refuses text that is not UTF-8, or more than its step produced", async () => {
@@ -457,6 +526,28 @@ describe("a run sending what a step produced", () => {
     // The step sent again keeps its image, and the second copy is removed.
     expect(await stateOf(await send())).toBe("stored");
     expect(await read(run, key)).toEqual(stored);
+    expect(await threadFiles(run.threadId)).toHaveLength(1);
+  });
+
+  test("keeps the image of a step that was stored when the write's answer was lost", async () => {
+    const run = await seedRun();
+    const key = stepKey();
+    losesImageAnswer = true;
+    try {
+      const response = await put(run.runId, key, {
+        token: tokenFor(run.runId),
+        kind: "image",
+        totalBytes: PNG.byteLength,
+        content: new File([PNG], "shot.png"),
+      });
+      expect(response.ok).toBe(false);
+    } finally {
+      losesImageAnswer = false;
+    }
+    expect(await read(run, key)).toMatchObject({
+      type: "image",
+      file: { fileName: "shot.png" },
+    });
     expect(await threadFiles(run.threadId)).toHaveLength(1);
   });
 

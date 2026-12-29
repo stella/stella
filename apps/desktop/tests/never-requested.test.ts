@@ -133,6 +133,7 @@ describe("never-requested claims", () => {
     expect(hooks.map((file) => path.basename(file))).toEqual([
       "windows_hold_key.rs",
     ]);
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
     const choices = readFileSync(
       path.join(NATIVE_ROOT, "src/dictation_hold_key.rs"),
       "utf-8",
@@ -147,6 +148,7 @@ describe("never-requested claims", () => {
       TAP_CREATION.test(readFileSync(file, "utf-8")),
     );
     expect(taps.map((file) => path.basename(file))).toEqual(["hold_key.rs"]);
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
     const source = readNative("crates/macos-park/src/hold_key.rs");
     expect(source.match(/\btap_create\s*\(/gu)).toHaveLength(1);
     const createTap = functionBody(source, "fn create_tap(");
@@ -164,6 +166,7 @@ describe("never-requested claims", () => {
   });
 
   test("the combination listens through the registered shortcut; only a chosen hold key starts a listener", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
     const dictation = readNative("src/dictation.rs");
     const listen = functionBody(dictation, "fn listen(app: &AppHandle) {");
     expect(listen).toMatch(

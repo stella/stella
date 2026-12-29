@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import { asc, eq } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -48,7 +49,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
-import { recordCorrespondenceAnnouncements } from "@/api/tests/helpers/correspondence-announcements";
+import { recordMatterAnnouncements } from "@/api/tests/helpers/matter-announcements";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
@@ -61,7 +62,7 @@ const outsiderId = mintAuthProviderId<"user">();
 const workspaceId = createSafeId<"workspace">();
 const otherWorkspaceId = createSafeId<"workspace">();
 let db: GatedTestDb;
-let announcements: ReturnType<typeof recordCorrespondenceAnnouncements>;
+let announcements: ReturnType<typeof recordMatterAnnouncements>;
 
 const fixtureScoped = () =>
   createScopedDb(
@@ -257,7 +258,7 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     beforeAll(async () => {
-      announcements = recordCorrespondenceAnnouncements();
+      announcements = recordMatterAnnouncements(RESOURCE_TYPE.CORRESPONDENCE);
       await db.insert(user).values([
         {
           id: uploaderId,

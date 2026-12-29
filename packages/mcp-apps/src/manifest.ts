@@ -12,6 +12,9 @@ import {
   STATUTE_TIMELINE_RESOURCE_URI,
 } from "./resource-uri";
 
+/** Every app mounts the shared viewport, which offers fullscreen. */
+export const MCP_APP_DISPLAY_MODES = ["inline", "fullscreen"] as const;
+
 export const MCP_APPS = [
   {
     directory: "document-upload",

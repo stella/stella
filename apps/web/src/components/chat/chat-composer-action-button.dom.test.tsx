@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { UNREAD_APPROVAL_CEILING } from "@/features/chat/chat-test-fixtures";
 import messages from "@/i18n/langs/en.json";
 
@@ -38,7 +39,7 @@ test("a reattached Stop becomes disabled Send on the same element when its delay
   const runtime = createChatRuntime({
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">("018f0000-0000-7000-8000-00000000000a"),
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     initialMessages: [],
     key: { scope: "global", threadId: toChatThreadId("observer-settled") },
     onError: (error) => {
@@ -114,6 +115,27 @@ test("a stop on its way says Stopping and takes no second click", () => {
   expect(stops).toBe(0);
 });
 
+test("Send shows the Enter arrow only while there is something to send", () => {
+  const Composer = (props: { canSend: boolean; isGenerating: boolean }) => (
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <ChatComposerActionButton
+        {...props}
+        onSend={() => undefined}
+        onStop={() => undefined}
+      />
+    </IntlProvider>
+  );
+  const arrow = () =>
+    document.querySelector('[data-slot="button-enter-arrow"]');
+  const ui = render(<Composer canSend={false} isGenerating={false} />);
+  expect(arrow()).toBeNull();
+  ui.rerender(<Composer canSend isGenerating={false} />);
+  expect(arrow()).not.toBeNull();
+  // The button stops the turn now; Enter does not.
+  ui.rerender(<Composer canSend isGenerating />);
+  expect(arrow()).toBeNull();
+});
+
 test("an empty draft keeps Send reachable and names what to do", () => {
   let sends = 0;
   const ui = render(
@@ -131,7 +153,7 @@ test("an empty draft keeps Send reachable and names what to do", () => {
   const button = ui.getByRole("button", { name: messages.chat.sendPrompt });
   // Focusable and hoverable, so the tooltip with the reason can open.
   expect(button.getAttribute("aria-disabled")).toBe("true");
-  expect(button.hasAttribute("disabled")).toBe(false);
+  expect(button.matches(":disabled")).toBe(false);
   button.click();
   expect(sends).toBe(0);
 });

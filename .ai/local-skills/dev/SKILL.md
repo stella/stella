@@ -71,7 +71,8 @@ proves the step rendered, since `main` alone can be a loading screen.
 Each command prints a Markdown report and exits 1 when the page showed a
 problem: a browser error, a 5xx API response, a sign-in redirect, the route
 error boundary, content that never finished loading, or API calls still
-running after 20 s. Look at the
+running after 20 s. "Worth a second look" names repeated words, capitals and
+long uncapped lists; it never changes the exit code. Look at the
 screenshots; a clean report with the wrong content is still wrong.
 
 ## 4. Measure

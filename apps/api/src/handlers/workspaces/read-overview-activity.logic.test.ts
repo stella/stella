@@ -14,9 +14,14 @@ import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { decodePaginationCursor } from "@/api/lib/pagination";
 import { brandPersistedAuditLogId } from "@/api/lib/safe-id-boundaries";
 import { TASK_LINK_AUDIT_CHANGE } from "@/api/lib/tasks/entity-link-audit";
+import {
+  TASK_ASSIGNEE_AUDIT_CHANGE,
+  TASK_COMMENT_AUDIT_CHANGE,
+} from "@/api/lib/tasks/task-change-audit";
 
 import {
   ACTIVITY_TARGET_SOURCE_BY_RESOURCE_TYPE,
+  activityAssigneeUserId,
   activityDetailText,
   activityLinkedEntityId,
   activityTargetSource,
@@ -58,7 +63,10 @@ describe("parseFieldAuditResourceId", () => {
   test("extracts the entity version from composite cell audit ids", () => {
     expect(
       parseFieldAuditResourceId(`${entityVersionId}:${propertyId}`),
-    ).toEqual({ entityVersionId, type: "cell" });
+    ).toEqual({
+      entityVersionId,
+      type: "cell",
+    });
   });
 
   test("rejects malformed persisted values before UUID queries", () => {
@@ -344,7 +352,7 @@ for (const actorId of [null, "", "Žluťoučký kůň 📄", "e\u0301"]) {
 }
 
 describe("activity detail", () => {
-  const noLink = { linkChange: null, linkedName: null };
+  const noLink = { metadataChange: null, linkedName: null, personName: null };
 
   test("names the version a version row is about", () => {
     const deleted = resolveActivityDetail({
@@ -389,14 +397,16 @@ describe("activity detail", () => {
   test("narrates both task link changes", () => {
     const linked = resolveActivityDetail({
       changes: null,
-      linkChange: TASK_LINK_AUDIT_CHANGE.ADDED,
+      metadataChange: TASK_LINK_AUDIT_CHANGE.ADDED,
       linkedName: "Lease.pdf",
+      personName: null,
       resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
     });
     const unlinked = resolveActivityDetail({
       changes: null,
-      linkChange: TASK_LINK_AUDIT_CHANGE.REMOVED,
+      metadataChange: TASK_LINK_AUDIT_CHANGE.REMOVED,
       linkedName: null,
+      personName: null,
       resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
     });
 
@@ -420,11 +430,53 @@ describe("activity detail", () => {
     expect(
       resolveActivityDetail({
         changes: null,
-        linkChange: TASK_LINK_AUDIT_CHANGE.ADDED,
+        metadataChange: TASK_LINK_AUDIT_CHANGE.ADDED,
         linkedName: null,
+        personName: null,
         resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
       }),
     ).toEqual({ type: "none" });
+  });
+
+  test("tells assignments and comments apart from field updates", () => {
+    const change = (metadataChange: string) =>
+      resolveActivityDetail({
+        changes: null,
+        metadataChange,
+        linkedName: null,
+        personName: "Marta Veselá",
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+      });
+
+    expect(
+      [
+        ...Object.values(TASK_ASSIGNEE_AUDIT_CHANGE),
+        ...Object.values(TASK_COMMENT_AUDIT_CHANGE),
+        "assignee-reassigned",
+      ]
+        .map(change)
+        .map(activityDetailText),
+    ).toEqual([
+      "assigned Marta Veselá",
+      "unassigned Marta Veselá",
+      "added comment",
+      "edited comment",
+      "deleted comment",
+      "",
+    ]);
+  });
+
+  test("finds the person of an assignment ended with a membership", () => {
+    const changes = { assigneeUserId: { old: "user-1", new: null } };
+    expect(activityAssigneeUserId({ assigneeUserId: null, changes })).toBe(
+      "user-1",
+    );
+    expect(activityAssigneeUserId({ assigneeUserId: "user-2", changes })).toBe(
+      "user-2",
+    );
+    expect(
+      activityAssigneeUserId({ assigneeUserId: null, changes: null }),
+    ).toBeNull();
   });
 
   test("finds the far end of a link from either side", () => {

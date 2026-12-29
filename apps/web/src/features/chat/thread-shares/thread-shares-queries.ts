@@ -1,62 +1,21 @@
-import {
-  queryOptions,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { endSharedChatThreadOnDevice } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
+import type { ChatThreadSharesKey } from "@/features/chat/thread-shares/thread-shares-options";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
-import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 // Only the owner's own clicks share a chat, and only the reader's own click
 // leaves one, so these writes have no automation capability.
-
-type ChatThreadSharesKey = {
-  activeOrganizationId: string;
-  threadRef: ChatThreadRef;
-};
-
-/**
- * Whom the owner shared one of their threads with. Only the owner can read
- * it, so only the share dialog, which only the owner opens, reads it.
- */
-export const chatThreadSharesOptions = ({
-  activeOrganizationId,
-  threadRef,
-}: ChatThreadSharesKey) =>
-  resourceQueryOptions(
-    queryOptions({
-      queryKey: chatKeys.shares(activeOrganizationId, threadRef),
-      queryFn: async ({ signal }) =>
-        unwrapApiResponse(
-          await api.chat
-            .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-            .shares.get({ fetch: { signal } }),
-        ),
-      staleTime: STALE_TIME.FIVE.MINUTES,
-    }),
-    // Whom the chat is shared with changes with its shares.
-    {
-      resources: [RESOURCE_TYPE.CHAT_THREAD],
-      scope: { type: "organization", organizationId: activeOrganizationId },
-    },
-  );
-
-export type ChatThreadShares = Awaited<
-  ReturnType<NonNullable<ReturnType<typeof chatThreadSharesOptions>["queryFn"]>>
->;
 
 /**
  * A change to whom one thread is shared with, and what they may do in it. The

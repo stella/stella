@@ -10,7 +10,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -133,6 +133,13 @@ test("state-column ownership covers every scoped runtime transition", () => {
         key: "id",
         scope: [],
         stateColumn: "phase",
+      },
+      // A listed re-read item settles once from pending within its sealed run.
+      {
+        tableName: "caseLawRereadItems",
+        key: "seq",
+        scope: ["runId"],
+        stateColumn: "state",
       },
       // A citation's resolution is one lifecycle per citation row.
       {
@@ -273,8 +280,8 @@ describe("conditional status transitions", () => {
       }
     },
   );
-  test("status transition graph pairs", () => {
-    assertProperty(
+  test("status transition graph pairs", async () => {
+    await assertProperty(
       "status transition graph pairs",
       fc.property(
         fc.constantFrom(...states),

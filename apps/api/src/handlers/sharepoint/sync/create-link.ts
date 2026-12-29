@@ -480,10 +480,12 @@ type CreateLinkedFileOptions = {
   /** Checked before the save; a confirmation is audited with the link. */
   accessWarning: SaveAccessWarning;
   entityId: SafeId<"entity">;
-  /** The document's current version; at least one byte. */
+  /** The version the member saves; at least one byte. */
   version: { id: SafeId<"entityVersion">; bytes: Uint8Array };
   destination: DriveChild;
   now: Date;
+  /** Stops the upload; what it sent is still settled. */
+  signal: AbortSignal | null;
 };
 
 /**
@@ -501,6 +503,7 @@ export const createLinkedFile = async ({
   version,
   destination,
   now,
+  signal,
 }: CreateLinkedFileOptions): Promise<
   Result<CreateOutcome, SharepointGraphError | SafeDbError>
 > => {
@@ -559,6 +562,7 @@ export const createLinkedFile = async ({
     graphAccess,
     ...destination,
     bytes: version.bytes,
+    signal,
   });
   if (Result.isOk(created)) {
     return await settleCreated({

@@ -18,6 +18,12 @@
  *
  * `no-empty-list-pass`: `[].every(…)` is true and `[].some(…)` is false, so a
  * check for either also holds when the list came back empty.
+ *
+ * `no-one-shot-read`: `expect(await locator.count()).toBe(2)` reads the page
+ * once, at whatever moment the machine reaches it. `expect(locator)` asks again
+ * until the state is there. Inside `expect.poll` or `toPass` the read repeats
+ * and stays allowed. A read that must not wait, such as "one shell at every
+ * moment", is kept in a constant whose name says what was sampled.
  */
 import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
@@ -213,7 +219,70 @@ const assertionsIn = (branch: unknown) =>
       node.type === "CallExpression" && isIdentifier(node.callee, "expect"),
   );
 
-type Guard = "e2e-named-refusal" | "e2e-nonempty-list" | "e2e-proven-presence";
+/** The waiting matcher for each question a locator answers at once. */
+const WAITING_MATCHERS: ReadonlyMap<string, string> = new Map([
+  ["allInnerTexts", "toHaveText([...])"],
+  ["allTextContents", "toHaveText([...])"],
+  ["count", "toHaveCount(n)"],
+  ["getAttribute", "toHaveAttribute(name, value)"],
+  ["innerText", "toHaveText(text)"],
+  ["inputValue", "toHaveValue(value)"],
+  ["isChecked", "toBeChecked()"],
+  ["isDisabled", "toBeDisabled()"],
+  ["isEnabled", "toBeEnabled()"],
+  ["isHidden", "toBeHidden()"],
+  ["isVisible", "toBeVisible()"],
+  ["textContent", "toContainText(text)"],
+]);
+
+/** The locator question `expect(await locator.question())` asks, if any. */
+const oneShotQuestion = (node: AstNode): string | null => {
+  if (!isIdentifier(node.callee, "expect")) {
+    return null;
+  }
+  const subject = unwrapExpression(callArguments(node).at(0));
+  const call =
+    subject?.type === "AwaitExpression"
+      ? unwrapExpression(subject.argument)
+      : null;
+  const member = call?.type === "CallExpression" ? calledMember(call) : null;
+  const question = member && getPropertyName(member.property);
+  return typeof question === "string" && WAITING_MATCHERS.has(question)
+    ? question
+    : null;
+};
+
+/** Whether a callback of `expect(…).toPass()` or `expect.poll(…)` holds it. */
+const isAskedAgain = (node: AstNode): boolean => {
+  let inner = node;
+  let outer: unknown = node.parent;
+  while (isAstNode(outer)) {
+    if (
+      outer.type === "CallExpression" &&
+      callArguments(outer).at(0) === inner &&
+      inner.type.endsWith("FunctionExpression")
+    ) {
+      const member = calledMember(outer);
+      if (
+        isIdentifier(outer.callee, "expect") ||
+        (member !== null &&
+          isIdentifier(member.object, "expect") &&
+          getPropertyName(member.property) === "poll")
+      ) {
+        return true;
+      }
+    }
+    inner = outer;
+    outer = outer.parent;
+  }
+  return false;
+};
+
+type Guard =
+  | "e2e-named-refusal"
+  | "e2e-nonempty-list"
+  | "e2e-one-shot-read"
+  | "e2e-proven-presence";
 
 /** The rules judge what a change touched until their rollout ends. */
 const enforced = (
@@ -311,6 +380,37 @@ export default {
               enforced(context, node, "e2e-named-refusal")
             ) {
               context.report({ node, messageId: "nameIt" });
+            }
+          },
+        };
+      },
+    },
+    "no-one-shot-read": {
+      meta: {
+        type: "problem",
+        messages: {
+          askAgain:
+            "{{question}}() reads the page once, so this passes or fails by how fast the machine is. Use await expect(locator).{{matcher}}, which waits. If one moment is meant, keep the value in a constant that names it.",
+        },
+      },
+      createOnce(context) {
+        return {
+          CallExpression(node) {
+            const question = isAstNode(node) ? oneShotQuestion(node) : null;
+            if (
+              question !== null &&
+              isAstNode(node) &&
+              !isAskedAgain(node) &&
+              enforced(context, node, "e2e-one-shot-read")
+            ) {
+              context.report({
+                node,
+                messageId: "askAgain",
+                data: {
+                  question,
+                  matcher: WAITING_MATCHERS.get(question) ?? "",
+                },
+              });
             }
           },
         };

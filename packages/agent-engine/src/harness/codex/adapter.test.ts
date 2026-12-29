@@ -39,7 +39,9 @@ import * as v from "valibot";
 
 import { createDetached } from "@stll/errors";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { waitFor } from "@stll/test-kit";
 
+import { backgroundTasksReach } from "../../../scripts/background-count";
 import {
   FAKE_CODEX_VERSION,
   FAKE_COMPLETION_VERSION,
@@ -49,8 +51,11 @@ import {
   FAKE_FUTURE_RESET,
   FAKE_LONG_COMMAND,
   FAKE_MCP_CALL,
+  FAKE_NESTED_THREAD_ID,
   FAKE_PRIVATE_TEXT,
   FAKE_RESUMED_THREAD_ID,
+  FAKE_SUBAGENT_REQUESTS,
+  FAKE_SUBAGENT_THREAD_ID,
   FAKE_TEXT_ONLY_MODEL,
   FAKE_THREAD_ID,
   type FakeScenario,
@@ -93,6 +98,7 @@ import {
   CODEX_NOTIFICATIONS,
   CODEX_SERVER_REQUESTS,
   InitializeResponseSchema,
+  METHOD_NOT_FOUND,
   ThreadResponseSchema,
 } from "./protocol";
 import { CODEX_APPROVAL_MODES, openThread } from "./thread";
@@ -401,6 +407,37 @@ describe("Codex adapter over a stdio app-server", () => {
       ).toHaveLength(1);
     }
   }, 30_000);
+
+  test("a full queue retries the same turn under a fresh request id", async () => {
+    const { events, received, launches } = await run("queue_full");
+    const starts = received().filter(({ method }) => method === "turn/start");
+    expect(starts).toHaveLength(2);
+    expect(starts[0]?.params).toEqual(starts[1]?.params);
+    expect(starts[0]?.id).not.toEqual(starts[1]?.id);
+    expect(launches()).toBe(1);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  for (const scenario of [
+    "queue_persistent",
+    "queue_null",
+    "queue_detail",
+    "queue_other",
+    "queue_code",
+  ] as const) {
+    test(`only explicit pre-enqueue refusals retry and only twice (${scenario})`, async () => {
+      const harness = harnessFor(scenario);
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "start_rejected",
+      );
+      expect(
+        harness.received().filter(({ method }) => method === "turn/start"),
+      ).toHaveLength(scenario === "queue_persistent" ? 3 : 1);
+    });
+  }
 
   test("runs with the stella-owned CODEX_HOME in the workspace and sends the MCP bearer only over stdio", async () => {
     const { events, received, startup, codexHome, workspaceDir } =
@@ -1315,6 +1352,59 @@ describe("Codex adapter over a stdio app-server", () => {
     });
     expect(JSON.stringify(events)).not.toContain(secret);
     expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  /** The app-server client alone, on a scripted server. */
+  const queueClient = (scenario: "queue_closing" | "queue_given_up") => {
+    const root = mkdtempSync(path.join(tmpdir(), "stella-queue-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const started = startAppServer({
+      launch: {
+        executable: process.execPath,
+        args: [FAKE_SERVER, scenario],
+      },
+      protocolLog: PROTOCOL_LOG_OFF,
+      detached: createDetached((error) => {
+        backgroundErrors.push(error);
+      }),
+      deadlines: { requestMs: REQUEST_TIMEOUT_MS, terminateMs: 300 },
+      cwd: root,
+      env: {
+        FAKE_HARNESS_LOG: path.join(root, "fake.log"),
+        PATH: process.env["PATH"] ?? "",
+      },
+      handlers: {
+        notification: () => undefined,
+        request: () => undefined,
+        violation: (message) => panic(message),
+        exit: () => undefined,
+      },
+    });
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    return started.value;
+  };
+
+  test("closing input preserves a full queue refusal without sending again", async () => {
+    const client = queueClient("queue_closing");
+    const pending = client.request("initialize", {});
+    client.closeInput();
+    const answered = await pending;
+    await client.exited;
+    expect(Result.isError(answered) && answered.error.admission).toBe(
+      "queue_full",
+    );
+  });
+
+  test("a start its caller gave up during the wait is not sent again", async () => {
+    const client = queueClient("queue_given_up");
+    // The server admits a second request, so the refusal shows none was sent.
+    const answered = await client.requestWhile(() => false, "initialize", {});
+    await client.kill();
+    expect(Result.isError(answered) && answered.error.admission).toBe(
+      "queue_full",
+    );
   });
 
   test("a harness that never answers is ended by the request deadline, and SIGKILL follows an ignored SIGTERM", async () => {
@@ -2586,6 +2676,32 @@ describe("Codex items as chat parts", () => {
     );
   });
 
+  test("a turn summary cannot replay a question, tool or progress report as an answer", async () => {
+    const { events } = await run("summary_no_answer");
+    expect(events.map((event) => event.type)).toEqual([
+      "session.started",
+      "turn.completed",
+    ]);
+  });
+  for (const scenario of [
+    "summary_only",
+    "summary_repeated",
+    "summary_partial",
+    "summary_mixed",
+    "summary_unphased",
+  ] as const) {
+    test(`the turn summary delivers the answer exactly once (${scenario})`, async () => {
+      const { events } = await run(scenario);
+      expect(terminal(events)?.type).toBe("turn.completed");
+      const messages = storedMessages(await localChunks(events));
+      expect(
+        messages.flatMap(({ parts }) =>
+          parts.flatMap((part) => (part.type === "text" ? [part.content] : [])),
+        ),
+      ).toEqual(["The lease expires in May."]);
+    });
+  }
+
   test("the answer's markdown reaches the stored text unchanged", async () => {
     const { events } = await run("stella_tools");
     const parts = storedMessages(await localChunks(events)).flatMap(
@@ -3137,6 +3253,153 @@ describe("Codex background terminals after a turn", () => {
   test("a turn without background work closes its process as before", async () => {
     const { turn } = await completedTurn("tool_calls");
     expect(await turn.release()).toBeNull();
+  });
+});
+
+describe("Codex subagents after a turn", () => {
+  const released = async (turn: HarnessTurn) => {
+    const collected = collect(turn);
+    await collected.done;
+    expect(terminal(collected.events)).toMatchObject({
+      type: "turn.completed",
+    });
+    return await turn.release();
+  };
+
+  const keptBy = async (scenario: FakeScenario) => {
+    const started = await start(scenario);
+    const live =
+      (await released(started.turn)) ??
+      panic("The turn did not keep its process.");
+    onTestFinished(async () => {
+      await live.end();
+    });
+    const nextTurn = async (
+      session = live,
+      overrides: Partial<HarnessTurnInput> = {},
+    ) =>
+      await started.adapter.startTurn(
+        turnInput(started.workspaceDir, {
+          threadId: session.sessionId,
+          continuation: { type: "live", session },
+          ...overrides,
+        }),
+      );
+    return { ...started, live, nextTurn };
+  };
+
+  test.each([
+    "subagent_outlives_turn",
+    "subagent_activity_outlives_turn",
+  ] as const)(
+    "%s: the process stays until a turn has read the report",
+    async (scenario) => {
+      const { live, nextTurn, launches, received } = await keptBy(scenario);
+      await backgroundTasksReach(live, 0);
+      expect(live.status).toBe("open");
+
+      const unread = await released((await nextTurn()).unwrap());
+      if (unread === null) {
+        panic("The report was given up before a turn read it.");
+      }
+      expect(unread.backgroundTasks).toBe(0);
+      expect(await released((await nextTurn(unread)).unwrap())).toBeNull();
+
+      expect(launches()).toBe(1);
+      expect(received().map(({ method }) => method)).not.toContain(
+        "thread/resume",
+      );
+    },
+  );
+
+  test("a report that comes while the turn ends still waits for the next turn", async () => {
+    const { live } = await keptBy("subagent_ends_with_turn");
+    await backgroundTasksReach(live, 0);
+    expect(live.status).toBe("open");
+  });
+
+  test("a report its own turn read keeps nothing", async () => {
+    const { turn } = await start("subagent_report_read");
+    expect(await released(turn)).toBeNull();
+  });
+
+  test("what a subagent asks for with no turn to answer is refused", async () => {
+    const { live, received } = await keptBy("subagent_asks_past_turn");
+    const answers = () =>
+      received().filter(({ method, id }) =>
+        method === undefined
+          ? Object.values<unknown>(FAKE_SUBAGENT_REQUESTS).includes(id)
+          : false,
+      );
+    await waitFor(() => (answers().length === 3 ? true : undefined), {
+      description: "an answer to each of the subagent's requests",
+    });
+    for (const id of Object.values(FAKE_SUBAGENT_REQUESTS)) {
+      expect(answers()).toContainEqual(
+        expect.objectContaining({
+          id,
+          error: expect.objectContaining({ code: METHOD_NOT_FOUND }),
+        }),
+      );
+    }
+    // The refusals are the subagent's to work with; it goes on.
+    expect(live.backgroundTasks).toBe(1);
+  });
+
+  test("a subagent's own subagent counts, and ending the process ends both", async () => {
+    const { live, received } = await keptBy("nested_subagent_outlives_turn");
+    expect(live.backgroundTasks).toBe(1);
+    await live.end();
+    const threadsOf = (wanted: string) =>
+      received().flatMap(({ method, params }) =>
+        method === wanted
+          ? [v.parse(v.object({ threadId: v.string() }), params).threadId]
+          : [],
+      );
+    expect(threadsOf("turn/interrupt")).toEqual([FAKE_NESTED_THREAD_ID]);
+    expect(new Set(threadsOf("thread/backgroundTerminals/clean"))).toEqual(
+      new Set([FAKE_THREAD_ID, FAKE_SUBAGENT_THREAD_ID, FAKE_NESTED_THREAD_ID]),
+    );
+  });
+
+  const interrupts = (received: { method?: string }[]) =>
+    received.filter(({ method }) => method === "turn/interrupt").length;
+
+  test("a turn the main thread starts itself is interrupted, and the next turn runs after it", async () => {
+    const { nextTurn, received, launches } = await keptBy("own_turn_ends");
+    await waitFor(() => (interrupts(received()) === 1 ? true : undefined), {
+      description: "the interrupt of the thread's own turn",
+    });
+    expect(await released((await nextTurn()).unwrap())).toBeNull();
+    expect(launches()).toBe(1);
+  });
+
+  test("one it starts while the next turn's images are prepared holds that turn back too", async () => {
+    const { live, nextTurn, received } = await keptBy(
+      "own_turn_during_model_list",
+    );
+    await backgroundTasksReach(live, 0);
+    const next = await nextTurn(live, {
+      inputFiles: [
+        { type: "image", mediaType: "image/png", base64: "iVBORw0K" },
+      ],
+    });
+    expect(Result.isError(next)).toBe(true);
+    expect(interrupts(received())).toBe(1);
+    expect(
+      received().filter(({ method }) => method === "turn/start"),
+    ).toHaveLength(1);
+  });
+
+  test("no turn starts beside one of the main thread's own that goes on", async () => {
+    const { nextTurn, received } = await keptBy("own_turn_goes_on");
+    await waitFor(() => (interrupts(received()) === 1 ? true : undefined), {
+      description: "the interrupt of the thread's own turn",
+    });
+    expect(Result.isError(await nextTurn())).toBe(true);
+    expect(
+      received().filter(({ method }) => method === "turn/start"),
+    ).toHaveLength(1);
   });
 });
 

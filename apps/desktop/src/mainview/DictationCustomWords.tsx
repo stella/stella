@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { panic } from "better-result";
-import { useFormatter, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import {
   type DictationCustomWord,
@@ -14,6 +14,7 @@ import {
   MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
   MAX_TRANSCRIPTION_VOCABULARY_TERMS,
 } from "@stll/api-contract/transcription";
+import { withCleanup } from "@stll/concurrency/with-cleanup";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
@@ -70,7 +71,6 @@ export const DictationCustomWords = ({
   const [problem, setProblem] = useState<Problem | null>(null);
   const ids = settingsRowIds(ROW_ID);
   const formsId = useId();
-  const format = useFormatter();
   const chips = useRef<HTMLUListElement>(null);
   const full = words.length >= MAX_TRANSCRIPTION_VOCABULARY_TERMS;
   const edited = words.find(({ word }) => word === editing);
@@ -86,9 +86,13 @@ export const DictationCustomWords = ({
     }
     inFlight.current = true;
     setSaving(true);
-    const saved = await onChange(next);
-    inFlight.current = false;
-    setSaving(false);
+    const saved = await withCleanup(
+      async () => await onChange(next),
+      () => {
+        inFlight.current = false;
+        setSaving(false);
+      },
+    );
     setProblem(saved ? null : "failed");
     return saved ? "saved" : "failed";
   };
@@ -219,7 +223,7 @@ export const DictationCustomWords = ({
         </li>
       )}
       {words.length > 0 && (
-        <li className="flex flex-col gap-2 px-4 pb-3">
+        <li className="flex flex-col gap-2 px-4 py-3">
           <ul
             aria-label={t("group")}
             className="flex flex-wrap gap-1.5"
@@ -237,6 +241,11 @@ export const DictationCustomWords = ({
                     count: misheard.length,
                     word,
                   })}
+                  tooltip={
+                    misheard.length > 0
+                      ? t("misheard.chip", { count: misheard.length, word })
+                      : undefined
+                  }
                   className="min-w-0"
                   data-word-index={index}
                   onClick={() => {
@@ -244,15 +253,12 @@ export const DictationCustomWords = ({
                   }}
                   variant="ghost"
                 >
-                  <TruncatedText className="min-w-0">{word}</TruncatedText>
-                  {misheard.length > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="text-muted-foreground text-xs tabular-nums"
-                    >
-                      {format.number(misheard.length)}
-                    </span>
-                  )}
+                  <TruncatedText
+                    className="min-w-0"
+                    hint={misheard.length === 0}
+                  >
+                    {word}
+                  </TruncatedText>
                 </Button>
                 <Button
                   aria-label={t("remove", { word })}

@@ -109,6 +109,7 @@ const SCRIPT_READ_AREA = {
   preview_case_law_results: "caseLaw",
   search_guidance: "other",
   remember: "other",
+  suggest_changes: "other",
   search_memory: "other",
   search_library: "other",
   read_library_section: "other",

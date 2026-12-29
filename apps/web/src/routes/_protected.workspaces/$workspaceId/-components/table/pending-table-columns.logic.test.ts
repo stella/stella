@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { getInternalColId } from "@/components/workspaces/internal-ids.logic";
-import {
-  ADD_PROPERTY_COLUMN_SIZE,
-  PROPERTY_COLUMN_SIZE,
-} from "@/components/workspaces/table/table-schema";
+import { PROPERTY_COLUMN_SIZE } from "@/components/workspaces/table/table-schema";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { workspaceTableSchema } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-table-schema";
@@ -47,7 +44,6 @@ const view = (layout: Partial<TableLayout> = {}): WorkspaceView<"table"> => ({
 
 const properties = [property("a"), property("b"), property("c")];
 const select = getInternalColId("select");
-const addProperty = getInternalColId("add-property");
 const ids = (grid: ReturnType<typeof pendingTableGrid>) =>
   grid.renderColumns.map((column) => column.id);
 
@@ -69,11 +65,8 @@ describe("a loading table's columns", () => {
         documents: "",
       },
     });
-    const schemaIds = schema.columns
-      .map((column) => column.id)
-      .filter((id) => id !== addProperty);
-    expect(ids(grid)).toEqual(schemaIds);
-    expect(grid.addPropertyColumn?.id).toBe(addProperty);
+    expect(ids(grid)).toEqual(schema.columns.map((column) => column.id));
+    expect(grid.addPropertyColumn).toBeNull();
     expect(
       grid.renderColumns.find((column) => column.id === "b")?.getSize(),
     ).toBe(PROPERTY_COLUMN_SIZE);
@@ -106,6 +99,28 @@ describe("a loading table's columns", () => {
     expect(ids(grid).slice(0, 4)).toEqual([select, "c", "a", "b"]);
   });
 
+  test("ignore repeated, hidden and removed ids when replaying the view", () => {
+    const a = toSafeId<"property">("a");
+    const b = toSafeId<"property">("b");
+    const c = toSafeId<"property">("c");
+    const removed = toSafeId<"property">("removed");
+    const hiddenProperties = [b];
+    const expected = pendingTableGrid({
+      properties,
+      view: view({ hiddenProperties, columnPinning: [c] }),
+    });
+    const grid = pendingTableGrid({
+      properties,
+      view: view({
+        hiddenProperties,
+        columnPinning: [removed, c, c, b],
+        columnOrder: [b, c, removed, a, c, a],
+      }),
+    });
+    expect(ids(grid)).toEqual(ids(expected));
+    expect(grid.tableWidth).toBe(expected.tableWidth);
+  });
+
   test("dock the selection and the pinned columns at the start, offset by the ones before", () => {
     const grid = pendingTableGrid({
       properties,
@@ -122,14 +137,12 @@ describe("a loading table's columns", () => {
     expect(third?.getIsPinned()).toBe(false);
   });
 
-  test("lay the grid out as the loaded table does: widths, the filler, the add-property column", () => {
+  test("lay the grid out as the loaded table does: widths, then the filler", () => {
     const grid = pendingTableGrid({ properties, view: view() });
     const widths = grid.renderColumns
       .map((column) => `${String(column.getSize())}px`)
       .join(" ");
-    expect(grid.templateColumns).toBe(
-      `${widths} minmax(0, 1fr) ${String(ADD_PROPERTY_COLUMN_SIZE)}px`,
-    );
+    expect(grid.templateColumns).toBe(`${widths} minmax(0, 1fr)`);
   });
 });
 

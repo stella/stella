@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -37,8 +37,8 @@ const buildHoldTarget = (
 ): HoldTarget => holdTargetBuilders[kind]();
 
 describe("legal hold target predicate properties", () => {
-  test("file-set targets always parameterize object keys and empty sets compile to false", () => {
-    assertProperty(
+  test("file-set targets always parameterize object keys and empty sets compile to false", async () => {
+    await assertProperty(
       "file-set targets always parameterize object keys and empty sets compile to false",
       fc.property(fc.array(objectKeyArb, { maxLength: 8 }), (objectKeys) => {
         const target: HoldTarget = { type: "files", objectKeys };
@@ -56,8 +56,8 @@ describe("legal hold target predicate properties", () => {
     );
   });
 
-  test("single-entity and matter targets always emit parameterized SQL without literal id interpolation", () => {
-    assertProperty(
+  test("single-entity and matter targets always emit parameterized SQL without literal id interpolation", async () => {
+    await assertProperty(
       "single-entity and matter targets always emit parameterized SQL without literal id interpolation",
       fc.property(
         fc.constantFrom<

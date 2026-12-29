@@ -60,6 +60,7 @@ const state = createTestState({ file: import.meta.path, config: {} });
 
 describe("vite config", () => {
   test("keeps route recovery components in the entry graph", () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the plugin keeps its options to itself, and only a full build shows the split
     const source = readFileSync(
       path.resolve(import.meta.dirname, "vite.config.ts"),
       "utf-8",
@@ -240,6 +241,7 @@ describe("vite config", () => {
   });
 
   test("prebundles every folio locale catalog the i18n store loads", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- a census of the catalogues the store imports on demand
     const storeSource = readFileSync(I18N_STORE_PATH, "utf-8");
     const catalogImports = Array.from(
       storeSource.matchAll(FOLIO_CATALOG_IMPORT),

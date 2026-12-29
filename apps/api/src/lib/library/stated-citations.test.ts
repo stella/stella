@@ -1,7 +1,7 @@
 /** Every act, decision and book here is invented. */
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createStatutePath } from "@stll/api-contract/statute-route";
 import { assertProperty } from "@stll/property-testing";
@@ -325,7 +325,7 @@ const place = fc.constantFrom(
 test("library.stated-citations.kept", async () => {
   await assertProperty(
     "library.stated-citations.kept",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.record({ label, address, place }), {
         minLength: 1,
         maxLength: 8,

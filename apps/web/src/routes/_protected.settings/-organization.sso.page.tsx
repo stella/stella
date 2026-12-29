@@ -1,14 +1,22 @@
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { DottedDetail } from "@stll/ui/dotted-detail";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { fetchOrgSsoSettings } from "@/features/sso/sso-api";
+import {
+  orgSsoSettingsOptions,
+  SSO_SETTINGS_QUERY_KEY,
+} from "@/features/sso/sso-api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+import {
+  hasSsoProvider,
+  ssoStatusKey,
+} from "@/routes/_protected.settings/-components/settings-availability.logic";
 import {
   AutoConnectSection,
   useAutoConnectSettingsQuery,
@@ -17,10 +25,6 @@ import { SsoActive } from "@/routes/_protected.settings/organization/-components
 import { SsoOverview } from "@/routes/_protected.settings/organization/-components/sso/sso-overview";
 import { SsoProviderPicker } from "@/routes/_protected.settings/organization/-components/sso/sso-provider-picker";
 import { SsoSetupWizard } from "@/routes/_protected.settings/organization/-components/sso/sso-setup-wizard";
-import {
-  SSO_SETTINGS_QUERY_KEY,
-  SsoOrganizationLine,
-} from "@/routes/_protected.settings/organization/-components/sso/sso-shared";
 
 import {
   OrganizationSsoPageShell,
@@ -36,19 +40,12 @@ const ssoRoute = getRouteApi("/_protected/settings/organization/sso");
  */
 export const OrganizationSsoPage = () => {
   const queryClient = useQueryClient();
+  const t = useTranslations();
   const search = ssoRoute.useSearch({
     select: ({ connection, setup, step }) => ({ connection, setup, step }),
   });
 
-  const settingsQuery = useQuery(
-    resourceQueryOptions(
-      queryOptions({
-        queryKey: SSO_SETTINGS_QUERY_KEY,
-        queryFn: async ({ signal }) => await fetchOrgSsoSettings(signal),
-      }),
-      { type: "independent" },
-    ),
-  );
+  const settingsQuery = useQuery(orgSsoSettingsOptions());
 
   // Started beside the SSO settings read rather than once they arrive, so
   // the auto-connect section costs no extra network round.
@@ -107,14 +104,33 @@ export const OrganizationSsoPage = () => {
     );
   }
 
+  const status = t(ssoStatusKey(settings));
   return (
     <OrganizationSsoPageShell
-      organization={<SsoOrganizationLine organizationName={organizationName} />}
+      organization={
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          {organizationName === undefined ? (
+            <SsoOrganizationLinePending />
+          ) : (
+            <DottedDetail
+              title={organizationName}
+              detail={t("settings.organization.sso.intro")}
+            >
+              <bdi>{organizationName}</bdi>
+            </DottedDetail>
+          )}
+          <span className="text-muted-foreground">{status}</span>
+        </div>
+      }
     >
-      {settings.providers.length === 0 ? (
-        <SsoOverview domains={settings.domains} onChanged={invalidate} />
-      ) : (
+      {hasSsoProvider(settings) ? (
         <SsoActive onChanged={invalidate} settings={settings} />
+      ) : (
+        <SsoOverview
+          domains={settings.domains}
+          domainsTruncated={settings.truncatedLists.includes("domains")}
+          onChanged={invalidate}
+        />
       )}
       <AutoConnectSection settingsQuery={autoConnectQuery} />
     </OrganizationSsoPageShell>

@@ -29,6 +29,7 @@ import { CASE_LAW_REPLAY_PENDING_INDEX } from "@/api/db/case-law-parsed-input-st
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisions,
   caseLawIngestionFailureEvidence,
   caseLawReplayAuditEvents,
@@ -71,7 +72,6 @@ import {
   type ReplayRowReport,
   selectScopeEnd,
 } from "@/api/handlers/case-law/ingestion/replay";
-import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -85,6 +85,7 @@ import {
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 import {
   buildCaseLawReplayCompactionQuery,
   lockCaseLawReplayDailyBudget,
@@ -428,19 +429,29 @@ if (!databaseUrl || !enabled) {
         batches: await db
           .select()
           .from(caseLawReplayBatches)
-          .where(eq(caseLawReplayBatches.sourceId, source.id)),
+          .where(eq(caseLawReplayBatches.sourceId, source.id))
+          .orderBy(caseLawReplayBatches.id),
         audit: await db
           .select()
           .from(caseLawReplayAuditEvents)
-          .where(eq(caseLawReplayAuditEvents.sourceId, source.id)),
+          .where(eq(caseLawReplayAuditEvents.sourceId, source.id))
+          .orderBy(caseLawReplayAuditEvents.id),
         daily: await db
           .select()
           .from(caseLawReplayDailyRows)
-          .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
+          .where(eq(caseLawReplayDailyRows.sourceId, source.id))
+          .orderBy(
+            caseLawReplayDailyRows.batchId,
+            caseLawReplayDailyRows.budgetDay,
+          ),
         receipts: await db
           .select()
           .from(caseLawReplayBlocked)
-          .where(eq(caseLawReplayBlocked.sourceId, source.id)),
+          .where(eq(caseLawReplayBlocked.sourceId, source.id))
+          .orderBy(
+            caseLawReplayBlocked.decisionId,
+            caseLawReplayBlocked.parserVersionTo,
+          ),
         progress: await db
           .select()
           .from(caseLawReplaySourceProgress)
@@ -448,7 +459,8 @@ if (!databaseUrl || !enabled) {
         decisions: await db
           .select()
           .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.sourceId, source.id)),
+          .where(eq(caseLawDecisions.sourceId, source.id))
+          .orderBy(caseLawDecisions.id),
         checkpoint: await db
           .select()
           .from(databaseBackfillStates)
@@ -1482,10 +1494,12 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplaySourceProgress)
           .where(eq(caseLawReplaySourceProgress.sourceId, source.id))
       ).at(0);
-      expect(progress).toMatchObject({
-        ticksWithoutProgress: 0,
-        lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
-      });
+      expect(progress).toEqual(
+        expect.objectContaining({
+          ticksWithoutProgress: 0,
+          lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
+        }),
+      );
       expect(await store.reserveBatch(source, "2026-10-01", verdict())).toEqual(
         {
           type: "budget-exhausted",
@@ -3091,17 +3105,19 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplayBatches)
           .where(eq(caseLawReplayBatches.id, first.batch.id))
       ).at(0);
-      expect(failed).toMatchObject({
-        status: "retry-exhausted",
-        attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
-        readmissions: 0,
-        failed: 1,
-        failureCode: "adapter-exception",
-        failureMessageClass: "adapter",
-        retryAt: new Date(
-          currentTime + BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs,
-        ),
-      });
+      expect(failed).toEqual(
+        expect.objectContaining({
+          status: "retry-exhausted",
+          attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
+          readmissions: 0,
+          failed: 1,
+          failureCode: "adapter-exception",
+          failureMessageClass: "adapter",
+          retryAt: new Date(
+            currentTime + BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs,
+          ),
+        }),
+      );
       expect(await store.pendingBatch(source, "2026-10-01")).toEqual({
         type: "empty",
       });
@@ -3181,16 +3197,18 @@ if (!databaseUrl || !enabled) {
             .from(caseLawReplayBatches)
             .where(eq(caseLawReplayBatches.id, first.batch.id))
         ).at(0);
-        expect(exhausted).toMatchObject({
-          status: terminal ? "retry-terminal" : "retry-exhausted",
-          attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
-          readmissions,
-          failed: 1,
-          failureCode: "unexpected",
-          retryAt: terminal
-            ? null
-            : new Date(time + BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs),
-        });
+        expect(exhausted).toEqual(
+          expect.objectContaining({
+            status: terminal ? "retry-terminal" : "retry-exhausted",
+            attempts: BACKGROUND_REPLAY_LIMITS.maxRowAttempts,
+            readmissions,
+            failed: 1,
+            failureCode: "unexpected",
+            retryAt: terminal
+              ? null
+              : new Date(time + BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs),
+          }),
+        );
         expect(await store.pickUpBatch(activeBatch)).toBe("waiting");
         expect(
           await db
@@ -3534,10 +3552,12 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplaySourceProgress)
           .where(eq(caseLawReplaySourceProgress.sourceId, source.id))
       ).at(0);
-      expect(progress).toMatchObject({
-        ticksWithoutProgress: 0,
-        lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
-      });
+      expect(progress).toEqual(
+        expect.objectContaining({
+          ticksWithoutProgress: 0,
+          lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
+        }),
+      );
     });
 
     test("a shared rule bump resumes a dry-run cursor and readmits an older rejected receipt", async () => {
@@ -4455,12 +4475,12 @@ if (!databaseUrl || !enabled) {
           })
         )?.ticksWithoutProgress,
       ).toBe(3);
-      expect(
-        await restarted.recordTick({ ...report, applied: 1 }),
-      ).toMatchObject({
-        ticksWithoutProgress: 0,
-        lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
-      });
+      expect(await restarted.recordTick({ ...report, applied: 1 })).toEqual(
+        expect.objectContaining({
+          ticksWithoutProgress: 0,
+          lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
+        }),
+      );
     });
     test("held source selection performs no decision scan even while the corpus table is locked", async () => {
       const { source } = await fixture(10);
@@ -4660,6 +4680,7 @@ if (!databaseUrl || !enabled) {
       const end = toSafeId<"caseLawDecision">(
         "ffffffff-ffff-4fff-bfff-ffffffffffff",
       );
+      const rollback = new TypeError("restore synthetic plan statistics");
       const rolledBack = await Result.tryPromise(
         async () =>
           await db.transaction(async (tx) => {
@@ -4669,12 +4690,13 @@ if (!databaseUrl || !enabled) {
               sql.raw(`CREATE ROLE ${ownerRole} NOLOGIN NOSUPERUSER NOBYPASSRLS;
               GRANT ${ownerRole} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
               GRANT SELECT ON public.case_law_sources, public.case_law_decisions, public.case_law_replay_batches, public.case_law_replay_blocked TO ${ownerRole};
-              GRANT SELECT ON public.case_law_ingestion_failure_evidence TO ${ownerRole};
+              GRANT SELECT ON public.case_law_ingestion_failure_evidence, public.case_law_decision_aliases TO ${ownerRole};
               CREATE SCHEMA ${fixtureSchema} AUTHORIZATION ${ownerRole};
               SET LOCAL ROLE ${ownerRole};
               SET LOCAL search_path TO ${fixtureSchema}, public;
               CREATE TABLE case_law_sources (LIKE public.case_law_sources INCLUDING ALL);
               CREATE TABLE case_law_decisions (LIKE public.case_law_decisions INCLUDING ALL);
+              CREATE TABLE case_law_decision_aliases (LIKE public.case_law_decision_aliases INCLUDING ALL);
               CREATE TABLE case_law_replay_batches (LIKE public.case_law_replay_batches INCLUDING ALL);
               CREATE TABLE case_law_replay_blocked (LIKE public.case_law_replay_blocked INCLUDING ALL);
               CREATE TABLE case_law_ingestion_failure_evidence (LIKE public.case_law_ingestion_failure_evidence INCLUDING ALL);
@@ -4710,6 +4732,19 @@ if (!databaseUrl || !enabled) {
               sql`CREATE INDEX IF NOT EXISTS case_law_decisions_replay_walk_idx ON case_law_decisions (source_id, id, parser_version) WHERE redacted_at IS NULL AND source_raw_s3_key IS NOT NULL`,
             );
             await tx.execute(sql`ANALYZE case_law_decisions`);
+            await tx.execute(sql`INSERT INTO case_law_decision_aliases
+              (retired_decision_id, canonical_decision_id, pair_kind)
+              SELECT id, ${fixtureIds.at(0) ?? panic("Missing replay fixture")}, ${CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin} FROM case_law_decisions
+              WHERE case_number LIKE 'plan-%'`);
+            await tx.execute(sql`ANALYZE case_law_decision_aliases`);
+            await scaleTableToProfile(tx, "case_law_decision_aliases", {
+              tables: {
+                case_law_decision_aliases:
+                  SYNTHETIC_SCALE_PROFILE.tables.case_law_decisions,
+              },
+              attributes: [],
+              scaleRelationPages: true,
+            });
             await tx.execute(sql`ANALYZE case_law_replay_blocked`);
             await scaleTableToProfile(tx, "case_law_replay_blocked", {
               tables: {
@@ -4779,7 +4814,15 @@ if (!databaseUrl || !enabled) {
                     sql`EXPLAIN (FORMAT JSON) ${query.getSQL()}`,
                   ),
                 );
-                const decisions = scanOccurrences(root).filter(
+                const scans = scanOccurrences(root);
+                const aliases = scans.filter(
+                  ({ relation }) => relation === "case_law_decision_aliases",
+                );
+                expect(aliases.length).toBeGreaterThan(0);
+                for (const alias of aliases) {
+                  expect(alias.index).toBe("case_law_decision_aliases_pkey");
+                }
+                const decisions = scans.filter(
                   ({ relation }) => relation === "case_law_decisions",
                 );
                 expect(decisions.length).toBeGreaterThan(0);
@@ -4799,7 +4842,7 @@ if (!databaseUrl || !enabled) {
                     ),
                   ]),
                 );
-                const blocked = scanOccurrences(root).filter(
+                const blocked = scans.filter(
                   ({ relation }) => relation === "case_law_replay_blocked",
                 );
                 expect(blocked.length).toBeGreaterThan(0);
@@ -4814,15 +4857,15 @@ if (!databaseUrl || !enabled) {
                 expect(cost).toBeLessThan(10_000);
               }
             }
-            throw new TypeError("restore synthetic plan statistics");
+            throw rollback;
           }),
       );
       expect(Result.isError(rolledBack)).toBe(true);
       if (Result.isError(rolledBack)) {
         const cause = rejectionCause(rolledBack.error);
-        expect(
-          cause instanceof Error ? cause.message : JSON.stringify(cause),
-        ).toContain("restore synthetic plan statistics");
+        if (cause !== rollback) {
+          throw cause;
+        }
       }
     });
   });

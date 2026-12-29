@@ -58,6 +58,7 @@ jobs:
             // their generated files are code compiled from upstream sources.
             const upstreamPinPaths = [
               /^packages\/deadlines\/data\/holidays\/(?:holidays\.tsv|provenance\.json)$/u,
+              /^packages\/deadlines\/scripts\/export-holidays\.py\.lock$/u,
               /^packages\/deadlines\/src\/holidays\.generated\.ts$/u,
               /^packages\/api-contract\/data\/us-courts\/(?:courts-db-locations\.tsv|courts-db\.LICENSE|provenance\.json)$/u,
               /^packages\/api-contract\/src\/us-(?:courts|abbreviated-courts)\.generated\.ts$/u,
@@ -113,7 +114,7 @@ jobs:
       - name: Mint merge token
         if: steps.refresh.outputs.number != ''
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.PROVENANCE_APP_ID }}
           private-key: ${{ secrets.PROVENANCE_APP_PRIVATE_KEY }}

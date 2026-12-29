@@ -19,6 +19,7 @@ const ROUTE_VERBS = [
   "create",
   "delete",
   "describe",
+  "edit",
   "fetch",
   "fill",
   "get",
@@ -795,6 +796,13 @@ export const TOOL_ROUTES = {
       intent: { verb: "save", entity: "memory", selector: "none" },
       request: "Remember that I want memos to open with a short conclusion.",
       loser: "search_memory",
+    },
+  ],
+  suggest_changes: [
+    {
+      intent: { verb: "edit", entity: "document", selector: "none" },
+      request: "Change the notice period in the contract I have open.",
+      loser: "save_document",
     },
   ],
   search_memory: [

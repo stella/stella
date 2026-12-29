@@ -3,6 +3,7 @@ import type { StreamChunk } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
 import { harnessSessionId } from "@stll/agent-engine";
+import { CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT } from "@stll/api-contract/chat-local-run-document-call";
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-question";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
@@ -19,6 +20,7 @@ import {
   isAsk,
   localSource,
   REQUEST_ID,
+  RUNNER_RUN_ID,
 } from "@/api/tests/helpers/fake-local-computer";
 
 const toolCall = {
@@ -148,7 +150,99 @@ const requestStatesOf = (chunks: ReturnType<typeof timeless>[]) =>
       ).map(({ status }) => status),
     );
 
+const isDocumentCall = (chunk: ReturnType<typeof timeless>) =>
+  chunk.type === EventType.CUSTOM &&
+  "name" in chunk &&
+  chunk.name === CHAT_LOCAL_RUN_DOCUMENT_CALL_EVENT;
+
+const OPEN_DOCUMENT = {
+  workspaceId: "018f0000-0000-7000-8000-000000000001",
+  entityId: "018f0000-0000-7000-8000-000000000002",
+  fileFieldId: "018f0000-0000-7000-8000-000000000003",
+};
+
+/** Read until the run asked for both changes and the page heard of each. */
+const documentCallsHeard = async (
+  computer: ReturnType<typeof createComputer>,
+  source: AsyncIterable<StreamChunk>,
+) => {
+  const heard: ReturnType<typeof timeless>[] = [];
+  computer.askForChange("call-1");
+  for await (const chunk of source) {
+    const read = timeless(chunk);
+    if (!isDocumentCall(read)) {
+      continue;
+    }
+    heard.push(read);
+    if (heard.length === 1) {
+      computer.askForChange("call-2");
+    } else {
+      computer.finish();
+    }
+  }
+  return heard;
+};
+
+describe("a change the run asks for in its open document", () => {
+  test.each(["started", "adopted"] as const)(
+    "is told to the page once, by its id alone, in a read that %s the run",
+    async (kind) => {
+      const computer = createComputer();
+      computer.bindDocument(OPEN_DOCUMENT);
+      const source = kind === "started" ? localSource : adoptedSource;
+      const heard = await documentCallsHeard(
+        computer,
+        source(computer)(new AbortController().signal),
+      );
+      expect(heard).toMatchObject(
+        ["call-1", "call-2"].map((callId) => ({
+          value: { callId, document: OPEN_DOCUMENT },
+        })),
+      );
+      expect(heard).toHaveLength(2);
+    },
+  );
+});
+
 describe("a local turn another task adopted", () => {
+  test.each(["started", "adopted"] as const)(
+    "reports only completed answers under the durable identity of a %s run",
+    async (kind) => {
+      for (const outcome of [
+        "completed",
+        "cancelled",
+        "failed",
+        "without_chunk",
+      ] as const) {
+        const computer = createComputer();
+        const chunks = outcome === "without_chunk" ? [] : await turnChunks();
+        computer.events(
+          chunks.map((chunk) =>
+            outcome === "cancelled" && chunk.type === EventType.RUN_FINISHED
+              ? { ...chunk, outcome: { type: "cancelled" as const } }
+              : chunk,
+          ),
+        );
+        computer.finish(outcome === "failed" ? "failed" : "completed");
+        if (kind === "adopted") {
+          computer.releaseAt(0);
+        }
+        const ids: string[] = [];
+        const source = kind === "started" ? localSource : adoptedSource;
+        await readAll(
+          source(computer, (id) => {
+            ids.push(id);
+          })(new AbortController().signal),
+        );
+        expect(ids).toEqual(
+          outcome === "cancelled" || outcome === "failed"
+            ? []
+            : [RUNNER_RUN_ID],
+        );
+      }
+    },
+  );
+
   test("reads on as the uninterrupted read would, from every cut", async () => {
     const chunks = await turnChunks();
     const whole = await uninterruptedRead(chunks);

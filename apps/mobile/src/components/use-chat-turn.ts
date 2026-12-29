@@ -16,6 +16,7 @@ import {
   CHAT_TURN_STEERING_EVENT,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
+import type { ChatThreadSeat } from "@stll/api-contract/chat-thread-seat";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
 import { useChanged } from "@/components/changes";
@@ -44,6 +45,13 @@ import type {
   PendingInput,
   RequestAnswerDelivery,
 } from "@/state/chat-pending-input";
+import {
+  type ChatPlace,
+  isShownStale,
+  type MessagePlace,
+  queuedShownPlace,
+  sendToPlace,
+} from "@/state/chat-place";
 import { queueChatMessage, queuesInstead } from "@/state/chat-queue";
 import type { QueuedChatItem } from "@/state/chat-queue";
 import { createTurnRecovery } from "@/state/chat-recovery";
@@ -116,9 +124,12 @@ type Connection = {
   readonly controller: AbortController;
   turnId: string | undefined;
   readonly recovery: ReturnType<typeof createTurnRecovery>;
-  /** Stop was pressed before the server named the turn: it stops the turn
-   *  once named, as the web does. */
-  stopRequested: boolean;
+  /**
+   * A Stop pressed: `deferred` before the server named the turn, which it
+   * stops once named, as the web does, or `sent`. One the server did not take
+   * is `none` again.
+   */
+  stop: "none" | "deferred" | "sent";
 };
 
 type AnswerCallbacks = {
@@ -153,7 +164,8 @@ const showFailureOf =
     setSendError(refusal);
     // What may have arrived is looked for in both the thread and its queue,
     // which are read again so a message already queued settles in the ledger.
-    if (failure.undelivered !== "not_sent") {
+    // A thread that changed since it was shown is read again to be shown.
+    if (failure.undelivered !== "not_sent" || isShownStale(failure)) {
       void onSettled();
       changed("chatQueues");
     }
@@ -168,7 +180,7 @@ const newConnection = (turnId: string | undefined): Connection => {
     controller,
     turnId,
     recovery: createTurnRecovery(controller.signal),
-    stopRequested: false,
+    stop: "none",
   };
 };
 
@@ -182,6 +194,55 @@ const signsOutOn =
     end();
     return true;
   };
+
+const notifyQueuedSend = (
+  onDraftAccepted: () => void,
+  changed: ReturnType<typeof useChanged>,
+) => {
+  onDraftAccepted();
+  changed("chatQueues");
+  changed("chats");
+};
+
+/** Tells the open stream's recovery when the app or the network returns. */
+const watchReturns = (
+  recovery: () => ReturnType<typeof createTurnRecovery> | undefined,
+) => {
+  const subscription = AppState.addEventListener("change", (state) => {
+    recovery()?.appStateChanged(state);
+  });
+  const network = watchNetwork((online) => {
+    if (online && AppState.currentState === "active") {
+      recovery()?.online();
+    }
+  });
+  return () => {
+    subscription.remove();
+    network?.remove();
+  };
+};
+
+/** Where the thread runs, and what to do when that was not read. */
+type ShownPlace = {
+  onStartUnread: () => void;
+  place: ChatPlace;
+};
+
+/** Sends to the place the thread shows; to none while that was not read. */
+const sendingTo =
+  <TSent>(
+    { onStartUnread, place }: ShownPlace,
+    { signal }: AbortController,
+    send: (named: MessagePlace) => Promise<Result<TSent, StreamBreak>>,
+    onLeft: () => void = () => undefined,
+  ) =>
+  async (): Promise<Result<TSent, StreamBreak>> =>
+    (
+      await sendToPlace(
+        { onLeft, onUnread: onStartUnread, place, signal },
+        send,
+      )
+    ).mapError((failure) => ({ lastEventId: undefined, ...failure }));
 
 /**
  * One thread's turn: sending a message and streaming the answer, stopping
@@ -201,6 +262,9 @@ export const useChatTurn = ({
   matterId,
   onDraftAccepted,
   onSettled,
+  onStartUnread,
+  place,
+  seat,
   source,
   threadId,
 }: {
@@ -214,6 +278,12 @@ export const useChatTurn = ({
   matterId: string | undefined;
   onDraftAccepted: () => void;
   onSettled: () => Promise<boolean>;
+  /** A message was held back: where its chat starts is to be read again. */
+  onStartUnread: () => void;
+  /** Where the thread's next message runs, as it says above the box. */
+  place: ChatPlace;
+  /** Whether the thread is the member's own, or a colleague's they work in. */
+  seat: ChatThreadSeat["type"];
   source: AccessTokenSource;
   threadId: string;
 }) => {
@@ -221,6 +291,7 @@ export const useChatTurn = ({
   const changed = useChanged();
   // What every request about this thread names.
   const thread = { matterId, source, threadId };
+  const shownPlace = { onStartUnread, place };
   const turn = useLiveTurn(activeTurnId, activeTurnSteering);
   const { connection } = turn;
   const [sendError, setSendError] = useState<SendRefusal>();
@@ -237,8 +308,10 @@ export const useChatTurn = ({
   const { enqueue, queue } = useTurnQueue({
     anonymized,
     commands,
+    seat,
     setSendError,
     showFailure,
+    shownPlace,
     signedOut,
     thread,
   });
@@ -262,25 +335,37 @@ export const useChatTurn = ({
     );
     start(
       opened,
-      async () =>
-        await sendChatMessage({
-          ...thread,
-          ...draft,
-          anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
-          commands,
-          fetch: streamingFetch,
-          newMessageId: messageId,
-          onEvent: turn.applyEvent,
-          onMessageId: (named) => {
-            turn.nameQuestion(opened, named);
-          },
-          onTurn: (accepted) => {
-            accept(opened, accepted);
-            onDraftAccepted();
-          },
-          runId: randomUUID(),
-          signal: opened.controller.signal,
-        }),
+      sendingTo(
+        shownPlace,
+        opened.controller,
+        async (names) =>
+          await sendChatMessage({
+            ...thread,
+            ...draft,
+            anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
+            commands,
+            fetch: streamingFetch,
+            newMessageId: messageId,
+            onEvent: turn.applyEvent,
+            onMessageId: (named) => {
+              turn.nameQuestion(opened, named);
+            },
+            onQueued: () => {
+              notifyQueuedSend(onDraftAccepted, changed);
+            },
+            onTurn: (accepted) => {
+              accept(opened, accepted);
+              onDraftAccepted();
+            },
+            runId: randomUUID(),
+            ...names,
+            signal: opened.controller.signal,
+          }),
+        // Nothing reached the server, and the box that took the draft is gone.
+        () => {
+          onRefused("failed");
+        },
+      ),
       (failure) => {
         // A turn runs or waits, or messages wait ahead: the server starts
         // nothing and the message waits in the queue.
@@ -354,15 +439,15 @@ export const useChatTurn = ({
     return true;
   };
 
-  const regenerate = regenerateOf({
+  const again = {
     accept,
     anonymized,
     setSendError,
-    showFailure,
+    shownPlace,
     start,
     thread,
     turn,
-  });
+  };
 
   /**
    * Follows a turn the server is running that this phone did not start,
@@ -380,32 +465,15 @@ export const useChatTurn = ({
   const answerRequest = requestAnswerOf({ signedOut, thread, turn });
 
   const stop = () => {
-    stopTurn({ signedOut, thread, turn });
+    const opened = turn.beginStop();
+    // The connection knows the turn's name before the screen renders it.
+    const turnId = opened?.turnId ?? turn.turnId;
+    if (turnId !== undefined) {
+      stopTurn({ opened, signedOut, thread, turnId });
+    }
   };
 
-  const joinActiveTurn = useLatestCallback(() => {
-    if (activeTurnId === null) {
-      return;
-    }
-    void rejoin(turn.join(activeTurnId));
-  });
-
-  useMountEffect(() => {
-    joinActiveTurn();
-    const subscription = AppState.addEventListener("change", (state) => {
-      connection.current?.recovery.appStateChanged(state);
-    });
-    const network = watchNetwork((online) => {
-      if (online && AppState.currentState === "active") {
-        connection.current?.recovery.online();
-      }
-    });
-    return () => {
-      subscription.remove();
-      network?.remove();
-      connection.current?.controller.abort();
-    };
-  });
+  useOpenThread({ activeTurnId, rejoin, turn });
 
   return {
     answer,
@@ -415,11 +483,11 @@ export const useChatTurn = ({
     busy: turn.busy,
     // Before the server names the turn too: the stop then waits for it.
     canStop: turn.turnId !== undefined || turn.busy,
-    edit: turnEdit({ accept, anonymized, setSendError, start, thread, turn }),
+    edit: turnEdit(again),
     follow,
     live: turn.live,
     queue,
-    regenerate,
+    regenerate: regenerateOf({ ...again, showFailure }),
     send,
     sendError,
     steering: turn.steering,
@@ -428,6 +496,32 @@ export const useChatTurn = ({
     stop,
   };
 };
+
+type OpenThreadOptions = {
+  activeTurnId: string | null;
+  rejoin: ReturnType<typeof turnStreams>["rejoin"];
+  turn: ReturnType<typeof useLiveTurn>;
+};
+
+/** Joins the turn the thread opened with, and ends its stream on leaving. */
+function useOpenThread({ activeTurnId, rejoin, turn }: OpenThreadOptions) {
+  const { connection } = turn;
+  const joinActiveTurn = useLatestCallback(() => {
+    if (activeTurnId === null) {
+      return;
+    }
+    void rejoin(turn.join(activeTurnId));
+  });
+
+  useMountEffect(() => {
+    joinActiveTurn();
+    const unwatch = watchReturns(() => connection.current?.recovery);
+    return () => {
+      unwatch();
+      connection.current?.controller.abort();
+    };
+  });
+}
 
 /**
  * Answers the thread's latest message again once its answer failed, unless a
@@ -439,6 +533,7 @@ function regenerateOf({
   anonymized,
   setSendError,
   showFailure,
+  shownPlace,
   start,
   thread,
   turn,
@@ -448,6 +543,7 @@ function regenerateOf({
   anonymized: boolean;
   setSendError: (refusal: SendRefusal | undefined) => void;
   showFailure: ShowFailure;
+  shownPlace: ShownPlace;
   start: ReturnType<typeof turnStreams>["start"];
   thread: {
     matterId: string | undefined;
@@ -467,19 +563,24 @@ function regenerateOf({
     });
     start(
       opened,
-      async () =>
-        await regenerateChatTurn({
-          ...thread,
-          anonymized,
-          fetch: streamingFetch,
-          onEvent: turn.applyEvent,
-          onTurn: (accepted) => {
-            accept(opened, accepted);
-          },
-          retry,
-          runId: randomUUID(),
-          signal: opened.controller.signal,
-        }),
+      sendingTo(
+        shownPlace,
+        opened.controller,
+        async (named) =>
+          await regenerateChatTurn({
+            ...thread,
+            anonymized,
+            fetch: streamingFetch,
+            onEvent: turn.applyEvent,
+            onTurn: (accepted) => {
+              accept(opened, accepted);
+            },
+            retry,
+            runId: randomUUID(),
+            shownPlace: named.shownPlace,
+            signal: opened.controller.signal,
+          }),
+      ),
       (failure) => {
         showFailure(failure, false);
       },
@@ -490,29 +591,23 @@ function regenerateOf({
 
 /** Asks the server to stop the turn; its stream then ends with the answer stopped. */
 function stopTurn({
+  opened,
   signedOut,
   thread,
-  turn,
+  turnId,
 }: {
+  opened: Connection | null;
   signedOut: (error: ApiError) => boolean;
   thread: { source: AccessTokenSource; threadId: string };
-  turn: {
-    readonly turnId: string | undefined;
-    /** Keeps a stop pressed before the server named the turn for it. */
-    readonly deferStop?: (() => void) | undefined;
-  };
+  turnId: string;
 }) {
-  const { turnId } = turn;
-  if (turnId === undefined) {
-    // Not named yet: the request, or its retry after a lost response, is
-    // still on its way. The stop reaches the turn once it is named.
-    turn.deferStop?.();
-    return;
-  }
   void (async () => {
     const stopped = await cancelChatTurn({ ...thread, fetch, turnId });
     // Any other failure leaves the answer streaming, so Stop stays offered.
     if (Result.isError(stopped)) {
+      if (opened !== null) {
+        opened.stop = "none";
+      }
       signedOut(stopped.error);
     }
   })();
@@ -526,15 +621,19 @@ function stopTurn({
 function useTurnQueue({
   anonymized,
   commands,
+  seat,
   setSendError,
   showFailure,
+  shownPlace: { onStartUnread, place },
   signedOut,
   thread: { matterId, source, threadId },
 }: {
   anonymized: boolean;
   commands: ChatCommandLedger;
+  seat: ChatThreadSeat["type"];
   setSendError: (refusal: SendRefusal | undefined) => void;
   showFailure: ShowFailure;
+  shownPlace: ShownPlace;
   signedOut: (error: ApiError) => boolean;
   thread: {
     matterId: string | undefined;
@@ -545,8 +644,8 @@ function useTurnQueue({
   const changed = useChanged();
   /**
    * Queues the draft on the server: it is sent once the thread is free, after
-   * what is queued ahead of it. `onRefused` hands the draft back when the
-   * server did not queue it either.
+   * what is queued ahead of it, where the thread shows that it runs now.
+   * `onRefused` hands the draft back when the server did not queue it either.
    */
   const enqueue = async ({
     draft,
@@ -557,16 +656,27 @@ function useTurnQueue({
     mode: DraftSendMode;
     onRefused: ReturnDraft;
   }): Promise<QueuedChatItem | undefined> => {
-    const queued = await queueChatMessage({
-      ...draft,
-      anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
-      commands,
-      fetch,
-      matterId,
-      newMessageId: randomUUID(),
-      source,
-      threadId,
-    });
+    const queued = await sendToPlace(
+      {
+        // Leaving the thread takes back nothing that was queued.
+        onLeft: () => undefined,
+        onUnread: onStartUnread,
+        place,
+        signal: new AbortController().signal,
+      },
+      async (_named, shown) =>
+        await queueChatMessage({
+          ...draft,
+          anonymized: sendsAnonymized({ mode, threadAnonymized: anonymized }),
+          commands,
+          fetch,
+          matterId,
+          newMessageId: randomUUID(),
+          shownPlace: queuedShownPlace({ shown, seat }),
+          source,
+          threadId,
+        }),
+    );
     if (Result.isError(queued)) {
       if (!signedOut(queued.error.error)) {
         onRefused(showFailure(queued.error, draft.files.length > 0));
@@ -745,6 +855,7 @@ function turnEdit({
   accept,
   anonymized,
   setSendError,
+  shownPlace,
   start,
   thread,
   turn,
@@ -753,6 +864,7 @@ function turnEdit({
   accept: ReturnType<typeof turnStreams>["accept"];
   anonymized: boolean;
   setSendError: (refusal: SendRefusal | undefined) => void;
+  shownPlace: ShownPlace;
   start: ReturnType<typeof turnStreams>["start"];
   thread: {
     matterId: string | undefined;
@@ -781,21 +893,26 @@ function turnEdit({
     });
     start(
       opened,
-      async () =>
-        await editChatTurn({
-          ...thread,
-          anonymized,
-          fetch: streamingFetch,
-          messageId: question.id,
-          onEvent: turn.applyEvent,
-          onTurn: (accepted) => {
-            accept(opened, accepted);
-            onAccepted();
-          },
-          parts,
-          runId: randomUUID(),
-          signal: opened.controller.signal,
-        }),
+      sendingTo(
+        shownPlace,
+        opened.controller,
+        async (named) =>
+          await editChatTurn({
+            ...thread,
+            anonymized,
+            fetch: streamingFetch,
+            messageId: question.id,
+            onEvent: turn.applyEvent,
+            onTurn: (accepted) => {
+              accept(opened, accepted);
+              onAccepted();
+            },
+            parts,
+            runId: randomUUID(),
+            shownPlace: named.shownPlace,
+            signal: opened.controller.signal,
+          }),
+      ),
       onRefused,
     );
     return true;
@@ -842,6 +959,13 @@ function turnStreams({
     if (!current(opened)) {
       return;
     }
+    // The message waits in the thread's queue: no turn started, so there is
+    // no answer to rejoin or to call failed. It stays on screen, answerless,
+    // until the thread was read with it.
+    if (Result.isOk(read) && read.value.queued) {
+      await finish(opened, "finished");
+      return;
+    }
     // A broken stream still names the last event it delivered, so the
     // rejoin does not draw those events a second time.
     const { lastEventId } = Result.isOk(read) ? read.value : read.error;
@@ -873,6 +997,7 @@ function turnStreams({
       turnId: opened.turnId,
       lastEventId,
       onEvent: turn.applyEvent,
+      onUnheard: turn.unheard,
       active: () => AppState.currentState === "active",
       streaming: () => turn.answer.current.status === "streaming",
     });
@@ -892,8 +1017,9 @@ function turnStreams({
    *  it did reaches that turn now. */
   const accept = (opened: Connection, accepted: string) => {
     turn.accept(opened, accepted);
-    if (opened.stopRequested) {
-      stopTurn({ signedOut, thread, turn: { turnId: accepted } });
+    if (opened.stop === "deferred") {
+      opened.stop = "sent";
+      stopTurn({ opened, signedOut, thread, turnId: accepted });
     }
   };
 
@@ -992,7 +1118,14 @@ function useLiveTurn(
         );
         return;
       }
-      showAnswer(applyChatEvent(answer.current, event));
+      const next = applyChatEvent(answer.current, event);
+      const stopping = (connection.current?.stop ?? "none") !== "none";
+      // A silence already on its way when Stop was pressed does not come back.
+      showAnswer(
+        stopping && next.localRunSilent
+          ? { ...next, localRunSilent: false }
+          : next,
+      );
     },
     /**
      * The thread's page was read again: a turn whose start the server
@@ -1082,10 +1215,23 @@ function useLiveTurn(
       opened.turnId = accepted;
       setTurnId(accepted);
     },
-    deferStop: () => {
+    /** Stop was pressed: the connection whose turn it stops, once the server
+     *  has named the turn. */
+    beginStop: () => {
+      if (answer.current.localRunSilent) {
+        showAnswer({ ...answer.current, localRunSilent: false });
+      }
       const opened = connection.current;
-      if (opened !== null && opened.turnId === undefined) {
-        opened.stopRequested = true;
+      if (opened !== null) {
+        opened.stop = opened.turnId === undefined ? "deferred" : "sent";
+      }
+      return opened;
+    },
+    /** Nothing is heard of the run while the phone rejoins it:
+     *  the word that its silence is over may never come. */
+    unheard: () => {
+      if (answer.current.localRunSilent) {
+        showAnswer({ ...answer.current, localRunSilent: false });
       }
     },
     /** The turn is over, ending as `status` when the stream did not say. */

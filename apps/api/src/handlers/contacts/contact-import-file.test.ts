@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   CONTACT_IMPORT_CUSTOM_FIELD_DESTINATION,
@@ -487,17 +487,13 @@ describe("contact import document", () => {
     expect(same.at(1)?.issues.at(0)?.duplicateOfRowNumber).toBe(2);
   });
 
-  test("duplicate evidence is symmetric and name alone never blocks", () => {
+  test("duplicate evidence is symmetric and name alone never blocks", async () => {
     const candidate = fc.record({
       displayName: fc.constantFrom("John Smith", "Jane Doe", "Northwind"),
-      email: fc.option(fc.constantFrom("a@example.com", "b@example.com"), {
-        nil: undefined,
-      }),
-      registrationNumber: fc.option(fc.constantFrom("REG-1", "REG-2"), {
-        nil: undefined,
-      }),
+      email: fc.constantFrom(undefined, "a@example.com", "b@example.com"),
+      registrationNumber: fc.constantFrom(undefined, "REG-1", "REG-2"),
     });
-    assertProperty(
+    await assertProperty(
       "duplicate evidence is symmetric and name alone never blocks",
       fc.property(candidate, candidate, (left, right) => {
         const toRow = (value: typeof left, rowNumber: number) => ({
@@ -519,11 +515,26 @@ describe("contact import document", () => {
           kind: reverse.kind,
           by: "by" in reverse ? reverse.by : undefined,
         });
-        if (forward.kind === "possibleDuplicate") {
-          expect(forward.by).toBe("nameOnly");
+        const sharesIdentifier =
+          (left.email !== undefined && left.email === right.email) ||
+          (left.registrationNumber !== undefined &&
+            left.registrationNumber === right.registrationNumber);
+        if (!sharesIdentifier) {
+          expect(forward.kind).not.toBe("duplicate");
         }
       }),
     );
+    const namesake = {
+      contact: person("Northwind"),
+      issues: [],
+      warnings: [],
+    };
+    expect(
+      decideInFileDuplicate(
+        { ...namesake, rowNumber: 1 },
+        { ...namesake, rowNumber: 2 },
+      ),
+    ).toMatchObject({ kind: "possibleDuplicate", by: "nameOnly" });
   });
 
   test("rejects mapping one destination more than once", () => {

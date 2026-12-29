@@ -44,8 +44,8 @@ import type {
   McpCompatFetchSubject,
   McpEgressPlan,
   McpStructuredTextField,
-  McpToolResponse,
-  TypedMcpToolResponse,
+  WordedMcpToolResponse,
+  WordedTypedMcpToolResponse,
 } from "@/api/mcp/tool-types";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import {
@@ -87,7 +87,7 @@ const ANONYMIZED_FIELD_MISSING_FALLBACK = "[REDACTED]";
  * `projection-schema.ts`). That backstop belongs there, not here, because
  * this pipeline itself never hands output to a model.
  */
-type FinalizeToolEgressOptions<TResponse extends McpToolResponse> = {
+type FinalizeToolEgressOptions<TResponse extends WordedMcpToolResponse> = {
   context: AuthorizedMcpRequestContext;
   mode: McpMode;
   /** The tool's own policy; a caller that names none gets the strict one. */
@@ -107,7 +107,7 @@ type EgressDependencies = {
     typeof loadAnonymizationGazetteerEntriesByWorkspace | undefined;
 };
 
-const responsePayload = (response: McpToolResponse): unknown => {
+const responsePayload = (response: WordedMcpToolResponse): unknown => {
   if (!isMcpEgressPlan(response)) {
     switch (response.status) {
       case "success":
@@ -132,11 +132,11 @@ const responsePayload = (response: McpToolResponse): unknown => {
 };
 
 export function finalizeToolEgress<TData>(
-  options: FinalizeToolEgressOptions<TypedMcpToolResponse<TData>>,
+  options: FinalizeToolEgressOptions<WordedTypedMcpToolResponse<TData>>,
   dependencies?: EgressDependencies,
 ): Promise<InternalToolResult<TData>>;
 export function finalizeToolEgress(
-  options: FinalizeToolEgressOptions<McpToolResponse>,
+  options: FinalizeToolEgressOptions<WordedMcpToolResponse>,
   dependencies?: EgressDependencies,
 ): Promise<InternalToolResult>;
 export async function finalizeToolEgress(
@@ -147,7 +147,7 @@ export async function finalizeToolEgress(
     args = {},
     response,
     outputSchema,
-  }: FinalizeToolEgressOptions<McpToolResponse>,
+  }: FinalizeToolEgressOptions<WordedMcpToolResponse>,
   {
     anonymizeTextFields: anonymize = anonymizeTextFields,
     loadAnonymizationAllowlistCanonicalsByWorkspace:

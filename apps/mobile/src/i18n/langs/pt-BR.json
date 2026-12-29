@@ -38,13 +38,19 @@
     "statedInFile": "Conforme consta no arquivo"
   },
   "chat": {
+    "accountFailure": {
+      "billing": "{provider} informa um problema de faturamento. Confira os créditos e os dados de pagamento na conta do provedor e tente novamente.",
+      "key": "{provider} não aceita a chave de API. Substitua-a nas configurações de IA.",
+      "openAICompatible": "Servidor compatível com OpenAI",
+      "whereToChange": "Você pode alterar as configurações de IA na stella na web."
+    },
     "alreadyAnswered": "Isso já foi respondido.",
     "answerAwaitingInput": "Esta resposta precisa da sua ação.",
     "answerFailed": "Não foi possível concluir a resposta.",
     "answerSendFailed": "Não foi possível enviar sua resposta. Tente novamente.",
     "answerStopped": "Interrompido.",
     "answerWorking": "Trabalhando…",
-    "approvalAllowInConversation": "Permitir nesta conversa",
+    "approvalAllowInConversation": "Permitir neste chat",
     "approvalAllowOnce": "Permitir uma vez",
     "approvalAlwaysAllow": "Sempre permitir",
     "approvalBrowserNote": "Se permitida, a ação roda no navegador do seu computador, pela extensão da stella.",
@@ -54,6 +60,23 @@
     "attachment": "Anexo",
     "attachmentReading": "Preparando…",
     "attachmentUploading": "Enviando…",
+    "background": {
+      "running": "{count, plural, one {# tarefa em segundo plano em execução} other {# tarefas em segundo plano em execução} many {# tarefas em segundo plano em execução}}",
+      "stopFailed": "{count, plural, one {Não foi possível interromper # tarefa em segundo plano} other {Não foi possível interromper # tarefas em segundo plano} many {Não foi possível interromper # tarefas em segundo plano}}",
+      "stopping": "{count, plural, one {Interrompendo # tarefa em segundo plano…} other {Interrompendo # tarefas em segundo plano…} many {Interrompendo # tarefas em segundo plano…}}",
+      "undelivered": "Seu computador ficou offline antes de confirmar a interrupção. {count, plural, one {# tarefa em segundo plano ainda pode estar em execução nele.} other {# tarefas em segundo plano ainda podem estar em execução nele.} many {# tarefas em segundo plano ainda podem estar em execução nele.}}"
+    },
+    "comments": {
+      "cannotOpenYet": "{names}: ainda sem acesso a este chat.",
+      "earlierVersion": "Comentários sobre uma versão anterior da resposta",
+      "mentionNotReader": "Só é possível mencionar quem já consegue abrir este chat. Remova o nome e tente novamente.",
+      "messageGone": "Esta mensagem não está mais no chat.",
+      "notSharedYet": "Ainda não compartilhado",
+      "onlyPeople": "Só pessoas veem isto.",
+      "reply": "Responder",
+      "shareAndComment": "Compartilhar para leitura e comentar",
+      "shareExplained": "Ao compartilhar, todo o chat fica visível, inclusive as mensagens futuras. A IA deixa então de usar aqui sua memória pessoal e seus conectores."
+    },
     "composerMenu": "Abrir o menu de anexos e ferramentas",
     "composerPlaceholder": "Pergunte à stella",
     "dictate": "Ditar",
@@ -121,19 +144,20 @@
       "refusedTargetMissing": "Esta mensagem não está mais no chat, então não pode ser editada.",
       "title": "Editar mensagem"
     },
-    "elsewhereBrowser": "Esta etapa roda no navegador do seu computador, pela extensão da stella. Abra esta conversa na stella lá para concluí-la.",
+    "elsewhereBrowser": "Esta etapa roda no navegador do seu computador, pela extensão da stella. Abra este chat na stella lá para concluí-la.",
     "elsewhereComputer": "Esta etapa veio de uma execução no seu computador que já terminou, por isso não pode mais ser respondida. Pare-a e envie uma nova mensagem.",
     "elsewhereConnector": "Esta etapa conecta um app. Por segurança, apps são conectados na stella no seu computador, não no app.",
-    "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize a conversa.",
+    "elsewhereReview": "Revise as alterações propostas no editor de documentos. Depois, volte aqui e atualize o chat.",
     "elsewhereSecret": "Esta etapa precisa de uma chave. Por segurança, chaves são adicionadas na stella no seu computador, não no app.",
-    "elsewhereUnreadable": "O aplicativo não conseguiu carregar a próxima etapa. Atualize a conversa ou abra-a na web para continuar.",
-    "emptyTitle": "Ainda não há conversas",
+    "elsewhereUnreadable": "O aplicativo não conseguiu carregar a próxima etapa. Atualize o chat ou abra-o na web para continuar.",
+    "emptyDescription": "Pergunte sobre seus casos e documentos e volte a cada resposta mais tarde.",
     "failure": {
       "aiDeadlineExceeded": "A IA não respondeu a tempo. Tente novamente em instantes.",
       "aiOutputInvalid": "A resposta da IA tinha um formato inesperado. Tente novamente.",
       "aiOutputModerated": "O provedor de IA moderou a resposta. Reformule a solicitação ou escolha outro modelo.",
       "aiPromptBlocked": "O provedor de IA bloqueou esta solicitação. Reformule-a ou escolha outro modelo.",
       "aiUnknown": "A solicitação de IA falhou. Tente novamente.",
+      "errorAccessEnded": "Seu acesso a um caso deste chat ou aos agentes no seu computador terminou, então o agente parou. Fale com um administrador se ainda precisar dele.",
       "errorActionsUnchecked": "O agente de programação do seu computador não conseguiu verificar algumas das próprias ações, então elas não foram executadas. Escolha outra opção em Permissões para que ele pergunte a você sobre elas e envie de novo.",
       "errorFailed": "O agente no seu computador encerrou esta resposta sem dizer o motivo. Tente de novo.",
       "errorFolderUnavailable": "A pasta vinculada a este chat não está disponível no seu computador. Verifique-a no stella desktop e envie isto de novo.",
@@ -154,7 +178,7 @@
       "refusalNoComputer": "Nenhum dos seus computadores está conectado.",
       "refusalPermissionUnavailable": "O agente de programação do seu computador não pode ser executado com essas permissões. Escolha outra opção em Permissões.",
       "refusalReasoningEffortUnavailable": "O agente de programação do seu computador não oferece este nível de raciocínio para o modelo. Escolha outro em Nível de raciocínio.",
-      "refusalTooLarge": "Esta conversa é longa demais para ser enviada ao seu computador. Comece um novo chat para executá-la lá.",
+      "refusalTooLarge": "Este chat é longo demais para ser enviado ao seu computador. Comece um novo chat para executá-lo lá.",
       "sendErrorEmptyCompletion": "A IA retornou uma resposta vazia. Tente novamente ou reformule sua mensagem.",
       "sendErrorLoopDetected": "A resposta da IA se repetiu muitas vezes. Tente novamente com uma solicitação mais específica.",
       "sendErrorModelUnavailable": "O modelo de IA configurado não está mais disponível. Peça ao administrador do espaço de trabalho para atualizar o modelo nas configurações da organização.",
@@ -169,17 +193,17 @@
     "grantFailed": "Não foi possível salvar a aprovação. Tente novamente.",
     "greeting": "No que você gostaria de trabalhar?",
     "greetingSubtitle": "Comece com um caso, documento ou pergunta simples.",
-    "historyTrimmed": "Não foi possível resumir as mensagens anteriores, então esta resposta considera apenas a parte mais recente da conversa.",
+    "historyTrimmed": "Não foi possível resumir as mensagens anteriores, então esta resposta considera apenas a parte mais recente do chat.",
     "inputEmpty": "Vazio",
     "inputRequest": "Entrada",
     "limitReminderFailed": "Não foi possível salvar a alteração. Tente novamente.",
-    "loadFailed": "Não foi possível carregar suas conversas.",
+    "loadFailed": "Não foi possível carregar seus chats.",
     "loadMoreFailed": "Carregar mais",
     "loadOlderFailed": "Carregar mensagens anteriores",
     "localRun": {
       "approvalAgentRemembers": "O agente no seu computador decide o que lembrar desta resposta.",
       "approvalAlsoAllows": "Permitir isto também permite:",
-      "approvalAlsoAllowsInConversation": "Permitir nesta conversa também permite, sem perguntar de novo:",
+      "approvalAlsoAllowsInConversation": "Permitir neste chat também permite, sem perguntar de novo:",
       "approvalChangeAdd": "Criar arquivo",
       "approvalChangeDelete": "Excluir arquivo",
       "approvalChangeMove": "Mover arquivo",
@@ -218,12 +242,13 @@
         "retrying": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo.",
         "retryingAttempt": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo (tentativa {attempt, number} de {maxAttempts, number}).",
         "signInEnding": "O agente de programação do seu computador vai precisar que você entre novamente entre {from} e {until}. Entre pelo stella desktop antes disso.",
+        "silent": "O agente de programação do seu computador não envia nada há algum tempo. Ele ainda pode estar trabalhando.",
         "skillsUnavailable": "Não foi possível carregar suas habilidades para esta mensagem, então o agente trabalhou sem elas."
       },
       "output": {
         "arriving": "Ainda chegando do computador que executou esta etapa",
         "command": "Saída",
-        "conversation": "Conversa do subagente",
+        "conversation": "Chat do subagente",
         "conversationPrompt": "Tarefa",
         "conversationReport": "Relatório",
         "cut": "Mostrando os primeiros {kept} de {total}",
@@ -246,6 +271,13 @@
         "withdrawn": "Não é mais necessário: o agente continuou sem esta etapa."
       },
       "sessionNotResumed": "O agente de programação do seu computador não conseguiu retomar de onde parou, então continuou a partir das mensagens deste chat.",
+      "stateLimitUntil": "Limite atingido até {time}",
+      "stateNeedsLogin": "É preciso entrar",
+      "stateNotInstalled": "Não instalado",
+      "stateOffline": "Computador offline",
+      "stateOrganizationOff": "Desativado pela sua organização",
+      "stateUnavailable": "Indisponível no momento",
+      "stateUnsupported": "Esta versão não é compatível",
       "status": {
         "failed": "Falhou",
         "interrupted": "Interrompido",
@@ -266,19 +298,19 @@
     },
     "lookupCount": "{count, plural, one {# consulta} many {# consultas} other {# consultas}}",
     "markRead": "Lido",
-    "markReadFailed": "Não foi possível marcar a conversa como lida.",
+    "markReadFailed": "Não foi possível marcar o chat como lido.",
     "markUnread": "Não lido",
-    "markUnreadFailed": "Não foi possível marcar a conversa como não lida.",
+    "markUnreadFailed": "Não foi possível marcar o chat como não lido.",
     "maxAttachmentsReached": "Máximo de arquivos {count} por mensagem",
-    "newChat": "Nova conversa",
-    "noMatchesDescription": "Nenhum título de conversa ou caso contém “{search}”.",
-    "noMatchesTitle": "Nenhuma conversa correspondente",
-    "openChatWeb": "Abrir conversa na web",
-    "pickDescription": "Escolha uma conversa da lista ou comece uma nova com +.",
+    "newChat": "Novo chat",
+    "noMatchesDescription": "Nenhum título de chat ou caso contém “{search}”.",
+    "noMatchesTitle": "Nenhum chat correspondente",
+    "openChatWeb": "Abrir chat na web",
+    "pickDescription": "Escolha um chat da lista ou comece um novo com +.",
     "pickFailed": "Não foi possível abrir o seletor de arquivos. Tente novamente.",
-    "pickTitle": "Escolha uma conversa",
+    "pickTitle": "Escolha um chat",
     "pin": "Fixar",
-    "pinFailed": "Não foi possível fixar a conversa.",
+    "pinFailed": "Não foi possível fixar o chat.",
     "processSummary": {
       "changesSaved": "{count, plural, one {# alteração salva} other {# alterações salvas} many {# alterações salvas}}",
       "checkedRegisters": "Registros públicos consultados",
@@ -293,15 +325,20 @@
       "searchedWeb": "Web pesquisada",
       "sourcesChecked": "{count, plural, one {# fonte consultada} other {# fontes consultadas} many {# fontes consultadas}}"
     },
+    "questionChooseOrWrite": "Escolha uma resposta ou escreva a sua.",
     "questionChooseSeveral": "Escolha todas as que se aplicam",
+    "questionContinue": "Continuar",
     "questionDismiss": "Descartar e parar",
+    "questionMyAnswer": "Minha resposta",
     "questionOwnWords": "Escreva o seu próprio",
+    "questionPickFirst": "Escolha uma resposta.",
     "questionPlaceholder": "Sua resposta",
     "questionReplyPlaceholder": "Responda ou escolha uma opção acima",
     "questionSecretPlaceholder": "Sua resposta fica oculta",
     "questionSelectAll": "Selecionar tudo",
     "questionShowOptions": "Mostrar opções",
     "questionTitle": "Pedindo esclarecimentos",
+    "questionWriteFirst": "Primeiro, escreva sua resposta.",
     "queue": {
       "actions": "Ações da mensagem na fila",
       "attachments": "{count, plural, one {# anexo} many {# anexos} other {# anexos}}",
@@ -309,6 +346,7 @@
       "edit": "Editar",
       "held": {
         "computer-away": "Aguardando seu computador: as mensagens na fila são enviadas assim que ele se conectar.",
+        "computer_away_expired": "Não enviado: seu computador não se conectou em 3 dias. Retome a fila para tentar novamente.",
         "member": "Fila pausada.",
         "send-refused": "Fila pausada: não foi possível enviar a primeira mensagem. Edite ou remova-a e depois retome.",
         "turn-failed": "Fila pausada: a última resposta falhou. Retome para enviar a próxima mensagem.",
@@ -319,6 +357,7 @@
       "moveUp": "Mover para cima",
       "noLongerQueued": "Essa mensagem não está mais na fila.",
       "notSent": "Não foi possível enviar",
+      "notSentComputerAway": "Não enviado: seu computador não se conectou em 3 dias. Escolha “Enviar agora” para tentar novamente.",
       "notice": "Na fila: será enviada quando a resposta atual terminar",
       "pause": "Pausar fila",
       "prompt": "Enviar quando o agente terminar",
@@ -329,10 +368,10 @@
       "sendNow": "Enviar agora"
     },
     "reasoning": "Raciocínio",
-    "refreshChat": "Atualizar conversa",
+    "refreshChat": "Atualizar chat",
     "removeAttachment": "Remover {name}",
     "replyKept": {
-      "answerUnconfirmed": "Sua resposta pode ter chegado. Confira a conversa antes de enviá-la de novo.",
+      "answerUnconfirmed": "Sua resposta pode ter chegado. Confira o chat antes de enviá-la de novo.",
       "notSent": "Sua resposta não foi enviada. Tente novamente.",
       "partialNotTaken": "Esta versão do stella desktop só aceita respostas a todas as perguntas de uma vez. Atualize o stella desktop ou responda a cada pergunta do cartão.",
       "questionClosed": "Esta pergunta não está mais aberta, então sua resposta não foi enviada.",
@@ -344,11 +383,19 @@
     "runBanner": {
       "finished": "Concluído",
       "needsYou": "Aguardando você",
-      "openHint": "Abre a conversa"
+      "openHint": "Abre o chat"
     },
-    "runsLoadFailed": "Não foi possível verificar quais conversas aguardam você.",
+    "runOn": {
+      "checkFailed": "Não foi possível verificar seu computador",
+      "chipLabel": "Executa em: {place}",
+      "cloud": "Nuvem",
+      "localPlace": "Seu computador, {harness}",
+      "startedInCloud": "Este novo chat começou na nuvem porque o {harness} não está disponível no seu computador ({state})",
+      "startedInCloudCheckFailed": "Este novo chat começou na nuvem porque não foi possível verificar seu computador"
+    },
+    "runsLoadFailed": "Não foi possível verificar quais chats aguardam você.",
     "scanDocument": "Digitalizar um documento",
-    "search": "Pesquisar conversas",
+    "search": "Pesquisar chats",
     "secretAnswer": "Resposta oculta",
     "sections": {
       "earlier": "Anteriores",
@@ -362,14 +409,20 @@
     },
     "send": "Enviar",
     "sendFailed": "Não foi possível enviar sua mensagem. Tente novamente.",
-    "sendFileNotAnonymizable": "Esta conversa é anonimizada e a stella não conseguiu anonimizar um dos arquivos, então nada foi enviado. Remova o arquivo e tente novamente.",
+    "sendFileNotAnonymizable": "Este chat é anonimizado e a stella não conseguiu anonimizar um dos arquivos, então nada foi enviado. Remova o arquivo e tente novamente.",
     "sendFileRefused": "Não foi possível enviar um arquivo, então a mensagem não foi enviada. Remova o arquivo e tente novamente.",
-    "sendLocalRunNotAnonymizable": "Esta conversa é anonimizada e o agente de programação do seu computador lê seus documentos como estão, então nada foi enviado a ele.",
+    "sendLocalRunNotAnonymizable": "Este chat é anonimizado e o agente de programação do seu computador lê seus documentos como estão, então nada foi enviado a ele.",
     "sendWithoutAnonymization": "Enviar sem anonimização",
     "share": {
+      "addPeople": "Adicionar pessoas",
       "addPerson": "Adicionar uma pessoa",
       "answering": "resposta para {name}",
+      "confirmAllMatters": "Quem tiver acesso agora ou no futuro a todos os casos usados neste chat poderá ler todas as mensagens, inclusive as anteriores.",
+      "confirmAllMattersCowork": "Quem tiver acesso agora ou no futuro a todos os casos usados neste chat poderá ler todas as mensagens, inclusive as anteriores, e escrever no chat.",
       "confirmMatter": "Todas as pessoas deste caso, agora e no futuro, poderão ler cada mensagem deste chat, inclusive as anteriores.",
+      "confirmMatterCowork": "Todas as pessoas deste caso, agora e no futuro, poderão ler cada mensagem deste chat, inclusive as anteriores, e escrever no chat.",
+      "confirmMatters": "Quem tiver acesso a todos estes casos, agora ou no futuro, poderá ler todas as mensagens, inclusive as anteriores.",
+      "confirmMattersCowork": "Quem tiver acesso a todos estes casos, agora ou no futuro, poderá ler todas as mensagens, inclusive as anteriores, e escrever no chat.",
       "confirmMember": "{name} poderá ler cada mensagem deste chat, inclusive as anteriores.",
       "confirmTitle": "Compartilhar o chat inteiro?",
       "continueFailed": "Não foi possível criar sua própria cópia deste chat. Tente novamente.",
@@ -377,12 +430,14 @@
       "coworkPlaceholder": "Digite sua mensagem aqui",
       "description": "Escolha o que cada pessoa pode fazer: ver o chat ou colaborar nele e enviar mensagens em nome próprio. Só você pode alterar as configurações dele ou compartilhá-lo com outras pessoas.",
       "everyoneInMatter": "Todas as pessoas deste caso",
-      "formerMember": "Ex-membro",
+      "everyoneInMatters": "Todos nestes casos",
       "leave": "Sair",
       "leaveDescription": "Você deixará de ver este chat, a menos que ele seja compartilhado com você de novo.",
       "leaveFailed": "Não foi possível sair do chat. Tente novamente.",
       "leaveTitle": "Sair deste chat?",
       "loadFailed": "Não foi possível carregar quem tem acesso a este chat.",
+      "mattersChanged": "Os casos mudaram. Confira quem tem acesso.",
+      "mattersFailed": "Não foi possível carregar os casos.",
       "newShareRole": "Acesso para o próximo compartilhamento",
       "onlyYou": "Só você pode ver este chat.",
       "personalContextDetails": "O que um chat compartilhado deixa de fora",
@@ -391,6 +446,7 @@
       "readerFooter": "Você pode ler este chat. Só {name} pode enviar mensagens nele.",
       "readerFooterFormerOwner": "Você pode ler este chat. Só a pessoa proprietária pode enviar mensagens nele.",
       "refusalLacksMatterAccess": "{name} não consegue abrir todos os casos em que este chat se baseia ({matters}). Dê acesso primeiro e depois compartilhe o chat.",
+      "removeAccess": "Remover acesso",
       "removeAccessFor": "Remover o acesso de {name}",
       "roleCowork": "Colaboração",
       "roleCoworkDescription": "Também envia mensagens nele, em nome próprio.",
@@ -406,6 +462,7 @@
       "sharedByFormerMember": "Compartilhado por um ex-membro",
       "stopSharingWithMatter": "Parar de compartilhar com todas as pessoas deste caso",
       "title": "Compartilhar este chat",
+      "unavailableMatters": "{count, plural, one {Mais um caso que você não pode abrir} many {Mais # casos que você não pode abrir} other {Mais # casos que você não pode abrir}}",
       "whoHasAccess": "Quem tem acesso"
     },
     "shareRefusal": {
@@ -446,8 +503,7 @@
     "stopFailed": "Não foi possível parar a resposta. Tente de novo.",
     "submitAnswers": "Enviar respostas",
     "takePhoto": "Tirar uma foto",
-    "threadLoadFailed": "Não foi possível carregar esta conversa.",
-    "threadTitle": "Conversa",
+    "threadLoadFailed": "Não foi possível carregar este chat.",
     "tool": {
       "add_comment": "Adicionando comentário",
       "add_matter_member": "Adicionar membro ao caso",
@@ -468,6 +524,7 @@
       "compare_versions": "Comparando versões",
       "configure_template_fields": "Configurar campos do modelo",
       "connect_connector": "Solicitando a conexão de um conector",
+      "copy_documents_to_folder": "Copiando arquivos originais",
       "counterparty_check": "Verificando a contraparte",
       "create-document": "Preparando documento",
       "create_matter_document": "Criando documento",
@@ -570,14 +627,17 @@
       "legislationAndCaseLaw": "Pesquisando legislação e jurisprudência"
     },
     "unpin": "Desafixar",
-    "unpinFailed": "Não foi possível desafixar a conversa.",
+    "unpinFailed": "Não foi possível desafixar o chat.",
     "unread": "Não lida",
     "unsupportedFileType": "Tipo de arquivo não suportado",
-    "untitled": "Conversa sem título",
-    "uploadFailed": "Falha ao processar o arquivo"
+    "untitled": "Chat sem título",
+    "uploadFailed": "Falha ao processar o arquivo",
+    "waitingForYou": "{count, plural, one {# chat aguarda você} other {# chats aguardam você} many {# chats aguardam você}}"
   },
   "common": {
-    "previewTruncated": "O texto completo não está disponível nesta prévia."
+    "formerMember": "Ex-membro",
+    "previewTruncated": "O texto completo não está disponível nesta prévia.",
+    "save": "Salvar"
   },
   "devicePrivacy": {
     "appLock": "Bloquear com biometria ou senha",
@@ -585,7 +645,7 @@
     "lockedHint": "Autentique-se para continuar.",
     "lockedTitle": "stella está bloqueado",
     "privacyBlur": "Desfocar no seletor de apps",
-    "privacyBlurHint": "Oculta seus casos e conversas nas prévias multitarefa.",
+    "privacyBlurHint": "Oculta seus casos e chats nas prévias multitarefa.",
     "sectionTitle": "Privacidade do dispositivo",
     "unlock": "Desbloquear",
     "unlockReason": "Desbloqueie stella para continuar."
@@ -595,6 +655,10 @@
       "dark": "Aparência: escura",
       "light": "Aparência: clara",
       "system": "Aparência: automática"
+    },
+    "comments": {
+      "gone": "Este comentário não está mais no documento.",
+      "notTold": "Não foi possível avisar as pessoas mencionadas no comentário."
     },
     "details": "Detalhes",
     "edit": {
@@ -612,6 +676,7 @@
       "read": "Somente leitura",
       "releaseRequest": "Outra pessoa quer editar este documento. Deseja concluir a edição para que ela possa começar?",
       "resumed": "Você tem uma edição não concluída deste documento, então ela continua de onde parou. O que você acabou de digitar não foi mantido.",
+      "resumedBehind": "Você tem uma edição não concluída deste documento, então ela continua de onde parou. Ela parte da versão {baseVersion}; a versão atual agora é a {currentVersion}. O que você acabou de digitar não foi mantido.",
       "saved": "Salvo",
       "saving": "Salvando…",
       "start": "Editar diretamente",
@@ -748,6 +813,14 @@
     },
     "unnamed": "Arquivo sem nome"
   },
+  "firstUse": {
+    "chats": {
+      "judgment": "O que a nova sentença muda?",
+      "notice": "Qual é o prazo de aviso prévio do contrato de locação?",
+      "reply": "Redija uma resposta ao advogado da outra parte"
+    },
+    "example": "Exemplo"
+  },
   "header": {
     "search": "Pesquisar"
   },
@@ -799,7 +872,9 @@
     "androidSetupEnable": "Toque em Abrir configurações do teclado e ative o stella.",
     "androidSetupMic": "Permita o acesso ao microfone para que o teclado possa gravar diretamente.",
     "androidSetupSwitch": "Toque em Trocar teclado ou no ícone de teclado em qualquer app e escolha stella.",
-    "fullAccessBody": "Com acesso total, o teclado pode enviar comandos de cronômetro ao stella, usar os itens fixados que você habilitar e se comunicar com o app durante o ditado. Ao manter o microfone ativo ou ditar no app, o áudio é enviado ao servidor para transcrição. Quando o microfone estiver desligado, escolha “Ditar no stella” para começar no app. O teclado não armazena o que você digita.",
+    "fullAccessAudio": "Ao manter o microfone ativo ou ditar no app, o áudio é enviado ao servidor para transcrição. O teclado não armazena o que você digita.",
+    "fullAccessBody": "Com acesso total, o teclado pode enviar comandos de cronômetro ao stella, usar os itens fixados que você habilitar e se comunicar com o app durante o ditado.",
+    "fullAccessMicOff": "Quando o microfone estiver desligado, escolha “Ditar no stella” para começar no app.",
     "fullAccessNotSeen": "O teclado ainda não foi executado com acesso total.",
     "fullAccessOn": "O teclado está sendo executado com acesso total.",
     "fullAccessTitle": "Por que acesso total",
@@ -824,7 +899,7 @@
     "setupAdd": "Toque em Abrir Ajustes, depois em Teclados, e ative o stella.",
     "setupFullAccess": "Na mesma tela, ative Permitir Acesso Total.",
     "setupSwitch": "Em qualquer app, toque e segure a tecla do globo e escolha stella.",
-    "setupTitle": "Ativar",
+    "setupTitle": "Configuração",
     "switchKeyboard": "Trocar teclado",
     "title": "Teclado stella",
     "warmActive": "O microfone fica pronto até {time}.",
@@ -838,7 +913,16 @@
     "warmTitle": "Manter o microfone pronto"
   },
   "law": {
+    "country": {
+      "CZ": "Tchéquia",
+      "EU": "União Europeia",
+      "HU": "Hungria",
+      "PL": "Polônia",
+      "SK": "Eslováquia"
+    },
+    "countryTitle": "País",
     "courtSentencesReadFailed": "Não foi possível carregar as ementas do tribunal",
+    "emptyTitle": "Ainda não há decisões",
     "headnote": "Ementa",
     "loadFailed": "Não foi possível carregar a jurisprudência.",
     "newest": "Decisões mais recentes",
@@ -846,6 +930,7 @@
     "noResultsHint": "Tente menos palavras ou outras: os termos que uma decisão usaria, não a frase em que se faz uma pergunta.",
     "openSource": "Abrir fonte original",
     "retry": "Tente novamente",
+    "searchPlaceholder": "Número do processo, ECLI ou palavras, p. ex. 22 Cdo 2653/2012",
     "searchStopped": "A pesquisa parou antes de terminar, portanto pode haver resultados que ela não alcançou. Tente uma pesquisa mais restrita.",
     "share": "Compartilhar",
     "textLeftCorpus": "Esta decisão não está mais disponível aqui",
@@ -853,7 +938,13 @@
     "textReadFailed": "Não foi possível carregar o texto da decisão",
     "textUnavailable": "Não há texto disponível para esta decisão",
     "textWithheld": "Os termos da fonte não permitem exibir este texto aqui",
-    "title": "Jurisprudência"
+    "title": "Base de dados jurídica"
+  },
+  "lawSuggestionsOnComputer": {
+    "description": "Quando muda uma lei citada em uma habilidade que você pode editar, o Claude Code ou o Codex escreve a sugestão no seu computador, usando a sua própria assinatura. Ele recebe a redação antiga e a nova da disposição e as linhas afetadas da habilidade.",
+    "running": "Escrevendo no seu computador uma sugestão sobre uma mudança na lei",
+    "stopped": "Parado até amanhã",
+    "title": "Escrever no seu computador sugestões quando a lei muda"
   },
   "link": {
     "cancel": "Cancelar",
@@ -906,14 +997,18 @@
       "folder": "Pasta",
       "task": "Tarefa"
     },
+    "lastActive": "Última atividade {time}",
     "loadFailed": "Não foi possível carregar este caso.",
     "loadMore": "Carregar mais",
     "loadMoreFailed": "Não foi possível carregar mais itens.",
     "newTask": "Nova tarefa",
+    "noDocuments": "Ainda não há documentos",
     "pauseTimer": "Pausar cronômetro",
+    "recentDocuments": "Documentos recentes",
     "resumeTimer": "Retomar cronômetro",
     "retry": "Tentar novamente",
     "scanDocument": "Digitalizar um documento",
+    "showAll": "Mostrar tudo",
     "startTimer": "Iniciar cronômetro",
     "status": {
       "cancelled": "Cancelada",
@@ -1000,16 +1095,15 @@
     "addPerson": "Adicionar “{name}” como pessoa",
     "archivedEmpty": "Nenhum caso arquivado.",
     "archivedMatters": "Casos arquivados",
+    "byClient": "Por cliente",
     "client": "Cliente",
     "contactsFailed": "Não foi possível carregar os contatos.",
     "create": "Criar",
     "createFailed": "Não foi possível criar o caso. Tente novamente.",
     "duplicatesFailed": "Não foi possível verificar casos com nome parecido.",
-    "emptyDescription": "Seus casos recentes aparecerão aqui.",
-    "emptyTitle": "Ainda não há casos",
+    "emptyDescription": "Tudo sobre o caso de um cliente em um só lugar: documentos, prazos, tempo e faturas.",
     "findClient": "Buscar ou adicionar um contato",
     "groupBy": "Agrupar por",
-    "groupClient": "Cliente",
     "loadFailed": "Não foi possível carregar seus casos.",
     "name": "Nome do caso",
     "newMatter": "Novo caso",
@@ -1028,12 +1122,38 @@
     "you": "Você"
   },
   "more": {
-    "timers": "Cronômetros"
+    "timers": "Tempo"
   },
   "network": {
     "offline": "Sem conexão · alterações serão sincronizadas ao reconectar"
   },
   "notifications": {
+    "cannotOpen": "Este item não pode mais ser aberto",
+    "empty": "Nenhuma notificação ainda",
+    "kind": {
+      "announcement": "<bdi>{title}</bdi>",
+      "chatComment": "<bdi>{actorName}</bdi> comentou em um chat",
+      "chatShared": "<bdi>{actorName}</bdi> compartilhou um chat com você",
+      "comment": "<bdi>{actorName}</bdi> comentou em uma tarefa",
+      "inboxItemPassedOn": "<bdi>{actorName}</bdi> repassou um item a você",
+      "localRunLimitReset": "O agente de programação do seu computador pode continuar seu chat",
+      "mention": "<bdi>{actorName}</bdi> mencionou você em um comentário",
+      "reportExportFailed": "Falha ao exportar seu relatório",
+      "reportExportSucceeded": "Seu relatório está pronto",
+      "requestAccepted": "<bdi>{actorName}</bdi> aceitou sua solicitação",
+      "requestDeclined": "<bdi>{actorName}</bdi> recusou sua solicitação",
+      "requestReopened": "<bdi>{actorName}</bdi> reabriu sua solicitação",
+      "taskAssigned": "<bdi>{actorName}</bdi> atribuiu uma tarefa a você"
+    },
+    "loadFailed": "Não foi possível carregar suas notificações.",
+    "markAllRead": "Marcar todas como lidas",
+    "mute": {
+      "failed": "A alteração não foi salva. Tente novamente.",
+      "mute": "Silenciar esta tarefa. As menções a você ainda serão notificadas.",
+      "muted": "Silenciada",
+      "unmute": "Silenciada. Reativar as notificações desta tarefa"
+    },
+    "newCount": "{count, plural, one {# nova} many {# novas} other {# novas}}",
     "preferences": {
       "channel": {
         "email": "E-mail",
@@ -1045,17 +1165,21 @@
           "description": "Quando sua organização publica um comunicado.",
           "title": "Comunicados"
         },
-        "flowRunAwaitingApproval": {
-          "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
-          "title": "Aprovações"
+        "chatComment": {
+          "description": "Quando alguém comenta no seu chat ou depois do seu comentário em um chat compartilhado.",
+          "title": "Comentários em chats"
         },
-        "flowRunCompleted": {
-          "description": "Quando um fluxo de trabalho que você iniciou termina.",
-          "title": "Fluxos de trabalho concluídos"
+        "chatShared": {
+          "description": "Quando alguém compartilha um chat com você pelo nome.",
+          "title": "Chats compartilhados com você"
         },
-        "flowRunFailed": {
-          "description": "Quando um fluxo de trabalho que você iniciou falha.",
-          "title": "Fluxos de trabalho com falha"
+        "comment": {
+          "description": "Quando alguém comenta na sua tarefa ou em uma que você comentou.",
+          "title": "Comentários em tarefas"
+        },
+        "inboxItemPassedOn": {
+          "description": "Quando alguém repassa um item a você.",
+          "title": "Itens repassados a você"
         },
         "localRunLimitReset": {
           "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
@@ -1073,6 +1197,18 @@
           "description": "Quando uma exportação de relatório que você iniciou fica pronta.",
           "title": "Exportações de relatório prontas"
         },
+        "requestAccepted": {
+          "description": "Quando alguém aceita uma solicitação sua.",
+          "title": "Solicitações aceitas"
+        },
+        "requestDeclined": {
+          "description": "Quando alguém recusa uma solicitação sua.",
+          "title": "Solicitações recusadas"
+        },
+        "requestReopened": {
+          "description": "Quando alguém reabre uma solicitação sua.",
+          "title": "Solicitações reabertas"
+        },
         "taskAssigned": {
           "description": "Quando alguém atribui uma tarefa a você.",
           "title": "Tarefas atribuídas"
@@ -1084,11 +1220,15 @@
       "saveFailed": "Não foi possível salvar esta configuração. Tente novamente.",
       "saveUnconfirmed": "Seu servidor não respondeu, então esta configuração pode não ter sido salva. Recarregue para ver o que foi salvo."
     },
-    "title": "Notificações"
+    "title": "Notificações",
+    "unreadLabel": "{count, plural, one {# notificação não lida} other {# notificações não lidas} many {# notificações não lidas}}"
   },
   "palette": {
+    "chatSearchAlias": "Nova conversa",
+    "goTo": "Ir para",
     "noResults": "Nada corresponde a “{query}”",
-    "placeholder": "Pesquise casos e conversas ou execute um comando"
+    "placeholder": "Pesquise casos e chats ou execute um comando",
+    "recentChats": "Chats recentes"
   },
   "pane": {
     "hideList": "Ocultar a lista",
@@ -1154,7 +1294,6 @@
     "pdfFailed": "Não foi possível criar o PDF. Tente novamente.",
     "removePage": "Remover a página {number}",
     "rotatePage": "Girar a página {number}",
-    "save": "Salvar",
     "saveTitle": "Salvar em um caso",
     "share": "Compartilhar",
     "shareFailed": "Não foi possível compartilhar o PDF. Tente novamente.",
@@ -1167,7 +1306,7 @@
     "clear": "Limpar pesquisa",
     "clearRecent": "Limpar",
     "filters": "Filtros",
-    "hint": "Pesquise em casos, documentos, tarefas, conversas e jurisprudência.",
+    "hint": "Pesquise em casos, documentos, tarefas, chats e jurisprudência.",
     "loadFailed": "Não foi possível fazer a pesquisa.",
     "noResults": "Nada corresponde a “{query}”. Tente outras palavras ou remova um filtro.",
     "noResultsTitle": "Nenhum resultado",
@@ -1176,7 +1315,7 @@
     "retry": "Tentar novamente",
     "type": {
       "caseLaw": "Jurisprudência",
-      "chat": "Conversas",
+      "chat": "Chats",
       "document": "Documentos",
       "folder": "Pastas",
       "link": "Links",
@@ -1187,6 +1326,8 @@
   },
   "settings": {
     "accountTitle": "Conta",
+    "betaLocalAgents": "Agentes no seu computador",
+    "betaRequiresFeatures": "Ative primeiro {features}",
     "deleteAccount": "Excluir conta",
     "deleteAccountHint": "Abre sua conta na web, onde você pode excluí-la com tudo o que é seu.",
     "dictationBuiltInMicrophone": "Usar sempre o microfone do iPhone",
@@ -1227,6 +1368,7 @@
     "dictationTranslateHint": "O texto revisado é escrito neste idioma, seja qual for o idioma em que você dita.",
     "dictationTranslateOff": "Não traduzir",
     "lockScreenTitle": "Tela Bloqueada",
+    "manageProfile": "Gerenciar perfil na web",
     "server": "Servidor",
     "signOut": "Sair",
     "signOutFailed": "Não foi possível concluir a saída. Tente novamente.",
@@ -1306,7 +1448,7 @@
   "tabs": {
     "chat": "Chat",
     "close": "Fechar",
-    "law": "Jurisprudência",
+    "law": "Base de dados jurídica",
     "matters": "Casos",
     "more": "Mais",
     "settings": "Configurações",
@@ -1319,6 +1461,21 @@
     "assignFailed": "Não foi possível atribuir a tarefa. Tente novamente.",
     "assignedTo": "Atribuída a",
     "cancel": "Cancelar",
+    "comments": {
+      "add": "Adicione um comentário…",
+      "cannotBeUndone": "Esta ação não pode ser desfeita.",
+      "comment": "Comentário",
+      "delete": "Excluir comentário",
+      "deleteFailed": "O comentário não foi excluído. Tente novamente.",
+      "deleteTitle": "Excluir este comentário?",
+      "edit": "Editar comentário",
+      "edited": "Editado",
+      "loadFailed": "Os comentários não foram carregados.",
+      "noPerson": "Ninguém com esse nome",
+      "peopleFailed": "A lista de pessoas não foi carregada.",
+      "saveFailed": "O comentário não foi salvo. Seu texto continua aqui. Tente novamente.",
+      "title": "Comentários"
+    },
     "delete": "Excluir tarefa",
     "deleteMessage": "Tem certeza de que deseja excluir “{name}”? Esta ação não pode ser desfeita.",
     "deleteTitle": "Excluir a tarefa?",
@@ -1341,11 +1498,9 @@
     },
     "dueOn": "prazo {day}",
     "dueTitle": "Prazo",
-    "emptyDescription": "As tarefas abertas atribuídas a você aparecerão aqui.",
     "emptyFilteredDescription": "As tarefas que corresponderem a este filtro aparecerão aqui.",
     "emptyFilteredTitle": "Nenhuma tarefa",
     "emptyTitle": "Nenhuma tarefa em aberto",
-    "filter": "Filtrar",
     "findMatter": "Encontrar um caso",
     "linked": "Itens vinculados",
     "loadFailed": "Não foi possível carregar suas tarefas.",
@@ -1356,11 +1511,12 @@
     "markedDone": "Tarefa concluída",
     "matterTitle": "Caso",
     "mattersFailed": "Não foi possível carregar seus casos.",
-    "membersFailed": "Não foi possível carregar os membros do caso.",
     "name": "Nome da tarefa",
     "newTask": "Nova tarefa",
+    "noAccess": "Sem acesso",
     "nobody": "Não atribuído",
     "openMatter": "Abrir caso",
+    "overdueOn": "Atrasada desde {day}",
     "pickDescription": "Escolha uma tarefa da lista para vê-la aqui.",
     "pickTitle": "Escolha uma tarefa",
     "priority": {
@@ -1406,11 +1562,10 @@
     "matterTitle": "Caso",
     "newTimer": "Novo cronômetro",
     "retry": "Tentar novamente",
-    "save": "Salvar",
     "start": "Iniciar",
     "startFailed": "Não foi possível iniciar o cronômetro. Tente novamente.",
     "startTimer": "Iniciar um cronômetro",
-    "title": "Cronômetros",
+    "title": "Tempo",
     "unavailable": "O controle de horas não está ativado na sua organização."
   },
   "updates": {

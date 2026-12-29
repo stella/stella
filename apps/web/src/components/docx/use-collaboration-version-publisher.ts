@@ -17,11 +17,11 @@ import { toSafeId } from "@/lib/safe-id";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 import { shouldReuseCollaborationPublication } from "./docx-browser-editor.logic";
-import { publicationAttempt } from "./folio-publication-attempt";
 import type {
   FolioCollaborationRoom,
   FolioCollaborationRoomState,
-} from "./use-folio-collaboration-room";
+} from "./folio-collaboration-lifecycle";
+import { publicationAttempt } from "./folio-publication-attempt";
 
 type PendingCollaborationPublication = {
   collaboration: FolioCollaborationRoom["collaboration"];
@@ -103,6 +103,8 @@ const prepareCollaborationPublication = async ({
 };
 
 type UseCollaborationVersionPublisherOptions = {
+  /** Whether this person may change the room, so publish it as well. */
+  canEditCollaboratively: boolean;
   userId: string | null;
   collaborationSession: FolioCollaborationRoom | null;
   collaborationStatus: FolioCollaborationRoomState["status"];
@@ -110,7 +112,7 @@ type UseCollaborationVersionPublisherOptions = {
   entityId: string;
   hasSessionChangesRef: RefObject<boolean>;
   /** Runs once a published version is the document's current version. */
-  onPublished: () => void;
+  onPublished: (versionId: string) => void;
   workspaceId: string;
 };
 
@@ -120,6 +122,7 @@ type UseCollaborationVersionPublisherOptions = {
  * so a retry does not mint a second checkpoint of the same state.
  */
 export const useCollaborationVersionPublisher = ({
+  canEditCollaboratively,
   userId,
   collaborationSession,
   collaborationStatus,
@@ -136,6 +139,7 @@ export const useCollaborationVersionPublisher = ({
   const isPublishingCollaborationVersionRef = useRef(false);
   const publishCollaborationVersion = async () => {
     if (
+      !canEditCollaboratively ||
       userId === null ||
       collaborationSession === null ||
       collaborationStatus !== "synced" ||
@@ -290,7 +294,7 @@ export const useCollaborationVersionPublisher = ({
       notifyUserProblem("docx-collaboration", t("folio.syncing"));
       return false;
     }
-    onPublished();
+    onPublished(publishResult.value.data.versionId);
     return true;
   };
 

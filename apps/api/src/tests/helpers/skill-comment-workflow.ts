@@ -3,7 +3,12 @@ import { expect } from "bun:test";
 import { and, eq, isNotNull } from "drizzle-orm";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import { agentSkillComments, agentSkills, auditLogs } from "@/api/db/schema";
+import {
+  agentSkillComments,
+  agentSkillGrants,
+  agentSkills,
+  auditLogs,
+} from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import deleteSkillComment from "@/api/handlers/skills/comments/delete";
 import { unwrapStatus } from "@/api/http/status";
@@ -172,6 +177,15 @@ const seedComments = async ({ holder, waiter, race }: ContendingWriters) => {
   };
   return {
     cleanup,
+    grantEditing: async () => {
+      await db.insert(agentSkillGrants).values({
+        organizationId,
+        skillId,
+        tier: "edit",
+        granteeType: "user",
+        granteeUserId: memberId,
+      });
+    },
     read,
     before: {
       comments: {

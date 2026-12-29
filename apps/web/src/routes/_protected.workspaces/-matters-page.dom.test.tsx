@@ -22,10 +22,15 @@ GlobalRegistrator.register({
 
 const previousFetch = globalThis.fetch;
 const testing = await import("@testing-library/react");
-const { notifyManager, QueryClient, QueryClientProvider } =
+const { notifyManager, onlineManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const {
+  default: { center, matterImport },
+} = await import("@/features/matter-import/i18n/langs/en.json");
+const { MIGRATION_PATH } =
+  await import("@/features/matter-import/worker-contract");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -33,6 +38,8 @@ const { AuthenticatedUserProvider } =
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { dropEndedMatterAnswers } =
+  await import("@/lib/workspaces/delete-matter-queries");
 const { workspacesKeys } = await import("@/lib/workspaces/queries");
 const { useConfigStore } = await import("@/stores/config-store");
 const { Route: MattersRoute } = await import("./index");
@@ -125,6 +132,7 @@ const serve = (workspaces: readonly Workspace[]) => {
 
 afterEach(() => {
   testing.cleanup();
+  onlineManager.setOnline(true);
   for (const client of clients) {
     client.clear();
   }
@@ -300,6 +308,57 @@ describe("matters page empty states", () => {
     expect(unexpected).toEqual([]);
   });
 
+  test("an import previews the mapped reference before creating a first matter", async () => {
+    serve([]);
+    const base = globalThis.fetch;
+    const writes: unknown[] = [];
+    let workerProbes = 0;
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/contacts")) {
+          return Response.json({ items: [], nextCursor: null });
+        }
+        // This deployment runs no import worker.
+        if (path === MIGRATION_PATH && request.method === "HEAD") {
+          workerProbes += 1;
+          return new Response(null, { status: 404 });
+        }
+        if (path.endsWith("/workspaces") && request.method === "PUT") {
+          writes.push(await request.json());
+          return Response.json({ id: LEASE.id });
+        }
+        return await base(input, init);
+      },
+      { preconnect: base.preconnect },
+    );
+    const ui = await openMatters();
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: matterImport.trigger }),
+    );
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: matterImport.choose }),
+    );
+    await testing.waitFor(() => expect(workerProbes).toBe(1));
+    expect(ui.queryAllByRole("button", { name: center.title }).length).toBe(0);
+    const input =
+      document.querySelector('input[type="file"]') ?? panic("Expected picker");
+    testing.fireEvent.change(input, {
+      target: {
+        files: [new File(["Case name,Reference\nRenewal,0012"], "cases.csv")],
+      },
+    });
+    await ui.findByText("0012");
+    expect(writes).toEqual([]);
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: "Import 1" }),
+    );
+    await ui.findByText(matterImport.created);
+    expect(writes).toEqual([{ name: "Renewal", reference: "0012" }]);
+    expect(unexpected).toEqual([]);
+  });
+
   test("a blank search keeps the matters listed", async () => {
     serve(BOTH);
     const ui = await openMatters();
@@ -402,4 +461,102 @@ describe("matters page empty states", () => {
     expect(ui.container.textContent.includes(MISS_PREFIX)).toBe(false);
     expect(unexpected).toEqual([]);
   });
+});
+
+describe("a listed matter that ends", () => {
+  test.each([
+    { list: "at rest", reading: false, online: true },
+    { list: "being read", reading: true, online: true },
+    { list: "waiting for a connection", reading: true, online: false },
+  ])(
+    "leaves the page in view for a closing dialog to return to, the list $list",
+    async ({ online, reading }) => {
+      serve(BOTH);
+      const ui = await openMatters();
+      const opener = await ui.findByRole("button", {
+        name: messages.common.newMatter,
+      });
+      opener.focus();
+      const client = clients.at(0) ?? panic("The page has a query client");
+      // React shows the list before the page subscribes to it; until then the
+      // cache takes it for one nobody looks at.
+      const held = client
+        .getQueryCache()
+        .find({ queryKey: workspacesKeys.list(user.activeOrganizationId) });
+      await testing.waitFor(() =>
+        expect(held?.getObserversCount()).toBeGreaterThan(0),
+      );
+
+      const answer = Promise.withResolvers<undefined>();
+      serve([LEASE]);
+      const served = globalThis.fetch;
+      globalThis.fetch = Object.assign(
+        async (input: string | URL | Request, init?: RequestInit) => {
+          await answer.promise;
+          return await served(input, init);
+        },
+        { preconnect: previousFetch.preconnect },
+      );
+      // React hides a suspended page with an inline style; a browser then
+      // refuses to focus anything in it.
+      const inView = () => {
+        for (
+          let element: HTMLElement | null = opener;
+          element !== null;
+          element = element.parentElement
+        ) {
+          if (element.style.display === "none") {
+            return false;
+          }
+        }
+        return opener.isConnected && document.activeElement === opener;
+      };
+      const seen: boolean[] = [];
+      const watch = new MutationObserver(() => {
+        seen.push(inView());
+      });
+      watch.observe(document.body, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      });
+
+      let read: Promise<void> | undefined;
+      onlineManager.setOnline(online);
+      await testing.act(async () => {
+        if (reading) {
+          read = client.invalidateQueries({
+            queryKey: workspacesKeys.list(user.activeOrganizationId),
+          });
+        }
+        dropEndedMatterAnswers(client, DISPUTE.id);
+        const left = client.getQueryData(
+          workspacesKeys.list(user.activeOrganizationId),
+        );
+        expect(JSON.stringify(left)).toContain(LEASE.id);
+        expect(JSON.stringify(left)).not.toContain(DISPUTE.id);
+        const told = Promise.withResolvers<undefined>();
+        notifyManager.schedule(() => told.resolve(undefined));
+        await told.promise;
+      });
+      const list = client.getQueryState(
+        workspacesKeys.list(user.activeOrganizationId),
+      );
+      expect(list?.fetchStatus).toBe(online ? "fetching" : "paused");
+      expect(listed(ui)).toEqual([LEASE.name]);
+      expect(inView()).toBe(true);
+
+      await testing.act(async () => {
+        onlineManager.setOnline(true);
+        answer.resolve(undefined);
+        await read;
+      });
+      await testing.waitFor(() => expect(client.isFetching()).toBe(0));
+      expect(listed(ui)).toEqual([LEASE.name]);
+      watch.disconnect();
+      expect(seen).not.toContain(false);
+      expect(inView()).toBe(true);
+      expect(unexpected).toEqual([]);
+    },
+  );
 });

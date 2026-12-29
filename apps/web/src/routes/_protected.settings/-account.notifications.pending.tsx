@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { NOTIFICATION_KIND_ORDER } from "@stll/api-contract/notifications";
+import { listedNotificationKinds } from "@stll/api-contract/notifications";
 import {
   CheckboxFace,
   FaceLabelPending,
@@ -9,6 +9,7 @@ import {
 import { Heading } from "@stll/ui/heading";
 
 import { PendingText } from "@/components/pending-text";
+import { env } from "@/env";
 import {
   NOTIFICATION_CHANNEL_LABELS,
   NOTIFICATION_KIND_LABELS,
@@ -27,7 +28,7 @@ export const NotificationsPageShell = ({
   browser: ReactNode;
 }) => (
   <>
-    <SettingsPageHeaderPending title="notifications.title" />
+    <SettingsPageHeaderPending page="/settings/account/notifications" />
     {channels}
     {browser}
   </>
@@ -37,42 +38,46 @@ export const NotificationsPageShell = ({
 const SURFACE_CLASS =
   "bg-card ring-border divide-border flex flex-col divide-y overflow-hidden rounded-xl shadow-xs/5 ring-1";
 
-const ChannelGridPending = () => (
-  <ul aria-hidden="true" className={SURFACE_CLASS}>
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2">
-      <span />
-      <span className="grid auto-cols-[56px] grid-flow-col justify-items-center">
-        {Object.values(NOTIFICATION_CHANNEL_LABELS).map((label) => (
-          <span className="text-xs font-medium" key={label}>
-            <PendingText barClassName="w-10" id={label} />
-          </span>
-        ))}
-      </span>
-      <FaceLabelPending className="col-span-2 mt-1 w-64 max-w-full" />
-    </li>
-    {NOTIFICATION_KIND_ORDER.map((kind) => (
-      <li
-        className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3"
-        key={kind}
-      >
-        <span className="flex min-w-0 flex-col gap-1">
-          <span className="text-sm font-medium">
-            <PendingText
-              barClassName="w-36"
-              id={NOTIFICATION_KIND_LABELS[kind].title}
-            />
-          </span>
-          <FaceLabelPending className="w-56 max-w-full" />
-        </span>
+const ChannelGridPending = () => {
+  // A browser's own preview of the Inbox is known once the page loads.
+  const inbox = env.VITE_FEATURE_INBOX;
+  return (
+    <ul aria-hidden="true" className={SURFACE_CLASS}>
+      <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2">
+        <span />
         <span className="grid auto-cols-[56px] grid-flow-col justify-items-center">
-          <CheckboxFace />
-          <CheckboxFace />
-          <CheckboxFace />
+          {Object.values(NOTIFICATION_CHANNEL_LABELS).map((label) => (
+            <span className="text-xs font-medium" key={label}>
+              <PendingText barClassName="w-10" id={label} />
+            </span>
+          ))}
         </span>
+        <FaceLabelPending className="col-span-2 mt-1 w-64 max-w-full" />
       </li>
-    ))}
-  </ul>
-);
+      {listedNotificationKinds({ inbox }).map((kind) => (
+        <li
+          className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3"
+          key={kind}
+        >
+          <span className="flex min-w-0 flex-col gap-1">
+            <span className="text-sm font-medium">
+              <PendingText
+                barClassName="w-36"
+                id={NOTIFICATION_KIND_LABELS[kind].title}
+              />
+            </span>
+            <FaceLabelPending className="w-56 max-w-full" />
+          </span>
+          <span className="grid auto-cols-[56px] grid-flow-col justify-items-center">
+            <CheckboxFace />
+            <CheckboxFace />
+            <CheckboxFace />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 // This browser's section, as the rows section it waits for draws it.
 const BrowserSectionPending = () => (

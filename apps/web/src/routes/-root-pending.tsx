@@ -2,6 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 import type { RouteComponent } from "@tanstack/react-router";
 import { IntlProvider } from "use-intl";
 
+import { PageMain } from "@/components/page-main";
 import { PendingTextIntlScope } from "@/components/pending-text";
 import {
   DefaultPendingComponent,
@@ -61,7 +62,6 @@ export function RootPendingComponent() {
   const leaf = matches.at(-1)?.staticData;
   const frame = selectAppFrame({
     scope: matchedAppFrameScope(matches),
-    routeIds: matches.map((match) => match.routeId),
     // No guard has run yet: a member page answers with the frame it
     // shows while the session is read.
     hasRouteUser: false,
@@ -84,19 +84,25 @@ export function RootPendingComponent() {
       </div>
     );
   }
-  if (frame === "none" && pagePending) {
+  if ((frame === "none" || frame === "shell") && pagePending) {
+    const page =
+      leaf?.pendingText === "request-locale" ? (
+        <LocalizedStandalonePending view={pagePending} />
+      ) : (
+        <PendingViewOf view={pagePending} />
+      );
     return (
       <div {...PENDING_STATUS_PROPS} className="flex h-dvh w-full flex-col">
-        {leaf?.pendingText === "request-locale" ? (
-          <LocalizedStandalonePending view={pagePending} />
-        ) : (
-          <PendingViewOf view={pagePending} />
-        )}
+        {frame === "shell" ? <PageMain>{page}</PageMain> : page}
       </div>
     );
   }
   if (frame !== "checking" && frame !== "neutral") {
-    return <DefaultPendingComponent className="h-dvh" />;
+    return (
+      <PageMain>
+        <DefaultPendingComponent className="h-dvh" />
+      </PageMain>
+    );
   }
   return (
     // The layout `RootApp` gives the frame host, and the one announced busy

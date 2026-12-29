@@ -146,13 +146,28 @@ describe("TabsList size", () => {
   const tabOpenTags = (markup: string) =>
     markup.match(/<button[^>]*role="tab"[^>]*>/gu) ?? [];
 
+  test("flush tabs underline the label and leave padded strips unchanged", () => {
+    const { content, openTag } = readTabList(renderStrip({ variant: "flush" }));
+    expect(openTag).toContain("overflow-auto");
+    expect(content).not.toContain('data-slot="tab-indicator"');
+    for (const tag of tabOpenTags(content)) {
+      expect(tag).toContain("px-0");
+      expect(tag).toContain("data-active:underline");
+    }
+    const padded = readTabList(
+      renderStrip({ variant: "underline", size: "sm" }),
+    );
+    expect(padded.content).toContain('data-slot="tab-indicator"');
+    expect(padded.content).not.toContain("data-active:underline");
+  });
+
   test("gives every tab the default height when no size is set", () => {
     const tags = tabOpenTags(readTabList(renderStrip()).content);
 
     expect(tags).toHaveLength(TAB_LABELS.length);
     for (const tag of tags) {
       expect(tag).toMatch(/\bsm:h-8\b/u);
-      expect(tag).not.toMatch(/\bsm:h-6\b/u);
+      expect(tag).not.toMatch(/(?<![:\w-])h-6\b/u);
     }
   });
 
@@ -163,7 +178,7 @@ describe("TabsList size", () => {
     expect(openTag).toContain('data-size="sm"');
     expect(tags).toHaveLength(TAB_LABELS.length);
     for (const tag of tags) {
-      expect(tag).toMatch(/\bsm:h-6\b/u);
+      expect(tag).toMatch(/(?<![:\w-])h-6\b/u);
       expect(tag).toMatch(/\bsm:text-xs\b/u);
       expect(tag).not.toMatch(/\bsm:h-8\b/u);
     }

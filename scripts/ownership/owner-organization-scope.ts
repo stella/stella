@@ -63,11 +63,6 @@ export default {
           "Revokes a desktop account credential and releases its runners inside the credential's organization.",
       },
       {
-        path: "apps/api/src/lib/flows/maybe-start-upload-triggered-flows.ts",
-        reason:
-          "Loads enabled file-upload flow definitions inside the uploaded entity's organization.",
-      },
-      {
         path: "apps/api/src/lib/machine-api-key-queries.ts",
         reason:
           "Reads machine API keys on the owner connection inside the caller's validated organization.",

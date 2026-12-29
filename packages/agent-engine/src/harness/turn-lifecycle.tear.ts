@@ -139,6 +139,7 @@ const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
     const fakeKeptSession: HarnessLiveSession = {
       harness: "codex",
       sessionId: harnessSessionId("sess-turn-1"),
+      status: "open",
       backgroundTasks: 1,
       watch: () => undefined,
       ended: exitResolvers.promise.then(() => undefined),

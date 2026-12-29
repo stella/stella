@@ -36,12 +36,12 @@ import {
   COLLECTION_SEARCH_FIELD_CLASS,
   CollectionToolbarShell,
 } from "@/components/collection-toolbar.pending";
-import { PlaybookStatusBadge } from "@/components/playbook-status-badge";
 import { Timestamp } from "@/components/timestamp";
 import type {
   KnowledgeActions,
   KnowledgeSource,
 } from "@/features/knowledge/views/knowledge-seam";
+import { PlaybookStatusBadge } from "@/features/knowledge/views/playbooks/playbook-status-badge";
 import {
   PLAYBOOK_STARTER_KEYS,
   PLAYBOOKS_TOOLBAR_SLOT,

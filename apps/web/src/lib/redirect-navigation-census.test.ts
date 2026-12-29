@@ -28,6 +28,18 @@ const sources = sourceFileIndex(SOURCE)
     text: sourceText,
   }));
 
+// A return address made of the path alone forgets the open document and the
+// filters. `returnPathOf` keeps the query and refuses another origin.
+const BARE_PATH_RETURN = /\bredirectTo:\s*[\w$.]*\bpathname\s*[,}]/gu;
+
+const barePathReturns = (file: string, text: string) => {
+  const locate = locator(text);
+  return [...text.matchAll(BARE_PATH_RETURN)].map(
+    (match) =>
+      `${file}:${locate(match.index).line} returns to a path without its query; use returnPathOf(...)`,
+  );
+};
+
 /** Each navigation by `to` in a text, as `<file>:<line>` with the hint. */
 const navigationsByTo = (file: string, text: string) => {
   const locate = locator(text);
@@ -75,6 +87,30 @@ describe("navigation to a sign-in destination", () => {
   test("no step moves on to a destination by `to`", () => {
     expect(
       sources.flatMap(({ file, text }) => navigationsByTo(file, text)),
+    ).toEqual([]);
+  });
+});
+
+describe("the address a sign-in returns to", () => {
+  test("the scan recognises a path without its query", () => {
+    for (const search of [
+      "{ redirectTo: location.pathname }",
+      "{ redirectTo: pathname, mode }",
+      "{\n  redirectTo: routeLocation.pathname,\n}",
+    ]) {
+      expect(barePathReturns("x.ts", search)).toHaveLength(1);
+    }
+    for (const search of [
+      "{ redirectTo: returnPathOf(location) }",
+      "{ redirectTo: location.pathname + location.searchStr }",
+    ]) {
+      expect(barePathReturns("x.ts", search)).toEqual([]);
+    }
+  });
+
+  test("no step returns to a path without its query", () => {
+    expect(
+      sources.flatMap(({ file, text }) => barePathReturns(file, text)),
     ).toEqual([]);
   });
 });

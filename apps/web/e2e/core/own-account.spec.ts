@@ -25,7 +25,7 @@ test(
     const person = await readOrganizationSession(request);
     const field = (name: string) =>
       page.getByRole("textbox", { name, exact: true });
-    const timeZone = page.getByLabel(/^Timezone: /u);
+    const timeZone = page.getByLabel(/^Time zone: /u);
     const openProfile = async () => {
       await page.goto("/settings/account/profile", { waitUntil: "commit" });
     };
@@ -80,12 +80,12 @@ test(
       async () => await field("Display name").press("Enter", ready),
     );
     await saved(profileWrite, async () => {
-      await field("Preferred name").fill(AUTHOR_NAME, ready);
-      await field("Preferred name").press("Enter", ready);
+      await field("Name in Word").fill(AUTHOR_NAME, ready);
+      await field("Name in Word").press("Enter", ready);
     });
     await saved(profileWrite, async () => {
-      await field("Initials for Word edits").fill(INITIALS, ready);
-      await field("Initials for Word edits").press("Enter", ready);
+      await field("Initials in Word").fill(INITIALS, ready);
+      await field("Initials in Word").press("Enter", ready);
     });
     await expect(timeZone).toBeVisible(ready);
     await timeZone.click(ready);
@@ -106,12 +106,12 @@ test(
       field("Display name"),
       "the profile shows the name that was saved",
     ).toHaveValue(DISPLAY_NAME, ready);
-    await expect(field("Preferred name")).toHaveValue(AUTHOR_NAME);
-    await expect(field("Initials for Word edits")).toHaveValue(INITIALS);
+    await expect(field("Name in Word")).toHaveValue(AUTHOR_NAME);
+    await expect(field("Initials in Word")).toHaveValue(INITIALS);
     await expect(
       timeZone,
       "the profile shows the time zone that was chosen",
-    ).toHaveAccessibleName("Timezone: Pacific/Auckland", ready);
+    ).toHaveAccessibleName("Time zone: Pacific/Auckland", ready);
     expect((await readOrganizationSession(request)).user).toMatchObject({
       name: DISPLAY_NAME,
       preferredName: AUTHOR_NAME,
@@ -126,12 +126,29 @@ test(
       "a colleague sees the new name",
     ).toBe(DISPLAY_NAME);
 
+    // This deployment has no plans. A saved report link returns to Profile.
+    for (const address of [
+      "/settings/account/activity",
+      "/settings/organization/activity",
+    ]) {
+      await page.goto(address, { waitUntil: "commit" });
+      await expect(page).toHaveURL(/\/settings\/account\/profile$/u, ready);
+      await expect(field("Display name")).toHaveValue(DISPLAY_NAME, ready);
+      await expect(
+        page.getByRole("link", { name: /^(?:Your )?AI use/u }),
+      ).toHaveCount(0);
+    }
+
     // 2. An older link to the desktop settings opens the connections.
     await page.goto("/settings/account/desktop", { waitUntil: "commit" });
     await expect(page).toHaveURL(/\/settings\/account\/connections$/u, ready);
     await expect(
       page.getByRole("heading", { name: "Connections", exact: true }),
     ).toBeVisible(ready);
+
+    // The previews' old address leads to their place on the profile.
+    await page.goto("/settings/account/beta", { waitUntil: "commit" });
+    await expect(page).toHaveURL(/\/settings\/account\/profile#/u, ready);
 
     // 3. A preview is this person's alone, and goes away again.
     const preview = page.getByRole("switch", {
@@ -143,7 +160,7 @@ test(
     const invoices = async (api: typeof request) =>
       await apiAnswer(api, { method: "GET", path: `/invoices/${matter.id}` });
     const openPreviews = async () => {
-      await page.goto("/settings/account/beta", { waitUntil: "commit" });
+      await page.goto("/settings/account/profile", { waitUntil: "commit" });
     };
     await openPreviews();
     await expect(preview).toBeVisible(ready);

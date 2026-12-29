@@ -1,5 +1,6 @@
 import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import type { QueryClient } from "@tanstack/react-query";
+import { panic } from "better-result";
 import type * as v from "valibot";
 
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
@@ -9,13 +10,15 @@ import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
 import { REQUEST_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
 import type { UserInputChatToolName } from "@stll/api-contract/chat-tool-activity";
 import type { chatResumeSnapshotSchema } from "@stll/chat/resume-contract";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import type { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type { ChatSurfaceContext } from "@/features/chat/chat-query-contract";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
 import { nextChatThreadTick } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
@@ -29,7 +32,7 @@ const PAYLOADLESS_APPROVAL = normalizeApprovalSchema(undefined);
 export const threadId = toChatThreadId("thread-member-wait");
 export const threadRef = { scope: "global", threadId } as const;
 export const activeOrganizationId = "org_test";
-export const context = { allowMissingThread: true };
+export const context = { ...CLOUD_CHAT_SURFACE, allowMissingThread: true };
 export const assistantMessageId = "11111111-1111-4111-8111-111111111111";
 export const TOOL_CALL_ID = "tool-wait";
 export const RUN_ID = "run-wait";
@@ -57,6 +60,8 @@ export const buildThreadData = (
   context: null,
   model: null,
   reasoningEffort: null,
+  runTarget: CHAT_CLOUD_RUN_TARGET,
+  runTargetSource: "chat",
   ...overrides,
 });
 
@@ -223,8 +228,38 @@ const pauseEvents = (wait: MemberWait["wait"]) =>
         },
       ];
 
-/** A run that calls the tool and waits on the member. */
-const pausedRun = ({ toolName, wait }: MemberWait) => [
+/** How the stream of a run that called the tool ends: paused on the member,
+ *  failed, or cut by a lost connection. */
+export type MemberWaitEnding = "failed" | "lost" | "paused";
+
+const endEvents = (wait: MemberWait["wait"], ending: MemberWaitEnding) => {
+  switch (ending) {
+    case "paused":
+      return pauseEvents(wait);
+    case "failed":
+      return [
+        // A local run restates its request before the run ends.
+        ...(wait.type === "local-run-request"
+          ? pauseEvents(wait).slice(0, 1)
+          : []),
+        { type: "RUN_ERROR", threadId, runId: RUN_ID, message: "Run failed" },
+      ];
+    case "lost":
+      return wait.type === "local-run-request"
+        ? pauseEvents(wait).slice(0, 1)
+        : [];
+    default:
+      ending satisfies never;
+      return panic(`Unhandled ending: ${String(ending)}`);
+  }
+};
+
+/** A run that calls the tool and waits on the member, unless its `ending`
+ *  comes first. */
+const memberWaitRun = (
+  { toolName, wait }: MemberWait,
+  ending: MemberWaitEnding,
+) => [
   { type: "RUN_STARTED", threadId, runId: RUN_ID },
   {
     type: "TEXT_MESSAGE_START",
@@ -246,7 +281,7 @@ const pausedRun = ({ toolName, wait }: MemberWait) => [
     toolCallName: toolName,
     toolName,
   },
-  ...pauseEvents(wait),
+  ...endEvents(wait, ending),
 ];
 
 /** The paused turn's messages as the server stores them: a cloud turn's
@@ -279,11 +314,13 @@ const userMessageId = toSafeId<"chatMessage">(
   "22222222-2222-4222-8222-2222222222d1",
 );
 
-/** A page whose turn paused on `wait`, and the requests it has made. */
+/** A page whose turn paused on `wait`, or ended as `ending` says first, and
+ *  the requests it has made. */
 export const streamMemberWait = async (
   wait: MemberWait,
   queryClient: QueryClient,
   { requests, writable }: ReturnType<typeof installMemberWaitStream>,
+  ending: MemberWaitEnding = "paused",
 ) => {
   const runtime = acquireChatRuntime({
     activeOrganizationId,
@@ -293,6 +330,13 @@ export const streamMemberWait = async (
     queryClient,
   });
   const previousReadAt = nextChatThreadTick();
+  // The page reads the thread again as soon as it shows an error.
+  let erroredReadAt: ReturnType<typeof nextChatThreadTick> | undefined;
+  runtime.subscribe(() => {
+    if (runtime.getSnapshot().error !== undefined) {
+      erroredReadAt ??= nextChatThreadTick();
+    }
+  });
   const started = (
     await runtime.startRouteHandoffMessage({
       content: "Draft the lease",
@@ -300,18 +344,20 @@ export const streamMemberWait = async (
     })
   ).unwrap("The fixture starts the handoff on an idle chat runtime");
   const writer = writable.getWriter();
-  const events = pausedRun(wait).map(
+  const events = memberWaitRun(wait, ending).map(
     (chunk) => `data: ${JSON.stringify(chunk)}\n\n`,
   );
   const encoder = new TextEncoder();
   await writer.write(encoder.encode(events.slice(0, 1).join("")));
   const streamingReadAt = nextChatThreadTick();
   await writer.write(encoder.encode(events.slice(1).join("")));
-  await writer.close();
+  await (ending === "lost"
+    ? writer.abort(new TypeError("network error"))
+    : writer.close());
   await started.stream;
   const acquire = (
     data: ChatThreadFetched,
-    surface: ChatThreadOptionsContext = context,
+    surface: ChatSurfaceContext = context,
   ) =>
     acquireChatRuntime({
       activeOrganizationId,
@@ -320,7 +366,14 @@ export const streamMemberWait = async (
       key: threadRef,
       queryClient,
     });
-  return { acquire, previousReadAt, streamingReadAt, requests, runtime };
+  return {
+    acquire,
+    erroredReadAt: () => erroredReadAt,
+    previousReadAt,
+    streamingReadAt,
+    requests,
+    runtime,
+  };
 };
 
 export const answeredThread = () =>

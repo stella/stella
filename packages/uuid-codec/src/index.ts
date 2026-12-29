@@ -13,7 +13,12 @@
  * keeps yesterday's links resolving.
  */
 
-import { Result, TaggedError, type TaggedErrorClass } from "better-result";
+import {
+  panic,
+  Result,
+  TaggedError,
+  type TaggedErrorClass,
+} from "better-result";
 
 /**
  * The uuid shape as a pattern source, for a schema builder that takes one.
@@ -64,6 +69,25 @@ export class InvalidCompactUuidError extends InvalidCompactUuidErrorBase<{
 
 /** Whether a value is a uuid written out in full. */
 export const isUuid = (value: string): boolean => UUID_REGEX.test(value);
+
+const SHA256_HEX_REGEX = /^[0-9a-f]{64}$/u;
+const HEX_DIGITS = "0123456789abcdef";
+const VARIANT_DIGITS = "89ab";
+
+/**
+ * A lowercase SHA-256 hex digest as a UUIDv8, which reserves its bits for the
+ * application: the same digest always gives the same id, and 122 bits of it
+ * are kept. Stored ids are made with it, so its output must not change.
+ */
+export const uuidV8FromSha256Hex = (digest: string): string => {
+  if (!SHA256_HEX_REGEX.test(digest)) {
+    return panic("Expected a lowercase SHA-256 hex digest");
+  }
+  const variant = VARIANT_DIGITS.charAt(
+    HEX_DIGITS.indexOf(digest.charAt(16)) % VARIANT_DIGITS.length,
+  );
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-${variant}${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+};
 
 const uuidToBytes = (uuid: string): number[] => {
   const hex = uuid.replaceAll("-", "").toLowerCase();

@@ -24,22 +24,7 @@ import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
-import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-
-const REWRITE_TIMEOUT_MS = 60_000;
-// All turns share the allowance, leaving 15s before the HTTP idle timeout.
-export const createRewriteDeadline = (now = () => performance.now()) => {
-  const deadline = now() + REWRITE_TIMEOUT_MS;
-  return (): Result<number, HandlerError> => {
-    const remaining = Math.floor(deadline - now());
-    return remaining > 0
-      ? Result.ok(remaining)
-      : Result.err(
-          new ModelDeadlineExceededError({ deadlineMs: REWRITE_TIMEOUT_MS }),
-        );
-  };
-};
 
 const pathSchema = v.pipe(
   v.string(),
@@ -171,6 +156,30 @@ const codeSpan = (text: string) => {
   const fence = "`".repeat(longest + 1);
   const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
   return `${fence}${pad}${text}${pad}${fence}`;
+};
+
+/** CommonMark renders neither reference definitions nor HTML comments. */
+export const markdownNeedsReview = (content: string) => {
+  if (!content.includes("[") && !content.includes("<")) {
+    return false;
+  }
+  if (content.length > RELINK_FILE_MAX_CHARS) {
+    return true;
+  }
+  const nodes = parseMarkdown(content).children.toReversed();
+  for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
+    if (
+      node.type === "definition" ||
+      node.type === "html" ||
+      node.type === "footnoteDefinition"
+    ) {
+      return true;
+    }
+    if ("children" in node) {
+      pushEach(nodes, node.children);
+    }
+  }
+  return false;
 };
 
 /** Point a text's links at where files went, whatever its file name says. */

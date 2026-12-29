@@ -1,18 +1,29 @@
 import type { ReactNode } from "react";
 
-import { FaceLabelPending, FieldTriggerFace } from "@stll/ui/control-face";
 import {
-  RowsPage,
-  RowsPanel,
-  RowsSection,
-  RowsSkeleton,
-} from "@stll/ui/rows-shell";
+  ButtonFace,
+  FaceLabelPending,
+  InputFace,
+  SwitchFace,
+} from "@stll/ui/control-face";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { ChevronRightIcon } from "@stll/ui/icons";
+import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 
 import { usePendingCache } from "@/components/pending-cache";
-import { useRowsLabel } from "@/components/pending-text";
-import { cachedCallerFeatureEnabled } from "@/lib/organization/cached-permissions.logic";
+import { PendingText } from "@/components/pending-text";
+import { env } from "@/env";
+import { betaFeaturesAvailable } from "@/lib/beta-features";
+import {
+  cachedCallerFeatureEnabled,
+  cachedRoleGrants,
+} from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
+import { BetaFeaturesSectionPending } from "@/routes/_protected.settings/-components/account/beta-features-section.pending";
+import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
+
+import { SettingsFoldPending } from "./-components/settings-fold.pending";
 
 export const PROFILE_FIELDS = {
   name: {
@@ -22,12 +33,12 @@ export const PROFILE_FIELDS = {
   },
   preferredName: {
     controlId: "preferred-name-input",
-    title: "settings.account.preferredName",
+    title: "settings.account.nameInWord",
     description: "settings.account.preferredNameDescription",
   },
   wordEditShortcut: {
     controlId: "word-edit-shortcut-input",
-    title: "settings.account.wordEditShortcut",
+    title: "settings.account.initialsInWord",
     description: "settings.account.wordEditShortcutDescription",
   },
 } as const;
@@ -50,9 +61,13 @@ type ProfilePageShellProps = {
    *  is on, the automatic citation check. */
   documentPreferences: ReactNode;
   /** The locale preference rows. */
+  language: ReactNode;
   localePreferences: ReactNode;
   /** The chat preference rows: technical details. */
   chatPreferences: ReactNode;
+  activity: ReactNode;
+  /** The beta features, where this deployment offers them. */
+  betaFeatures: ReactNode;
   /** The account deletion action. */
   deleteAccount: ReactNode;
   /** What the page mounts beside its cards (the deletion dialog). */
@@ -61,68 +76,62 @@ type ProfilePageShellProps = {
 
 /** The profile page's layout, in both phases. */
 export const ProfilePageShell = ({
+  activity,
+  betaFeatures,
   chatPreferences,
   children,
   deleteAccount,
   displayName,
   documentPreferences,
+  language,
   localePreferences,
   timeZone,
-}: ProfilePageShellProps) => {
-  const label = useRowsLabel();
-  return (
-    <>
-      <RowsPage title={label("common.profile")}>
-        <RowsSection>
-          {displayName}
-          <RowsPanel
-            field={{
-              controlId: "timezone-select",
-              title: label("settings.account.timezone"),
-              description: label("settings.account.timezoneDescription"),
-            }}
-          >
-            {timeZone}
-          </RowsPanel>
-        </RowsSection>
-        <RowsSection title={label("common.documents")}>
-          {documentPreferences}
-        </RowsSection>
-        <RowsSection title={label("settings.account.localePreferences")}>
-          {localePreferences}
-        </RowsSection>
-        <RowsSection title={label("navigation.chat")}>
-          {chatPreferences}
-        </RowsSection>
-        <RowsSection title={label("settings.account.title")}>
-          {deleteAccount}
-        </RowsSection>
-      </RowsPage>
-      {children}
-    </>
-  );
-};
-
-const PendingField = ({ name }: { name: keyof typeof PROFILE_FIELDS }) => {
-  const label = useRowsLabel();
-  const field = PROFILE_FIELDS[name];
-  return (
-    <RowsPanel
-      field={{
-        controlId: field.controlId,
-        title: label(field.title),
-        description: label(field.description),
-      }}
+}: ProfilePageShellProps) => (
+  <>
+    <SettingsPageHeaderPending page="/settings/account/profile" />
+    <SettingsSection>
+      {displayName}
+      {language}
+      {timeZone}
+      {localePreferences}
+    </SettingsSection>
+    <SettingsSection
+      title={<PendingText id="settings.account.documentsAndChat" />}
     >
-      <FieldTriggerFace>
+      {documentPreferences}
+      {chatPreferences}
+      {activity}
+    </SettingsSection>
+    {betaFeatures}
+    <ul>{deleteAccount}</ul>
+    {children}
+  </>
+);
+
+const PendingField = ({ name }: { name: keyof typeof PROFILE_FIELDS }) => (
+  <SettingsRow
+    control="value"
+    title={<PendingText id={PROFILE_FIELDS[name].title} />}
+  >
+    <div className="w-40 sm:w-64">
+      <InputFace>
         <FaceLabelPending className="w-32" />
-      </FieldTriggerFace>
-    </RowsPanel>
-  );
-};
+      </InputFace>
+    </div>
+  </SettingsRow>
+);
+
+export const ProfileActivityLine = () => (
+  <span className="flex min-h-14 items-center justify-between gap-2 px-4 py-2.5 text-start text-sm font-medium">
+    <PendingText id="settings.organization.activity.own" />
+    <DirectionalIcon
+      icon={ChevronRightIcon}
+      className="text-muted-foreground size-4 shrink-0"
+    />
+  </span>
+);
 
 const ProfilePendingView = () => {
-  const label = useRowsLabel();
   const queryClient = usePendingCache();
   const admitsCitationCheck =
     queryClient !== null &&
@@ -130,43 +139,72 @@ const ProfilePendingView = () => {
   return (
     <SettingsPagePending area="account">
       <ProfilePageShell
+        activity={
+          env.VITE_FEATURE_USAGE &&
+          queryClient !== null &&
+          cachedRoleGrants(queryClient, { chat: ["create"] }) && (
+            <SettingsPanel inset="flush">
+              <ProfileActivityLine />
+            </SettingsPanel>
+          )
+        }
+        betaFeatures={betaFeaturesAvailable() && <BetaFeaturesSectionPending />}
         chatPreferences={
-          <RowsSkeleton
-            control="toggle"
-            description={label(
-              "settings.account.chatTechnicalDetailsDescription",
-            )}
-            title={label("settings.account.chatTechnicalDetails")}
-          />
+          <SettingsRow
+            title={<PendingText id="settings.account.chatTechnicalDetails" />}
+            control="end"
+          >
+            <SwitchFace />
+          </SettingsRow>
         }
         deleteAccount={
-          <RowsSkeleton
-            control="button"
-            title={label("settings.account.deleteAccount")}
-            description={label("settings.account.deleteAccountWarning")}
-          />
+          <SettingsRow
+            title={<PendingText id="settings.account.deleteAccount" />}
+            description={<PendingText id="common.cannotBeUndone" />}
+            control="end"
+          >
+            <ButtonFace
+              className="relative -end-2.5 opacity-100"
+              size="sm"
+              variant="destructive-ghost"
+            >
+              <PendingText id="common.delete" />
+            </ButtonFace>
+          </SettingsRow>
         }
         displayName={<PendingField name="name" />}
-        localePreferences={Object.values(LOCALE_PREFERENCE_LABELS).map((id) => (
-          <RowsSkeleton key={id} title={label(id)} control="select" />
-        ))}
+        language={
+          <SettingsRow
+            title={<PendingText id={LOCALE_PREFERENCE_LABELS.language} />}
+            control="value"
+          >
+            <FaceLabelPending className="w-20" />
+          </SettingsRow>
+        }
+        localePreferences={
+          <SettingsFoldPending label="settings.account.datesAndNumbers" />
+        }
         timeZone={
-          <FieldTriggerFace>
-            <FaceLabelPending className="w-48" />
-          </FieldTriggerFace>
+          <SettingsRow
+            control="value"
+            title={<PendingText id="settings.organization.timeZone.title" />}
+          >
+            <FaceLabelPending className="w-28" />
+          </SettingsRow>
         }
         documentPreferences={
           <>
             <PendingField name="preferredName" />
             <PendingField name="wordEditShortcut" />
             {admitsCitationCheck && (
-              <RowsSkeleton
-                control="toggle"
-                description={label(
-                  "settings.account.checkCitationsWhileWritingDescription",
-                )}
-                title={label("settings.account.checkCitationsWhileWriting")}
-              />
+              <SettingsRow
+                control="end"
+                title={
+                  <PendingText id="settings.account.checkCitationsWhileWriting" />
+                }
+              >
+                <SwitchFace />
+              </SettingsRow>
             )}
           </>
         }
@@ -174,5 +212,4 @@ const ProfilePendingView = () => {
     </SettingsPagePending>
   );
 };
-
 export const ProfilePending = framePendingView(ProfilePendingView);

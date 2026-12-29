@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { matterInboundAddresses, workspaces } from "@/api/db/schema";
+import { correspondenceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -12,6 +13,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.standard,
   description: "Revoke the active inbound address for a matter.",
   permissions: { workspace: ["update"] },
+  realtime: correspondenceRealtimeUpdates,
   mcp: { type: "internal", reason: "provider_secret" },
 } satisfies WorkspaceHandlerConfig;
 

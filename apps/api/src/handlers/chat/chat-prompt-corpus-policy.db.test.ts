@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -143,6 +143,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let caseLawDb: CaseLawPublicReadDb;
 let legislationDb: LegislationPublicReadDb;
 let revokeStatuteAi: () => Promise<void>;
+let restoreOpenFixture: () => Promise<void>;
 let setStatuteText: (
   id: SafeId<"legislationDocument">,
   fulltext: string,
@@ -153,7 +154,7 @@ let setDecisionAst: (
 ) => Promise<void>;
 let setStatuteAst: (
   id: SafeId<"legislationDocument">,
-  documentAst: DocumentAst | null,
+  documentAst: DocumentAst | typeof EMPTY_AST | null,
 ) => Promise<void>;
 /** Structure no reader can read: the block lacks its inlines. */
 const UNREADABLE_AST = asTestRaw<DocumentAst>({
@@ -245,6 +246,15 @@ beforeAll(
         .set({ documentAst })
         .where(eq(caseLawDecisions.id, id));
     };
+    restoreOpenFixture = async () => {
+      await setDecisionAst(open.decisionId, NUMBERED_AST);
+      await setStatuteAst(open.statuteId, EMPTY_AST);
+      await setStatuteText(open.statuteId, WORDING);
+      await db
+        .update(legislationSources)
+        .set({ descriptor: open.descriptor })
+        .where(eq(legislationSources.id, open.statuteSourceId));
+    };
     revokeStatuteAi = async () => {
       await db
         .update(legislationSources)
@@ -282,6 +292,8 @@ beforeAll(
   },
   { timeout: 120_000 },
 );
+// Tests rewrite the open pair; each starts from the one that was seeded.
+beforeEach(async () => await restoreOpenFixture());
 afterAll(async () => await client.close());
 test.each(fixtures)(
   "active corpus prompts enforce $name source policy",
@@ -432,7 +444,6 @@ test("flat statute text cut in any room marks the cut and never splits a charact
       safeDb: tenantDb,
     })
   ).unwrap();
-  await setStatuteText(open.statuteId, WORDING);
   for (const maxChars of [Number.POSITIVE_INFINITY, 20_000, 7000, 2777]) {
     const text = fitPromptParts({ maxChars, parts, separator: "\n\n" });
     expect(text).toContain("…[truncated]");
@@ -467,7 +478,6 @@ test("a first passage longer than the room is cut between characters", async () 
       userId: undefined,
     })
   ).unwrap();
-  await setDecisionAst(open.decisionId, NUMBERED_AST);
   for (const maxChars of [
     Number.POSITIVE_INFINITY,
     ...Array.from({ length: 8 }, (_, index) => 4000 + 251 * index),

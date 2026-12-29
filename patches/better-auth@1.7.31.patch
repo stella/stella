@@ -1,0 +1,47 @@
+Await the user lookup in better-auth 1.7.31 `internalAdapter.findUserById`,
+so the async stack keeps the caller and the query counter
+(apps/api/src/lib/db-query-counter.ts) attributes user lookups to it.
+Remove when upstream awaits the lookup in findUserById.
+
+Answer `internalAdapter.reserveVerificationValue` from the duplicate key the
+database names, and pass every other error on, instead of reading the row again.
+Remove when upstream decides a duplicate reservation without that read.
+
+diff --git a/dist/db/internal-adapter.mjs b/dist/db/internal-adapter.mjs
+index 76f3abdc0f84dcd69e7be3030a4a8bf5bbacaff2..b2b94eeb7d4e63c1e79c769a1387b499bc4ee31f 100644
+--- a/dist/db/internal-adapter.mjs
++++ b/dist/db/internal-adapter.mjs
+@@ -17,6 +17,9 @@ function getTTLSeconds(expiresAt, now = Date.now()) {
+ 	return Math.max(Math.floor((expiresMs - now) / 1e3), 0);
+ }
+ const VERIFICATION_CLEANUP_INTERVAL_MS = 6e4;
++function isTakenVerificationId(error) {
++	return [error, error?.cause].some((failure) => (failure?.errno === "23505" || failure?.code === "23505") && failure.constraint === "verification_pkey");
++}
+ const createInternalAdapter = (adapter, ctx) => {
+ 	const logger = ctx.logger;
+ 	const options = ctx.options;
+@@ -669,7 +672,7 @@ const createInternalAdapter = (adapter, ctx) => {
+ 		},
+ 		findUserById: async (userId) => {
+ 			if (!userId) return null;
+-			return findUser(userId);
++			return await findUser(userId);
+ 		},
+ 		linkAccount: async (account) => {
+ 			return await createWithHooks({
+@@ -1009,13 +1012,7 @@ const createInternalAdapter = (adapter, ctx) => {
+ 					forceAllowId: true
+ 				});
+ 			} catch (error) {
+-				if (await adapter.findOne({
+-					model: "verification",
+-					where: [{
+-						field: "id",
+-						value: reservationId
+-					}]
+-				})) return false;
++				if (isTakenVerificationId(error)) return false;
+ 				throw error;
+ 			}
+ 			if (secondaryStorage) {

@@ -16,7 +16,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   collectNodePropertyIds,
   remapDependencyRefs,
-  remapNodePropertyIds,
 } from "@/api/lib/conditions/ast-utils";
 import { parseStoredCondition } from "@/api/lib/conditions/parse-stored";
 import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
@@ -34,6 +33,7 @@ import { propertyKindsForTool } from "@/api/lib/properties/property-kinds";
 import { brandPersistedPropertyId } from "@/api/lib/safe-id-boundaries";
 import { sortDeep } from "@/api/lib/sort-deep";
 import type { ViewLayout, ViewTemplateProperty } from "@/api/lib/views-schema";
+import { remapLayoutPropertyIds } from "@/api/lib/views/utils";
 
 type WorkspacePropertyTemplateSource = {
   id: string;
@@ -1128,58 +1128,6 @@ const collectLayoutPropertyIds = (layout: ViewLayout): Set<string> => {
   }
 
   return ids;
-};
-
-const remapLayoutPropertyIds = (
-  layout: ViewLayout,
-  propertyIdBySourceId: ReadonlyMap<string, string>,
-): void => {
-  const remap = (id: string): string => propertyIdBySourceId.get(id) ?? id;
-
-  layout.hiddenProperties = layout.hiddenProperties.map(remap);
-  layout.sorts = layout.sorts.map((sort) => ({
-    ...sort,
-    propertyId: remap(sort.propertyId),
-  }));
-  layout.filters = layout.filters.map((node) =>
-    remapNodePropertyIds(node, remap),
-  );
-
-  if (layout.type === "table") {
-    layout.columnOrder = layout.columnOrder.map(remap);
-    layout.columnPinning = layout.columnPinning.map(remap);
-    if (layout.groupByPropertyId) {
-      layout.groupByPropertyId = remap(layout.groupByPropertyId);
-    }
-  }
-
-  if (layout.type === "kanban") {
-    if (layout.groupByPropertyId) {
-      layout.groupByPropertyId = remap(layout.groupByPropertyId);
-    }
-    if (layout.subgroupByPropertyId) {
-      layout.subgroupByPropertyId = remap(layout.subgroupByPropertyId);
-    }
-  }
-
-  if (layout.type === "calendar") {
-    layout.datePropertyId = remap(layout.datePropertyId);
-    if (layout.endDatePropertyId) {
-      layout.endDatePropertyId = remap(layout.endDatePropertyId);
-    }
-    if (layout.additionalDatePropertyIds) {
-      layout.additionalDatePropertyIds =
-        layout.additionalDatePropertyIds.map(remap);
-    }
-  }
-
-  if (layout.type === "timeline") {
-    layout.startDatePropertyId = remap(layout.startDatePropertyId);
-    layout.endDatePropertyId = remap(layout.endDatePropertyId);
-    if (layout.groupByPropertyId) {
-      layout.groupByPropertyId = remap(layout.groupByPropertyId);
-    }
-  }
 };
 
 const isInternalPropertyId = (id: string): boolean => id.startsWith("_");

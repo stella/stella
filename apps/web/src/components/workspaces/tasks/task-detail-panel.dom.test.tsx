@@ -12,6 +12,7 @@ import * as v from "valibot";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -36,6 +37,7 @@ const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { stellaToast } = await import("@stll/ui/toast");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { taskDetailOptions } = await import("@/lib/workspaces/queries/tasks");
 const { TaskDetailPanel } = await import("./task-detail-panel");
 
@@ -63,6 +65,7 @@ type ObligationStatus =
 const taskIn = (id: string, status: ObligationStatus) => ({
   id,
   name: "File the reply",
+  createdAt: "2026-01-03T09:00:00.000Z",
   status: "open",
   priority: "none",
   listItemType: "task",
@@ -71,7 +74,6 @@ const taskIn = (id: string, status: ObligationStatus) => ({
   children: [],
   linksAsSource: [],
   linksAsTarget: [],
-  flowReview: null,
   workObligation: {
     type: "task",
     status,
@@ -89,6 +91,7 @@ const signedInClient = (timeZone = "UTC") => {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   clients.push(client);
+  client.setQueryData(roleOptions.queryKey, "owner");
   client.setQueryData(
     organizationSettingsKeys.byCaller({
       organizationId: ORGANIZATION,
@@ -113,7 +116,7 @@ const signedInClient = (timeZone = "UTC") => {
   return client;
 };
 
-const renderPanel = (client: InstanceType<typeof QueryClient>) =>
+const renderPanel = (client: InstanceType<typeof QueryClient>, taskId = TASK) =>
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -130,7 +133,7 @@ const renderPanel = (client: InstanceType<typeof QueryClient>) =>
               wordEditShortcut: null,
             }}
           >
-            <TaskDetailPanel taskId={TASK} workspaceId={WORKSPACE} />
+            <TaskDetailPanel taskId={taskId} workspaceId={WORKSPACE} />
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -228,6 +231,85 @@ test.each(
   },
 );
 
+test.each([false, true])(
+  "an undated task shows its title once and only offers populated lists (populated: %s)",
+  async (populated) => {
+    const subtask = {
+      id: OTHER_TASK,
+      name: "Check the filing date",
+      status: "open",
+    };
+    const linked = {
+      id: OTHER_TASK,
+      name: "Prepare the cover letter",
+      kind: "task",
+    };
+    const task = {
+      ...taskIn(TASK, "open"),
+      children: populated ? [subtask] : [],
+      linksAsTarget: populated ? [{ sourceEntity: linked }] : [],
+    };
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(new Request(input, init).url);
+        if (pathname === `/v1/tasks/${WORKSPACE}/${TASK}`) {
+          return Response.json(task);
+        }
+        return await new Promise<Response>(() => {});
+      },
+      { preconnect: () => undefined },
+    );
+    renderPanel(signedInClient());
+    await screen.findByRole("button", {
+      name: messages.workspaces.lists.addDate,
+    });
+    expect(screen.getAllByText(task.name)).toHaveLength(1);
+    expect(screen.queryByText(messages.tasks.owner)).toBeNull();
+    if (!populated) {
+      expect(
+        screen.queryByRole("button", {
+          name: (label) => label.startsWith(messages.tasks.subtasks),
+        }),
+      ).toBeNull();
+      expect(screen.queryByText(messages.tasks.links)).toBeNull();
+      await openDetails();
+      expect(screen.queryByText(messages.tasks.activity)).toBeNull();
+      expect(screen.queryByText(messages.tasks.noActivity)).toBeNull();
+      expect(
+        screen.queryByPlaceholderText(messages.tasks.delegationReason),
+      ).toBeNull();
+      return;
+    }
+    const subtasks = screen.getByRole("button", {
+      name: `${messages.tasks.subtasks} (1)`,
+    });
+    const links = screen.getByRole("button", { name: messages.tasks.links });
+    await act(async () => {
+      fireEvent.click(subtasks);
+    });
+    expect(screen.getByText(subtask.name)).toBeDefined();
+    await act(async () => {
+      fireEvent.click(links);
+    });
+    expect(screen.queryByText(subtask.name)).toBeNull();
+    expect(screen.getByText(linked.name)).toBeDefined();
+    expect(screen.queryByText(messages.tasks.linkedEntities)).toBeNull();
+    await act(async () => {
+      fireEvent.click(links);
+    });
+    expect(screen.queryByText(linked.name)).toBeNull();
+  },
+);
+
+const openDetails = async () => {
+  const details = await screen.findByRole("button", {
+    name: messages.common.details,
+  });
+  await act(async () => {
+    fireEvent.click(details);
+  });
+};
+
 test.each([{ outcome: "saved" }, { outcome: "refused" }])(
   "the kind of work shows what was chosen while it is saved ($outcome)",
   async ({ outcome }) => {
@@ -261,6 +343,7 @@ test.each([{ outcome: "saved" }, { outcome: "refused" }])(
     );
     const client = signedInClient();
     renderPanel(client);
+    await openDetails();
     await screen.findByText(messages.tasks.owner);
     const kindControl = (label: string) =>
       screen
@@ -334,6 +417,7 @@ test("a hard deadline changed again while its first date is saved carries the re
   );
   const client = signedInClient();
   renderPanel(client);
+  await openDetails();
   const label = await screen.findByText(messages.tasks.hardDeadline);
   fireEvent.change(
     screen.getByRole("textbox", { name: messages.tasks.delegationReason }),
@@ -345,14 +429,14 @@ test("a hard deadline changed again while its first date is saved carries the re
   if (!trigger) {
     throw new TypeError("No control for the hard deadline");
   }
-  await act(async () => {
-    fireEvent.click(trigger);
-  });
-  const dialog = await screen.findByRole("dialog", {
-    name: messages.common.datePicker.label,
-  });
-  // The calendar stays open, so a second day is one click away.
+  // Reopen while the first write is pending and choose a different day.
   const pick = async (day: string) => {
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: messages.common.datePicker.label,
+    });
     const choice = dialog.querySelector(`[data-date$="-${day}"]`);
     if (choice === null) {
       throw new TypeError(`No day ${day}`);
@@ -433,6 +517,13 @@ test.each(
     const zone = spyOn(Temporal.Now, "timeZoneId").mockReturnValue(browser);
     try {
       renderPanel(signedInClient(organization));
+      await screen.findByText(messages.inbox.evidence.dueAt);
+      await waitFor(() =>
+        expect(screen.queryAllByText(messages.common.today).length).toBe(
+          status === "open" ? 1 : 0,
+        ),
+      );
+      await openDetails();
       await screen.findByText(messages.tasks.hardDeadline);
       expect(screen.queryAllByText(messages.tasks.overdue)).toHaveLength(0);
 
@@ -440,6 +531,7 @@ test.each(
       await act(async () => {
         window.dispatchEvent(new Event("focus"));
       });
+      expect(screen.queryAllByText(messages.common.today).length).toBe(0);
       expect(screen.queryAllByText(messages.tasks.overdue)).toHaveLength(
         overdue,
       );
@@ -449,3 +541,318 @@ test.each(
     }
   },
 );
+
+test.each([{ kind: "subtask" }, { kind: "link" }])(
+  "Add creates the first $kind and reads the parent back",
+  async ({ kind }) => {
+    const client = signedInClient();
+    client.setQueryData(roleOptions.queryKey, "owner");
+    const other = {
+      id: OTHER_TASK,
+      name: "Check the filing date",
+      kind: "task",
+      status: "open",
+    };
+    const writes: unknown[] = [];
+    let reads = 0;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        const base = `/v1/tasks/${WORKSPACE}`;
+        if (path === `/v1/entities/${WORKSPACE}/query-window`) {
+          const item = {
+            kind: "task",
+            fields: [],
+            cellMetadata: [],
+            parentId: null,
+            readOnly: false,
+          };
+          return Response.json({
+            items: [
+              { ...item, entityId: other.id, name: other.name },
+              { ...item, entityId: TASK, name: "Current task" },
+              { ...item, entityId: USER, name: "Locked task", readOnly: true },
+            ],
+            nextCursor: null,
+          });
+        }
+        if (path === `${base}/${TASK}`) {
+          reads += 1;
+          return Response.json({
+            ...taskIn(TASK, "open"),
+            children: writes.length && kind === "subtask" ? [other] : [],
+            linksAsSource:
+              writes.length && kind === "link" ? [{ targetEntity: other }] : [],
+          });
+        }
+        if (
+          (path === base && request.method === "PUT") ||
+          (path === `${base}/links` && request.method === "POST")
+        ) {
+          writes.push(await request.json());
+          return Response.json({ entityId: OTHER_TASK });
+        }
+        return await new Promise<Response>(() => {});
+      },
+      { preconnect: () => undefined },
+    );
+    renderPanel(client);
+    const add = await screen.findByRole("button", {
+      name: messages.common.add,
+    });
+    await act(async () => {
+      fireEvent.click(add);
+    });
+    const action = await screen.findByRole("menuitem", {
+      name:
+        kind === "subtask"
+          ? messages.tasks.addSubtask
+          : messages.tasks.linkEntity,
+    });
+    await act(async () => {
+      fireEvent.click(action);
+    });
+    if (kind === "link") {
+      const input = await screen.findByRole("combobox", {
+        name: messages.tasks.linkEntity,
+      });
+      await act(async () => {
+        input.focus();
+        fireEvent.keyDown(input, { key: "ArrowDown" });
+      });
+      const option = await screen.findByRole("option", { name: other.name });
+      expect(screen.queryAllByRole("option").length).toBe(1);
+      await act(async () => {
+        fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+        fireEvent.pointerUp(option, { pointerType: "mouse", button: 0 });
+        fireEvent.click(option, { button: 0, detail: 1 });
+      });
+    }
+    await waitFor(() =>
+      expect(writes).toEqual([
+        kind === "subtask"
+          ? { name: "", parentId: TASK }
+          : { sourceEntityId: TASK, targetEntityId: OTHER_TASK },
+      ]),
+    );
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    await screen.findByRole("button", {
+      name:
+        kind === "subtask"
+          ? `${messages.tasks.subtasks} (1)`
+          : messages.tasks.links,
+    });
+  },
+);
+
+test.each([{ projected: true }, { projected: false }])(
+  "a subtask change uses the child's own version (projected: $projected)",
+  async ({ projected }) => {
+    const parent = taskIn(TASK, "open");
+    const updatedAt = "2026-01-04T10:00:00.000Z";
+    const child = {
+      id: OTHER_TASK,
+      parentId: TASK,
+      status: "open",
+      name: "Check the filing date",
+      readOnly: false,
+      createdAt: "2026-01-02T09:00:00.000Z",
+    };
+    const writes: unknown[] = [];
+    let childReads = 0;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        const base = `/v1/tasks/${WORKSPACE}`;
+        if (path === base && request.method === "PATCH") {
+          writes.push(await request.json());
+          child.status = "done";
+          return Response.json({});
+        }
+        if (path === `${base}/${OTHER_TASK}`) {
+          childReads += 1;
+          return Response.json({ ...child, updatedAt });
+        }
+        if (path === `${base}/${TASK}`) {
+          return Response.json({
+            ...parent,
+            children: [projected ? { ...child, updatedAt } : child],
+          });
+        }
+        return await new Promise<Response>(() => {});
+      },
+      { preconnect: () => undefined },
+    );
+    const client = signedInClient();
+    renderPanel(client);
+    const open = await screen.findByRole("button", {
+      name: `${messages.tasks.subtasks} (1)`,
+    });
+    await act(async () => {
+      fireEvent.click(open);
+    });
+    const row = screen.getByRole("button", { name: child.name });
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    await waitFor(() =>
+      expect(writes).toEqual([
+        expect.objectContaining({
+          taskId: OTHER_TASK,
+          expectedUpdatedAt: updatedAt,
+          status: "done",
+        }),
+      ]),
+    );
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(childReads).toBe(projected ? 0 : 1);
+  },
+);
+
+test("returning to the parent waits for its pending subtask creation", async () => {
+  const client = signedInClient();
+  const reply = Promise.withResolvers<Response>();
+  let writes = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      const base = `/v1/tasks/${WORKSPACE}`;
+      if (path === base && request.method === "PUT") {
+        writes += 1;
+        return await reply.promise;
+      }
+      if (path === `${base}/${TASK}`) {
+        return Response.json(taskIn(TASK, "open"));
+      }
+      return await new Promise<Response>(() => {});
+    },
+    { preconnect: () => undefined },
+  );
+  const first = renderPanel(client);
+  const add = await screen.findByRole("button", { name: messages.common.add });
+  await act(async () => {
+    fireEvent.click(add);
+  });
+  const action = await screen.findByRole("menuitem", {
+    name: messages.tasks.addSubtask,
+  });
+  await act(async () => {
+    fireEvent.click(action);
+  });
+  await waitFor(() => expect(writes).toBe(1));
+  first.unmount();
+  renderPanel(client);
+  const returned = await screen.findByRole("button", {
+    name: messages.common.add,
+  });
+  expect(isDisabledControl(returned)).toBe(true);
+  reply.resolve(Response.json({ entityId: OTHER_TASK }));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(writes).toBe(1);
+});
+
+test("renaming an untitled child opens the name without assigning it", async () => {
+  const { useInspectorTabsStore } =
+    await import("@/components/inspector/inspector-tabs-store");
+  const child = {
+    ...taskIn(OTHER_TASK, "open"),
+    name: "",
+    parentId: TASK,
+    readOnly: false,
+  };
+  const writes: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (request.method !== "GET") {
+        writes.push(pathname);
+      }
+      if (pathname === `/v1/tasks/${WORKSPACE}/${TASK}`) {
+        return Response.json({ ...taskIn(TASK, "open"), children: [child] });
+      }
+      if (pathname === `/v1/tasks/${WORKSPACE}/${OTHER_TASK}`) {
+        return Response.json(child);
+      }
+      return await new Promise<Response>(() => {});
+    },
+    { preconnect: () => undefined },
+  );
+  const client = signedInClient();
+  const parent = renderPanel(client);
+  const subtasks = await screen.findByRole("button", {
+    name: `${messages.tasks.subtasks} (1)`,
+  });
+  await act(async () => {
+    fireEvent.click(subtasks);
+  });
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.rename }),
+    );
+  });
+  parent.unmount();
+  try {
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({ id: OTHER_TASK, isNew: false }),
+    );
+    renderPanel(client, OTHER_TASK);
+    const input = await screen.findByRole("textbox", {
+      name: messages.common.name,
+    });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(writes).toEqual([]);
+  } finally {
+    cleanup();
+    useInspectorTabsStore.getState().closeTab(OTHER_TASK);
+  }
+});
+
+test("cancelling a task sends the reason even after Details closes", async () => {
+  const writes: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "PATCH") {
+        writes.push(await request.json());
+        return Response.json({});
+      }
+      if (new URL(request.url).pathname === `/v1/tasks/${WORKSPACE}/${TASK}`) {
+        return Response.json(taskIn(TASK, "open"));
+      }
+      return await new Promise<Response>(() => {});
+    },
+    { preconnect: () => undefined },
+  );
+  renderPanel(signedInClient());
+  await openDetails();
+  const reason = await screen.findByRole("textbox", {
+    name: messages.tasks.delegationReason,
+  });
+  fireEvent.change(reason, { target: { value: "  Superseded  " } });
+  await openDetails();
+  expect(
+    screen.queryByRole("textbox", { name: messages.tasks.delegationReason }),
+  ).toBeNull();
+  const control = screen.getByRole("combobox", { name: messages.tasks.status });
+  await act(async () => {
+    fireEvent.mouseDown(control, { button: 0 });
+  });
+  const choice = await screen.findByRole("option", {
+    name: messages.tasks.statusValues.cancelled,
+  });
+  await act(async () => {
+    fireEvent.pointerDown(choice, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(choice, { button: 0, pointerType: "mouse" });
+    fireEvent.click(choice, { button: 0, detail: 1 });
+  });
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    taskId: TASK,
+    status: "cancelled",
+    workflowReason: "Superseded",
+  });
+});

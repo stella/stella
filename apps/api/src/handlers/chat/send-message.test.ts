@@ -21,6 +21,7 @@ import { roles } from "@stll/permissions";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
+import { databaseRelations } from "@/api/db/database-relations";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
@@ -32,6 +33,7 @@ import {
   chatToolGrants,
   chatTurns,
 } from "@/api/db/schema";
+import { createMockDatabase } from "@/api/db/sql-client";
 import { env } from "@/api/env";
 import { toPersistableChatMessage } from "@/api/handlers/chat/chat-message-parts";
 import { CHAT_RUN_MODE } from "@/api/handlers/chat/chat-schema";
@@ -54,6 +56,7 @@ import { AI_CONFIG_UNREADABLE_ERROR_CODE } from "@/api/lib/ai-config-response";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { CHAT_THREAD_NAME_KIND } from "@/api/lib/chat/thread-name-kinds";
+import { CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import type { lockChatThreadSettings } from "@/api/lib/db/aggregate-lock";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -90,22 +93,6 @@ import type {
   PersistableTerminalAssistantMessage,
 } from "./types";
 import type { UploadedChatFile } from "./upload-files";
-
-/**
- * Whether a mocked turn lookup is acceptance's check for a live turn (a
- * running one, or one handed over and not yet adopted), which these threads
- * never hold.
- */
-const asksForLiveTurn = (status: unknown): boolean => {
-  if (typeof status !== "object" || status === null) {
-    return false;
-  }
-  const eq: unknown = Reflect.get(status, "eq");
-  const among: unknown = Reflect.get(status, "in");
-  return (
-    eq === "running" || (Array.isArray(among) && among.includes("running"))
-  );
-};
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -164,6 +151,7 @@ const compactMessagesForContextMock = mock(compactMessagesForContext);
 const sendMessage = createSendMessage({
   compactMessagesForContext: compactMessagesForContextMock,
   createRefRegistry: createChatRefRegistry,
+  announceCommentsChange: () => undefined,
   flushSearchRepairs: flushSearchRepairsMock,
   loadExternalMcpTools: loadExternalMcpToolsForUserMock,
   loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -229,6 +217,32 @@ const messageId = toSafeId<"chatMessage">(
   "00000000-0000-0000-0000-000000000004",
 );
 const turnId = toSafeId<"chatTurn">("00000000-0000-0000-0000-000000000008");
+
+/** Compiles the reads these tests answer; nothing is sent anywhere. */
+const compiler = createMockDatabase({ relations: databaseRelations });
+
+type TurnLookup = Parameters<typeof compiler.query.chatTurns.findFirst>[0];
+
+/** The turn states a lookup's compiled statement names, bound or literal. */
+const statesAskedFor = (lookup: TurnLookup) => {
+  const { params, sql } = compiler.query.chatTurns.findFirst(lookup).toSQL();
+  return CHAT_TURN_STATUSES.filter(
+    (status) => params.includes(status) || sql.includes(`'${status}'`),
+  );
+};
+
+/**
+ * The turn lookups of a send: its own turn is there, and no live one (a
+ * running turn, or one handed over and not yet adopted), which these threads
+ * never hold.
+ */
+const turnLookups = {
+  findFirst: async (lookup: TurnLookup) =>
+    await Promise.resolve(
+      statesAskedFor(lookup).includes("running") ? undefined : { id: turnId },
+    ),
+};
+
 const activeWorkspaceId = toSafeId<"workspace">(
   "00000000-0000-0000-0000-000000000005",
 );
@@ -280,6 +294,28 @@ const selectChatMessages = () => ({
     fromSharedReads(table, () => ({
       where: () => ({
         for: async () => [],
+        limit: async () => [],
+        orderBy: emptyOrderedRows,
+      }),
+    })),
+});
+
+/** The rows of a send that is accepted: its locked thread, and no history. */
+const selectWithThreadLock = () => ({
+  from: (table: unknown) =>
+    fromSharedReads(table, () => ({
+      innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
+      // The acceptance reads the thread with the organization's limit.
+      leftJoin: () => ({
+        where: () => ({
+          limit: async () =>
+            table === chatThreads
+              ? [{ ...LOCKED_THREAD, localRunMaxApprovalMode: null }]
+              : [],
+        }),
+      }),
+      where: () => ({
+        for: async () => [LOCKED_THREAD],
         limit: async () => [],
         orderBy: emptyOrderedRows,
       }),
@@ -456,6 +492,7 @@ test("unreadable settings reject a chat turn before provider work", async () => 
   const send = createSendMessage({
     compactMessagesForContext: compactMessagesForContextMock,
     createRefRegistry: createChatRefRegistry,
+    announceCommentsChange: () => undefined,
     flushSearchRepairs: flushSearchRepairsMock,
     loadExternalMcpTools: loadExternalMcpToolsForUserMock,
     loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -510,6 +547,7 @@ describe("user messages with nothing to read", () => {
     const send = createSendMessage({
       compactMessagesForContext: compactMessagesForContextMock,
       createRefRegistry: createChatRefRegistry,
+      announceCommentsChange: () => undefined,
       flushSearchRepairs: flushSearchRepairsMock,
       loadExternalMcpTools: loadExternalMcpToolsForUserMock,
       loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -1114,16 +1152,6 @@ describe("send message disconnect handling", () => {
     const abortController = new AbortController();
     const turnUpdates: unknown[] = [];
     let turnClaimed = false;
-    const selectWithThreadLock = () => ({
-      from: () => ({
-        innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
-        where: () => ({
-          for: async () => [LOCKED_THREAD],
-          limit: async () => [],
-          orderBy: emptyOrderedRows,
-        }),
-      }),
-    });
     const insert = (table: unknown) => ({
       values: () =>
         table === chatTurns
@@ -1200,13 +1228,10 @@ describe("send message disconnect handling", () => {
                 workspaceId: null,
               }),
             },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             organizationSettings: { findFirst: async () => null },
           },
-          select: withThreadNameReads(selectWithThreadLock),
+          select: selectWithThreadLock,
           update: withRunLogUpdate(update),
         },
       }),
@@ -1238,16 +1263,6 @@ describe("send message disconnect handling", () => {
       return null;
     });
     const turnUpdates: unknown[] = [];
-    const selectWithThreadLock = () => ({
-      from: () => ({
-        innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
-        where: () => ({
-          for: async () => [LOCKED_THREAD],
-          limit: async () => [],
-          orderBy: emptyOrderedRows,
-        }),
-      }),
-    });
     const insert = (table: unknown) => ({
       values: () => {
         if (table !== chatTurns) {
@@ -1315,13 +1330,10 @@ describe("send message disconnect handling", () => {
                 workspaceId: null,
               }),
             },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             organizationSettings: { findFirst: findOrganizationSettings },
           },
-          select: withThreadNameReads(selectWithThreadLock),
+          select: selectWithThreadLock,
           update: withRunLogUpdate(update),
         },
       }),
@@ -1345,16 +1357,6 @@ describe("send message disconnect handling", () => {
   test("persists a reloadable assistant error when connector preflight fails", async () => {
     const insertedMessages: unknown[] = [];
     const turnUpdates: unknown[] = [];
-    const selectWithThreadLock = () => ({
-      from: () => ({
-        innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
-        where: () => ({
-          for: async () => [LOCKED_THREAD],
-          limit: async () => [],
-          orderBy: emptyOrderedRows,
-        }),
-      }),
-    });
     const insert = (table: unknown) => ({
       values: (values: unknown) => {
         if (table === chatTurns) {
@@ -1408,13 +1410,10 @@ describe("send message disconnect handling", () => {
                 workspaceId: null,
               }),
             },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             organizationSettings: { findFirst: async () => null },
           },
-          select: withThreadNameReads(selectWithThreadLock),
+          select: selectWithThreadLock,
           update: withRunLogUpdate(update),
         },
       }),
@@ -1456,16 +1455,6 @@ describe("send message disconnect handling", () => {
 
   test("rejects a taken run id before metered context compaction", async () => {
     const turnUpdates: unknown[] = [];
-    const selectWithThreadLock = () => ({
-      from: () => ({
-        innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
-        where: () => ({
-          for: async () => [LOCKED_THREAD],
-          limit: async () => [],
-          orderBy: emptyOrderedRows,
-        }),
-      }),
-    });
     const insert = (table: unknown) => ({
       values: () =>
         table === chatTurns
@@ -1530,13 +1519,10 @@ describe("send message disconnect handling", () => {
                 workspaceId: null,
               }),
             },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             organizationSettings: { findFirst: async () => null },
           },
-          select: withThreadNameReads(selectWithThreadLock),
+          select: selectWithThreadLock,
           update: withRunLogUpdate(update),
         },
       }),
@@ -1585,16 +1571,6 @@ describe("send message disconnect handling", () => {
         const admission = new AbortController();
         const loseAdmission = () => admission.abort(refusalError);
         const turnUpdates: unknown[] = [];
-        const selectWithThreadLock = () => ({
-          from: () => ({
-            innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
-            where: () => ({
-              for: async () => [LOCKED_THREAD],
-              limit: async () => [],
-              orderBy: emptyOrderedRows,
-            }),
-          }),
-        });
         const insert = (table: unknown) => ({
           values: () =>
             table === chatTurns
@@ -1672,6 +1648,7 @@ describe("send message disconnect handling", () => {
         const refusedSend = createSendMessage({
           compactMessagesForContext: compactMessagesForContextMock,
           createRefRegistry: createChatRefRegistry,
+          announceCommentsChange: () => undefined,
           flushSearchRepairs: flushSearchRepairsMock,
           loadExternalMcpTools: loadTools,
           loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -1738,17 +1715,10 @@ describe("send message disconnect handling", () => {
                     workspaceId: null,
                   }),
                 },
-                chatTurns: {
-                  findFirst: async ({
-                    where,
-                  }: {
-                    where?: { status?: unknown };
-                  }) =>
-                    asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-                },
+                chatTurns: turnLookups,
                 organizationSettings: { findFirst: async () => null },
               },
-              select: withThreadNameReads(selectWithThreadLock),
+              select: selectWithThreadLock,
               update: withRunLogUpdate(update),
             },
           }),
@@ -1809,16 +1779,6 @@ describe("send message disconnect handling", () => {
     const updateWhere = mock(async () => {
       abortController.abort();
     });
-    const selectWithThreadLock = () => ({
-      from: () => ({
-        innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
-        where: () => ({
-          for: async () => [LOCKED_THREAD],
-          limit: async () => [],
-          orderBy: emptyOrderedRows,
-        }),
-      }),
-    });
     loadExternalMcpToolsForUserMock.mockClear();
     flushSearchRepairsMock.mockClear();
 
@@ -1833,10 +1793,7 @@ describe("send message disconnect handling", () => {
           query: {
             chatMessages: { findFirst: async () => null },
             chatThreadCompactions: { findFirst: async () => null },
-            chatTurns: {
-              findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-                asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-            },
+            chatTurns: turnLookups,
             chatThreads: {
               findFirst: async () => ({
                 ...OWN_PRIVATE_THREAD,
@@ -1853,7 +1810,7 @@ describe("send message disconnect handling", () => {
             },
             organizationSettings: { findFirst: async () => null },
           },
-          select: withThreadNameReads(selectWithThreadLock),
+          select: selectWithThreadLock,
           update: withRunLogUpdate((table: unknown) => {
             if (table === chatThreads) {
               return { set: () => ({ where: updateWhere }) };
@@ -2019,6 +1976,12 @@ describe("send message turn persistence", () => {
       id: toSafeId<"userFile">("00000000-0000-0000-0000-000000000009"),
       s3Key: testFileKey("chat/thread/input.png"),
       thumbnailS3Key: "chat/thread/input-thumbnail.png",
+      storedFor: {
+        type: "message",
+        messageId: toSafeId<"chatMessage">(
+          "00000000-0000-0000-0000-000000000010",
+        ),
+      },
     } satisfies UploadedChatFile;
     uploadMessageFilesWithRollbackMock.mockImplementationOnce(
       async ({ message }) =>
@@ -2034,17 +1997,6 @@ describe("send message turn persistence", () => {
     // metered AI work.
     const HISTORY_WINDOW_CHECKPOINT_READS = 1;
     let compactionCheckpointReads = 0;
-
-    const selectWithThreadLock = () => ({
-      from: () => ({
-        innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
-        where: () => ({
-          for: async () => [LOCKED_THREAD],
-          limit: async () => [],
-          orderBy: emptyOrderedRows,
-        }),
-      }),
-    });
 
     const result = await sendMessage.handler(
       createContext({
@@ -2075,7 +2027,7 @@ describe("send message turn persistence", () => {
             chatTurns: { findFirst: async () => ({ id: turnId }) },
             organizationSettings: { findFirst: async () => null },
           },
-          select: withThreadNameReads(selectWithThreadLock),
+          select: selectWithThreadLock,
           update: () => ({
             set: () => ({
               where: () => ({ returning: async () => [] }),
@@ -2180,6 +2132,7 @@ describe("assistant turn settlement", () => {
     const send = createSendMessage({
       compactMessagesForContext: compactMessagesForContextMock,
       createRefRegistry: createChatRefRegistry,
+      announceCommentsChange: () => undefined,
       flushSearchRepairs: flushSearchRepairsMock,
       loadExternalMcpTools: loadExternalMcpToolsForUserMock,
       loadWebSearchProviders: loadWebSearchProvidersForOrgMock,
@@ -2189,16 +2142,6 @@ describe("assistant turn settlement", () => {
     });
     externalMcpToolsLoadHook = () => {};
     let assistantInsertsFailed = 0;
-    const selectWithThreadLock = () => ({
-      from: () => ({
-        innerJoin: () => ({ where: () => ({ limit: async () => [] }) }),
-        where: () => ({
-          for: async () => [LOCKED_THREAD],
-          limit: async () => [],
-          orderBy: emptyOrderedRows,
-        }),
-      }),
-    });
     const insert = (table: unknown) => ({
       values: (values: unknown) => {
         if (table === chatTurns) {
@@ -2261,13 +2204,10 @@ describe("assistant turn settlement", () => {
               workspaceId: null,
             }),
           },
-          chatTurns: {
-            findFirst: async ({ where }: { where?: { status?: unknown } }) =>
-              asksForLiveTurn(where?.status) ? undefined : { id: turnId },
-          },
+          chatTurns: turnLookups,
           organizationSettings: { findFirst: async () => null },
         },
-        select: withThreadNameReads(selectWithThreadLock),
+        select: selectWithThreadLock,
         update: withRunLogUpdate(update),
       },
     });

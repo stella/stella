@@ -666,7 +666,10 @@ const configureModel = async (api: Api, model: string): Promise<void> => {
     env.ANTHROPIC_API_KEY ??
     panic("--model needs ANTHROPIC_API_KEY for the organization's key");
   const selection = { provider: "anthropic", modelId: model };
+  const stored = await api.send("GET", "/organization-settings/ai-config");
+  const { revision } = v.parse(v.object({ revision: v.string() }), stored.json);
   await api.send("POST", "/organization-settings/ai-config", {
+    revision,
     providers: [{ provider: "anthropic", apiKey }],
     overrideModels: Object.fromEntries(
       MODEL_ROLES.map((role) => [role, selection]),

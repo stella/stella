@@ -35,7 +35,7 @@ const config = {
   effect: "write",
   contract: "patch",
   realtime: noResourceSetUpdates(
-    "Claim comments refresh through the claim's own comment query; no listed resource set changes",
+    "The writers of marks announce a change to a shared one where the rows change",
   ),
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   description:
@@ -85,6 +85,9 @@ const updateClaimComment = createSafeHandler(
           }),
       ),
     );
+    if (rows instanceof HandlerError) {
+      return Result.err(rows);
+    }
     if (rows.length === 0) {
       return Result.err(
         new HandlerError({ status: 404, message: "Annotation not found" }),

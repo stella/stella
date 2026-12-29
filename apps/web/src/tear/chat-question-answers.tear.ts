@@ -27,6 +27,7 @@ import {
 // The reply loads this on its first use, outside the model's schedule.
 import "@stll/chat/html-to-markdown";
 
+import { CLOUD_CHAT_SURFACE } from "@/__fixtures__/chat-surface-context";
 import { openSendWaitOf } from "@/components/chat/chat-ui-tools";
 import { createChatCommandClient } from "@/features/chat/chat-fetch";
 import {
@@ -524,7 +525,7 @@ const createPage = (): Page => {
     approvalCeiling: UNREAD_APPROVAL_CEILING,
     activeTurnId: toSafeId<"chatTurn">(RUNS[0].turnId),
     activeTurnSteering: CHAT_TURN_STEERING.steerable,
-    context: undefined,
+    context: CLOUD_CHAT_SURFACE,
     key: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
     initialMessages: [
       {

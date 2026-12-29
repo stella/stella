@@ -533,7 +533,7 @@ describe("detect-e2e-changes", () => {
     );
     expect(requiredExpression(collabRedis["if"])).toBe(
       githubExpression(
-        "!cancelled() && steps.checkout.outcome == 'success' && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true')))",
+        "!cancelled() && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') && steps.test-services.outcome == 'success' && (needs.ci-plan.outputs.collaboration_suite_required == 'true' && (github.event_name != 'pull_request' || vars.CI_POSTGRES_PR_SELECTION == 'on') && (needs.ci-plan.outputs.suite_depth == 'full' || (needs.ci-plan.outputs.suite_depth == 'fast' && needs.ci-plan.outputs.service_suites_pr_required == 'true')))",
       ),
     );
     expect(requiredExpression(collabRedis["run"])).toBe(
@@ -1471,14 +1471,18 @@ describe("detect-e2e-changes", () => {
     expect(command).toBe(
       "bun --bun playwright test --config e2e/playwright.config.ts --project landing",
     );
-    const config = readFileSync(
+    // In a process of its own, so this suite does not load Playwright.
+    const loaded = Bun.spawnSync([
+      process.execPath,
+      "-e",
+      "const { default: config } = await import(process.argv[1]); console.log(JSON.stringify({ testDir: config.testDir }));",
       path.join(
         import.meta.dirname,
         "../apps/landing/e2e/playwright.config.ts",
       ),
-      "utf-8",
-    );
-    expect(config).toContain('testDir: "."');
+    ]);
+    expect(loaded.exitCode, loaded.stderr.toString()).toBe(0);
+    expect(JSON.parse(loaded.stdout.toString())).toEqual({ testDir: "." });
     for (const spec of [
       "landing-anonymize-demo.spec.ts",
       "landing-navigation.spec.ts",

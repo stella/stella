@@ -22,10 +22,15 @@
 //   // loss-ok: the next page load warms the same cache
 //   detached(async () => warm(id), "workspaces.warm");
 //
+// The handlers, and the modules that start shared work for them, answer for
+// every call. Where another module is checked with `{ "calls":
+// "after-commit" }`, only work started inside an `afterCommit` callback is
+// held to this: that is work a committed write leaves behind.
+//
 // Syntax only: that the named task really covers this work, or that the
 // reason holds, is for the reviewer.
 
-import type { Plugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import schedulerTasks from "../apps/api/src/lib/scheduler/task-names.json" with { type: "json" };
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
@@ -53,6 +58,26 @@ const answerOf = (comment: string): Answer | null => {
   return null;
 };
 
+const AFTER_COMMIT = "after-commit";
+
+/** Whether the call runs in a function handed to `afterCommit`. */
+const startsAfterCommit = (call: ESTree.CallExpression): boolean => {
+  for (
+    let node: ESTree.Node | null | undefined = call.parent;
+    node;
+    node = node.parent
+  ) {
+    if (
+      node.type === "CallExpression" &&
+      isIdentifier(node.callee) &&
+      node.callee.name === "afterCommit"
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** The plugin; a test passes the lines a change touched. */
 export const createDetachedWorkPlugin = (enforcesLine = guardEnforcesLine) =>
   ({
@@ -61,7 +86,13 @@ export const createDetachedWorkPlugin = (enforcesLine = guardEnforcesLine) =>
       [RULE_NAME]: {
         meta: {
           type: "problem",
-          schema: [],
+          schema: [
+            {
+              type: "object",
+              properties: { calls: { enum: ["all", AFTER_COMMIT] } },
+              additionalProperties: false,
+            },
+          ],
           messages: {
             missingSource:
               "Detached work is lost when its process ends. Directly above the " +
@@ -79,9 +110,16 @@ export const createDetachedWorkPlugin = (enforcesLine = guardEnforcesLine) =>
         },
         createOnce(context) {
           let ownLineComments = new Map<number, string>();
+          let onlyAfterCommit = false;
           return {
             before() {
               ownLineComments = new Map();
+              const options: unknown = context.options.at(0);
+              onlyAfterCommit =
+                typeof options === "object" &&
+                options !== null &&
+                "calls" in options &&
+                options.calls === AFTER_COMMIT;
             },
             Program() {
               const { sourceCode } = context;
@@ -104,7 +142,8 @@ export const createDetachedWorkPlugin = (enforcesLine = guardEnforcesLine) =>
             CallExpression(node) {
               if (
                 !isIdentifier(node.callee) ||
-                node.callee.name !== "detached"
+                node.callee.name !== "detached" ||
+                (onlyAfterCommit && !startsAfterCommit(node))
               ) {
                 return;
               }
@@ -121,7 +160,8 @@ export const createDetachedWorkPlugin = (enforcesLine = guardEnforcesLine) =>
                 answer = answerOf(ownLineComments.get(above) ?? "");
                 lines.push(above);
               }
-              // First-week rollout: only calls whose first line, or a comment
+              // The rollout file says which lines count: all of them, or, while a
+              // widening is new, only calls whose first line, or a comment
               // above it, this change touched
               // (scripts/guard-rollouts/detached-work-durable-source.json).
               const file = filenameForContext(context);

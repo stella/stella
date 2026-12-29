@@ -282,6 +282,7 @@ describe("Postgres execution and owner parity", () => {
   });
 
   test("the dev runner checks reused databases before migrations", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- running the dev runner starts the Docker services
     const source = await readFile(
       path.join(root, "packages/scripts/src/dev-runner.ts"),
       "utf-8",

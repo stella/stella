@@ -183,6 +183,17 @@ const recorder = (actor = userId()) =>
 const textContent = (value: string) =>
   ({ version: 1, type: "text", value }) as const;
 
+const openedField = async (propertyId: SafeId<"property">) =>
+  (
+    await db.query.fields.findFirst({
+      where: {
+        entityVersionId: { eq: entityVersionId },
+        propertyId: { eq: propertyId },
+      },
+      columns: { id: true },
+    })
+  )?.id;
+
 type RestContent = Parameters<typeof upsertField.handler>[0]["body"]["content"];
 
 const writeContentOverRest = async (
@@ -199,7 +210,12 @@ const writeContentOverRest = async (
       safeDb: safeDb(),
       audit: recorder(),
       createAuditRecorder: () => recorder(),
-      body: { entityId, propertyId, content },
+      body: {
+        entityId,
+        propertyId,
+        content,
+        expectedFieldId: (await openedField(propertyId)) ?? "empty",
+      },
     }),
   );
 
@@ -236,6 +252,7 @@ const writeOverChat = async ({
             matterRef: refRegistry.toMatterRef(workspaceId),
             entityRef: refRegistry.toEntityRef({ entityId, workspaceId }),
             propertyRef: refRegistry.toPropertyRef(propertyId),
+            expectedFieldId: (await openedField(propertyId)) ?? null,
             value,
           },
           { emitCustomEvent: () => undefined },

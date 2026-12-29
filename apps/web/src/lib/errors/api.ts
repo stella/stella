@@ -1,11 +1,13 @@
 import {
   isTaggedError,
   panic,
+  Result,
   TaggedError,
   UnhandledException,
 } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat/transport-error";
 import { ApiProtocolFailure, type ApiTransportError } from "@stll/api-client";
@@ -19,13 +21,20 @@ import {
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "@stll/api-contract/agent-skills";
+import {
+  AI_ERROR_KINDS,
+  AI_FAILURE_CODES,
+  aiErrorKindFromMessage,
+  isFixedInAISettings,
+} from "@stll/api-contract/ai-errors";
+import type { AISettingsFailureKind } from "@stll/api-contract/ai-errors";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   type ChatThreadShareRefusalCode,
 } from "@stll/api-contract/chat-thread-shares";
 import { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "@stll/api-contract/correspondence";
-import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box";
+import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box-codes";
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   API_VALIDATION_ERROR_CODE,
@@ -40,9 +49,9 @@ import {
   CLAUSE_LIMIT_ERROR_CODE,
   CLAUSE_VERSION_LIMIT_ERROR_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
-  FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
+  MATTER_DELETION_BUSY_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
   normalizeApiError,
   parseApiErrorValue,
@@ -50,6 +59,7 @@ import {
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "@stll/api-contract/error";
+import { creditLimitSchema } from "@stll/api-contract/handler-refusal";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import {
@@ -79,8 +89,13 @@ import {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
+  CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE,
+  MEMBER_ACCESS_LOST_CODE,
+  MEMBER_AI_REFUSAL_CODE,
+  REQUEST_OUT_OF_TIME_CODE,
   TIME_ENTRY_RATE_REQUIRED_CODE,
 } from "@stll/api-contract/refusal-constants";
+import type { ReportExportErrorCode } from "@stll/api-contract/report-export-error";
 import {
   SELLER_LOGO_INVALID_CODE,
   SELLER_LOGO_REFUSAL_CODE,
@@ -92,13 +107,22 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import {
+  BILLING_GUIDELINE_RESTRICTED_SKILL_CODE,
+  SKILL_ACCESS_ERROR,
+} from "@stll/api-contract/skill-access";
+import {
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
   type SsoSettingsRefusalCode,
 } from "@stll/api-contract/sso-entry";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
+import { formatMoneyCents } from "@stll/money/display";
 
-import { getCoreTranslator, getTranslator } from "@/i18n/translator";
+import {
+  getCoreTranslator,
+  getTranslator,
+  getTranslatorLocale,
+} from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
 import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
@@ -260,6 +284,14 @@ const DEFAULT_RETRY_MAX_MS = 30_000;
 /** The body field a refusal's `Retry-After` is carried in. */
 export const RETRY_AFTER_MS_DETAIL = "retryAfterMs";
 
+/** A `Retry-After` in seconds as a delay, or nothing when it says no such thing. */
+export const retryAfterMsFrom = (headers: Headers): number | undefined => {
+  const seconds = parseIntegerToken(headers.get("retry-after"), {
+    sign: "unsigned",
+  });
+  return Result.isOk(seconds) ? seconds.value * 1000 : undefined;
+};
+
 /** How long a 503 said to wait before asking again, when it said. */
 export const serviceBusyRetryAfterMs = (error: unknown): number | undefined => {
   if (!APIError.is(error) || error.status !== SERVICE_UNAVAILABLE_STATUS) {
@@ -310,6 +342,34 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
   }
   return response.data;
 }
+
+/** The record changed since the person read it, and nothing was written. */
+export const isVersionConflict = (error: unknown): error is APIError =>
+  APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
+
+/**
+ * An edit refused because its record is no longer as it was read: it has
+ * another version, or left the place it was read from.
+ */
+export const isRecordChanged = (error: unknown): error is APIError =>
+  isVersionConflict(error) || (APIError.is(error) && error.status === 404);
+
+/**
+ * Runs a write decided on what a dialog showed. A record that changed since
+ * ends the question without the write; every other failure is thrown on.
+ */
+export const writtenUnlessChanged = async (
+  run: () => Promise<unknown>,
+): Promise<"written" | "changed"> =>
+  await run().then(
+    () => "written" as const,
+    (error: unknown) => {
+      if (isVersionConflict(error)) {
+        return "changed" as const;
+      }
+      throw error;
+    },
+  );
 
 /**
  * Runs a delete. An answer that the item itself is gone is the outcome the
@@ -451,6 +511,7 @@ const CHAT_LOCAL_RUN_REFUSAL_ERROR_KEYS = {
     "chat.localRun.refusalPermissionAboveLimit",
   [CHAT_LOCAL_RUN_REFUSAL.organizationOff]:
     "chat.localRun.refusalOrganizationOff",
+  [CHAT_LOCAL_RUN_REFUSAL.computerBusy]: "chat.consult.error.desktopBusy",
   [CHAT_LOCAL_RUN_REFUSAL.conflictingRunMode]:
     "chat.localRun.refusalConflictingRunMode",
   [CHAT_LOCAL_RUN_REFUSAL.folderUnavailable]:
@@ -577,6 +638,7 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.nameTaken]: "errors.apiCodes.sharepointNameTaken",
   [SHAREPOINT_REFUSAL_CODE.destinationDenied]:
     "errors.apiCodes.sharepointDestinationDenied",
+  [SHAREPOINT_REFUSAL_CODE.writeRunNotFound]: "errors.api.notFound",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**
@@ -608,6 +670,12 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.invalidConfig]: "errors.apiCodes.ssoInvalidConfig",
   [SSO_SETTINGS_REFUSAL_CODE.lastProviderWhileRequired]:
     "errors.apiCodes.ssoLastProviderWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerInUseWhileRequired]:
+    "errors.apiCodes.ssoProviderInUseWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerLimitReached]:
+    "errors.apiCodes.ssoProviderLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.domainLimitReached]:
+    "errors.apiCodes.ssoDomainLimitReached",
   [SSO_SETTINGS_REFUSAL_CODE.providerRequired]:
     "errors.apiCodes.ssoProviderRequired",
   [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:
@@ -639,11 +707,16 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
   [SSO_SETTINGS_REFUSAL_CODE.pendingNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.seatLimitReached]:
     "errors.apiCodes.ssoSeatLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.memberLimitReached]:
+    "errors.apiCodes.ssoMemberLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.requestProviderRemoved]:
+    "errors.apiCodes.ssoRequestProviderRemoved",
   [SSO_SETTINGS_REFUSAL_CODE.alreadyReviewed]:
     "errors.apiCodes.ssoAlreadyReviewed",
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
   [SSO_SETTINGS_REFUSAL_CODE.scimTokenLimitReached]:
     "errors.apiCodes.scimTokenLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotActive]: STATUS_ERROR_KEYS.conflict,
   [SSO_SETTINGS_REFUSAL_CODE.scimOperationFailed]:
     "errors.apiCodes.scimOperationFailed",
 } as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
@@ -664,15 +737,22 @@ export const CHAT_TRANSPORT_ERROR_KEYS = {
     "errors.apiCodes.localRunAnonymizedRefusal",
   [CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed]:
     "chat.sendErrorAnonymizationFailed",
+  [CHAT_TRANSPORT_ERROR_CODE.anonymizationLimitReached]:
+    "chat.sendErrorAnonymizationLimit",
 } as const satisfies Record<ChatTransportErrorCode, TranslationKey>;
 
 const CODE_ERROR_KEYS = {
   [TIME_ENTRY_RATE_REQUIRED_CODE]: "billing.rates.effectiveRateRequired",
-  [FLOW_REVIEW_STEP_CHANGED_CODE]: "errors.apiCodes.flowReviewStepChanged",
   [IDEMPOTENCY_IN_PROGRESS_CODE]: "errors.apiCodes.idempotencyInProgress",
   [IDEMPOTENCY_KEY_REUSED_CODE]: "errors.apiCodes.idempotencyKeyReused",
   ...AI_FAILURE_ERROR_KEYS,
   ...CHAT_LOCAL_RUN_REFUSAL_ERROR_KEYS,
+  [MEMBER_AI_REFUSAL_CODE.seatRequired]: "ai.keyRequired.seatRequired",
+  [MEMBER_AI_REFUSAL_CODE.settingsUnreadable]:
+    "ai.keyRequired.configUnreadable",
+  [MEMBER_ACCESS_LOST_CODE.matter]: "errors.apiCodes.accessDenied",
+  [MEMBER_ACCESS_LOST_CODE.role]: "errors.apiCodes.forbidden",
+  [REQUEST_OUT_OF_TIME_CODE]: "transportErrors.timeout",
   ...CHAT_INPUT_REFUSAL_ERROR_KEYS,
   ...CHAT_TRANSPORT_ERROR_KEYS,
   ...MODEL_RUN_CAP_ERROR_KEYS,
@@ -710,6 +790,7 @@ const CODE_ERROR_KEYS = {
     "internalLibrary.collectionLimitReached",
   [CATEGORY_NOT_FOUND_ERROR_CODE]: "templates.categoryMissing",
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
+  [MATTER_DELETION_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
   vat_rate_missing: "errors.apiCodes.vatRateMissing",
@@ -717,12 +798,33 @@ const CODE_ERROR_KEYS = {
   advance_deduction_refused: "billing.invoices.deduction.refused",
   invoice_transition_unavailable:
     "errors.apiCodes.invoiceTransitionUnavailable",
+  invoice_number_in_other_series: "errors.apiCodes.invoiceNumberInOtherSeries",
+  invoice_number_taken: "errors.apiCodes.invoiceNumberTaken",
+  invoice_number_taken_in_matter: "errors.apiCodes.invoiceNumberTakenInMatter",
+  invoice_series_numbers_taken: "errors.apiCodes.invoiceSeriesNumbersTaken",
+  invoice_replacement_live: "billing.invoices.removal.replacementLive",
+  correction_credit_note_first:
+    "billing.invoices.removal.replacementAfterCreditNote",
+  [CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE]:
+    "billing.invoices.credit.exceedsOriginal",
+  credit_note_lines_mixed: "billing.invoices.removal.creditNoteLinesMixed",
+  credit_note_replacement_issued: "billing.invoices.removal.replacementIssued",
+  credit_note_replacement_reopened:
+    "billing.invoices.removal.replacementReopened",
+  credit_note_seller_differs:
+    "billing.invoices.removal.creditNoteSellerDiffers",
   invoice_refund_unavailable: "billing.refunds.unavailable",
   invoice_receipt_refunded: "billing.refunds.voidFirst",
   invoice_export_advance_deduction_unsupported:
     "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
   account_deletion_otp_invalid: "errors.apiCodes.accountDeletionOtpInvalid",
+  comment_mention_no_access: "errors.apiCodes.commentMentionNoAccess",
+  chat_comment_mention_not_reader:
+    "errors.apiCodes.chatCommentMentionNotReader",
+  chat_message_not_found: "errors.apiCodes.chatMessageNotFound",
+  comment_mention_document_closed:
+    "errors.apiCodes.commentMentionDocumentClosed",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",
   account_deletion_sole_owner: "errors.apiCodes.accountDeletionSoleOwner",
   account_deletion_task_reassignment_invalid:
@@ -744,6 +846,9 @@ const CODE_ERROR_KEYS = {
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
   [ENCRYPTED_CONTENT_ERROR_CODE]: "errors.apiCodes.encryptedContent",
+  entity_transfer_folder_holds_list_items:
+    "workspaces.copyToMatter.sourceFolderHoldsListItems",
+  entity_transfer_list_item: "workspaces.copyToMatter.sourceListItem",
   [PREVIEW_UNAVAILABLE_ERROR_CODE]: "search.previewUnavailable",
   [API_FILE_SECURITY_REJECTED_ERROR_CODE]:
     "errors.apiCodes.fileSecurityRejected",
@@ -780,6 +885,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
+  signal_deadline_date_fixed: "errors.apiCodes.signalDeadlineDateFixed",
+  signal_due_date_not_applicable: "errors.apiCodes.signalDueDateNotApplicable",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
     "errors.apiCodes.skillFromChatAnonymizedThread",
   [SKILL_FROM_CHAT_REFUSAL_CODE.emptyThread]:
@@ -798,13 +905,26 @@ const CODE_ERROR_KEYS = {
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",
+  [BILLING_GUIDELINE_RESTRICTED_SKILL_CODE]:
+    "errors.apiCodes.billingGuidelineRestrictedSkill",
+  [SKILL_ACCESS_ERROR.billingGuideline]:
+    "errors.apiCodes.skillAccessBillingGuideline",
+  [SKILL_ACCESS_ERROR.forbidden]: "errors.apiCodes.skillAccessForbidden",
+  [SKILL_ACCESS_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
+  [SKILL_ACCESS_ERROR.reviewRequired]:
+    "knowledge.agentSkills.share.reviewAgain",
+  [SKILL_ACCESS_ERROR.pendingDraft]: "errors.apiCodes.skillAccessPendingDraft",
+  [SKILL_ACCESS_ERROR.lastAdmin]: "errors.apiCodes.skillAccessLastAdmin",
+  [SKILL_ACCESS_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
+  [SKILL_ACCESS_ERROR.privateSkill]: "errors.apiCodes.skillAccessPrivateSkill",
   [ORGANIZATION_GROUP_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.memberNotFound]: STATUS_ERROR_KEYS.notFound,
   [ORGANIZATION_GROUP_ERROR.nameTaken]:
     "settings.organization.knowhowGroupNameTaken",
   [ORGANIZATION_GROUP_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
   [SAVED_SEARCH_NOT_FOUND_ERROR_CODE]: STATUS_ERROR_KEYS.notFound,
-} as const satisfies Record<string, TranslationKey>;
+} as const satisfies Record<string, TranslationKey> &
+  Record<ReportExportErrorCode, TranslationKey>;
 
 const USAGE_REJECTION_REASON_KEYS = {
   entitlement_inactive: CODE_ERROR_KEYS.usage_limit_exceeded,
@@ -962,6 +1082,21 @@ export const internalToolErrorMessage = (error: APIError): string => {
   return error.message;
 };
 
+/** What the organization fixes in its AI settings, or null for any other
+ *  failure: a refused request says so by its code, a failed chat turn by its
+ *  kind. */
+export const aiSettingsFailureKind = (
+  error: unknown,
+): AISettingsFailureKind | null => {
+  const code = chatRefusal(error)?.code;
+  const kind =
+    AI_ERROR_KINDS.find((known) => AI_FAILURE_CODES[known] === code) ??
+    (error instanceof Error
+      ? aiErrorKindFromMessage(error.message)
+      : undefined);
+  return isFixedInAISettings(kind) ? kind : null;
+};
+
 /** The names of the matters a refusal lists in its `matters` detail. */
 export const namedMatters = (
   details: Record<string, unknown> | undefined,
@@ -978,6 +1113,34 @@ export const namedMatters = (
       ? [matter.name]
       : [],
   );
+};
+
+const CREDIT_LIMIT_KEYS = {
+  changed: "billing.invoices.credit.exceedsOriginalChangedLine",
+  last: "billing.invoices.credit.exceedsOriginalLastLine",
+} as const satisfies Record<
+  v.InferOutput<typeof creditLimitSchema>["line"],
+  TranslationKey
+>;
+
+/** The net amount a refused credit note could still have, when it names one. */
+const creditLimitMessage = (
+  details: Record<string, unknown> | undefined,
+): string | undefined => {
+  const limit = v.safeParse(creditLimitSchema, details?.["creditLimit"]);
+  if (!limit.success) {
+    return undefined;
+  }
+  const { line, netAmountMinor, currency } = limit.output;
+  return netAmountMinor === 0
+    ? translateError("billing.invoices.credit.exceedsOriginalNothingLeft")
+    : getTranslator()(CREDIT_LIMIT_KEYS[line], {
+        amount: formatMoneyCents({
+          amountCents: netAmountMinor,
+          currency,
+          locale: getTranslatorLocale(),
+        }),
+      });
 };
 
 type LocalizeAPIErrorInput = {
@@ -1019,6 +1182,13 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
   }
   if (isActionAdmissionCode(code)) {
     return translateError(ACTION_ADMISSION_ERROR_KEYS[code]);
+  }
+  const creditLimit =
+    code === CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE
+      ? creditLimitMessage(details)
+      : undefined;
+  if (creditLimit !== undefined) {
+    return creditLimit;
   }
   // Only a rejected request (4xx) is a validation answer. An outage that
   // carries the code must keep the unavailable/retry message.

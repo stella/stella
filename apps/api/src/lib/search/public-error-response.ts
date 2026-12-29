@@ -41,6 +41,9 @@ export const publicInconsistentVersionsSchema = v.pipe(
       versionValidFrom: nullableBoundedString(
         PUBLIC_ERROR_TEXT_BYTES.versionDate,
       ),
+      claimCutoff: v.optional(
+        boundedString(PUBLIC_ERROR_TEXT_BYTES.versionDate),
+      ),
       versionValidTo: nullableBoundedString(
         PUBLIC_ERROR_TEXT_BYTES.versionDate,
       ),
@@ -132,6 +135,15 @@ export const projectPublicErrorBody = (
               version["versionValidFrom"],
               PUBLIC_ERROR_TEXT_BYTES.versionDate,
             ) ?? null,
+          ...(version["versionValidTo"] === null &&
+          typeof version["claimCutoff"] === "string"
+            ? {
+                claimCutoff: truncateTextBytes(
+                  version["claimCutoff"],
+                  PUBLIC_ERROR_TEXT_BYTES.versionDate,
+                ),
+              }
+            : {}),
           versionValidTo:
             optionalText(
               version["versionValidTo"],
@@ -189,7 +201,7 @@ export const PUBLIC_ERROR_RESPONSE_MAX_BYTES =
     PUBLIC_ERROR_TEXT_BYTES.versionCount *
     (LIMITS.legislationSearchTextBytes.documentId +
       LIMITS.legislationSearchTextBytes.language +
-      2 * PUBLIC_ERROR_TEXT_BYTES.versionDate +
+      3 * PUBLIC_ERROR_TEXT_BYTES.versionDate +
       128) +
   6 *
     (PUBLIC_ERROR_TEXT_BYTES.message +

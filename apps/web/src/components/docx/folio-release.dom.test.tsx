@@ -17,7 +17,8 @@ const { IntlProvider } = await import("use-intl");
 const { executeFolioToolCall, FOLIO_AGENT_TOOL_NAMES } =
   await import("@stll/folio-agents");
 const { createEmptyDocument } = await import("@stll/folio-react");
-const { createDocx, parseDocx } = await import("@stll/folio-core/server");
+const { createDocx, FolioDocxReviewer, parseDocx } =
+  await import("@stll/folio-core/server");
 const { DocxEditor } = await import("./app-docx-editor");
 const { createDocxAgentBridge } = await import("./docx-agent-bridge");
 const { releaseUserStorage } =
@@ -212,6 +213,64 @@ test("published editor holds agent comments and saves applied operations for reo
       "Published operation saved",
     ),
   );
+});
+
+test("the editor honours a paragraph hash the server read from the same file", async () => {
+  const bytes = await createDocx(
+    createEmptyDocument({ initialText: "Payment is due in 60 days." }),
+  );
+  const read = (await FolioDocxReviewer.fromBuffer(bytes)).snapshot();
+  const { id: blockId, contentHash } =
+    Object.values(read.anchors).at(0) ?? panic("Missing paragraph");
+  const document = await parseDocx(bytes);
+  const editorRef = React.createRef<DocxEditorRef>();
+  render(
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+      <DocxEditor
+        accessibleName="Test document"
+        document={document}
+        ref={editorRef}
+        showOutline={false}
+        showToolbar={false}
+      />
+    </IntlProvider>,
+  );
+  await waitFor(() => expect(editorRef.current).not.toBeNull());
+  const editor = () => editorRef.current ?? panic("Missing editor");
+  await act(async () => {
+    editor().ensureEditorView({ focus: false });
+  });
+  await waitFor(() => expect(editor().createAIEditSnapshot()).not.toBeNull());
+  const firstText = () => editor().createAIEditSnapshot()?.blocks.at(0)?.text;
+  const accept = async (text: string) =>
+    await act(async () =>
+      editor().applyDocumentOperations({
+        undefinedReferences: "refuse",
+        snapshot: editor().createAIEditSnapshot() ?? panic("Missing snapshot"),
+        batch: {
+          version: 1,
+          mode: "direct",
+          atomic: true,
+          operations: [
+            {
+              id: "server-read",
+              type: "replaceBlock",
+              blockId,
+              text,
+              precondition: { blockContentHash: contentHash },
+            },
+          ],
+        },
+      }),
+    );
+
+  expect((await accept("Payment is due in 30 days.")).skipped).toEqual([]);
+  expect(firstText()).toBe("Payment is due in 30 days.");
+  // The paragraph now differs from the one the server read.
+  expect((await accept("Payment is due in 10 days.")).skipped).toMatchObject([
+    { id: "server-read", reason: "preconditionFailed" },
+  ]);
+  expect(firstText()).toBe("Payment is due in 30 days.");
 });
 
 test("the editor still answers for its last change while it leaves the page", async () => {

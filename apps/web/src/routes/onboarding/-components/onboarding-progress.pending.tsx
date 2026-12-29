@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { StepProgress } from "@stll/ui/step-progress";
+import { StepProgressFace } from "@stll/ui/step-progress-face";
 
 import { PendingText } from "@/components/pending-text";
 import { ONBOARDING_PROGRESS_LABELS } from "@/components/setup/onboarding-steps.logic";
@@ -23,7 +23,7 @@ export const OnboardingProgressFace = ({
   picker?: ReactNode;
 }) => (
   <div className="flex items-center gap-3">
-    <StepProgress
+    <StepProgressFace
       className="flex-1"
       currentStep={currentStep}
       steps={ONBOARDING_PROGRESS_LABELS.map((id) => ({

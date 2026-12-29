@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
+import { PageNotFound } from "@/components/route-components";
 import { pageTitle } from "@/lib/page-title";
 import {
   APP_FRAME_SCOPE,
@@ -48,6 +49,7 @@ export const Route = createFileRoute("/knowledge")({
   // A layout: while the protected shell loads, the section's own pending
   // view stands in the Knowledge frame, not a generic block.
   pendingComponent: LeafPendingView,
+  notFoundComponent: PageNotFound,
 });
 
 function KnowledgeLayout() {

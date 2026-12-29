@@ -1,5 +1,6 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type {
   CorrespondenceDrop,
   CorrespondenceDropReason,
@@ -10,6 +11,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { correspondenceKeys } from "./correspondence";
 
@@ -33,27 +35,33 @@ export const CORRESPONDENCE_DROP_HINT_LABELS = {
 const DROP_PAGE_SIZE = 25;
 
 export const correspondenceDropsOptions = (workspaceId: string) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...correspondenceKeys.all(workspaceId),
-      "drops",
-      { limit: DROP_PAGE_SIZE },
-    ],
-    initialPageParam: stringCursorSeed(),
-    queryFn: async ({
-      pageParam,
-      signal,
-    }): Promise<CorrespondenceDropsPage> => {
-      const response = await api
-        .workspaces({ workspaceId })
-        .correspondence.drops.get({
-          query: {
-            limit: DROP_PAGE_SIZE,
-            ...(pageParam === undefined ? {} : { cursor: pageParam }),
-          },
-          fetch: { signal },
-        });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...correspondenceKeys.all(workspaceId),
+        "drops",
+        { limit: DROP_PAGE_SIZE },
+      ],
+      initialPageParam: stringCursorSeed(),
+      queryFn: async ({
+        pageParam,
+        signal,
+      }): Promise<CorrespondenceDropsPage> => {
+        const response = await api
+          .workspaces({ workspaceId })
+          .correspondence.drops.get({
+            query: {
+              limit: DROP_PAGE_SIZE,
+              ...(pageParam === undefined ? {} : { cursor: pageParam }),
+            },
+            fetch: { signal },
+          });
+        return unwrapApiResponse(response);
+      },
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CORRESPONDENCE],
+      scope: { type: "workspace", workspaceId },
     },
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  );

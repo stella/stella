@@ -10,7 +10,6 @@ import {
   billingGuidelineFiles,
 } from "@/api/db/schema";
 import {
-  createRewriteDeadline,
   type FileChange,
   requestSkillChanges,
   reviewedChangesSchema,
@@ -176,7 +175,7 @@ test("move and merge update links in the same audited package write", async () =
 });
 test("a viewer, a stale file, and a conflicting destination leave every file intact", async () => {
   const { changes, events, save, read } = await setup();
-  expect(handlerFailure(await save(changes, "member"))?.code).toBe(403);
+  expect(handlerFailure(await save(changes, "member"))?.code).toBe(404);
   expect(
     handlerFailure(
       await save(
@@ -384,18 +383,4 @@ test("snapshot scope and final package limits are independent of review row coun
     throw accepted.error;
   }
   expect(accepted.value).toEqual(batch);
-});
-
-test("file review turns share one deadline and stop before the HTTP idle timeout", () => {
-  let elapsed = 0;
-  const remaining = createRewriteDeadline(() => elapsed);
-  expect(remaining()).toEqual(Result.ok(60_000));
-  elapsed = 40_000;
-  expect(remaining()).toEqual(Result.ok(20_000));
-  elapsed = 60_000;
-  const expired = remaining();
-  if (Result.isOk(expired)) {
-    throw new Error("Expected timeout");
-  }
-  expect(expired.error.code).toBe("ai_deadline_exceeded");
 });

@@ -15,7 +15,9 @@ import {
   DetailRows,
   DetailSection,
 } from "@/routes/_protected.contacts/-components/detail-section.pending";
+import { InfoRow } from "@/routes/_protected.contacts/-components/info-row";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
+import { useCanEditContact } from "@/routes/_protected.contacts/-components/use-can-edit-contact";
 
 const protectedRouteApi = getRouteApi("/_protected");
 
@@ -34,9 +36,46 @@ const contactOwnerPatch = (field: ContactOwnerField, value: string | null) => {
   }
 };
 
-export const ContactOwnersEditor = ({ contact }: { contact: ContactData }) => {
+/** Who brought the client and who answers for the work. */
+export const ContactOwnersEditor = ({ contact }: { contact: ContactData }) =>
+  useCanEditContact() ? (
+    <OwnerPickers contact={contact} />
+  ) : (
+    <OwnerFacts contact={contact} />
+  );
+
+const OwnerFacts = ({
+  contact: { originatingAttorney, responsibleAttorney },
+}: {
+  contact: ContactData;
+}) => {
   const t = useTranslations();
-  const updateContact = useUpdateContact();
+  return (
+    <DetailSection title={t("contacts.attorneys.title")}>
+      <DetailRows>
+        {originatingAttorney && (
+          <InfoRow
+            label={t("contacts.attorneys.originating")}
+            value={originatingAttorney.name}
+          />
+        )}
+        {responsibleAttorney && (
+          <InfoRow
+            label={t("contacts.attorneys.responsible")}
+            value={responsibleAttorney.name}
+          />
+        )}
+      </DetailRows>
+    </DetailSection>
+  );
+};
+
+const OwnerPickers = ({ contact }: { contact: ContactData }) => {
+  const t = useTranslations();
+  const updateContact = useUpdateContact({
+    contactId: contact.id,
+    changeShows: "as-notice",
+  });
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
   });
@@ -61,6 +100,7 @@ export const ContactOwnersEditor = ({ contact }: { contact: ContactData }) => {
     updateContact.mutate({
       organizationId: contact.organizationId,
       contactId: contact.id,
+      read: contact,
       ...contactOwnerPatch(field, nextValue),
     });
   };

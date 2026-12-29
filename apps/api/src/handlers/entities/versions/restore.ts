@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -11,12 +11,16 @@ import {
   justifications,
   workspaces,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { keepDocumentName } from "@/api/lib/entities/document-file-name";
 import {
   CELL_COMPANION_BATCH,
   planCellCompanions,
@@ -31,6 +35,12 @@ import {
   nextEntityVersionNumber,
 } from "@/api/lib/entity-versions/version-utils";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  decideFolioCollabRoomsOnReplace,
+  lockDocumentFolioCollabRooms,
+  moveSavedFolioCollabRooms,
+  readSavedFolioCollabRooms,
+} from "@/api/lib/folio-collab-rooms";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { processExtraction } from "@/api/lib/search/process-extraction";
@@ -43,6 +53,11 @@ const paramsSchema = workspaceParams({
 const config = {
   effect: "write",
   contract: "patch",
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Compares a shared edit's stored state with its version and returns version metadata.",
+  },
   description:
     "Restore a historical document version by copying it into a new current version; the prior history remains intact.",
   permissions: { entity: ["update"] },
@@ -55,31 +70,120 @@ const config = {
   params: paramsSchema,
 } satisfies WorkspaceHandlerConfig;
 
+type RestoreTarget = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+};
+
+/**
+ * Locks what a restore changes, in the order of an uploaded version: the
+ * matter's key, which keeps anyone from joining or publishing a room, then
+ * the document's rooms, then the document.
+ */
+const lockRestoreTarget = async (
+  tx: Transaction,
+  { organizationId, workspaceId, entityId }: RestoreTarget,
+) => {
+  const { rows: matters } = await withAggregateRowQuery({
+    tx,
+    aggregate: "workspace",
+    id: { id: workspaceId, organizationId },
+    mode: "key share",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          id: workspaces.id,
+          organizationId: workspaces.organizationId,
+          reference: workspaces.reference,
+        })
+        .from(workspaces),
+  });
+  const rooms = await lockDocumentFolioCollabRooms(tx, {
+    workspaceId,
+    entityId,
+  });
+  // Serialize with delete-version (which tombstones under the same entity
+  // lock) before reading the source version, so a concurrent delete cannot
+  // tombstone the source mid-restore and resurrect withdrawn content.
+  await withAggregateRowQuery({
+    tx,
+    aggregate: "entity",
+    id: { id: entityId, workspaceId },
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({ id: entities.id, workspaceId: entities.workspaceId })
+        .from(entities),
+  });
+  return { reference: matters.at(0)?.reference ?? null, rooms };
+};
+
+const RESTORE_REFUSALS = {
+  "not-found": {
+    status: 404,
+    code: "source_version_not_found",
+    message: "Version not found",
+  },
+  "read-only": {
+    status: 409,
+    code: "entity_read_only",
+    message: "Entity is read-only",
+  },
+  editing: {
+    status: 409,
+    code: "edit_session_open",
+    message: "This document is being edited together right now.",
+    hint: "Save and close the shared edit, wait two minutes, then restore the version again.",
+    retryable: true,
+  },
+  unsaved: {
+    status: 409,
+    code: "edit_session_open",
+    message: "The shared edit of this document has unsaved changes.",
+    hint: "Open the shared edit and save it as a version, then restore the version again.",
+  },
+} as const satisfies Record<
+  string,
+  ConstructorParameters<typeof HandlerError>[0]
+>;
+
+const restoreRefusal = (status: keyof typeof RESTORE_REFUSALS) =>
+  new HandlerError(RESTORE_REFUSALS[status]);
+
 export default createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, params, user, recordAuditEvent }) {
+  async function* ({
+    safeDb,
+    session,
+    workspaceId,
+    params,
+    user,
+    recordAuditEvent,
+  }) {
     const userId = user.id;
+    const organizationId = session.activeOrganizationId;
 
     const nextVersionId = createSafeId<"entityVersion">();
+
+    const savedRooms = yield* Result.await(
+      readSavedFolioCollabRooms({
+        safeDb,
+        organizationId,
+        workspaceId,
+        entityId: params.entityId,
+      }),
+    );
 
     // Verify source version + entity state and create the new version
     // (copy-to-top) in one transaction under the entity row lock.
     const restoreOutcome = yield* Result.await(
       safeDb(async (tx) => {
-        // Serialize with delete-version (which tombstones under the same entity
-        // FOR UPDATE) before reading the source version so a concurrent delete
-        // cannot tombstone the source mid-restore and resurrect withdrawn
-        // content.
-        await tx
-          .select({ id: entities.id })
-          .from(entities)
-          .where(
-            and(
-              eq(entities.id, params.entityId),
-              eq(entities.workspaceId, workspaceId),
-            ),
-          )
-          .for("update");
+        const { reference, rooms } = await lockRestoreTarget(tx, {
+          organizationId,
+          workspaceId,
+          entityId: params.entityId,
+        });
 
         const version = await tx.query.entityVersions.findFirst({
           where: {
@@ -113,10 +217,14 @@ export default createSafeHandler(
         }
         const previousCurrentVersionId = entity?.currentVersionId ?? null;
 
-        const workspace = await tx.query.workspaces.findFirst({
-          where: { id: { eq: workspaceId } },
-          columns: { reference: true },
+        const roomOutcome = decideFolioCollabRoomsOnReplace({
+          rooms,
+          saved: savedRooms,
+          currentVersionId: previousCurrentVersionId,
         });
+        if (roomOutcome.type !== "replaceable") {
+          return { status: roomOutcome.type };
+        }
 
         // Allocate from MAX over all versions (incl. tombstoned) under the
         // entity lock, not source/current + 1, and inside the mutation tx so
@@ -128,7 +236,7 @@ export default createSafeHandler(
         const nextVersionStamp = buildVersionStamp({
           docSequence: entity?.docSequence ?? null,
           versionNumber: nextVersionNumber,
-          workspaceReference: workspace?.reference ?? null,
+          workspaceReference: reference,
         });
 
         await insertEntityVersion(tx, {
@@ -221,6 +329,21 @@ export default createSafeHandler(
           },
         ]);
 
+        await keepDocumentName(tx, {
+          workspaceId,
+          entityId: params.entityId,
+          previousVersionId: previousCurrentVersionId,
+          recordAuditEvent,
+        });
+        await moveSavedFolioCollabRooms({
+          tx,
+          rooms: roomOutcome.move,
+          versionId: nextVersionId,
+          organizationId,
+          workspaceId,
+          recordAuditEvent,
+        });
+
         return {
           status: "restored" as const,
           versionNumber: nextVersionNumber,
@@ -228,15 +351,8 @@ export default createSafeHandler(
       }),
     );
 
-    if (restoreOutcome.status === "not-found") {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Version not found" }),
-      );
-    }
-    if (restoreOutcome.status === "read-only") {
-      return Result.err(
-        new HandlerError({ status: 409, message: "Entity is read-only" }),
-      );
+    if (restoreOutcome.status !== "restored") {
+      return Result.err(restoreRefusal(restoreOutcome.status));
     }
 
     // The restore creates a brand-new current version. Queue extraction (or a

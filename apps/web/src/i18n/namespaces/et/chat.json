@@ -1,14 +1,12 @@
 {
   "agentClaim": {
-    "access": "Saadav juurdepääs",
-    "accessReadSearch": "Lugemis- ja otsingujuurdepääs",
     "approve": "Kinnita",
     "codeLabel": "Sisestage oma agendi kuvatud kood",
     "codePlaceholder": "XXXX-XXXX",
     "connectedAccess": "Lugemine ja otsing",
     "connectedDescription": "Jätkamiseks naaske oma agendi juurde.",
     "connectedTitle": "Teie agent on ühendatud",
-    "description": "Tehisintellekti agent taotleb teie nimel juurdepääsu teie stella tööruumile. Kinnitage ainult juhul, kui alustasite seda ise.",
+    "description": "stella ei tea selle rakenduse nime. Kinnitage ainult kood, mille küsisite ise.",
     "error": "Midagi läks valesti. Palun proovige uuesti.",
     "errorExpired": "See päring on aegunud. Alustage ühendust oma agendist uuesti.",
     "errorInvalid": "See kood ei tundu õige. Kontrollige seda ja proovige uuesti.",
@@ -26,6 +24,10 @@
     "title": "Kasuta rakendust stella oma AI-assistendis"
   },
   "ai": {
+    "accountFailure": {
+      "billing": "{provider} teatab arveldusprobleemist. Kontrollige teenusepakkuja juures krediiti ja makseandmeid ning proovige uuesti.",
+      "key": "{provider} ei aktsepteeri API-võtit. Vahetage see AI seadetes välja."
+    },
     "chooseRewriteInstruction": "Ümberkirjutamise valikud",
     "editWithAI": "Muuda AI-ga",
     "enterRewriteInstruction": "Sisestage ümbersõnastamise juhised.",
@@ -53,7 +55,8 @@
     "rewriting": "Teksti sõnastatakse ümber…"
   },
   "aiDisclosure": {
-    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst."
+    "caseLaw": "Kohtulahendite AI-kokkuvõtted, -märkmed ja -analüüsid koostab stella; kohtud ei ole neid heaks kiitnud ja need ei kajasta kohtute endi arutluskäiku. Need on abivahendid õigusala spetsialistidele ning määravaks allikaks jääb lahendi tekst.",
+    "title": "AI kirjutatud"
   },
   "capabilityActions": {
     "aiMissing": "Tehisintellekt pole seadistatud.",
@@ -68,10 +71,6 @@
   },
   "chat": {
     "acceptAllCount": "Nõustu kõigiga ({count})",
-    "actionExpand": {
-      "toastDescription": "Täisleheküljel vestlus koos salvestatud lõimedega on tulekul.",
-      "toastTitle": "Täisvaade ei ole veel saadaval"
-    },
     "activity": {
       "newerVersion": "Seda sisu kuvatakse uuemas versioonis.",
       "review": "Ülevaatuse värskendus"
@@ -83,7 +82,7 @@
     "anonymizationPreview": {
       "answer": "<person1>Mari Tamm</person1> võib nõuda <person2>Jüri Saarelt</person2> võla tasumist koos viivisega.",
       "off": "Anonüümitud AI režiim on väljas: AI saab teksti nii, nagu te selle kirjutasite, koos isikuandmetega.",
-      "on": "Anonüümitud AI režiim on sees: isikuandmed asendatakse enne saatmist kohatäidetega ja taastatakse vastuses.",
+      "on": "Anonüümitud AI režiim on sees: isikuandmed asendatakse enne saatmist kohatäidetega ja taastatakse vastuses. Täpsus ei ole sajaprotsendiline.",
       "prompt": "Koosta vastus <person1>Mari Tammele</person1> (isikukood <nationalId>48512124219</nationalId>, <address>Pärnu mnt 14, Tartu</address>) <person2>Jüri Saarelt</person2> sissenõutava võla kohta.",
       "steps": {
         "answered": "AI vastab",
@@ -199,7 +198,7 @@
       "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
       "memory": {
         "noMatter": "Ei salvestata: sellel vestlusel pole toimikut",
-        "onlyYou": "Minu märkused, nähtavad ainult teile",
+        "onlyYou": "Teie mälu, nähtav ainult teile",
         "replaces": "Asendab",
         "savedIn": "Salvestuskoht"
       },
@@ -277,6 +276,14 @@
     "chatAbout": "Lisa AI vestlusesse",
     "choosePromptImprovementStrategy": "Viiba täiustamise valikud",
     "commandsSection": "Käsud",
+    "comments": {
+      "cannotOpenYet": "{names}: sellele vestlusele veel ligipääsu pole.",
+      "earlierVersion": "Kommentaarid vastuse varasema versiooni kohta",
+      "notSharedYet": "Pole veel jagatud",
+      "onlyPeople": "Teie kommentaari saavad lugeda kõik, kellel on sellele vestlusele juurdepääs. Kommentaari ei saadeta AI-le.",
+      "shareAndComment": "Jaga vaatamiseks ja kommenteeri",
+      "shareExplained": "Jagamisel on näha kogu vestlus, ka hilisemad sõnumid. Tehisaru ei kasuta siin siis enam teie isiklikku mälu ega konnektoreid."
+    },
     "composer": {
       "waitForChat": "Oodake, kuni vestluses saab sõnumi saata."
     },
@@ -349,7 +356,7 @@
       "autoCompact": "100% juures teeb stella vanematest sõnumitest automaatselt kokkuvõtte, et ruumi vabastada.",
       "cache": "Kiired jätkud kasutavad vahemällu salvestatud senist vestlust. Püsiv osa (süsteemi juhised, tööriistad) on alati vahemälus.",
       "cached": "vahemälus",
-      "conversation": "Vestlus",
+      "conversation": "Vestluse sõnumid",
       "full": "{percent}% täis",
       "instructions": "Süsteemi juhised",
       "percent": "{percent}%",
@@ -398,6 +405,8 @@
     "dictationDenied": "Dikteerimiseks on vaja mikrofoni. Luba see sellele saidile oma brauseris.",
     "dictationFailed": "Salvestist ei õnnestunud transkribeerida. Proovi uuesti.",
     "dictationFinish": "Lõpeta dikteerimine",
+    "dictationMicrophoneEnded": "Mikrofon lakkas töötamast. Seni salvestatut transkribeeritakse.",
+    "dictationMicrophoneMuted": "Mikrofon on vaigistatud. Dikteerimise jätkamiseks lülita see sisse.",
     "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTranscribing": "Transkribeerin…",
@@ -456,8 +465,7 @@
         "powerpoint": "Esitlus",
         "text": "Tekstifail",
         "word": "Wordi dokument"
-      },
-      "showLess": "Näita vähem"
+      }
     },
     "generatedView": "Loodud vaade",
     "generatedViewDrill": "Otsi kohtulahendeid kohtufiltriga {court} ja aastaga {year}.",
@@ -544,8 +552,12 @@
       "approvalMorePaths": "{count, plural, one {ja veel # fail} other {ja veel # faili}}",
       "approvalPaths": "Failid ja kaustad",
       "approvalScopeUnknown": "Pole teada, milliseid faile see puudutab ja mida veel lubab.",
+      "backgroundStopFailed": "{count, plural, one {# taustaülesannet ei õnnestunud peatada} other {# taustaülesannet ei õnnestunud peatada}}",
+      "backgroundStopUndelivered": "Teie arvuti ühendus katkes enne, kui see peatamise kinnitas. {count, plural, one {Seal võib taustal endiselt käia # ülesanne.} other {Seal võib taustal endiselt käia # ülesannet.}}",
+      "backgroundStopping": "{count, plural, one {# taustaülesande peatamine…} other {# taustaülesande peatamine…}}",
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
+      "errorAccessEnded": "Teie juurdepääs selle vestluse toimikule või teie arvutis töötavatele agentidele lõppes, seega agent peatus. Kui vajate seda endiselt, pöörduge administraatori poole.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",
       "errorFolderUnavailable": "Selle vestlusega seotud kaust pole teie arvutis saadaval. Kontrollige seda stella desktopis ja saatke see siis uuesti.",
@@ -586,6 +598,7 @@
         "retrying": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti.",
         "retryingAttempt": "Mudel ei vasta. Teie arvutis töötav programmeerimisagent proovib uuesti ({attempt, number}. katse {maxAttempts, number}-st).",
         "signInEnding": "Teie arvutis töötav programmeerimisagent vajab ajavahemikus {from} kuni {until} uuesti sisselogimist. Logige enne seda stella desktopi kaudu sisse.",
+        "silent": "Teie arvutis töötav programmeerimisagent pole mõnda aega midagi saatnud. Võimalik, et see töötab endiselt.",
         "skillsUnavailable": "Selle sõnumi jaoks ei õnnestunud teie oskusi laadida, seega töötas agent ilma nendeta."
       },
       "permissionAboveLimit": "Teie organisatsioon seda ei luba",
@@ -733,7 +746,6 @@
     "noThreads": "Vestlusi pole veel",
     "officeCitationUnavailable": "See viide pole enam saadaval.",
     "openCitation": "Ava viide {label}",
-    "openThread": "Ava vestlus",
     "openingChat": "Vestlust avatakse…",
     "overlayLoadFailed": "Dokumendi vestlust ei õnnestunud laadida.",
     "overlayUpdated": "stella on uuendatud. Dokumendi vestluse kasutamiseks laadige leht uuesti.",
@@ -787,12 +799,14 @@
       "editNeedsComposer": "Järjekorras oleva sõnumi muutmiseks avage see vestlus.",
       "heldByMember": "Järjekord on peatatud.",
       "heldComputerAway": "Ootame teie arvutit: järjekorras olevad sõnumid saadetakse, kui see ühendub.",
+      "heldComputerAwayExpired": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks jätkake järjekorda.",
       "heldSendRefused": "Järjekord on peatatud: esimest sõnumit ei õnnestunud saata. Muutke või eemaldage see ja seejärel jätkake.",
       "heldTurnFailed": "Järjekord on peatatud: viimane vastus ebaõnnestus. Järgmise sõnumi saatmiseks jätkake.",
       "heldTurnInterrupted": "Järjekord on peatatud: viimane vastus katkes. Järgmise sõnumi saatmiseks jätkake.",
       "heldUsageLimit": "Järjekord on peatatud: kasutuslimiit on täis. Jätkake, kui see lähtestub.",
       "noLongerQueued": "Seda sõnumit pole enam järjekorras.",
       "notSent": "Saatmine ebaõnnestus",
+      "notSentComputerAway": "Saatmata: teie arvuti ei ühendunud 3 päeva jooksul. Uuesti proovimiseks valige „Saada kohe“.",
       "pause": "Peata järjekord",
       "replaceDescription": "See vestlus ootab teie vastust. Kui saadate selle sõnumi kohe, tühistatakse küsimus või kinnitus, mida see ootab.",
       "replaceTitle": "Kas saata see sõnum kohe?",
@@ -898,6 +912,7 @@
     "sendErrorAgentRunsDisabled": "Agendi käivitused pole siin saadaval. Võta ühendust töökoha administraatoriga.",
     "sendErrorAnonymizationBlocked": "stella ei saanud üht manust anonüümida, seega midagi ei saadetud. Eemalda fail või saada see sõnum anonüümimiseta.",
     "sendErrorAnonymizationFailed": "stella ei saanud seda sõnumit anonüümida, seega midagi ei saadetud. Proovige hetke pärast uuesti.",
+    "sendErrorAnonymizationLimit": "See vestlus ei saa enam rohkem nimesid ja andmeid anonüümida. Palun jätkake uues vestluses.",
     "sendErrorAnonymizedToolMedia": "See vestlus sisaldab tööriistast pärit pilti või faili, mida stella ei saa anonüümida, seega midagi ei saadetud. Alustage uut vestlust või saatke see sõnum anonüümimiseta.",
     "sendErrorAttachmentNoText": "Manustatud failis pole teksti, mida stella lugeda saaks. Eemalda see või lisa mõni teine fail.",
     "sendErrorAttachmentUnreadable": "Üht manust ei õnnestunud lugeda. Võib-olla teisaldati või muudeti faili pärast lisamist. Eemaldage fail, lisage see uuesti ja saatke seejärel sõnum.",
@@ -931,28 +946,36 @@
     "share": {
       "accessRemoved": "Juurdepääs eemaldatud",
       "action": "Jaga",
-      "addPerson": "Lisa kolleeg",
+      "addPeople": "Lisa inimesi",
       "alreadyHasAccess": "Juurdepääs on juba olemas",
       "answeredAgainBy": "Uut vastust küsis: {name}",
       "answering": "vastus: {name}",
       "answeringEdit": "vastus muudatusele, mille tegi {name}",
+      "confirmAllMatters": "Kõik, kellel on praegu või hiljem juurdepääs kõigile selles vestluses kasutatud toimikutele, saavad lugeda kõiki sõnumeid, ka varasemaid.",
+      "confirmAllMattersCowork": "Kõik, kellel on praegu või hiljem juurdepääs kõigile selles vestluses kasutatud toimikutele, saavad lugeda kõiki sõnumeid, ka varasemaid, ja vestluses kirjutada.",
       "confirmMatter": "Kõik selles toimikus, nii praegu kui ka hiljem, saavad lugeda selle vestluse kõiki sõnumeid, ka varasemaid.",
+      "confirmMatterCowork": "Kõik selles toimikus, nii praegu kui ka hiljem, saavad lugeda selle vestluse kõiki sõnumeid, ka varasemaid, ja vestluses kirjutada.",
+      "confirmMatters": "Kõik, kellel on praegu või hiljem juurdepääs kõigile neile toimikutele, saavad lugeda kõiki sõnumeid, ka varasemaid.",
+      "confirmMattersCowork": "Kõik, kellel on praegu või hiljem juurdepääs kõigile neile toimikutele, saavad lugeda kõiki sõnumeid, ka varasemaid, ja vestluses kirjutada.",
       "confirmMember": "{name} saab lugeda selle vestluse kõiki sõnumeid, ka varasemaid.",
+      "confirmMemberCowork": "{name} saab lugeda selle vestluse kõiki sõnumeid, ka varasemaid, ja vestluses kirjutada.",
       "confirmTitle": "Kas jagada kogu vestlust?",
       "continueInOwnChat": "Jätka oma vestluses",
       "coworkPlaceholder": "Kirjutage siia sõnum, @ lisab konteksti",
-      "description": "Valige, mida iga inimene teha saab: vestlust lugeda või selles kaasa töötada ja saata sõnumeid enda nimel. Selle seadeid muuta ja edasi jagada saate ainult teie.",
       "earlierVersion": "Näita varasemat versiooni",
       "earlierVersions": "Varasemad versioonid",
       "editOthersMessage": "Muuda sõnumit (saatja: {name})",
       "editOthersMessageNotice": "Muudate sõnumit (saatja: {name}). Saatmine asendab selle ja kõik järgnevad sõnumid ning märgib teid muutjaks.",
       "editedBy": "Muutis: {name}",
       "everyoneInMatter": "Kõik selles toimikus",
+      "everyoneInMatters": "Kõik nendes toimikutes",
       "leave": "Lahku",
       "leaveDescription": "Te ei näe seda vestlust enam, kui seda teiega uuesti ei jagata.",
       "leaveTitle": "Kas lahkuda sellest vestlusest?",
       "leaving": "Lahkumine…",
       "left": "Lahkusite vestlusest",
+      "mattersChanged": "Toimikud on muutunud. Kontrollige, kellel on juurdepääs.",
+      "mattersFailed": "Toimikuid ei saanud laadida.",
       "newShareRole": "Järgmise jagamise juurdepääs",
       "noLongerShared": "Seda vestlust ei jagata teiega enam.",
       "onlyYou": "Seda vestlust näete ainult teie.",
@@ -962,7 +985,6 @@
       "readerFooter": "Saate seda vestlust lugeda. Sõnumeid saab sinna saata ainult {name}.",
       "readerFooterFormerOwner": "Saate seda vestlust lugeda. Sõnumeid saab sinna saata ainult vestluse omanik.",
       "refusalLacksMatterAccess": "{name} ei saa avada kõiki toimikuid, millele see vestlus tugineb ({matters}). Andke esmalt juurdepääs ja jagage siis vestlust.",
-      "removeAccessFor": "Eemalda juurdepääs: {name}",
       "roleCowork": "Kaastöö",
       "roleCoworkDescription": "Saadab sinna ka sõnumeid enda nimel.",
       "roleFor": "Kasutaja {name} juurdepääs",
@@ -971,9 +993,7 @@
       "roleViewDescription": "Loeb vestlust ja jälgib selle käiku.",
       "seeEarlierAnswer": "Vaata varasemat vastust",
       "seeOriginalMessage": "Vaata algset sõnumit",
-      "selectPerson": "Valige kolleeg, kellega vestlust jagada.",
       "sendsAs": "Saadate siia sõnumeid nimega {name}.",
-      "shareWithMatter": "Jaga kõigiga selles toimikus",
       "shared": "Jagatud",
       "sharedBy": "Jagas: {name}",
       "sharedByFormerMember": "Jagas endine liige",
@@ -981,9 +1001,8 @@
       "sharedWithMe": "Minuga jagatud",
       "sharedWithPerson": "Jagatud: {name}",
       "sharing": "Jagamine…",
-      "stopSharingWithMatter": "Lõpeta jagamine kõigiga selles toimikus",
       "title": "Jaga seda vestlust",
-      "whoHasAccess": "Kellel on juurdepääs"
+      "unavailableMatters": "{count, plural, one {Veel üks toimik, mida te ei saa avada} other {Veel # toimikut, mida te ei saa avada}}"
     },
     "signInToChat": "Logi sisse, et sellest dokumendist vestelda",
     "signInToChatAbout": "Logi sisse, et vestelda:",
@@ -1080,6 +1099,8 @@
     "threadFiles": {
       "title": "Selle vestluse failid"
     },
+    "threadGreeting": "Mida soovite küsida?",
+    "threadPlaceholder": "Kirjutage oma küsimus",
     "tool": {
       "add_comment": "Kommentaari lisamine",
       "add_matter_member": "Lisa toimiku liige",
@@ -1100,6 +1121,7 @@
       "compare_versions": "Versioonide võrdlemine",
       "configure_template_fields": "Seadista malli väljad",
       "connect_connector": "Konnektori ühendamise palve",
+      "copy_documents_to_folder": "Originaalfailide kopeerimine",
       "counterparty_check": "Vastaspoole kontrollimine",
       "create-document": "Dokumendi ettevalmistamine",
       "create_matter_document": "Dokumendi loomine",
@@ -1182,7 +1204,6 @@
       "spawn_subagents": "Delegeerimine alamagentidele",
       "suggestChangesApplied": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}}",
       "suggestChangesAppliedWithSkipped": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}} (vahele jäetud {skipped, plural, one {# muudatus} other {# muudatust}})",
-      "suggestChangesAuthorNameDialogDescription": "Automaatsed dokumendimuudatused omistatakse teile jälitatud muudatuste autorina. Jätkamiseks määrake eelistatud nimi.",
       "suggestChangesAuthorNameDialogTitle": "Määrake jälitatud muudatuste jaoks oma nimi",
       "suggestChangesRepresentationDirect": "Kirjuta ümber",
       "suggestChangesRepresentationTrackedChanges": "Jälita muudatusi",
@@ -1281,7 +1302,7 @@
     "workedFor": "Töötlusaeg: {duration}"
   },
   "memory": {
-    "addPlaceholder": "Lisage märkus, mille assistent peaks meelde jätma…",
+    "addPlaceholder": "Lisa mällu",
     "alreadyExistsToast": "See mälu on juba salvestatud",
     "archivedEmpty": "Arhiveeritud mälu puudub.",
     "archivedToast": "Mälu arhiveeritud",
@@ -1294,12 +1315,17 @@
     "enterMemory": "Sisestage tekst, mille soovite mällu salvestada.",
     "everywhere": {
       "action": "Kasuta kõigis minu toimikutes",
-      "alreadySaved": "Sama märkus on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
-      "changed": "See märkus on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
-      "description": "Assistent saab seda märkust kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
-      "doneToast": "Märkus kehtib nüüd kõigis teie toimikutes",
-      "title": "Kas kasutada seda märkust kõigis teie toimikutes?"
+      "alreadySaved": "Sama teave on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
+      "changed": "See teave on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
+      "description": "Assistent saab seda teavet kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
+      "doneToast": "Teave kehtib nüüd kõigis teie toimikutes",
+      "title": "Kas kasutada seda teavet kõigis teie toimikutes?"
     },
+    "exampleDate": "Kirjuta kuupäevad kujul 28. detsember 2026.",
+    "exampleEmail": "Alusta klientidele saadetavaid kirju vastusega.",
+    "examples": "Näited",
+    "firmInstruction": "Büroo juhised kehtivad ka siis, kui mälu on välja lülitatud.",
+    "intro": "Mida stella teie tööviisist mäletab",
     "kinds": {
       "decision": "Otsus",
       "instruction": "Juhis",
@@ -1309,9 +1335,13 @@
     "matterPicker": {
       "empty": "Valige toimik, et näha selle mälu."
     },
+    "off": "Kehtivad ainult büroo juhised. Vestlus ei salvesta midagi mällu ega soovita midagi salvestada.",
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
     "provenanceConfined": "{source} · {date} · Kehtib ainult siin: {matters}",
+    "readOnly": "Kirjutuskaitstud",
+    "remember": "Jäta meelde",
+    "remove": "Eemalda mälust",
     "restoredToast": "Mälu taastatud",
     "searchEmpty": "Mälus pole midagi, mis vastaks päringule „{query}“.",
     "searchPlaceholder": "Otsi mälust…",
@@ -1323,14 +1353,8 @@
     "suggestions": {
       "reviewing": "Teie otsuse salvestamine…"
     },
-    "suggestionsDescription": "Assistent tegi ettepaneku need meelde jätta. Nõustuge, et need alles hoida, või lükake tagasi, et need kõrvale jätta.",
-    "suggestionsTitle": "Soovitused",
-    "tabs": {
-      "firm": "Meeskonna teek",
-      "matter": "See toimik",
-      "mine": "Minu märkused"
-    },
-    "useInAnswers": "Kasuta vastustes mälu",
+    "suggestionsTitle": "Kas jätta see meelde?",
+    "useInAnswers": "Kasuta vastustes",
     "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",
     "views": {
       "archived": "Arhiveeritud"
@@ -1390,15 +1414,15 @@
     "takeOverDraftChanged": "Mustandis on muid muudatusi",
     "takeOverDraftChangedDescription": "Avaldage need või loobuge neist enne. Ettepanek kirjutaks need üle.",
     "takenOver": "Mustandisse võetud",
-    "updateToCurrent": "Uuenda praegusele versioonile"
+    "updateToCurrent": "Uuenda praegusele versioonile",
+    "writtenInCloudInstead": "Kirjutatud pilves, sest ühegi liikme arvuti ei saanud sellega hakkama",
+    "writtenOnMemberComputer": "Kirjutatud liikme arvutis · {harness}"
   },
   "webSearch": {
     "settings": {
       "description": "Kasutage oma veebiotsingu API-võtmeid, et vestlus saaks teie teenusepakkuja kontoga veebist otsida ja lehti lugeda. Ilma nendeta kasutab vestlus võimaluse korral platvormi jagatud võtmeid. Lehtede lugemine töötab ka ilma võtmeta; päringupiirangute tõstmiseks lisage võti.",
-      "fetchTitle": "Lehelugeja võti (Jina)",
-      "platformFallback": "Kasutusel on platvormi jagatud võti. Oma teenusepakkuja konto ja kvoodi kasutamiseks lisage isiklik võti.",
-      "searchTitle": "Otsingupakkuja võti (Tavily)",
-      "title": "Veebiotsingu võtmed"
+      "fetchDescription": "Loeb vestluse jaoks veebilehti. Töötab ka võtmeta; oma võti tõstab piirmäärasid.",
+      "searchDescription": "Otsib vestluse jaoks veebist."
     }
   }
 }

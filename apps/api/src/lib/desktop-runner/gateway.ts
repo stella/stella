@@ -379,6 +379,15 @@ const buildSessionContext = (
   signAttachmentLink: options.signAttachmentLink ?? signAttachmentLink,
   isKeyLive: options.isKeyLive,
   isRunnerEnabled: options.isRunnerEnabled,
+  endRunsWithoutAccess: async ({ organizationId, userId }: RunnerBinding) => {
+    await endRunsWithoutAccess({
+      db: options.db,
+      doorbell: options.doorbell,
+      runBell: options.runBell,
+      owner: { organizationId, userId },
+      now: now(),
+    });
+  },
   ringPrevious: options.doorbell.ring,
   ringRun: (runId: string) => {
     options.runBell?.ring(runId);

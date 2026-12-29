@@ -20,6 +20,7 @@ import {
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
+  useMountLayoutEffect,
 } from "@stll/ui/effects";
 import { PencilIcon, TextIcon, XIcon } from "@stll/ui/icons";
 import { StatusMark } from "@stll/ui/status-mark";
@@ -657,7 +658,7 @@ const useUserMessageEditSubmit = ({
         session.run(() => {
           inFlight.current = false;
           setPhase({ type: "editing" });
-          setFailure(outcome);
+          setFailure(outcome.type === "choice-unsettled" ? null : outcome);
         });
       }
     },
@@ -840,10 +841,19 @@ const UserMessageEditForm = ({
     },
   }));
   const editor = useEditor({
-    autofocus: "end",
     content: draft.content,
     editorProps,
     extensions,
+  });
+  // In the commit that shows the field: tiptap's `autofocus` moves the caret
+  // two tasks later, into a selection the user may have made by then.
+  useMountLayoutEffect(() => {
+    editor
+      .chain()
+      .setTextSelection(editor.state.doc.content.size)
+      .scrollIntoView()
+      .run();
+    editor.view.focus();
   });
   const html = useEditorState({
     editor,
@@ -958,6 +968,7 @@ const UserMessageEditForm = ({
           <Button
             disabled={!canSend}
             disabledReason={t(sendDisabledKey({ sending, isGenerating }))}
+            enterSends
             onClick={() => {
               submitFrom(editor);
             }}
@@ -1053,14 +1064,9 @@ export const useUserMessageEdit = ({
   return {
     editing: false,
     editor: (
-      // Shown on hover of the message (the `group` of `Message`), on focus and
-      // on touch; hidden while the sticky layout pins the message as a
-      // compact header. It sits just outside the bubble's start edge, level
-      // with its last line, so it never adds a row under the text or covers
-      // it: the bubble (`MessageContent`) is its anchor, and a bubble never
-      // spans the whole column, so the space beside it is free. A touch
-      // screen always shows it there.
-      <div className="absolute end-full bottom-0.5 me-1 opacity-0 transition-opacity group-hover:opacity-100 group-data-[stuck=true]/sticky:hidden focus-within:opacity-100 pointer-coarse:opacity-100">
+      // Bubbles leave space at the start. Full-width question headings
+      // reserve space for the pencil at the end instead.
+      <div className="absolute end-full bottom-0.5 me-1 opacity-0 transition-opacity group-hover:opacity-100 group-data-[heading=true]/sticky:end-0 group-data-[heading=true]/sticky:top-4 group-data-[heading=true]/sticky:bottom-auto group-data-[stuck=true]/sticky:hidden focus-within:opacity-100 pointer-coarse:opacity-100">
         <Button
           aria-label={
             authorName === undefined

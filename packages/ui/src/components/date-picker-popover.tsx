@@ -9,16 +9,23 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
+import {
+  CalendarIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+} from "../icons";
 import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
 import type { OverlayLayer } from "../lib/overlay-layer";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 import { getLocaleWeekInfo, getWeekendDays } from "../lib/week";
 import { Button, buttonVariants } from "./button";
+import { DateField, dateInputProblem } from "./date-field";
+import { dateReader, type YearlessDate } from "./date-field.logic";
 import {
   type CalendarMonth,
   DATE_PICKER_MODE,
@@ -498,7 +505,10 @@ type DatePickerPopoverProps = {
   variant?: DatePickerPopoverVariant;
   locale?: string;
   isOverdue?: boolean;
+  /** Highlight a date due today in the caller's calendar. */
+  isToday?: boolean;
   showIcon?: boolean;
+  showChevron?: boolean;
   /** Shown in the trigger when no date is set. Falls back to an em dash so
    *  the control still has height; pass a call-to-action ("Select date…") to
    *  make the empty state self-explanatory. */
@@ -513,6 +523,22 @@ type DatePickerPopoverProps = {
   focusTriggerOnOpen?: boolean;
   /** Enables direct date entry, with host-localized validation. */
   dateInputLabel?: string;
+  /** Enables typing in a form field. Bordered range filters keep their button. */
+  editable?: boolean;
+  /** How to read a month and day typed without a year. Defaults to the
+   * nearest occurrence. A range end can instead follow its ISO start day. */
+  yearlessDate?: YearlessDate;
+  fieldLabels?: {
+    language: string;
+    hint: string;
+    invalid: string;
+    monthLimit: (parts: {
+      month: string;
+      days: string;
+      year: string;
+    }) => string;
+  };
+
   outOfRangeLabel?: string;
   noFuture?: boolean;
   /** Host-owned calendar date; defaults to the browser timezone. */
@@ -544,9 +570,76 @@ const firstLabel = (...labels: readonly (string | null | undefined)[]) =>
   labels.find((label) => label !== null && label !== undefined) ?? "—";
 
 type DatePickerPopoverContentProps = DatePickerPopoverProps & {
+  fieldInput?: React.RefObject<HTMLInputElement | null>;
   locale: string;
   today: string;
 };
+
+const FieldCalendarButton = ({
+  picker,
+  displayLabel,
+  dialog,
+}: {
+  picker: DatePickerPopoverProps;
+  displayLabel: string;
+  dialog: string;
+}) => {
+  const displayValueId = useId();
+  const { labelledBy, dateInputLabel, placeholderLabel, triggerRef, disabled } =
+    picker;
+  return (
+    <PopoverTrigger
+      disabled={disabled}
+      render={
+        <Button
+          aria-labelledby={
+            labelledBy ? `${labelledBy} ${displayValueId}` : undefined
+          }
+          aria-label={
+            labelledBy
+              ? undefined
+              : (dateInputLabel ?? placeholderLabel ?? dialog)
+          }
+          ref={triggerRef}
+          size="icon-xs"
+          type="button"
+          variant="ghost"
+        />
+      }
+    >
+      <CalendarIcon />
+      <span className="sr-only" id={displayValueId}>
+        {dialog} {displayLabel}
+      </span>
+    </PopoverTrigger>
+  );
+};
+
+const fieldFocus = (input: DatePickerPopoverContentProps["fieldInput"]) =>
+  input ? { align: "end" as const, finalFocus: input } : {};
+
+const dateTriggerTone = (
+  hasDate: boolean,
+  overdue: boolean,
+  today?: boolean,
+) => {
+  if (overdue) {
+    return "text-destructive";
+  }
+  if (!hasDate) {
+    return "text-muted-foreground";
+  }
+  return today ? "text-warning" : "text-foreground";
+};
+
+const DateTriggerEnd = ({ picker }: { picker: DatePickerPopoverProps }) => (
+  <>
+    {picker.isOverdue && picker.overdueLabel && (
+      <span className="text-destructive text-xs">{picker.overdueLabel}</span>
+    )}
+    {picker.showChevron && <ChevronDownIcon className="size-3.5 shrink-0" />}
+  </>
+);
 
 const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
   const {
@@ -571,10 +664,8 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
     triggerRef,
     focusTriggerOnOpen = false,
     dateInputLabel,
-    outOfRangeLabel,
     onOpenChange,
     todayLabel: todayLabelProp,
-    overdueLabel,
     minDate,
     maxDate,
     isDateDisabled,
@@ -640,7 +731,22 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
     [minDate, maxDate, isDateDisabled],
   );
 
-  const dateDraft = useDatePickerDraft({ value, isDayDisabled, onChange });
+  // Alt+Down can open a form calendar directly from the input. Clear
+  // navigation on both dismissal and selection so it starts on the typed day.
+  const resetFieldNavigation = () => {
+    setViewMonthOverride(null);
+    setFocusedDate("");
+  };
+  const dateDraft = useDatePickerDraft({
+    value,
+    picker: props,
+    onChange: (next) => {
+      if (props.fieldInput) {
+        resetFieldNavigation();
+      }
+      onChange(next);
+    },
+  });
 
   const displayLabel = firstLabel(
     triggerLabel,
@@ -840,20 +946,19 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
       setFocusedDate(openingDate);
     }
     if (!open) {
+      if (props.fieldInput) {
+        resetFieldNavigation();
+      }
       setView("days");
       setDecadeBaseOverride(decadeStart(viewYear));
     }
   };
 
-  const triggerToneClassName = (() => {
-    if (isOverdue) {
-      return "text-destructive";
-    }
-    if (value) {
-      return "text-foreground";
-    }
-    return "text-muted-foreground";
-  })();
+  const triggerToneClassName = dateTriggerTone(
+    Boolean(value),
+    isOverdue,
+    props.isToday,
+  );
 
   return (
     <Popover
@@ -861,37 +966,44 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
       open={controlledOpen}
       onOpenChange={handleOpenChange}
     >
-      <PopoverTrigger
-        disabled={disabled}
-        render={
-          <button
-            aria-label={!labelledBy && value ? displayLabel : undefined}
-            aria-labelledby={
-              labelledBy ? `${labelledBy} ${displayValueId}` : undefined
-            }
-            className={cn(
-              TRIGGER_VARIANT_CLASS_NAMES[variant],
-              triggerToneClassName,
-              className,
-            )}
-            id={id}
-            ref={triggerRef}
-            type="button"
-          />
-        }
-      >
-        {showIcon && <CalendarIcon className="size-3.5 shrink-0" />}
-        <TruncatedText
-          className="flex-1 text-start"
-          id={labelledBy ? displayValueId : undefined}
+      {props.fieldInput ? (
+        <FieldCalendarButton
+          picker={props}
+          displayLabel={displayLabel}
+          dialog={labels.dialog}
+        />
+      ) : (
+        <PopoverTrigger
+          disabled={disabled}
+          render={
+            <button
+              aria-label={!labelledBy && value ? displayLabel : undefined}
+              aria-labelledby={
+                labelledBy ? `${labelledBy} ${displayValueId}` : undefined
+              }
+              className={cn(
+                TRIGGER_VARIANT_CLASS_NAMES[variant],
+                triggerToneClassName,
+                className,
+              )}
+              id={id}
+              ref={triggerRef}
+              type="button"
+            />
+          }
         >
-          {displayLabel}
-        </TruncatedText>
-        {isOverdue && overdueLabel && (
-          <span className="text-destructive text-xs">{overdueLabel}</span>
-        )}
-      </PopoverTrigger>
+          {showIcon && <CalendarIcon className="size-3.5 shrink-0" />}
+          <TruncatedText
+            className="flex-1 text-start"
+            id={labelledBy ? displayValueId : undefined}
+          >
+            {displayLabel}
+          </TruncatedText>
+          <DateTriggerEnd picker={props} />
+        </PopoverTrigger>
+      )}
       <PopoverPopup
+        {...fieldFocus(props.fieldInput)}
         onBlur={dateDraft.handleBlur}
         initialFocus={
           focusTriggerOnOpen
@@ -1049,15 +1161,16 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
             />
           )}
 
-          <TypedDateField
-            mode={selection.mode}
-            label={dateInputLabel}
-            value={dateDraft.value}
-            invalid={dateDraft.invalid}
-            errorLabel={outOfRangeLabel}
-            onDraftChange={dateDraft.edit}
-            onCommit={dateDraft.submit}
-          />
+          {!props.fieldInput && (
+            <TypedDateField
+              mode={selection.mode}
+              label={dateInputLabel}
+              value={dateDraft.value}
+              errorLabel={dateDraft.error}
+              onDraftChange={dateDraft.edit}
+              onCommit={dateDraft.submit}
+            />
+          )}
 
           {/* Bottom row: today + clear */}
           <div className="mt-1 flex items-center gap-1 border-t pt-1">
@@ -1103,6 +1216,33 @@ const DatePickerPopover = (props: DatePickerPopoverProps) => {
     props.noFuture && (!props.maxDate || props.maxDate > today)
       ? today
       : props.maxDate;
+  if (
+    props.editable &&
+    props.variant === "field" &&
+    props.mode !== DATE_PICKER_MODE.dateTime
+  ) {
+    return (
+      <DateField
+        {...props}
+        date={normalizeDate(props.value)}
+        locale={locale}
+        maxDate={maxDate}
+        today={today}
+      >
+        {({ input, ...controls }) => (
+          <DatePickerPopoverContent
+            {...props}
+            {...controls}
+            locale={locale}
+            maxDate={maxDate}
+            today={today}
+            fieldInput={input}
+            size="touch"
+          />
+        )}
+      </DateField>
+    );
+  }
   return (
     <DatePickerPopoverContent
       {...props}
@@ -1329,13 +1469,13 @@ const YearGrid = ({
 
 type DatePickerDraftOptions = {
   value: string;
-  isDayDisabled: (date: string) => boolean;
+  picker: DatePickerPopoverContentProps;
   onChange: (date: string | null) => void;
 };
 
 const useDatePickerDraft = ({
   value,
-  isDayDisabled,
+  picker,
   onChange,
 }: DatePickerDraftOptions) => {
   const [draft, setDraft] = useState<{
@@ -1346,15 +1486,16 @@ const useDatePickerDraft = ({
   const commitStatus = useRef<"pending" | "consumed">("consumed");
   const hasDraft = draft?.baseValue === value;
   const inputValue = hasDraft ? draft.value : value;
-  const parsed = Result.try(() => Temporal.PlainDate.from(inputValue));
-  // Only the user's own typing is judged: an applied value outside today's
-  // bounds is not an input error until the field is edited.
-  const invalid =
-    hasDraft &&
-    inputValue !== "" &&
-    (parsed.isErr() ||
-      parsed.value.toString() !== inputValue ||
-      isDayDisabled(inputValue));
+  // Construct the regional reader only when someone types into the popup.
+  const language = picker.fieldLabels?.language ?? picker.locale;
+  const reader = useMemo(
+    () => (hasDraft ? dateReader(picker.locale, language) : null),
+    [hasDraft, picker.locale, language],
+  );
+  const reading =
+    reader?.read(inputValue, picker.today, picker.yearlessDate) ?? null;
+  const error = dateInputProblem(reading, picker);
+  const nextDate = reading?.type === "date" ? reading.value : null;
   const discard = () => {
     commitStatus.current = "consumed";
     setDraft(null);
@@ -1364,14 +1505,18 @@ const useDatePickerDraft = ({
     onChange(next);
   };
   const commit = () => {
-    if (commitStatus.current !== "pending" || invalid || inputValue === value) {
+    if (commitStatus.current !== "pending" || error !== null || !hasDraft) {
       return;
     }
-    apply(inputValue || null);
+    if ((nextDate ?? "") === value) {
+      discard();
+      return;
+    }
+    apply(nextDate);
   };
   return {
     value: inputValue,
-    invalid,
+    error,
     edit: (next: string) => {
       commitStatus.current = "pending";
       setDraft({ baseValue: value, value: next });
@@ -1379,8 +1524,8 @@ const useDatePickerDraft = ({
     discard,
     apply,
     submit: () => {
-      if (!invalid) {
-        apply(inputValue || null);
+      if (error === null && hasDraft) {
+        apply(nextDate);
       }
     },
     handleBlur: (event: React.FocusEvent<HTMLDivElement>) => {
@@ -1396,8 +1541,7 @@ type TypedDateFieldProps = {
   mode: DatePickerMode;
   label: string | undefined;
   value: string;
-  invalid: boolean;
-  errorLabel: string | undefined;
+  errorLabel: string | null;
   onDraftChange: (date: string) => void;
   onCommit: () => void;
 };
@@ -1406,12 +1550,12 @@ const TypedDateField = ({
   mode,
   label,
   value,
-  invalid,
-  errorLabel = "Choose a date within the allowed range.",
+  errorLabel,
   onDraftChange,
   onCommit,
 }: TypedDateFieldProps) => {
   const id = useId();
+  const invalid = errorLabel !== null;
   if (!label || mode !== DATE_PICKER_MODE.date) {
     return null;
   }

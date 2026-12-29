@@ -260,6 +260,7 @@ describe("local-only data stays in the feature's own windows", () => {
   test.each(featureCases)(
     "every %s command requires a verified caller",
     async (_id, feature) => {
+      // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
       const manifest = await readNative("src/command_manifest.rs");
       const caller = new RegExp(`\\b_?caller: ${feature.callerType}\\b`, "u");
       for (const owner of feature.commandOwners) {
@@ -285,6 +286,7 @@ describe("local-only data stays in the feature's own windows", () => {
   );
 
   test("every local caller type is a listed local-only feature", async () => {
+    // oxlint-disable-next-line no-source-text-assertion/no-source-text-assertion -- the desktop's native side is Rust and cannot run here
     const source = await readNative(CALLER_OWNER);
     const callers = [
       ...source.matchAll(/pub type (\w+Caller) = LocalCaller<\w+>;/gu),
@@ -360,9 +362,20 @@ describe("local-only data stays in the feature's own windows", () => {
     }
 
     const directives = cspDirectives(csp);
-    expect(effectiveSources(directives, "script-src")).toEqual(["'self'"]);
+    // The Markdown editor parses in WebAssembly, which needs its own token; it
+    // does not let a page evaluate JavaScript strings.
+    expect(effectiveSources(directives, "script-src")).toEqual([
+      "'self'",
+      "'wasm-unsafe-eval'",
+    ]);
+    // The app's own commands, and no other address. Without them Tauri falls
+    // back to a text channel that turns every byte body into a list of numbers.
+    expect(effectiveSources(directives, "connect-src")).toEqual([
+      "'self'",
+      "ipc:",
+      "http://ipc.localhost",
+    ]);
     for (const directive of [
-      "connect-src",
       "font-src",
       "media-src",
       "worker-src",

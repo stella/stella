@@ -1,6 +1,7 @@
 {
   "initialPage": {
     "activeTurnId": null,
+    "activeTurnApprovals": null,
     "messages": [],
     "olderCursor": null,
     "writers": "owner",
@@ -20,6 +21,7 @@
           "request": {
             "threadId": "00000000-0000-7000-8000-000000000002",
             "runId": "run-recorded-1",
+            "protocolVersion": "1.0",
             "state": {},
             "messages": [
               {
@@ -39,6 +41,11 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-1",
               "sendMode": "rawOverride",
+              "contextMatterIds": [],
+              "runTarget": {
+                "kind": "cloud",
+                "approvals": "ask"
+              },
               "browserExtension": {
                 "protocolVersion": 9,
                 "status": "unsupported-browser"
@@ -64,6 +71,7 @@
           },
           "page": {
             "activeTurnId": "00000000-0000-7000-8000-000000000004",
+            "activeTurnApprovals": "ask",
             "messages": [
               {
                 "createdAt": "2026-01-01T00:00:08.000Z",
@@ -261,6 +269,7 @@
           "request": {
             "threadId": "00000000-0000-7000-8000-000000000002",
             "runId": "run-recorded-2",
+            "protocolVersion": "1.0",
             "state": {},
             "messages": [
               {
@@ -324,6 +333,7 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-2",
               "sendMode": "rawOverride",
+              "contextMatterIds": [],
               "runTarget": {
                 "kind": "cloud",
                 "approvals": "ask"
@@ -420,6 +430,7 @@
           },
           "page": {
             "activeTurnId": "00000000-0000-7000-8000-000000000004",
+            "activeTurnApprovals": "ask",
             "messages": [
               {
                 "createdAt": "2026-01-01T00:00:19.000Z",
@@ -655,6 +666,7 @@
           "request": {
             "threadId": "00000000-0000-7000-8000-000000000002",
             "runId": "run-recorded-3",
+            "protocolVersion": "1.0",
             "state": {},
             "messages": [
               {
@@ -771,6 +783,7 @@
               "threadId": "00000000-0000-7000-8000-000000000002",
               "runId": "run-recorded-3",
               "sendMode": "rawOverride",
+              "contextMatterIds": [],
               "runTarget": {
                 "kind": "cloud",
                 "approvals": "ask"
@@ -914,6 +927,7 @@
           },
           "page": {
             "activeTurnId": null,
+            "activeTurnApprovals": null,
             "messages": [
               {
                 "createdAt": "2026-01-01T00:00:26.000Z",

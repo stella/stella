@@ -158,6 +158,18 @@ const applyMessageDefaults = (
 };
 
 /**
+ * A list of headings has one name in the app: the editor's takes the name it
+ * has beside a statute or a decision.
+ */
+const sharedFolioNames = ({ statutes }: LocaleMessages) =>
+  ({
+    editor: {
+      outlineTitle: statutes.outline,
+      showDocumentOutline: statutes.outline,
+    },
+  }) satisfies { editor: Partial<FolioCatalog["folio"]["editor"]> };
+
+/**
  * The folio editor ships its own UI catalog (`@stll/folio-react/messages/*`)
  * and reads the `folio.*` namespace from the app's IntlProvider. Merge the
  * package catalog under the app's own `folio.*` keys (the app wins on shared
@@ -169,6 +181,7 @@ const withFolioMessages = (
   folioCatalog: FolioCatalog,
 ): LocaleMessages => {
   const folio = structuredClone(messages.folio);
+  applyMessageDefaults(folio, sharedFolioNames(messages));
   applyMessageDefaults(folio, folioCatalog.folio);
   return { ...messages, folio };
 };

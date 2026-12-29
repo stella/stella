@@ -9,16 +9,19 @@ import {
   test,
 } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { CONTACT_FIELDS } from "@stll/docx-engine/binding-sources";
 import type { TemplateStructureError } from "@stll/docx-engine/types";
 
 import type { Transaction } from "@/api/db/root";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import { DOCX_MAX_ENTRIES } from "@/api/lib/docx-archive";
+import type { AiFieldError } from "@/api/lib/docx/resolve-ai-fields";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { StoreFileDeliveryOptions } from "@/api/lib/file-delivery/store";
@@ -37,6 +40,8 @@ import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-referen
 import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -95,7 +100,7 @@ const invokePreviewDecisions = async ({
     values: body.values,
     abortSignal,
   });
-const loadOrgAIConfigMock = mock();
+const loadOrgSettingsMock = mock();
 const anonymizeTextFieldsMock = mock();
 /** Empty catalogs, one entry per requested id, like the real loaders. */
 const emptyCatalogsByWorkspace = async ({
@@ -338,8 +343,8 @@ const createContext = ({
       configureTemplateFields: configureTemplateFieldsMock,
       templateDecideConditionsLogic: templateDecideConditionsLogicMock,
       decideTemplateConditions: decideTemplateConditionsMock,
-      loadOrgAIConfig: loadOrgAIConfigMock,
-      loadManagedAIResidency: async () => "eu",
+      loadOrgSettingsForAuth: loadOrgSettingsMock,
+      completionDeps: cloudOnlyCompletionDeps,
       anonymizeTextFields: anonymizeTextFieldsMock,
       loadAnonymizationAllowlistCanonicalsByWorkspace: emptyCatalogsByWorkspace,
       loadAnonymizationGazetteerEntriesByWorkspace: emptyCatalogsByWorkspace,
@@ -376,6 +381,7 @@ const listedTemplateContext = () =>
         tags: null,
         whenToUse: null,
         whenNotToUse: null,
+        updatedAt: new Date(0),
       },
     ]),
   });
@@ -540,8 +546,10 @@ describe("MCP template tools", () => {
     configureTemplateFieldsMock.mockReset();
     templateDecideConditionsLogicMock.mockReset();
     decideTemplateConditionsMock.mockReset();
-    loadOrgAIConfigMock.mockReset();
-    loadOrgAIConfigMock.mockResolvedValue(Result.ok(null));
+    loadOrgSettingsMock.mockReset();
+    loadOrgSettingsMock.mockImplementation(
+      createTestOrgAISettingsGetter({ managedAIResidency: "eu" }),
+    );
     anonymizeTextFieldsMock.mockReset();
   });
 
@@ -746,6 +754,7 @@ describe("MCP template tools", () => {
         tags: ["nda"],
         whenToUse: "Use for NDAs",
         whenNotToUse: null,
+        updatedAt: new Date(0),
       },
     ];
     const result = await handleMcpToolCall({
@@ -754,7 +763,10 @@ describe("MCP template tools", () => {
       toolName: "list_templates",
     });
     expect(parseToolPayload(result)).toEqual({
-      templates: rows,
+      templates: rows.map((row) => ({
+        ...row,
+        updatedAt: row.updatedAt.toISOString(),
+      })),
       nextCursor: null,
     });
   });
@@ -769,6 +781,7 @@ describe("MCP template tools", () => {
         tags: null,
         whenToUse: null,
         whenNotToUse: null,
+        updatedAt: new Date(0),
       }),
     );
     const first = await handleMcpToolCall({
@@ -781,7 +794,10 @@ describe("MCP template tools", () => {
       throw new TypeError("Expected a continuation cursor");
     }
     expect(payload["templates"]).toEqual(
-      rows.slice(0, 1).map(({ cursorCreatedAt, ...item }) => item),
+      rows.slice(0, 1).map(({ cursorCreatedAt, updatedAt, ...item }) => ({
+        ...item,
+        updatedAt: updatedAt.toISOString(),
+      })),
     );
     const second = await handleMcpToolCall({
       args: { limit: 1, cursor: payload["nextCursor"] },
@@ -790,7 +806,12 @@ describe("MCP template tools", () => {
     });
     expect(second.isError).toBeFalsy();
     expect(parseToolPayload(second)).toEqual({
-      templates: rows.slice(1).map(({ cursorCreatedAt, ...item }) => item),
+      templates: rows
+        .slice(1)
+        .map(({ cursorCreatedAt, updatedAt, ...item }) => ({
+          ...item,
+          updatedAt: updatedAt.toISOString(),
+        })),
       nextCursor: null,
     });
   });
@@ -804,6 +825,7 @@ describe("MCP template tools", () => {
         tags: ["Smith acquisition"],
         whenToUse: "Use for Smith acquisition",
         whenNotToUse: null,
+        updatedAt: new Date(0),
       },
     ];
     anonymizeTextFieldsMock.mockResolvedValue(
@@ -824,6 +846,7 @@ describe("MCP template tools", () => {
       templates: [
         {
           ...rows[0],
+          updatedAt: new Date(0).toISOString(),
           name: "[MATTER_1] NDA",
           tags: ["[MATTER_1]"],
           whenToUse: "Use for [MATTER_1]",
@@ -1734,6 +1757,51 @@ describe("MCP template tools", () => {
     });
   });
 
+  test("fill_template says that the time ran out and how to get what is written", async () => {
+    const refusalWith = async (code: AiFieldError["code"]) => {
+      fillStoredTemplateWithTextStrictMock.mockResolvedValue({
+        templateName: "Lease",
+        fileName: "lease.docx",
+        file: await makeDocxFile(["Written in time."]),
+        text: "Written in time.",
+        unmatchedPlaceholders: [],
+        unusedValues: [],
+        clauseWarnings: [],
+        aiFieldErrors: [
+          {
+            fieldPath: "summary",
+            itemIndex: null,
+            valuePath: "summary",
+            reason: "interrupted",
+            message: "The draft was interrupted.",
+            code,
+          },
+        ],
+        structureErrors: [],
+        conditionDecisions: [],
+      });
+      const result = await handleMcpToolCall({
+        args: { template_id: TEMPLATE_ID, values: {} },
+        context: createContext(),
+        toolName: "fill_template",
+      });
+      expect(result.isError).toBe(true);
+      return validationEnvelope(result);
+    };
+    expect(await refusalWith(AI_FAILURE_CODES.deadline_exceeded)).toMatchObject(
+      {
+        message: expect.stringContaining("the time for AI texts ran out"),
+        hint: expect.stringMatching(/^Set completion_mode to allow_partial/u),
+      },
+    );
+    expect(
+      await refusalWith(AI_FAILURE_CODES.local_runner_failed),
+    ).toMatchObject({
+      message: expect.not.stringContaining("ran out"),
+      hint: expect.stringMatching(/^Call list_templates/u),
+    });
+  });
+
   test.each(["failed", "no-backend"] as const)(
     "fill_template refuses a %s undecided AI condition by default with a typed issue",
     async (reason) => {
@@ -1794,34 +1862,36 @@ describe("MCP template tools", () => {
   );
 
   test("preview_template_conditions answers each condition without filling anything", async () => {
-    decideTemplateConditionsMock.mockResolvedValue({
-      conditions: [
-        {
-          path: "is_consumer",
-          label: "Consumer contract",
-          decision: {
-            state: "decided",
-            decidedBy: "decision_model",
-            value: true,
-            probability: 0.94,
-            confidence: 0.88,
+    decideTemplateConditionsMock.mockResolvedValue(
+      Result.ok({
+        conditions: [
+          {
+            path: "is_consumer",
+            label: "Consumer contract",
+            decision: {
+              state: "decided",
+              decidedBy: "decision_model",
+              value: true,
+              probability: 0.94,
+              confidence: 0.88,
+            },
           },
-        },
-        {
-          path: "has_arbitration",
-          label: "has_arbitration",
-          // The no carries the probability of the no, not of the yes.
-          decision: {
-            state: "decided",
-            decidedBy: "decision_model",
-            value: false,
-            probability: 0.96,
-            confidence: 0.92,
+          {
+            path: "has_arbitration",
+            label: "has_arbitration",
+            // The no carries the probability of the no, not of the yes.
+            decision: {
+              state: "decided",
+              decidedBy: "decision_model",
+              value: false,
+              probability: 0.96,
+              confidence: 0.92,
+            },
           },
-        },
-      ],
-      model: "jev-1.13.0",
-    });
+        ],
+        model: "jev-1.13.0",
+      }),
+    );
 
     templateDecideConditionsLogicMock.mockImplementation(
       invokePreviewDecisions,
@@ -1863,7 +1933,7 @@ describe("MCP template tools", () => {
               organizationId: toSafeId<"organization">("org_1"),
               serviceTier: "standard",
               userId: toSafeId<"user">("user_1"),
-              workspaceId: null,
+              workspaceId: { type: "no_matter", reason: "organization" },
             }),
           }),
         }),
@@ -1872,12 +1942,12 @@ describe("MCP template tools", () => {
           organizationId: toSafeId<"organization">("org_1"),
           serviceTier: "standard",
           userId: toSafeId<"user">("user_1"),
-          workspaceId: null,
+          workspaceId: { type: "no_matter", reason: "organization" },
           callId: expect.any(String),
         }),
       }),
     );
-    expect(loadOrgAIConfigMock).toHaveBeenCalledWith({
+    expect(loadOrgSettingsMock).toHaveBeenCalledWith({
       organizationId: toSafeId<"organization">("org_1"),
       userId: toSafeId<"user">("user_1"),
     });
@@ -1958,30 +2028,40 @@ describe("MCP template tools", () => {
       error: { code: "permission_denied" },
     });
     expect(templateDecideConditionsLogicMock).not.toHaveBeenCalled();
-    expect(loadOrgAIConfigMock).not.toHaveBeenCalled();
+    expect(loadOrgSettingsMock).not.toHaveBeenCalled();
   });
 
   test("preview_template_conditions stops when organization AI configuration cannot be read", async () => {
     templateDecideConditionsLogicMock.mockImplementation(
       invokePreviewDecisions,
     );
-    loadOrgAIConfigMock.mockResolvedValue(
-      Result.err(
-        new HandlerError({
-          status: 503,
-          code: "internal_error",
-          message: "Organization AI configuration unavailable",
-        }),
-      ),
+    loadOrgSettingsMock.mockImplementation(
+      createTestOrgAISettingsGetter({
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+      }),
     );
+    const context = createContext();
+    if (context.testDependencies !== undefined) {
+      context.testDependencies.completionDeps = () => ({
+        ...cloudOnlyCompletionDeps(),
+        readCloud: () => ({
+          type: "no_model",
+          refusal: new HandlerError({
+            status: 503,
+            code: "internal_error",
+            message: "Organization AI configuration unavailable",
+          }),
+        }),
+      });
+    }
     const result = await handleMcpToolCall({
       args: { template_id: TEMPLATE_ID, values: {} },
-      context: createContext(),
+      context,
       toolName: "preview_template_conditions",
     });
     expect(result.isError).toBe(true);
     expect(validationEnvelope(result)).toMatchObject({
-      code: "internal_error",
+      code: "permission_denied",
     });
     expect(decideTemplateConditionsMock).not.toHaveBeenCalled();
   });
@@ -2018,7 +2098,7 @@ describe("MCP template tools", () => {
         toolName: "preview_template_conditions",
       });
       expect(result.isError).not.toBe(true);
-      expect(loadOrgAIConfigMock).not.toHaveBeenCalled();
+      expect(loadOrgSettingsMock).not.toHaveBeenCalled();
       expect(decideTemplateConditionsMock).not.toHaveBeenCalled();
     },
   );
@@ -2067,6 +2147,11 @@ describe("MCP template tools", () => {
             label: "Broken",
             decision: { state: "undecided", reason: "failed" },
           },
+          {
+            path: "later",
+            label: "Later",
+            decision: { state: "undecided", reason: "at-generation" },
+          },
         ],
         model: null,
       }),
@@ -2099,6 +2184,12 @@ describe("MCP template tools", () => {
           label: "Broken",
           state: "undecided",
           reason: "failed",
+        },
+        {
+          path: "later",
+          label: "Later",
+          state: "undecided",
+          reason: "at_generation",
         },
       ],
       model: null,
@@ -3286,7 +3377,8 @@ describe("MCP template tools", () => {
           entityId: ENTITY_ID,
           entityVersionId: "version_2",
           fieldId: "field_2",
-          fileName: "lease.docx",
+          // The version is stored under the document's name.
+          fileName: "Tenancy agreement.docx",
           versionNumber: 2,
         };
         await input.afterWrite(fakeTransaction, created);
@@ -3343,7 +3435,7 @@ describe("MCP template tools", () => {
       entityId: ENTITY_ID,
       entityVersionId: "version_2",
       versionNumber: 2,
-      fileName: "lease.docx",
+      fileName: "Tenancy agreement.docx",
       completionStatus: "partial",
       unmatchedPlaceholders: ["signature"],
       unusedValues: [],
@@ -3688,25 +3780,25 @@ describe("MCP template tools", () => {
       yield* [];
       return Result.ok({
         id: "tmpl_new",
-        name: "NDA",
+        name: "Alfa s.r.o.",
         fieldCount: 3,
       });
     });
     describeStoredTemplateMock.mockResolvedValue(
-      describedTemplate({ name: "NDA" }),
+      describedTemplate({ name: "Alfa s.r.o." }),
     );
 
     const docxBase64 = await makeValidDocxBase64();
     const result = await handleMcpToolCall({
-      args: { name: "NDA", docx_base64: docxBase64 },
+      args: { name: "Alfa s.r.o.", docx_base64: docxBase64 },
       context: createContext(),
       toolName: "create_template",
     });
 
     expect(createStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: "NDA",
-        fileName: "NDA.docx",
+        name: "Alfa s.r.o.",
+        fileName: "Alfa s.r.o.docx",
         organizationId: toSafeId<"organization">("org_1"),
       }),
     );
@@ -3716,7 +3808,7 @@ describe("MCP template tools", () => {
     expect(parseToolPayload(result)).toEqual({
       templateId: "tmpl_new",
       fieldCount: 3,
-      name: "NDA",
+      name: "Alfa s.r.o.",
       fields: [],
       conditions: [],
       computed: [],
@@ -3936,6 +4028,7 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         docx_base64: await makeAttachedTemplateDocxBase64(),
       },
       context: createContext(),
@@ -4057,6 +4150,7 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         docx_base64: await makeValidDocxBase64(),
       },
       context: createContext(),
@@ -4070,7 +4164,10 @@ describe("MCP template tools", () => {
     expect(writeStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({
         templateId: TEMPLATE_ID,
-        mode: { type: "new-version" },
+        mode: {
+          type: "new-version",
+          expectedUpdatedAt: new Date(0).toISOString(),
+        },
         editorId: toSafeId<"user">("user_1"),
       }),
     );
@@ -4090,7 +4187,11 @@ describe("MCP template tools", () => {
     );
 
     const result = await handleMcpToolCall({
-      args: { template_id: TEMPLATE_ID, name: "Renamed" },
+      args: {
+        template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
+        name: "Renamed",
+      },
       context: createContext(),
       toolName: "create_template",
     });
@@ -4129,6 +4230,7 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: {
         template_id: UNKNOWN_TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         name: "NDA",
         docx_base64: await makeValidDocxBase64(),
       },
@@ -4152,6 +4254,7 @@ describe("MCP template tools", () => {
     const result = await handleMcpToolCall({
       args: {
         template_id: UNKNOWN_TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         name: "Renamed",
       },
       context: createContext(),
@@ -4192,9 +4295,27 @@ describe("MCP template tools", () => {
     expect(writeStoredTemplateMock).not.toHaveBeenCalled();
   });
 
+  test("create_template requires the opened version before renaming", async () => {
+    const result = await handleMcpToolCall({
+      args: { template_id: TEMPLATE_ID, name: "Renamed" },
+      context: createContext(),
+      toolName: "create_template",
+    });
+    expect(parseToolPayload(result)).toMatchObject({
+      error: {
+        code: "validation_error",
+        issues: [{ path: "expected_updated_at" }],
+      },
+    });
+    expect(renameStoredTemplateMock).not.toHaveBeenCalled();
+  });
+
   test("create_template with a template_id and nothing to change is refused", async () => {
     const result = await handleMcpToolCall({
-      args: { template_id: TEMPLATE_ID },
+      args: {
+        template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
+      },
       context: createContext(),
       toolName: "create_template",
     });
@@ -4219,6 +4340,7 @@ describe("MCP template tools", () => {
     const publishing = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,
+        expected_updated_at: new Date(0).toISOString(),
         docx_base64: await makeValidDocxBase64(),
       },
       context: createContext({ memberRole: "intern" }),

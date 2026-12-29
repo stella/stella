@@ -130,6 +130,7 @@ const consentInBrowser = async (
   browser: Browser,
   authorizeUrl: string,
 ): Promise<URL> => {
+  const scope = new URL(authorizeUrl).searchParams.get("scope");
   const authorized = await serveInProcess(authorizeUrl, {
     headers: { accept: "application/json", cookie: browser.cookieHeader() },
   });
@@ -147,6 +148,8 @@ const consentInBrowser = async (
       body: JSON.stringify({
         accept: true,
         oauth_query: readSignedQuery(consentPage),
+        // Everything asked for, as with every switch on.
+        ...(scope === null ? {} : { scope }),
       }),
     },
   );

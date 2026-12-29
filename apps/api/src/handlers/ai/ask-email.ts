@@ -6,7 +6,7 @@ import type {
   OutlookAIAskSource,
 } from "@stll/api-contract/outlook-ai";
 
-import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import { resolveEmailWorkspace } from "@/api/handlers/ai/email-workspace";
 import { loadMatterSearchContexts } from "@/api/handlers/search/ai";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
@@ -19,10 +19,16 @@ import {
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import type {
   EntityGlobalSearchHit,
   GlobalSearchHit,
 } from "@/api/lib/search/types";
+import { noMatter } from "@/api/lib/usage/usage-attribution";
 
 import {
   buildEmailAskMessage,
@@ -33,6 +39,7 @@ import {
   type EmailCompletionDeps,
   generateEmailText,
 } from "./email-generation";
+import { loadEmailSkill, recordEmailSkillUse } from "./email-skill";
 import { askEmailBodySchema } from "./schema";
 
 const ASK_MAX_OUTPUT_TOKENS = 1024;
@@ -43,6 +50,7 @@ const config = {
   actionAdmission: { type: "handler", actionKind: "email.ask" },
   permissions: { chat: ["create"], workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
   // The Outlook add-in's question box; agents read mail and matters through
   // their own tools.
   mcp: { type: "internal", reason: "native_tool_ui" },
@@ -51,7 +59,7 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Reads the named matter's search results and generates text; writes only its own usage rows, with no cross-row invariant.",
+      "Generates an answer and records usage and any skill read independently, with no cross-row invariant.",
   },
 } satisfies HandlerConfig;
 
@@ -107,9 +115,12 @@ export const citedSources = (
  * A plain-text answer to a question about the email in the request. With a
  * matter named, the matter's best search results for the question, read
  * through the search summary's own retrieval and the caller's access, travel
- * with the email and the answer cites them. Persists nothing.
+ * with the email and the answer cites them.
  */
-export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
+export const createAskEmail = (
+  completionDeps?: EmailCompletionDeps,
+  search = loadMatterSearchContexts,
+) =>
   createSafeRootHandler(
     config,
     async function* ({
@@ -117,6 +128,7 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
       body,
       getWorkspaceAccess,
       modelAdmission,
+      recordAuditEvent,
       request,
       safeDb,
       scopedDb,
@@ -124,6 +136,10 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
       user,
       getOrgAISettings,
     }) {
+      const budget = createRequestBudget({
+        workMs: REQUEST_WORK_LIMIT_MS,
+        signal: request.signal,
+      });
       const {
         managedAIResidency,
         orgAIConfig,
@@ -132,20 +148,27 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
       } = aiWorkSettings(await getOrgAISettings());
 
       const organizationId = session.activeOrganizationId;
-      // A matter is read, never written, so an archived one still answers.
-      const scope = yield* resolveChatScope({
-        admitted: "active-or-archived",
+      const workspaceId = yield* resolveEmailWorkspace(
+        body,
         getWorkspaceAccess,
-        workspaceId: body.workspaceId,
-      });
-      const workspaceId =
-        scope.scope === "workspace" ? scope.workspaceId : null;
+      );
+      const skill = yield* Result.await(
+        loadEmailSkill({
+          organizationId,
+          recordAuditEvent,
+          safeDb,
+          selectionId: body.skill,
+          userId: user.id,
+          workspaceId,
+        }),
+      );
       let passages: AskPassage[] = [];
-      if (workspaceId !== null) {
+      // A skill alone uses the email, with the matter only for access.
+      if (workspaceId !== null && body.question !== "") {
         // The search applies the caller's token scopes: a token without matter
         // read access finds no documents, and the answer reads the email alone.
         const contexts = yield* Result.await(
-          loadMatterSearchContexts({
+          search({
             accessibleWorkspaceIds: [workspaceId],
             grantedScopes: session.grantedScopes,
             organizationId,
@@ -164,7 +187,7 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
           completion: (completionDeps ?? customerCompletionDeps)(safeDb),
           request: {
             system: EMAIL_ASK_SYSTEM_PROMPT,
-            message: buildEmailAskMessage({ body, passages }),
+            message: buildEmailAskMessage({ body, passages, skill }),
             maxOutputTokens: ASK_MAX_OUTPUT_TOKENS,
             failureMessage: "Could not answer the question. Please try again.",
           },
@@ -187,7 +210,7 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
               safeDb,
               serviceTier: "standard",
               userId: user.id,
-              workspaceId,
+              workspaceId: workspaceId ?? noMatter("unscoped_request"),
             },
             feature: "email.ask",
             modelTask: EMAIL_GENERATION_TASK,
@@ -200,8 +223,21 @@ export const createAskEmail = (completionDeps?: EmailCompletionDeps) =>
             traceId: Bun.randomUUIDv7(),
           }),
           abortSignal: actionSignal ?? request.signal,
+          deadlineMs: yield* budget.remaining(),
           tenantWorkspaceIds: workspaceId === null ? [] : [workspaceId],
         }),
+      );
+
+      yield* Result.await(
+        budget.finish(
+          async () =>
+            await recordEmailSkillUse({
+              organizationId,
+              safeDb,
+              skill,
+              userId: user.id,
+            }),
+        ),
       );
 
       return Result.ok({

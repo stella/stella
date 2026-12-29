@@ -6,11 +6,8 @@
  * orphan; deleting a type in use is blocked by the API and surfaced here.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
-import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -24,53 +21,35 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  useExternalSyncEffect,
-  useKeyedState,
-  useLatestCallback,
-} from "@stll/ui/effects";
+import { useKeyedState } from "@stll/ui/effects";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  FileTextIcon,
-  GripVerticalIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "@stll/ui/icons";
+import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { ReorderHandle, ReorderList } from "@stll/ui/reorder-handle";
+import { SettingsRow } from "@stll/ui/settings";
 
 import { BlockingForm } from "@/components/blocking-form";
-import {
-  withDragAnnouncementData,
-  withDropAnnouncementData,
-} from "@/components/drag-and-drop-live-region.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import {
-  draggable,
-  dropTargetForElements,
-} from "@/lib/drag-and-drop/element-registration";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { detached } from "@/lib/detached";
+import { isVersionConflict, unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { documentTypesOptions } from "@/lib/knowledge/queries";
+import { SETTINGS_SAVE_ORDER } from "@/lib/organization/settings-save-order.logic";
+import { useSettingsMutation } from "@/lib/organization/use-settings-mutation";
 import { queryView } from "@/lib/query-view.logic";
-import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
-import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
   DocumentTypeRowFace,
-  DocumentTypeRows,
   DocumentTypesCardPending,
   DocumentTypesCardShell,
 } from "./document-types-card.pending";
-
-const DOCUMENT_TYPE_DRAG_TYPE = "stella/document-type";
 
 type DocumentType = {
   id: SafeId<"documentType">;
@@ -90,6 +69,80 @@ const inDocumentTypeOrder = <TItem extends { id: SafeId<"documentType"> }>(
       (position.get(left.id) ?? orderedIds.length) -
       (position.get(right.id) ?? orderedIds.length),
   );
+};
+
+type DocumentTypeMove = {
+  observed: SafeId<"documentType">[];
+  queued: boolean;
+  draggedId: SafeId<"documentType">;
+  targetId: SafeId<"documentType">;
+  after: boolean;
+};
+
+// Reapply the insertion beside its target, not a stale index or a failed
+// predecessor's permutation. Membership changes still face the server check.
+const applyDocumentTypeMove = (
+  ids: SafeId<"documentType">[],
+  move: DocumentTypeMove,
+) => {
+  const from = ids.indexOf(move.draggedId);
+  const to = ids.indexOf(move.targetId);
+  // A refused predecessor may already leave the row on the requested side.
+  // Never turn a downward gesture into an upward move, or vice versa.
+  const downward = from < to;
+  if (from === -1 || to === -1 || downward !== move.after) {
+    return ids;
+  }
+  return ids.toSpliced(from, 1).toSpliced(to, 0, move.draggedId);
+};
+
+// Restart from what the person saw when starting a batch or when another
+// order became visible. A background read returning the same list while
+// a save is in flight must not erase that save from the queue's base.
+const createOrderQueue = () => {
+  let confirmed: SafeId<"documentType">[] = [];
+  let lastObserved: string | undefined;
+  return (move: DocumentTypeMove) => {
+    const observed = move.observed.join(",");
+    if (!move.queued || lastObserved !== observed) {
+      confirmed = move.observed;
+      lastObserved = observed;
+    }
+    const orderedIds = applyDocumentTypeMove(confirmed, move);
+    if (orderedIds === confirmed) {
+      return null;
+    }
+    return {
+      previous: confirmed,
+      orderedIds,
+      confirm: () => {
+        confirmed = orderedIds;
+      },
+    };
+  };
+};
+
+const projectDocumentTypes = (
+  storedItems: DocumentType[],
+  moves: readonly DocumentTypeMove[],
+) => {
+  // Replay only unsettled gestures over the saved rows. A refusal removes
+  // its own effect even while a later request is still in flight.
+  const observed = storedItems.map((item) => item.id);
+  let projected = observed;
+  for (const move of moves) {
+    projected = applyDocumentTypeMove(projected, move);
+  }
+  const items =
+    projected === observed
+      ? storedItems
+      : inDocumentTypeOrder(storedItems, projected);
+
+  // The screen reader label only names positions confirmed by the server.
+  const savedPositions = new Map(
+    storedItems.map((item, index) => [item.id, index]),
+  );
+  return { observed, items, savedPositions };
 };
 
 export const DocumentTypesCard = () => {
@@ -128,14 +181,38 @@ export const DocumentTypesCard = () => {
     onSuccess: () => setNewLabel(""),
   });
 
+  const revision = () =>
+    queryClient.getQueryState(options.queryKey)?.dataUpdateCount ?? 0;
+  const [prepareOrder] = useKeyedState(activeOrganizationId, createOrderQueue);
+  const [moves, setMoves] = useKeyedState<DocumentTypeMove[]>(
+    activeOrganizationId,
+    [],
+  );
+  const settleMove = (move: DocumentTypeMove) =>
+    setMoves((current) => current.filter((entry) => entry !== move));
+  const [confirmedMove, setConfirmedMove] = useKeyedState<{
+    itemId: string;
+  } | null>(activeOrganizationId, null);
   const reorderDocumentTypes = resourceMutation({
     mutation: "reorderDocumentTypes",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (orderedIds: SafeId<"documentType">[]) =>
+    mutationFn: async (move: DocumentTypeMove) => {
+      const started = revision();
+      const order = prepareOrder(move);
+      if (!order) {
+        return null;
+      }
+      const { previous, orderedIds } = order;
       unwrapApiResponse(
-        await api["document-types"].reorder.post({ orderedIds }),
-      ),
+        await api["document-types"].reorder.post({
+          expectedOrder: previous.join(","),
+          orderedIds,
+        }),
+      );
+      order.confirm();
+      return { previous, orderedIds, started };
+    },
   });
   const reorderMutation = useSettingsMutation({
     exceptionScope: {
@@ -144,25 +221,63 @@ export const DocumentTypesCard = () => {
     },
     mutationFn: reorderDocumentTypes,
     saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
-    errorToast: { title: t("errors.actionFailed") },
-    // Shown until the refreshed list arrives.
-    onSuccess: (_data, orderedIds) => {
-      queryClient.setQueryData(options.queryKey, (current) =>
-        current === undefined
-          ? current
-          : {
-              ...current,
-              items: inDocumentTypeOrder(current.items, orderedIds),
-            },
+    onError: (error, move) => {
+      settleMove(move);
+      if (!isVersionConflict(error)) {
+        notifyUserError(
+          error,
+          t("settings.organization.documentTypes.orderFailed"),
+        );
+        return;
+      }
+      notifyUserProblem(
+        "reported",
+        t("settings.organization.documentTypes.orderChanged"),
       );
+      detached(
+        queryClient.invalidateQueries(options),
+        "document-types.refresh-order",
+      );
+    },
+    onSuccess: (saved, move) => {
+      settleMove(move);
+      if (!saved) {
+        return;
+      }
+      const current = queryClient.getQueryData(options.queryKey);
+      if (!current) {
+        return;
+      }
+      const ids = current.items.map((item) => item.id);
+      if (
+        revision() === saved.started &&
+        ids.join(",") === saved.previous.join(",")
+      ) {
+        queryClient.setQueryData(options.queryKey, {
+          ...current,
+          items: inDocumentTypeOrder(current.items, saved.orderedIds),
+        });
+      } else {
+        // A refresh beat the response. A newly inserted row can coexist
+        // with the saved order, but a different order supersedes it.
+        const existing = new Set(ids);
+        const savedSet = new Set(saved.orderedIds);
+        if (
+          !existing.has(move.draggedId) ||
+          ids.filter((id) => savedSet.has(id)).join(",") !==
+            saved.orderedIds.filter((id) => existing.has(id)).join(",")
+        ) {
+          return;
+        }
+      }
+      setConfirmedMove({ itemId: move.draggedId });
     },
   });
 
-  // The order last submitted shows at once and is what the next move changes.
-  // A refusal leaves the stored order, which shows again.
-  const items = reorderMutation.isPending
-    ? inDocumentTypeOrder(storedItems, reorderMutation.variables)
-    : storedItems;
+  const { observed, items, savedPositions } = projectDocumentTypes(
+    storedItems,
+    moves,
+  );
 
   const deleteDocumentType = resourceMutation({
     mutation: "deleteDocumentType",
@@ -201,16 +316,15 @@ export const DocumentTypesCard = () => {
     if (from === -1 || to === -1) {
       return;
     }
-    reorderMutation.mutate(ids.toSpliced(from, 1).toSpliced(to, 0, draggedId));
-  };
-
-  const handleMove = (index: number, delta: -1 | 1) => {
-    const current = items.at(index);
-    const target = items.at(index + delta);
-    if (!current || !target) {
-      return;
-    }
-    handleReorder(current.id, target.id);
+    const move = {
+      observed,
+      queued: moves.length > 0,
+      draggedId,
+      targetId,
+      after: from < to,
+    };
+    setMoves((current) => [...current, move]);
+    reorderMutation.mutate(move);
   };
 
   const submitNew = async () => {
@@ -235,59 +349,65 @@ export const DocumentTypesCard = () => {
     return <QueryViewFeedback view={settingsView} />;
   }
 
-  return (
-    <DocumentTypesCardShell>
-      <QueryViewFeedback view={settingsView} />
-      {items.length > 0 ? (
-        <DocumentTypeRows>
-          {items.map((item, index) => (
-            <DocumentTypeRow
-              canMoveDown={index < items.length - 1}
-              canMoveUp={index > 0}
-              key={item.id}
-              onMoveDown={() => handleMove(index, 1)}
-              onMoveUp={() => handleMove(index, -1)}
-              onReorder={handleReorder}
-              onRequestDelete={() => setDeleteTarget(item)}
-              type={item}
-            />
-          ))}
-        </DocumentTypeRows>
-      ) : (
-        <div className="bg-muted/30 flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center">
-          <FileTextIcon
-            aria-hidden="true"
-            className="text-muted-foreground size-8"
-          />
-          <p className="text-foreground text-sm font-medium">
-            {t("settings.organization.documentTypes.empty")}
-          </p>
-          <p className="text-muted-foreground max-w-md text-xs">
-            {t("settings.organization.documentTypes.description")}
-          </p>
-        </div>
-      )}
+  const adding = newLabel.trim().length > 0 || createMutation.isPending;
 
-      <BlockingForm density="compact" layout="inline" onSubmit={submitNew}>
-        <Input
-          aria-label={t("settings.organization.documentTypes.addPlaceholder")}
-          onChange={(event) => setNewLabel(event.target.value)}
-          placeholder={t("settings.organization.documentTypes.addPlaceholder")}
-          value={newLabel}
-        />
-        <Button
-          disabled={newLabel.trim().length === 0 || createMutation.isPending}
-          disabledReason={
-            createMutation.isPending
-              ? t("common.creating")
-              : t("common.enterName")
-          }
-          type="submit"
-        >
-          <PlusIcon />
-          {t("common.add")}
-        </Button>
-      </BlockingForm>
+  return (
+    <>
+      <QueryViewFeedback view={settingsView} />
+      <DocumentTypesCardShell
+        addForm={
+          <BlockingForm density="compact" layout="inline" onSubmit={submitNew}>
+            <Input
+              aria-label={t(
+                "settings.organization.documentTypes.addPlaceholder",
+              )}
+              onChange={(event) => setNewLabel(event.target.value)}
+              placeholder={t(
+                "settings.organization.documentTypes.addPlaceholder",
+              )}
+              value={newLabel}
+            />
+            {adding && (
+              <Button
+                disabled={createMutation.isPending}
+                disabledReason={t("common.creating")}
+                type="submit"
+              >
+                <PlusIcon />
+                {t("common.add")}
+              </Button>
+            )}
+          </BlockingForm>
+        }
+      >
+        {items.length > 0 ? (
+          <ReorderList
+            confirmedMove={confirmedMove}
+            itemIds={items.map((item) => item.id)}
+            onMove={(from, to) => {
+              const source = items.at(from);
+              const target = items.at(to);
+              if (source && target) {
+                handleReorder(source.id, target.id);
+              }
+            }}
+            moveUpLabel={t("common.moveUp")}
+            moveDownLabel={t("common.moveDown")}
+          >
+            {items.map((item, index) => (
+              <DocumentTypeRow
+                index={savedPositions.get(item.id) ?? index}
+                total={items.length}
+                key={item.id}
+                onRequestDelete={() => setDeleteTarget(item)}
+                type={item}
+              />
+            ))}
+          </ReorderList>
+        ) : (
+          <SettingsRow title={t("settings.organization.documentTypes.empty")} />
+        )}
+      </DocumentTypesCardShell>
 
       <AlertDialog
         onOpenChange={(open) => {
@@ -334,94 +454,31 @@ export const DocumentTypesCard = () => {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </DocumentTypesCardShell>
+    </>
   );
 };
 
 type DocumentTypeRowProps = {
   type: DocumentType;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
-  onReorder: (
-    draggedId: SafeId<"documentType">,
-    targetId: SafeId<"documentType">,
-  ) => void;
+  index: number;
+  total: number;
   onRequestDelete: () => void;
 };
 
 export const DocumentTypeRow = ({
   type,
-  canMoveUp,
-  canMoveDown,
-  onMoveUp,
-  onMoveDown,
-  onReorder,
+  index,
+  total,
   onRequestDelete,
 }: DocumentTypeRowProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const [rowRef, setRowRef] = useState<HTMLLIElement | null>(null);
-  const [gripRef, setGripRef] = useState<HTMLButtonElement | null>(null);
-  const [isDropTarget, setIsDropTarget] = useState(false);
+  const rowRef = useRef<HTMLLIElement>(null);
+  const format = useFormatter();
   // The write can finish before the list refreshes. Only the acknowledged
   // value follows that refresh. A draft belongs to this row until saved or discarded.
   const [savedLabel, setSavedLabel] = useKeyedState(type.label, type.label);
   const [draft, setDraft] = useState<string | null>(null);
-  const handleReorder = useLatestCallback(onReorder);
-
-  useExternalSyncEffect(() => {
-    if (!rowRef || !gripRef) {
-      return undefined;
-    }
-    return combine(
-      draggable({
-        element: rowRef,
-        dragHandle: gripRef,
-        getInitialData: () =>
-          withDragAnnouncementData(
-            { type: DOCUMENT_TYPE_DRAG_TYPE, id: type.id },
-            type.label,
-          ),
-        onGenerateDragPreview: ({ location, nativeSetDragImage }) => {
-          setCustomNativeDragPreview({
-            nativeSetDragImage,
-            getOffset: preserveOffsetOnSource({
-              element: rowRef,
-              input: location.current.input,
-            }),
-            render: ({ container }) => {
-              const clone = rowRef.cloneNode(true);
-              if (!(clone instanceof HTMLElement)) {
-                return;
-              }
-              clone.style.width = `${rowRef.getBoundingClientRect().width}px`;
-              container.append(clone);
-            },
-          });
-        },
-      }),
-      dropTargetForElements({
-        element: rowRef,
-        canDrop: ({ source }) =>
-          source.data["type"] === DOCUMENT_TYPE_DRAG_TYPE &&
-          source.data["id"] !== type.id,
-        getData: () =>
-          withDropAnnouncementData({}, { type: "reorder", name: type.label }),
-        onDragEnter: () => setIsDropTarget(true),
-        onDragLeave: () => setIsDropTarget(false),
-        onDrop: ({ source }) => {
-          setIsDropTarget(false);
-          const draggedId = source.data["id"];
-          if (typeof draggedId === "string") {
-            handleReorder(toSafeId<"documentType">(draggedId), type.id);
-          }
-        },
-      }),
-    );
-  }, [rowRef, gripRef, type.id, type.label, handleReorder]);
-
   const renameDocumentType = resourceMutation({
     mutation: "renameDocumentType",
     queryClient,
@@ -462,24 +519,18 @@ export const DocumentTypeRow = ({
     renameMutation.mutate(label);
   };
 
+  const invalid =
+    renameMutation.isError && draft?.trim() === renameMutation.variables;
+  const positionLabel = t("common.dragAndDrop.movedToPosition", {
+    itemName: type.label,
+    position: format.number(index + 1),
+    total: format.number(total),
+  });
   const rowActions: readonly EntityAction[] = [
-    {
-      label: t("common.moveUp"),
-      icon: <ArrowUpIcon className="size-3.5" />,
-      disabled: !canMoveUp,
-      onClick: onMoveUp,
-    },
-    {
-      label: t("common.moveDown"),
-      icon: <ArrowDownIcon className="size-3.5" />,
-      disabled: !canMoveDown,
-      onClick: onMoveDown,
-    },
     {
       label: t("common.delete"),
       icon: <Trash2Icon className="size-3.5" />,
       variant: "destructive",
-      separatorBefore: true,
       onClick: onRequestDelete,
     },
   ];
@@ -488,21 +539,18 @@ export const DocumentTypeRow = ({
     <EntityActions
       actions={rowActions}
       label={t("common.actions")}
-      render={<DocumentTypeRowFace dropTarget={isDropTarget} ref={setRowRef} />}
+      render={<DocumentTypeRowFace ref={rowRef} />}
     >
-      <Button
-        aria-label={t("settings.organization.documentTypes.reorder")}
-        className="shrink-0 cursor-grab"
-        ref={setGripRef}
-        size="icon-xs"
-        type="button"
-        variant="ghost"
-      >
-        <GripVerticalIcon />
-      </Button>
+      <ReorderHandle
+        itemId={type.id}
+        rowRef={rowRef}
+        label={`${t("settings.organization.documentTypes.reorder")} · ${positionLabel}`}
+        positionLabel={positionLabel}
+      />
       <Input
         aria-label={t("settings.organization.documentTypes.labelAria")}
-        className="h-8 flex-1 border-transparent bg-transparent shadow-none"
+        className="h-8 min-w-0 flex-1 text-sm"
+        inline={!invalid}
         onBlur={commitRename}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
@@ -519,9 +567,7 @@ export const DocumentTypeRow = ({
             event.currentTarget.blur();
           }
         }}
-        aria-invalid={
-          renameMutation.isError && draft?.trim() === renameMutation.variables
-        }
+        aria-invalid={invalid}
         readOnly={renameMutation.isPending}
         value={draft ?? savedLabel}
       />

@@ -15,14 +15,13 @@ import { fetchDeliveredFile } from "@/lib/files/storage-fetch";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
 
-const PDF_EXPORT_TIMEOUT_MS = 60_000;
-
 type InvoicePdfDownloadButtonProps = {
   workspaceId: string;
   invoiceId: string;
 };
 
-export const InvoicePdfDownloadButton = ({
+/** Downloads the invoice's PDF; a failure says so in a toast. */
+export const useInvoicePdfDownload = ({
   workspaceId,
   invoiceId,
 }: InvoicePdfDownloadButtonProps) => {
@@ -46,13 +45,12 @@ export const InvoicePdfDownloadButton = ({
                 "x-stella-formatting-locale": formattingLocale,
                 ...request.headers,
               },
-              fetch: { signal: AbortSignal.timeout(PDF_EXPORT_TIMEOUT_MS) },
             },
           ),
     );
     return unwrapApiResponse(response);
   };
-  const download = useMutation({
+  return useMutation({
     mutationFn: async () => {
       const { downloadUrl, fileName } = await requestPdf();
       const file = await fetchDeliveredFile(downloadUrl);
@@ -67,7 +65,13 @@ export const InvoicePdfDownloadButton = ({
       notifyUserError(error, t("workspaces.views.exportFailed"));
     },
   });
+};
 
+export const InvoicePdfDownloadButton = (
+  invoice: InvoicePdfDownloadButtonProps,
+) => {
+  const t = useTranslations();
+  const download = useInvoicePdfDownload(invoice);
   return (
     <Button
       aria-busy={download.isPending}

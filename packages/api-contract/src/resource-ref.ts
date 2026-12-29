@@ -21,6 +21,7 @@ export const RESOURCE_TYPE = {
   CLAUSE_VARIANT: "clause_variant",
   CLAUSE_VERSION: "clause_version",
   CONTACT: "contact",
+  CORRESPONDENCE: "correspondence",
   DOCUMENT_TYPE: "document_type",
   ENTITY: "entity",
   ENTITY_VERSION: "entity_version",
@@ -31,6 +32,7 @@ export const RESOURCE_TYPE = {
   INVOICE: "invoice",
   LEGAL_LIST: "legal_list",
   LEGAL_LIST_VERIFICATION: "legal_list_verification",
+  LEGAL_READER_ANNOTATION: "legal_reader_annotation",
   LEGISLATION_DOCUMENT: "legislation_document",
   LEGISLATION_SOURCE: "legislation_source",
   MCP_CONNECTOR: "mcp_connector",
@@ -66,6 +68,18 @@ export const RESOURCE_TYPE = {
 export type ResourceType = (typeof RESOURCE_TYPE)[keyof typeof RESOURCE_TYPE];
 
 /**
+ * What a person's level on a skill decides whether they see. Every write that
+ * can change a level, on a skill or through a group, refreshes all of it.
+ */
+export const SKILL_ACCESS_RESOURCE_TYPES = [
+  RESOURCE_TYPE.AGENT_SKILL,
+  RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+  RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+  RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+  RESOURCE_TYPE.AGENT_SKILL_REVISION,
+] as const satisfies readonly ResourceType[];
+
+/**
  * The identifier brand owned by each resource type. This is the only mapping
  * between the stable resource vocabulary and storage-facing ID vocabulary.
  */
@@ -86,6 +100,7 @@ export const RESOURCE_ID_TYPE = {
   [RESOURCE_TYPE.CLAUSE_VARIANT]: "clauseVariant",
   [RESOURCE_TYPE.CLAUSE_VERSION]: "clauseVersion",
   [RESOURCE_TYPE.CONTACT]: "contact",
+  [RESOURCE_TYPE.CORRESPONDENCE]: "correspondence",
   [RESOURCE_TYPE.DOCUMENT_TYPE]: "documentType",
   [RESOURCE_TYPE.ENTITY]: "entity",
   [RESOURCE_TYPE.ENTITY_VERSION]: "entityVersion",
@@ -96,6 +111,7 @@ export const RESOURCE_ID_TYPE = {
   [RESOURCE_TYPE.INVOICE]: "invoice",
   [RESOURCE_TYPE.LEGAL_LIST]: "legalList",
   [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION]: "legalListVerificationRun",
+  [RESOURCE_TYPE.LEGAL_READER_ANNOTATION]: "legalReaderAnnotation",
   [RESOURCE_TYPE.LEGISLATION_DOCUMENT]: "legislationDocument",
   [RESOURCE_TYPE.LEGISLATION_SOURCE]: "legislationSource",
   [RESOURCE_TYPE.MCP_CONNECTOR]: "mcpConnector",

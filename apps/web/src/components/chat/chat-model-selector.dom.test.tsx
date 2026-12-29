@@ -4,7 +4,10 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import type { StoredChoiceState } from "@/components/chat/chat-model-options-menu";
+import type {
+  ChatRunOn,
+  StoredChoiceState,
+} from "@/components/chat/chat-model-options-menu";
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -30,6 +33,12 @@ const { ChatComposerChips } =
   await import("@/components/chat/chat-model-selector");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const desktopBridge = await import("@/lib/desktop-bridge");
+const { localAgentsSettings } =
+  await import("@/__fixtures__/local-agents-settings");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { organizationSettingsOptions } =
+  await import("@/queries/organization-settings");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -44,6 +53,16 @@ type LocalRunnersResponse =
   WebApiRoutes["chat"]["local-runners"]["get"]["response"][200];
 
 const ORGANIZATION_ID = "org-local-run";
+const MEMBER = {
+  activeOrganizationId: ORGANIZATION_ID,
+  email: "member@example.test",
+  id: "user-local-run",
+  image: null,
+  name: "Member",
+  preferredName: null,
+  timezoneId: "UTC",
+  wordEditShortcut: null,
+};
 const LOCAL_TARGET = {
   kind: "local",
   harness: "codex",
@@ -99,8 +118,24 @@ const AZURE_DEPLOYMENT = {
   reasoningEfforts: null,
 } as const;
 
+type RunOnOptions = {
+  offers: "choice" | "cloud_only";
+  select: (target: ChatRunTarget) => void;
+  target: ChatRunTarget | null;
+};
+
+const runOnOf = ({ offers, select, target }: RunOnOptions): ChatRunOn => {
+  if (offers === "cloud_only") {
+    return { type: "cloud_only" };
+  }
+  return target === null
+    ? { type: "unread", select }
+    : { type: "choice", selected: target, startedInCloud: null, select };
+};
+
 const renderChips = (
-  initial: ChatRunTarget,
+  /** `null`: where the chat runs is not read. */
+  initial: ChatRunTarget | null,
   /** `unreadable`: reading the member's computers fails. */
   readiness: LocalRunnersResponse | "unreadable" = READINESS,
   cloudOptions: readonly (typeof CLOUD_MODEL | typeof AZURE_DEPLOYMENT)[] = [
@@ -108,16 +143,32 @@ const renderChips = (
   ],
   {
     disabled = false,
+    localAgents = "enabled",
+    offers = "choice",
     state = { type: "ready" },
   }: {
     /** The chat is not ready for a pick yet. */
     disabled?: boolean;
+    /** Whether the member may run turns on a computer; `unread`: the
+     *  settings that say so cannot be read. */
+    localAgents?: "enabled" | "hidden" | "unread";
+    /** `cloud_only`: a chat about a file only stella's models can work on. */
+    offers?: "choice" | "cloud_only";
     state?: StoredChoiceState;
   } = {},
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  if (localAgents !== "unread") {
+    queryClient.setQueryData(
+      organizationSettingsOptions({
+        organizationId: ORGANIZATION_ID,
+        userId: MEMBER.id,
+      }).queryKey,
+      localAgentsSettings(localAgents),
+    );
+  }
   if (readiness !== "unreadable") {
     queryClient.setQueryData(
       localRunnersOptions(ORGANIZATION_ID).queryKey,
@@ -141,6 +192,10 @@ const renderChips = (
   /** The composer's owner, reduced to holding the newest pick. */
   const Composer = () => {
     const [target, setTarget] = useState(initial);
+    const select = (next: ChatRunTarget) => {
+      chosen.push(next);
+      setTarget(next);
+    };
     return (
       <ChatComposerChips
         disabled={disabled}
@@ -154,15 +209,7 @@ const renderChips = (
           selectedModel: null,
           selectedReasoningEffort: null,
           selectModel: () => undefined,
-          runTarget: {
-            type: "choice",
-            selected: target,
-            startedInCloud: null,
-            select: (next) => {
-              chosen.push(next);
-              setTarget(next);
-            },
-          },
+          runTarget: runOnOf({ offers, select, target }),
         }}
       />
     );
@@ -171,7 +218,9 @@ const renderChips = (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <Composer />
+          <AuthenticatedUserProvider user={MEMBER}>
+            <Composer />
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -233,7 +282,7 @@ const modelRowName = (item: HTMLElement) =>
 test("a chip that cannot be used yet stays focusable, says why and opens nothing", async () => {
   renderChips(LOCAL_TARGET, READINESS, [CLOUD_MODEL], { disabled: true });
   const chip = await screen.findByRole("button", { name: CODEX_PLACE });
-  expect(chip.hasAttribute("disabled")).toBe(false);
+  expect(chip.matches(":disabled")).toBe(false);
   expect(chip.getAttribute("aria-disabled")).toBe("true");
   chip.focus();
   expect(document.activeElement).toBe(chip);
@@ -242,6 +291,82 @@ test("a chip that cannot be used yet stays focusable, says why and opens nothing
   });
   expect(screen.queryByRole("menu")).toBeNull();
 });
+
+test.each([
+  ["the computer", LOCAL_TARGET],
+  ["a place that is not read", null],
+])(
+  "a chat that only stella's models can work on says Cloud and offers no choice, whatever the member's place is: %s",
+  async (_name, target) => {
+    renderChips(target, READINESS, [CLOUD_MODEL], { offers: "cloud_only" });
+    expect(await screen.findByText(CLOUD_PLACE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: CLOUD_PLACE })).toBeNull();
+    expect(screen.queryByText(/Your computer/u)).toBeNull();
+    expect(screen.queryByText(messages.chat.runOn.checkFailed)).toBeNull();
+  },
+);
+
+/**
+ * Counts the reads of the member's computers; each answers `READINESS`. The
+ * organization's settings cannot be read.
+ */
+const countRunnerReads = () => {
+  const served = globalThis.fetch;
+  const reads: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      if (pathname.endsWith("/organization-settings")) {
+        return Response.json({ message: "unavailable" }, { status: 503 });
+      }
+      if (!pathname.endsWith("/chat/local-runners")) {
+        return await served(input, init);
+      }
+      reads.push(pathname);
+      return Response.json(READINESS);
+    },
+    { preconnect: () => undefined },
+  );
+  return {
+    reads,
+    restore: () => {
+      globalThis.fetch = served;
+    },
+  };
+};
+
+test.each([
+  ["cloud_only", "enabled", 1],
+  ["cloud_only", "hidden", 0],
+  ["choice", "enabled", 1],
+  ["choice", "hidden", 0],
+  ["cloud_only", "unread", 1],
+  ["choice", "unread", 1],
+] as const)(
+  "a chat in the cloud (%s) reads the member's computers unless the member is known not to use them: %s",
+  async (offers, localAgents, expected) => {
+    const { reads, restore } = countRunnerReads();
+    try {
+      renderChips(
+        { kind: "cloud", approvals: "ask" },
+        "unreadable",
+        [CLOUD_MODEL],
+        { localAgents, offers },
+      );
+      expect(
+        await screen.findByRole("button", { name: AUTO_LABEL }),
+      ).toBeTruthy();
+      await waitFor(() => {
+        expect(
+          document.querySelectorAll('[data-composer-chip="run-on"]').length,
+        ).toBe(expected);
+      });
+      expect(reads).toHaveLength(expected);
+    } finally {
+      restore();
+    }
+  },
+);
 
 test("the model chip names the reasoning effort once one is chosen", async () => {
   renderChips({ ...LOCAL_TARGET, reasoningEffort: "high" });
@@ -498,17 +623,12 @@ test("a chat on the computer whose read failed says so on both chips, claiming n
 
 test("a choice that could not be read says so with a retry, and where turns run can still be picked", async () => {
   const retry = mock(async () => await Promise.reject(new Error("Not read")));
-  const { chosen } = renderChips(
-    { kind: "cloud", approvals: "ask" },
-    READINESS,
-    [CLOUD_MODEL],
-    {
-      state: {
-        type: "failed",
-        view: { type: "error", error: new Error("Not read"), retry },
-      },
+  const { chosen } = renderChips(null, READINESS, [CLOUD_MODEL], {
+    state: {
+      type: "failed",
+      view: { type: "error", error: new Error("Not read"), retry },
     },
-  );
+  });
   // The model stella would answer with is the thread's to say, and unread.
   expect(screen.queryByText(messages.chat.modelSelector.autoLabel)).toBeNull();
   expect(screen.getByRole("alert").textContent).toContain(
@@ -521,7 +641,12 @@ test("a choice that could not be read says so with a retry, and where turns run 
   });
   expect(retry).toHaveBeenCalledTimes(1);
 
-  const menu = await openMenu(CLOUD_PLACE);
+  // No place is claimed: the chip says so, and its menu marks none.
+  expect(screen.queryByRole("button", { name: CLOUD_PLACE })).toBeNull();
+  const menu = await openMenu(messages.chat.runOn.checkFailed);
+  for (const place of within(menu).getAllByRole("menuitemradio")) {
+    expect(place.getAttribute("aria-checked")).toBe("false");
+  }
   await choose(menu, "Codex");
   expect(chosen).toEqual([LOCAL_TARGET]);
   // The agent's own model is known from the pick; the thread stays unread.

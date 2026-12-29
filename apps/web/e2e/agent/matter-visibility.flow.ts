@@ -4,6 +4,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 
 import { apiGet, apiStatus } from "../helpers/api";
+import { openMatterInfo } from "../helpers/matter-page";
 import type { ApiOk } from "../helpers/route-mock";
 import type { BrowserErrorCollector } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -33,7 +34,7 @@ const readVisibility = async (
 };
 
 const openVisibility = async (page: Page) => {
-  await page.getByRole("button", { name: "Matter info" }).click(ready);
+  await openMatterInfo(page, ready);
   const control = page.getByRole("combobox", { name: "Who can see it" });
   await expect(control).toBeEnabled(ready);
   return control;

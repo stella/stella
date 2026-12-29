@@ -25,6 +25,16 @@ describe("document number pattern", () => {
     ).toBe(true);
   });
 
+  test("a new period starts at midnight of the organization's zone, also when the server runs in UTC", () => {
+    const now = new Date("2025-12-31T23:30:00.000Z");
+    const pattern = "{YYYY}{MM}-{SEQ}";
+    expect(
+      ["Europe/Prague", "UTC", "America/New_York"].map((timeZone) =>
+        toNumberPatternScopeKey({ pattern, now, timeZone }),
+      ),
+    ).toEqual(["202601-", "202512-", "202512-"]);
+  });
+
   test("derives the period and number in the explicit UTC billing zone", () => {
     const instant = new Date("2025-12-31T23:30:00.000Z");
     const pattern = "{YYYY}-{MM}-{SEQ}";

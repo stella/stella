@@ -142,7 +142,10 @@ afterAll(async () => {
 type MountTarget =
   | false
   | Partial<
-      Pick<ComponentProps<typeof ContactPicker>, "onSelect" | "suggestions">
+      Pick<
+        ComponentProps<typeof ContactPicker>,
+        "aria-label" | "choice" | "onSelect" | "suggestions"
+      >
     >;
 
 const mount = async (
@@ -445,6 +448,53 @@ test("picker successful empty search hides creation after failed refresh", async
   expect(testing.screen.queryAllByRole("option")).toHaveLength(0);
   // Without opting in, the picker never reads the matter list.
   expect(workspaceReads).toHaveLength(0);
+});
+
+test("one closed control names the choice and offers the option that is no contact beside the search", async () => {
+  failing = false;
+  const chosen: string[] = [];
+  await mount({
+    "aria-label": "Guideline files",
+    choice: {
+      chosen: "Firm guidelines",
+      standing: {
+        label: "Firm guidelines",
+        onSelect: () => {
+          chosen.push("firm");
+        },
+      },
+    },
+    onSelect: ({ id }) => {
+      chosen.push(id);
+    },
+  });
+  const openChoice = async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("combobox", {
+        name: "Guideline files: Firm guidelines",
+      }),
+    );
+    const search = await testing.screen.findByRole("combobox", {
+      name: messages.workspaces.parties.searchContacts,
+    });
+    if (!(search instanceof HTMLInputElement)) {
+      throw new TypeError("Expected contact search input");
+    }
+    return search;
+  };
+
+  await openChoice();
+  testing.fireEvent.click(
+    await testing.screen.findByRole("option", { name: "Firm guidelines" }),
+  );
+  await testing.waitFor(() => expect(chosen).toEqual(["firm"]));
+  expect(reads).toHaveLength(0);
+
+  await typeSearch(await openChoice());
+  testing.fireEvent.click(
+    await testing.screen.findByRole("option", { name: match.displayName }),
+  );
+  await testing.waitFor(() => expect(chosen).toEqual(["firm", match.id]));
 });
 
 test("client picker lists recent clients before typing and searches once typed", async () => {
