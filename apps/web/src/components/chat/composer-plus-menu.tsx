@@ -767,14 +767,15 @@ export const ComposerSkillsMenu = ({
   // Key the effect by cursor even if a fast page settles between renders.
   const nextCursor =
     !skillsQuery.isError &&
+    skillsQuery.data !== undefined &&
     shouldDrainSkillPages({
       catalogIds: availability?.catalogIds,
-      pages: skillsQuery.data?.pages ?? [],
+      pages: skillsQuery.data.pages,
       hasNextPage,
       isFetchingNextPage,
       open,
     })
-      ? skillsQuery.data?.pages.at(-1)?.nextCursor
+      ? skillsQuery.data.pages.at(-1)?.nextCursor
       : null;
   useExternalSyncEffect(() => {
     if (nextCursor && !skillsQuery.isFetching) {

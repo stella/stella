@@ -239,14 +239,17 @@ const getChatVisibleInstalledSkillRows = <Row extends SlashSkillRow>(
   unavailableSkillIds: UnavailableSkillIds,
   catalog: SkillChipCatalog = SKILL_CHIP_CATALOG.caller,
 ) => {
-  const installedRows = skillPages?.flatMap((page) => page.installed) ?? [];
   const visibleRows: Row[] = [];
   const shadowSlugs = new Set<string>();
+  if (skillPages === undefined) {
+    return { visibleRows, shadowSlugs };
+  }
   // Apply the chat-metadata cap to enabled installed rows before
   // building either set, so the window matches what the backend
   // `load-skill` sees: rows beyond the cap are invisible to the model,
   // so they must not shadow built-ins or appear as skill chips.
-  const chatVisibleEnabled = installedRows
+  const chatVisibleEnabled = skillPages
+    .flatMap((page) => page.installed)
     .filter((row) => row.enabled)
     .toSorted(compareSkillMenuPosition)
     .slice(

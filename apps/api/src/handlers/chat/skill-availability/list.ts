@@ -231,10 +231,13 @@ const readCatalog = async (
   const binding =
     home === null
       ? NO_SKILL_BINDING_SCOPE
-      : await readSkillBindingScope(tx, home, [
-          ...contextMatterIds,
-          ...(thread?.dataWorkspaceIds ?? []),
-        ]);
+      : await readSkillBindingScope(
+          tx,
+          home,
+          thread === undefined
+            ? contextMatterIds
+            : [...contextMatterIds, ...thread.dataWorkspaceIds],
+        );
   // A truncated catalog could give a slug to the wrong skill.
   const installed = await readBounded(
     tx
@@ -361,6 +364,7 @@ export const createListUnavailableChatSkills = ({
         return badRequest(invalid);
       }
       const asksAboutChat = Object.keys(body).length > 0;
+      const { contextMatterIds = [], documentId } = body;
       let chatContext: ChatSkillContext | undefined;
       let prefetchedWorkspaces: readonly AccessibleWorkspace[] | undefined;
       if (asksAboutChat) {
@@ -385,7 +389,6 @@ export const createListUnavailableChatSkills = ({
             userId: user.id,
           });
         }
-        const { contextMatterIds = [], documentId } = body;
         if (documentId !== undefined || contextMatterIds.length > 0) {
           prefetchedWorkspaces = yield* Result.await(
             Result.tryPromise(async () => await getAccessibleWorkspaces()),
@@ -468,7 +471,7 @@ export const createListUnavailableChatSkills = ({
           const { binding, installedSkills } = await readCatalog(tx, {
             home,
             threadId: body.threadId,
-            contextMatterIds: chatContext?.contextMatterIds ?? [],
+            contextMatterIds,
             organizationId: session.activeOrganizationId,
             userId: user.id,
           });

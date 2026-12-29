@@ -1053,7 +1053,7 @@ const useChatComposerPlaceholder = (
 
 type ChatEmptyStateProps = {
   activeSkill: ChatTab["activeSkill"];
-  prompts: readonly PromptSuggestion[];
+  prompts: readonly PromptSuggestion[] | undefined;
   onSelectPrompt: (prompt: PromptSuggestion) => void;
 };
 
@@ -1066,7 +1066,7 @@ const ChatEmptyState = ({
     {activeSkill === undefined ? (
       <>
         <StellaMark className="text-foreground size-10" />
-        {prompts.length > 0 ? (
+        {prompts !== undefined && prompts.length > 0 ? (
           <PromptSuggestions onSelect={onSelectPrompt} prompts={prompts} />
         ) : null}
       </>
@@ -1245,9 +1245,7 @@ const ChatTabPanelShell = ({ tab }: { tab: ChatTab }) => {
           <ChatEmptyState
             activeSkill={tab.activeSkill}
             onSelectPrompt={noop}
-            prompts={
-              tab.activeSkill !== undefined ? [] : (decisionPrompts ?? [])
-            }
+            prompts={decisionPrompts}
           />
         </ConversationContent>
       </Conversation>
