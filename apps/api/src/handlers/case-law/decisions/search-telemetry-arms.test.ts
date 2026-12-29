@@ -62,7 +62,7 @@ describe("two reads beside each other", () => {
   test("two reads awaited beside each other answer as the same reads one after the other", async () => {
     await assertProperty(
       "two reads awaited beside each other answer as the same reads one after the other",
-      fc.asyncProperty(
+      fc.property(
         endingArbitrary,
         endingArbitrary,
         fc.boolean(),

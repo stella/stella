@@ -284,7 +284,7 @@ describe("the room the early counts need in the engine queue", () => {
   test("both paths answer the same counts and completeness for the same reads", async () => {
     await assertProperty(
       "both paths answer the same counts and completeness for the same reads",
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(
           fc.record({
             ok: fc.constant(true as const),

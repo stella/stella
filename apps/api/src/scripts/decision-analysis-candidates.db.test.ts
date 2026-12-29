@@ -134,7 +134,7 @@ describe("analysis candidate paging", () => {
   test("analysis-candidates-keyset-paging-serves-each-eligible-row-once-in-rank-order", async () => {
     await assertProperty(
       "analysis-candidates-keyset-paging-serves-each-eligible-row-once-in-rank-order",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fixtureRow, { minLength: 1, maxLength: 24 }),
         fc.integer({ min: 1, max: 4 }),
         courtFilterArbitrary,

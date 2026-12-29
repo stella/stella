@@ -537,7 +537,7 @@ describe("clause body preconditions", () => {
   test("clause body preconditions preserve paragraph content and order", async () => {
     await assertProperty(
       "clause body preconditions preserve paragraph content and order",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             text: fc

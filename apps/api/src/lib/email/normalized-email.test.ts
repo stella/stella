@@ -206,7 +206,7 @@ describe("Better Auth parity", () => {
     const outcomes = { accepted: 0, refusedPadded: 0 };
     await assertProperty(
       "Better Auth keys every address it accepts by the normalized address",
-      fc.asyncProperty(
+      fc.property(
         paddingArbitrary,
         fc.oneof(acceptableArbitrary, addressArbitrary),
         paddingArbitrary,
@@ -249,7 +249,7 @@ describe("Better Auth parity", () => {
     const context = await auth.$context;
     await assertProperty(
       "Better Auth stores and finds an account by the normalized address",
-      fc.asyncProperty(
+      fc.property(
         addressArbitrary,
         fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }),
         async (address, flips) => {

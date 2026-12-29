@@ -689,7 +689,7 @@ test("upload names are free among exact current siblings", async () => {
     const other = await seedWorkspace(propertyTx);
     await assertProperty(
       "upload names are free among exact current siblings",
-      fc.asyncProperty(
+      fc.property(
         fc.string({ minLength: 1, maxLength: 80 }),
         fc.array(fc.string({ minLength: 1, maxLength: 80 }), { maxLength: 8 }),
         fc.boolean(),

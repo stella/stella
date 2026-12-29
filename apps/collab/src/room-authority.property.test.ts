@@ -899,7 +899,7 @@ describe("room authority lease", () => {
   test("instances sharing one Redis follow the room authority lease laws", async () => {
     await assertProperty(
       "instances sharing one Redis follow the room authority lease laws",
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: 3 }),
         timingArbitrary,
         fc.array(stepArbitrary, { minLength: 1, maxLength: 60 }),

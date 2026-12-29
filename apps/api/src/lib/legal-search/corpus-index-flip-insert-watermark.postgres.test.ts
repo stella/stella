@@ -585,7 +585,7 @@ if (!databaseUrl || !runPostgresTests) {
             // ordering allows, whatever came before it.
             await assertProperty(
               "corpus-index-flip.insert-watermark-race",
-              fc.asyncProperty(
+              fc.property(
                 fc.array(fc.constantFrom(...INSERT_ORDERINGS), {
                   minLength: 1,
                   maxLength: PROPERTY_SEQUENCE_MAX,

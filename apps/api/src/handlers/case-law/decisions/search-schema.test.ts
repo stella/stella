@@ -398,7 +398,7 @@ describe("case-law search response schema", () => {
     });
     await assertProperty(
       "HTTP court/year validation agrees with the canonical contract for generated values",
-      fc.asyncProperty(fc.oneof(matrix, fc.jsonValue()), async (courtYear) => {
+      fc.property(fc.oneof(matrix, fc.jsonValue()), async (courtYear) => {
         const response = {
           ...validResponse,
           facets: { ...firstPageFacets, courtYear },

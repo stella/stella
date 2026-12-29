@@ -506,7 +506,7 @@ describe("a run's change to its open document", () => {
     );
     await assertProperty(
       "one change sent any number of times reaches one page once",
-      fc.asyncProperty(
+      fc.property(
         fc.array(step, { minLength: 1, maxLength: 12 }),
         async (steps) => {
           const { runId, document, page } = await seedCall();

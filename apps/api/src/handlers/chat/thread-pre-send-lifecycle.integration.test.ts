@@ -270,7 +270,7 @@ const expectSkillSection = (
 const sameSet = (values: readonly string[]) => [...new Set(values)].toSorted();
 
 const lifecycleProperty = () =>
-  fc.asyncProperty(
+  fc.property(
     fc.constantFrom(...THREAD_ORIGINS),
     preSendCommands,
     firstSendArbitrary(),

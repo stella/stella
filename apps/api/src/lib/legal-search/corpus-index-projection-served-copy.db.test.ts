@@ -940,7 +940,7 @@ describe("the copy a projection state serves", () => {
     async () => {
       await assertProperty(
         "corpus-projection.served-copy-never-deleted",
-        fc.asyncProperty(
+        fc.property(
           fc.array(command, { minLength: 1, maxLength: 24 }),
           async (commands) => {
             const entityIds = await seedEntities(ENTITIES_PER_RUN);

@@ -675,7 +675,7 @@ describe("access tokens", () => {
 
     await assertProperty(
       "credentials follow session generations across event interleavings",
-      fc.asyncProperty(fc.array(event, { maxLength: 40 }), async (events) => {
+      fc.property(fc.array(event, { maxLength: 40 }), async (events) => {
         const persistence = deferredPersistence();
         const store = createSessionStore(persistence.adapter);
         const mutations: Promise<void>[] = [];

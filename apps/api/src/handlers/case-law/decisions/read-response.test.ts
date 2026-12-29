@@ -1063,7 +1063,7 @@ test("archive projection preserves non-citation fields without requiring massime
 test("case-law-provision-quotation-byte-budget", async () => {
   await assertProperty(
     "case-law-provision-quotation-byte-budget",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("a", "é", "字", "😀"), {
         minLength: 1,
         maxLength: 8,
@@ -1249,7 +1249,7 @@ test("case-law-overlapping-multibyte-offsets", async () => {
   await check("é", 10_000);
   await assertProperty(
     "case-law-overlapping-multibyte-offsets",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom("字", "é😀", "😀"),
       fc.integer({ min: 1, max: 10_000 }),
       check,

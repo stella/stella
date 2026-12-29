@@ -88,7 +88,7 @@ describe("streamKeyedInOrder", () => {
     async () => {
       await assertProperty(
         "items sharing a key never overlap and run in input order",
-        fc.asyncProperty(
+        fc.property(
           fc.array(itemArbitrary, { maxLength: 24 }),
           fc.integer({ min: 1, max: 6 }),
           async (items, limit) => {
@@ -130,7 +130,7 @@ describe("streamKeyedInOrder", () => {
     async () => {
       await assertProperty(
         "a consumer that stops leaves an unstarted suffix and nothing running",
-        fc.asyncProperty(
+        fc.property(
           fc.array(itemArbitrary, { minLength: 1, maxLength: 24 }),
           fc.integer({ min: 1, max: 6 }),
           fc.integer({ min: 1, max: 24 }),

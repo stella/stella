@@ -1279,7 +1279,7 @@ describe("global timer lifecycle", () => {
 
     await assertProperty(
       "random timer lifecycle sequences preserve single-running, elapsed-time, and idempotent-confirm invariants",
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 4, maxLength: 14 }),
         async (steps) => {
           await db

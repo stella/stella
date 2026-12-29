@@ -481,7 +481,7 @@ describe("checkDocxEditRevisions on engine output", () => {
 
     await assertProperty(
       "engine edits keep every tracked-change invariant",
-      fc.asyncProperty(
+      fc.property(
         batch,
         fc.constantFrom("tracked-changes", "direct"),
         async (operations, mode) => {

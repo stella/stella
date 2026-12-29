@@ -127,7 +127,7 @@ describe("the restore guard", () => {
     await installProjectionDdl(true);
     await assertProperty(
       "corpus-projection.superseded-restore-guard-matches-claim",
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           withdrawal: fc.constantFrom(
             "none" as const,

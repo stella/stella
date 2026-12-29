@@ -68,7 +68,7 @@ test("full-scale compact and cooperative screening preserve complete screening r
 test("small random lists and queries preserve complete screening results", async () => {
   await assertProperty(
     "small random lists and queries preserve complete screening results",
-    fc.asyncProperty(
+    fc.property(
       fc.tuple(
         fc.array(fc.integer({ min: 1, max: 12 }), {
           minLength: 3,

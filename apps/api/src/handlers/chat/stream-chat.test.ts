@@ -8240,7 +8240,7 @@ describe("decision passage court numbers", () => {
     });
     await assertProperty(
       "a call's arguments in pieces are the JSON of its input",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.array(word, { minLength: 1, maxLength: 5 }), {
           minLength: 1,
           maxLength: 4,
@@ -8303,7 +8303,7 @@ describe("decision passage court numbers", () => {
     );
     await assertProperty(
       "an answer in pieces reads as the same answer in one",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.constantFrom(
             "[PERSON_1]",

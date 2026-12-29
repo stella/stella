@@ -1112,7 +1112,7 @@ describe("validateMessage", () => {
   test("approval inputs compare by resolved identity only in declared ref fields", async () => {
     await assertProperty(
       "approval inputs compare by resolved identity only in declared ref fields",
-      fc.asyncProperty(fc.uuid(), fc.string(), async (id, text) => {
+      fc.property(fc.uuid(), fc.string(), async (id, text) => {
         const workspaceId = toSafeId<"workspace">(`matter-${id}`);
         const entityId = toSafeId<"entity">(`entity-${id}`);
         const propertyId = toSafeId<"property">(`property-${id}`);

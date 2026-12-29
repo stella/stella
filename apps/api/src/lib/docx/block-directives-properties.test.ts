@@ -157,7 +157,7 @@ describe("property: nested objects in #each items resolve", () => {
     // with nested objects, verify the output contains all values.
     await assertProperty(
       "all deep-path placeholders produce values in output",
-      fc.asyncProperty(
+      fc.property(
         identifier,
         identifier,
         identifier,
@@ -195,7 +195,7 @@ describe("property: nested objects in #each items resolve", () => {
   test("mixed field types in array items: strings, numbers, nested objects", async () => {
     await assertProperty(
       "mixed field types in array items: strings, numbers, nested objects",
-      fc.asyncProperty(
+      fc.property(
         identifier,
         leafValue,
         leafValue,
@@ -398,7 +398,7 @@ describe("property: compound condition inference per sub-expression", () => {
 
     await assertProperty(
       "truthiness-only variables inferred as boolean, comparison variables as string",
-      fc.asyncProperty(
+      fc.property(
         fc.tuple(identifier, identifier).filter(([a, b]) => a !== b),
         leafValue,
         async ([boolVar, strVar], strLiteral) => {
@@ -444,7 +444,7 @@ describe("property: compound condition inference per sub-expression", () => {
 
     await assertProperty(
       "and/or inside string literals do not split sub-expressions",
-      fc.asyncProperty(
+      fc.property(
         identifier.filter((s) => s !== LITERAL_LEFT && s !== LITERAL_RIGHT),
         async (varName) => {
           // Condition: `varName == "red and blue"`
@@ -677,7 +677,7 @@ describe("property: loop-expanded num() markers number sequentially", () => {
     // Expansion now scopes loop-local keys per iteration.
     await assertProperty(
       "n items yield clause numbers exactly 1..n in document order",
-      fc.asyncProperty(
+      fc.property(
         fc.array(leafValue, { minLength: 1, maxLength: 6 }),
         async (names) => {
           const xml = WRAP(
@@ -706,7 +706,7 @@ describe("property: loop-expanded num() markers number sequentially", () => {
   test("intra-iteration ref() always equals that iteration's num()", async () => {
     await assertProperty(
       "intra-iteration ref() always equals that iteration's num()",
-      fc.asyncProperty(fc.integer({ min: 1, max: 6 }), async (count) => {
+      fc.property(fc.integer({ min: 1, max: 6 }), async (count) => {
         const xml = WRAP(
           [
             P("{% for item in items %}"),
@@ -736,7 +736,7 @@ describe("property: loop-expanded num() markers number sequentially", () => {
   test("a ref() to a clause outside the loop resolves identically in every iteration", async () => {
     await assertProperty(
       "a ref() to a clause outside the loop resolves identically in every iteration",
-      fc.asyncProperty(fc.integer({ min: 1, max: 6 }), async (count) => {
+      fc.property(fc.integer({ min: 1, max: 6 }), async (count) => {
         const xml = WRAP(
           [
             P("Clause {{ num('base') }}. Base."),
@@ -779,7 +779,7 @@ describe("property: an inline loop may condition on its own position", () => {
   test("a comma-join renders every item with n-1 separators", async () => {
     await assertProperty(
       "a comma-join renders every item with n-1 separators",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom("Alice", "Bob", "Carol", "Dan", "Eve"), {
           minLength: 1,
           maxLength: 5,
@@ -807,7 +807,7 @@ describe("property: an inline loop may condition on its own position", () => {
   test("an item-field condition inside the loop reads that item", async () => {
     await assertProperty(
       "an item-field condition inside the loop reads that item",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.boolean(), { minLength: 1, maxLength: 5 }),
         async (leads) => {
           const xml = WRAP(

@@ -356,7 +356,7 @@ describe("the media type of a part of a file", () => {
   test("a part is never typed as what its bytes contradict", async () => {
     await assertProperty(
       "a part is never typed as what its bytes contradict",
-      fc.asyncProperty(
+      fc.property(
         contents,
         claims,
         charsets,

@@ -252,7 +252,7 @@ test("ita-constitutional-ast-replay", async () => {
     .map((chars) => chars.join(""));
   await assertProperty(
     "ita-constitutional-ast-replay",
-    fc.asyncProperty(
+    fc.property(
       fc.array(part, { minLength: 2, maxLength: 8 }),
       part,
       async (parts, tail) => {
@@ -520,7 +520,7 @@ test("ita-constitutional-provision-lists", async () => {
     itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing Italian replay");
   await assertProperty(
     "ita-constitutional-provision-lists",
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         lead: fc.constantFrom("artt.", "articoli", "Artt."),
         first: qualified,
@@ -677,7 +677,7 @@ test("ita-constitutional-linear-citation-metadata", async () => {
   await checkSize(10_000);
   await assertProperty(
     "ita-constitutional-linear-citation-metadata",
-    fc.asyncProperty(fc.integer({ min: 1, max: 512 }), checkSize),
+    fc.property(fc.integer({ min: 1, max: 512 }), checkSize),
     { numRuns: 25 },
   );
 });
@@ -702,7 +702,7 @@ test("ita-constitutional-exposed-citation-spans", async () => {
   });
   await assertProperty(
     "ita-constitutional-exposed-citation-spans",
-    fc.asyncProperty(
+    fc.property(
       whitespace,
       async ({ leading, inside, beforeLaw, between, comma }) => {
         const citation = `artt.${inside}2 e 3, commi 1 e 2${comma}${beforeLaw}della legge n. 12/1999`;
@@ -1135,7 +1135,7 @@ test("ita-constitutional-linear-massima-headers", async () => {
   await checkSize(10_000);
   await assertProperty(
     "ita-constitutional-linear-massima-headers",
-    fc.asyncProperty(fc.integer({ min: 1, max: 128 }), checkSize),
+    fc.property(fc.integer({ min: 1, max: 128 }), checkSize),
     { numRuns: 10 },
   );
 });

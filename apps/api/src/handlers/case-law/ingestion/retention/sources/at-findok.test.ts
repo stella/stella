@@ -269,7 +269,7 @@ test(
     });
     await assertProperty(
       "Findok preserves every field through nested repetition wrappers",
-      fc.asyncProperty(fc.integer({ min: 0, max: 4 }), async (depth) => {
+      fc.property(fc.integer({ min: 0, max: 4 }), async (depth) => {
         const xml = xmlAt(depth);
         expect(listFindokDocumentFields(xml)).toMatchObject({
           type: "present",

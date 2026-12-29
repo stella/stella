@@ -879,7 +879,7 @@ const graphArbitrary = modelArbitrary.chain((model) => {
 test("generated reference graphs preserve semantic content through anchored round trips and table permutations", async () => {
   await assertProperty(
     "generated reference graphs preserve semantic content through anchored round trips and table permutations",
-    fc.asyncProperty(graphArbitrary, async ({ graph, layout }) => {
+    fc.property(graphArbitrary, async ({ graph, layout }) => {
       const original = valueOf(
         await createDecisionReferenceBlob(structuredClone(graph.input)),
       );

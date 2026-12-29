@@ -256,7 +256,7 @@ const runSubmitSequence = async (steps: readonly Step[]) => {
 test("a repeated dated request keeps its day and its key until it is confirmed", async () => {
   await assertProperty(
     "a repeated dated request keeps its day and its key until it is confirmed",
-    fc.asyncProperty(
+    fc.property(
       fc.array(step, { minLength: 1, maxLength: 24 }),
       async (steps) => {
         const { attempts, state } = await runSubmitSequence(steps);

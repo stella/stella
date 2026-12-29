@@ -1876,7 +1876,7 @@ describe("an entry's billing", () => {
     }),
   );
   const defaults = fc.dictionary(
-    fc.constantFrom("a", "b"),
+    fc.constantFrom<string[]>("a", "b"),
     fc.constantFrom<BillableState[]>(true, false, "unavailable", "failed"),
   );
 

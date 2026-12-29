@@ -307,7 +307,7 @@ test.each([
 test("membership-removal.task-preservation", async () => {
   await assertProperty(
     "membership-removal.task-preservation",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom(
         null,
         TASK_STATUS.OPEN,

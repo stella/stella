@@ -951,7 +951,7 @@ test(
     const corpus = corpusArbitrary(SIZE);
     await assertProperty(
       "replacing any stored corpus and restoring it leaves every touched column as it was, and restoring again writes nothing",
-      fc.asyncProperty(corpus, corpus, async (before, after) => {
+      fc.property(corpus, corpus, async (before, after) => {
         await clear();
         await insertAll(before);
         const stored = await printedDecisions();

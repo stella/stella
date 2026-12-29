@@ -730,7 +730,7 @@ describe("unserved projection classification", () => {
     async () => {
       await assertProperty(
         "corpus-projection.unserved-classification",
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.record({
               entity: fc.noBias(

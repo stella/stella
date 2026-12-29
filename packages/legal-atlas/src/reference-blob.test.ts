@@ -224,7 +224,7 @@ test("array metadata retains canonical in-range indices without numeric coercion
 test("compact span quotes preserve arbitrary raw UTF-16", async () => {
   await assertProperty(
     "compact span quotes preserve arbitrary raw UTF-16",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.constantFrom("ě", "😀", "e\u0301", "\ud800", "\n"), {
         minLength: 1,
         maxLength: 15,

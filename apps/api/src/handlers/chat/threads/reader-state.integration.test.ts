@@ -516,7 +516,7 @@ describe("a request for the state a chat already has", () => {
     const threadId = await seedAnsweredThread({ title: "Sequenced" });
     await assertProperty(
       "tells the reader's devices once per state change over any sequence of requests",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...READER_REQUESTS), {
           maxLength: 8,
           minLength: 1,

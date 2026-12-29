@@ -90,7 +90,7 @@ test(
   async () => {
     await assertProperty(
       "response boundaries return typed entities or registry failures for nested mutations",
-      fc.asyncProperty(record, registryString, async (raw, text) => {
+      fc.property(record, registryString, async (raw, text) => {
         const base = {
           icoId: "00006947",
           zaznamy: [{ ...raw, primarniZaznam: true }],
@@ -253,7 +253,7 @@ test(
   async () => {
     await assertProperty(
       "search boundaries retain typed projections for every response field mutation",
-      fc.asyncProperty(record, async (raw) => {
+      fc.property(record, async (raw) => {
         const searchEntry = { ...raw, ico: raw.ico || "00006947" };
         const payload = { pocetCelkem: 1, ekonomickeSubjekty: [searchEntry] };
         const operation = async () =>

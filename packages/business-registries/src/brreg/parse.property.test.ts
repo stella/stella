@@ -153,7 +153,7 @@ test(
   async () => {
     await assertProperty(
       "lookup and search response fields accept domain values or registry errors",
-      fc.asyncProperty(entity, async (raw) => {
+      fc.property(entity, async (raw) => {
         const baseline = await expectRegistryResponse(raw, async () =>
           lookupByOrgnr("923609016", {
             observer: "unobserved",

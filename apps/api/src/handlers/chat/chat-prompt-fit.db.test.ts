@@ -922,7 +922,7 @@ const sizes: fc.Arbitrary<Sizes> = fc.record({
 
 /** One open document of any size, for any reader and with any stored content. */
 const instructionsFit = (open: OpenDocument) =>
-  fc.asyncProperty(
+  fc.property(
     place,
     sizes,
     fc.nat({ max: REQUESTED_SKILLS_PRELOAD_MAX }),

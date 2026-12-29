@@ -188,7 +188,7 @@ test("a field keeps the latest draft and replaces only a shown version", async (
   spyOn(stellaToast, "add").mockReturnValue("field-test-toast");
   await assertProperty(
     "a field keeps the latest draft and replaces only a shown version",
-    fc.asyncProperty(fieldActions, checkFieldHistory),
+    fc.property(fieldActions, checkFieldHistory),
     { numRuns: 50 },
   );
 });

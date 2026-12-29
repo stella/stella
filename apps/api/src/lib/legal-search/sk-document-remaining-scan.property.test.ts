@@ -103,7 +103,7 @@ test("sk-document.remaining-scan.database-equivalence-and-crash-replay", async (
 
   await assertProperty(
     "sk-document.remaining-scan.database-equivalence-and-crash-replay",
-    fc.asyncProperty(
+    fc.property(
       fixtureArbitrary,
       async ({ extra, pageSize, completedClaim }) => {
         const seeds = [

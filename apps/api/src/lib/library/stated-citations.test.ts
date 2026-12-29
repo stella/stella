@@ -325,7 +325,7 @@ const place = fc.constantFrom(
 test("library.stated-citations.kept", async () => {
   await assertProperty(
     "library.stated-citations.kept",
-    fc.asyncProperty(
+    fc.property(
       fc.array(fc.record({ label, address, place }), {
         minLength: 1,
         maxLength: 8,

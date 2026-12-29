@@ -1978,7 +1978,7 @@ const verdictOf = (
 test("delete settlements judged together match each task judged alone", async () => {
   await assertProperty(
     "delete settlements judged together match each task judged alone",
-    fc.asyncProperty(
+    fc.property(
       propertyPassesArb,
       fc.array(propertyTaskArb, { minLength: 1, maxLength: 8 }),
       async (passes, tasks) => {
@@ -2034,7 +2034,7 @@ const straddlingTaskArb: fc.Arbitrary<SettlementTask> = fc
 test("a survivor is declared only when every split the settling pass read crossed the opstamp", async () => {
   await assertProperty(
     "a survivor is declared only when every split the settling pass read crossed the opstamp",
-    fc.asyncProperty(
+    fc.property(
       propertyPassesArb,
       fc.oneof(straddlingTaskArb, propertyTaskArb),
       async (passes, task) => {

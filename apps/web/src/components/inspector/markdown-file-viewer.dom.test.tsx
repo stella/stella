@@ -616,7 +616,7 @@ test("publication settlement preserves metadata confirmed while it was pending",
 test("editor resets are fixed points for source and pending notifications", async () => {
   await assertProperty(
     "editor resets are fixed points for source and pending notifications",
-    fc.asyncProperty(fc.string(), async (source) => {
+    fc.property(fc.string(), async (source) => {
       const handle = React.createRef<MarkdownHybridEditorHandle>();
       const changes: string[] = [];
       const view = render(

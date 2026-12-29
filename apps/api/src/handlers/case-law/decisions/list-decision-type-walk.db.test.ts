@@ -236,7 +236,7 @@ test(
   async () => {
     await assertProperty(
       "the typed walk lists what the filtered walk lists, page by page, by cursor and by offset",
-      fc.asyncProperty(
+      fc.property(
         fc.array(decisionArbitrary, { minLength: 1, maxLength: 40 }),
         fc.constantFrom(...REQUESTED),
         fc.constantFrom(...DECISION_LIST_SORTS),

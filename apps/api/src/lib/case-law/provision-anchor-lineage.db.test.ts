@@ -85,7 +85,7 @@ test(
   async () => {
     await assertProperty(
       "the stored lineage and the subtree read agree with the TypeScript owner",
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...JURISDICTIONS),
         anchorArbitrary,
         anchorArbitrary,

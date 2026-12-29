@@ -24,7 +24,7 @@ const openWork = fc.oneof(
 test("the session changes once all open work is settled, and otherwise nothing is sent", async () => {
   await assertProperty(
     "the session changes once all open work is settled, and otherwise nothing is sent",
-    fc.asyncProperty(
+    fc.property(
       fc.array(openWork, { maxLength: 6 }),
       choice,
       async (works, choiceForTheRest) => {

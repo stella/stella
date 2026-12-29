@@ -403,8 +403,8 @@ describe("invoice summary settlement", () => {
     ]);
   });
 
-  test("invoice payment rows conserve signed cash by document", () => {
-    assertProperty(
+  test("invoice payment rows conserve signed cash by document", async () => {
+    await assertProperty(
       "invoice payment rows conserve signed cash by document",
       fc.property(
         fc.constantFrom(DOMESTIC_INVOICE, CREDIT_NOTE, ADVANCE_INVOICE),

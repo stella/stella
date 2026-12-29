@@ -130,7 +130,7 @@ describe("EU tip maintenance", () => {
     }
     await assertProperty(
       "proves the same fixture set regardless of order and duplicate bindings",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(english, french), { maxLength: 10 }),
         fc.boolean(),
         async (duplicates, reverse) => {

@@ -187,7 +187,7 @@ const mountSettingsMutation = ({
 test("settings writes to one resource reach the server in submission order", async () => {
   await assertProperty(
     "settings writes to one resource reach the server in submission order",
-    fc.asyncProperty(
+    fc.property(
       fc
         .array(step)
         .chain((steps) =>

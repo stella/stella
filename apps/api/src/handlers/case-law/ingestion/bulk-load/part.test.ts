@@ -543,7 +543,7 @@ test(
     const outcomes = { written: 0, named: 0, unnamed: 0 };
     await assertProperty(
       "every input record ends either written or left out, in a part the loader admits",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.array(
             fc.oneof(

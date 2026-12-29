@@ -355,7 +355,7 @@ describe("playbook document type references", () => {
     const suppliedKey = fc.option(fc.constantFrom(...keys), { nil: null });
     await assertProperty(
       "every direct write stores the scope's key, whatever key the writer supplies",
-      fc.asyncProperty(
+      fc.property(
         scopeKey,
         suppliedKey,
         scopeKey,
@@ -466,7 +466,7 @@ describe("playbook document type references", () => {
   test("document type ownership governs every generated optional scope", async () => {
     await assertProperty(
       "document type ownership governs every generated optional scope",
-      fc.asyncProperty(
+      fc.property(
         fc
           .array(fc.constantFrom("a", "b", "z", "0", "9", "-", "_"), {
             minLength: 1,

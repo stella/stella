@@ -823,7 +823,7 @@ test("deterministic invalid payloads advance past poison rows in both modes", as
 test("bounded batch results are invariant under page size and stop before later pages", async () => {
   await assertProperty(
     "bounded batch results are invariant under page size and stop before later pages",
-    fc.asyncProperty(
+    fc.property(
       fc.record({
         rowCount: fc.integer({ min: 0, max: 30 }),
         limit: fc.integer({ min: 1, max: 200 }),
