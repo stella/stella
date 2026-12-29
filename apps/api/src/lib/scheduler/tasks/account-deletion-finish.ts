@@ -16,6 +16,7 @@ import {
   recordAuditGroups,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { endQueuedMessagesOfDeletedAccounts } from "@/api/lib/chat/deleted-accounts-queued-messages";
 import { deleteReleasedQueuedMessages } from "@/api/lib/chat/kept-queued-messages";
 import { isAccountDeleted, lockAccountRow } from "@/api/lib/db/account-row";
 import {
@@ -45,7 +46,7 @@ export const FINISH_ACCOUNT_DELETIONS_TASK =
 const FINISH_ACCOUNT_DELETIONS_BATCH_SIZE = 20;
 
 /** The sweep acts, not the person: every event it writes says so. */
-const SWEEP_ACTOR = {
+export const SWEEP_ACTOR = {
   userId: TENANT_SYSTEM_ACTOR.accountDeletionFinish,
   execution: {
     performer: {
@@ -60,7 +61,9 @@ const SWEEP_ACTOR = {
 /** The work list names an account that is not deleted: nothing of it goes. */
 class ListedAccountNotDeletedError extends TaggedError(
   "ListedAccountNotDeletedError",
-)<{ message: string }> {}
+)<{
+  message: string;
+}> {}
 
 const remainderOf = ({ organizationId, userId }: AccountContentScope) =>
   and(
@@ -125,7 +128,10 @@ const finishOneAccount = async (
     };
     const releasedDocumentClaims = await releaseFolioCollabSeedClaims(step);
     const { deletedRecords, clearedMemoryAuthors } =
-      await deleteHoldGovernedContent({ ...step, s3KeysToDelete });
+      await deleteHoldGovernedContent({
+        ...step,
+        s3KeysToDelete,
+      });
     const kept = await countAccountContent(tx, account);
     if (deletedRecords + releasedDocumentClaims + clearedMemoryAuthors > 0) {
       await recordAuditGroups({
@@ -193,6 +199,12 @@ const accountDeletionMarkFailed = failureSink({
   expected: [],
 });
 
+/** The queues that wait for a deleted account were not read; the next run reads them. */
+const deletedAccountQueuesUnread = failureSink({
+  event: "legal_holds.deleted_account_queues_unread",
+  expected: [],
+});
+
 /**
  * What failed: the error's classes and codes, the database's included, without
  * the place in the code, which moves with every release.
@@ -229,7 +241,8 @@ const markFailed = async (
  * account that fails, or whose chats or matters are in use, gives up its
  * place and leaves the others to run. It is reported once for each reason; as
  * long as it fails, every run counts it (`accountDeletions.failing`). The run
- * also deletes the messages kept when they left a chat's queue that no hold
+ * also ends what a deleted account still has queued in other people's chats,
+ * and deletes the messages kept when they left a chat's queue that no hold
  * retains any more.
  */
 export const finishAccountDeletions: SchedulerTask = async ({
@@ -300,6 +313,20 @@ export const finishAccountDeletions: SchedulerTask = async ({
     failed += 1;
   }
   signal.throwIfAborted();
+  const queues = await Result.tryPromise({
+    try: async () =>
+      await endQueuedMessagesOfDeletedAccounts(db, {
+        actor: SWEEP_ACTOR,
+        order: dueAt.toDate().toISOString(),
+        signal,
+      }),
+    catch: (error) => error,
+  });
+  signal.throwIfAborted();
+  // The rest of the run does not depend on it.
+  if (Result.isError(queues)) {
+    observeFailure(queues.error, { sink: deletedAccountQueuesUnread, ctx: {} });
+  }
   const deletedQueuedMessages = await deleteReleasedQueuedMessages(db, {
     source: FINISH_ACCOUNT_DELETIONS_TASK,
   });
@@ -313,5 +340,9 @@ export const finishAccountDeletions: SchedulerTask = async ({
     "accountDeletions.failed": failed,
     "accountDeletions.failing": failing?.count ?? 0,
     "keptQueueEntries.deleted": deletedQueuedMessages,
+    ...(Result.isOk(queues) && {
+      "queueEntries.ended": queues.value.ended,
+      "queueEntries.failed": queues.value.failed,
+    }),
   });
 };

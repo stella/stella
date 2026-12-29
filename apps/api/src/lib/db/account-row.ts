@@ -2,6 +2,7 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -11,7 +12,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import type { PgSelect } from "drizzle-orm/pg-core";
+import type { AnyPgColumn, PgSelect } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import { isUiLocale } from "@stll/locales";
@@ -466,6 +467,18 @@ export const isAccountDeleted = async (
     .where(and(eq(user.id, userId), isNotNull(user.deletedAt)));
   return deleted.length > 0;
 };
+
+/** Whether the account a row's column names is deleted, as a condition on that row. */
+export const namesDeletedAccount = (
+  tx: Pick<Transaction, "select">,
+  userId: AnyPgColumn,
+): SQL =>
+  exists(
+    tx
+      .select({ one: sql`1` })
+      .from(user)
+      .where(and(eq(user.id, userId), isNotNull(user.deletedAt))),
+  );
 
 type MarkAccountEmailsUndeliverableOptions = {
   database: Pick<typeof rootDb, "update">;
