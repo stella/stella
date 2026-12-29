@@ -188,7 +188,8 @@ export const saveEditCheckpoint = async ({
         return { outcome: "takenOver" };
       }
       const neverStored =
-        error._tag === "ApiRequestError" && checkpointNeverStored(error.status);
+        error._tag === "ApiRequestError" &&
+        checkpointNeverStored({ status: error.status, code: error.code });
       if (!neverStored || bytes === null) {
         return {
           outcome: "failed",

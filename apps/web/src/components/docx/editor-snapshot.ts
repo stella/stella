@@ -115,8 +115,15 @@ export type SnapshotResult =
       checkpoint: CheckpointOutcome;
       unsaved: UnsavedPart;
     }
-  /** The editor could not write the document. */
-  | { type: "unwritten"; text: UnwrittenText }
+  /**
+   * The document was not stored: the editor could not write it, or the server
+   * refused it, as `checkpoint` then says.
+   */
+  | {
+      type: "unwritten";
+      text: UnwrittenText;
+      checkpoint: CheckpointOutcome | null;
+    }
   /** It was stored, and the editor holds newer changes by now, or left. */
   | { type: "superseded" }
   /** The session or the document moved on: it says nothing of either now. */
@@ -181,7 +188,7 @@ export const storeEditorDocument = async <TContent>({
       record.markUnsaved();
       return { type: "superseded" };
     }
-    return { type: "unwritten", text };
+    return { type: "unwritten", text, checkpoint: null };
   }
   const checkpoint = await upload(buffer, content);
   if (checkpoint === null) {
@@ -208,7 +215,7 @@ export const storeEditorDocument = async <TContent>({
       record.markUnsaved();
       return { type: "superseded" };
     }
-    return { type: "unwritten", text };
+    return { type: "unwritten", text, checkpoint };
   }
   const isUnsaved = isNewer || record.holdsUnsavedWork();
   if (checkpoint.type === "saved" && isUnsaved) {

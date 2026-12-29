@@ -280,13 +280,12 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     entityId,
     fieldId,
     finalizedBufferRef,
-    onClose,
-    onSaved: props.onSaved,
+    host: props,
     optimisticPreviewRef,
     preservedLoadedBufferRef,
     previewFile,
     propertyId,
-    sharepoint: props.sharepoint,
+    setAutosaveStatus,
     workspaceId,
   });
   const { state } = editSession;
