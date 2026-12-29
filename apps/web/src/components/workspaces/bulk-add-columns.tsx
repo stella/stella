@@ -690,7 +690,7 @@ const PropertyColumnsBody = ({
               </SelectPopup>
             </Select>
           </div>
-        ) : undefined
+        ) : null
       }
       mode={{ type: "add" }}
       isPending={batch.isPending}

@@ -2,6 +2,9 @@ import type { ReactElement } from "react";
 
 type OptionalAction = ReactElement | null | undefined | false;
 
+const hasAction = (action: OptionalAction): action is ReactElement =>
+  action !== null && action !== undefined && action !== false;
+
 /** Position is independent of colour. In a delete confirmation Delete is main. */
 export type DecisionBarProps = {
   main: ReactElement;
@@ -20,25 +23,24 @@ export const decisionActions = (
   stacked: boolean,
 ) => {
   const primary = { id: "main", control: main };
-  const back = cancel ? [{ id: "cancel", control: cancel }] : [];
+  const back = hasAction(cancel) ? [{ id: "cancel", control: cancel }] : [];
   const secondary = others.flatMap((control, index) =>
-    control !== false && control !== null && control !== undefined
+    hasAction(control)
       ? [{ id: `other:${control.key ?? index}`, control }]
       : [],
   );
   const leading = start ?? destructive;
-  const separate =
-    leading !== false && leading !== null && leading !== undefined
-      ? [{ id: leading === start ? "start" : "destructive", control: leading }]
-      : [];
+  const separate = hasAction(leading)
+    ? [{ id: leading === start ? "start" : "destructive", control: leading }]
+    : [];
   if (!stacked) {
-    return start
+    return hasAction(start)
       ? [...separate, ...secondary, ...back, primary]
       : [...separate, ...back, ...secondary, primary];
   }
   // With a fourth choice the start action pairs with the alternative.
   // A destructive action always remains separate below the way back.
-  if (start && cancel && secondary.length > 0) {
+  if (hasAction(start) && hasAction(cancel) && secondary.length > 0) {
     return [primary, ...secondary, ...separate, ...back];
   }
   return [primary, ...secondary, ...back, ...separate];

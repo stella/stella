@@ -124,31 +124,57 @@ test("an earlier conditional footer action cannot take the focus from Cancel", a
   await expect(save).toBeFocused();
 });
 
-test("@webkit a footer keeps the separate action at the start without styling a popup", async ({
+// Use a resizable layout viewport for the wide-to-narrow transition.
+// The phone case below starts with the mobile viewport before navigation.
+test.describe("resizing an open page", () => {
+  test.use({ isMobile: false });
+  test("@webkit a footer keeps the separate action at the start without styling a popup", async ({
+    page,
+  }) => {
+    await page.goto(`${path}?popup`);
+    const footer = page.locator("[data-slot=dialog-footer]").first();
+    const buttons = footer.getByRole("button");
+    await expect(buttons).toHaveText(["Reset", "Preview", "Apply"]);
+    await expect(
+      page
+        .locator("[data-slot=dialog-footer]")
+        .last()
+        .getByRole("button", { name: "Cancel" }),
+    ).toHaveClass(/border-input/u);
+    const gap = await buttons.evaluateAll(([start, other]) =>
+      start && other
+        ? other.getBoundingClientRect().left -
+          start.getBoundingClientRect().right
+        : 0,
+    );
+    expect(gap).toBeGreaterThan(20);
+    await footer.getByRole("button", { name: "Preview" }).click();
+    const inside = page.getByRole("button", { name: "Inside" });
+    await expect(inside).toBeVisible();
+    await expect(inside).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    await page.keyboard.press("Escape");
+    await expect(inside).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(buttons).toHaveText(["Apply", "Preview", "Reset"]);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await expect(buttons).toHaveText(["Reset", "Preview", "Apply"]);
+  });
+});
+
+test("@webkit phone footer keeps its start action below the alternatives", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${path}?popup`);
   const footer = page.locator("[data-slot=dialog-footer]").first();
   const buttons = footer.getByRole("button");
-  await expect(buttons).toHaveText(["Reset", "Preview", "Apply"]);
-  await expect(
-    page
-      .locator("[data-slot=dialog-footer]")
-      .last()
-      .getByRole("button", { name: "Cancel" }),
-  ).toHaveClass(/border-input/u);
-  const gap = await buttons.evaluateAll(([start, other]) =>
-    start && other
-      ? other.getBoundingClientRect().left - start.getBoundingClientRect().right
-      : 0,
-  );
-  expect(gap).toBeGreaterThan(20);
+  await expect(buttons).toHaveText(["Apply", "Preview", "Reset"]);
   await footer.getByRole("button", { name: "Preview" }).click();
   const inside = page.getByRole("button", { name: "Inside" });
   await expect(inside).toBeVisible();
   await expect(inside).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
   await page.keyboard.press("Escape");
-  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(inside).toBeHidden();
   await expect(buttons).toHaveText(["Apply", "Preview", "Reset"]);
 });
 
