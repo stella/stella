@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,35 @@ DMG = "Stella-macos-universal.dmg"
 REQUIRED = {MAC, WINDOWS, ARM, DMG, *(name + ".sig" for name in (MAC, WINDOWS, ARM))}
 FEED = "https://downloads.stll.app/desktop/{channel}/latest.json"
 SCRIPTS = Path(__file__).resolve().parent.parent
+
+
+# Windows keeps its own bash here: the WSL launcher, which fails without a
+# distribution and cannot see the runner's tools.
+WINDOWS_BASH = {"system32", "sysnative", "syswow64", "windowsapps"}
+
+
+def is_windows_bash(directory):
+    return not WINDOWS_BASH.isdisjoint(re.split(r"[\\/]", directory.lower()))
+
+
+def bash(script, *arguments):
+    """The command line of a sibling script.
+
+    Windows looks for a bare program name in System32 before PATH, so the
+    command always names the bash on PATH by its full path. A line break in an
+    argument is lost there, because Python quotes only spaces and tabs.
+    """
+    if any("\n" in argument for argument in arguments):
+        raise ValueError("A line break in an argument does not reach bash on Windows")
+    path = os.pathsep.join(
+        entry
+        for entry in os.environ.get("PATH", "").split(os.pathsep)
+        if entry and not is_windows_bash(entry)
+    )
+    found = shutil.which("bash", path=path) if path else None
+    if found is None or is_windows_bash(os.path.dirname(found)):
+        raise RuntimeError("No bash on PATH besides the one Windows brings")
+    return [found, (SCRIPTS / script).as_posix(), *arguments]
 
 
 def stable(value):
@@ -49,12 +79,13 @@ def inventory(release, version):
 
 def api(path):
     return json.loads(
-        subprocess.check_output([
-            "bash",
-            SCRIPTS / "gh-retry.sh",
-            "api",
-            f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
-        ])
+        subprocess.check_output(
+            bash(
+                "gh-retry.sh",
+                "api",
+                f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
+            )
+        )
     )
 
 
@@ -76,21 +107,22 @@ def served_version(feed, repository):
 def read_feed(channel):
     if channel not in ("prod", "rc", "alpha", "beta"):
         raise ValueError("Unknown desktop channel")
-    response = subprocess.check_output([
-        "bash",
-        SCRIPTS / "retry.sh",
-        "curl",
-        "--silent",
-        "--show-error",
-        "--max-time",
-        "25",
-        "--retry",
-        "2",
-        "--write-out",
-        "\n%{http_code}",
-        FEED.format(channel=channel),
-    ])
-    body, _, status = response.rpartition(b"\n")
+    response = subprocess.check_output(
+        bash(
+            "retry.sh",
+            "curl",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "25",
+            "--retry",
+            "2",
+            "--write-out",
+            " %{http_code}",
+            FEED.format(channel=channel),
+        )
+    )
+    body, _, status = response.rpartition(b" ")
     if status == b"404":
         return None
     if status != b"200":
@@ -176,9 +208,8 @@ def download(pair, name):
         version = stable(pair[which]["version"])
         url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{version}/{name}"
         subprocess.run(
-            [
-                "bash",
-                SCRIPTS / "retry.sh",
+            bash(
+                "retry.sh",
                 "curl",
                 "--fail",
                 "--silent",
@@ -189,13 +220,15 @@ def download(pair, name):
                 "--output",
                 f"{version}-{name}",
                 url,
-            ],
+            ),
             check=True,
         )
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "before-upload":
+    if sys.argv[1] == "served":
+        print((read_feed(os.environ["CHANNEL"]) or {}).get("version", "none"))
+    elif sys.argv[1] == "before-upload":
         previous_version(os.environ["APP_VERSION"], os.environ["CHANNEL"])
     elif sys.argv[1] == "before-manifest":
         print(
@@ -220,4 +253,6 @@ if __name__ == "__main__":
             MAC if sys.platform == "darwin" else WINDOWS,
         )
     else:
-        sys.exit("Expected before-upload, pin, verify, before-manifest or download")
+        sys.exit(
+            "Expected served, before-upload, pin, verify, before-manifest or download"
+        )

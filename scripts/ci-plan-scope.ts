@@ -1892,6 +1892,8 @@ export const OUTPUT_RULES = {
           "packages/agent-engine/src/harness/windows-process-job*.ts",
           "scripts/ci/test-windows-scripts.ps1",
           "scripts/ci-install*.ts",
+          "scripts/desktop-starts/assets.py",
+          "scripts/retry.sh",
           "package.json",
           "bun.lock",
           ".github/workflows/ci.yml",
