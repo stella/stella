@@ -22,7 +22,12 @@ permissions:
 jobs:
   first:
     if: ${{ github.repository == 'stella/stella' && github.ref == 'refs/heads/main' && (inputs.platform == 'macos-15' || inputs.platform == 'windows-latest') }}
-    runs-on: ${{ inputs.platform }}
+    strategy: &selected_platform
+      matrix:
+        platform: [macos-15, windows-latest]
+        exclude:
+          - platform: ${{ inputs.platform == 'macos-15' && 'windows-latest' || 'macos-15' }}
+    runs-on: ${{ matrix.platform }}
     timeout-minutes: 18
     continue-on-error: true
     outputs: &receipts
@@ -60,7 +65,8 @@ jobs:
   replacement:
     needs: first
     if: ${{ !cancelled() && needs.first.result != 'skipped' && needs.first.outputs.started != 'yes' }}
-    runs-on: ${{ inputs.platform }}
+    strategy: *selected_platform
+    runs-on: ${{ matrix.platform }}
     timeout-minutes: 18
     outputs: *receipts
     steps: *start

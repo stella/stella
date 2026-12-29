@@ -775,11 +775,14 @@ jobs:
 
       - name: Preserve GitHub API tooling across source checkouts
         run: |
+          cp "$GITHUB_WORKSPACE/.gh-retry/scripts/gh-retry.sh" "$RUNNER_TEMP/gh-retry.sh"
+          echo "GH_RETRY_SCRIPT=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
+
+      - name: Preserve desktop feed checks across source checkouts
+        run: |
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/retry.sh" "$RUNNER_TEMP/retry.sh"
           mkdir -p "$RUNNER_TEMP/desktop-starts"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/desktop-starts/assets.py" "$RUNNER_TEMP/desktop-starts/"
-          cp "$GITHUB_WORKSPACE/.gh-retry/scripts/gh-retry.sh" "$RUNNER_TEMP/gh-retry.sh"
-          echo "GH_RETRY_SCRIPT=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
