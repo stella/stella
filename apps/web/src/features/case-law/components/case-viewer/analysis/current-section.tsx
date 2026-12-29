@@ -9,7 +9,10 @@ import { ChevronUpIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import { ReaderSectionName } from "@/components/legal-reader/reader-section-name";
+import {
+  ReaderSectionDot,
+  ReaderSectionName,
+} from "@/components/legal-reader/reader-section-name";
 import { useReaderSection } from "@/components/legal-reader/reader-section-provider";
 
 /** The heading a margin note prints, as it is written. */
@@ -125,19 +128,9 @@ export const CurrentSection = () => {
         )}
         inert={current === null}
       >
-        {/* The category's colour marks the section on its start edge; the
-            reader's sans face for chrome inherits into the button. */}
-        <div
-          className="reader-chrome border-s-[3px]"
-          style={{
-            borderInlineStartColor:
-              current === null
-                ? "transparent"
-                : `var(${current.color ?? "--border"})`,
-          }}
-        >
+        <div className="reader-chrome">
           {parent !== null && (
-            <div className="text-muted-foreground text-2xs -mb-1 flex items-center gap-1.5 ps-2.5 pe-2 pt-1">
+            <div className="text-muted-foreground text-2xs -mb-1 flex items-center gap-1.5 ps-3 pe-2 pt-1">
               <ReaderSectionName
                 ai={parent.ai}
                 markedWith={current?.ai}
@@ -175,7 +168,12 @@ export const CurrentSection = () => {
                   }
                   variant="plain"
                 >
-                  <span className="text-foreground-strong-muted group-hover/plain:text-foreground flex w-full items-center gap-1.5 py-1 ps-2.5 pe-2 text-xs">
+                  <span className="text-foreground-strong-muted group-hover/plain:text-foreground flex w-full items-center gap-1.5 py-1 pe-2 text-xs">
+                    {current !== null && (
+                      <ReaderSectionDot
+                        color={`var(${current.color ?? "--border"})`}
+                      />
+                    )}
                     <span className="flex min-w-0 flex-1" id={currentId}>
                       {content}
                     </span>
