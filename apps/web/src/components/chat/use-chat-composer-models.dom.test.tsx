@@ -29,7 +29,7 @@ const { QueryClient, QueryClientProvider, queryOptions, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
-const { startChatThread } = await import("@/lib/chat-started-here");
+const { startChatThread } = await import("@/features/chat/chat-started-here");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const { chatThreadOptions, fileChatThreadOptions, localRunnersOptions } =

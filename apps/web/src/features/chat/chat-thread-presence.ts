@@ -7,14 +7,15 @@ import {
 import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
 
 import {
+  chatAcceptedByServer,
+  forgetHeldChatsForTests,
+  isChatStartedHere,
+} from "@/features/chat/chat-started-here";
+import {
   followStorageOwner,
   isCurrentStorageOwner,
   storageOwner,
 } from "@/lib/account/user-scoped-storage";
-import {
-  chatAcceptedByServer,
-  isChatStartedHere,
-} from "@/lib/chat-started-here";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
 /**
@@ -74,4 +75,5 @@ export const useChatThreadGone = (threadId: string): boolean =>
 /** Tests reuse chat ids, which no tab does. */
 export const resetChatThreadPresenceForTests = (): void => {
   useGoneChats.setState(useGoneChats.getInitialState(), true);
+  forgetHeldChatsForTests();
 };

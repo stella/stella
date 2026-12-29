@@ -105,6 +105,7 @@ import Tooltip from "@/components/tooltip";
 import { useOfferBuildQuestion } from "@/features/chat/build-interview";
 import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
@@ -140,7 +141,6 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
-import { startChatThread } from "@/lib/chat-started-here";
 import { type ChatThreadRef, getChatThreadKey } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";

@@ -5,10 +5,10 @@ import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
 
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { newChatSearch } from "@/features/chat/lib/chat-skill-link";
 import { loadLinkedChat } from "@/features/chat/lib/load-linked-chat";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
-import { startChatThread } from "@/lib/chat-started-here";
 import { chatThreadRoute } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";

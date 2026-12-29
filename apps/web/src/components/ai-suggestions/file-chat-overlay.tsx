@@ -153,6 +153,7 @@ import {
   currentChatRuntime,
   useChatThreadAnonymization,
 } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import {
   ChatThreadGate,
   dockedChatThreadNotice,
@@ -196,7 +197,6 @@ import {
   getChatEditModeSelection,
   useChatEditModeStore,
 } from "@/lib/chat-edit-mode-store";
-import { startChatThread } from "@/lib/chat-started-here";
 import {
   type ChatThreadId,
   type ChatThreadRef,

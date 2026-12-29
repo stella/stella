@@ -16,13 +16,13 @@ import {
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import {
+  isChatStartedHere,
+  markChatStartedHere,
+} from "@/features/chat/chat-started-here";
+import {
   commandRefusal,
   UNREAD_APPROVAL_CEILING,
 } from "@/features/chat/chat-test-fixtures";
-import {
-  isChatStartedHere,
-  markChatStartedHere,
-} from "@/lib/chat-started-here";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 

@@ -3,7 +3,6 @@ import type { MouseEvent } from "react";
 
 import {
   useInfiniteQuery,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -57,6 +56,7 @@ import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { writeChatWebSearch } from "@/features/chat/chat-web-search-write";
 import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { useChatDraftMeta } from "@/features/chat/hooks/use-chat-draft-meta";
@@ -81,7 +81,6 @@ import {
   getChatSendMode,
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
-import { startChatThread } from "@/lib/chat-started-here";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
@@ -96,6 +95,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import type { WorkspaceMemberPreview } from "@/lib/workspaces/queries/workspace-member-previews";
@@ -284,7 +284,12 @@ export function ChatIndexPage() {
     (state) => state.enabledPreference,
   );
   const analytics = useAnalytics();
-  const { mutate: seedDraftWebSearch } = useMutation({
+  const { mutate: seedDraftWebSearch } = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Changes one setting of a chat no list shows yet; the seed reads it again.",
+    },
     mutationFn: async () =>
       await writeChatWebSearch(
         {

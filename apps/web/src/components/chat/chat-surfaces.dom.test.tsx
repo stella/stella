@@ -61,7 +61,8 @@ const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider } = await import("@stll/ui/toast");
 const { createEmptyDocument } = await import("@stll/folio-react");
-const { markChatStartedHere } = await import("@/lib/chat-started-here");
+const { markChatStartedHere } =
+  await import("@/features/chat/chat-started-here");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");

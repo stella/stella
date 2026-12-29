@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { EventType } from "@tanstack/ai";
 import { normalizeApprovalSchema } from "@tanstack/ai/client";
+import { panic } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { deepStrictEqual } from "node:assert";
@@ -64,7 +65,7 @@ const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
 const { detached } = await import("@/lib/detached");
 const { storageOwner } = await import("@/lib/account/user-scoped-storage");
 const { chatAcceptedByServer, markChatStartedHere } =
-  await import("@/lib/chat-started-here");
+  await import("@/features/chat/chat-started-here");
 const { useChatWebSearchPreferenceStore } =
   await import("@/lib/chat-web-search-store");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -83,6 +84,8 @@ const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
@@ -91,6 +94,10 @@ const { workspacesNavigationOptions } =
 const { propertiesOptions } =
   await import("@/lib/workspaces/queries/properties");
 const { chatThreadOptions } = await import("@/features/chat/queries");
+const { expectedChatThread, isChatThreadGone, watchChatThreadRead } =
+  await import("@/features/chat/chat-thread-presence");
+const { createDocumentDraftTabId, isCreateDocumentDraftPayload } =
+  await import("@/components/chat/create-document-draft.logic");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { browserStorage } = await import("@/lib/account/browser-storage");
@@ -2945,6 +2952,37 @@ test("a document draft a thread refresh overtakes goes on in the chat the page s
   // The next try continues the turn where the page shows it.
   await ui.findByText(ANSWER);
   expect(continuationsOf(DRAFT_CALL_ID)).toHaveLength(1);
+  expect(unexpected).toEqual([]);
+});
+
+/** The chat beside the draft the page opened. */
+const draftChatThreadId = () => {
+  const tab = useInspectorTabsStore
+    .getState()
+    .tabs.find(({ id }) => id === createDocumentDraftTabId(DRAFT_CALL_ID));
+  return tab?.type === "view" && isCreateDocumentDraftPayload(tab.payload)
+    ? tab.payload.chatThreadId
+    : panic("The draft is not open");
+};
+
+test("the chat beside a draft the answer opens is there to start, and stays the server's once it holds it", async () => {
+  const stored = waitingOnCard(draftCall, draftPause);
+  serveHeld({
+    stored: () => stored,
+    held: async () => await Promise.resolve(null),
+  });
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+
+  const threadId = draftChatThreadId();
+  // The draft's chat is read and the server has none.
+  watchChatThreadRead(threadId)({ messages: [], threadExists: false });
+  expect(isChatThreadGone(threadId)).toBe(false);
+  expect(expectedChatThread(threadId)).toBe(CHAT_THREAD_EXPECTATION.new);
+
+  // The server has one, started here before or on another device.
+  watchChatThreadRead(threadId)({ messages: [{}], threadExists: true });
+  expect(expectedChatThread(threadId)).toBe(CHAT_THREAD_EXPECTATION.stored);
   expect(unexpected).toEqual([]);
 });
 

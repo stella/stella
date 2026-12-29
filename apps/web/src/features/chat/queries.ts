@@ -40,6 +40,10 @@ import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runne
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
+import {
+  chatAcceptedByServer,
+  startChatThread,
+} from "@/features/chat/chat-started-here";
 import { watchChatThreadRead } from "@/features/chat/chat-thread-presence";
 import { unsettledLastRunOn } from "@/features/chat/last-run-on";
 import { storageOwner } from "@/lib/account/user-scoped-storage";
@@ -51,7 +55,6 @@ import type { AskAgain } from "@/lib/ai-execution/background-read";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
-import { chatAcceptedByServer, startChatThread } from "@/lib/chat-started-here";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { STALE_TIME } from "@/lib/consts";

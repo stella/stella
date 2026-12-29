@@ -6,13 +6,13 @@ import { createChatComposerDocument } from "@/components/chat-editor-markdown.lo
 import { toChatMentionNodeAttrs } from "@/components/chat-mention-node-attrs";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { ensureLegalDocumentChatThread } from "@/features/chat/legal-document-chat-threads";
 import {
   findQueuedChatSend,
   queueChatSend,
 } from "@/features/chat/queued-chat-sends";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
-import { startChatThread } from "@/lib/chat-started-here";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 

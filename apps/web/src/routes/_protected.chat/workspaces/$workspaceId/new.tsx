@@ -4,7 +4,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { useMountEffect } from "@stll/ui/effects";
 
-import { startChatThread } from "@/lib/chat-started-here";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { detached } from "@/lib/detached";
 import { pageTitle } from "@/lib/page-title";
 import { redirectRouteComponent } from "@/routes/-route-pending-view";

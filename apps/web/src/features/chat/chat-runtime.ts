@@ -138,6 +138,7 @@ import { keepShownRejoinMessages } from "@/features/chat/chat-rejoin-messages";
 import { createRunFailures } from "@/features/chat/chat-run-failure";
 import { createChatSendTiming } from "@/features/chat/chat-send-timing";
 import { keepPostedMessagesInSnapshots } from "@/features/chat/chat-snapshot-history";
+import { chatAcceptedByServer } from "@/features/chat/chat-started-here";
 import { getDesktopLaunch } from "@/features/chat/desktop-launch";
 import {
   type ChatComputerWait,
@@ -159,7 +160,6 @@ import type {
   ChatEditApplyMode,
   DocxEditRepresentation,
 } from "@/lib/chat-edit-mode";
-import { chatAcceptedByServer } from "@/lib/chat-started-here";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";

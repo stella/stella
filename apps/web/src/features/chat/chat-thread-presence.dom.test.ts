@@ -40,7 +40,7 @@ const {
   markChatStartedHere,
   MAX_STARTED_CHATS,
   startChatThread,
-} = await import("@/lib/chat-started-here");
+} = await import("@/features/chat/chat-started-here");
 const { createChatThreadId } = await import("@/lib/chat-thread-ref");
 const { toSafeId } = await import("@/lib/safe-id");
 
@@ -127,6 +127,18 @@ describe("what a write says of the chat it goes to", () => {
     // What the other tab does when its send is accepted.
     area.removeItem(markKeyOf(threadId));
     expect(expectedChatThread(threadId)).toBe(storedChat);
+  });
+
+  test("a chat this page knows the server to hold is not new again, though another tab names it", () => {
+    const threadId = startChatThread();
+    chatAcceptedByServer(threadId, storageOwner());
+    // The same draft opened again here, and in another tab.
+    markChatStartedHere(threadId);
+    expect(keysKept()).not.toContain(markKeyOf(threadId));
+    area.setItem(markKeyOf(threadId), "2026-01-01T00:00:00.000Z");
+    expect(expectedChatThread(threadId)).toBe(storedChat);
+    watchChatThreadRead(threadId)(MISSING);
+    expect(isChatThreadGone(threadId)).toBe(true);
   });
 
   test("chats are started also where the browser keeps nothing", () => {

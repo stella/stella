@@ -16,8 +16,8 @@
 
 import { create } from "zustand";
 
+import { startChatThread } from "@/features/chat/chat-started-here";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
-import { startChatThread } from "@/lib/chat-started-here";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
 
 /** What the owner knows about a document. At most one thread, ever. */

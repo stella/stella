@@ -52,7 +52,8 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { markChatStartedHere } = await import("@/lib/chat-started-here");
+const { markChatStartedHere } =
+  await import("@/features/chat/chat-started-here");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");

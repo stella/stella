@@ -32,6 +32,18 @@ const unkeptMarks = createOwnerScopedState<readonly string[]>({
   read: () => [],
 });
 
+/**
+ * The chats this page knows the server to hold. None of them is new again
+ * here, also when another tab on the same draft names it anew.
+ */
+const heldChats = createOwnerScopedState<readonly string[]>({
+  getDefaultValue: () => [],
+  read: () => [],
+});
+
+const isHeld = (threadId: string): boolean =>
+  heldChats.getSnapshot().value.includes(threadId);
+
 const markKey = (threadId: string, owner?: StorageOwner): string =>
   userStorageKey(`${MARK_PREFIX}${threadId}`, owner);
 
@@ -57,6 +69,9 @@ const dropOldestMarks = () => {
 };
 
 export const markChatStartedHere = (threadId: ChatThreadId): void => {
+  if (isHeld(threadId)) {
+    return;
+  }
   const key = markKey(threadId);
   storage().setItem(
     key,
@@ -78,8 +93,9 @@ export const startChatThread = (): ChatThreadId => {
 };
 
 export const isChatStartedHere = (threadId: string): boolean =>
-  storage().getItem(markKey(threadId)) !== null ||
-  unkeptMarks.getSnapshot().value.includes(threadId);
+  !isHeld(threadId) &&
+  (storage().getItem(markKey(threadId)) !== null ||
+    unkeptMarks.getSnapshot().value.includes(threadId));
 
 /**
  * The server holds the chat for good. `owner` is whose request learned it: an
@@ -91,9 +107,19 @@ export const chatAcceptedByServer = (
   owner: StorageOwner,
 ): void => {
   storage().removeItem(markKey(threadId, owner));
+  heldChats.updateValue(owner, (threadIds) =>
+    threadIds.includes(threadId)
+      ? threadIds
+      : [...threadIds, threadId].slice(-MAX_STARTED_CHATS),
+  );
   unkeptMarks.updateValue(owner, (threadIds) =>
     threadIds.includes(threadId)
       ? threadIds.filter((other) => other !== threadId)
       : threadIds,
   );
+};
+
+/** Tests reuse chat ids, which no tab does. */
+export const forgetHeldChatsForTests = (): void => {
+  heldChats.updateValue(storageOwner(), () => []);
 };

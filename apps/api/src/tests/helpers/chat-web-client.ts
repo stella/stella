@@ -63,7 +63,7 @@ const WEB_CHAT_THREAD_MODEL_WRITE_URL = new URL(
   import.meta.url,
 ).href;
 const WEB_CHAT_STARTED_HERE_URL = new URL(
-  "../../../../web/src/lib/chat-started-here.ts",
+  "../../../../web/src/features/chat/chat-started-here.ts",
   import.meta.url,
 ).href;
 const WEB_CHAT_WEB_SEARCH_WRITE_URL = new URL(

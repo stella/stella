@@ -78,6 +78,7 @@ import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entit
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { expectedChatThread } from "@/features/chat/chat-thread-presence";
 import { ThreadCommentsProvider } from "@/features/chat/comments/thread-comments";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
@@ -127,7 +128,6 @@ import {
   useChatAnonymized,
 } from "@/lib/chat-anonymized-store";
 import { useChatDraftStore, useDraftMatters } from "@/lib/chat-draft-store";
-import { startChatThread } from "@/lib/chat-started-here";
 import {
   type ChatThreadRef,
   getChatThreadKey,

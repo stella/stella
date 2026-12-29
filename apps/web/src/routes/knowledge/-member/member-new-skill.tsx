@@ -18,13 +18,13 @@ import type { InspectorFocusIntent } from "@/components/inspector/inspector-stor
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { skillStateLabel } from "@/components/skill-publishing/skill-publish.logic";
 import { useBuildInterview } from "@/features/chat/build-interview";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
 import { authClient } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { startChatThread } from "@/lib/chat-started-here";
 import { type ChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";

@@ -25,6 +25,7 @@ import {
 import { useOpenChatInInspector } from "@/components/chat/use-request-chat-about";
 import { CollectionCreateContent } from "@/components/collection-toolbar.pending";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { startChatThread } from "@/features/chat/chat-started-here";
 import {
   PLAYBOOK_BUILDER_SKILL_NAME,
   setThreadActiveSkill,
@@ -40,7 +41,6 @@ import { PlaybooksPageView } from "@/features/knowledge/views/playbooks/playbook
 import { usePermissions } from "@/hooks/use-permissions";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { startChatThread } from "@/lib/chat-started-here";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
