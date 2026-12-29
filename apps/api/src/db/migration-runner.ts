@@ -39,8 +39,10 @@ import type {
   MigrationLockTelemetry,
 } from "./migration-lock-observation";
 import { withMigrationLockTimeout } from "./migration-lock-timeout";
+import { describeSchemaStepFailure } from "./migration-statement-failure";
+import type { SentMigration } from "./migration-statement-failure";
 import { DEFAULT_MIGRATION_TIMING } from "./migration-timing";
-import type { MigrationTiming } from "./migration-timing";
+import type { MigrationTiming, SchemaStepOutcome } from "./migration-timing";
 import { createOnlineIndexHold } from "./online-index-gate";
 import type { OnlineIndexHoldRef } from "./online-index-gate";
 import { openOnlineIndexObserver } from "./online-index-observer";
@@ -531,7 +533,6 @@ type MigratePendingOptions = {
   observeSchema: SchemaObserver;
   migrations: ReturnType<typeof readMigrationFiles>;
   database: ReturnType<typeof createDatabase>;
-  lockTimeoutMs: number;
   paths: {
     migrationsFolder: string;
     migrationsSchema: string;
@@ -544,22 +545,11 @@ const migratePending = async ({
   observeSchema,
   migrations,
   database,
-  lockTimeoutMs,
   paths,
 }: MigratePendingOptions) =>
   await observeSchema(
     SCHEMA_PENDING_STEP,
-    async () =>
-      await pgCoreMigrate(
-        migrations.map((migration) => ({
-          ...migration,
-          sql: migration.sql.map((statement) =>
-            withMigrationLockTimeout(statement, lockTimeoutMs),
-          ),
-        })),
-        database,
-        paths,
-      ),
+    async () => await pgCoreMigrate(migrations, database, paths),
   );
 
 type ReportSchemaStepOptions = {
@@ -567,6 +557,8 @@ type ReportSchemaStepOptions = {
   step: "preflight" | "apply";
   retriesSpent: () => number;
   migrations: readonly string[];
+  /** The last attempt's migrations, to find a failed statement in. */
+  sent: () => readonly SentMigration[];
   work: () => Promise<void>;
 };
 
@@ -576,28 +568,37 @@ const reportSchemaStep = async ({
   step,
   retriesSpent: spent,
   migrations,
+  sent,
   work,
 }: ReportSchemaStepOptions) => {
   const startedAt = timing.clock();
-  const emit = (outcome: "done" | "failed") => {
+  const emit = (outcome: SchemaStepOutcome) => {
     const retriesSpent = spent();
     timing.emit({
       event: "migrate.schema_step",
       step,
+      // Ahead of the migration list, which can run to tens of kilobytes.
+      ...outcome,
       migrations,
       durationMs: Math.max(0, Math.round(timing.clock() - startedAt)),
       attempts: retriesSpent + 1,
       retriesSpent,
-      outcome,
     });
   };
   try {
     await work();
   } catch (error: unknown) {
-    emit("failed");
+    const pending = new Set(migrations);
+    emit({
+      outcome: "failed",
+      failure: describeSchemaStepFailure(
+        error,
+        sent().filter(({ name }) => pending.has(name)),
+      ),
+    });
     throw error;
   }
-  emit("done");
+  emit({ outcome: "done" });
 };
 
 type PrepareSchemaPhaseOptions = {
@@ -649,6 +650,7 @@ const prepareSchemaPhase = async ({
     step: "preflight",
     retriesSpent: () => lockTelemetry.retriesSpent - retriesAtStart,
     migrations: [],
+    sent: () => [],
     work: async () =>
       await applyPendingRetryingLockWaits({
         label: "Migration preflight",
@@ -979,11 +981,13 @@ export const runMigrations = async ({
     const readLedger = async () =>
       await readLedgerRows({ database, migrationsSchema, migrationsTable });
     const applyRetriesAtStart = lockTelemetry.retriesSpent;
+    let sent: typeof migrations = [];
     await reportSchemaStep({
       step: "apply",
       timing,
       retriesSpent: () => lockTelemetry.retriesSpent - applyRetriesAtStart,
       migrations: predicted.map(({ name }) => name),
+      sent: () => sent,
       work: async () =>
         await applySchemaMigrationsRetryingLockWaits({
           connection,
@@ -992,11 +996,16 @@ export const runMigrations = async ({
             await connection.unsafe(
               `SET lock_timeout = '${String(lockTimeoutMs)}ms'`,
             );
+            sent = migrations.map((migration) => ({
+              ...migration,
+              sql: migration.sql.map((statement) =>
+                withMigrationLockTimeout(statement, lockTimeoutMs),
+              ),
+            }));
             await migratePending({
               observeSchema,
-              migrations,
+              migrations: sent,
               database,
-              lockTimeoutMs,
               paths: { migrationsFolder, migrationsSchema, migrationsTable },
             });
           },
