@@ -249,7 +249,8 @@ impl PageEditor {
     pub fn save(self) -> Result<Vec<u8>, JsValue> {
         let mut doc = self.doc;
         let picks = self.pages.iter().map(|p| p.pick).collect();
-        edit::set_pages(&mut doc, &picks, &assembly_options()).map_err(|e| e.code())?;
+        doc.set_pages(picks, assembly_options())
+            .map_err(|e| e.code())?;
         for (index, plan) in self.pages.into_iter().enumerate() {
             let r = doc.page(index).map_err(|e| e.code())?;
             let mut d = doc.get_dict(r).ok_or("invalid_page")?;
@@ -436,7 +437,8 @@ impl PdfSources {
                 rotate: 0,
             })
             .collect();
-        edit::set_pages(&mut doc, &picks, &assembly_options()).map_err(|e| e.code())?;
+        doc.set_pages(picks, assembly_options())
+            .map_err(|e| e.code())?;
         let mut font = Dict::new();
         font.set("Type", Obj::name(b"Font"));
         font.set("Subtype", Obj::name(b"Type1"));
@@ -547,7 +549,8 @@ impl TextPdf {
                 rotate: 0,
             })
             .collect();
-        edit::set_pages(&mut doc, &picks, &assembly_options()).map_err(|e| e.code())?;
+        doc.set_pages(picks, assembly_options())
+            .map_err(|e| e.code())?;
         for (index, mut page) in self.pages.into_iter().enumerate() {
             let r = doc.page(index).map_err(|e| e.code())?;
             let old = doc.get_dict(r).ok_or("invalid_page")?;

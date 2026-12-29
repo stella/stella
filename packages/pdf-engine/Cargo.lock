@@ -850,6 +850,7 @@ dependencies = [
  "blake3",
  "bytemuck",
  "fearless_simd 1.3.0",
+ "flate2",
  "getrandom",
  "hayro-interpret",
  "kurbo",
@@ -865,6 +866,7 @@ dependencies = [
  "serde_json",
  "similar",
  "unicode-normalization",
+ "vello_common",
  "vello_cpu",
  "web-time",
 ]
@@ -1246,8 +1248,6 @@ dependencies = [
 [[package]]
 name = "vello_common"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73c2fbe53548bcd25c8ff42f75a93770a8611a16b37bee56d7ef7b44e36027f1"
 dependencies = [
  "bytemuck",
  "fearless_simd 0.7.0",
@@ -1262,8 +1262,6 @@ dependencies = [
 [[package]]
 name = "vello_cpu"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed1fec424fbba6acf6cbc78bb526447eb77590d95f40419d598870fe37535212"
 dependencies = [
  "bytemuck",
  "glifo",

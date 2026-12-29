@@ -1,4 +1,5 @@
-use reader_core::{CancelToken, Document, PixelRect, RenderRequest};
+use reader_core::backend::RawGlyph;
+use reader_core::{CancelToken, Document, HiddenBy, PixelRect, RenderRequest};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(start)]
@@ -161,7 +162,7 @@ pub struct StyledPage {
     /// Left, top, right and bottom of each picture the page draws, from the top left.
     pub images: Vec<f32>,
     /// Every glyph the page holds, drawn or not, by number.
-    held: Vec<reader_core::backend::RawGlyph>,
+    held: Vec<RawGlyph>,
     index: usize,
     size: reader_core::Size,
 }
@@ -215,8 +216,39 @@ pub struct WithheldGlyph {
     pub height: f32,
 }
 
+/// The glyphs a page holds outside its clips or in layers that are off, exactly as it holds
+/// them: `Document::hidden_text` lays them out, which leaves some out. Text under a fill is
+/// among the drawn glyphs (`covered`), and so is text beyond the page's edge, listed here as
+/// clipped too.
+fn hidden_glyphs(
+    doc: &Document,
+    index: usize,
+    drawn: &[RawGlyph],
+) -> reader_core::Result<Vec<(Withheld, RawGlyph)>> {
+    let place = |g: &RawGlyph| {
+        let corners = g.quad.points.map(|p| [p.x, p.y].map(f32::to_bits));
+        (g.text.clone(), corners)
+    };
+    let drawn: std::collections::HashSet<_> = drawn.iter().map(place).collect();
+    let mut hidden = Vec::new();
+    for (by, glyphs) in doc.backend().hidden_glyphs(index)? {
+        let reason = match by {
+            HiddenBy::Clip => Withheld::Clipped,
+            HiddenBy::Layer => Withheld::LayerOff,
+            HiddenBy::Fill | HiddenBy::RenderMode => continue,
+        };
+        hidden.extend(
+            glyphs
+                .into_iter()
+                .filter(|g| !drawn.contains(&place(g)))
+                .map(|g| (reason, g)),
+        );
+    }
+    Ok(hidden)
+}
+
 impl WithheldGlyph {
-    fn new(source: usize, g: &reader_core::backend::RawGlyph, reason: Withheld) -> Self {
+    fn new(source: usize, g: &RawGlyph, reason: Withheld) -> Self {
         let b = g.quad.bbox();
         Self {
             source: source as u32,
@@ -255,10 +287,12 @@ impl PdfDocument {
             })
             .collect();
         let drawn = content.glyphs.len();
-        let clipped = drawn + content.clipped.len();
+        let (reasons, hidden): (Vec<_>, Vec<_>) = hidden_glyphs(&self.0, page, &content.glyphs)
+            .map_err(failure)?
+            .into_iter()
+            .unzip();
         let mut held = content.glyphs;
-        held.extend(content.clipped);
-        held.extend(content.layer_off);
+        held.extend(hidden);
         let mut withheld = Vec::new();
         let mut sources = Vec::new();
         let mut ink = Vec::new();
@@ -269,12 +303,9 @@ impl PdfDocument {
             if g.text.is_empty() {
                 continue;
             }
-            let reason = if source >= clipped {
-                Some(Withheld::LayerOff)
-            } else if source >= drawn {
-                Some(Withheld::Clipped)
-            } else {
-                g.covered.then_some(Withheld::PaintedOver)
+            let reason = match source.checked_sub(drawn) {
+                Some(at) => Some(reasons[at]),
+                None => g.covered.then_some(Withheld::PaintedOver),
             };
             if let Some(reason) = reason {
                 withheld.push(WithheldGlyph::new(source, g, reason));
