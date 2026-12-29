@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { headOf } from "@/api/lib/chat/text-head";
+import { cutTexts, headOf } from "@/api/lib/chat/text-head";
 
 test("headOf is the longest start of whole characters that fits", async () => {
   await assertProperty(
@@ -21,6 +21,21 @@ test("headOf is the longest start of whole characters that fits", async () => {
           whole += character;
         }
         expect(head).toBe(whole);
+      },
+    ),
+  );
+});
+
+test("cutTexts keeps every place and the start of the texts together", async () => {
+  await assertProperty(
+    "cutTexts keeps every place and the start of the texts together",
+    fc.property(
+      fc.array(fc.string({ unit: "binary", maxLength: 12 }), { maxLength: 8 }),
+      fc.integer({ min: -5, max: 60 }),
+      (texts, max) => {
+        const cut = cutTexts(texts, max);
+        expect(cut).toHaveLength(texts.length);
+        expect(cut.join("")).toBe(headOf(texts.join(""), max));
       },
     ),
   );

@@ -454,16 +454,10 @@ const textReadability = (
 };
 
 /** An OCR page: unreadable without lines, truncated past the text limit. */
-const ocrPageReadability = (
-  lineCount: number,
-  end: number,
-  maxChars: number,
-): DocumentUnitReadability => {
-  if (lineCount === 0) {
-    return "unreadable";
-  }
-  return end > maxChars ? "truncated" : "ocr";
-};
+type OcrPageReadability = Extract<
+  DocumentUnitReadability,
+  "ocr" | "text" | "unreadable"
+>;
 
 type ExtractedTextLength = {
   charCount: number;
@@ -527,14 +521,15 @@ export const composeDocumentStructure = ({
 };
 
 /**
- * The structure an OCR reading gives a scanned PDF: a page with recognized
- * lines is `ocr`, one without is `unreadable`, and a page whose text the
- * projection cut is `truncated`. `pageTextLengths` are each page's full text
+ * The structure an OCR reading gives a PDF: a page with recognized lines is
+ * `ocr`, one where recognition found none is `unreadable`, a page the file
+ * itself gives is `text`, and a page whose text the projection cut is
+ * `truncated`. `pageTextLengths` are each page's full text
  * length, so the cut is found as `assembleDocumentOcrResult` makes it.
  */
 export const ocrDocumentStructure = ({
   format,
-  pageLineCounts,
+  pageReadabilities,
   pageTextLengths,
   pageSeparatorChars,
   maxChars,
@@ -542,7 +537,7 @@ export const ocrDocumentStructure = ({
   textTruncated,
 }: {
   format: string;
-  pageLineCounts: readonly number[];
+  pageReadabilities: readonly OcrPageReadability[];
   pageTextLengths: readonly number[];
   pageSeparatorChars: number;
   maxChars: number;
@@ -550,14 +545,17 @@ export const ocrDocumentStructure = ({
   textTruncated: boolean;
 }): DocumentStructure => {
   let consumed = 0;
-  const units = pageLineCounts.map((lineCount, index) => {
+  const units = pageReadabilities.map((readability, index) => {
     const start = consumed + (index === 0 ? 0 : pageSeparatorChars);
     const end = start + (pageTextLengths[index] ?? 0);
     consumed = end;
     return {
       kind: "page",
       number: index + 1,
-      readability: ocrPageReadability(lineCount, end, maxChars),
+      readability:
+        readability !== "unreadable" && end > maxChars
+          ? "truncated"
+          : readability,
     } as const;
   });
   return {

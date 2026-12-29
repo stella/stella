@@ -1020,6 +1020,23 @@ const CONTRACT_CORPUS = {
           totalCount: 1,
         } satisfies SearchResult);
       },
+      tx: () => ({
+        query: {
+          extractedContent: {
+            findMany: async () => [
+              {
+                entityId: uid(11),
+                entity: { currentVersionId: uid(17) },
+                extractedAt: new Date("2026-01-01"),
+                sourceEntityVersionId: uid(17),
+                unreadPages: [2],
+                unreadPagesExtractedAt: new Date("2026-01-01"),
+                unreadPagesReaderVersion: 1,
+              },
+            ],
+          },
+        },
+      }),
       expectRefPaths: ["hits[].matterId", "hits[].documentId"],
     },
   ],
@@ -1306,6 +1323,7 @@ const CONTRACT_CORPUS = {
             findFirst: async () => ({
               charCount: 0,
               extractedAt: new Date("2026-01-01"),
+              ocrRunId: null,
               sourceEntityVersionId: uid(17),
               sourceFieldId: uid(61),
               sourceFileId: uid(63),

@@ -1121,6 +1121,10 @@ type ExtractedContentRow = {
   sourceFieldId: string | null;
   sourceFileId: string | null;
   sourceSha256Hex: string | null;
+  ocrRunId: string | null;
+  unreadPages: number[] | null;
+  unreadPagesExtractedAt: Date | null;
+  unreadPagesReaderVersion: number | null;
   workspaceId: string;
 };
 
@@ -1229,6 +1233,7 @@ const createExtractedContentRow = ({
   sourceFieldId = null,
   sourceFileId = null,
   sourceSha256Hex = null,
+  unreadPages = null,
 }: {
   charCount?: number;
   encrypted?: EncryptedContent;
@@ -1239,6 +1244,7 @@ const createExtractedContentRow = ({
   sourceFieldId?: string | null;
   sourceFileId?: string | null;
   sourceSha256Hex?: string | null;
+  unreadPages?: number[] | null;
 } = {}): ExtractedContentRow => ({
   charCount,
   ciphertext: encrypted.ciphertext,
@@ -1254,6 +1260,10 @@ const createExtractedContentRow = ({
   sourceFieldId,
   sourceFileId,
   sourceSha256Hex,
+  ocrRunId: null,
+  unreadPages,
+  unreadPagesExtractedAt: new Date("2026-01-02T00:00:00.000Z"),
+  unreadPagesReaderVersion: 1,
   workspaceId,
 });
 
@@ -1330,6 +1340,12 @@ const createScopedDb =
                       sourceFieldId: extractedContentRow.sourceFieldId,
                       sourceFileId: extractedContentRow.sourceFileId,
                       sourceSha256Hex: extractedContentRow.sourceSha256Hex,
+                      ocrRunId: extractedContentRow.ocrRunId,
+                      unreadPages: extractedContentRow.unreadPages,
+                      unreadPagesExtractedAt:
+                        extractedContentRow.unreadPagesExtractedAt,
+                      unreadPagesReaderVersion:
+                        extractedContentRow.unreadPagesReaderVersion,
                     }
                   : null,
                 versions: [{ id: "entity_version_1" }],
@@ -1354,6 +1370,8 @@ const createScopedDb =
                       ...extractedContentRow,
                       entity: {
                         ...extractedContentRow.entity,
+                        currentVersionId:
+                          extractedContentRow.sourceEntityVersionId,
                         workspace: { status: "active" },
                         versions: [
                           {
@@ -3257,6 +3275,7 @@ describe("OpenAI-compatible MCP tools", () => {
       metadata: {
         kind: "document",
         charCount: "Full document text".length,
+        missingText: null,
         source: "stella",
         truncated: false,
         workspaceId: WORKSPACE_ID,
@@ -14361,6 +14380,7 @@ describe("OpenAI-compatible MCP tools", () => {
       entityId: "00000000-0000-4000-8000-0000000e0001",
       kind: "document",
       name: "Share Purchase Agreement",
+      missingText: null,
       text: "Full document text",
       truncated: false,
       nextCursor: null,
@@ -15144,6 +15164,7 @@ describe("OpenAI-compatible MCP tools", () => {
         anonymized: true,
         anonymizedEntityCount: 2,
         charCount: "[PERSON_1] signed the agreement".length,
+        missingText: null,
         source: "stella",
         truncated: false,
         workspaceId: WORKSPACE_ID,
@@ -15186,6 +15207,7 @@ describe("OpenAI-compatible MCP tools", () => {
         anonymized: true,
         anonymizedEntityCount: 1,
         charCount: 0,
+        missingText: null,
         source: "stella",
         truncated: false,
         workspaceId: WORKSPACE_ID,
@@ -15228,6 +15250,7 @@ describe("OpenAI-compatible MCP tools", () => {
         anonymized: true,
         anonymizedEntityCount: 1,
         charCount: "[REDACTED]".length,
+        missingText: null,
         source: "stella",
         truncated: false,
         workspaceId: WORKSPACE_ID,
@@ -16117,6 +16140,137 @@ describe("OpenAI-compatible MCP tools", () => {
         status: "ready",
         updatedAt: nativeIndexedAt.toISOString(),
       },
+    });
+  });
+
+  test("every tool names the pages a stored text lacks, and how their recognition stands", async () => {
+    const documentId = "00000000-0000-4000-8000-0000000e0001";
+    const sha256Hex = "a".repeat(64);
+    const ocrRun = {
+      attemptCount: 1,
+      errorCode: null,
+      finishedAt: null,
+      id: "run_ocr",
+      kind: "ocr",
+      nextAttemptAt: null,
+      sourceFileId: "file_1",
+      sourceSha256Hex: sha256Hex,
+    };
+    const contextWith = (runs: unknown[]) => ({
+      ...createContext({
+        accessibleWorkspaceIds: [WORKSPACE_ID],
+        scopedDb: createScopedDb(
+          [],
+          createExtractedContentRow({
+            sourceEntityVersionId: "entity_version_1",
+            sourceFieldId: "field_1",
+            sourceFileId: "file_1",
+            sourceSha256Hex: sha256Hex,
+            unreadPages: [2, 5, 6, 7],
+          }),
+          [
+            {
+              encrypted: false,
+              fileName: "contract.pdf",
+              id: "file_1",
+              mimeType: "application/pdf",
+              pdfFileId: null,
+              sha256Hex,
+              sizeBytes: 128,
+              type: "file",
+              version: 1,
+            },
+          ],
+          undefined,
+          { runs },
+        ),
+      }),
+      grantedScopes: ["stella:read" as const, "stella:matters_write" as const],
+      request: new Request("https://example.test/mcp/advanced"),
+    });
+
+    for (const { recognition, runs } of [
+      { recognition: { status: "not_started" }, runs: [] },
+      // Closed although the text still lacks pages.
+      {
+        recognition: { status: "not_started" },
+        runs: [{ ...ocrRun, status: "succeeded" }],
+      },
+      {
+        recognition: { status: "pending" },
+        runs: [{ ...ocrRun, status: "queued" }],
+      },
+      {
+        recognition: { status: "failed", retryable: false },
+        runs: [{ ...ocrRun, errorCode: "processing_failed", status: "failed" }],
+      },
+      {
+        recognition: { status: "failed", retryable: true },
+        runs: [
+          {
+            ...ocrRun,
+            errorCode: "processing_failed",
+            nextAttemptAt: new Date("2026-01-03T00:00:00.000Z"),
+            status: "failed",
+          },
+        ],
+      },
+    ]) {
+      const state = await handleMcpToolCall({
+        args: { document_id: documentId },
+        context: contextWith(runs),
+        toolName: "read_document",
+        mode: "advanced",
+      });
+      expect(parseToolPayload(state)).toMatchObject({
+        contentState: {
+          status: "partial",
+          unreadPages: "2, 5-7",
+          recognition:
+            recognition.status === "pending"
+              ? recognition
+              : { ...recognition, remediation: { type: "action" } },
+        },
+      });
+    }
+
+    const names = expect.stringContaining("2, 5-7") as unknown;
+    const content = await handleMcpToolCall({
+      args: { document_id: documentId },
+      context: contextWith([]),
+      toolName: "read_content_across_matters",
+    });
+    expect(parseToolPayload(content)).toMatchObject({
+      missingText: names,
+      text: DEFAULT_EXTRACTED_TEXT,
+    });
+    anonymizeTextFieldsMock.mockResolvedValue(
+      Result.ok({ entityCount: 0, fields: ["Contract", "Text"] }),
+    );
+    for (const mode of ["default", "anonymized"] as const) {
+      const fetched = await handleMcpToolCall({
+        args: { id: documentId },
+        context: contextWith([]),
+        toolName: "fetch",
+        mode,
+      });
+      expect(parseToolPayload(fetched)).toMatchObject({
+        metadata: { missingText: names },
+      });
+    }
+    searchAcrossMattersExecute.mockResolvedValueOnce({
+      hits: [
+        { entityId: documentId, name: "Contract", workspaceId: WORKSPACE_ID },
+      ],
+      totalCount: 1,
+    });
+    const found = await handleMcpToolCall({
+      args: { query: "share purchase" },
+      context: contextWith([]),
+      toolName: "search_across_matters",
+    });
+    expect(parseToolPayload(found)).toMatchObject({
+      hits: [{ documentId, missingText: names }],
     });
   });
 

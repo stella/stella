@@ -17,6 +17,9 @@ import {
   normalizeMimeType,
 } from "@/api/lib/search/extractable-mime-types";
 
+/** Extraction-worker mode that answers a PDF's own text page by page as JSON. */
+export const PDF_PAGES_WORKER_MODE = "pdf-pages";
+
 /** Extraction-worker mode that answers a file's structural reading as JSON. */
 export const DOCUMENT_STRUCTURE_WORKER_MODE = "document-structure";
 

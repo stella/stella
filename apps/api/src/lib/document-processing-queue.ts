@@ -107,7 +107,7 @@ import {
   indexDocumentProjection,
   isCurrentNativeExtractionSource,
   isCurrentOcrSource,
-  isEmptyNativeTextOfRun,
+  isIncompleteTextOfRun,
   isPreservableAutomaticProjection,
   ownsPromotedManualOcrClaim,
   requiresOcrPolicy,
@@ -179,6 +179,7 @@ import {
   deadlineScoutDue,
 } from "@/api/lib/scouts/document-deadline-skip";
 import { documentScoutsEnabled } from "@/api/lib/scouts/document-scout-config";
+import type { extractFileTextResult } from "@/api/lib/search/extract-content";
 import {
   EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
   executeNativeExtraction,
@@ -187,6 +188,12 @@ import {
 } from "@/api/lib/search/process-extraction";
 import { indexEntityProjection } from "@/api/lib/search/projection-repair-queue";
 import { getSearchMaintenance } from "@/api/lib/search/provider";
+import {
+  currentReaderMark,
+  unreadPagesColumns,
+  unreadPagesMarkOf,
+  unreadPagesSelection,
+} from "@/api/lib/search/unread-pages";
 import { dispatchDocumentNaming } from "@/api/lib/uploads/document-naming/dispatch";
 import {
   enqueueDocumentNaming,
@@ -888,6 +895,7 @@ export const persistOcrProjection = async ({
       const projections = await tx
         .select({
           charCount: extractedContent.charCount,
+          ...unreadPagesSelection,
           ocrRunId: extractedContent.ocrRunId,
           sourceEntityVersionId: extractedContent.sourceEntityVersionId,
           sourceFieldId: extractedContent.sourceFieldId,
@@ -924,7 +932,10 @@ export const persistOcrProjection = async ({
       if (
         projection &&
         projection.ocrRunId !== run.id &&
-        !isEmptyNativeTextOfRun(run, projection) &&
+        !isIncompleteTextOfRun(run, {
+          ...projection,
+          unreadPages: unreadPagesMarkOf(projection),
+        }) &&
         isPreservableAutomaticProjection({
           currentEntityVersionId: run.entityVersionId,
           currentWorkspaceId: run.workspaceId,
@@ -936,6 +947,7 @@ export const persistOcrProjection = async ({
       }
     }
 
+    const extractedAt = new Date();
     await tx
       .insert(extractedContent)
       .values({
@@ -953,8 +965,11 @@ export const persistOcrProjection = async ({
         ciphertext,
         iv,
         charCount: textLength,
+        // Recognition has looked at every page the file has no text for.
+        ...unreadPagesColumns(currentReaderMark([])),
+        unreadPagesExtractedAt: extractedAt,
         language: null,
-        extractedAt: new Date(),
+        extractedAt,
       })
       .onConflictDoUpdate({
         target: extractedContent.entityId,
@@ -970,9 +985,11 @@ export const persistOcrProjection = async ({
           ciphertext,
           iv,
           charCount: textLength,
+          ...unreadPagesColumns(currentReaderMark([])),
+          unreadPagesExtractedAt: extractedAt,
           language: null,
           ...UNREAD_CITATIONS,
-          extractedAt: new Date(),
+          extractedAt,
         },
       });
 
@@ -1265,16 +1282,26 @@ const admitOcrRunUnderPolicy = async ({
 
 // The publisher still needs the file for structure and language. Reuse
 // the assigned text for both the streamed and whole-file paths.
-const publishNativeReading = (
-  text: string | null,
-): typeof executeNativeExtraction => {
+const publishNativeReading = ({
+  text,
+  unreadPages,
+}: {
+  text: string | null;
+  unreadPages: readonly number[] | null;
+}): typeof executeNativeExtraction => {
   const extracted = async () => await Promise.resolve(Result.ok(text));
+  const extractText: typeof extractFileTextResult = async (_file, options) => {
+    if (unreadPages !== null) {
+      options.onUnreadPages?.(unreadPages);
+    }
+    return await extracted();
+  };
   return async (input) =>
     await executeNativeExtraction({
       ...input,
       dependencies: {
         ...EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
-        extractText: extracted,
+        extractText,
         extractMailboxText: extracted,
       },
     });
@@ -1311,7 +1338,7 @@ const runNativeExtractionAttempt = async ({
     return;
   }
   if (assignment) {
-    const { text } = await readNativeExtraction({
+    const { text, unreadPages } = await readNativeExtraction({
       fileField: source.content,
       lifecycleSignal: attemptSignal,
       run,
@@ -1324,7 +1351,7 @@ const runNativeExtractionAttempt = async ({
       run,
       generation: assignment.generation,
       claim: claimToken,
-      reading: { kind: "native-extraction", text },
+      reading: { kind: "native-extraction", text, unreadPages },
     });
     return;
   }
@@ -1640,7 +1667,7 @@ export const processDocumentProcessingRun = async (
             database,
             executeExtraction:
               reading?.kind === "native-extraction"
-                ? publishNativeReading(reading.text)
+                ? publishNativeReading(reading)
                 : (dependencies.executeNativeExtraction ??
                   executeNativeExtraction),
             run,

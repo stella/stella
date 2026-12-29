@@ -165,8 +165,8 @@ export type VisiblePdfScan = {
   pages: ReadonlyMap<number, PageReading>;
   /** Each page's text in page order, without what it hides. */
   texts: string[];
-  /** 1-based pages that are a picture without text: only recognition reads them. */
-  scannedPages: number[];
+  /** 1-based pages that draw something but show no text: only recognition reads them. */
+  unreadPages: number[];
 };
 
 type ScanOptions = {
@@ -186,7 +186,7 @@ export const scanVisiblePdf = async (
   const document = opened.value;
   const pages = new Map<number, PageReading>();
   const texts: string[] = [];
-  const scannedPages: number[] = [];
+  const unreadPages: number[] = [];
   try {
     if (document.pageCount > maxPages) {
       return Result.err(
@@ -202,7 +202,7 @@ export const scanVisiblePdf = async (
       if (Result.isError(page)) {
         return Result.err(page.error);
       }
-      const { hidden, visible, isPicture } = page.value;
+      const { hidden, visible } = page.value;
       if (hidden.length > 0) {
         pages.set(index, page.value);
         texts.push(visible.map(({ text }) => text).join("\n"));
@@ -213,8 +213,14 @@ export const scanVisiblePdf = async (
         }
         texts.push(text.value.trim());
       }
-      if (visible.length === 0 && isPicture) {
-        scannedPages.push(index + 1);
+      if (texts[index] === "") {
+        const empty = document.isEmptyPage(index);
+        if (Result.isError(empty)) {
+          return Result.err(empty.error);
+        }
+        if (!empty.value) {
+          unreadPages.push(index + 1);
+        }
       }
     }
     return Result.ok({
@@ -222,7 +228,7 @@ export const scanVisiblePdf = async (
       pageCount: document.pageCount,
       pages,
       texts,
-      scannedPages,
+      unreadPages,
     });
   } finally {
     document.close();
