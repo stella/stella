@@ -132,6 +132,7 @@ const DevicesSection = () => {
 };
 
 const ReviewSection = ({ targetSessionId }: { targetSessionId: string }) => {
+  const t = useTranslations();
   const navigate = securityRoute.useNavigate();
   const { devices } = useSecurityDevices();
   const [outcome, setOutcome] = useState<ReviewOutcome>({
@@ -147,7 +148,9 @@ const ReviewSection = ({ targetSessionId }: { targetSessionId: string }) => {
   });
   return (
     <div
+      aria-label={t("settings.account.security.reviewTitle")}
       className="scroll-mt-4 outline-none"
+      role="group"
       id={SIGN_IN_REVIEW_ID}
       ref={revealSignInReview}
       tabIndex={-1}

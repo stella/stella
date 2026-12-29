@@ -111,7 +111,10 @@ const rowsIn = (state: RowState) =>
           {
             kind: "menu",
             label: "More",
-            items: [{ label: "Rename", onSelect: noop }],
+            items: [
+              { label: "Rename", onSelect: noop },
+              { label: "Move", onSelect: noop },
+            ],
           },
         ]}
         key="item-menu"

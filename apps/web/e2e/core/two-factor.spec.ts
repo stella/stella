@@ -145,19 +145,16 @@ test(
       expect(before.filter(isOther)).toHaveLength(1);
 
       await page.reload({ waitUntil: "commit" });
-      const actions = page.getByRole("button", {
-        name: `More actions: ${OTHER_DEVICE.name}`,
+      const signOut = page.getByRole("button", {
+        name: `Sign out: ${OTHER_DEVICE.name}`,
         exact: true,
       });
-      await actions.click(ready);
-      await page
-        .getByRole("menuitem", { name: "Sign out", exact: true })
-        .click(ready);
+      await signOut.click(ready);
       await expect(page.getByText("Device signed out").first()).toBeVisible(
         ready,
       );
       await expect(
-        actions,
+        signOut,
         "the signed-out device leaves the list",
       ).toHaveCount(0, ready);
       const deviceIds = (devices: typeof before) =>
