@@ -1797,6 +1797,25 @@ describe("desktop recovery", () => {
     }
     const bin = path.join(root, "bin");
     mkdirSync(bin);
+    mkdirSync(path.join(root, "desktop-starts"));
+    writeFileSync(
+      path.join(root, "desktop-starts/assets.py"),
+      readFileSync(new URL("desktop-starts/assets.py", import.meta.url)),
+    );
+    const base = `https://github.com/stella/stella/releases/download/${previous}`;
+    writeFileSync(
+      path.join(root, "feed"),
+      JSON.stringify({
+        version: previous.slice(1),
+        platforms: {
+          "darwin-aarch64": {
+            url: `${base}/Stella-macos-universal.app.tar.gz`,
+          },
+          "windows-x86_64": { url: `${base}/Stella-windows-x64-setup.exe` },
+        },
+      }),
+    );
+    writeFileSync(path.join(root, "retry.sh"), "cat feed\necho\nprintf 200\n");
     writeFileSync(path.join(root, "latest"), previous);
     writeFileSync(
       path.join(root, "latest.json"),
@@ -1847,6 +1866,12 @@ if [[ "$1 $2" == 's3 cp' ]]; then cp latest.json "$TEST_ROOT/updater"; fi
         cwd: root,
         env: {
           ...process.env,
+          RUNNER_TEMP: root,
+          GITHUB_REPOSITORY: "stella/stella",
+          DESKTOP_PAIR: JSON.stringify({
+            previous: { version: previous.slice(1) },
+            candidate: { version: current.slice(1) },
+          }),
           CURRENT_TAG: current,
           PREVIOUS_TAG: previous,
           RELEASE_REF: current,

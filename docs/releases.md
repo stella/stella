@@ -365,7 +365,20 @@ application check stops publication. The previous updater feed and GitHub
 Latest remain in place. The candidate installers are available on the
 versioned release. Web and API deployment proceeds independently.
 
-After a stop, inspect the failed platform job in the desktop release run.
+If installer upload stops partway through, rerun the failed build jobs.
+Each platform reads the live updater feed immediately before upload. A
+partial upload can finish while the feed still serves the previous version.
+If the feed is unavailable, restore it before retrying. Once the feed serves
+the same or a newer desktop version, the build stops. Each channel uses
+its own feed. Only HTTP 404 indicates a first upload. Stable startup checks
+still require a previous signed release. Carry-forward skips the build.
+
+If the feed was already written, use `gh run rerun RUN_ID --failed` to
+finish the remaining steps without rebuilding installers. The stable
+publication step resumes invalidation for an identical version and platform
+map. Otherwise it requires the previous desktop version checked at startup.
+
+If a startup check stops publication, inspect the failed platform job.
 Use the numeric run ID from the Actions URL. Choose one command from a
 checkout of the workflow revision with GitHub CLI access to Actions.
 

@@ -290,6 +290,7 @@ jobs:
             scripts/gh-retry.sh
             scripts/retry.sh
             scripts/desktop-release-step.ts
+            scripts/desktop-starts/assets.py
             scripts/ci/vulkan-sdk.sh
             .github/actions/desktop-windows-build/
             .github/actions/setup-vulkan-sdk/
@@ -300,6 +301,8 @@ jobs:
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/gh-retry.sh" "$RUNNER_TEMP/gh-retry.sh"
           echo "GH_RETRY_SCRIPT=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/release-tooling/scripts/ci" "$RUNNER_TEMP/release-tooling/actions"
+          mkdir -p "$RUNNER_TEMP/release-tooling/scripts/desktop-starts"
+          cp "$GITHUB_WORKSPACE/.gh-retry/scripts/desktop-starts/assets.py" "$RUNNER_TEMP/release-tooling/scripts/desktop-starts/"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/desktop-release-step.ts" "$RUNNER_TEMP/release-tooling/scripts/desktop-release-step.ts"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/retry.sh" "$RUNNER_TEMP/release-tooling/scripts/retry.sh"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/ci/vulkan-sdk.sh" "$RUNNER_TEMP/release-tooling/scripts/ci/vulkan-sdk.sh"
@@ -615,6 +618,13 @@ jobs:
         # ordering so latest.json continues to find them.
         run: bash scripts/rename-desktop-artifacts.sh "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle" "${{ matrix.target }}"
 
+      - name: Check the served desktop version
+        timeout-minutes: 5
+        env:
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+        run: python3 "$RELEASE_TOOLING/scripts/desktop-starts/assets.py" before-upload
+
       - name: Upload installers to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -759,11 +769,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/gh-retry.sh
+            scripts/retry.sh
             scripts/desktop-starts/assets.py
           sparse-checkout-cone-mode: false
 
       - name: Preserve GitHub API tooling across source checkouts
         run: |
+          cp "$GITHUB_WORKSPACE/.gh-retry/scripts/retry.sh" "$RUNNER_TEMP/retry.sh"
           mkdir -p "$RUNNER_TEMP/desktop-starts"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/desktop-starts/assets.py" "$RUNNER_TEMP/desktop-starts/"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/gh-retry.sh" "$RUNNER_TEMP/gh-retry.sh"
@@ -789,7 +801,16 @@ jobs:
           RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
           APP_VERSION: ${{ needs.resolve.outputs.app_version }}
           REPO: ${{ github.repository }}
-        run: bash scripts/build-updater-manifest.sh > latest.json && bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" latest.json --clobber
+          DESKTOP_PAIR: ${{ needs.desktop-pair.outputs.pair }}
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+        run: |
+          bash scripts/build-updater-manifest.sh > latest.json
+          action=$(python3 "$RUNNER_TEMP/desktop-starts/assets.py" before-manifest)
+          if [[ "$action" == publish ]]; then
+            bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" latest.json --clobber
+          elif [[ "$action" != resume ]]; then
+            exit 1
+          fi
 
       # Mirror the manifest to the downloads CDN so the in-app
       # updater (which polls a stable URL on a domain we control)
@@ -819,6 +840,7 @@ jobs:
       - *require_starts
       - name: Mirror latest.json to downloads CDN
         env:
+          DESKTOP_PAIR: ${{ needs.desktop-pair.outputs.pair }}
           BUCKET: ${{ vars.DOWNLOADS_BUCKET }}
           DIST_ID: ${{ vars.DOWNLOADS_DIST_ID }}
           # Empty channel ("") => prod feed at /desktop/prod/.
@@ -828,12 +850,17 @@ jobs:
         run: |
           channel_dir="${CHANNEL:-prod}"
           key="desktop/$channel_dir/latest.json"
-          echo "Publishing to s3://$BUCKET/$key"
-          aws s3 cp --no-progress \
-            --content-type application/json \
-            --cache-control "public, max-age=60, must-revalidate" \
-            latest.json \
-            "s3://$BUCKET/$key"
+          action=$(python3 "$RUNNER_TEMP/desktop-starts/assets.py" before-manifest)
+          if [[ "$action" == publish ]]; then
+            echo "Publishing to s3://$BUCKET/$key"
+            aws s3 cp --no-progress \
+              --content-type application/json \
+              --cache-control "public, max-age=60, must-revalidate" \
+              latest.json \
+              "s3://$BUCKET/$key"
+          elif [[ "$action" != resume ]]; then
+            exit 1
+          fi
           aws cloudfront create-invalidation \
             --distribution-id "$DIST_ID" \
             --paths "/$key" \

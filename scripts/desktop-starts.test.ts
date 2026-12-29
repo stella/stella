@@ -77,7 +77,11 @@ const fixture = () => {
     workflow_run: { id: 42 },
     expired: false,
   });
-  writeFileSync(path.join(cwd, "retry.sh"), "cat feed\n");
+  save("status", 200);
+  writeFileSync(
+    path.join(cwd, "retry.sh"),
+    'set -eu\necho "$@" > request\ncat feed\necho\ncat status\n',
+  );
   writeFileSync(
     path.join(cwd, "gh-retry.sh"),
     `set -eu
@@ -101,6 +105,7 @@ esac
         GITHUB_REPOSITORY: repository,
         GITHUB_RUN_ID: "42",
         GITHUB_OUTPUT: output,
+        CHANNEL: "prod",
         APP_VERSION: "1.2.4",
         RECEIPT_ID: "3",
         ...env,
@@ -110,6 +115,145 @@ esac
     run(["python3", "desktop-starts/assets.py", mode], { DESKTOP_PAIR: pair });
   return { assets, feed, read, release, run, save, output, cwd };
 };
+
+const desktopWorkflow = (): unknown =>
+  Bun.YAML.parse(
+    readFileSync(
+      new URL("../.github/workflows/release-desktop.yml", import.meta.url),
+      "utf-8",
+    ),
+  );
+
+test("a failed platform can finish a partial upload until the feed serves that version", () => {
+  const { assets, feed, release, save } = fixture();
+  const workflow = desktopWorkflow();
+  const steps = workflowJobSteps(workflow, "build");
+  const guard = workflowStepByName(steps, "Check the served desktop version");
+  const upload = workflowStepByName(
+    steps,
+    "Upload installers to GitHub Release",
+  );
+  expect(guard["if"]).toBeUndefined();
+  expect(guard["env"]).toMatchObject({
+    CHANNEL: `\${{ needs.resolve.outputs.channel }}`,
+    APP_VERSION: `\${{ needs.resolve.outputs.app_version }}`,
+  });
+  expect(guard["run"]).toContain('assets.py" before-upload');
+  expect(steps.indexOf(guard)).toBe(steps.indexOf(upload) - 1);
+
+  release("1.2.4", [mac, `${mac}.sig`]);
+  expect(assets("pin").exitCode).not.toBe(0);
+  expect(assets("before-upload").exitCode).toBe(0);
+  release("1.2.4");
+  expect(assets("pin").exitCode).toBe(0);
+  // A failed job may rerun after upload, before the manifest is served.
+  expect(assets("before-upload").exitCode).toBe(0);
+  feed("1.2.4");
+  expect(assets("before-upload").exitCode).not.toBe(0);
+  save("feed", {});
+  expect(assets("before-upload").exitCode).not.toBe(0);
+});
+
+test("carrying the served desktop forward does not run the build upload guard", () => {
+  const steps = workflowJobSteps(desktopWorkflow(), "carry-forward");
+  expect(
+    workflowStepByName(steps, "Copy previous stable desktop assets forward"),
+  ).toBeDefined();
+  expect(JSON.stringify(steps)).not.toContain("before-upload");
+});
+
+test("after a feed write a failed manifest job resumes invalidation only", () => {
+  const { assets, cwd, feed, read, run, save } = fixture();
+  expect(assets("pin").exitCode).toBe(0);
+  const pair = read("desktop-starts.json");
+  feed("1.2.4");
+  writeFileSync(path.join(cwd, "latest.json"), read("feed"));
+  const step = workflowStepByName(
+    workflowJobSteps(desktopWorkflow(), "manifest"),
+    "Mirror latest.json to downloads CDN",
+  );
+  const mirror = () =>
+    run(
+      [
+        "bash",
+        "-ec",
+        `aws() { echo "$*" >> calls; }
+${String(step["run"])}`,
+      ],
+      {
+        RUNNER_TEMP: cwd,
+        BUCKET: "example",
+        DIST_ID: "test",
+        DESKTOP_PAIR: pair,
+      },
+    );
+  feed("1.2.3");
+  expect(assets("before-manifest", pair).stdout.toString().trim()).toBe(
+    "publish",
+  );
+  feed("1.2.2");
+  expect(mirror().exitCode).not.toBe(0);
+  feed("1.2.4");
+  mkdirSync(path.join(cwd, "scripts"));
+  writeFileSync(
+    path.join(cwd, "scripts/build-updater-manifest.sh"),
+    "cat feed\n",
+  );
+  const upload = workflowStepByName(
+    workflowJobSteps(desktopWorkflow(), "manifest"),
+    "Build and upload latest.json",
+  );
+  const result = run(["bash", "-ec", String(upload["run"])], {
+    RUNNER_TEMP: cwd,
+    DESKTOP_PAIR: pair,
+    GH_RETRY_SCRIPT: path.join(cwd, "gh-retry.sh"),
+  });
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  const resumed = mirror();
+  expect(resumed.exitCode, resumed.stderr.toString()).toBe(0);
+  expect(read("calls").trim().split("\n")).toEqual([
+    expect.stringContaining("cloudfront create-invalidation"),
+  ]);
+  save("feed", {
+    ...JSON.parse(read("feed")),
+    platforms: { ...JSON.parse(read("feed")).platforms, extra: {} },
+  });
+  expect(mirror().exitCode).not.toBe(0);
+});
+
+test("only an explicit missing channel or an older desktop version allows upload", () => {
+  const { assets, feed, read, run, save } = fixture();
+  const rc = () =>
+    run(["python3", "desktop-starts/assets.py", "before-upload"], {
+      CHANNEL: "rc",
+      APP_VERSION: "1.2.4-rc.10",
+    });
+  const manifest = () =>
+    run(["python3", "desktop-starts/assets.py", "before-manifest"], {
+      CHANNEL: "rc",
+    });
+  feed("1.2.4-rc.10");
+  save("latest.json", JSON.parse(read("feed")));
+  expect(manifest().stdout.toString().trim()).toBe("resume");
+  feed("1.2.4-rc.11");
+  expect(manifest().exitCode).not.toBe(0);
+  feed("1.2.4-rc.9");
+  expect(manifest().stdout.toString().trim()).toBe("publish");
+  expect(rc().exitCode).toBe(0);
+  expect(read("request").trim()).toEndWith("/desktop/rc/latest.json");
+  for (const version of ["1.2.4-rc.10", "1.2.4-rc.11", "1.2.3"]) {
+    feed(version);
+    expect(rc().exitCode).not.toBe(0);
+  }
+  feed("1.2.10");
+  expect(assets("before-upload").exitCode).not.toBe(0);
+  save("feed", null);
+  expect(rc().exitCode).not.toBe(0);
+  save("status", 500);
+  expect(rc().exitCode).not.toBe(0);
+  save("status", 404);
+  expect(rc().exitCode).toBe(0);
+});
 
 test("a stable desktop upgrade keeps the exact files and run receipt", () => {
   const { assets, read, release, save, feed, cwd } = fixture();

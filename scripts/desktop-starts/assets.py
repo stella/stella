@@ -12,7 +12,7 @@ WINDOWS = "Stella-windows-x64-setup.exe"
 ARM = "Stella-windows-arm64-setup.exe"
 DMG = "Stella-macos-universal.dmg"
 REQUIRED = {MAC, WINDOWS, ARM, DMG, *(name + ".sig" for name in (MAC, WINDOWS, ARM))}
-FEED = "https://downloads.stll.app/desktop/prod/latest.json"
+FEED = "https://downloads.stll.app/desktop/{channel}/latest.json"
 SCRIPTS = Path(__file__).resolve().parent.parent
 
 
@@ -73,25 +73,59 @@ def served_version(feed, repository):
     return version
 
 
-def pin(version):
-    feed = json.loads(
-        subprocess.check_output([
-            "bash",
-            SCRIPTS / "retry.sh",
-            "curl",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--max-time",
-            "25",
-            FEED,
-        ])
-    )
-    previous = served_version(feed, os.environ["GITHUB_REPOSITORY"])
-    if tuple(map(int, previous.split("."))) >= tuple(
-        map(int, stable(version).split("."))
-    ):
+def read_feed(channel):
+    if channel not in ("prod", "rc", "alpha", "beta"):
+        raise ValueError("Unknown desktop channel")
+    response = subprocess.check_output([
+        "bash",
+        SCRIPTS / "retry.sh",
+        "curl",
+        "--silent",
+        "--show-error",
+        "--max-time",
+        "25",
+        "--retry",
+        "2",
+        "--write-out",
+        "\n%{http_code}",
+        FEED.format(channel=channel),
+    ])
+    body, _, status = response.rpartition(b"\n")
+    if status == b"404":
+        return None
+    if status != b"200":
+        raise ValueError("Could not read the desktop feed")
+    feed = json.loads(body)
+    if not isinstance(feed, dict) or not feed.get("platforms"):
+        raise ValueError("Invalid desktop feed")
+    return feed
+
+
+def version_key(version, channel):
+    suffix = "" if channel == "prod" else rf"-{channel}\.([0-9]+)"
+    match = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)" + suffix, version)
+    if not match:
+        raise ValueError("Unexpected desktop version for this channel")
+    return tuple(map(int, match.groups()))
+
+
+def previous_version(version, channel):
+    feed = read_feed(channel)
+    candidate = version_key(version, channel)
+    if feed is None:
+        return None
+    previous = feed["version"]
+    if version_key(previous, channel) >= candidate:
         raise ValueError("Expected an upgrade from the current desktop feed")
+    if channel == "prod":
+        served_version(feed, os.environ["GITHUB_REPOSITORY"])
+    return previous
+
+
+def pin(version):
+    previous = previous_version(version, "prod")
+    if previous is None:
+        raise ValueError("Desktop starts needs the previous stable release")
     pair = {"previous": release(previous), "candidate": release(version)}
     encoded = json.dumps(pair, separators=(",", ":"), sort_keys=True)
     Path("desktop-starts.json").write_text(encoded)
@@ -112,6 +146,27 @@ def verify(pair, version, receipt, run_id):
         or pair["previous"] != release(pair["previous"]["version"])
     ):
         raise ValueError("Desktop release files changed after selection")
+
+
+def check_publication(channel, manifest):
+    feed = read_feed(channel)
+    candidate = version_key(manifest["version"], channel)
+    if channel == "prod":
+        pair = json.loads(os.environ["DESKTOP_PAIR"])
+        if feed is None or manifest["version"] != pair["candidate"]["version"]:
+            raise ValueError("Missing previous feed or unexpected candidate")
+        version = served_version(feed, os.environ["GITHUB_REPOSITORY"])
+        if version == pair["previous"]["version"]:
+            return "publish"
+    else:
+        if feed is None or version_key(feed["version"], channel) < candidate:
+            return "publish"
+        version = feed["version"]
+    # A retry after the feed write needs only the outstanding invalidation.
+    # The generated publication time changes on every attempt.
+    if version == manifest["version"] and feed["platforms"] == manifest["platforms"]:
+        return "resume"
+    raise ValueError("The live desktop feed changed during the startup checks")
 
 
 def download(pair, name):
@@ -140,7 +195,15 @@ def download(pair, name):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "pin":
+    if sys.argv[1] == "before-upload":
+        previous_version(os.environ["APP_VERSION"], os.environ["CHANNEL"])
+    elif sys.argv[1] == "before-manifest":
+        print(
+            check_publication(
+                os.environ["CHANNEL"], json.loads(Path("latest.json").read_text())
+            )
+        )
+    elif sys.argv[1] == "pin":
         pin(os.environ["APP_VERSION"])
     elif sys.argv[1] == "verify":
         version = os.environ["APP_VERSION"]
@@ -157,4 +220,4 @@ if __name__ == "__main__":
             MAC if sys.platform == "darwin" else WINDOWS,
         )
     else:
-        sys.exit("Expected pin, verify or download")
+        sys.exit("Expected before-upload, pin, verify, before-manifest or download")
