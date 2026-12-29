@@ -184,3 +184,26 @@ test("@webkit four short footer choices share a row only when both labels fit", 
   });
   await expect(bar).toHaveAttribute("data-layout", "stack");
 });
+
+test("a separate Delete keeps its own row after an odd number of secondary actions", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${path}?five`);
+  const bar = page
+    .locator("[data-slot=dialog-footer] [data-slot=decision-bar]")
+    .first();
+  await expect(bar).toHaveAttribute("data-layout", "pairs");
+  const actions = bar.getByRole("button");
+  await expect(actions).toHaveText([
+    "Save",
+    "Reset",
+    "Copy",
+    "Cancel",
+    "Delete",
+  ]);
+  const remove = actions.last();
+  expect(await remove.evaluate((button) => button.offsetWidth)).toBe(
+    await bar.evaluate((element) => element.clientWidth),
+  );
+});

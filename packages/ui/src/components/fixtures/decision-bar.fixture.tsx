@@ -24,6 +24,9 @@ const Fixture=()=>{
  {new URLSearchParams(location.search).has("popup")&&<DialogFooter>
  <DecisionBar footer start={<Button variant="outline">Reset</Button>} main={<Button>Apply</Button>} others={[<Popover key="preview"><PopoverTrigger render={<Button variant="outline"/>}>Preview</PopoverTrigger><PopoverPopup><Button variant="ghost">Inside</Button></PopoverPopup></Popover>]}/>
  </DialogFooter>}
+ {new URLSearchParams(location.search).has("five")&&<DialogFooter>
+ <Button variant="destructive">Delete</Button><Button variant="outline">Reset</Button><Button variant="outline">Copy</Button><Button variant="outline">Cancel</Button><Button>Save</Button>
+ </DialogFooter>}
  <form onSubmit={event=>{event.preventDefault();setSaved(true)}}>
  <DecisionBar destructive={<Button type="button" variant="destructive-ghost">{rtl?"حذف":"Delete"}</Button>}
  others={[<Button key="cancel" type="button" variant="outline">{rtl?"إلغاء":"Cancel"}</Button>,extra&&<Button key="later" type="button" variant="ghost">Later</Button>]}

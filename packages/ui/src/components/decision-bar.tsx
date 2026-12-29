@@ -37,6 +37,7 @@ export const DecisionBar = (props: DecisionBarProps) => {
           data-decision={id}
           className={cn(
             "flex w-max max-w-full shrink-0",
+            id === "destructive" && layout === "pairs" && "col-span-2 mt-2",
             (id === "destructive" || id === "start") &&
               (stacked
                 ? "group-data-[layout=stack]/decisions:mt-2"
