@@ -536,6 +536,62 @@ for (const mode of [
   }
 }
 
+const isStanding = (editor: OpenedEditor, operation: FolioAIEditOperation) => {
+  const member = suggestionOf(operation);
+  return (
+    readStanding({ editor: editor(), changes: [[member]], listed: [member] })
+      .size > 0
+  );
+};
+
+for (const mode of [
+  "direct",
+  "tracked-changes",
+] satisfies FolioAIEditApplyMode[]) {
+  for (const replacement of [IN_PLACE, WHOLE]) {
+    test(`a replacement with someone's comment inside it is not only the suggestion (${mode}, ${replacement.type})`, async () => {
+      const editor = await openEditor(await write([TERMS, NOTICE]));
+      const operation = proposeReplacement(editor, replacement);
+      await accept(editor, suggestionOf(operation), mode);
+      expect(isStanding(editor, operation)).toBe(true);
+      const block =
+        snapshotOf(editor).blocks.find(({ text }) => text === LONGER) ??
+        panic("Missing changed terms");
+      const commented = await accept(
+        editor,
+        suggestionOf({
+          type: "commentOnBlock",
+          id: "comment",
+          blockId: block.id,
+          quote: "days",
+          comment: { text: "Is that enough?" },
+        }),
+        mode,
+      );
+      expect(commented.status).toBe("accepted");
+      expect(isStanding(editor, operation)).toBe(false);
+      const reopened = await openEditor(await save(editor));
+      expect(isStanding(reopened, operation)).toBe(false);
+    });
+  }
+
+  test(`a replacement that takes words away or changes nothing is not looked for (${mode})`, async () => {
+    for (const replacement of [
+      { type: "replaceInBlock", find: " Pay by bank transfer.", replace: "" },
+      { type: "replaceInBlock", find: "30 days", replace: "30 days" },
+      { type: "replaceInBlock", find: "", replace: "30 days" },
+      { type: "replaceBlock", text: "" },
+      { type: "replaceBlock", text: TERMS },
+    ] satisfies Replacement[]) {
+      const editor = await openEditor(await write([TERMS, NOTICE]));
+      const operation = proposeReplacement(editor, replacement);
+      expect(isStanding(editor, operation)).toBe(false);
+      await accept(editor, suggestionOf(operation), mode);
+      expect(isStanding(editor, operation)).toBe(false);
+    }
+  });
+}
+
 test("a replacement whose words stand only elsewhere is out of date", async () => {
   const documents: { find: string; replace: string; others: string[] }[] = [
     // The same words in another paragraph.

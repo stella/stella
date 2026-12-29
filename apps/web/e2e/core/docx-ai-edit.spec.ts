@@ -290,13 +290,19 @@ for (const { name, tag, isAnswered, isSaved } of [
     const interrupted = await page.context().newPage();
     const detach = browserErrors.trackPage(interrupted);
     try {
-      const { currentField, entityId, expectParagraph, history, sendEdit } =
-        await openDocxChat({
-          page: interrupted,
-          request,
-          workspace,
-          mode: "manual",
-        });
+      const {
+        currentField,
+        entityId,
+        expectParagraph,
+        history,
+        originalText,
+        sendEdit,
+      } = await openDocxChat({
+        page: interrupted,
+        request,
+        workspace,
+        mode: "manual",
+      });
       const versions = await history();
       const original = await currentField();
       const bytes = await apiDownloadFileField(
@@ -427,25 +433,45 @@ for (const { name, tag, isAnswered, isSaved } of [
           ),
         ).toBeVisible(ready);
         await expect(acceptIn(page)).toBeHidden(ready);
-        const readAccepted = async () =>
-          (
-            await apiGet<SuggestionList>(
-              request,
-              `${suggestionsPath}?status=accepted`,
-            )
-          ).items.map(({ id }) => id);
-        await expect
-          .poll(readAccepted, ready)
-          .toEqual(pending.map(({ id }) => id));
-        expect(await readPending()).toEqual([]);
         await expect(
           page.getByText("The text changed after this suggestion was made."),
         ).toBeHidden();
-        const runs = page.locator(
-          '[data-slot="inspector-dock-pane"] .layout-run-text:visible',
-        );
+        const pane = page.locator('[data-slot="inspector-dock-pane"]');
+        const runs = pane.locator(".layout-run-text:visible");
         const text = (await runs.allTextContents()).join("");
         expect(text.split("revised agreement")).toHaveLength(2);
+        // Until the draft is published, the suggestion belongs to it.
+        await expect.poll(readPending, ready).toEqual(
+          pending.map((suggestion) => ({
+            ...suggestion,
+            appliedMode: "tracked-changes",
+            draftHolder: "self",
+          })),
+        );
+        expect(await history()).toEqual(versions);
+
+        await pane
+          .locator('[data-slot="inspector-panel-header"]')
+          .getByRole("button", { name: "Close", exact: true })
+          .click(ready);
+        await expect.poll(history, ready).toHaveLength(versions.length + 1);
+        expect((await history()).slice(1)).toEqual(versions);
+        const { items: accepted } = await apiGet<SuggestionList>(
+          request,
+          `${suggestionsPath}?status=accepted`,
+        );
+        expect(accepted.map(({ id }) => id)).toEqual(
+          pending.map(({ id }) => id),
+        );
+        expect(await readPending()).toEqual([]);
+        const published = await apiDownloadFileField(
+          request,
+          workspace.id,
+          (await currentField()).id,
+        );
+        expect(plainDocumentText(await readDocumentXml(published))).toBe(
+          originalText.replace("test document", "revised agreement"),
+        );
       }
     } finally {
       detach();

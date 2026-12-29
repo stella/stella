@@ -192,10 +192,17 @@ const isReplacedIn = (
   { document, snapshot: { anchors } }: ReadDocument,
   operation: ReplaceOperation,
 ): boolean => {
-  const from = anchors[operation.blockId]?.from;
-  const paragraph = from === undefined ? null : document.nodeAt(from);
+  const anchor = anchors[operation.blockId];
+  const paragraph = anchor === undefined ? null : document.nodeAt(anchor.from);
   return (
-    paragraph !== null && isReplacementStanding(document, paragraph, operation)
+    anchor !== undefined &&
+    paragraph !== null &&
+    isReplacementStanding({
+      document,
+      paragraph,
+      contentHash: anchor.contentHash,
+      operation,
+    })
   );
 };
 
