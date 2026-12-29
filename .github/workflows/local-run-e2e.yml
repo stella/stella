@@ -118,7 +118,8 @@ jobs:
             librsvg2-dev libxdo-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        timeout-minutes: 8
+        uses: ./.github/actions/setup-rust
         with:
           toolchain: 1.100.1
 
