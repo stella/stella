@@ -256,11 +256,19 @@ fn writer<'a>(
 // Even an emergency single-item restore must respect privacy marks from
 // other items. Full restoration is retried by the original owner.
 fn emergency_formats(snapshot: &Snapshot) -> impl Iterator<Item = &Representation> {
-  snapshot.0.iter().enumerate().flat_map(|(index, formats)| {
-    formats
-      .iter()
-      .filter(move |(kind, _)| index == 0 || privacy_mark(kind))
-  })
+  let mut marks = std::collections::HashSet::new();
+  snapshot
+    .0
+    .iter()
+    .enumerate()
+    .flat_map(|(index, formats)| {
+      formats
+        .iter()
+        .filter(move |(kind, _)| index == 0 || privacy_mark(kind))
+    })
+    .filter(move |(kind, _)| {
+      !privacy_mark(kind) || marks.insert(kind.to_ascii_lowercase())
+    })
 }
 
 fn restore_to(
@@ -359,6 +367,27 @@ pub mod tests {
       Arc::strong_count(&read),
       1,
       "provider still owns the signal"
+    );
+  }
+
+  #[test]
+  fn emergency_copy_keeps_each_privacy_mark_once() {
+    let snapshot = Snapshot(vec![
+      vec![(CONCEALED.into(), vec![1])],
+      vec![
+        (CONCEALED.to_lowercase(), vec![2]),
+        (TRANSIENT.into(), vec![3]),
+      ],
+      vec![(TRANSIENT.into(), vec![4]), (GENERATED.into(), vec![5])],
+    ]);
+    let formats = emergency_formats(&snapshot).cloned().collect::<Vec<_>>();
+    assert_eq!(
+      formats,
+      vec![
+        (CONCEALED.into(), vec![1]),
+        (TRANSIENT.into(), vec![3]),
+        (GENERATED.into(), vec![5]),
+      ]
     );
   }
 

@@ -3,7 +3,7 @@
 //! clipboard generation may restore, even when two dictations have identical text.
 
 use std::{
-  sync::{Arc, OnceLock, mpsc},
+  sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError, mpsc},
   time::{Duration, Instant},
 };
 
@@ -58,6 +58,40 @@ fn next(sent: Instant, read: Option<Instant>, now: Instant, owner: Ownership) ->
     None if now >= sent + READ_TIMEOUT => Next::Unread,
     _ => Next::Wait,
   }
+}
+
+// The engine can finish after a read even when the board is unavailable.
+// Restore independently checks ownership and the settle margin again.
+fn foreground(status: Next, elapsed: Duration, read: bool) -> Next {
+  match status {
+    Next::Wait if elapsed < READ_TIMEOUT => Next::Wait,
+    Next::Wait | Next::Unread if read => Next::Continue,
+    Next::Wait | Next::Unread => Next::Unread,
+    other => other,
+  }
+}
+
+fn capture_guard(lock: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
+  match lock.try_lock() {
+    Ok(guard) => Some(guard),
+    Err(TryLockError::WouldBlock) => None,
+    // This mutex only limits concurrency. There is no shared data to repair.
+    Err(TryLockError::Poisoned(error)) => {
+      lock.clear_poison();
+      Some(error.into_inner())
+    }
+  }
+}
+
+// Retry exactly once, and only across the transition made by our late
+// restore. A copy before or during recapture must still stop publication.
+fn recapture<S>(
+  expected: isize,
+  restored: Option<(isize, isize)>,
+  capture: impl FnOnce() -> Option<(isize, S)>,
+) -> Option<(isize, S)> {
+  let (_, new) = restored.filter(|&(old, _)| old == expected)?;
+  capture().filter(|(count, _)| *count == new)
 }
 
 #[derive(Clone)]
@@ -251,7 +285,7 @@ fn windows_shortcut(
 
 #[cfg(dictation)]
 pub mod delivery {
-  use std::{sync::Mutex, thread};
+  use std::thread;
 
   use pasteboard::{Snapshot, WriteError};
   #[cfg(target_os = "macos")]
@@ -274,6 +308,8 @@ pub mod delivery {
   // clipboard-rs polls twice a second. Allow three turns for a fresh copy.
   const HISTORY_WAIT: Duration = Duration::from_millis(1500);
 
+  // Only generation numbers survive a successful restore.
+  static LAST_RESTORE: Mutex<Option<(isize, isize)>> = Mutex::new(None);
   static PENDING: Mutex<Option<Pending<Arc<Snapshot>>>> = Mutex::new(None);
 
   fn pending() -> std::sync::MutexGuard<'static, Option<Pending<Arc<Snapshot>>>> {
@@ -370,7 +406,11 @@ pub mod delivery {
         let restored = pasteboard::restore(backup.count, &backup.original);
         let count = written(&restored);
         let outcome = match restored {
-          Ok(_) => Attempt::Finished(ClipboardEnd::Restored),
+          Ok(new) => {
+            *LAST_RESTORE.lock().unwrap_or_else(|e| e.into_inner()) =
+              Some((backup.count, new));
+            Attempt::Finished(ClipboardEnd::Restored)
+          }
           Err(WriteError::Replaced) => Attempt::Finished(ClipboardEnd::Replaced),
           Err(WriteError::Cleared(new_count)) => {
             run.cleared(pending().as_mut(), new_count);
@@ -450,7 +490,7 @@ pub mod delivery {
     thread::Builder::new()
       .name("dictation-snapshot".into())
       .spawn(move || {
-        let Ok(_capture) = CAPTURING.try_lock() else {
+        let Some(_capture) = capture_guard(&CAPTURING) else {
           return;
         };
         if Instant::now() >= deadline {
@@ -476,11 +516,10 @@ pub mod delivery {
     app: &AppHandle,
     expected: isize,
     backup: &Arc<Snapshot>,
-    text: String,
+    text: &Arc<String>,
     signal: &Arc<OnceLock<Instant>>,
   ) -> Result<Option<Result<isize, WriteError>>, Failure> {
     let started = Instant::now();
-    let text = Arc::new(text);
     loop {
       let text = text.clone();
       let signal = signal.clone();
@@ -538,7 +577,7 @@ pub mod delivery {
       capture(class)
     };
     guard(app, focus)?;
-    let (mut expected, backup) = match prepared {
+    let (mut expected, mut backup) = match prepared {
       Ok(pair) => pair,
       Err(reason) => return type_instead(reason, method, strokes),
     };
@@ -566,7 +605,20 @@ pub mod delivery {
           guard(app, focus)?;
           type_instead(reason, method, remaining)
         };
-        let Some(published) = publish(app, expected, &backup, text, &signal)? else {
+        let text = Arc::new(text);
+        let mut attempt = publish(app, expected, &backup, &text, &signal)?;
+        if matches!(attempt, Some(Err(WriteError::Replaced))) {
+          let restored = *LAST_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
+          if let Some((count, original)) =
+            recapture(expected, restored, || capture(class).ok())
+          {
+            expected = count;
+            backup = original;
+            guard(app, focus)?;
+            attempt = publish(app, expected, &backup, &text, &signal)?;
+          }
+        }
+        let Some(published) = attempt else {
           return fallback(TypingReason::HistoryBusy, owned.take());
         };
         if written(&published).is_some() {
@@ -630,12 +682,10 @@ pub mod delivery {
           clipboard: ClipboardEnd::Left,
         };
         loop {
-          match run.poll() {
-            Next::Wait if sent.elapsed() < READ_TIMEOUT => thread::sleep(POLL),
+          match foreground(run.poll(), sent.elapsed(), run.signal.get().is_some()) {
+            Next::Wait => thread::sleep(POLL),
             Next::Replaced => return Err(Failure::PasteReplaced),
-            // Unknown ownership also moves to the late waiter. Never
-            // authorize a restore merely because the foreground timed out.
-            Next::Unread | Next::Wait if run.signal.get().is_none() => {
+            Next::Unread => {
               owned = None;
               run.wait_late(app.clone(), 0);
               #[cfg(target_os = "windows")]
@@ -644,7 +694,6 @@ pub mod delivery {
               }
               return Err(Failure::PasteUnread);
             }
-            Next::Wait | Next::Unread => thread::sleep(POLL),
             Next::Continue => break,
           }
         }
@@ -676,6 +725,52 @@ pub mod delivery {
 mod tests {
   use super::*;
   use crate::dictation_format::{Segment, plan};
+
+  #[test]
+  fn read_with_unknown_ownership_finishes_without_authorizing_restore() {
+    let sent = Instant::now();
+    for read in [sent, sent + READ_TIMEOUT] {
+      let status = next(sent, Some(read), sent + READ_TIMEOUT, Ownership::Unknown);
+      assert_eq!(status, Next::Wait);
+      assert_eq!(foreground(status, READ_TIMEOUT, true), Next::Continue);
+    }
+    assert_eq!(foreground(Next::Wait, SETTLE, true), Next::Wait);
+    assert_eq!(foreground(Next::Wait, READ_TIMEOUT, false), Next::Unread);
+    assert_eq!(
+      foreground(Next::Replaced, READ_TIMEOUT, true),
+      Next::Replaced
+    );
+  }
+
+  #[test]
+  fn late_restore_allows_one_recapture_but_never_adopts_an_external_copy() {
+    let restored = Some((7, 8));
+    let capture = || Some((8, "original"));
+    assert_eq!(recapture(7, restored, capture), capture());
+    assert_eq!(recapture(7, restored, || Some((9, "external"))), None);
+    assert_eq!(recapture(7, restored, || None::<(isize, ())>), None);
+    for transition in [None, Some((6, 8))] {
+      assert_eq!(recapture::<()>(7, transition, || panic!("external")), None);
+    }
+  }
+
+  #[test]
+  fn capture_lock_recovers_after_a_worker_panics() {
+    let lock = Mutex::new(());
+    assert!(
+      std::panic::catch_unwind(|| {
+        let _guard = capture_guard(&lock).unwrap();
+        panic!("provider failed");
+      })
+      .is_err()
+    );
+    assert!(lock.is_poisoned());
+    let guard = capture_guard(&lock).unwrap();
+    assert!(!lock.is_poisoned());
+    assert!(capture_guard(&lock).is_none());
+    drop(guard);
+    assert!(capture_guard(&lock).is_some());
+  }
 
   #[test]
   fn unavailable_generation_never_authorizes_restore_even_after_timeout() {
