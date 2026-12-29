@@ -11,6 +11,8 @@ export APP_VARIANT=development EXPO_NO_GIT_STATUS=1 EXPO_NO_TELEMETRY=1
 RETRY_ATTEMPTS=2 bash ../../scripts/retry.sh \
   bunx --bun expo prebuild --platform android --no-install --clean
 cd android
+# The bundle smoke step already exports the app. Manifest checks only need
+# the merged XML, so leave the release JavaScript and DOM bundle out here.
 # A failed SDK download can leave a version directory that Gradle treats as
 # installed. Set it aside on the Linux build runner before Gradle tries again.
 RETRY_ATTEMPTS=2 bash ../../../scripts/retry.sh bash -euc '
@@ -32,7 +34,8 @@ RETRY_ATTEMPTS=2 bash ../../../scripts/retry.sh bash -euc '
   :device-privacy:packageDebugResources \
   :device-privacy:packageReleaseResources \
   :app:processDebugMainManifest \
-  :app:processReleaseMainManifest
+  :app:processReleaseMainManifest \
+  -x :app:createBundleReleaseJsAndAssets
 
 packaged=../modules/keyboard-dictation/android/build/intermediates/packaged_res
 for variant in debug release; do
