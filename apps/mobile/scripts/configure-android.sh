@@ -31,6 +31,15 @@ gradle.taskGraph.whenReady { graph ->
 }
 GRADLE
 
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_JOB:-} == mobile-build ]]; then
+  proof=$(mktemp -d "$RUNNER_TEMP/manifest-check.XXXXXXXX")
+  cat >>"$init_dir/manifest.gradle" <<'GRADLE'
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.each { task -> println("selected " + task.path) }
+}
+GRADLE
+  start=$SECONDS
+fi
 # A failed SDK download can leave a version directory that Gradle treats as
 # installed. Set it aside on the Linux build runner before Gradle tries again.
 RETRY_ATTEMPTS=2 bash ../../../scripts/retry.sh bash -euc '
@@ -103,3 +112,26 @@ for variant in debug release; do
     done
   done
 done
+
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_JOB:-} == mobile-build ]]; then
+  echo "Without bundle $((SECONDS - start)) s"
+  for variant in debug release; do
+    manifest=$(find "app/build/intermediates/merged_manifest/$variant" -name AndroidManifest.xml)
+    mv "$manifest" "$proof/$variant.xml"
+    echo "Without bundle $variant $(sha256sum <"$proof/$variant.xml")"
+  done
+  start=$SECONDS
+  ./gradlew --no-daemon --no-build-cache --console=plain \
+    :keyboard-dictation:packageDebugResources \
+    :keyboard-dictation:packageReleaseResources \
+    :device-privacy:packageDebugResources \
+    :device-privacy:packageReleaseResources \
+    :app:processDebugMainManifest \
+    :app:processReleaseMainManifest 2>&1 | awk '/^> Task / {print $3}'
+  echo "With bundle $((SECONDS - start)) s"
+  for variant in debug release; do
+    manifest=$(find "app/build/intermediates/merged_manifest/$variant" -name AndroidManifest.xml)
+    echo "With bundle $variant $(sha256sum <"$manifest")"
+    cmp -s "$proof/$variant.xml" "$manifest"
+  done
+fi
