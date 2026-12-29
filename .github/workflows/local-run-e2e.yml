@@ -9,10 +9,10 @@ defaults:
 # journal and harness host, the agent engine sidecar from source) and scripted
 # stand-ins for Codex and Claude Code. Not part of ci-result. Pull requests run
 # it when they change what the suite exercises: the agent engine, the desktop
-# runner and its sidecar host, the local run contract, the API's and the chat's
-# local run code, the composer's send controls the suite drives, the
-# stand-in's scripts or the suite itself. This list is the one place that
-# names that surface.
+# runner and its sidecar host, the local run contract, the chat in the API and
+# the web app, the stand-in's scripts or the suite itself. This list is the one
+# place that names that surface; scripts/local-run-e2e-workflow.test.ts fails
+# for a file about chats or local runs that it lacks.
 #
 # core-journeys.yml calls it every night for the full set, which runs in parts:
 # a part only reports, and the verdict there judges their merged reports.
@@ -27,9 +27,20 @@ on:
   pull_request:
     paths:
       - .github/workflows/local-run-e2e.yml
+      - .github/actions/docker-login/**
       - .github/actions/setup-e2e-stack/**
       - .github/actions/setup-playwright/**
+      - .github/actions/setup-rust/**
       - .github/actions/flaky-test-quarantine/**
+      - scripts/retry.sh
+      - scripts/download-run-artifact.sh
+      - scripts/ci-generated-sources.ts
+      - scripts/ci-service-images.ts
+      - scripts/docker-login-action.ts
+      - scripts/flaky-test-quarantine-action.ts
+      - scripts/ci/guard-committed-side-effects.sh
+      - apps/api/scripts/seed-e2e-feature-access.ts
+      - apps/api/scripts/grant-seeded-organization-features.ts
       - apps/web/e2e/local-run/**
       - apps/web/e2e/playwright.local-run.config.ts
       - apps/web/e2e/helpers/**
@@ -42,31 +53,36 @@ on:
       - apps/desktop/src-tauri/src/desktop_runner/**
       - apps/desktop/src-tauri/src/harness_sidecar/**
       - apps/desktop/src-tauri/src/runner_protocol.rs
-      - packages/api-contract/src/chat-run-target*.ts
-      - packages/api-contract/src/chat-local-run*.ts
-      - packages/api-contract/src/desktop-runner*.ts
-      - apps/api/src/handlers/chat/local-run*.ts
-      - apps/api/src/handlers/chat/turns/**
-      - apps/api/src/lib/chat/local-run*.ts
-      - apps/api/src/lib/chat/run-target.ts
-      - apps/api/src/lib/desktop-runner/**
-      - apps/web/src/components/chat/chat-run-target-menu*
-      - apps/web/src/components/chat/chat-model-selector.tsx
-      - apps/web/src/components/chat-input-surface.tsx
-      - apps/web/src/components/chat/chat-composer-action-button.tsx
-      - apps/web/src/components/chat/chat-send-gate.tsx
-      - apps/web/src/components/chat/chat-prompt-improve-button.tsx
-      - apps/web/src/components/chat/chat-local-run-*
-      - apps/web/src/components/chat/local-run-*
-      - apps/web/src/components/chat/local-files-undo*
-      - apps/web/src/components/chat/use-effective-run-target.ts
-      - apps/web/src/features/chat/chat-local-run-*
-      - apps/web/src/features/chat/desktop-launch*
-      - apps/web/src/features/chat/use-desktop-launch.ts
-      - apps/web/src/features/chat/local-run-*
-      - apps/web/src/features/chat/run-on-preference-store.ts
+      # The packages, the API and the web app, by name: whatever is about chats
+      # or local runs.
+      - packages/*chat*/src/**
+      - packages/api-contract/src/**/*chat*
+      - packages/api-contract/src/**/*local-run*
+      - packages/api-contract/src/**/*desktop-runner*
+      - apps/api/src/**/*chat*
+      - apps/api/src/**/*chat*/**
+      - apps/api/src/**/*local-run*
+      - apps/api/src/**/*local-run*/**
+      - apps/api/src/**/*desktop-runner*
+      - apps/api/src/**/*desktop-runner*/**
+      - apps/web/src/**/*chat*
+      - apps/web/src/**/*chat*/**
+      - apps/web/src/**/*local-run*
+      # Nothing the suite runs.
+      - "!apps/*/src/**/*.test.ts"
+      - "!apps/*/src/**/*.test.tsx"
+      - "!apps/*/src/**/*.tear.ts"
+      - "!packages/*/src/**/*.test.ts"
+      - "!packages/*/src/**/*.tear.ts"
+      - "!apps/*/src/**/*fixture*"
+      - "!apps/*/src/**/*fixture*/**"
+      - "!packages/*/src/**/*fixture*"
+      - "!packages/*/src/**/*fixture*/**"
+      - "!apps/api/src/mcp/generated/**"
   push:
     branches: [main]
+  # Proves a repair on its branch before it merges.
+  workflow_dispatch:
 
 env:
   GIT_CONFIG_COUNT: "3"
