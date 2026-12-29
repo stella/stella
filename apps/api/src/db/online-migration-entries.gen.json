@@ -3719,7 +3719,7 @@
   },
   {
     "id": "repairs-invoice-number-duplicates",
-    "lifecycle": "finalized",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

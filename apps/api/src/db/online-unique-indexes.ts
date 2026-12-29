@@ -485,7 +485,7 @@ export type ExecutableOnlineUniqueIndex = OnlineIndexDeclaration &
  */
 export const INVOICE_SELLER_NUMBER_UNIQUE_INDEXES = [
   {
-    introducedBy: "20261228060000_invoice_number_unique",
+    introducedBy: "20261229025040_invoice_number_unique",
     createSql:
       'CREATE UNIQUE INDEX CONCURRENTLY "invoices_seller_number_uidx" ON public."invoices" USING btree ("organization_id", "seller_profile_id", "document_type", (stella_invoice_number_key("invoice_number") COLLATE "C")) WHERE "invoice_number" IS NOT NULL AND "seller_profile_id" IS NOT NULL AND NOT "number_duplicate" AND ("status" <> \'draft\' OR "finalized_at" IS NOT NULL)',
     definitionBody:

@@ -8,7 +8,7 @@ import { INVOICE_SELLER_NUMBER_UNIQUE_INDEXES } from "../online-unique-indexes";
 // the repair has read the rows again.
 export default {
   id: "indexes-invoices-seller-number-uidx",
-  introducedBy: "20261228060000_invoice_number_unique",
+  introducedBy: "20261229025040_invoice_number_unique",
   lifecycle: "pending",
   type: "indexes",
   requiredRepair: "repairs_invoice_number_duplicates",
