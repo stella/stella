@@ -2,6 +2,9 @@
 // its lower edge, the corner notices otherwise use, so notices move to the top
 // and the dialog gives them the room they take there.
 
+import { useLayoutSyncEffect } from "../effects/effects";
+import { useScreenHeight } from "../hooks/use-screen-height";
+import { setDialogOpen } from "./dialog-stack";
 import { requireDialogName } from "./require-dialog-name";
 import {
   fadeScrollBlock,
@@ -14,7 +17,7 @@ import {
  * its inset included: notices stay above it, dialogs below. Unset without
  * notices.
  */
-export const NOTICE_ROOM_VAR = "--stella-notice-room";
+const NOTICE_ROOM_VAR = "--stella-notice-room";
 
 // The gap above and below the notices, their `--toast-inset` beside a dialog.
 const NOTICE_GAP = "1rem";
@@ -33,7 +36,7 @@ type NoticeRoomOptions = {
  * what a dialog's title and buttons take (`--stella-dialog-floor`). 4rem, one
  * line of a notice, always stays, also on a screen too low for both.
  */
-export const noticeRoom = ({ height, count, screen }: NoticeRoomOptions) => {
+const noticeRoom = ({ height, count, screen }: NoticeRoomOptions) => {
   const usable = `${String(screen)}px - var(--safe-area-top) - var(--safe-area-bottom)`;
   const wanted = `${String(height)}px + ${String(count - 1)} * 0.75rem + 2 * ${NOTICE_GAP}`;
   return `calc(var(--safe-area-top) + max(4rem, min(${wanted}, (${usable}) * 0.4, ${usable} - var(--stella-dialog-floor))))`;
@@ -43,7 +46,7 @@ export const noticeRoom = ({ height, count, screen }: NoticeRoomOptions) => {
  * The stack ends above the line and scrolls inside, folded or spread out. A
  * notice scrolled to stands clear of the fade at either end.
  */
-export const NOTICE_STACK_CLASS_NAME = `${SCROLL_BLOCK_FADE_CLASS} scroll-py-6 h-[calc(var(--stella-notice-room,40dvh)-var(--safe-area-top)-2*var(--toast-inset))] scrollbar-subtle overflow-x-hidden overflow-y-auto overscroll-contain`;
+const NOTICE_STACK_CLASS_NAME = `${SCROLL_BLOCK_FADE_CLASS} scroll-py-6 h-[calc(var(--stella-notice-room,40dvh)-var(--safe-area-top)-2*var(--toast-inset))] scrollbar-subtle overflow-x-hidden overflow-y-auto overscroll-contain`;
 
 /**
  * A centred dialog keeps its place while its own share of the free space above
@@ -75,7 +78,7 @@ export const NOTICE_ROOM_CORNER_CLASS_NAME =
  * keyboard reaches. Focus spreads the stack out, so the notice is followed to
  * its place rather than scrolled to once.
  */
-export const noticeStackRef = (stack: HTMLElement | null) => {
+const noticeStackRef = (stack: HTMLElement | null) => {
   if (stack === null) {
     return undefined;
   }
@@ -103,24 +106,35 @@ export const noticeStackRef = (stack: HTMLElement | null) => {
     cancelAnimationFrame(frame);
     stack.removeEventListener("focusin", onFocus);
     stopFade?.();
+    stack.style.removeProperty("--scroll-fade-top");
+    stack.style.removeProperty("--scroll-fade-bottom");
   };
 };
 
-const openViewports = new Set<HTMLElement>();
-const listeners = new Set<() => void>();
-
-const setOpen = (viewport: HTMLElement, open: boolean) => {
-  if (openViewports.has(viewport) === open) {
-    return;
-  }
-  if (open) {
-    openViewports.add(viewport);
-  } else {
-    openViewports.delete(viewport);
-  }
-  for (const listener of listeners) {
-    listener();
-  }
+const DialogNoticeRoom = ({
+  shown,
+}: {
+  shown: readonly { height?: number | undefined }[];
+}) => {
+  const screen = useScreenHeight();
+  const room = noticeRoom({
+    count: shown.length,
+    height: shown.reduce((sum, { height }) => sum + (height ?? 0), 0),
+    screen,
+  });
+  useLayoutSyncEffect(() => {
+    const { style } = document.documentElement;
+    style.setProperty(NOTICE_ROOM_VAR, room);
+    return () => {
+      style.removeProperty(NOTICE_ROOM_VAR);
+    };
+  }, [room]);
+  return null;
+};
+export const dialogNotices = {
+  Room: DialogNoticeRoom,
+  className: NOTICE_STACK_CLASS_NAME,
+  ref: noticeStackRef,
 };
 
 /**
@@ -133,25 +147,15 @@ export const dialogViewportRef = (viewport: HTMLElement | null) => {
   if (viewport === null) {
     return undefined;
   }
+  const target = { notices: dialogNotices };
   const read = () => {
-    setOpen(viewport, "open" in viewport.dataset);
+    setDialogOpen(target, "open" in viewport.dataset);
   };
   read();
   const observer = new MutationObserver(read);
   observer.observe(viewport, { attributeFilter: ["data-open"] });
   return () => {
     observer.disconnect();
-    setOpen(viewport, false);
+    setDialogOpen(target, false);
   };
 };
-
-export const subscribeDialogOpen = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
-
-export const readDialogOpen = () => openViewports.size > 0;
-
-export const readServerDialogOpen = () => false;
