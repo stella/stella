@@ -14,25 +14,51 @@ import {
 describe("stackShutdownReason", () => {
   test("keeps a stack whose checkout exists and whose owner lives or is unnamed", () => {
     expect(
-      stackShutdownReason({ checkoutExists: true, ownerAlive: true }),
+      stackShutdownReason({
+        checkoutExists: true,
+        ownerAlive: true,
+        unused: false,
+      }),
     ).toBeNull();
     expect(
-      stackShutdownReason({ checkoutExists: true, ownerAlive: null }),
+      stackShutdownReason({
+        checkoutExists: true,
+        ownerAlive: null,
+        unused: false,
+      }),
     ).toBeNull();
   });
 
   test("stops a stack whose owner is gone", () => {
     expect(
-      stackShutdownReason({ checkoutExists: true, ownerAlive: false }),
+      stackShutdownReason({
+        checkoutExists: true,
+        ownerAlive: false,
+        unused: false,
+      }),
     ).toBe("owner-exited");
   });
 
   test("stops a stack whose checkout was removed, whatever its owner does", () => {
     for (const ownerAlive of [true, false, null]) {
-      expect(stackShutdownReason({ checkoutExists: false, ownerAlive })).toBe(
-        "checkout-removed",
-      );
+      expect(
+        stackShutdownReason({
+          checkoutExists: false,
+          ownerAlive,
+          unused: false,
+        }),
+      ).toBe("checkout-removed");
     }
+  });
+
+  test("stops an unused stack", () => {
+    expect(
+      stackShutdownReason({
+        checkoutExists: true,
+        ownerAlive: null,
+        unused: true,
+      }),
+    ).toBe("unused");
   });
 });
 

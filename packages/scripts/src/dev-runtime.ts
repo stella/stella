@@ -43,23 +43,31 @@ export type DevRuntime = {
 
 export const DEV_OWNER_PID_ENV = "STELLA_DEV_OWNER_PID";
 
-export type StackShutdownReason = "owner-exited" | "checkout-removed";
+export type StackShutdownReason =
+  "owner-exited" | "checkout-removed" | "unused";
 
 type StackShutdownReasonOptions = {
   checkoutExists: boolean;
   ownerAlive: boolean | null;
+  /** Idle for longer than the limit. */
+  unused: boolean;
 };
 
 // A stack must not outlive what it serves: the process that asked for it
-// (`ownerAlive` is null when none was named) or the checkout holding its state.
+// (`ownerAlive` is null when none was named), the checkout holding its state,
+// or its use.
 export const stackShutdownReason = ({
   checkoutExists,
   ownerAlive,
+  unused,
 }: StackShutdownReasonOptions): StackShutdownReason | null => {
   if (!checkoutExists) {
     return "checkout-removed";
   }
-  return ownerAlive === false ? "owner-exited" : null;
+  if (ownerAlive === false) {
+    return "owner-exited";
+  }
+  return unused ? "unused" : null;
 };
 
 // EPERM means the process exists but belongs to someone else.

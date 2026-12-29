@@ -1456,6 +1456,24 @@ describe("dev env factories", () => {
     ]);
   });
 
+  test("only a stack that stops when unused counts its use", () => {
+    const rootDir = createTempDir();
+    const counting = (stopsUnused: boolean) =>
+      buildPersistentSteps({
+        infraOffset: 0,
+        infraPorts: infraPortsForOffset(0),
+        mode: "dev",
+        ports: portsForOffset(0),
+        rootDir,
+        seeded: true,
+        stopsUnused,
+      })
+        .primary.filter((step) => step.env?.["STELLA_DEV_USE_ROOT"] === rootDir)
+        .map((step) => step.label);
+    expect(counting(true)).toEqual(["API server", "Web server"]);
+    expect(counting(false)).toEqual([]);
+  });
+
   test("seeded stacks disable scheduled writes while normal dev keeps schedules enabled", () => {
     const rootDir = createTempDir();
     mkdirSync(path.resolve(rootDir, "apps/api"), { recursive: true });

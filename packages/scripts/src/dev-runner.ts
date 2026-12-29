@@ -59,6 +59,11 @@ import {
   stackShutdownReason,
   writeDevRuntime,
 } from "./dev-runtime";
+import {
+  STACK_USE_ROOT_ENV,
+  stackStopsUnused,
+  watchStackUse,
+} from "./dev-stack-use";
 import { formatErrorChain } from "./error-chain";
 import { LOCAL_DATABASE_GATE_ENV } from "./local-database-gate";
 
@@ -2024,6 +2029,7 @@ const buildApiScriptStep = ({
 // file then fails the API's startup check instead of serving another corpus.
 const SEEDED_STACK_LEGAL_SEARCH_PROVIDER = "pg-fts";
 
+const STACK_USE_PRELOAD = "./src/dev/register-stack-use.ts";
 const SEEDED_ORGANIZATION_GRANTS_PRELOAD =
   "./scripts/grant-seeded-organization-features.ts";
 
@@ -2098,6 +2104,9 @@ export const buildStackScriptStep = ({
     },
   });
 
+const hasBothServers = (mode: DevMode) =>
+  modeIncludesApi(mode) && modeIncludesWeb(mode);
+
 export const buildPersistentSteps = ({
   infraOffset,
   infraPorts,
@@ -2105,6 +2114,7 @@ export const buildPersistentSteps = ({
   ports,
   rootDir,
   seeded,
+  stopsUnused = false,
 }: {
   infraOffset: number;
   infraPorts: InfraPorts;
@@ -2113,6 +2123,8 @@ export const buildPersistentSteps = ({
   rootDir: string;
   /** Whether this run seeds the stack (`--seed`). */
   seeded: boolean;
+  /** Whether the servers count their use, so an unused stack can stop. */
+  stopsUnused?: boolean;
 }): PersistentSteps => {
   const webBaseEnv = stripAppEnvKeys({
     baseEnv: process.env,
@@ -2152,6 +2164,8 @@ export const buildPersistentSteps = ({
       ports,
     }),
   };
+  const useEnv = stopsUnused ? { [STACK_USE_ROOT_ENV]: rootDir } : {};
+  const usePreloadArgs = stopsUnused ? ["--preload", STACK_USE_PRELOAD] : [];
   const primary: Step[] = [];
   const secondary: Step[] = [];
   // bun --watch holds a descriptor per imported file and directory, node_modules
@@ -2173,11 +2187,12 @@ export const buildPersistentSteps = ({
         "--preload",
         "./src/dev/register-mock-ai.ts",
         ...seededGrantArgs,
+        ...usePreloadArgs,
         ...watchArgs,
         "src/server.ts",
       ],
       cwd: path.resolve(rootDir, "apps/api"),
-      env: apiEnv,
+      env: { ...apiEnv, ...useEnv },
       label: "API server",
     });
   }
@@ -2196,7 +2211,7 @@ export const buildPersistentSteps = ({
         "--strictPort",
       ],
       cwd: path.resolve(rootDir, "apps/web"),
-      env: webEnv,
+      env: { ...webEnv, ...useEnv },
       label: "Web server",
     });
   }
@@ -2669,6 +2684,8 @@ const main = async () => {
     skipDbPush: parsedArgs.skipDbPush,
     skipInstall: parsedArgs.skipInstall,
   });
+  // Only a stack with both servers can tell whether it is used.
+  const stopsUnused = stackStopsUnused(process.env, hasBothServers(mode));
   const persistentSteps = buildPersistentSteps({
     infraOffset,
     infraPorts,
@@ -2676,6 +2693,7 @@ const main = async () => {
     ports,
     rootDir: gitContext.currentRoot,
     seeded: parsedArgs.seed,
+    stopsUnused,
   });
   const readinessChecks = buildReadinessChecks({
     mode,
@@ -2716,10 +2734,16 @@ const main = async () => {
   }
 
   const ownerPid = parseOwnerPid(process.env[DEV_OWNER_PID_ENV]);
+  const isUnused = watchStackUse({
+    maxStepMs: 2 * OWNER_POLL_INTERVAL_MS,
+    rootDir: gitContext.currentRoot,
+    stopsUnused,
+  });
   const ownerWatch = setInterval(() => {
     const reason = stackShutdownReason({
       checkoutExists: existsSync(gitContext.currentRoot),
       ownerAlive: ownerPid === null ? null : isPidAlive(ownerPid),
+      unused: isUnused(),
     });
     if (reason === null || isShuttingDown) {
       return;
