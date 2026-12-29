@@ -21,6 +21,11 @@ minimumReleaseAgeExcludes = [
   # A "cargo:<crate>" entry exempts a crates.io crate in a tracked Cargo.lock
   # from scripts/check-lockfile-release-ages.ts on the same terms; Bun never
   # matches it, as npm names cannot contain a colon.
+  # Darkline 1.8.4, compiled from the commit pinned in
+  # packages/pdf-engine/prepare-upstream.sh. Its crates are not on crates.io;
+  # their crates.io dependencies stay under the quarantine.
+  "cargo:reader-core", # quarantine-expires: 2027-01-03T04:01:06.000Z
+  "cargo:reader-ops", # quarantine-expires: 2027-01-03T04:01:06.000Z
   # First-party @stll packages are on public npm (open source). They share a
   # release cadence and would otherwise be blocked on every publish cycle.
   # Permanent exclusions record their original introduction for auditability.

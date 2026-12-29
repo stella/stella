@@ -13,12 +13,13 @@ Run `bash packages/pdf-engine/build.sh` and
 toolchain at the top. With `--check`, the scripts verify source and artifact
 checksums without downloading or compiling anything.
 
-The editor patch exposes Darkline's existing SetPages implementation as a
-function. Dispatching through the complete operation enum would link unrelated
-operations into the browser worker. On upgrades, compare the function with
-the upstream operation and test duplicate pages, inherited boxes, rotations,
-and cleaned scans. The Wasm patch also omits native form submission and the
-unused JPEG recompression and greyscale conversion operations.
+The editor assembles pages with Darkline's `EditDoc::set_pages`. Dispatching
+through the complete operation enum would link unrelated operations into the
+browser worker, so `editor/pages.patch` makes the stamp, text layer and
+metadata helpers public instead. Both bindings turn off the default features
+of `reader-ops`, which leaves out native form submission and JPEG
+recompression. On upgrades, test duplicate pages, inherited boxes, rotations,
+and cleaned scans.
 
 The OCR worker uses Darkline’s invisible text layer after checking for
 existing text, encryption and signatures. The patch exposes the upstream
@@ -46,6 +47,10 @@ On the original file a unique quote can move with the text. Ambiguous
 references remain unplaced. Verification ranges use the stored page text
 for the same check.
 
+The clipped and switched-off text a page holds comes from
+`Document::hidden_text`. `without-text.patch` adds a render without text, which
+the check for letters a page does not show compares with the full one.
+
 Court readers use Darkline's styled page API. Each Unicode scalar has six
 numbers giving font, size and PDF box (x, y, width,
 height). The attachment check for court documents covers every file type
@@ -57,9 +62,8 @@ ISDOC attachment, output intent and XMP. Validate both layouts with and
 without attachments using veraPDF's PDF/A-3b profile.
 
 Marked downloads append Darkline text markup and verify the
-original byte prefix. The Wasm patch omits free-text box layout and font
-embedding for annotations. Highlight, underline, squiggle and strikeout
-appearances still use the upstream writer. For signed documents, the
+original byte prefix. Highlight, underline, squiggle and strikeout
+appearances use the upstream writer. For signed documents, the
 editor checks certification and field locks before appending annotations.
 
 The signing binding uses Darkline’s byte-range reservation for an external
