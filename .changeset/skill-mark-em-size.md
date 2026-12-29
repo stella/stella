@@ -2,4 +2,4 @@
 "@stll/ui": minor
 ---
 
-`SkillMark` accepts `size="em"` to scale its tile and glyph from surrounding text.
+`SkillMark` and `Avatar` (including `ReviewAuthorAvatar`) accept `size="em"` to scale from surrounding text without fixed pixel or font sizes.

@@ -534,7 +534,12 @@ test("a history row's context chips keep their height and never overlap on a pho
 
 const INLINE_SCALE_DIRECTIONS = ["ltr", "rtl"] as const;
 const INLINE_SCALE_ROWS = ["question", "bubble", "body"] as const;
-const INLINE_SCALE_SAMPLES = ["skill", "plain-pill", "pasted"] as const;
+const INLINE_SCALE_SAMPLES = [
+  "skill",
+  "plain-pill",
+  "interactive-pill",
+  "pasted",
+] as const;
 const BASELINE_TOLERANCE_PX = 1;
 
 test("in-text chips match surrounding font, baseline, line height and diacritic clearance in LTR and RTL", async ({

@@ -27,6 +27,7 @@ const {
   CHIP_WRAP_HEIGHT_CLASS,
 } = await import("@/components/chip-scale");
 const { AnonymizedSpan } = await import("@/components/chat/anonymized-span");
+const { UserIdentityAvatar } = await import("@/components/user-avatar");
 const en = (await import("@/i18n/langs/en.json")).default;
 
 afterEach(cleanup);
@@ -42,6 +43,7 @@ const draft = {
 
 const CASE_NUMBER = "28 Co 91/2025";
 const SKILL_LABEL = "Analyse a statute";
+const PERSON_NAME = "Eva Novotná";
 const LONG_ADDRESS =
   "Václavské náměstí 846/1, Nové Město, 110 00 Praha 1, Česká republika";
 const QUOTE =
@@ -169,6 +171,21 @@ const TEXT_CHIP_KINDS = {
       {SKILL_LABEL}
     </InlinePill>
   ),
+  "person reference with photo in text": (
+    <InlinePill
+      leadingIcon={
+        <UserIdentityAvatar
+          className={CHIP_TILE_CLASS.text}
+          image="https://example.test/eva.png"
+          name={PERSON_NAME}
+          size="em"
+        />
+      }
+      truncate
+    >
+      {PERSON_NAME}
+    </InlinePill>
+  ),
   "anonymized span in text": (
     <AnonymizedSpan ph="[ADDRESS_1]">{LONG_ADDRESS}</AnonymizedSpan>
   ),
@@ -205,6 +222,7 @@ const ROW_SCALE_CLASSES = new Set([
   ...CHIP_ICON_CLASS.row.split(" "),
   ...CHIP_TILE_CLASS.row.split(" "),
   ...CHIP_ATTACHMENT_ACTION_CLASS.row.split(" "),
+  "size-full",
   "text-xs",
 ]);
 
@@ -214,6 +232,7 @@ const TEXT_SCALE_CLASSES = new Set([
   ...CHIP_ICON_CLASS.text.split(" "),
   ...CHIP_TILE_CLASS.text.split(" "),
   ...CHIP_ATTACHMENT_ACTION_CLASS.text.split(" "),
+  "size-full",
 ]);
 
 const renderChip = (chip: ReactNode) =>

@@ -294,6 +294,7 @@ const ReferenceGlyphIcon = ({
           deleted={glyph.deleted}
           image={glyph.image}
           name={glyph.name}
+          size={size === "text" ? "em" : undefined}
         />
       );
     default:

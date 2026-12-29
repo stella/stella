@@ -11,6 +11,7 @@ import { cn } from "@stll/ui/utils";
 import {
   CHIP_ATTACHMENT_ACTION_CLASS,
   CHIP_ATTACHMENT_CLASS,
+  CHIP_ATTACHMENT_TITLE_MAX_WIDTH_CLASS,
   CHIP_ICON_CLASS,
   CHIP_LINE_CLEARANCE_CLASS,
   CHIP_TOUCH_TARGET_CLASS,
@@ -54,8 +55,6 @@ type AttachmentChipProps = {
 
 // Every Button draws the shared coarse-pointer touch reach itself; a link
 // title takes it from CHIP_TOUCH_TARGET_CLASS.
-const TITLE_LABEL_CLASS = "block max-w-40 min-w-0";
-
 const OPEN_NONE: AttachmentChipOpen = { type: "none" };
 const NO_ACTIONS: readonly AttachmentChipAction[] = [];
 
@@ -83,7 +82,15 @@ export const StoredFileLink = ({
 // The title is the tooltip's trigger: Base UI keeps the element's own
 // children, so the label sits inside the button or link it names. A plain
 // Button draws no box, so the title keeps the chip scale's height.
-const titleElement = (open: AttachmentChipOpen, title: string) => {
+const titleElement = (
+  open: AttachmentChipOpen,
+  title: string,
+  size: ChipScale,
+) => {
+  const titleLabelClass = cn(
+    "block min-w-0",
+    CHIP_ATTACHMENT_TITLE_MAX_WIDTH_CLASS[size],
+  );
   const label = (
     <TruncatedText hint={false} render={<bdi />}>
       {title}
@@ -97,14 +104,15 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
           dir="auto"
           variant="plain"
         >
-          <span className={TITLE_LABEL_CLASS}>{label}</span>
+          <span className={titleLabelClass}>{label}</span>
         </Button>
       );
     case "link":
       return (
         <StoredFileLink
           className={cn(
-            "focus-visible:outline-ring max-w-40 min-w-4 rounded-sm text-start hover:underline focus-visible:outline-2",
+            "focus-visible:outline-ring min-w-4 rounded-sm text-start hover:underline focus-visible:outline-2",
+            CHIP_ATTACHMENT_TITLE_MAX_WIDTH_CLASS[size],
             CHIP_TOUCH_TARGET_CLASS,
           )}
           dir="auto"
@@ -121,7 +129,7 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
           onClick={open.onClick}
           variant="plain"
         >
-          <span className={cn(TITLE_LABEL_CLASS, "hover:underline")}>
+          <span className={cn(titleLabelClass, "hover:underline")}>
             {label}
           </span>
         </Button>
@@ -158,7 +166,7 @@ export const AttachmentChip = ({
   >
     {icon({ className: cn(CHIP_ICON_CLASS[size], "text-muted-foreground") })}
     <Tooltip>
-      <TooltipTrigger render={titleElement(open, title)} />
+      <TooltipTrigger render={titleElement(open, title, size)} />
       <TooltipPopup>
         <bdi>{title}</bdi>
       </TooltipPopup>

@@ -4,9 +4,10 @@
  * line box so descenders and capital diacritics (g, y, Ř, Ě, Arabic) are never
  * clipped by `overflow: hidden` truncation.
  *
- * Single-line `inline-flex` chips carry a zero-width `::before` strut with
- * `align-self: baseline` so the flex container's synthesized baseline matches
- * the label's baseline even with a leading SVG icon or `overflow: hidden`. */
+ * Single-line `inline-flex` chips carry a zero-width `::before` strut as their
+ * first flex item (centred like the label via `align-items: center`) so the
+ * flex container's synthesized baseline matches the label's baseline even with
+ * a leading SVG icon, `overflow: hidden`, or a 1px border. */
 @layer components {
   [data-chip-scale="text"] {
     --chip-text-height: 1.35em;
@@ -56,6 +57,5 @@
     content: "\200b";
     width: 0;
     margin-inline-end: calc(-1 * var(--chip-text-gap));
-    align-self: baseline;
   }
 }

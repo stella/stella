@@ -4,10 +4,16 @@ import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
 
 import { cn } from "../lib/utils";
 
-const Avatar = ({ className, ...props }: AvatarPrimitive.Root.Props) => (
+type AvatarProps = AvatarPrimitive.Root.Props & {
+  /** `"em"` scales the avatar from surrounding text without fixed font sizing. */
+  size?: "default" | "em" | undefined;
+};
+
+const Avatar = ({ className, size = "default", ...props }: AvatarProps) => (
   <AvatarPrimitive.Root
     className={cn(
-      "bg-background inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full align-middle text-xs font-medium select-none",
+      "bg-background inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full align-middle select-none",
+      size === "em" ? "size-[1em]" : "size-8 text-xs font-medium",
       className,
     )}
     data-slot="avatar"

@@ -115,26 +115,33 @@ export const ChatAttachmentChip = ({
     });
   }
 
+  const chip = (
+    <AttachmentChip
+      actions={actions}
+      icon={({ className }) =>
+        item.type !== "pasted_text" ? (
+          <DocumentIcon className={className} mimeType={item.mimeType} />
+        ) : (
+          <TextIcon aria-hidden="true" className={className} />
+        )
+      }
+      kind={chipKind(item)}
+      size={size}
+      title={title}
+    />
+  );
+
+  if (size === "text") {
+    return (
+      <span className="inline-flex max-w-full min-w-0 align-baseline">
+        {chip}
+      </span>
+    );
+  }
+
   return (
-    <div
-      className={cn(
-        "max-w-full min-w-0",
-        size === "text" && "inline-flex align-baseline",
-      )}
-    >
-      <AttachmentChip
-        actions={actions}
-        icon={({ className }) =>
-          item.type !== "pasted_text" ? (
-            <DocumentIcon className={className} mimeType={item.mimeType} />
-          ) : (
-            <TextIcon aria-hidden="true" className={className} />
-          )
-        }
-        kind={chipKind(item)}
-        size={size}
-        title={title}
-      />
+    <div className="max-w-full min-w-0">
+      {chip}
       {item.type === "pasted_text" && behavior.type === "sent" && (
         <pre
           className="bg-muted/50 mt-1 max-h-80 overflow-auto rounded-md border p-3 text-sm wrap-break-word whitespace-pre-wrap"

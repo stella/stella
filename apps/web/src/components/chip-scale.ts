@@ -58,6 +58,11 @@ export const CHIP_ATTACHMENT_ACTION_CLASS = {
   text: "size-[1.15em] shrink-0",
 } as const satisfies Record<ChipScale, string>;
 
+export const CHIP_ATTACHMENT_TITLE_MAX_WIDTH_CLASS = {
+  row: "max-w-40",
+  text: "max-w-[16em]",
+} as const satisfies Record<ChipScale, string>;
+
 // Coarse-pointer touch reach for non-Button controls on a chip (`Button`
 // already draws `TOUCH_TARGET_CLASS`). Static chips take no target.
 export const CHIP_TOUCH_TARGET_CLASS = cn("relative", TOUCH_TARGET_CLASS);
