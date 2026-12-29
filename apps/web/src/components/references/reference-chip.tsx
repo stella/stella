@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
-import { createContext, Fragment, isValidElement, use } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { createContext, Fragment, isValidElement, memo, use } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { referenceFromHref } from "@stll/api-contract/chat-reference-href";
@@ -80,9 +80,7 @@ import {
  * The matter a chat surface renders in. An entity href persisted without its
  * matter (a mention from the thread's own matter) resolves against it.
  */
-const ReferenceRenderContext = createContext<{
-  workspaceId: string | undefined;
-}>({ workspaceId: undefined });
+const ReferenceRenderContext = createContext<string | undefined>(undefined);
 
 export const ReferenceRenderScope = ({
   children,
@@ -91,13 +89,13 @@ export const ReferenceRenderScope = ({
   children: ReactNode;
   workspaceId: string | undefined;
 }) => (
-  <ReferenceRenderContext value={{ workspaceId }}>
+  <ReferenceRenderContext value={workspaceId}>
     <MatterMenuScope>{children}</MatterMenuScope>
   </ReferenceRenderContext>
 );
 
 export const useReferenceRenderWorkspaceId = (): string | undefined =>
-  use(ReferenceRenderContext).workspaceId;
+  use(ReferenceRenderContext);
 
 const GLYPH_CLASS = CHIP_ICON_CLASS;
 
@@ -345,7 +343,8 @@ type ReferenceChipViewProps = {
    * restored anonymized name inside an answer's link). */
   labelContent?: ReactNode;
   href?: string | null | undefined;
-  onActivate?: (() => void) | undefined;
+  plain?: boolean | undefined;
+  onActivate?: ComponentProps<typeof InlinePill>["onActivate"];
   selected?: boolean | undefined;
   referenceType: ChatReference["type"];
 };
@@ -355,6 +354,7 @@ const ReferenceChipView = ({
   interactive,
   labelContent,
   href,
+  plain,
   onActivate,
   selected = false,
   referenceType,
@@ -373,9 +373,13 @@ const ReferenceChipView = ({
   return (
     <InlinePill
       {...(labelContent === undefined ? { ariaLabel: visual.label } : {})}
-      className={cn(selected && "ring-ring ring-1")}
+      className={cn(
+        selected && "ring-ring ring-1",
+        plain && "bg-transparent text-inherit hover:bg-transparent",
+      )}
       data-reference-type={referenceType}
       href={href}
+
       leadingIcon={
         interactive && visual.glyph.type === "skill" ? (
           <SkillIcon className={GLYPH_CLASS} />
@@ -699,62 +703,89 @@ type MatterChipProps = ReferenceChipProps & {
   reference: Extract<ChatReference, { type: "matter" }>;
 };
 
-// Keep the anchor mounted across archive changes. Only missing names
-// subscribe to the archived list.
+// Only missing names subscribe to the archived list.
 const MatterChip = ({ reference, labelContent, selected }: MatterChipProps) => {
   const router = useRouter();
   const { fact, owner, checkArchive } = useReferenceMatter(reference.matterId);
+  const client = useQueryClient();
+  const options = workspacesWithArchivedOptions(owner);
+  // A refused message may remount. Observe the shared archive without
+  // starting a read until the person interacts with a missing name.
   const archived = useQuery({
-    ...workspacesWithArchivedOptions(owner),
-    enabled: checkArchive,
+    ...options,
+    enabled: false,
     subscribed: checkArchive,
   });
-  const archivedMatter =
-    checkArchive && archived.isSuccess
-      ? archived.data.workspaces.find(
-          (item) =>
-            item.id === reference.matterId &&
-            item.status === WORKSPACE_STATUS.archived,
-        )
-      : undefined;
-  const matter = fact.status === "resolved" ? fact.value : archivedMatter;
-  if (!matter) {
+  const active = fact.status === "resolved" ? fact.value : undefined;
+  const target = {
+    to: "/workspaces/$workspaceId" as const,
+    params: { workspaceId: reference.matterId },
+  };
+  if (!active && !checkArchive) {
     return (
       <span>
         <bdi>{labelContent ?? reference.label}</bdi>
       </span>
     );
   }
-  const target = {
-    to: "/workspaces/$workspaceId" as const,
-    params: { workspaceId: matter.id },
+  const findArchived = (data: NonNullable<typeof archived.data>) =>
+    data.workspaces.find(
+      (item) =>
+        item.id === reference.matterId &&
+        item.status === WORKSPACE_STATUS.archived,
+    );
+  const archivedMatter = archived.isSuccess
+    ? findArchived(archived.data)
+    : undefined;
+  const matter = active ?? archivedMatter;
+  const lookup = async () => {
+    const read = await Result.tryPromise(
+      async () => await client.query({ ...options, retry: false }),
+    );
+    if (read.isErr()) {
+      return null;
+    }
+    const found = findArchived(read.value);
+    return found ? { ...found, isArchived: true } : null;
   };
   return (
     <MatterReferenceMenu
-      target={{
-        id: matter.id,
-        name: matter.name,
-        color: matter.color,
-        client: matter.client,
-        isArchived: matter.status === WORKSPACE_STATUS.archived,
-      }}
+      key={JSON.stringify([
+        owner.organizationId,
+        owner.userId,
+        reference.matterId,
+        checkArchive,
+      ])}
+      target={active ? { ...active, isArchived: false } : null}
+      unavailable={
+        checkArchive && archived.isSuccess && !archivedMatter ? (
+          <bdi>{labelContent ?? reference.label}</bdi>
+        ) : null
+      }
+      lookup={lookup}
+      checking={checkArchive && archived.isFetching}
+      preload={checkArchive && !archived.isError}
+      open={() =>
+        detached(router.navigate(target), "reference-chip.open-matter")
+      }
     >
-      <ReferenceChipView
-        interactive
-        href={router.buildLocation(target).href}
-        labelContent={labelContent}
-        onActivate={() =>
-          detached(router.navigate(target), "reference-chip.open-matter")
-        }
-        referenceType="matter"
-        selected={selected}
-        visual={resolveReferenceVisual(reference, {
-          matter: { status: "resolved", value: matter },
-          entity: { status: "missing" },
-          hint: null,
-          user: { status: "missing" },
-        })}
-      />
+      {(activate) => (
+        <ReferenceChipView
+          interactive
+          href={active ? router.buildLocation(target).href : undefined}
+          plain={!matter}
+          labelContent={labelContent}
+          onActivate={(event) => activate(event.currentTarget)}
+          referenceType="matter"
+          selected={selected}
+          visual={resolveReferenceVisual(reference, {
+            matter: matter ? { status: "resolved", value: matter } : fact,
+            entity: { status: "missing" },
+            hint: null,
+            user: { status: "missing" },
+          })}
+        />
+      )}
     </MatterReferenceMenu>
   );
 };
@@ -926,7 +957,7 @@ const plainText = (node: ReactNode): string | null => {
  * renders its own link; an href the server marked unresolvable renders as its
  * plain label.
  */
-export const MarkdownReferenceChip = ({
+const MarkdownReferenceChipContent = ({
   href,
   children,
   interactive,
@@ -958,3 +989,5 @@ export const MarkdownReferenceChip = ({
     />
   );
 };
+
+export const MarkdownReferenceChip = memo(MarkdownReferenceChipContent);

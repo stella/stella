@@ -44,6 +44,8 @@ const mockReferenceFetch = (readViews?: () => Promise<Response>) => {
   );
 };
 beforeEach(() => mockReferenceFetch());
+const { isDisabledControl } = await import("@/__fixtures__/disabled-control");
+const { Button } = await import("@stll/ui/button");
 const { cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -54,6 +56,7 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { RouterProvider } = await import("@tanstack/react-router");
 const {
   ReferenceChip,
+  MarkdownReferenceChip,
   ReferenceRenderScope,
   contactReferenceId,
   useReferenceActivation,
@@ -214,7 +217,7 @@ test("a folder that is no longer accessible has no link or menu", async () => {
   });
   await waitFor(() => expect(screen.queryAllByRole("link").length).toBe(0));
   fireEvent.contextMenu(screen.getByText("Pleadings"), { button: 2 });
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("menu") === null).toBe(true);
 });
 
 test("a folder chip has the open tree's address and only handles ordinary clicks", async () => {
@@ -317,7 +320,11 @@ test("skill links share the Tools catalogue and leave removed skills as text", a
   expect(requests).toEqual(["/v1/catalogue"]);
 });
 
-const renderMatterLinks = async (role: "owner" | "external" = "owner") => {
+const renderMatterLinks = async (
+  role: "owner" | "external" = "owner",
+  seedArchive = true,
+  stream = false,
+) => {
   const { toSafeId } = await import("@/lib/safe-id");
   const { roleOptions } = await import("@/lib/auth-queries");
   const { workspacesNavigationOptions, workspacesWithArchivedOptions } =
@@ -348,26 +355,65 @@ const renderMatterLinks = async (role: "owner" | "external" = "owner") => {
       name === "Closed case" ? ("archived" as const) : ("active" as const),
     lastActivityAt: new Date("2026-01-01T12:00:00Z"),
   }));
-  queryClient.setQueryData(workspacesWithArchivedOptions(caller).queryKey, {
-    workspaces: workspaces.slice(0, 3),
-  });
+  const all = workspaces.slice(0, 3);
+  if (seedArchive) {
+    queryClient.setQueryData(workspacesWithArchivedOptions(caller).queryKey, {
+      workspaces: all,
+    });
+  }
   queryClient.setQueryData(workspacesNavigationOptions(caller).queryKey, {
     workspaces: workspaces.slice(0, 2),
     features: { timeBilling: false },
   });
+  const { useState } = await import("react");
+  const { ReferenceLinkMenu } = await import("./reference-link-menu");
+  const Names = () => {
+    const [replaced, setReplaced] = useState(false);
+    if (stream) {
+      return (
+        <ReferenceRenderScope workspaceId={TEST_MATTER_ID}>
+          {Array.from({ length: 50 }, (_, index) => (
+            <MarkdownReferenceChip
+              key={`mention-${index}`}
+              interactive
+              href={`#stella-workspace-ref=${TEST_MATTER_ID}`}
+            >{`Lease ${index}`}</MarkdownReferenceChip>
+          ))}
+          {replaced && <span>{messages.common.done}</span>}
+          <Button onClick={() => setReplaced(true)}>
+            {messages.common.edit}
+          </Button>
+        </ReferenceRenderScope>
+      );
+    }
+    return (
+      <ReferenceRenderScope workspaceId={TEST_MATTER_ID}>
+        <Button onClick={() => setReplaced(true)}>
+          {messages.common.edit}
+        </Button>
+        <ReferenceLinkMenu href={TEST_OTHER_TREE_DOCUMENT_PATH}>
+          <Button>{messages.common.open}</Button>
+        </ReferenceLinkMenu>
+        {matters.map(({ id, name }) => {
+          const replace = replaced && name === "Closed case";
+          return (
+            <ReferenceChip
+              key={id}
+              interactive
+              reference={{
+                type: "matter",
+                matterId: replace ? TEST_FOLDER_ID : id,
+                label: replace ? "Replacement" : name,
+              }}
+            />
+          );
+        })}
+      </ReferenceRenderScope>
+    );
+  };
   const router = await createMatterViewTestRouter(
     TEST_OTHER_TREE_DOCUMENT_PATH,
-    () => (
-      <ReferenceRenderScope workspaceId={TEST_MATTER_ID}>
-        {matters.map(({ id, name }) => (
-          <ReferenceChip
-            key={id}
-            interactive
-            reference={{ type: "matter", matterId: id, label: name }}
-          />
-        ))}
-      </ReferenceRenderScope>
-    ),
+    Names,
   );
   render(
     <QueryClientProvider client={queryClient}>
@@ -379,7 +425,21 @@ const renderMatterLinks = async (role: "owner" | "external" = "owner") => {
     </QueryClientProvider>,
   );
   return {
-    link: await screen.findByRole("link", { name: "Lease" }),
+    link: await screen.findByRole("link", {
+      name: stream ? "Lease 0" : "Lease",
+    }),
+    router,
+    invalidateArchive: async () =>
+      await queryClient.invalidateQueries({
+        queryKey: workspacesWithArchivedOptions(caller).queryKey,
+        refetchType: "none",
+      }),
+    archivePage: (both = false) => {
+      const rows = both
+        ? workspaces.map((item) => ({ ...item, status: "archived" }))
+        : all;
+      return Response.json({ items: rows, workspaces: rows });
+    },
     unarchive: () =>
       queryClient.setQueryData(workspacesNavigationOptions(caller).queryKey, {
         workspaces: workspaces.map((item) => ({
@@ -432,21 +492,256 @@ test.each(["right click", "menu key", "touch contextmenu"])(
   },
 );
 
-test("unarchiving a matter keeps focus on its link", async () => {
-  const { unarchive } = await renderMatterLinks();
-  const link = await screen.findByRole("link", { name: "Closed case" });
-  link.focus();
-  unarchive();
-  await screen.findByRole("link", { name: "Unavailable" });
-  expect(screen.getByRole("link", { name: "Closed case" })).toBe(link);
-  expect(document.activeElement).toBe(link);
+const watchArchive = () => {
+  const page = Promise.withResolvers<Response>();
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => await page.promise, {
+      preconnect: () => undefined,
+    }),
+  );
+  return { page, fetch };
+};
+
+test("appending answer text renders none of the 50 finished matter names again", async () => {
+  const pills = await import("@/components/inline-pill");
+  const renders = spyOn(pills, "InlinePill");
+  await renderMatterLinks("owner", true, true);
+  expect(screen.getAllByRole("link")).toHaveLength(50);
+  expect(renders.mock.calls.length).toBeGreaterThanOrEqual(50);
+  renders.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: messages.common.edit }));
+  await screen.findByText(messages.common.done);
+  expect(renders).not.toHaveBeenCalled();
 });
 
-test("archived matters remain links with just the matter name in the heading", async () => {
+test("a name the reader cannot open stays plain with only its original text", async () => {
+  const { page } = watchArchive();
+  const { archivePage } = await renderMatterLinks("owner", false);
+  const name = screen.getByRole("button", { name: "Unavailable" });
+  name.focus();
+  page.resolve(archivePage());
+  await waitFor(() =>
+    expect(name.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+      "false",
+    ),
+  );
+  expect(document.activeElement).toBe(name);
+  name.blur();
+  await waitFor(() => expect(name.isConnected).toBe(false));
+  const label = screen.getByText("Unavailable");
+  expect(
+    label.closest(
+      "a,button,[title],[aria-label],[href],[data-reference-type]",
+    ) === null,
+  ).toBe(true);
+  expect(label.parentElement?.innerHTML).toBe("<bdi>Unavailable</bdi>");
+  fireEvent.contextMenu(label);
+  expect(screen.queryAllByRole("menu")).toHaveLength(0);
+});
+
+test("missing names share one lookup on focus and hover, keeping the focused button", async () => {
+  const { page, fetch } = watchArchive();
+  const { archivePage } = await renderMatterLinks("owner", false);
+  expect(fetch).not.toHaveBeenCalled();
+  const name = screen.getByRole("button", { name: "Closed case" });
+  name.focus();
+  await waitFor(() =>
+    expect(name.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe("true"),
+  );
+  fireEvent.pointerOver(screen.getByText("Unavailable"));
+  expect(name.hasAttribute("href")).toBe(false);
+  page.resolve(archivePage());
+  await waitFor(() =>
+    expect(name.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+      "false",
+    ),
+  );
+  expect(document.activeElement).toBe(name);
+  expect(screen.getByRole("button", { name: "Closed case" })).toBe(name);
+  name.blur();
+  expect(screen.getByRole("button", { name: "Closed case" })).toBe(name);
+  fireEvent.pointerOut(screen.getByText("Unavailable"));
+  fireEvent.pointerOver(screen.getByText("Unavailable"));
+  expect(screen.queryByRole("link", { name: "Unavailable" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each(["tap", "keyboard"])(
+  "one %s activation opens the archived matter once",
+  async (input) => {
+    const { page, fetch } = watchArchive();
+    const { router, archivePage } = await renderMatterLinks("owner", false);
+    const name = screen.getByRole("button", { name: "Closed case" });
+    const navigate = spyOn(router, "navigate");
+    if (input === "tap") {
+      fireEvent.pointerOver(name, { pointerType: "touch" });
+      fireEvent.click(name);
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      page.resolve(archivePage());
+    } else {
+      name.focus();
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      page.resolve(archivePage());
+      await waitFor(() =>
+        expect(name.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+          "false",
+        ),
+      );
+      expect(document.activeElement).toBe(name);
+      expect(name.tagName).toBe("BUTTON");
+      // Native buttons dispatch a click for Enter.
+      name.click();
+    }
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/workspaces/019a0000-0000-7000-8000-000000000607",
+      ),
+    );
+    expect(navigate).toHaveBeenCalledTimes(1);
+  },
+);
+
+test("a refused check waits for an explicit retry", async () => {
+  const { page, fetch } = watchArchive();
+  const { archivePage, router } = await renderMatterLinks("owner", false);
+  const name = screen.getByRole("button", { name: "Closed case" });
+  fireEvent.pointerOver(name, { pointerType: "mouse" });
+  await waitFor(() =>
+    expect(name.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe("true"),
+  );
+  page.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
+  await waitFor(() =>
+    expect(name.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+      "false",
+    ),
+  );
+  expect(name.hasAttribute("href")).toBe(false);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fetch.mockImplementation(
+    Object.assign(async () => archivePage(), { preconnect: () => undefined }),
+  );
+  fireEvent.pointerOut(name);
+  fireEvent.pointerOver(name, { pointerType: "mouse" });
+  name.focus();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(name);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(
+      "/workspaces/019a0000-0000-7000-8000-000000000607",
+    ),
+  );
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("only the last tap opens a matter across one shared archive read", async () => {
+  const { page, fetch } = watchArchive();
+  const { router, archivePage } = await renderMatterLinks("owner", false);
+  const navigate = spyOn(router, "navigate");
+  fireEvent.click(screen.getByRole("button", { name: "Closed case" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Unavailable" }));
+  page.resolve(archivePage(true));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(
+      "/workspaces/019a0000-0000-7000-8000-000000000608",
+    ),
+  );
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("the first right click opens a menu and the checked matter supplies its actions", async () => {
+  const { page, fetch } = watchArchive();
+  const { archivePage } = await renderMatterLinks("owner", false);
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Closed case" }));
+  const copy = await screen.findByRole("menuitem", {
+    name: messages.common.copyLink,
+  });
+  expect(isDisabledControl(copy)).toBe(true);
+  page.resolve(archivePage());
+  await screen.findByText(messages.workspaces.unarchiveMatter);
+  expect(
+    isDisabledControl(
+      screen.getByRole("menuitem", { name: messages.common.copyLink }),
+    ),
+  ).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("an invalidated name checks access again before opening", async () => {
+  const { page, fetch } = watchArchive();
+  const { invalidateArchive, router } = await renderMatterLinks();
+  const navigate = spyOn(router, "navigate");
+  const button = screen.getByRole("button", { name: "Closed case" });
+  button.focus();
+  await invalidateArchive();
+  fireEvent.click(button);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  page.resolve(Response.json({ items: [], workspaces: [] }));
+  await waitFor(() =>
+    expect(button.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+      "false",
+    ),
+  );
+  expect(navigate).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(button);
+});
+
+test("another reference cancels an earlier archive visit", async () => {
+  const { page, fetch } = watchArchive();
+  const { archivePage, router } = await renderMatterLinks("owner", false);
+  const navigate = spyOn(router, "navigate");
+  const first = screen.getByRole("button", { name: "Closed case" });
+  fireEvent.click(first);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: messages.common.open }));
+  page.resolve(archivePage());
+  await waitFor(() =>
+    expect(first.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+      "false",
+    ),
+  );
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+test("a delayed tap does not navigate after the same slot shows another matter", async () => {
+  const { page, fetch } = watchArchive();
+  const { archivePage, router } = await renderMatterLinks("owner", false);
+  const navigate = spyOn(router, "navigate");
+  fireEvent.click(screen.getByRole("button", { name: "Closed case" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: messages.common.edit }));
+  expect(
+    await screen.findByRole("link", { name: "Replacement" }),
+  ).toBeDefined();
+  page.resolve(archivePage());
+  await waitFor(() =>
+    expect(screen.getByText("Unavailable").closest("button") === null).toBe(
+      true,
+    ),
+  );
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+test("unarchiving a matter makes it an active link", async () => {
+  const { unarchive } = await renderMatterLinks();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Closed case" }));
+  await screen.findByText(messages.workspaces.unarchiveMatter);
+  unarchive();
+  await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
+  expect(
+    (await screen.findByRole("link", { name: "Closed case" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/workspaces/019a0000-0000-7000-8000-000000000607");
+});
+
+test("archived matters keep just the matter name in the heading", async () => {
   await renderMatterLinks();
-  const link = await screen.findByRole("link", { name: "Closed case" });
+  const link = screen.getByRole("button", { name: "Closed case" });
   fireEvent.contextMenu(link);
-  const menu = await screen.findByRole("menu");
+  await screen.findByText(messages.workspaces.unarchiveMatter);
+  const menu = screen.getByRole("menu");
   expect(menu.textContent).toContain(messages.workspaces.unarchiveMatter);
   expect(menu.textContent).not.toContain(
     messages.workspaces.parties.personalLabel,
@@ -457,7 +752,7 @@ test("only the chosen accessible matter owns a menu", async () => {
   const { link: first } = await renderMatterLinks();
   const second = screen.getByRole("link", { name: "Appeal" });
   fireEvent.contextMenu(screen.getByText("Unavailable"));
-  expect(screen.queryAllByRole("menu")).toHaveLength(0);
+  await waitFor(() => expect(screen.queryAllByRole("menu").length).toBe(0));
   fireEvent.contextMenu(first);
   expect((await screen.findByRole("menu")).textContent).toContain("Lease");
   fireEvent.contextMenu(second);

@@ -3,6 +3,7 @@ import { createContext, type ReactNode, use, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import { useLatestCallback } from "@stll/ui/effects";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
@@ -23,51 +24,124 @@ type LinkAnchor = Pick<ContextMenuSurfaceOpenEvent, "anchor" | "returnFocus">;
 
 // Keep the trigger mounted for focus return. Only the last requested matter
 // needs the action hooks, including while its dialog or rename is open.
-const CurrentMatterMenu = createContext<((close: () => void) => void) | null>(
-  null,
-);
+const CurrentMatterMenu = createContext<
+  ((close: (() => void) | null) => void) | null
+>(null);
 
 export const MatterMenuScope = ({ children }: { children: ReactNode }) => {
   const closePrevious = useRef<(() => void) | null>(null);
-  const activate = (close: () => void) => {
+  const activate = useLatestCallback((close: (() => void) | null) => {
     closePrevious.current?.();
     closePrevious.current = close;
-  };
+  });
   return <CurrentMatterMenu value={activate}>{children}</CurrentMatterMenu>;
+};
+
+type MatterRequest = LinkAnchor & {
+  sequence: number;
+  target: MatterTarget | null;
 };
 
 export const MatterReferenceMenu = ({
   target,
+  lookup,
+  open,
+  checking,
+  preload,
+  unavailable,
   children,
 }: {
-  target: MatterTarget;
-  children: ReactNode;
+  target: MatterTarget | null;
+  lookup: () => Promise<MatterTarget | null>;
+  open: () => void;
+  checking: boolean;
+  preload: boolean;
+  unavailable: ReactNode;
+  children: (activate: (element: HTMLElement) => void) => ReactNode;
 }) => {
   const activate = use(CurrentMatterMenu);
-  const [request, setRequest] = useState<
-    (LinkAnchor & { sequence: number }) | null
-  >(null);
+  const [request, setRequest] = useState<MatterRequest | null>(null);
   const sequence = useRef(0);
+  const [focused, setFocused] = useState(false);
+  if (unavailable !== null && !focused) {
+    return <span>{unavailable}</span>;
+  }
+  const prepare = () => {
+    if (preload) {
+      detached(lookup(), "reference-chip.check-archive");
+    }
+  };
+  const visit = async (element: HTMLElement) => {
+    // A later reference can take over while the shared read is in flight.
+    const visitState = { current: true };
+    activate?.(() => {
+      visitState.current = false;
+    });
+    const found = target ?? (await lookup());
+    if (found && visitState.current && element.isConnected) {
+      open();
+    }
+  };
+  const showMenu = async ({ anchor, returnFocus }: LinkAnchor) => {
+    activate?.(() => setRequest(null));
+    sequence.current += 1;
+    const id = sequence.current;
+    const at = { anchor, returnFocus, sequence: id };
+    setRequest({ ...at, target });
+    if (target) {
+      return;
+    }
+    const found = await lookup();
+    setRequest((current) => {
+      if (current?.sequence !== id) {
+        return current;
+      }
+      return found ? { ...at, target: found } : null;
+    });
+  };
   return (
-    <span className="group/matter-reference">
+    <span
+      className="group/matter-reference"
+      aria-busy={checking}
+      onFocus={() => {
+        if (!target) {
+          setFocused(true);
+          prepare();
+        }
+      }}
+      onBlur={() => setFocused(false)}
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "touch") {
+          prepare();
+        }
+      }}
+    >
       <ContextMenuSurface
         preserveNativeTargets={false}
         render={<span className="group-has-[input]/matter-reference:hidden" />}
-        onOpenContextMenu={({ anchor, returnFocus }) => {
-          activate?.(() => setRequest(null));
-          sequence.current += 1;
-          setRequest({ anchor, returnFocus, sequence: sequence.current });
-        }}
+        onOpenContextMenu={(at) =>
+          detached(showMenu(at), "reference-chip.menu")
+        }
       >
-        {children}
+        {children((element) =>
+          detached(visit(element), "reference-chip.visit"),
+        )}
       </ContextMenuSurface>
-      {request && (
-        <ActiveMatterMenu
-          key={request.sequence}
-          initial={request}
-          target={target}
-        />
-      )}
+      {request &&
+        (request.target ? (
+          <ActiveMatterMenu
+            key={request.sequence}
+            initial={request}
+            target={request.target}
+          />
+        ) : (
+          <ReferenceMenu
+            key={request.sequence}
+            at={request}
+            href={null}
+            close={() => setRequest(null)}
+          />
+        ))}
     </span>
   );
 };
@@ -158,14 +232,16 @@ export const ReferenceLinkMenu = ({
   href: string | null;
   children: ReactNode;
 }) => {
+  const activate = use(CurrentMatterMenu);
   const [at, setAt] = useState<LinkAnchor | null>(null);
   return (
     <ContextMenuSurface
       preserveNativeTargets={false}
-      render={<span />}
-      onOpenContextMenu={({ anchor, returnFocus }) =>
-        setAt({ anchor, returnFocus })
-      }
+      render={<span onClickCapture={() => activate?.(null)} />}
+      onOpenContextMenu={({ anchor, returnFocus }) => {
+        activate?.(null);
+        setAt({ anchor, returnFocus });
+      }}
     >
       {children}
       {at && <ReferenceMenu href={href} at={at} close={() => setAt(null)} />}
