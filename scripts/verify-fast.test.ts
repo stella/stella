@@ -701,6 +701,27 @@ test.each([
   },
 );
 
+test("the bridge version step runs for every file its script holds", () => {
+  const listed = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      `source scripts/bridge-surface-files.sh; printf '%s\\n' "\${bridge_files[@]}"`,
+    ],
+    { cwd: path.resolve(import.meta.dir, ".."), stdout: "pipe" },
+  );
+  const files = listed.stdout.toString().trim().split("\n");
+  expect(files).toContain("apps/desktop/src-tauri/src/bridge.rs");
+  for (const file of files) {
+    expect(ids(planFastPreflightSteps([file], "origin/main")), file).toContain(
+      "bridge-version",
+    );
+  }
+  expect(
+    ids(planFastPreflightSteps(["apps/desktop/src/app.tsx"], "origin/main")),
+  ).not.toContain("bridge-version");
+});
+
 test("the failure tag step is its generated family's check, for each of its inputs", () => {
   const family = GENERATORS.find(({ id }) => id === "failure-tags");
   expect(family?.inputs.length).toBeGreaterThan(0);

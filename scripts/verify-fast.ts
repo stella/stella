@@ -294,6 +294,8 @@ type RepositoryCheck = {
   /** The files the check reads: one of them, not its own test, breaks it. */
   reads: RegExp;
   command: readonly string[];
+  /** What CI's run of this check sees and this one does not. */
+  unseen?: string;
 };
 
 /** Repository checks CI runs on every change; here only when an input changed. */
@@ -401,6 +403,16 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
     command: ["bun", "test", "scripts/flaky-test-quarantine.test.ts"],
   },
   {
+    id: "bridge-version",
+    name: "Bridge version guard",
+    // Wider than the bridge: the script's own list decides, and parts of it
+    // follow the modules bridge.rs calls.
+    reads:
+      /^apps\/desktop\/(?:src-tauri\/src|src\/shared)\/|^packages\/api-contract\/src\/desktop-|^scripts\/(?:check-bridge-version|bridge-surface-files)\./u,
+    command: ["bash", "scripts/check-bridge-version.sh"],
+    unseen: "a bridge change that is not committed yet",
+  },
+  {
     id: "migration-identity",
     name: "Migration identity against main",
     reads:
@@ -434,7 +446,7 @@ const repositoryCheckSteps = (
 ): FastPreflightStep[] =>
   REPOSITORY_CHECKS.filter(({ reads }) =>
     changed.some((file) => reads.test(file)),
-  ).map(({ id, name, command }) => ({ id, name, command }));
+  ).map(({ reads: _reads, ...step }) => step);
 
 const pathGuardSteps = (normalized: readonly string[]): FastPreflightStep[] => {
   const steps: FastPreflightStep[] = [];
