@@ -263,6 +263,10 @@
         "chooseLine": "Valige krediteerimiseks vähemalt üks rida",
         "create": "Loo kreeditarve",
         "description": "Täies ulatuses krediteeritud rida muutub pärast kreeditarve väljastamist uuesti arveldatavaks. Osalise summa korral jääb töö arveldatuks.",
+        "exceedsOriginal": "Kreeditarved ületaksid kokku algse arve summa.",
+        "exceedsOriginalChangedLine": "See rida võib olla kõige rohkem {amount} enne makse. Suurema summa korral ületaksid kreeditarved algse arve.",
+        "exceedsOriginalLastLine": "Viimane krediteeritud rida võib olla kõige rohkem {amount} enne makse. Suurema summa korral ületaksid kreeditarved algse arve.",
+        "exceedsOriginalNothingLeft": "Kreeditarved katavad juba kogu algse arve summa, seega ei saa rohkem midagi krediteerida.",
         "full": "Täies ulatuses",
         "none": "Ei krediteerita"
       },

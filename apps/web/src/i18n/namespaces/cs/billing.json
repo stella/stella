@@ -263,6 +263,10 @@
         "chooseLine": "Vyberte alespoň jednu položku k dobropisování",
         "create": "Vytvořit dobropis",
         "description": "Položku dobropisovanou v plné výši bude po vystavení dobropisu možné znovu vyfakturovat. Při částečné částce zůstává práce vyfakturovaná.",
+        "exceedsOriginal": "Dobropisy by dohromady přesáhly částku původní faktury.",
+        "exceedsOriginalChangedLine": "Tato položka může být nejvýše {amount} bez daně. Při vyšší částce by dobropisy přesáhly původní fakturu.",
+        "exceedsOriginalLastLine": "Poslední dobropisovaná položka může být nejvýše {amount} bez daně. Při vyšší částce by dobropisy přesáhly původní fakturu.",
+        "exceedsOriginalNothingLeft": "Dobropisy už vyčerpaly celou částku původní faktury, nic dalšího proto dobropisovat nelze.",
         "full": "V plné výši",
         "none": "Nedobropisovat"
       },

@@ -263,6 +263,10 @@
         "chooseLine": "Choisissez au moins une ligne à créditer",
         "create": "Créer l'avoir",
         "description": "Une ligne créditée en totalité redevient facturable dès l'émission de l'avoir. Avec un montant partiel, le travail reste facturé.",
+        "exceedsOriginal": "Ensemble, les avoirs dépasseraient le montant de la facture d'origine.",
+        "exceedsOriginalChangedLine": "Cette ligne peut être d'au plus {amount} hors taxes. Au-delà, les avoirs dépasseraient la facture d'origine.",
+        "exceedsOriginalLastLine": "La dernière ligne créditée peut être d'au plus {amount} hors taxes. Au-delà, les avoirs dépasseraient la facture d'origine.",
+        "exceedsOriginalNothingLeft": "Les avoirs épuisent déjà le montant de la facture d'origine : rien de plus ne peut être crédité.",
         "full": "En totalité",
         "none": "Non crédité"
       },

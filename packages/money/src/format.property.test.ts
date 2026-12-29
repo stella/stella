@@ -4,10 +4,9 @@ import * as fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import { cents } from "./cents";
+import { currencyMinorUnitDigits, formatMoneyCents } from "./display";
 import {
-  currencyMinorUnitDigits,
   formatLocaleMinorUnitsInput,
-  formatMoneyCents,
   parseLocaleMinorUnits,
   toMajorUnitsText,
   toMinorUnits,

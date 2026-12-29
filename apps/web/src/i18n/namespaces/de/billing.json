@@ -263,6 +263,10 @@
         "chooseLine": "Wählen Sie mindestens eine Position für die Gutschrift",
         "create": "Gutschrift erstellen",
         "description": "Eine vollständig gutgeschriebene Position ist nach Ausstellung der Gutschrift wieder abrechenbar. Bei einem Teilbetrag bleibt die Leistung abgerechnet.",
+        "exceedsOriginal": "Die Gutschriften würden zusammen den Betrag der ursprünglichen Rechnung übersteigen.",
+        "exceedsOriginalChangedLine": "Diese Position kann höchstens {amount} ohne Steuer betragen. Bei einem höheren Betrag würden die Gutschriften die ursprüngliche Rechnung übersteigen.",
+        "exceedsOriginalLastLine": "Die letzte gutgeschriebene Position kann höchstens {amount} ohne Steuer betragen. Bei einem höheren Betrag würden die Gutschriften die ursprüngliche Rechnung übersteigen.",
+        "exceedsOriginalNothingLeft": "Die Gutschriften schöpfen den Betrag der ursprünglichen Rechnung bereits aus. Mehr kann nicht gutgeschrieben werden.",
         "full": "Vollständig",
         "none": "Nicht gutschreiben"
       },
