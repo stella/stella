@@ -228,9 +228,18 @@ pub enum Failure {
   tag = "outcome"
 )]
 enum Finished {
-  Done { job: u64, duration_ms: u64 },
-  Stopped { job: u64 },
-  Failed { job: u64, failure: Failure },
+  Done {
+    job: u64,
+    duration_ms: u64,
+  },
+  Stopped {
+    job: u64,
+  },
+  Failed {
+    job: u64,
+    failure: Failure,
+    recording: bool,
+  },
 }
 
 struct Chosen {
@@ -289,9 +298,11 @@ impl Job {
 #[derive(Default)]
 struct Inner {
   file: Option<Chosen>,
-  /// Temporary WAV file written during the most recent completed live session,
+  /// Temporary WAV file written during the most recent live session,
   /// kept until the next choice, clear, live session, or window close.
   live_audio: Option<PathBuf>,
+  /// Omitted-span markers alone are not a transcript.
+  has_transcript: bool,
   job: Option<Job>,
   /// Counts choices, clears and closes: a file inspected under an older
   /// count is stale and is dropped.
@@ -430,6 +441,7 @@ impl Inner {
     self.drop_live_audio();
     self.holds_result = false;
     self.result_account = None;
+    self.has_transcript = false;
     self.transcribed_ms = 0;
     self.finished = false;
   }
@@ -486,7 +498,12 @@ pub(crate) fn chosen_recording(app: &AppHandle) -> Option<PathBuf> {
       .file
       .as_ref()
       .map(|chosen| chosen.path.clone())
-      .or_else(|| inner.live_audio.clone())
+      .or_else(|| {
+        inner
+          .live_audio
+          .clone()
+          .filter(|_| inner.finished || inner.has_transcript)
+      })
   })
 }
 
@@ -682,6 +699,8 @@ pub(crate) fn window_opened(app: &AppHandle) {
 
 /// Ends any transcription when the window closes, and forgets the file.
 pub(crate) fn window_closed(app: &AppHandle) {
+  // A tray start declined in this window must not start a later window.
+  app.state::<TranscribeState>().cancel_live_start();
   let job = app.state::<TranscribeState>().update(|inner| {
     inner.clear();
     inner.shown_model = None;
@@ -869,6 +888,7 @@ pub async fn transcribe_start(
     });
     inner.holds_result = true;
     inner.result_account = Some((job, account));
+    inner.has_transcript = false;
     inner.transcribed_ms = 0;
     inner.finished = false;
     Ok::<(), String>(())
@@ -979,6 +999,7 @@ pub async fn transcribe_start_live(
       });
       inner.holds_result = true;
       inner.result_account = Some((job, account));
+      inner.has_transcript = false;
       inner.transcribed_ms = 0;
       inner.finished = false;
       Ok::<(), String>(())
@@ -1139,7 +1160,11 @@ async fn run(
   let job = plan.job;
   let finished = match transcribe(&app, path, format, &plan, &stop).await {
     Ok(duration_ms) => Finished::Done { job, duration_ms },
-    Err(failure) => Finished::Failed { job, failure },
+    Err(failure) => Finished::Failed {
+      job,
+      failure,
+      recording: false,
+    },
   };
   let done = matches!(finished, Finished::Done { .. });
   let current = app.state::<TranscribeState>().update(|inner| {
@@ -1291,6 +1316,9 @@ impl LiveWavWriter {
         .is_ok()
       && self.writer.flush().is_ok();
     if ok {
+      // Prefer a durable copy, but keep a readable WAV even on a volume
+      // that cannot confirm a sync.
+      drop(crate::local_store::sync_file(self.writer.get_ref()));
       Some(self.path)
     } else {
       self.discard();
@@ -1326,7 +1354,7 @@ fn wav_header(rate: u32, data_bytes: u32) -> [u8; 44] {
 }
 
 /// Owns a finalized temporary live WAV file until ownership transfers into
-/// `Inner.live_audio`, deleting it automatically if the job is aborted or fails.
+/// `Inner.live_audio`, deleting it automatically if the job is aborted or superseded.
 #[cfg(dictation)]
 struct TempLiveAudio(Option<PathBuf>);
 
@@ -1356,7 +1384,7 @@ async fn run_live(
   stop: Arc<AtomicBool>,
 ) {
   let job = plan.job;
-  let (finished, mut audio) = match transcribe_live(
+  let (result, audio) = transcribe_live(
     &app,
     recorder,
     &plan,
@@ -1364,31 +1392,42 @@ async fn run_live(
     &recording_paused,
     &stop,
   )
-  .await
-  {
-    Ok((duration_ms, audio)) => (Finished::Done { job, duration_ms }, audio),
-    Err(failure) => (Finished::Failed { job, failure }, None),
-  };
-  let done = matches!(finished, Finished::Done { .. });
-  let current = app.state::<TranscribeState>().update(|inner| {
-    let current = inner.job.as_ref().is_some_and(|running| running.id == job);
-    if current {
-      inner.job = None;
-      inner.finished = done;
-      if done {
-        inner.drop_live_audio();
-        inner.live_audio = audio.take().and_then(TempLiveAudio::into_path);
-      }
+  .await;
+  let finished = app.state::<TranscribeState>().update(|inner| {
+    if inner.job.as_ref().is_some_and(|running| running.id == job) {
+      Some(inner.finish_live(job, result, audio))
+    } else {
+      None
     }
-    current
   });
-  // Dropping `audio` here removes the temporary WAV if it was not transferred.
-  drop(audio);
-  if current && !stop.load(Ordering::SeqCst) {
-    announce(&app, &finished);
-  }
-  if current {
+  if let Some(finished) = finished {
+    if !stop.load(Ordering::SeqCst) {
+      announce(&app, &finished);
+    }
     crate::activity::refresh_tray(&app);
+  }
+}
+
+#[cfg(dictation)]
+impl Inner {
+  fn finish_live(
+    &mut self,
+    job: u64,
+    result: Result<u64, Failure>,
+    audio: Option<TempLiveAudio>,
+  ) -> Finished {
+    self.job = None;
+    self.finished = result.is_ok();
+    self.drop_live_audio();
+    self.live_audio = audio.and_then(TempLiveAudio::into_path);
+    match result {
+      Ok(duration_ms) => Finished::Done { job, duration_ms },
+      Err(failure) => Finished::Failed {
+        job,
+        failure,
+        recording: self.live_audio.is_some() && !self.has_transcript,
+      },
+    }
   }
 }
 
@@ -1407,7 +1446,7 @@ async fn transcribe_live(
   recording_stop: &Arc<AtomicBool>,
   recording_paused: &Arc<AtomicBool>,
   stop: &Arc<AtomicBool>,
-) -> Result<(u64, Option<TempLiveAudio>), Failure> {
+) -> (Result<u64, Failure>, Option<TempLiveAudio>) {
   let (sender, receiver) = tokio::sync::mpsc::channel(PIECES_AHEAD);
   let flags = LiveFlags {
     stop: Arc::clone(recording_stop),
@@ -1415,13 +1454,14 @@ async fn transcribe_live(
     abort: Arc::clone(stop),
   };
   let meter_app = app.clone();
-  let wav_writer = LiveWavWriter::create(app, plan.job);
   let capture_stop = recorder.stop_handle();
   let saved_audio: Arc<Mutex<Option<TempLiveAudio>>> = Arc::new(Mutex::new(None));
   let saved_audio_out = Arc::clone(&saved_audio);
-  let capture_thread = std::thread::Builder::new()
+  let job = plan.job;
+  let Ok(capture_thread) = std::thread::Builder::new()
     .name("transcribe-live-mic".to_string())
     .spawn(move || {
+      let wav_writer = LiveWavWriter::create(&meter_app, job);
       capture_live_mic(
         &meter_app,
         recorder,
@@ -1431,11 +1471,13 @@ async fn transcribe_live(
         &saved_audio_out,
       );
     })
-    .map_err(|_error| Failure::Unreadable)?;
+  else {
+    return (Err(Failure::Unreadable), None);
+  };
   let result = transcribe_stream(app, receiver, plan).await;
   if result.is_err() {
     // End capture immediately and wait for the capture thread to drop its
-    // writer before removing any temp WAV. Leave `stop` untouched so
+    // writer before claiming the finalized WAV. Leave `stop` untouched so
     // `run_live` still announces `Finished::Failed` to the window.
     capture_stop.stop();
     recording_stop.store(true, Ordering::SeqCst);
@@ -1445,13 +1487,7 @@ async fn transcribe_live(
     .lock()
     .unwrap_or_else(PoisonError::into_inner)
     .take();
-  match result {
-    Ok(duration_ms) => Ok((duration_ms, audio)),
-    Err(failure) => {
-      drop(audio);
-      Err(failure)
-    }
-  }
+  (result, audio)
 }
 
 #[cfg(dictation)]
@@ -1504,7 +1540,7 @@ fn capture_live_mic(
 
   let sample_ms = |sample: u64| sample.saturating_mul(1_000) / u64::from(rate);
 
-  while !recording_stop.load(Ordering::SeqCst)
+  'capture: while !recording_stop.load(Ordering::SeqCst)
     && !abort.load(Ordering::SeqCst)
     && !sender.is_closed()
     && !recorder.has_ended()
@@ -1547,17 +1583,14 @@ fn capture_live_mic(
         &mut last_end_ms,
         crate::dictation_audio::Speech::Sustained,
       ) {
-        if let Some(writer) = wav_writer {
-          writer.discard();
-        }
-        return;
+        break 'capture;
       }
     }
   }
 
   let device = recorder.device_now();
   let (tail_raw, lost) = recorder.finish_capture();
-  if abort.load(Ordering::SeqCst) || sender.is_closed() {
+  if abort.load(Ordering::SeqCst) {
     if let Some(writer) = wav_writer {
       writer.discard();
     }
@@ -1588,10 +1621,7 @@ fn capture_live_mic(
         &mut last_end_ms,
         crate::dictation_audio::Speech::Sustained,
       ) {
-        if let Some(writer) = wav_writer {
-          writer.discard();
-        }
-        return;
+        break;
       }
     }
   }
@@ -1786,15 +1816,17 @@ async fn deliver(
         &crate::dictation_words::custom_words_for(account),
       )
     },
-    |piece| {
+    |piece, has_text| {
       crate::logging::best_effort(
         app.emit_to(TRANSCRIBE_WINDOW_LABEL, PIECE_EVENT, &piece),
         "transcribed piece was not delivered",
       );
-      if app
-        .state::<TranscribeState>()
-        .update(|inner| inner.progressed(job, piece.end_ms))
-      {
+      if app.state::<TranscribeState>().update(|inner| {
+        if has_text && inner.job.as_ref().is_some_and(|active| active.id == job) {
+          inner.has_transcript = true;
+        }
+        inner.progressed(job, piece.end_ms)
+      }) {
         crate::activity::refresh_tray(app);
       }
     },
@@ -1806,7 +1838,7 @@ async fn deliver_with(
   job: u64,
   steps: impl futures_util::Stream<Item = Step>,
   mut format_text: impl FnMut(String) -> String,
-  mut emit: impl FnMut(PieceText),
+  mut emit: impl FnMut(PieceText, bool),
 ) -> Result<u64, Failure> {
   futures_util::pin_mut!(steps);
   let mut succeeded_speech_pieces = 0usize;
@@ -1816,10 +1848,11 @@ async fn deliver_with(
       Step::Text { mut piece, speech } => {
         piece.job = job;
         piece.text = format_text(piece.text);
-        if speech {
+        let has_text = !piece.text.trim().is_empty();
+        if speech && has_text {
           succeeded_speech_pieces += 1;
         }
-        emit(piece);
+        emit(piece, has_text);
       }
       Step::PieceFailed { meta, failure } => {
         tracing::warn!(
@@ -1830,14 +1863,17 @@ async fn deliver_with(
           "recording chunk transcription failed; marking omitted span"
         );
         first_piece_failure.get_or_insert(failure);
-        emit(PieceText {
-          job,
-          index: meta.index,
-          start_ms: meta.start_ms,
-          end_ms: meta.end_ms,
-          pause_before_ms: meta.pause_before_ms,
-          text: format_omitted_span(meta.start_ms, meta.end_ms),
-        });
+        emit(
+          PieceText {
+            job,
+            index: meta.index,
+            start_ms: meta.start_ms,
+            end_ms: meta.end_ms,
+            pause_before_ms: meta.pause_before_ms,
+            text: format_omitted_span(meta.start_ms, meta.end_ms),
+          },
+          false,
+        );
       }
       Step::Fatal(failure) | Step::Other(Decoded::Failed(failure)) => {
         return Err(failure);
@@ -2174,6 +2210,110 @@ pub struct SaveTextRequest {
   format: SavedFormat,
 }
 
+impl Inner {
+  fn failed_recording(&self, job: u64, namespace: &str) -> Option<&Path> {
+    let (owner_job, owner) = self.result_account.as_ref()?;
+    if self.job.is_some()
+      || !self.window_open
+      || self.finished
+      || self.has_transcript
+      || *owner_job != job
+      || owner != namespace
+    {
+      return None;
+    }
+    self.live_audio.as_deref()
+  }
+}
+
+const SAVE_FAILED: &str = "the recording could not be saved";
+
+/// Keep the session's file on cancellation or any failed write. A switch
+/// while the dialog is open or while copying invalidates this choice.
+fn save_recording(
+  source: &Path,
+  destination: Option<&crate::local_store::PickedSavePath>,
+  authorize: &crate::local_store::PublishGuard<'_>,
+) -> Result<bool, String> {
+  let Some(destination) = destination else {
+    return Ok(false);
+  };
+  authorize(&|| Ok(())).map_err(|_error| SAVE_FAILED.to_string())?;
+  let mut audio =
+    crate::local_store::open_private(crate::local_store::OpenMode::Read, source)
+      .map_err(|_error| SAVE_FAILED.to_string())?;
+  crate::local_store::stream_user_picked_atomic(
+    destination,
+    |file| {
+      std::io::copy(&mut audio, file)?;
+      Ok(())
+    },
+    authorize,
+  )
+  .map_err(|_error| SAVE_FAILED.to_string())?;
+  Ok(true)
+}
+
+/// Save only the current window's failed live recording. Neither path
+/// comes from the window and the recording never goes through IPC.
+#[tauri::command]
+pub async fn transcribe_save_recording(
+  app: AppHandle,
+  window: Window,
+  job: u64,
+) -> Result<bool, String> {
+  require_window(&window)?;
+  let binding = app
+    .state::<crate::feature_gate::FeatureGates>()
+    .local_binding()
+    .ok_or(SAVE_FAILED)?;
+  let source = app
+    .state::<TranscribeState>()
+    .update(|inner| {
+      inner
+        .failed_recording(job, &binding.1)
+        .map(Path::to_path_buf)
+    })
+    .ok_or(SAVE_FAILED)?;
+  let suggested = chrono::Local::now()
+    .format("%Y-%m-%d %H-%M-%S.wav")
+    .to_string();
+  let dialog = app
+    .dialog()
+    .file()
+    .set_parent(&window)
+    .set_file_name(&suggested)
+    .add_filter("WAV", &["wav"]);
+  let destination = crate::local_store::pick_save_path(dialog)
+    .await
+    .map_err(|_error| SAVE_FAILED.to_string())?;
+  tauri::async_runtime::spawn_blocking(move || {
+    save_recording(&source, destination.as_ref(), &|publish| {
+      let refused = || std::io::Error::from(std::io::ErrorKind::Interrupted);
+      app
+        .state::<crate::feature_gate::FeatureGates>()
+        .with_access_at(
+          crate::feature_gate::DesktopFeature::Dictation,
+          chrono::Utc::now(),
+          |_access, current| {
+            if current.as_ref() != Some(&binding) {
+              return Err(refused());
+            }
+            app.state::<TranscribeState>().update(|inner| {
+              if inner.failed_recording(job, &binding.1) != Some(source.as_path()) {
+                return Err(refused());
+              }
+              publish()
+            })
+          },
+        )
+        .ok_or_else(refused)?
+    })
+  })
+  .await
+  .map_err(|_error| SAVE_FAILED.to_string())?
+}
+
 /// Saves the transcript where the user picks; `false` when they cancel.
 #[tauri::command]
 pub async fn transcribe_save_text(
@@ -2263,6 +2403,100 @@ pub fn transcribe_open(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[cfg(dictation)]
+  #[test]
+  fn a_live_job_keeps_its_wav_on_every_failure_and_on_partial_success() {
+    let source = std::env::temp_dir().join(format!("{}.wav", uuid::Uuid::new_v4()));
+    let mut inner = Inner {
+      window_open: true,
+      result_account: Some((7, "owner".into())),
+      ..Inner::default()
+    };
+    for failure in [
+      Failure::Cloud,
+      Failure::Local,
+      Failure::ModelMissing,
+      Failure::Unreadable,
+      Failure::TooLong,
+    ] {
+      crate::local_store::write_test_fixture(&source, b"RIFF").unwrap();
+      assert!(matches!(
+        inner.finish_live(7, Err(failure), Some(TempLiveAudio(Some(source.clone())))),
+        Finished::Failed {
+          recording: true,
+          ..
+        }
+      ));
+      assert_eq!(inner.failed_recording(7, "owner"), Some(source.as_path()));
+      assert!(inner.failed_recording(8, "owner").is_none());
+      assert!(inner.failed_recording(7, "another").is_none());
+      inner.window_open = false;
+      assert!(inner.failed_recording(7, "owner").is_none());
+      inner.window_open = true;
+      assert!(matches!(
+        inner.finish_live(7, Err(Failure::Cloud), None),
+        Finished::Failed {
+          recording: false,
+          ..
+        }
+      ));
+      assert!(!source.exists());
+    }
+    crate::local_store::write_test_fixture(&source, b"RIFF").unwrap();
+    assert!(matches!(
+      inner.finish_live(7, Ok(1000), Some(TempLiveAudio(Some(source.clone())))),
+      Finished::Done { .. }
+    ));
+    assert_eq!(inner.live_audio.as_deref(), Some(source.as_path()));
+    assert!(inner.failed_recording(7, "owner").is_none());
+    inner.clear();
+    assert!(!source.exists());
+  }
+
+  #[test]
+  fn recording_save_keeps_the_source_through_cancel_write_error_and_account_change() {
+    use crate::local_store::PickedSavePath;
+    let folder = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    crate::local_store::create_private_dir(&folder).unwrap();
+    let source = folder.join("source.wav");
+    let output = folder.join("copy.wav");
+    crate::local_store::write_test_fixture(&source, b"RIFF audio").unwrap();
+    let destination = PickedSavePath::for_test(output.clone());
+    let missing = PickedSavePath::for_test(folder.join("missing").join("copy.wav"));
+    assert_eq!(
+      save_recording(&source, None, &|publish| publish()),
+      Ok(false)
+    );
+    assert!(save_recording(&source, Some(&missing), &|publish| publish()).is_err());
+    assert!(
+      save_recording(&source, Some(&destination), &|_| Err(
+        std::io::ErrorKind::Interrupted.into()
+      ))
+      .is_err()
+    );
+    let current = std::cell::Cell::new(true);
+    assert!(
+      save_recording(
+        &source,
+        Some(&destination),
+        &|publish| if current.replace(false) {
+          publish()
+        } else {
+          Err(std::io::ErrorKind::Interrupted.into())
+        }
+      )
+      .is_err()
+    );
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    assert_eq!(
+      save_recording(&source, Some(&destination), &|publish| publish()),
+      Ok(true)
+    );
+    assert_eq!(std::fs::read(&output).unwrap(), b"RIFF audio");
+    assert_eq!(std::fs::read(&source).unwrap(), b"RIFF audio");
+    std::fs::remove_dir_all(&folder).unwrap();
+  }
 
   #[cfg(dictation)]
   #[test]
@@ -2528,10 +2762,11 @@ mod tests {
     assert_eq!(
       serde_json::to_value(Finished::Failed {
         job: 2,
-        failure: Failure::TooLong
+        failure: Failure::TooLong,
+        recording: false
       })
       .unwrap(),
-      serde_json::json!({ "outcome": "failed", "job": 2, "failure": "tooLong" })
+      serde_json::json!({ "outcome": "failed", "job": 2, "failure": "tooLong", "recording":false })
     );
   }
 
@@ -2579,7 +2814,7 @@ mod tests {
       9,
       futures_util::stream::iter(steps),
       |text| format!("REWRITTEN:{text}"),
-      |piece| emitted.push(piece),
+      |piece, _has_text| emitted.push(piece),
     ));
     assert_eq!(result, Ok(90_000));
     assert_eq!(emitted.len(), 3);
@@ -2610,7 +2845,7 @@ mod tests {
       4,
       futures_util::stream::iter(steps),
       |text| text,
-      |piece| emitted.push(piece),
+      |piece, _has_text| emitted.push(piece),
     ));
     assert_eq!(result, Err(Failure::Local));
   }
@@ -2630,7 +2865,7 @@ mod tests {
       5,
       futures_util::stream::iter(steps),
       |text| text,
-      |piece| emitted.push(piece),
+      |piece, _has_text| emitted.push(piece),
     ));
     assert_eq!(result, Err(Failure::Cloud));
     assert_eq!(emitted.len(), 1);

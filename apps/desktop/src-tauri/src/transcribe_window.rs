@@ -63,6 +63,8 @@ enum Request {
 pub enum CloseAnswer {
   /// Heard: the page is finishing its writes.
   Writing,
+  /// A recording awaits an explicit choice in the open window.
+  Confirming,
   /// Every change is written, or the speaker chose to close anyway.
   Close,
   /// The speaker keeps the window open.
@@ -77,6 +79,7 @@ struct Asking {
   /// never cuts the speaker's wait short.
   speaker_at: Option<Duration>,
   acknowledged: bool,
+  confirming: bool,
   /// Everything held by this ask, told whether it goes on.
   waiters: Vec<oneshot::Sender<bool>>,
 }
@@ -105,7 +108,7 @@ impl CloseGate {
         // A page that heard but never answered holds the speaker only so
         // long.
         Asker::Speaker => {
-          if asking.speaker_at.is_some_and(unanswered) {
+          if !asking.confirming && asking.speaker_at.is_some_and(unanswered) {
             self.settle(true);
             return Request::Proceed;
           }
@@ -132,6 +135,7 @@ impl CloseGate {
       at: now,
       speaker_at: (asker == Asker::Speaker).then_some(now),
       acknowledged: false,
+      confirming: false,
       waiters: vec![waiter],
     });
     Request::Ask {
@@ -172,6 +176,10 @@ impl CloseGate {
     };
     match answer {
       CloseAnswer::Writing => asking.acknowledged = true,
+      CloseAnswer::Confirming => {
+        asking.acknowledged = true;
+        asking.confirming = true;
+      }
       CloseAnswer::Close => {
         self.kept_open = false;
         self.settle(true);
@@ -475,6 +483,23 @@ mod tests {
     // A late answer changes nothing.
     gate.answer(CloseAnswer::Stay);
     assert!(asked(gate.request(NOW, Asker::Update)).first);
+  }
+
+  #[test]
+  fn a_second_close_does_not_confirm_deletion_and_an_update_still_yields() {
+    let mut gate = CloseGate::default();
+    let mut first = asked(gate.request(NOW, Asker::Speaker));
+    gate.answer(CloseAnswer::Writing);
+    gate.answer(CloseAnswer::Confirming);
+    let mut second = asked(gate.request(NOW + UNANSWERED, Asker::Speaker));
+    assert!(!second.first);
+    assert!(matches!(
+      gate.request(NOW + UNANSWERED, Asker::Update),
+      Request::Held
+    ));
+    gate.answer(CloseAnswer::Stay);
+    assert_eq!(first.told(), Some(false));
+    assert_eq!(second.told(), Some(false));
   }
 
   #[test]

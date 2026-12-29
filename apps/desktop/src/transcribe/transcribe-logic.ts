@@ -80,7 +80,12 @@ export type TranscribeFailure =
 export type Finished =
   | { outcome: "done"; job: number; durationMs: number }
   | { outcome: "stopped"; job: number }
-  | { outcome: "failed"; job: number; failure: TranscribeFailure };
+  | {
+      outcome: "failed";
+      job: number;
+      failure: TranscribeFailure;
+      recording?: boolean;
+    };
 
 export type Paragraph = { startMs: number; text: string };
 
@@ -177,7 +182,11 @@ export const isFinished = (value: unknown): value is Finished => {
     case "stopped":
       return true;
     case "failed":
-      return isTranscribeFailure(value["failure"]);
+      return (
+        isTranscribeFailure(value["failure"]) &&
+        (value["recording"] === undefined ||
+          typeof value["recording"] === "boolean")
+      );
     default:
       return false;
   }

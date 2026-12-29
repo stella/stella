@@ -178,7 +178,7 @@ const TRANSCRIBE_CLOSE_EVENT = "transcribe-close-requested";
 /** How long a close waits for the writes before it asks the speaker. */
 const CLOSE_WAIT_MS = 5000;
 
-type CloseAnswer = "writing" | "close" | "stay";
+type CloseAnswer = "confirming" | "writing" | "close" | "stay";
 
 /** Reports what failed: the codes the window's telemetry takes. */
 type Report = (
@@ -208,10 +208,18 @@ const answerClose = async (
  * kept within `CLOSE_WAIT_MS` hold the close until the speaker closes
  * anyway or keeps the window open.
  */
+type RecordingGuard = (
+  proceed: () => void,
+  cancel: () => void,
+  onQuestion: () => void,
+) => void;
+
 const useCloseGuard = ({
+  guardRecording,
   writers,
   report,
 }: {
+  guardRecording: RecordingGuard;
   writers: HistoryWriters;
   report: Report;
 }) => {
@@ -219,6 +227,11 @@ const useCloseGuard = ({
   // One ask at a time; an ask answered "close" may not close (an update
   // that does not install), so the next ask is answered again.
   const settling = useRef(false);
+  const answer = (next: "close" | "stay") => {
+    setHeld(false);
+    settling.current = false;
+    void answerClose(next, report);
+  };
   const settle = useLatestCallback(async () => {
     if (settling.current) {
       return;
@@ -236,8 +249,13 @@ const useCloseGuard = ({
       }),
     );
     if (Result.isOk(kept) && kept.value) {
-      await answerClose("close", report);
-      settling.current = false;
+      guardRecording(
+        () => answer("close"),
+        () => answer("stay"),
+        () => {
+          void answerClose("confirming", report);
+        },
+      );
       return;
     }
     setHeld(true);
@@ -256,15 +274,17 @@ const useCloseGuard = ({
       },
     }),
   );
-  const answer = (next: "close" | "stay") => {
-    setHeld(false);
-    settling.current = false;
-    void answerClose(next, report);
-  };
   return {
     held,
     closeAnyway: () => {
-      answer("close");
+      setHeld(false);
+      guardRecording(
+        () => answer("close"),
+        () => answer("stay"),
+        () => {
+          void answerClose("confirming", report);
+        },
+      );
     },
     keepOpen: () => {
       answer("stay");
@@ -315,6 +335,7 @@ const CloseWithUnsavedDialog = ({
 /** Holds a close of the window until every change is kept, asking the
  *  speaker when one is not kept in time. */
 export const TranscribeCloseGuard = (props: {
+  guardRecording: RecordingGuard;
   writers: HistoryWriters;
   report: Report;
 }) => {
