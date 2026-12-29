@@ -2359,7 +2359,7 @@ const OutlinePosition = ({
           />
         }
       >
-        <span className="flex min-w-0 flex-1 items-center gap-2 py-2 text-xs">
+        <span className="flex min-w-0 flex-1 items-center gap-2 py-2 text-start text-xs">
           <span className="text-muted-foreground w-4 shrink-0 text-xs tabular-nums">
             {rank}
           </span>
