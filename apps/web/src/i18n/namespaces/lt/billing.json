@@ -384,7 +384,7 @@
         "deleteUnsentDescription": "Programoje stella neužfiksuota, kad ši sąskaita buvo išsiųsta; jei ją išsiuntėte kitu būdu, klientas ją vis dar turi. Ji ištrinama kartu su eilutėmis.",
         "deleteUnsentTitle": "Ištrinti sąskaitą {number}?",
         "numberGap": "Numeris {number} nebus išduotas dar kartą, todėl serijoje liks tarpas.",
-        "numberKeptElsewhere": "Kita šio pardavėjo sąskaita jau turi numerį {number}, todėl serija jo daugiau nesuteiks.",
+        "numberKeptElsewhere": "Kita šio pardavėjo sąskaita jau turi numerį {number}, todėl šis pardavėjas jo daugiau negaus.",
         "numberLaterReuses": "Numeris {number} vėl bus laisvas. Serija gali jį suteikti vėlesnei sąskaitai.",
         "numberManual": "Numeris {number} įvestas ranka, todėl joks serijos numeris neatlaisvinamas.",
         "numberReuses": "Kita serijos sąskaita vėl naudos numerį {number}.",

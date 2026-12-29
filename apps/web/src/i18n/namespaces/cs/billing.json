@@ -384,7 +384,7 @@
         "deleteUnsentDescription": "Odeslání této faktury není v aplikaci stella zaznamenáno; pokud jste ji poslali jinak, klient ji stále má. Smaže se i s položkami.",
         "deleteUnsentTitle": "Smazat fakturu {number}?",
         "numberGap": "Číslo {number} se znovu nevydá, v řadě proto zůstane mezera.",
-        "numberKeptElsewhere": "Číslo {number} už má jiná faktura tohoto dodavatele, řada ho proto znovu nepřidělí.",
+        "numberKeptElsewhere": "Číslo {number} už má jiná faktura tohoto dodavatele, proto ho tento dodavatel znovu nedostane.",
         "numberLaterReuses": "Číslo {number} se uvolní. Řada ho může přidělit některé z pozdějších faktur.",
         "numberManual": "Číslo {number} bylo zadáno ručně, žádné číslo z řady se proto neuvolní.",
         "numberReuses": "Číslo {number} použije další faktura v řadě.",

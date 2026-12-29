@@ -384,7 +384,7 @@
         "deleteUnsentDescription": "A stella alkalmazásban nincs rögzítve, hogy ezt a számlát elküldték; ha más módon elküldte, az ügyfélnél továbbra is megvan. A tételeivel együtt törlődik.",
         "deleteUnsentTitle": "Törli a(z) {number} számlát?",
         "numberGap": "A(z) {number} számot nem adjuk ki újra, ezért a sorozatban hézag marad.",
-        "numberKeptElsewhere": "Ennek az eladónak egy másik számláján már szerepel a(z) {number} szám, ezért a sorozat nem adja ki újra.",
+        "numberKeptElsewhere": "Ennek az eladónak egy másik számláján már szerepel a(z) {number} szám, ezért ez az eladó nem kapja meg újra.",
         "numberLaterReuses": "A(z) {number} szám újra szabad lesz. A sorozat egy későbbi számlának kiadhatja.",
         "numberManual": "A(z) {number} számot kézzel adták meg, ezért a sorozatból nem szabadul fel szám.",
         "numberReuses": "A sorozat következő számlája újra a(z) {number} számot kapja.",

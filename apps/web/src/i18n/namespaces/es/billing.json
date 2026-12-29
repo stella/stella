@@ -384,7 +384,7 @@
         "deleteUnsentDescription": "En stella no consta ningún envío de esta factura; si la envió por otra vía, el cliente aún la tiene. Se elimina con sus líneas.",
         "deleteUnsentTitle": "¿Eliminar la factura {number}?",
         "numberGap": "El número {number} no se volverá a emitir, así que la serie conserva un hueco.",
-        "numberKeptElsewhere": "Otra factura de este vendedor ya tiene el número {number}, así que la serie no volverá a asignarlo.",
+        "numberKeptElsewhere": "Otra factura de este vendedor ya tiene el número {number}, así que este vendedor no volverá a recibirlo.",
         "numberLaterReuses": "El número {number} quedará libre de nuevo. La serie podrá asignarlo a una factura posterior.",
         "numberManual": "El número {number} se introdujo a mano, así que no se libera ningún número de la serie.",
         "numberReuses": "La próxima factura de la serie volverá a usar el número {number}.",

@@ -384,7 +384,7 @@
         "deleteUnsentDescription": "In stella ist kein Versand dieser Rechnung erfasst; wenn Sie sie auf anderem Weg verschickt haben, liegt sie dem Mandanten weiterhin vor. Sie wird mit ihren Positionen gelöscht.",
         "deleteUnsentTitle": "Rechnung {number} löschen?",
         "numberGap": "Die Nummer {number} wird nicht erneut vergeben, im Nummernkreis bleibt daher eine Lücke.",
-        "numberKeptElsewhere": "Eine andere Rechnung dieses Verkäufers trägt bereits die Nummer {number}, der Nummernkreis vergibt sie daher nicht erneut.",
+        "numberKeptElsewhere": "Eine andere Rechnung dieses Verkäufers trägt bereits die Nummer {number}, daher erhält dieser Verkäufer sie nicht erneut.",
         "numberLaterReuses": "Die Nummer {number} wird wieder frei. Der Nummernkreis kann sie an eine spätere Rechnung vergeben.",
         "numberManual": "Die Nummer {number} wurde manuell eingegeben, daher wird keine Nummer aus dem Nummernkreis frei.",
         "numberReuses": "Die nächste Rechnung im Nummernkreis verwendet die Nummer {number} erneut.",

@@ -384,7 +384,7 @@
         "deleteUnsentDescription": "Odoslanie tejto faktúry nie je v aplikácii stella zaznamenané; ak ste ju poslali inak, klient ju stále má. Odstráni sa aj s položkami.",
         "deleteUnsentTitle": "Odstrániť faktúru {number}?",
         "numberGap": "Číslo {number} sa znovu nevydá, v rade preto zostane medzera.",
-        "numberKeptElsewhere": "Číslo {number} už má iná faktúra tohto dodávateľa, rad ho preto znovu nepridelí.",
+        "numberKeptElsewhere": "Číslo {number} už má iná faktúra tohto dodávateľa, preto ho tento dodávateľ znovu nedostane.",
         "numberLaterReuses": "Číslo {number} sa uvoľní. Rad ho môže prideliť niektorej z neskorších faktúr.",
         "numberManual": "Číslo {number} bolo zadané ručne, preto sa neuvoľní žiadne číslo z radu.",
         "numberReuses": "Číslo {number} použije ďalšia faktúra v rade.",

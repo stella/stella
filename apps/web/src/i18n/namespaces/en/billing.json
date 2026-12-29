@@ -384,7 +384,7 @@
         "deleteUnsentDescription": "No delivery of this invoice is recorded in stella; if you sent it another way, the client still has it. It is deleted with its lines.",
         "deleteUnsentTitle": "Delete invoice {number}?",
         "numberGap": "Number {number} will not be issued again, so the series keeps a gap.",
-        "numberKeptElsewhere": "Another invoice from this seller already has number {number}, so the series will not give it again.",
+        "numberKeptElsewhere": "Another invoice from this seller already has number {number}, so this seller will not get it again.",
         "numberLaterReuses": "Number {number} will be free again. The series may give it to a later invoice.",
         "numberManual": "Number {number} was entered by hand, so no series number is released.",
         "numberReuses": "The next invoice in the series will reuse number {number}.",

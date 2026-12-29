@@ -384,7 +384,7 @@
         "deleteUnsentDescription": "Lietotnē stella nav reģistrēta šī rēķina nosūtīšana; ja to nosūtījāt citā veidā, klientam tas joprojām ir. Tas tiek dzēsts kopā ar rindām.",
         "deleteUnsentTitle": "Vai dzēst rēķinu {number}?",
         "numberGap": "Numurs {number} netiks izsniegts vēlreiz, tāpēc sērijā paliks robs.",
-        "numberKeptElsewhere": "Citam šī pārdevēja rēķinam jau ir numurs {number}, tāpēc sērija to vairs nepiešķirs.",
+        "numberKeptElsewhere": "Citam šī pārdevēja rēķinam jau ir numurs {number}, tāpēc šis pārdevējs to vairs nesaņems.",
         "numberLaterReuses": "Numurs {number} atkal būs brīvs. Sērija to var piešķirt kādam vēlākam rēķinam.",
         "numberManual": "Numurs {number} tika ievadīts manuāli, tāpēc neviens sērijas numurs netiek atbrīvots.",
         "numberReuses": "Nākamais sērijas rēķins atkal izmantos numuru {number}.",
