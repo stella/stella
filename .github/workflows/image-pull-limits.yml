@@ -1,0 +1,49 @@
+name: Image pull limits
+on:
+  push:
+    branches: [proof/image-pull-limits]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  finished-layers:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: Fill a local registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker version --format 'client {{.Client.Version}} server {{.Server.Version}}'
+          docker info --format 'driver {{.Driver}} {{.DriverStatus}} downloads {{json .RegistryConfig.Mirrors}}'
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/slow-registry.py?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/slow-registry.py"
+          docker run -d --name registry -p 127.0.0.1:5000:5000 registry:2
+          docker pull --quiet postgres:18.7
+          docker tag postgres:18.7 127.0.0.1:5000/postgres:proof
+          docker push --quiet 127.0.0.1:5000/postgres:proof
+          docker manifest inspect --insecure 127.0.0.1:5000/postgres:proof | grep -E '"(size|digest)"' | paste - - | tr -s ' '
+          docker rmi --force postgres:18.7 127.0.0.1:5000/postgres:proof > /dev/null
+          docker image ls
+          nohup python3 "$RUNNER_TEMP/slow-registry.py" 5001 5000 1 300000 > "$RUNNER_TEMP/proxy.log" 2>&1 < /dev/null &
+          sleep 1
+      - name: End a pull whose large layer crawls, then pull again
+        run: |
+          say() { echo "$(date +%T) $*"; }
+          say first
+          timeout --signal=KILL 30 docker pull 127.0.0.1:5001/postgres:proof | grep -E 'complete|exists|Status' || true
+          say ended
+          sleep 5
+          say second
+          docker pull 127.0.0.1:5001/postgres:proof | grep -E 'complete|exists|Status'
+          say done
+          cat "$RUNNER_TEMP/proxy.log"
+      - name: The same with the first pull left alone for a healthy time
+        run: |
+          docker rmi --force 127.0.0.1:5001/postgres:proof > /dev/null
+          time docker pull --quiet 127.0.0.1:5001/postgres:proof
