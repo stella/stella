@@ -1,9 +1,8 @@
-"""A registry proxy that sends its first large layers slowly: <port> <registry port> <how many> <bytes per second>."""
+"""A registry proxy that sends its first large layers slowly: <port> <registry port> <how many> <bytes per second> <from size>."""
 import http.client, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-port, upstream, slow, rate = (int(value) for value in sys.argv[1:5])
-LARGE = 20_000_000
+port, upstream, slow, rate, LARGE = (int(value) for value in sys.argv[1:6])
 start, lock, large = time.time(), threading.Lock(), 0
 
 
@@ -20,8 +19,11 @@ class Proxy(BaseHTTPRequestHandler):
         global large
         began = time.time()
         server = http.client.HTTPConnection("127.0.0.1", upstream)
-        headers = {k: v for k, v in self.headers.items() if k.lower() != "connection"}
-        server.request(self.command, self.path, headers=headers)
+        server.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
+        for key, value in self.headers.items():
+            if key.lower() != "connection":
+                server.putheader(key, value)
+        server.endheaders()
         answer = server.getresponse()
         size = int(answer.headers.get("content-length") or 0)
         limited = False
