@@ -242,6 +242,18 @@ const repeatedAfterConflict =
       : attempted.value;
   };
 
+/** Why a matter of this status receives no document; no status, no matter. */
+const refusalOfMatterStatus = (
+  status: Parameters<typeof workspaceAcceptsWrites>[0],
+) => {
+  if (workspaceAcceptsWrites(status)) {
+    return null;
+  }
+  return documentWriteRefusal(
+    status === undefined ? "workspace-not-found" : "workspace-not-active",
+  );
+};
+
 /**
  * Both creators' one implementation: `createEntityFromBuffer`, and
  * `createEntityFromBufferOnce` when the matter keeps one document per file.
@@ -320,6 +332,17 @@ const createDocument = async ({
   const fileProperty = wsProperties.find((p) => p.content.type === "file");
 
   if (!fileProperty) {
+    // A matter the caller no longer reaches shows no properties either.
+    const matter = await scopedDb((tx) =>
+      tx.query.workspaces.findFirst({
+        columns: { status: true },
+        where: { id: { eq: workspaceId } },
+      }),
+    );
+    const refused = refusalOfMatterStatus(matter?.status);
+    if (refused !== null) {
+      return Result.err(refused);
+    }
     return Result.err(
       new MissingFilePropertyError({
         message: "No file property found",
@@ -533,14 +556,9 @@ const createDocument = async ({
       // Callers authorize the matter before producing the bytes; the status
       // is read again under the lock so a matter archived or scheduled for
       // deletion in between receives nothing.
-      if (!workspaceAcceptsWrites(workspaceStatus)) {
-        return Result.err(
-          documentWriteRefusal(
-            workspaceStatus === undefined
-              ? "workspace-not-found"
-              : "workspace-not-active",
-          ),
-        );
+      const refused = refusalOfMatterStatus(workspaceStatus);
+      if (refused !== null) {
+        return Result.err(refused);
       }
       if (publication.type === "service") {
         await lockObjectCleanupIntentsForWriter(tx, [publication.id]);
