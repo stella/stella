@@ -11,26 +11,26 @@ export APP_VARIANT=development EXPO_NO_GIT_STATUS=1 EXPO_NO_TELEMETRY=1
 RETRY_ATTEMPTS=2 bash ../../scripts/retry.sh \
   bunx --bun expo prebuild --platform android --no-install --clean
 cd android
-if [[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_JOB:-} == mobile-build ]]; then
-  proof=$(mktemp -d "$RUNNER_TEMP/manifest-check.XXXXXXXX")
-  cat >"$proof/graph.gradle" <<'GRADLE'
-gradle.taskGraph.whenReady { graph ->
-    graph.allTasks.findAll { it.path.startsWith(':app:') }.each { task ->
-        graph.getDependencies(task).findAll { it.path.startsWith(':app:') }.each { dep ->
-            println("edge " + task.path + " -> " + dep.path)
+# The smoke build already exports the app. For this invocation only, tell React
+# Native to omit its JS and DOM bundles without changing Android's build types.
+init_dir=$(mktemp -d)
+trap 'rm -f "$init_dir/manifest.gradle"; rmdir "$init_dir"' EXIT
+cat >"$init_dir/manifest.gradle" <<'GRADLE'
+gradle.beforeProject { app ->
+    if (app.path == ':app') {
+        app.pluginManager.withPlugin('com.facebook.react') {
+            def variants = app.extensions.getByName('react').debuggableVariants
+            variants.set((variants.get() + ['debug', 'release']).unique())
         }
     }
 }
+gradle.taskGraph.whenReady { graph ->
+    if (graph.hasTask(':app:createBundleReleaseJsAndAssets')) {
+        throw new GradleException('Unexpected release bundle task')
+    }
+}
 GRADLE
-  start=$SECONDS
-  ./gradlew --no-daemon --no-configuration-cache --console=plain --dry-run \
-    -I "$proof/graph.gradle" :app:processReleaseMainManifest 2>&1 |
-    awk '/^edge :app:|^:[^ ]+ SKIPPED$/'
-  echo "Graph $((SECONDS - start)) s"
-  start=$SECONDS
-fi
-# The bundle smoke step already exports the app. Manifest checks only need
-# the merged XML, so leave the release JavaScript and DOM bundle out here.
+
 # A failed SDK download can leave a version directory that Gradle treats as
 # installed. Set it aside on the Linux build runner before Gradle tries again.
 RETRY_ATTEMPTS=2 bash ../../../scripts/retry.sh bash -euc '
@@ -46,14 +46,13 @@ RETRY_ATTEMPTS=2 bash ../../../scripts/retry.sh bash -euc '
   fi
   exec "$@"
 ' gradle \
-  ./gradlew --no-daemon --console=plain \
+  ./gradlew --no-daemon --console=plain -I "$init_dir/manifest.gradle" \
   :keyboard-dictation:packageDebugResources \
   :keyboard-dictation:packageReleaseResources \
   :device-privacy:packageDebugResources \
   :device-privacy:packageReleaseResources \
   :app:processDebugMainManifest \
-  :app:processReleaseMainManifest \
-  -x :app:createBundleReleaseJsAndAssets
+  :app:processReleaseMainManifest
 
 packaged=../modules/keyboard-dictation/android/build/intermediates/packaged_res
 for variant in debug release; do
@@ -104,26 +103,3 @@ for variant in debug release; do
     done
   done
 done
-
-if [[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_JOB:-} == mobile-build ]]; then
-  echo "Without bundle $((SECONDS - start)) s"
-  for variant in debug release; do
-    manifest=$(find "app/build/intermediates/merged_manifest/$variant" -name AndroidManifest.xml)
-    mv "$manifest" "$proof/$variant.xml"
-    echo "Without bundle $variant $(sha256sum <"$proof/$variant.xml")"
-  done
-  start=$SECONDS
-  ./gradlew --no-daemon --no-build-cache --console=plain \
-    :keyboard-dictation:packageDebugResources \
-    :keyboard-dictation:packageReleaseResources \
-    :device-privacy:packageDebugResources \
-    :device-privacy:packageReleaseResources \
-    :app:processDebugMainManifest \
-    :app:processReleaseMainManifest 2>&1 | awk '/^> Task / {print $3}'
-  echo "With bundle $((SECONDS - start)) s"
-  for variant in debug release; do
-    manifest=$(find "app/build/intermediates/merged_manifest/$variant" -name AndroidManifest.xml)
-    echo "With bundle $variant $(sha256sum <"$manifest")"
-    cmp -s "$proof/$variant.xml" "$manifest"
-  done
-fi
