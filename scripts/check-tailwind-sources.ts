@@ -130,7 +130,7 @@ export const readSourceRoots = (entryFile: string, css: string): string[] =>
   });
 
 const isFile = (file: string): boolean =>
-  statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+  existsSync(file) && statSync(file).isFile();
 
 /** Whether the stylesheet lists the very files its page is drawn from. */
 const namesEveryFile = (entryFile: string, css: string): boolean => {
@@ -235,6 +235,17 @@ const transpilers = {
   tsx: new Bun.Transpiler({ loader: "tsx" }),
 };
 
+/** What a specifier leaves out; Metro takes a platform's own file first. */
+const MODULE_ENDINGS = [
+  "",
+  ".ios.tsx",
+  ".native.tsx",
+  ".native.ts",
+  ".tsx",
+  ".ts",
+  "/index.ts",
+];
+
 /** The modules `file` imports by a relative path, type-only imports aside. */
 const relativeImports = (file: string): string[] =>
   transpilers[file.endsWith(".tsx") ? "tsx" : "ts"]
@@ -244,7 +255,7 @@ const relativeImports = (file: string): string[] =>
       const target = path
         .resolve(path.dirname(file), specifier)
         .replace(/\.js$/u, "");
-      return [target, `${target}.ts`, `${target}.tsx`]
+      return MODULE_ENDINGS.map((ending) => `${target}${ending}`)
         .filter((candidate) => MODULE.test(candidate) && isFile(candidate))
         .slice(0, 1);
     });
@@ -255,15 +266,35 @@ const classCandidates = (file: string): string[] =>
     .split(/[\s"'`]+/u)
     .filter((token) => /^-?[a-z][^;=]*[-:]./u.test(token));
 
-/** Tailwind's own utilities; an app's theme adds only names to them. */
-const DEFAULT_UTILITIES = `${readFileSync(
+const TAILWIND_THEME = readFileSync(
   path.join(ROOT, "node_modules/tailwindcss/theme.css"),
   "utf-8",
-)}\n@tailwind utilities;`;
+);
+
+/** Tailwind's theme and the names of the colours the app's own sheets add. */
+const utilitiesSheet = (entryFile: string, css: string): string => {
+  const own = css
+    .split("\n")
+    .map((line) => directiveArgument(line, "@import"))
+    .filter((name) => name?.startsWith("."))
+    .map((name) => path.resolve(path.dirname(entryFile), name ?? ""))
+    .filter(isFile)
+    .map((file) => readFileSync(file, "utf-8"));
+  const colours = new Set(
+    [css, ...own].flatMap(
+      (sheet) => sheet.match(/--color-[\w-]+(?=:)/gu) ?? [],
+    ),
+  );
+  const names = [...colours].map((name) => `${name}: red;`).join(" ");
+  return `${TAILWIND_THEME}\n@theme { ${names} }\n@tailwind utilities;`;
+};
 
 /** The candidates Tailwind draws something for. */
-const utilitiesAmong = async (candidates: Set<string>): Promise<string[]> => {
-  const { build } = await compile(DEFAULT_UTILITIES);
+const utilitiesAmong = async (
+  sheet: string,
+  candidates: Set<string>,
+): Promise<string[]> => {
+  const { build } = await compile(sheet);
   let drawn = build([]);
   return [...candidates].filter((candidate) => {
     const before = drawn;
@@ -293,11 +324,13 @@ export const findUnscannedClassModules = async (
     }
   }
   const entry = repoRelativePath(root, entryFile);
+  const sheet = utilitiesSheet(entryFile, css);
   const findings = await Promise.all(
     [...reached]
       .filter((file) => !scanned.has(file))
       .map(async (file) => {
         const missing = await utilitiesAmong(
+          sheet,
           new Set(classCandidates(file).filter((name) => !known.has(name))),
         );
         const dependency = repoRelativePath(root, file);
@@ -307,7 +340,7 @@ export const findUnscannedClassModules = async (
               {
                 entry,
                 dependency,
-                message: `a scanned file imports it but no @source in ${entry} scans it, so these classes draw nothing: ${missing.join(" ")}. Add an @source for it.`,
+                message: `a scanned file imports it but no @source in ${entry} scans it, so these classes draw nothing unless the app happens to use them too: ${missing.join(" ")}. Add an @source for it.`,
               },
             ];
       }),

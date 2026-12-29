@@ -115,7 +115,7 @@ test.each([
 // A component whose classes live in `button.classes.ts`, beside a type-only
 // import and a module that draws nothing.
 const unscannedModules = async (css: string) => {
-  const { root, entry } = makeRepo(css);
+  const { root, entry } = makeRepo(`@theme { --color-brand: #000; }\n${css}`);
   const files = {
     "button.view.tsx": [
       'import { box } from "./button.classes";',
@@ -124,7 +124,7 @@ const unscannedModules = async (css: string) => {
       'export const view = <div className="p-2" data-look={rows satisfies Look} />;',
     ],
     "button.classes.ts": [
-      'export const box = "p-2 border-2 active:opacity-80";',
+      'export const box = "p-2 border-2 bg-brand active:opacity-80";',
     ],
     "button.test.tsx": ['import { box } from "./button.classes";'],
     "look.ts": ['export type Look = "size-12" | number;'],
@@ -151,7 +151,9 @@ test("reports a module of classes that a scanned component imports", async () =>
   expect(findings.map(({ dependency }) => dependency)).toEqual([
     "packages/ui/src/button.classes.ts",
   ]);
-  expect(findings.at(0)?.message).toContain(": border-2 active:opacity-80.");
+  expect(findings.at(0)?.message).toContain(
+    ": border-2 bg-brand active:opacity-80.",
+  );
 });
 
 test.each([
