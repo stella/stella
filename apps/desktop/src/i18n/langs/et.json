@@ -904,6 +904,7 @@
       "withdrawn": "Valitud mudel pole enam saadaval, seega kasutab parandamine automaatset valikut."
     },
     "cleanupPlace": {
+      "appCloud": "Parandamine saadab teksti pilve.",
       "claudeAndCloud": "Tekst läheb Claude Code’i ja vahel ka pilve.",
       "cloud": "Pilv",
       "cloudDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",

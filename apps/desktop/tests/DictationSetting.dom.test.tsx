@@ -949,6 +949,40 @@ test("deleting the learned fixes comes after the switches pressed before it", as
   expect(sent).toEqual(["switch", "switch", "delete"]);
 });
 
+test.each([
+  ["a cloud override", false, "on", "notConnected", true],
+  [
+    "the general choice already uses cleanup",
+    true,
+    "on",
+    "notConnected",
+    false,
+  ],
+  ["no override", false, null, "notConnected", false],
+  ["cleanup explicitly off", false, "off", "notConnected", false],
+  ["Claude Code available", false, "on", null, false],
+  ["AI unavailable for this role", false, "on", "notPermitted", false],
+  ["server update needed", false, "on", "serverUpdate", false],
+] as const)(
+  "per-app cloud notice for %s",
+  async (_case, generalCleanup, override, cleanupComputerMiss, shown) => {
+    const view = await renderTab("perApp", {
+      ...ENABLED_SNAPSHOT,
+      cleanup: generalCleanup,
+      cleanupComputerMiss,
+      appSettings: ["code", "email"].map((kind) => ({
+        cleanup: override,
+        language: null,
+        target: { type: "kind", kind },
+      })),
+    });
+    const notices = view.queryAllByText(
+      defaultMessages.dictation.cleanupPlace.appCloud,
+    );
+    expect(notices.length).toBe(shown ? 1 : 0);
+  },
+);
+
 test("removing an app's own settings stores the rest", async () => {
   const calls: unknown[] = [];
   const code = {
@@ -973,8 +1007,13 @@ test("removing an app's own settings stores the rest", async () => {
     },
   );
 
+  const region = getByRole("region", { name: tabNames.perApp });
+  within(region).getByRole("combobox", {
+    name: defaultMessages.dictation.perApp.title,
+    description: defaultMessages.dictation.perApp.description,
+  });
   fireEvent.click(
-    getByRole("button", {
+    within(region).getByRole("button", {
       name: `Remove ${defaultMessages.dictation.perApp.kinds.code}`,
     }),
   );

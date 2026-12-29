@@ -904,6 +904,7 @@
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
     },
     "cleanupPlace": {
+      "appCloud": "Taisant tekstas siunčiamas į debesiją.",
       "claudeAndCloud": "Tekstas siunčiamas „Claude Code“, kartais ir į debesiją.",
       "cloud": "Debesis",
       "cloudDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",

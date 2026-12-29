@@ -904,6 +904,7 @@
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
     },
     "cleanupPlace": {
+      "appCloud": "Labojot tekstu, tas tiek sūtīts uz mākoni.",
       "claudeAndCloud": "Tekstu sūta uz Claude Code un reizēm uz mākoni.",
       "cloud": "Mākonis",
       "cloudDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",

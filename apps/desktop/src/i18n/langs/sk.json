@@ -904,6 +904,7 @@
       "withdrawn": "Zvolený model už nie je k dispozícii, úprava preto beží automaticky."
     },
     "cleanupPlace": {
+      "appCloud": "Pri úprave sa text odosiela do cloudu.",
       "claudeAndCloud": "Text smeruje do Claude Code a niekedy aj do cloudu.",
       "cloud": "Cloud",
       "cloudDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",

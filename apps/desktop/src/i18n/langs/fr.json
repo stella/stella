@@ -904,6 +904,7 @@
       "withdrawn": "Le modèle choisi n’est plus disponible ; la correction utilise donc le mode automatique."
     },
     "cleanupPlace": {
+      "appCloud": "La correction envoie votre texte dans le cloud.",
       "claudeAndCloud": "Le texte va à Claude Code et parfois au cloud.",
       "cloud": "Cloud",
       "cloudDescription": "Le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous ; stella ne le conserve pas.",

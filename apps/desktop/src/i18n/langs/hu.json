@@ -904,6 +904,7 @@
       "withdrawn": "A választott modell már nem érhető el, ezért a javítás az automatikus beállítást használja."
     },
     "cleanupPlace": {
+      "appCloud": "A javítás a felhőbe küldi a szöveget.",
       "claudeAndCloud": "A szöveg a Claude Code-hoz és néha a felhőbe kerül.",
       "cloud": "Felhő",
       "cloudDescription": "A szöveg – nem a hang – a saját szavakkal, az utasításaival és az alább megosztottakkal együtt a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához kerül; a stella nem tárolja.",

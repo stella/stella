@@ -904,6 +904,7 @@
       "withdrawn": "Wybrany model nie jest już dostępny, więc poprawianie działa automatycznie."
     },
     "cleanupPlace": {
+      "appCloud": "Korekta wysyła tekst do chmury.",
       "claudeAndCloud": "Tekst trafia do Claude Code, czasem też do chmury.",
       "cloud": "Chmura",
       "cloudDescription": "Tekst, nie dźwięk, trafia za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji, razem z własnymi słowami, instrukcjami i tym, co udostępniasz poniżej; stella tego nie zapisuje.",

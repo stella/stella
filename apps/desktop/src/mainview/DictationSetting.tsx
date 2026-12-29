@@ -796,6 +796,9 @@ const DictationTabs = ({
       <TabsPanel keepMounted value="perApp">
         <div className="flex flex-col gap-6">
           <DictationAppSettings
+            cloudOnlyForApps={
+              !snapshot.cleanup && cleanupRoute(snapshot) === "nowInCloud"
+            }
             languages={snapshot.language.supported}
             onChange={setAppSettings}
             recentApps={snapshot.recentApps}

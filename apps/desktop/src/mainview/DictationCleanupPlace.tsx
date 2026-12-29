@@ -157,7 +157,7 @@ export const cleanupRoute = (state: DictationCleanupRoute) => {
 export const CleanupNotice = ({
   route,
 }: {
-  route: ReturnType<typeof cleanupRoute> | "modelCloud";
+  route: ReturnType<typeof cleanupRoute> | "modelCloud" | "appCloud";
 }) => {
   const t = useTranslations("dictation.cleanupPlace");
   if (route === "notPermitted" || route === "serverUpdate") {
