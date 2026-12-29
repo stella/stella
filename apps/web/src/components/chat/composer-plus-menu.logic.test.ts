@@ -215,8 +215,8 @@ describe("shouldDrainSkillPages", () => {
       open: true,
       isFetchingNextPage: false,
       hasNextPage: true,
-      query: "",
-      missingPin: true,
+      catalogIds: new Set(["pin"]),
+      pages: [],
     };
     expect(shouldDrainSkillPages(options)).toBe(true);
     expect(shouldDrainSkillPages({ ...options, open: false })).toBe(false);
@@ -228,14 +228,18 @@ describe("shouldDrainSkillPages", () => {
     );
   });
 
-  test("keeps loading pages until a non-empty search reaches the end", () => {
+  test("keeps loading until every catalog id is present, regardless of search", () => {
+    const pages = [
+      { builtIn: [{ id: "built-in" }], installed: [{ id: "first" }] },
+    ];
+    const catalogIds = new Set(["built-in", "first", "later"]);
     expect(
       shouldDrainSkillPages({
-        missingPin: false,
+        pages,
+        catalogIds,
         hasNextPage: true,
         isFetchingNextPage: false,
         open: true,
-        query: "conflict",
       }),
     ).toBe(true);
 
@@ -247,18 +251,18 @@ describe("shouldDrainSkillPages", () => {
       expect(
         shouldDrainSkillPages({
           ...options,
-          missingPin: false,
-          query: "conflict",
+          catalogIds,
+          pages,
         }),
       ).toBe(false);
     }
     expect(
       shouldDrainSkillPages({
-        missingPin: false,
+        pages,
+        catalogIds: new Set(["first", "built-in"]),
         hasNextPage: true,
         isFetchingNextPage: false,
         open: true,
-        query: "  ",
       }),
     ).toBe(false);
   });

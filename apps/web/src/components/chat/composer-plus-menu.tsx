@@ -727,12 +727,13 @@ export const ComposerSkillsMenu = ({
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = skillsQuery;
   const data = skillsView.type === "items" ? skillsView.items : undefined;
 
-  const { availability } = useComposerSkillAvailabilityResult({
-    chat,
-    enabled,
-    organizationId: activeOrganizationId,
-    userId,
-  });
+  const { availability, pending: availabilityPending } =
+    useComposerSkillAvailabilityResult({
+      chat,
+      enabled,
+      organizationId: activeOrganizationId,
+      userId,
+    });
   // Only skills no chat can run leave the menu; one this chat alone cannot
   // run stays, disabled, with what the chat lacks.
   const unavailableSkillIds = availability?.hidden;
@@ -762,42 +763,27 @@ export const ComposerSkillsMenu = ({
         ? chat.threadRef.workspaceId
         : undefined,
   });
-  // A favorite can be on a later page. Check raw ids, so a hidden skill
-  // already on hand never causes another load.
-  const missingPin =
-    pins !== null &&
-    Array.from(pins.ids).some(
-      (id) =>
-        !data?.pages.some(
-          (page) =>
-            page.builtIn.some((skill) => skill.id === id) ||
-            page.installed.some((skill) => skill.id === id),
-        ),
-    );
   const query = search.trim();
+  // Key the effect by cursor even if a fast page settles between renders.
+  const nextCursor =
+    !skillsQuery.isError &&
+    shouldDrainSkillPages({
+      catalogIds: availability?.catalogIds,
+      pages: skillsQuery.data?.pages ?? [],
+      hasNextPage,
+      isFetchingNextPage,
+      open,
+    })
+      ? skillsQuery.data?.pages.at(-1)?.nextCursor
+      : null;
   useExternalSyncEffect(() => {
-    if (
-      skillsQuery.isError ||
-      !shouldDrainSkillPages({
-        missingPin,
-        hasNextPage,
-        isFetchingNextPage,
-        open,
-        query,
-      })
-    ) {
-      return;
+    if (nextCursor && !skillsQuery.isFetching) {
+      detached(
+        fetchNextPage({ cancelRefetch: false }),
+        "composer-plus-menu.fetch-next-page",
+      );
     }
-    detached(fetchNextPage(), "composer-plus-menu.fetch-next-page");
-  }, [
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    missingPin,
-    open,
-    query,
-    skillsQuery.isError,
-  ]);
+  }, [fetchNextPage, nextCursor, skillsQuery.isFetching]);
 
   const filteredItems = filterBySearchQuery({
     items,
@@ -815,8 +801,7 @@ export const ComposerSkillsMenu = ({
   let skillItemsContent: React.ReactNode;
   if (
     filteredItems.length === 0 &&
-    query !== "" &&
-    (hasNextPage || isFetchingNextPage)
+    (availabilityPending || nextCursor || isFetchingNextPage)
   ) {
     skillItemsContent = (
       <ComposerSubmenuEmpty>{t("common.loading")}</ComposerSubmenuEmpty>
@@ -916,14 +901,13 @@ export const ComposerSkillsMenu = ({
       >
         {skillItemsContent}
       </ComposerQueryResults>
-      {hasNextPage && (
+      {skillsQuery.isFetchNextPageError && (
         <MenuItem
-          disabled={isFetchingNextPage}
           onClick={() => {
             detached(fetchNextPage(), "composer-plus-menu.fetch-next-page");
           }}
         >
-          {isFetchingNextPage ? t("common.loading") : t("common.loadMore")}
+          {t("common.loadMore")}
         </MenuItem>
       )}
       <MenuSeparator />
