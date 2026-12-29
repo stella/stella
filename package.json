@@ -290,7 +290,6 @@
     "@stll/folio-react": "0.55.0",
     "@stll/fuzzy-search": "1.4.5",
     "@stll/regex-set": "1.1.4",
-    "@stll/regex-set-wasm": "1.1.4",
     "@stll/text-search": "2.0.3",
     "@tailwindcss/postcss": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
