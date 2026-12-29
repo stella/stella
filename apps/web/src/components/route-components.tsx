@@ -71,9 +71,13 @@ type PassingFailure = keyof typeof AUTO_RETRY;
  *  stays away this long has recovered, and its next failure starts over. */
 const RECOVERED_AFTER_MS = 30_000;
 const PENDING_ERROR_REFERENCE = "—";
+const NO_AUTO_RETRIES: Readonly<Record<PassingFailure, number>> = {
+  network: 0,
+  cancelled: 0,
+};
 /** Module-scoped so the counts survive error boundary remounts (which
  *  re-create the component instance). */
-const autoRetryCounts = new Map<PassingFailure, number>();
+let autoRetryCounts = NO_AUTO_RETRIES;
 let recoveredTimer: ReturnType<typeof setTimeout> | undefined;
 
 type UseAutoRetryOptions = {
@@ -102,18 +106,18 @@ const useAutoRetry = ({
 
   useExternalSyncEffect(() => {
     if (failure === undefined) {
-      autoRetryCounts.clear();
+      autoRetryCounts = NO_AUTO_RETRIES;
       return undefined;
     }
 
     const { delayMs, limit } = AUTO_RETRY[failure];
-    const count = autoRetryCounts.get(failure) ?? 0;
+    const count = autoRetryCounts[failure];
     if (isRetrying || count >= limit) {
       return undefined;
     }
 
     const timer = setTimeout(() => {
-      autoRetryCounts.set(failure, count + 1);
+      autoRetryCounts = { ...autoRetryCounts, [failure]: count + 1 };
       runRetry();
     }, delayMs);
     return () => clearTimeout(timer);
@@ -122,17 +126,16 @@ const useAutoRetry = ({
   useMountEffect(() => {
     clearTimeout(recoveredTimer);
     return () => {
-      recoveredTimer = setTimeout(
-        () => autoRetryCounts.clear(),
-        RECOVERED_AFTER_MS,
-      );
+      recoveredTimer = setTimeout(() => {
+        autoRetryCounts = NO_AUTO_RETRIES;
+      }, RECOVERED_AFTER_MS);
     };
   });
 
   return (
     failure !== undefined &&
     !isRetrying &&
-    (autoRetryCounts.get(failure) ?? 0) >= AUTO_RETRY[failure].limit
+    autoRetryCounts[failure] >= AUTO_RETRY[failure].limit
   );
 };
 
