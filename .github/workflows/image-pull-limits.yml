@@ -34,14 +34,16 @@ jobs:
           docker image ls
           nohup python3 "$RUNNER_TEMP/slow-registry.py" 5001 5000 1 300000 ${{ matrix.stuck }} > "$RUNNER_TEMP/proxy.log" 2>&1 < /dev/null &
           sleep 1
-      - name: End a pull whose large layer crawls, then pull again
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: "package.json"
+      - name: Pull with the script while the first large layer crawls
         run: |
-          say() { echo "$(date +%T) $*"; }
-          say first
-          timeout --signal=KILL 30 docker pull 127.0.0.1:5001/postgres:proof | grep -E 'complete|exists|Status' || true
-          say ended
-          sleep 5
-          say second
-          docker pull 127.0.0.1:5001/postgres:proof | grep -E 'complete|exists|Status'
-          say done
-          cat "$RUNNER_TEMP/proxy.log"
+          echo "$(date +%T) start"
+          bun scripts/ci-service-images.ts --pull-local-images 127.0.0.1:5001/postgres:proof
+          echo "$(date +%T) end"
+          docker image inspect --format '{{.Id}}' 127.0.0.1:5001/postgres:proof
+          grep -c slow "$RUNNER_TEMP/proxy.log"
