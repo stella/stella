@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, jest, test } from "bun:test";
 import * as v from "valibot";
 
+import { CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS } from "@stll/api-contract/chat-local-run-approval-paths";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { approvalScope } from "../approval-paths";
@@ -893,6 +894,36 @@ describe("AcpTurnSession permission requests", () => {
       );
     });
 
+    test("only an answer the agent was given is kept for the chat", async () => {
+      const kept: string[] = [];
+      const { ask, asked, end, session, turn, wire } = searching("asks");
+      session.remembers({
+        allowed: new Set(),
+        allow: (subject) => {
+          kept.push(subject);
+        },
+      });
+      const answer = async (
+        requestId: string,
+        decision: "approve_for_session" | "deny",
+      ) => await turn.respond({ type: "approval", requestId, decision });
+      ask(1, SEARCH_OPTIONS, search("refused"));
+      await answer((await asked()).requestId, "deny");
+      expect(wire).toEqual([answered(1, "deny")]);
+      ask(2, SEARCH_OPTIONS, search("withdrawn"));
+      const { requestId } = await asked(1);
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.cancelRequest, {
+        requestId: 2,
+      });
+      const late = await answer(requestId, "approve_for_session");
+      expect(Result.isError(late)).toBe(true);
+      expect(kept).toEqual([]);
+      ask(3, SEARCH_OPTIONS, search("allowed"));
+      await answer((await asked(2)).requestId, "approve_for_session");
+      expect(kept).toEqual(["web_search"]);
+      await end();
+    });
+
     test("allowing one search once leaves the others asking", async () => {
       const { ask, asked, end, events, turn, wire } = searching("asks");
       ask(1, SEARCH_OPTIONS, search("first"));
@@ -924,6 +955,35 @@ describe("AcpTurnSession permission requests", () => {
       expect(Result.isError(refused)).toBe(true);
       expect(wire).toEqual([]);
       await end();
+    });
+
+    test("a query that leaves the card no room for the run-wide answer is still asked about, without it", async () => {
+      const limit = CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters;
+      const shownAt = async (length: number) => {
+        const { ask, end, events, wire } = searching("asks");
+        ask(1, SEARCH_OPTIONS, search("q".repeat(length)));
+        const declined = wire.length > 0;
+        await end();
+        const [request] = requests(events);
+        if (request === undefined) {
+          return declined ? "declined" : "lost";
+        }
+        return request.grants.length > 0 &&
+          request.standingPermission !== undefined &&
+          request.options.some(
+            ({ decision }) => decision === "approve_for_session",
+          )
+          ? "run-wide"
+          : "once";
+      };
+      const shown: string[] = [];
+      for (let length = limit - 40; length <= limit + 1; length += 1) {
+        const outcome = await shownAt(length);
+        if (outcome !== shown.at(-1)) {
+          shown.push(outcome);
+        }
+      }
+      expect(shown).toEqual(["run-wide", "once", "declined"]);
     });
 
     test("a lasting answer the agent offers itself is never passed on", async () => {

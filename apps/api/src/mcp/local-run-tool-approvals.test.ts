@@ -13,6 +13,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import {
+  ChatAnswers,
   createAcpHarnessAdapter,
   createClaudeCodeHarnessAdapter,
   createCodexHarnessAdapter,
@@ -163,6 +164,7 @@ const HARNESSES = {
         executable: process.execPath,
         configDir: options.home,
         clientVersion: "0.0.1",
+        chatAnswers: new ChatAnswers(),
         platform: "darwin",
         stdioMcpBridge: null,
       }),

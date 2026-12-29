@@ -110,9 +110,9 @@ const CODEX_LEVEL = {
  * Codex's `web_search` setting for each way its search runs: live search of
  * the web, one that opens only pages its search index knows, or none. Codex
  * cannot pause a search for approval, so the contract's table never asks it
- * to. Codex has `indexed` from `CODEX_INDEXED_SEARCH_SINCE`; an earlier one
- * would not open the thread, and stella launches none
- * (`harness-compatibility.json`).
+ * to. Codex has `indexed` from `CODEX_INDEXED_SEARCH_SINCE`. The launch
+ * check refuses an earlier one (`harness-compatibility.json`); a CLI replaced
+ * by one while its last probe still counts fails the run instead.
  */
 export const CODEX_INDEXED_SEARCH_SINCE = "0.142.0";
 const WEB_SEARCH_MODE = {

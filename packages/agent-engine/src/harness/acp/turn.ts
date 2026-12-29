@@ -165,6 +165,18 @@ const runWideSearch = (
       };
 };
 
+/**
+ * `wide` where the card has room to say what it covers; else no run-wide
+ * answer, so a step the card can show without it is still asked about.
+ */
+const showableAnswer = (
+  wide: RunWideAnswer,
+  fits: (answer: RunWideAnswer) => boolean,
+): { runWide: RunWideAnswer; showable: boolean } =>
+  fits(wide)
+    ? { runWide: wide, showable: true }
+    : { runWide: NOTHING_RUN_WIDE, showable: fits(NOTHING_RUN_WIDE) };
+
 /** One answer for each decision the agent offers, its preferred option first. */
 const approvalOptionsOf = (
   offered: readonly { kind: string; optionId: string }[],
@@ -204,6 +216,13 @@ export type PermissionDisposition = "allow" | "deny" | "ask";
 export type AcpTurnWebSearch = {
   tool: AcpWebSearchTool;
   runs: ChatLocalRunWebSearch;
+};
+
+/** The member's lasting answers in the turn's chat (`ChatAnswers`). */
+export type AcpChatAnswers = {
+  allowed: ReadonlySet<ChatAgentPermissionSubjectType>;
+  /** Called for a member's `approve_for_session` the agent was given. */
+  allow: (subject: ChatAgentPermissionSubjectType) => void;
 };
 
 /** ACP's kind for a call it has no other word for, as an MCP call is. */
@@ -741,8 +760,9 @@ export class AcpTurnSession {
   private readonly children = new Map<string, ChildSession>();
   private subagentStepCount = 0;
   private readonly permissions = new Map<string, PendingPermission>();
-  /** What the member's answers let the rest of the run do without asking. */
-  private readonly allowedInRun = new Set<ChatAgentPermissionSubjectType>();
+  /** What the member's answers in this chat let the turn do without asking. */
+  private readonly allowedInChat = new Set<ChatAgentPermissionSubjectType>();
+  private chatAnswers: AcpChatAnswers | null = null;
   private nextPermission = 1;
   private stellaTools: StellaTools = { all: null, reads: new Set() };
   private messageCount = 0;
@@ -875,6 +895,14 @@ export class AcpTurnSession {
   /** The stella tools the turn goes by (`knownStellaTools`). */
   knowsStellaTools(tools: StellaTools) {
     this.stellaTools = tools;
+  }
+
+  /** What earlier turns of the chat were allowed, and where answers go. */
+  remembers(answers: AcpChatAnswers) {
+    this.chatAnswers = answers;
+    for (const subject of answers.allowed) {
+      this.allowedInChat.add(subject);
+    }
   }
 
   /** A prompt was sent; the last one's answer ends the turn. */
@@ -1679,12 +1707,12 @@ export class AcpTurnSession {
 
   /**
    * What stella answers the agent's own web search, before the member is
-   * asked: it runs where the turn's web search does, or once the member let
-   * the run search.
+   * asked: it runs where the turn's web search does, or once the member
+   * allowed it in the chat.
    */
   private webSearchDisposition(): PermissionDisposition {
     return this.options.webSearch?.runs === CHAT_LOCAL_RUN_WEB_SEARCH.unasked ||
-      this.allowedInRun.has("web_search")
+      this.allowedInChat.has("web_search")
       ? "allow"
       : "ask";
   }
@@ -1958,13 +1986,15 @@ export class AcpTurnSession {
     const lasting =
       always === undefined ? null : { option: always.name ?? null };
     const once = optionOf("allow_once");
-    const runWide = searchesWeb
-      ? runWideSearch(state, once, this.options.policy)
-      : NOTHING_RUN_WIDE;
-    const { grants } = runWide;
-    const showable = canShowAll(
-      { toolCall: asked, paths: touched, fields, grants, lasting },
-      this.options.workspaceDir,
+    const { runWide, showable } = showableAnswer(
+      searchesWeb
+        ? runWideSearch(state, once, this.options.policy)
+        : NOTHING_RUN_WIDE,
+      ({ grants }) =>
+        canShowAll(
+          { toolCall: asked, paths: touched, fields, grants, lasting },
+          this.options.workspaceDir,
+        ),
     );
     // stella allows one step at a time: what only a lasting answer allows is
     // the member's to give.
@@ -2029,7 +2059,7 @@ export class AcpTurnSession {
         ...runWide.stored,
         paths: touched,
         fields,
-        grants,
+        grants: runWide.grants,
         lasting,
         reason: null,
         options,
@@ -2092,7 +2122,8 @@ export class AcpTurnSession {
       response.decision === "approve_for_session" &&
       pending.lasting !== null
     ) {
-      this.allowedInRun.add(pending.lasting);
+      this.allowedInChat.add(pending.lasting);
+      this.chatAnswers?.allow(pending.lasting);
       this.settleWebSearches();
     }
     return Result.ok();
