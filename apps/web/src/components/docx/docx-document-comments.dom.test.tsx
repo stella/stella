@@ -29,7 +29,7 @@ import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
 
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const React = await import("react");
 const { create } = await import("zustand");
@@ -41,6 +41,7 @@ const { createDocx, parseDocx } = await import("@stll/folio-core/server");
 const { createEmptyDocument } = await import("@stll/folio-react");
 const { DocxEditor } = await import("./app-docx-editor");
 const { createDocxAgentBridge } = await import("./docx-agent-bridge");
+const { docxEditorHostKey } = await import("./docx-editor-host.logic");
 const { DocxBrowserEditor } = await import("./docx-browser-editor");
 const { activeDocxKey, useActiveDocxStore } =
   await import("@/components/ai-suggestions/active-docx-store");
@@ -65,11 +66,14 @@ const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
 const englishMessages = await loadLocaleMessages("en");
 
+const { useReviewStore } =
+  await import("@/components/ai-suggestions/review-store");
 const originalFetch = globalThis.fetch;
 
 afterEach(async () => {
   // An open edit session is released when its editor goes.
   await act(async () => cleanup());
+  useReviewStore.setState({ sessions: {}, applyMode: {} });
   __resetChatRequestStateForTests();
   globalThis.fetch = originalFetch;
 });
@@ -234,6 +238,8 @@ const finishedTurn = ({
 
 type BrowserEditorOptions = {
   canUnlock?: boolean;
+  /** Mount a fresh host on a file switch, as in DocxEditorHost. */
+  keyedHost?: boolean;
   /** A stored draft the edit session goes on with. */
   draft?: ArrayBuffer;
   /** What the server does with an approval given in the chat. */
@@ -255,6 +261,7 @@ const openBrowserEditor = async (
   start: "locked" | "editing",
   {
     approvals = "taken",
+    keyedHost = false,
     canUnlock = true,
     draft,
     replyAskedFor,
@@ -263,17 +270,26 @@ const openBrowserEditor = async (
   }: BrowserEditorOptions = {},
 ) => {
   const uploads: File[] = [];
+  const decisions: string[] = [];
   const sessionsOpened: string[] = [];
   const posted: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/resolve") && pathname.includes("/suggestion/")) {
+        decisions.push(await request.text());
+        return Response.json({ updated: true });
+      }
       if (request.url === DOWNLOAD_URL) {
         return new Response(documentBuffer.slice(0));
       }
       if (request.url === DRAFT_URL) {
-        return new Response(draft?.slice(0) ?? null);
+        return draft
+          ? Object.assign(new Response(draft.slice(0)), {
+              arrayBuffer: async () => await Promise.resolve(draft),
+            })
+          : new Response(null);
       }
       if (
         replyAskedFor !== undefined &&
@@ -362,6 +378,15 @@ const openBrowserEditor = async (
     const { fieldId } = useShownField();
     return (
       <DocxBrowserEditor
+        key={
+          keyedHost
+            ? docxEditorHostKey({
+                workspaceId: WORKSPACE_ID,
+                entityId: ENTITY_ID,
+                fileFieldId: fieldId,
+              })
+            : undefined
+        }
         canUnlock={canUnlock}
         entityId={ENTITY_ID}
         fieldId={fieldId}
@@ -442,6 +467,7 @@ const openBrowserEditor = async (
     setMode,
     registration,
     sessionsOpened,
+    decisions,
     answersPosted: () => posted.length,
     posted,
     showOtherDocument: async () => {
@@ -645,6 +671,170 @@ const savedComments = async (opened: OpenedEditor) =>
 const PLAIN = await createDocx(
   createEmptyDocument({ initialText: "Seed paragraph." }),
 );
+
+const offerDecision = async (
+  opened: Awaited<ReturnType<typeof openBrowserEditor>>,
+) => {
+  const snapshot =
+    opened.editor().createAIEditSnapshot() ?? panic("Missing snapshot");
+  const blockId = snapshot.blocks.at(0)?.id ?? panic("Missing block");
+  const id = "019a0000-0000-7000-8000-000000000101";
+  const type = "replaceInBlock";
+  act(() =>
+    useReviewStore.getState().appendSuggestions(ENTITY_ID, [
+      {
+        id,
+        blockId,
+        origin: "chat",
+        status: "pending",
+        summary: "Change the wording",
+        severity: "low",
+        area: "Wording",
+        snapshot,
+        createdAt: new Date(0),
+        proposalBatchId: "batch",
+        applyMode: null,
+        revisionIds: null,
+        undoHandle: null,
+        persisted: true,
+        type,
+        preview: {
+          type,
+          before: "Seed",
+          after: "Revised",
+          contextBefore: "",
+          contextAfter: "",
+        },
+        pendingOperation: {
+          id,
+          blockId,
+          type,
+          find: "Seed",
+          replace: "Revised",
+        },
+      },
+    ]),
+  );
+  const bar = await screen.findByRole("toolbar", {
+    name: englishMessages.docxReview.barLabel,
+  });
+  await waitFor(() => expect(isDisabledControl(bar)).toBeFalse());
+  return bar;
+};
+
+const decisionStatus = () =>
+  useReviewStore.getState().sessions[ENTITY_ID]?.[0]?.status;
+const decide = (bar: HTMLElement, label: string) => {
+  const button =
+    within(bar).getByText(label).closest("button") ?? panic("Decision missing");
+  fireEvent.click(button);
+};
+
+describe("suggestion review while opening a stored draft", () => {
+  test.each(["Accept", "Accept all"])(
+    "%s waits for the draft and applies once",
+    async (label) => {
+      const gate = Promise.withResolvers<null>();
+      const opened = await openBrowserEditor(PLAIN, "locked", {
+        draft: PLAIN,
+        sessionOpens: gate.promise,
+      });
+      const bar = await offerDecision(opened);
+      decide(bar, label);
+      await waitFor(() => expect(opened.sessionsOpened).toHaveLength(1));
+      expect(bar.isConnected).toBeTrue();
+      expect(isDisabledControl(bar)).toBeTrue();
+      expect(bar.hasAttribute("inert")).toBeTrue();
+      fireEvent.keyDown(document, { key: "Enter", altKey: true });
+      if (label === "Accept all") {
+        decide(bar, label);
+      }
+      fireEvent.keyDown(document, {
+        key: "Enter",
+        altKey: true,
+        shiftKey: true,
+      });
+      expect(opened.decisions).toHaveLength(0);
+      await act(async () => {
+        gate.resolve(null);
+      });
+      await waitFor(() => expect(opened.decisions).toHaveLength(1));
+      expect(decisionStatus()).toBe("accepted");
+      expect(
+        viewOf(opened).state.doc.textContent.split("Revised"),
+      ).toHaveLength(2);
+      expect(opened.sessionsOpened).toHaveLength(1);
+    },
+  );
+
+  test("Reject runs once without opening a draft", async () => {
+    const opened = await openBrowserEditor(PLAIN, "locked", { draft: PLAIN });
+    const bar = await offerDecision(opened);
+    decide(bar, "Reject");
+    await waitFor(() => expect(opened.decisions).toHaveLength(1));
+    expect(decisionStatus()).toBe("rejected");
+    expect(opened.sessionsOpened).toHaveLength(0);
+    expect(opened.uploads).toHaveLength(0);
+  });
+
+  test.each(["Accept", "Accept all"])(
+    "%s is discarded when the draft fails, even after a successful retry",
+    async (label) => {
+      // Let the first parse see a damaged ZIP header and the retry see the
+      // intact document. Retry parses the same in-memory buffer.
+      const draft = PLAIN.slice(0);
+      new Uint8Array(draft).fill(0);
+      const opened = await openBrowserEditor(PLAIN, "locked", { draft });
+      decide(await offerDecision(opened), label);
+      await screen.findByText(englishMessages.fileDetail.displayUnavailable);
+      await waitFor(() => expect(decisionStatus()).toBe("pending"));
+      expect(opened.decisions).toHaveLength(0);
+      expect(opened.uploads).toHaveLength(0);
+      new Uint8Array(draft).set(new Uint8Array(PLAIN));
+      fireEvent.click(
+        screen.getByRole("button", { name: englishMessages.common.tryAgain }),
+      );
+      await waitFor(() => expect(opened.registration().editable).toBeTrue());
+      const bar = await screen.findByRole("toolbar", {
+        name: englishMessages.docxReview.barLabel,
+      });
+      expect(decisionStatus()).toBe("pending");
+      expect(opened.decisions).toHaveLength(0);
+      // The editable draft stages pending suggestions as previews. No decision
+      // has reached the server and the proposal is still available to decide.
+      await waitFor(() =>
+        expect(opened.editor().getSuggestions()).toHaveLength(1),
+      );
+      await waitFor(() => expect(isDisabledControl(bar)).toBeFalse());
+      decide(bar, label);
+      await waitFor(() => expect(opened.decisions).toHaveLength(1));
+      expect(decisionStatus()).toBe("accepted");
+    },
+  );
+  test.each(["Accept", "Accept all"])(
+    "%s does not follow a switch to another file",
+    async (label) => {
+      const gate = Promise.withResolvers<null>();
+      const opened = await openBrowserEditor(PLAIN, "locked", {
+        draft: PLAIN,
+        sessionOpens: gate.promise,
+        keyedHost: true,
+      });
+      decide(await offerDecision(opened), label);
+      await waitFor(() => expect(opened.sessionsOpened).toHaveLength(1));
+      await opened.showOtherDocument();
+      expect(viewOf(opened).state.doc.textContent).not.toContain("Revised");
+      await act(async () => {
+        gate.resolve(null);
+      });
+      expect(opened.registration().editable).toBeFalse();
+      await waitFor(() => expect(decisionStatus()).toBe("pending"));
+      expect(opened.decisions).toHaveLength(0);
+      expect(opened.uploads).toHaveLength(0);
+      expect(viewOf(opened).state.doc.textContent).not.toContain("Revised");
+    },
+  );
+});
 
 const commentedDocument = async () => {
   const author = await openEditor(PLAIN, "editing");

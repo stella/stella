@@ -609,7 +609,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           {find.isOpen && <DocxFindBar find={find} />}
           <DocxEditorAiOverlay
             waitingForDraft={
-              reviewUnavailable || (draftOpen && documentLoad !== "shown")
+              reviewUnavailable ||
+              state.status === "opening" ||
+              (draftOpen && documentLoad !== "shown")
             }
             key={`ai-${previewFile.fileId}`}
             closing={autosave.isClosing}

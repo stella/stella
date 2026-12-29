@@ -27,7 +27,7 @@
  * it wins over any editor default before the editor can act.
  */
 
-import { useRef } from "react";
+import { use, useRef } from "react";
 import type { RefObject } from "react";
 
 import { matchesKeyboardEvent } from "@tanstack/react-hotkeys";
@@ -72,6 +72,7 @@ import { showReviewInspector } from "@/components/ai-suggestions/review-inspecto
 import { describeSuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import type { SuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import {
+  findLiveSuggestion,
   getReviewFocusedId,
   useReviewStore,
 } from "@/components/ai-suggestions/review-store";
@@ -79,6 +80,7 @@ import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store"
 import { useFolioDocumentBlocks } from "@/components/ai-suggestions/use-folio-document-blocks";
 import { useReviewActions } from "@/components/ai-suggestions/use-review-actions";
 import { useReviewChangeSummary } from "@/components/ai-suggestions/use-review-change-summary";
+import { WaitingForDocxDocument } from "@/components/chat/chat-approval-context";
 import {
   DockedChatSurface,
   useDockedChatSlot,
@@ -122,6 +124,9 @@ export const ReviewBar = ({
   requestDocxEditMode,
 }: ReviewBarProps) => {
   const t = useTranslations();
+  // An enabled decision can itself start opening the stored draft. Keep
+  // its owner alive through that transition and gate only new decisions.
+  const waiting = use(WaitingForDocxDocument);
   const reviewSlot = useDockedChatSlot("review");
   const formatHotkey = useFormatHotkey();
   // Effective (user-rebindable) bindings for the four review shortcuts. The
@@ -145,8 +150,11 @@ export const ReviewBar = ({
       : entityId;
   const documentBlocks = useFolioDocumentBlocks(
     docxEditorRef,
-    storeSuggestions.length > 0 ? sourceKey : null,
+    !waiting && storeSuggestions.length > 0 ? sourceKey : null,
   );
+  // The replacement can have a different paragraph order. Keep the row
+  // in place, but do not act on it until the new snapshot is ready.
+  const disabled = waiting || documentBlocks.length === 0;
   const changes = groupReviewChanges(
     orderSuggestionsByDocumentPosition(storeSuggestions, documentBlocks),
     documentBlocks,
@@ -187,10 +195,10 @@ export const ReviewBar = ({
   // exact struck-through/replacement pair the reviewer is about to resolve.
   const focusTargetId = getReviewBarFocusTarget(changes, focusedId);
   useExternalSyncEffect(() => {
-    if (focusTargetId !== null) {
+    if (!disabled && focusTargetId !== null) {
       setFocusedId(entityId, focusTargetId);
     }
-  }, [entityId, focusTargetId, setFocusedId]);
+  }, [disabled, entityId, focusTargetId, setFocusedId]);
 
   const focusAt = useLatestCallback((index: number) => {
     const change = changes.at(index);
@@ -212,7 +220,7 @@ export const ReviewBar = ({
   // apply the same stale change twice before the store settles.
   const acceptBusyRef = useRef(false);
   const acceptAndAdvance = useLatestCallback(async () => {
-    if (acceptBusyRef.current) {
+    if (disabled || acceptBusyRef.current) {
       return;
     }
     const target = changes.at(activeIndex);
@@ -229,12 +237,24 @@ export const ReviewBar = ({
     await acceptChange(target).finally(() => {
       acceptBusyRef.current = false;
     });
-    if (next && next.id !== target.id) {
+    // A failed unlock releases the claim. Keep the same change selected
+    // for the next press instead of advancing past it.
+    const live = useReviewStore.getState().sessions[entityId];
+    if (
+      next &&
+      next.id !== target.id &&
+      target.members.some(
+        (item) => findLiveSuggestion(live, item.id)?.status === "accepted",
+      )
+    ) {
       navigateTo(next);
     }
   });
 
   const rejectAndAdvance = useLatestCallback(() => {
+    if (disabled) {
+      return;
+    }
     const target = changes.at(activeIndex);
     if (target === undefined || !isPending(target)) {
       return;
@@ -267,7 +287,7 @@ export const ReviewBar = ({
   });
 
   const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
-    if (total === 0 || !shouldHandleReviewShortcut()) {
+    if (disabled || total === 0 || !shouldHandleReviewShortcut()) {
       return;
     }
     // Match against the effective bindings. `matchesKeyboardEvent` compares
@@ -311,10 +331,7 @@ export const ReviewBar = ({
     };
   });
 
-  // Nothing to step through, or nothing to step through it in: until the
-  // editor has painted the document there are no blocks to walk, and a bar
-  // floating over an empty pane promises actions that cannot land yet.
-  if (total === 0 || documentBlocks.length === 0) {
+  if (total === 0) {
     return null;
   }
 
@@ -322,6 +339,8 @@ export const ReviewBar = ({
     <div
       aria-label={t("docxReview.barLabel")}
       data-docx-review-bar=""
+      inert={disabled}
+      aria-disabled={disabled}
       className={cn(
         // The bar is its own container: it is docked over a document on one
         // surface and inside a 320px inspector pane on another, and what it
@@ -337,6 +356,7 @@ export const ReviewBar = ({
           : "relative w-full",
         "bg-(--doc-float-surface) [--doc-float-surface:var(--color-white)] dark:[--doc-float-surface:var(--popover)]",
         "shadow-floating-ring",
+        disabled && "opacity-50",
         "animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none",
       )}
       role="toolbar"
@@ -436,7 +456,11 @@ export const ReviewBar = ({
       {applyBlockReason !== "unsafe" && pendingChanges.length > 0 && (
         <AcceptAllButton
           className="h-7 px-2.5 text-xs"
-          onAcceptAll={acceptAll}
+          onAcceptAll={async (rows) => {
+            if (!disabled) {
+              await acceptAll(rows);
+            }
+          }}
           pendingChanges={pendingChanges}
           size="sm"
           variant="ghost"

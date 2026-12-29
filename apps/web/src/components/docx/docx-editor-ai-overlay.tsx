@@ -60,24 +60,20 @@ export const DocxEditorAiOverlay = ({
         docxEditable={isUnlocked}
         docxEditSafety={getDocxEditSafety({ canSafelyEdit })}
         docxEditorRef={editorRef}
-        {...(waitingForDraft
-          ? {}
-          : {
-              fileReviewBar: (
-                <ReviewBar
-                  applyBlockReason={getDocxEditBlockReason({ canSafelyEdit })}
-                  docxEditable={isUnlocked}
-                  docxEditorRef={editorRef}
-                  entityId={entityId}
-                  persistence={{
-                    type: "workspace",
-                    workspaceId,
-                    fileFieldId: fieldId,
-                  }}
-                  requestDocxEditMode={requestEditMode}
-                />
-              ),
-            })}
+        fileReviewBar={
+          <ReviewBar
+            applyBlockReason={getDocxEditBlockReason({ canSafelyEdit })}
+            docxEditable={isUnlocked}
+            docxEditorRef={editorRef}
+            entityId={entityId}
+            persistence={{
+              type: "workspace",
+              workspaceId,
+              fileFieldId: fieldId,
+            }}
+            requestDocxEditMode={requestEditMode}
+          />
+        }
         requestDocxEditMode={requestEditMode}
         workspaceId={workspaceId}
       >
