@@ -256,8 +256,7 @@ const MatterDraftRow = (props: DraftRowProps) => {
         <DocumentIcon className="size-4" fileName={draft.fileName} />
       </ListItemMedia>
       <ListItemContent>
-        {/* The name shortens itself; cut here too, its focus ring would be. */}
-        <ListItemTitle hint={false} id={nameId} lines="none">
+        <ListItemTitle id={nameId} variant="control">
           <DottedDetail
             detail={
               <>
