@@ -129,12 +129,13 @@ export const LeadTimer = ({
     <div className="flex flex-col gap-4">
       <TimerSummary matter={matter} timer={timer} />
       {(onLog ?? onToggle ?? onDiscard) !== undefined && (
-        <div className="flex items-center gap-2">
+        // Where long labels do not fit on one line, the main action keeps the end.
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {onDiscard && (
             <Button
               aria-label={t("billing.globalTimer.discard")}
               // The icon, not its box, stands on the text's edge.
-              className="-ms-2"
+              className="-ms-2 me-auto"
               disabled={busyReason !== null}
               disabledReason={busyReason}
               onClick={() => onDiscard(timer)}
@@ -145,33 +146,31 @@ export const LeadTimer = ({
               <Trash2Icon />
             </Button>
           )}
-          <div className="ms-auto flex items-center gap-2">
-            {onToggle && (
-              <Button
-                disabled={busyReason !== null}
-                disabledReason={busyReason}
-                onClick={() => onToggle(timer)}
-                variant="outline"
-              >
-                {isRunning ? <PauseIcon /> : <PlayIcon />}
-                {t(
-                  isRunning
-                    ? "billing.globalTimer.pause"
-                    : "billing.globalTimer.resume",
-                )}
-              </Button>
-            )}
-            {onLog && (
-              <Button
-                disabled={logReason !== null}
-                disabledReason={logReason}
-                onClick={containedEventHandler(() => onLog(timer))}
-                ref={mainAction}
-              >
-                {t("common.logTime")}
-              </Button>
-            )}
-          </div>
+          {onToggle && (
+            <Button
+              disabled={busyReason !== null}
+              disabledReason={busyReason}
+              onClick={() => onToggle(timer)}
+              variant="outline"
+            >
+              {isRunning ? <PauseIcon /> : <PlayIcon />}
+              {t(
+                isRunning
+                  ? "billing.globalTimer.pause"
+                  : "billing.globalTimer.resume",
+              )}
+            </Button>
+          )}
+          {onLog && (
+            <Button
+              disabled={logReason !== null}
+              disabledReason={logReason}
+              onClick={containedEventHandler(() => onLog(timer))}
+              ref={mainAction}
+            >
+              {t("common.logTime")}
+            </Button>
+          )}
         </div>
       )}
     </div>

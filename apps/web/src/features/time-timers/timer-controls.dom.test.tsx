@@ -845,8 +845,12 @@ const LEASE = {
   client: null,
 };
 
-/** Serves one paused timer until it is discarded, confirmed or `end`ed. */
-const serveOneTimer = (timer: Partial<TimeTimer> = {}) => {
+/** Serves one paused timer until it is discarded, confirmed or `end`ed, over
+ * `others`, which stay. */
+const serveOneTimer = (
+  timer: Partial<TimeTimer> = {},
+  others: TimeTimer[] = [],
+) => {
   serveTimers([
     {
       ...timerAt("one", "paused", "2026-09-29T12:00:00Z"),
@@ -854,6 +858,7 @@ const serveOneTimer = (timer: Partial<TimeTimer> = {}) => {
       accumulatedSeconds: 1800,
       ...timer,
     },
+    ...others,
   ]);
   const fallback = globalThis.fetch;
   let isGone = false;
@@ -890,7 +895,7 @@ const serveOneTimer = (timer: Partial<TimeTimer> = {}) => {
         });
       }
       return isGone && path === TIME_TIMERS_PATH
-        ? Response.json({ items: [], nextCursor: null })
+        ? Response.json({ items: others, nextCursor: null })
         : await fallback(request);
     },
     { preconnect: originalFetch.preconnect },
@@ -1267,4 +1272,101 @@ test("the matter names a timer that has no description", async () => {
   await waitFor(() => expect(panel.getAllByRole("button").length).toBe(1));
   await pressWhenEnabled(() => panel.getByRole("button", { name: startTimer }));
   await panel.findByLabelText(messages.billing.narrative);
+});
+
+/** Presses as the keyboard does: on the focused control, with no pointer. */
+const pressFocused = async (control: HTMLElement) => {
+  await waitFor(() => expect(isDisabledControl(control)).toBe(false));
+  await act(async () => {
+    control.focus();
+    fireEvent.keyDown(control, { key: "Enter" });
+    fireEvent.click(control);
+  });
+};
+
+/** The control in focus, by its label; the panel itself is "dialog". */
+const focusedControl = () => {
+  const focused = document.activeElement;
+  if (focused?.getAttribute("role") === "dialog") {
+    return "dialog";
+  }
+  const label =
+    focused?.id === undefined || focused.id === ""
+      ? null
+      : document.querySelector(`label[for="${focused.id}"]`);
+  return label?.textContent ?? focusedLabel();
+};
+
+const openPanelByKeyboard = async (view: View) => {
+  await pressFocused(await view.findByRole("button", { name: title }));
+  const panel = within(await view.findByRole("dialog"));
+  await waitFor(() => expect(focusedControl()).toBe(messages.common.logTime));
+  return panel;
+};
+
+const discard = messages.billing.globalTimer.discard;
+
+test.each([
+  {
+    step: "log",
+    opens: messages.common.logTime,
+    first: messages.common.matter,
+  },
+  { step: "discard", opens: discard, first: messages.common.cancel },
+  { step: "start", opens: startTimer, first: messages.common.matter },
+])(
+  "the $step step takes the focus to where it begins, and gives it back",
+  async ({ opens, first }) => {
+    serveOneTimer();
+    const { view } = mountTimer(() => undefined);
+    const panel = await openPanelByKeyboard(view);
+    await pressFocused(await panel.findByRole("button", { name: opens }));
+    await waitFor(() => expect(focusedControl()).toBe(first));
+    await pressFocused(
+      panel.getByRole("button", { name: messages.common.cancel }),
+    );
+    await waitFor(() => expect(focusedControl()).toBe(messages.common.logTime));
+  },
+);
+
+test.each([
+  { ending: "logged", opens: messages.common.logTime },
+  { ending: "discarded", opens: discard },
+])(
+  "with one of two timers $ending, the focus moves to the other's main action",
+  async ({ opens }) => {
+    serveOneTimer({}, [timerAt("other", "paused", "2026-09-29T11:00:00Z")]);
+    const { view } = mountTimer(() => undefined);
+    const panel = await openPanelByKeyboard(view);
+    await pressFocused(await panel.findByRole("button", { name: opens }));
+    await panel.findByRole("button", { name: messages.common.cancel });
+    await pressFocused(panel.getByRole("button", { name: opens }));
+    await panel.findByText("other");
+    expect(panel.queryAllByRole("listitem")).toHaveLength(0);
+    await waitFor(() => expect(focusedControl()).toBe(messages.common.logTime));
+  },
+);
+
+test("a step opened from another timer's menu takes the focus as well", async () => {
+  serveOneTimer({}, [timerAt("other", "paused", "2026-09-29T11:00:00Z")]);
+  const { view } = mountTimer(() => undefined);
+  const panel = await openPanelByKeyboard(view);
+  await pressFocused(
+    panel.getByRole("button", { name: messages.common.actions }),
+  );
+  await pressFocused(await view.findByRole("menuitem", { name: discard }));
+  await waitFor(() => expect(focusedControl()).toBe(messages.common.cancel));
+});
+
+test("a touch opens a step without a field in focus, so no keyboard rises", async () => {
+  serveOneTimer();
+  const { view } = mountTimer(() => undefined);
+  const panel = await openPanelByKeyboard(view);
+  const log = panel.getByRole("button", { name: messages.common.logTime });
+  await act(async () => {
+    fireEvent.pointerDown(log, { pointerType: "touch" });
+    fireEvent.click(log);
+  });
+  await panel.findByLabelText(messages.billing.narrative);
+  await waitFor(() => expect(focusedControl()).toBe("dialog"));
 });

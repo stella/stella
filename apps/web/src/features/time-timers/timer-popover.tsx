@@ -6,11 +6,13 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import { PlusIcon } from "@stll/ui/icons";
 import type { MatterIdentity } from "@stll/ui/matter-icon";
 import { Popover, PopoverPanel, PopoverTitle } from "@stll/ui/popover";
 import { stellaToast } from "@stll/ui/toast";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingSubmissionGroup } from "@/components/blocking-form";
@@ -76,8 +78,21 @@ export const TimerPopover = ({
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<TimerPanelState>({ type: "list" });
   const popup = useRef<HTMLDivElement>(null);
-  const mainAction = useRef<HTMLButtonElement>(null);
+  const entry = useRef<HTMLButtonElement>(null);
+  const isTouched = useRef(false);
   const isLeftForPage = useRef(false);
+
+  /**
+   * Where a person starts in the step shown: at the button it marks, which is
+   * never one that discards, or else in its first field. A touch starts at the
+   * panel itself, which raises no keyboard.
+   */
+  const stepEntry = () =>
+    isTouched.current
+      ? popup.current
+      : (entry.current ??
+        popup.current?.querySelector<HTMLElement>("input, textarea") ??
+        popup.current);
 
   // Someone who closed the panel by going elsewhere on the page stays there.
   // Base UI would bring them back: it takes a function's answer as an order.
@@ -117,12 +132,10 @@ export const TimerPopover = ({
         anchor={anchor}
         className="w-96 max-w-[calc(100vw-2rem)]"
         finalFocus={focusAfterClose}
-        // The first button discards; one press on opening must not lead there.
-        // `true` is the first field or button, as in the start form; a touch
-        // focuses the panel itself, which raises no keyboard.
-        initialFocus={(interaction) =>
-          interaction === "touch" ? popup.current : (mainAction.current ?? true)
-        }
+        initialFocus={(interaction) => {
+          isTouched.current = interaction === "touch";
+          return stepEntry() ?? true;
+        }}
         ref={popup}
         side={side}
       >
@@ -130,16 +143,28 @@ export const TimerPopover = ({
         <PopoverTitle className="sr-only">
           {t("billing.globalTimer.title")}
         </PopoverTitle>
-        <TimerPanel
-          editor={editor}
-          mainAction={mainAction}
-          onClose={() => {
-            isLeftForPage.current = false;
-            setOpen(false);
+        <div
+          className="contents"
+          // Also from the menus this panel opens elsewhere in the page.
+          onKeyDownCapture={() => {
+            isTouched.current = false;
           }}
-          onPanelChange={setPanel}
-          panel={panel}
-        />
+          onPointerDownCapture={({ pointerType }) => {
+            isTouched.current = pointerType === "touch";
+          }}
+        >
+          <TimerPanel
+            editor={editor}
+            entry={entry}
+            onClose={() => {
+              isLeftForPage.current = false;
+              setOpen(false);
+            }}
+            onPanelChange={setPanel}
+            onStepShown={() => stepEntry()?.focus()}
+            panel={panel}
+          />
+        </div>
       </PopoverPanel>
     </Popover>
   );
@@ -147,17 +172,21 @@ export const TimerPopover = ({
 
 type TimerPanelProps = {
   editor: ReturnType<typeof useSingleFlight>;
-  mainAction: RefObject<HTMLButtonElement | null>;
+  /** Marks the button where the step begins, if it is not a field. */
+  entry: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onPanelChange: (panel: TimerPanelState) => void;
+  /** Another step took the place of the one the panel opened with, or later. */
+  onStepShown: () => void;
   panel: TimerPanelState;
 };
 
 const TimerPanel = ({
   editor,
-  mainAction,
+  entry,
   onClose,
   onPanelChange: setPanel,
+  onStepShown,
   panel,
 }: TimerPanelProps) => {
   const t = useTranslations();
@@ -178,6 +207,8 @@ const TimerPanel = ({
   const canUpdate = usePermissions({ timeEntry: ["update"] });
   const canDelete = usePermissions({ timeEntry: ["delete"] });
   const items = timers.data?.pages.flatMap((page) => page.items);
+  const canLog = canUpdate && start.type === "offered";
+  const hasMainAction = canLog && shownTimer(items ?? []) !== undefined;
   const matterById = new Map(
     matters.data?.workspaces.map((matter): [string, typeof matter] => [
       matter.id,
@@ -186,6 +217,18 @@ const TimerPanel = ({
   );
   const matterOf = (timer: TimeTimer) =>
     timer.matterId === null ? undefined : matterById.get(timer.matterId);
+
+  // The pressed button leaves with its step, and takes the focus with it. The
+  // step the panel opens with is Base UI's to focus, through `initialFocus`.
+  const shownPanel = useRef(panel);
+  const focusStep = useLatestCallback(onStepShown);
+  useExternalSyncEffect(() => {
+    if (shownPanel.current === panel) {
+      return;
+    }
+    shownPanel.current = panel;
+    focusStep();
+  }, [focusStep, panel]);
 
   /** Back to the timers, or out of the panel where `ended` was the last. */
   const leaveStep = (ended?: TimeTimer) => {
@@ -214,15 +257,14 @@ const TimerPanel = ({
               onDiscard: canDelete
                 ? (timer) => openStep({ type: "discard", timer })
                 : undefined,
-              onLog:
-                canUpdate && start.type === "offered"
-                  ? (timer) => openStep({ type: "log", timer })
-                  : undefined,
+              onLog: canLog
+                ? (timer) => openStep({ type: "log", timer })
+                : undefined,
               onToggle: canUpdate ? (timer) => toggle(timer) : undefined,
             }}
             matterOf={matterOf}
             error={mutation.error}
-            mainAction={mainAction}
+            mainAction={entry}
             timers={items ?? []}
           >
             {start.type === "offered" && (
@@ -231,7 +273,10 @@ const TimerPanel = ({
                 className="-ms-2.5"
                 disabled={commandPending || start.refusal !== null}
                 disabledReason={start.refusal ?? t("common.saving")}
-                onClick={() => openStep({ type: "start" })}
+                onClick={containedEventHandler(() =>
+                  openStep({ type: "start" }),
+                )}
+                ref={hasMainAction ? undefined : entry}
                 variant="ghost"
               >
                 <PlusIcon />
@@ -263,6 +308,7 @@ const TimerPanel = ({
           error={mutation.error}
           isPending={commandPending}
           matter={matterOf(panel.timer)}
+          cancelButton={entry}
           timer={panel.timer}
           onCancel={() => leaveStep()}
           onConfirm={() =>
@@ -414,6 +460,7 @@ type TimerDiscardConfirmProps = {
   matter: MatterIdentity | undefined;
   error: Error | null;
   isPending: boolean;
+  cancelButton: RefObject<HTMLButtonElement | null>;
   onCancel: () => void;
   onConfirm: () => void;
 };
@@ -423,6 +470,7 @@ const TimerDiscardConfirm = ({
   matter,
   error,
   isPending,
+  cancelButton,
   onCancel,
   onConfirm,
 }: TimerDiscardConfirmProps) => {
@@ -439,11 +487,12 @@ const TimerDiscardConfirm = ({
         </p>
       </div>
       <TimerError error={error} />
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button
           disabled={isPending}
           disabledReason={t("common.saving")}
-          onClick={onCancel}
+          onClick={containedEventHandler(onCancel)}
+          ref={cancelButton}
           variant="ghost"
         >
           {t("common.cancel")}
