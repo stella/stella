@@ -8,17 +8,17 @@ import { activeMemberOptions, roleOptions } from "@/lib/auth-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
-type KnownStanding = { role: OrganizationRoleName; billingAccess: boolean };
 type MemberStanding =
   | { type: "pending" }
-  /** The last refresh failed; `lastKnown` is what the one before it read. */
-  | { type: "unreadable"; lastKnown: KnownStanding | null }
-  | ({ type: "known" } & KnownStanding);
+  | { type: "unreadable" }
+  | { type: "known"; role: OrganizationRoleName; billingAccess: boolean };
 
 /**
  * The active member's role and billing grant, as far as deciding the
  * requested permissions needs them. The grant is read only when the role
- * alone does not hold them.
+ * alone does not hold them. A failed refresh keeps the last answer so an
+ * open form keeps its draft. A changed role takes effect at once, and the
+ * API checks each request.
  */
 export const useMemberStanding = (
   permissions: PermissionInput,
@@ -46,22 +46,17 @@ export const useMemberStanding = (
     return { type: "pending" };
   }
   if (roleView.type !== "items") {
-    return { type: "unreadable", lastKnown: null };
+    return { type: "unreadable" };
   }
   if (needsMemberGrant && memberView.type === "pending") {
     return { type: "pending" };
   }
-  const standing = {
+  return {
+    type: "known",
     role: roleView.items,
     billingAccess:
       memberView.type === "items" && memberView.items.billingAccess,
   };
-  const isStale =
-    roleView.refetchError !== undefined ||
-    (memberView.type === "items" && memberView.refetchError !== undefined);
-  return isStale
-    ? { type: "unreadable", lastKnown: standing }
-    : { type: "known", ...standing };
 };
 
 /**

@@ -4,7 +4,7 @@ import { panic } from "better-result";
 
 import type { PermissionInput } from "@stll/permissions";
 
-import { usePageGrant } from "@/hooks/use-permission-grant";
+import { usePermissionGrant } from "@/hooks/use-permission-grant";
 import type { PermissionGrant } from "@/lib/organization/permissions/permission-grant";
 
 type PermissionGateProps<P> = {
@@ -26,7 +26,7 @@ export const PermissionGate = <const P extends PermissionInput>({
   denied,
   children,
 }: PermissionGateProps<P>) => {
-  const access = usePageGrant(permissions);
+  const access = usePermissionGrant(permissions);
   switch (access.type) {
     case "pending":
       return pending;
