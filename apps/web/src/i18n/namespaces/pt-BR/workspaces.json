@@ -887,7 +887,6 @@
         "signReason": "A assinatura usa o certificado do seu computador, por isso acontece no stella desktop.",
         "update": "Atualizar o stella desktop"
       },
-      "docxInspection": "Revise esta cópia antes de compartilhá-la. Formatações ocultas: {hidden}. Comentários: {comments}. Campos de metadados: {metadata}.",
       "docxInspectionUnavailable": "Não foi possível analisar esta cópia. Revise-a antes de compartilhá-la.",
       "downloadAs": "Baixar como…",
       "downloadAsZip": "Baixe como ZIP",
@@ -1019,7 +1018,37 @@
         "uploadAsNewDocumentHere": "Enviar aqui como novo documento"
       },
       "versionUploadFailed": "Falha ao enviar versão",
-      "versionUploaded": "Nova versão enviada"
+      "versionUploaded": "Nova versão enviada",
+      "wordDownload": {
+        "anyway": "Baixar mesmo assim",
+        "open": "Abrir no Word",
+        "places": {
+          "body": "corpo do texto",
+          "comment": "comentário",
+          "endnote": "nota de fim",
+          "equation": "equação",
+          "footer": "rodapé",
+          "footnote": "nota de rodapé",
+          "header": "cabeçalho",
+          "textBox": "caixa de texto"
+        },
+        "recipient": "Quem receber o arquivo verá esses itens.",
+        "recipientHidden": "Quem receber o arquivo verá esse texto.",
+        "title": {
+          "all": "O documento ainda contém alterações, comentários e texto oculto",
+          "changes": "O documento ainda contém alterações controladas",
+          "changesComments": "O documento ainda contém alterações e comentários",
+          "changesHidden": "O documento ainda contém alterações e texto oculto",
+          "comments": "O documento ainda contém comentários",
+          "commentsHidden": "O documento ainda contém comentários e texto oculto",
+          "hidden": "O documento ainda contém texto oculto"
+        },
+        "where": {
+          "changes": "Alterações: {places}",
+          "comments": "Comentários: {places}",
+          "hidden": "Texto oculto: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Recolher todas as pastas",

@@ -1,0 +1,216 @@
+import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
+import { isDocxFile } from "@/lib/consts";
+import {
+  type DownloadReport,
+  inspectDownload,
+} from "@/lib/files/inspect-word-download";
+import { downloadFile } from "@/lib/utils";
+
+type Destination =
+  | {
+      kind: "matter";
+      fieldId: string;
+      workspaceId: string;
+      target?: DesktopOpenTarget | null | undefined;
+    }
+  | { kind: "template" | "chat" | "report"; id: string };
+export type DownloadQuestion = {
+  batchName: string | null;
+  report: Extract<DownloadReport, { status: "checked" }>;
+  target: DesktopOpenTarget | null;
+  answer: (save: boolean) => void;
+};
+
+export const createDownloadVisit = (
+  show: (question: DownloadQuestion | null) => void,
+  warn: (name: string, answer: (yes: boolean) => void) => () => void,
+  inspect = inspectDownload,
+  save = downloadFile,
+) => {
+  const confirmed = new Set<string>();
+  type Attempts = {
+    identity: string;
+    reads: Map<Blob, Promise<boolean>>;
+    decisions: Map<string, Promise<boolean>>;
+  };
+  const pending = new Map<string, Attempts>();
+  let visible: DownloadQuestion | null = null;
+  let visibleName = "";
+  let waiting = 0;
+  let batch = false;
+  let cancel: (() => void) | undefined;
+  let live = true;
+  const current = () => live;
+  let tail = Promise.resolve();
+  const decide = async (
+    fileName: string,
+    report: DownloadReport,
+    target: DesktopOpenTarget | null,
+  ) => {
+    waiting++;
+    if (waiting > 1) {
+      batch = true;
+      if (visible && !visible.batchName) {
+        visible = { ...visible, batchName: visibleName };
+        show(visible);
+      }
+    }
+    await tail;
+    if (!current()) {
+      return false;
+    }
+    const answer = Promise.withResolvers<boolean>();
+    const dismiss =
+      report.status === "unavailable"
+        ? warn(fileName, answer.resolve)
+        : undefined;
+    cancel = () => {
+      answer.resolve(false);
+      dismiss?.();
+    };
+    if (report.status === "checked") {
+      visibleName = fileName;
+      visible = {
+        report,
+        target,
+        answer: answer.resolve,
+        batchName: batch ? fileName : null,
+      };
+      show(visible);
+    }
+    try {
+      return await answer.promise;
+    } finally {
+      waiting--;
+      if (!waiting) {
+        batch = false;
+      }
+      visible = null;
+      cancel = undefined;
+      if (current()) {
+        show(null);
+      }
+    }
+  };
+  const inspectAndOffer = async (
+    source: Destination,
+    blob: Blob,
+    fileName: string,
+    attempts: Attempts,
+  ) => {
+    if (!current()) {
+      return false;
+    }
+    if (!isDocxFile({ name: fileName, type: blob.type })) {
+      save(blob, fileName, "non-word");
+      return true;
+    }
+    const report = await inspect(blob);
+    if (!current()) {
+      return false;
+    }
+    const key = JSON.stringify([attempts.identity, report]);
+    if (report.status === "checked") {
+      const previous = attempts.decisions.get(key);
+      if (previous) {
+        return await previous;
+      }
+      if (
+        confirmed.has(key) ||
+        (!report.changes.length &&
+          !report.comments.length &&
+          !report.hidden.length)
+      ) {
+        save(blob, fileName, "reviewed");
+        attempts.decisions.set(key, Promise.resolve(true));
+        return true;
+      }
+    }
+    const decision = decide(
+      fileName,
+      report,
+      source.kind === "matter" && source.target?.fileType === "docx"
+        ? source.target
+        : null,
+    );
+    tail = decision.then(() => undefined);
+    const completed = decision.then((yes) => {
+      if (!yes || !current()) {
+        return false;
+      }
+      save(blob, fileName, "reviewed");
+      if (report.status === "checked") {
+        confirmed.add(key);
+      }
+      return true;
+    });
+    if (report.status === "checked") {
+      attempts.decisions.set(key, completed);
+    }
+    return await completed;
+  };
+  // Claim the outgoing bytes before starting a worker, including when
+  // inspection is unavailable. A later intentional download is independent.
+  const offer = async (source: Destination, blob: Blob, fileName: string) => {
+    const identity = JSON.stringify(
+      source.kind === "matter"
+        ? [source.kind, source.workspaceId, source.fieldId, fileName]
+        : [source.kind, source.id, fileName],
+    );
+    const attempts: Attempts = pending.get(identity) ?? {
+      identity,
+      reads: new Map(),
+      decisions: new Map(),
+    };
+    const previous = attempts.reads.get(blob);
+    if (previous) {
+      return await previous;
+    }
+    const task = inspectAndOffer(source, blob, fileName, attempts);
+    attempts.reads.set(blob, task);
+    pending.set(identity, attempts);
+    try {
+      return await task;
+    } finally {
+      attempts.reads.delete(blob);
+      if (!attempts.reads.size) {
+        pending.delete(identity);
+      }
+    }
+  };
+  return {
+    offer,
+    close: () => {
+      live = false;
+      cancel?.();
+      confirmed.clear();
+    },
+  };
+};
+
+let visit: ReturnType<typeof createDownloadVisit> | undefined;
+export const registerDownloadVisit = (
+  show: (question: DownloadQuestion | null) => void,
+  warn: (name: string, answer: (yes: boolean) => void) => () => void,
+  inspect = inspectDownload,
+) => {
+  const current = createDownloadVisit(show, warn, inspect);
+  visit = current;
+  return () => {
+    current.close();
+    if (visit === current) {
+      visit = undefined;
+    }
+  };
+};
+
+// Bind before waiting for a file. Switching organization retires this visit.
+export const prepareDownload = (source: Destination) => {
+  const owner = visit;
+  return async (blob: Blob, fileName: string) => {
+    if (!owner) {
+      return false;
+    }
+    return await owner.offer(source, blob, fileName);
+  };
+};

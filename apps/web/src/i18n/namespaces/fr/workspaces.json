@@ -887,7 +887,6 @@
         "signReason": "La signature utilise le certificat de votre ordinateur ; elle s’effectue donc dans stella desktop.",
         "update": "Mettre à jour stella desktop"
       },
-      "docxInspection": "Vérifiez cette copie avant de la partager. Mises en forme masquées : {hidden}. Commentaires : {comments}. Champs de métadonnées : {metadata}.",
       "docxInspectionUnavailable": "Impossible d’analyser cette copie. Vérifiez-la avant de la partager.",
       "downloadAs": "Télécharger sous…",
       "downloadAsZip": "Télécharger en .zip",
@@ -1019,7 +1018,37 @@
         "uploadAsNewDocumentHere": "Importer ici comme nouveau document"
       },
       "versionUploadFailed": "Échec de l'import de version",
-      "versionUploaded": "Nouvelle version importée"
+      "versionUploaded": "Nouvelle version importée",
+      "wordDownload": {
+        "anyway": "Télécharger quand même",
+        "open": "Ouvrir dans Word",
+        "places": {
+          "body": "corps du texte",
+          "comment": "commentaire",
+          "endnote": "note de fin",
+          "equation": "équation",
+          "footer": "pied de page",
+          "footnote": "note de bas de page",
+          "header": "en-tête",
+          "textBox": "zone de texte"
+        },
+        "recipient": "Les destinataires du fichier les verront.",
+        "recipientHidden": "Les destinataires du fichier le verront.",
+        "title": {
+          "all": "Ce document contient encore des modifications, des commentaires et du texte masqué",
+          "changes": "Ce document contient encore des modifications suivies",
+          "changesComments": "Ce document contient encore des modifications et des commentaires",
+          "changesHidden": "Ce document contient encore des modifications et du texte masqué",
+          "comments": "Ce document contient encore des commentaires",
+          "commentsHidden": "Ce document contient encore des commentaires et du texte masqué",
+          "hidden": "Ce document contient encore du texte masqué"
+        },
+        "where": {
+          "changes": "Modifications : {places}",
+          "comments": "Commentaires : {places}",
+          "hidden": "Texte masqué : {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Réduire tous les dossiers",

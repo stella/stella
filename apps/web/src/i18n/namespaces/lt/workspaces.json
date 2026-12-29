@@ -887,7 +887,6 @@
         "signReason": "Pasirašymas naudoja jūsų kompiuteryje esantį sertifikatą, todėl vyksta stella desktop.",
         "update": "Atnaujinti stella desktop"
       },
-      "docxInspection": "Prieš bendrindami patikrinkite šią kopiją. Paslėpto formatavimo atvejai: {hidden}. Komentarai: {comments}. Metaduomenų laukai: {metadata}.",
       "docxInspectionUnavailable": "Nepavyko išanalizuoti šios kopijos. Prieš bendrindami ją patikrinkite.",
       "downloadAs": "Atsisiųsti kaip…",
       "downloadAsZip": "Atsisiųsti .zip failą",
@@ -1019,7 +1018,37 @@
         "uploadAsNewDocumentHere": "Įkelti čia kaip naują dokumentą"
       },
       "versionUploadFailed": "Nepavyko įkelti versijos",
-      "versionUploaded": "Nauja versija įkelta"
+      "versionUploaded": "Nauja versija įkelta",
+      "wordDownload": {
+        "anyway": "Vis tiek atsisiųsti",
+        "open": "Atidaryti „Word“",
+        "places": {
+          "body": "pagrindinis tekstas",
+          "comment": "komentaras",
+          "endnote": "galinė išnaša",
+          "equation": "lygtis",
+          "footer": "puslapio poraštė",
+          "footnote": "išnaša",
+          "header": "puslapio antraštė",
+          "textBox": "teksto laukas"
+        },
+        "recipient": "Juos matys visi, kam išsiųsite failą.",
+        "recipientHidden": "Jį matys visi, kam išsiųsite failą.",
+        "title": {
+          "all": "Dokumente dar yra pakeitimų, komentarų ir paslėpto teksto",
+          "changes": "Dokumente dar yra sekamų pakeitimų",
+          "changesComments": "Dokumente dar yra pakeitimų ir komentarų",
+          "changesHidden": "Dokumente dar yra pakeitimų ir paslėpto teksto",
+          "comments": "Dokumente dar yra komentarų",
+          "commentsHidden": "Dokumente dar yra komentarų ir paslėpto teksto",
+          "hidden": "Dokumente dar yra paslėpto teksto"
+        },
+        "where": {
+          "changes": "Pakeitimai: {places}",
+          "comments": "Komentarai: {places}",
+          "hidden": "Paslėptas tekstas: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Sutraukti visus aplankus",

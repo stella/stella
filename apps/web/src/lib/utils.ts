@@ -1,4 +1,8 @@
+import { panic } from "better-result";
+
 import { stripDirectionalControls } from "@stll/ui/bidi-text";
+
+import { isDocxFile } from "@/lib/consts";
 
 /**
  * Type-narrowing `.includes()` that avoids
@@ -11,7 +15,24 @@ export const includesValue = <T extends string>(
   value: string,
 ): value is T => arr.some((candidate) => candidate === value);
 
-export const downloadFile = (blob: Blob, fileName: string) => {
+/** Only for exports with an explicit reason to skip inspection. New Word
+ * downloads go through prepareDownload before reaching this browser save. */
+export const downloadFile = (
+  blob: Blob,
+  fileName: string,
+  kind:
+    | "reviewed"
+    | "non-word"
+    | "archive"
+    | "recovery"
+    | "received-attachment"
+    | "review-export"
+    | "user-attachment"
+    | "skill-resource",
+) => {
+  if (kind === "non-word" && isDocxFile({ name: fileName, type: blob.type })) {
+    panic("Word files require prepareDownload");
+  }
   const url = URL.createObjectURL(blob);
 
   const link = document.createElement("a");

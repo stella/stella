@@ -887,7 +887,6 @@
         "signReason": "Podpis korzysta z certyfikatu na Twoim komputerze, dlatego odbywa się w stella desktop.",
         "update": "Zaktualizuj stella desktop"
       },
-      "docxInspection": "Sprawdź tę kopię przed udostępnieniem. Ukryte formatowanie: {hidden}. Komentarze: {comments}. Pola metadanych: {metadata}.",
       "docxInspectionUnavailable": "Nie udało się przeanalizować tej kopii. Sprawdź ją przed udostępnieniem.",
       "downloadAs": "Pobierz jako…",
       "downloadAsZip": "Pobierz plik .zip",
@@ -1019,7 +1018,37 @@
         "uploadAsNewDocumentHere": "Prześlij tutaj jako nowy dokument"
       },
       "versionUploadFailed": "Przesyłanie wersji nie powiodło się",
-      "versionUploaded": "Nowa wersja przesłana"
+      "versionUploaded": "Nowa wersja przesłana",
+      "wordDownload": {
+        "anyway": "Pobierz mimo to",
+        "open": "Otwórz w programie Word",
+        "places": {
+          "body": "tekst główny",
+          "comment": "komentarz",
+          "endnote": "przypis końcowy",
+          "equation": "równanie",
+          "footer": "stopka",
+          "footnote": "przypis dolny",
+          "header": "nagłówek",
+          "textBox": "pole tekstowe"
+        },
+        "recipient": "Zobaczy je każdy, komu wyślesz plik.",
+        "recipientHidden": "Zobaczy go każdy, komu wyślesz plik.",
+        "title": {
+          "all": "W dokumencie pozostały zmiany, komentarze i ukryty tekst",
+          "changes": "W dokumencie pozostały śledzone zmiany",
+          "changesComments": "W dokumencie pozostały zmiany i komentarze",
+          "changesHidden": "W dokumencie pozostały zmiany i ukryty tekst",
+          "comments": "W dokumencie pozostały komentarze",
+          "commentsHidden": "W dokumencie pozostały komentarze i ukryty tekst",
+          "hidden": "W dokumencie pozostał ukryty tekst"
+        },
+        "where": {
+          "changes": "Zmiany: {places}",
+          "comments": "Komentarze: {places}",
+          "hidden": "Ukryty tekst: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Zwiń wszystkie foldery",

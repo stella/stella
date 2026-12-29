@@ -124,9 +124,9 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { prepareDownload } from "@/lib/files/word-download";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
-import { downloadFile } from "@/lib/utils";
 import type { ChangedEntities } from "@/lib/workspace-realtime";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resolveCanonicalDocumentDestinationQuery } from "@/lib/workspaces/resolve-document-destination-query";
@@ -2003,6 +2003,10 @@ export const TemplateForm = ({
         return;
       }
 
+      const offer = prepareDownload({
+        kind: "template",
+        id: templateId ?? file.name,
+      });
       const action: SubmitAction =
         format === "pdf" ? "downloadPdf" : "downloadDocx";
       if (!skipEmptyGate && !confirmEmptyFields(action, values)) {
@@ -2057,10 +2061,14 @@ export const TemplateForm = ({
         signal: AbortSignal.timeout(FILL_DOWNLOAD_TIMEOUT_MS),
         purpose: "download",
       });
-      downloadFile(
-        new Blob([bytes], { type: download.contentType }),
-        download.fileName,
-      );
+      if (
+        !(await offer(
+          new Blob([bytes], { type: download.contentType }),
+          download.fileName,
+        ))
+      ) {
+        return;
+      }
 
       const ranOnTitle = ranOnText(tAi, fillRanOnLine(ranOn));
       if (ranOnTitle !== undefined) {

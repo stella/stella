@@ -4,6 +4,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -28,6 +29,7 @@ import {
   getPrimaryDownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
@@ -98,13 +100,29 @@ export const DocumentSwitcher = ({
     }
   };
 
+  const client = useQueryClient();
+  const canEdit = usePermissions({ entity: ["update"] });
   const downloadCurrent = () => {
     if (renditionsView.type !== "items") {
       return;
     }
+    const current = client
+      .getQueryData(entityOptions(workspaceId, entityId).queryKey)
+      ?.fields.find(
+        (field) => field.id === fieldId && field.content.type === "file",
+      );
     changeOpen(false);
     detached(
       downloadTabFile({
+        target:
+          current && canEdit
+            ? {
+                workspaceId,
+                entityId,
+                propertyId: current.propertyId,
+                fileType: "docx",
+              }
+            : null,
         fieldId,
         fileName,
         variant: getPrimaryDownloadVariant(renditionsView.items),

@@ -27,6 +27,7 @@ import { reportExportRecoveryOptions } from "@/lib/workspaces/queries/report-exp
 import { resolveReportExportDestinationQuery } from "@/lib/workspaces/resolve-report-export-destination-query";
 import { DEFAULT_WORKSPACE_VIEW_ID } from "@/lib/workspaces/view-params.logic";
 
+import { prepareReportDownload } from "../-components/view/report-export-actions";
 import { reportStanding } from "./-report-export.logic";
 import type { ReportExport } from "./-report-export.logic";
 import {
@@ -106,6 +107,7 @@ export function ReportExportRecoveryPage() {
         <ReportExportRecoveryShell
           action={
             <DownloadReportButton
+              exportId={exportId}
               refetch={report.refetch}
               format={
                 report.data.download?.contentType === PDF_MIME_TYPE
@@ -149,9 +151,11 @@ const Detail = ({ children }: { children: ReactNode }) => (
 );
 
 const DownloadReportButton = ({
+  exportId,
   refetch,
   format,
 }: {
+  exportId: string;
   format: string;
   refetch: UseQueryResult<ReportExport>["refetch"];
 }) => {
@@ -161,9 +165,15 @@ const DownloadReportButton = ({
 
   const handleDownload = async () => {
     setIsDownloading(true);
-    const result = await Result.tryPromise(
-      async () => await refetch({ throwOnError: true }),
-    );
+    const offer = prepareReportDownload(exportId);
+    const result = await Result.tryPromise(async () => {
+      const { data } = await refetch({ throwOnError: true });
+      if (!data?.download) {
+        notifyUserProblem("report-export", t("common.unexpectedError"));
+        return;
+      }
+      await offer(data.download);
+    });
     setIsDownloading(false);
 
     if (Result.isError(result)) {
@@ -177,14 +187,6 @@ const DownloadReportButton = ({
       notifyUserError(result.error, t("common.unexpectedError"));
       return;
     }
-
-    const downloadUrl = result.value.data?.download?.downloadUrl;
-    if (!downloadUrl) {
-      notifyUserProblem("report-export", t("common.unexpectedError"));
-      return;
-    }
-
-    triggerUrlDownload(downloadUrl);
   };
 
   const handleDownloadClick = () => {
@@ -278,13 +280,4 @@ const OpenReportButton = ({
       {t("workspaces.views.reportExport.openReport")}
     </Button>
   );
-};
-
-const triggerUrlDownload = (url: string) => {
-  const link = document.createElement("a");
-  link.href = url;
-  link.rel = "noopener";
-  document.body.append(link);
-  link.click();
-  link.remove();
 };

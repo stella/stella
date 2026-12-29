@@ -887,7 +887,6 @@
         "signReason": "Podpis používá certifikát ve vašem počítači, proto probíhá v aplikaci stella desktop.",
         "update": "Aktualizovat stella desktop"
       },
-      "docxInspection": "Před sdílením kopii zkontrolujte. Skryté formátování: {hidden}. Komentáře: {comments}. Pole metadat: {metadata}.",
       "docxInspectionUnavailable": "Kopii se nepodařilo prověřit. Před sdílením ji zkontrolujte.",
       "downloadAs": "Stáhnout jako…",
       "downloadAsZip": "Stáhnout .zip soubor",
@@ -1019,7 +1018,37 @@
         "uploadAsNewDocumentHere": "Nahrát sem jako nový dokument"
       },
       "versionUploadFailed": "Nahrání verze selhalo",
-      "versionUploaded": "Nová verze nahrána"
+      "versionUploaded": "Nová verze nahrána",
+      "wordDownload": {
+        "anyway": "Stáhnout i tak",
+        "open": "Otevřít ve Wordu",
+        "places": {
+          "body": "hlavní text",
+          "comment": "komentář",
+          "endnote": "vysvětlivka",
+          "equation": "rovnice",
+          "footer": "zápatí",
+          "footnote": "poznámka pod čarou",
+          "header": "záhlaví",
+          "textBox": "textové pole"
+        },
+        "recipient": "Uvidí je každý, komu soubor pošlete.",
+        "recipientHidden": "Uvidí ho každý, komu soubor pošlete.",
+        "title": {
+          "all": "V dokumentu zůstaly změny, komentáře a skrytý text",
+          "changes": "V dokumentu zůstaly sledované změny",
+          "changesComments": "V dokumentu zůstaly změny a komentáře",
+          "changesHidden": "V dokumentu zůstaly změny a skrytý text",
+          "comments": "V dokumentu zůstaly komentáře",
+          "commentsHidden": "V dokumentu zůstaly komentáře a skrytý text",
+          "hidden": "V dokumentu zůstal skrytý text"
+        },
+        "where": {
+          "changes": "Změny: {places}",
+          "comments": "Komentáře: {places}",
+          "hidden": "Skrytý text: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Sbalit všechny složky",

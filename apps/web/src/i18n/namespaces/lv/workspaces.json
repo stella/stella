@@ -887,7 +887,6 @@
         "signReason": "Parakstīšana izmanto sertifikātu jūsu datorā, tāpēc tā notiek stella desktop.",
         "update": "Atjaunināt stella desktop"
       },
-      "docxInspection": "Pirms kopīgošanas pārbaudiet šo kopiju. Slēptā formatējuma gadījumi: {hidden}. Komentāri: {comments}. Metadatu lauki: {metadata}.",
       "docxInspectionUnavailable": "Neizdevās analizēt šo kopiju. Pārbaudiet to pirms kopīgošanas.",
       "downloadAs": "Lejupielādēt kā…",
       "downloadAsZip": "Lejupielādēt .zip failu",
@@ -1019,7 +1018,37 @@
         "uploadAsNewDocumentHere": "Augšupielādēt šeit kā jaunu dokumentu"
       },
       "versionUploadFailed": "Versijas augšupielāde neizdevās",
-      "versionUploaded": "Jauna versija augšupielādēta"
+      "versionUploaded": "Jauna versija augšupielādēta",
+      "wordDownload": {
+        "anyway": "Tomēr lejupielādēt",
+        "open": "Atvērt programmā Word",
+        "places": {
+          "body": "pamatteksts",
+          "comment": "komentārs",
+          "endnote": "beigu piezīme",
+          "equation": "vienādojums",
+          "footer": "kājene",
+          "footnote": "zemsvītras piezīme",
+          "header": "galvene",
+          "textBox": "tekstlodziņš"
+        },
+        "recipient": "Tos redzēs visi, kam nosūtīsiet failu.",
+        "recipientHidden": "To redzēs visi, kam nosūtīsiet failu.",
+        "title": {
+          "all": "Dokumentā vēl ir izmaiņas, komentāri un slēpts teksts",
+          "changes": "Dokumentā vēl ir reģistrētas izmaiņas",
+          "changesComments": "Dokumentā vēl ir izmaiņas un komentāri",
+          "changesHidden": "Dokumentā vēl ir izmaiņas un slēpts teksts",
+          "comments": "Dokumentā vēl ir komentāri",
+          "commentsHidden": "Dokumentā vēl ir komentāri un slēpts teksts",
+          "hidden": "Dokumentā vēl ir slēpts teksts"
+        },
+        "where": {
+          "changes": "Izmaiņas: {places}",
+          "comments": "Komentāri: {places}",
+          "hidden": "Slēptais teksts: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Sakļaut visas mapes",

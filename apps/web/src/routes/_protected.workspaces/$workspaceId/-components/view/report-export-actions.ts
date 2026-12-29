@@ -1,6 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { APIError } from "@/lib/errors/api";
+import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { prepareDownload } from "@/lib/files/word-download";
 import {
   reportExportDetailOptions,
   reportExportsKeys,
@@ -19,6 +21,7 @@ export const downloadReportExport = async ({
   userId,
   workspaceId,
 }: DownloadReportExportOptions) => {
+  const offer = prepareReportDownload(exportId);
   const detail = await queryClient.query(
     reportExportDetailOptions({ exportId, userId, workspaceId }),
   );
@@ -32,10 +35,23 @@ export const downloadReportExport = async ({
     });
   }
 
-  const link = document.createElement("a");
-  link.href = detail.download.downloadUrl;
-  link.rel = "noopener";
-  document.body.append(link);
-  link.click();
-  link.remove();
+  await offer(detail.download);
+};
+
+export const prepareReportDownload = (exportId: string) => {
+  const offer = prepareDownload({ kind: "report", id: exportId });
+  return async (download: {
+    downloadUrl: string;
+    fileName: string;
+    contentType: string;
+  }) => {
+    const bytes = await fetchStorageArrayBuffer(download.downloadUrl, {
+      signal: AbortSignal.timeout(60_000),
+      purpose: "download",
+    });
+    await offer(
+      new Blob([bytes], { type: download.contentType }),
+      download.fileName,
+    );
+  };
 };

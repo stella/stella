@@ -887,7 +887,6 @@
         "signReason": "Az aláírás a számítógépén lévő tanúsítványt használja, ezért a stella desktopban történik.",
         "update": "stella desktop frissítése"
       },
-      "docxInspection": "Megosztás előtt ellenőrizze ezt a példányt. Rejtett formázások: {hidden}. Megjegyzések: {comments}. Metaadatmezők: {metadata}.",
       "docxInspectionUnavailable": "A példány elemzése nem sikerült. Megosztás előtt ellenőrizze.",
       "downloadAs": "Letöltés másként…",
       "downloadAsZip": ".zip fájl letöltése",
@@ -1019,7 +1018,37 @@
         "uploadAsNewDocumentHere": "Feltöltés ide új dokumentumként"
       },
       "versionUploadFailed": "Verzió feltöltése sikertelen",
-      "versionUploaded": "Új verzió feltöltve"
+      "versionUploaded": "Új verzió feltöltve",
+      "wordDownload": {
+        "anyway": "Letöltés mégis",
+        "open": "Megnyitás a Wordben",
+        "places": {
+          "body": "törzsszöveg",
+          "comment": "megjegyzés",
+          "endnote": "végjegyzet",
+          "equation": "egyenlet",
+          "footer": "élőláb",
+          "footnote": "lábjegyzet",
+          "header": "élőfej",
+          "textBox": "szövegdoboz"
+        },
+        "recipient": "Mindenki látni fogja ezeket, akinek elküldi a fájlt.",
+        "recipientHidden": "Mindenki látni fogja, akinek elküldi a fájlt.",
+        "title": {
+          "all": "A dokumentumban még módosítások, megjegyzések és rejtett szöveg maradtak",
+          "changes": "A dokumentumban még vannak követett módosítások",
+          "changesComments": "A dokumentumban még vannak módosítások és megjegyzések",
+          "changesHidden": "A dokumentumban még módosítások és rejtett szöveg maradtak",
+          "comments": "A dokumentumban még vannak megjegyzések",
+          "commentsHidden": "A dokumentumban még megjegyzések és rejtett szöveg maradtak",
+          "hidden": "A dokumentumban még van rejtett szöveg"
+        },
+        "where": {
+          "changes": "Módosítások: {places}",
+          "comments": "Megjegyzések: {places}",
+          "hidden": "Rejtett szöveg: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Összes mappa összecsukása",

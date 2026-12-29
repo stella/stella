@@ -1789,7 +1789,11 @@ const downloadDataAttachment = ({
     return;
   }
 
-  downloadFile(new Blob([decoded.value], { type: mimeType }), fileName);
+  downloadFile(
+    new Blob([decoded.value], { type: mimeType }),
+    fileName,
+    "user-attachment",
+  );
 };
 
 type UserAttachmentPart = ChatAttachmentPart | ChatPastedTextPart;

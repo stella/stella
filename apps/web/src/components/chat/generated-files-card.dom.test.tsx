@@ -7,10 +7,10 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { serveStoredFile } from "@/__fixtures__/storage-link-fixture";
 import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
-import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 import {
   downloadDocxFixture,
   downloadedDocumentXml,
+  observeDocumentDownloads,
 } from "@/testing/download-docx.test-fixtures";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
@@ -199,55 +199,64 @@ describe("generated-files-card pure helpers", () => {
 });
 
 describe("GeneratedFilesCard", () => {
-  test("renders header count, file metadata, bdi filename, and open link for a single file", async () => {
-    using downloads = observeDownloads();
-    const lease = await downloadDocxFixture("The lease expires in June.");
-    await using stored = serveStoredFile({
-      body: lease,
-      contentType: DOCX_MIME_TYPE,
-    });
-    globalThis.fetch = Object.assign(stored.answer, {
-      preconnect: originalFetch.preconnect,
-    });
+  test.each(["name", "download"])(
+    "a single Word file keeps its metadata and downloads once from its %s",
+    async (control) => {
+      using downloads = observeDocumentDownloads();
+      const lease = await downloadDocxFixture("The lease expires in June.");
+      await using stored = serveStoredFile({
+        body: lease,
+        contentType: DOCX_MIME_TYPE,
+      });
+      globalThis.fetch = Object.assign(stored.answer, {
+        preconnect: originalFetch.preconnect,
+      });
 
-    const view = renderCard({
-      parts: [docxPart("file_lease_1", "lease-agreement.docx", 525_000)],
-      threadId: "thread_lease",
-      messageId: "msg_lease",
-    });
+      const view = renderCard({
+        parts: [docxPart("file_lease_1", "lease-agreement.docx", 525_000)],
+        threadId: "thread_lease",
+        messageId: "msg_lease",
+      });
 
-    expect(view.getByText("1 file created")).toBeTruthy();
-    expect(view.getByText(/Word document · 525 kB/u)).toBeTruthy();
+      expect(view.getByText("1 file created")).toBeTruthy();
+      expect(view.getByText(/Word document · 525 kB/u)).toBeTruthy();
 
-    const expectedContentUrl = apiFileUrl({
-      type: "user_file",
-      fileId: "file_lease_1",
-      rendition: USER_FILE_RENDITION.content,
-    });
-    const openLink = view.getByRole("link", { name: "lease-agreement.docx" });
-    expect(openLink.getAttribute("href")).toBe(expectedContentUrl);
-    expect(openLink.querySelector("bdi")?.textContent).toBe(
-      "lease-agreement.docx",
-    );
+      const expectedContentUrl = apiFileUrl({
+        type: "user_file",
+        fileId: "file_lease_1",
+        rendition: USER_FILE_RENDITION.content,
+      });
+      const openLink = view.getByRole("button", {
+        name: "lease-agreement.docx",
+      });
+      expect(openLink.hasAttribute("href")).toBe(false);
+      expect(openLink.querySelector("bdi")?.textContent).toBe(
+        "lease-agreement.docx",
+      );
 
-    fireEvent.click(view.getByRole("button", { name: "Download all" }));
-    const file = await waitFor(() =>
-      downloads.singleBlob("lease-agreement.docx"),
-    );
-    expect(file.type).toBe(DOCX_MIME_TYPE);
-    expect(await downloadedDocumentXml(file)).toContain(
-      "The lease expires in June.",
-    );
-    expect(stored.requests).toHaveLength(2);
-    expect(stored.requests.at(0)).toMatchObject({
-      url: `${expectedContentUrl}?delivery=link`,
-      credentials: "include",
-    });
-    expect(stored.requests.at(1)).toEqual(stored.storageRequest);
-  });
+      fireEvent.click(
+        control === "name"
+          ? openLink
+          : view.getByRole("button", { name: "Download all" }),
+      );
+      const file = await waitFor(() =>
+        downloads.singleBlob("lease-agreement.docx"),
+      );
+      expect(file.type).toBe(DOCX_MIME_TYPE);
+      expect(await downloadedDocumentXml(file)).toContain(
+        "The lease expires in June.",
+      );
+      expect(stored.requests).toHaveLength(2);
+      expect(stored.requests.at(0)).toMatchObject({
+        url: `${expectedContentUrl}?delivery=link`,
+        credentials: "include",
+      });
+      expect(stored.requests.at(1)).toEqual(stored.storageRequest);
+    },
+  );
 
   test("saves a file whose title has no ending under its format's", async () => {
-    using downloads = observeDownloads();
+    using downloads = observeDocumentDownloads();
     await using stored = serveStoredFile({
       body: "%PDF-1.7",
       contentType: PDF_MIME_TYPE,
@@ -264,7 +273,7 @@ describe("GeneratedFilesCard", () => {
 
   test("triggers bulk files.zip download when multiple files are present", async () => {
     const requestedUrls: string[] = [];
-    using downloads = observeDownloads();
+    using downloads = observeDocumentDownloads();
     const zip = new ZipArchive();
     zip.set(
       "lease-agreement.docx",

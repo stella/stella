@@ -1,9 +1,7 @@
 import { Result } from "better-result";
 
-import { DOCUMENT_PROPERTIES_MAX_BYTES } from "@stll/api-contract";
 import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import { fetchWithTimeout } from "@stll/fetch";
-import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -11,15 +9,15 @@ import {
   getPdfDownloadFileName,
 } from "@/components/inspector/file-download-service.logic";
 import { UNSCANNED_CONTENT_MESSAGE } from "@/components/inspector/unscanned-content-notice";
+import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
 import { getTranslator } from "@/i18n/i18n-store";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
-import { isDocxFile } from "@/lib/consts";
 import { toAPIError } from "@/lib/errors/api";
+import { prepareDownload } from "@/lib/files/word-download";
 import { toSafeId } from "@/lib/safe-id";
-import { downloadFile } from "@/lib/utils";
 
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 
@@ -43,6 +41,7 @@ const BUILT_RENDITION_REQUEST = {
 type BuiltRendition = keyof typeof BUILT_RENDITION_REQUEST;
 
 type DownloadTabFileProps = {
+  target?: DesktopOpenTarget | null;
   fieldId: string;
   fileName: string;
   /** Which copy to hand over; `getDownloadRenditions` lists the alternatives. */
@@ -108,52 +107,6 @@ const isBuiltRendition = (
   variant === "reference-scrubbed" ||
   variant === "scrubbed";
 
-// Inspect the exact rendition, including copies rebuilt by the API. A warning
-// retains those bytes so confirmation cannot download a later revision.
-export const offerDownload = async (
-  blob: Blob,
-  fileName: string,
-  isCurrent?: () => boolean,
-) => {
-  const save = () => {
-    if (isCurrent?.() !== false) {
-      downloadFile(blob, fileName);
-    }
-  };
-  if (!isDocxFile({ name: fileName, type: blob.type })) {
-    save();
-    return null;
-  }
-  const inspection = await Result.tryPromise(async () => {
-    if (blob.size > DOCUMENT_PROPERTIES_MAX_BYTES) {
-      return { status: "unavailable" } as const;
-    }
-    const { inspectDocxExport } =
-      await import("@stll/docx-utils/office-metadata");
-    return await inspectDocxExport(await blob.arrayBuffer());
-  });
-  const t = getTranslator();
-  const report = inspection.isOk() ? inspection.value : undefined;
-  if (report?.status === "inspected") {
-    const { hidden, comments, metadata } = report.counts;
-    if (hidden + comments + metadata === 0) {
-      save();
-      return null;
-    }
-  }
-  if (isCurrent?.() === false) {
-    return null;
-  }
-  return stellaToast.warning(stripDirectionalControls(fileName), {
-    description:
-      report?.status === "inspected"
-        ? t("workspaces.files.docxInspection", report.counts)
-        : t("workspaces.files.docxInspectionUnavailable"),
-    timeout: 0,
-    action: { label: t("common.download"), onClick: save },
-  });
-};
-
 /**
  * Downloads one field's file in the requested copy: the uploaded original and
  * the stored PDF conversion through a presigned URL, the PDF with the
@@ -168,7 +121,14 @@ export const downloadTabFile = async ({
   variant,
   workspaceId,
   onError,
+  target,
 }: DownloadTabFileProps) => {
+  const offerDownload = prepareDownload({
+    kind: "matter",
+    fieldId,
+    workspaceId,
+    target,
+  });
   const t = getTranslator();
 
   if (isBuiltRendition(variant)) {
@@ -225,10 +185,13 @@ export const downloadTabFile = async ({
     return;
   }
 
-  await offerDownload(
+  const saved = await offerDownload(
     downloaded.value,
     asPdf ? getPdfDownloadFileName(fileName) : fileName,
   );
+  if (!saved) {
+    return;
+  }
   // The downloaded file holds content the upload scan could not read; the
   // person opening it is told so, as the viewer tells them.
   const unscannedContent =

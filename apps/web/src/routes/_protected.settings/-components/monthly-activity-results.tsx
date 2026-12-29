@@ -207,6 +207,7 @@ export function ActivityResults({
     downloadFile(
       new Blob([activityCsv(exportRows)], { type: "text/csv;charset=utf-8" }),
       `ai-${report.audience}-${month}.csv`,
+      "non-word",
     );
   };
   return (

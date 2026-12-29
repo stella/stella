@@ -190,6 +190,7 @@ export const DictationVocabularyCard = () => {
         { type: "text/plain;charset=utf-8" },
       ),
       t("settings.organization.dictation.exportFileName"),
+      "non-word",
     );
   };
   const toggle = (id: DictationVocabularyTerm["id"], checked: boolean) => {

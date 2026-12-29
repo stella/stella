@@ -59,6 +59,7 @@ const { entitiesKeys } =
 const { myWorkKeys } = await import("@/lib/workspaces/queries/my-work");
 const { tasksQueryRoot } = await import("@/lib/resource-query-roots.logic");
 const { workspacesKeys } = await import("@/lib/workspaces/queries.logic");
+const { WordDownloadHost } = await import("./word-download-host");
 const { downloadTabFile } = await import("./file-download-service");
 const { toSafeId } = await import("@/lib/safe-id");
 const { readStoredJson } = await import("@/lib/stored-json");
@@ -830,6 +831,7 @@ describe("confirmed file rename state", () => {
       ]),
     );
     using downloads = observeDownloads();
+    render(<WordDownloadHost />);
     if (!renamed) {
       throw new Error("Confirmed tab missing");
     }
@@ -852,14 +854,16 @@ describe("confirmed file rename state", () => {
 test("an unreadable DOCX waits for an explicit download decision", async () => {
   const toast = spyOn(stellaToast, "warning").mockReturnValue("inspection");
   using downloads = observeDownloads();
+  render(<WordDownloadHost />);
   try {
-    await downloadTabFile({
+    const pending = downloadTabFile({
       fieldId: "field-A",
       fileName: "draft.docx",
       workspaceId: "matter",
       variant: "original",
       onError: (message) => panic(message),
     });
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
     expect(downloads.clicks).toEqual([]);
     const warning = toast.mock.calls.at(0)?.[1];
     expect(warning?.timeout).toBe(0);
@@ -871,6 +875,7 @@ test("an unreadable DOCX waits for an explicit download decision", async () => {
       </button>,
     );
     fireEvent.click(prompt.getByRole("button"));
+    await pending;
     expect(await downloads.singleBlob("draft.docx").text()).toBe("bytes");
   } finally {
     toast.mockRestore();
