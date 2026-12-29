@@ -5,6 +5,7 @@ import {
   Fragment,
   isValidElement,
   type ReactNode,
+  use,
   useCallback,
   useId,
 } from "react";
@@ -38,6 +39,7 @@ import {
   type ButtonSize,
   type ButtonVariant,
 } from "./button.shared";
+import { DecisionFooterContext } from "./decision-bar.shared";
 import { DirectionalIcon } from "./directional-icon";
 import { Loader } from "./loader";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
@@ -381,6 +383,17 @@ const useButtonDescription = ({
   };
 };
 
+const buttonVariant = (
+  variant: ButtonProps["variant"],
+  size: ButtonProps["size"],
+  footer: boolean,
+) => {
+  if (footer && variant === "ghost" && !size?.startsWith("icon")) {
+    return "outline";
+  }
+  return variant ?? (size === "inline" ? "link" : undefined);
+};
+
 const Button = (buttonProps: ButtonProps) => {
   const {
     className,
@@ -404,7 +417,7 @@ const Button = (buttonProps: ButtonProps) => {
   } = buttonProps;
   // An inline action with no variant reads as a link in its sentence; the
   // filled default would paint a box the line does not have.
-  const variant = variantProp ?? (size === "inline" ? "link" : undefined);
+  const variant = buttonVariant(variantProp, size, use(DecisionFooterContext));
   const typeValue: ButtonHTMLAttributes<HTMLButtonElement>["type"] = render
     ? undefined
     : "button";

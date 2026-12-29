@@ -1,0 +1,38 @@
+import {useState} from "react";
+import {createRoot} from "react-dom/client";
+
+import {ReviewDecisionActions} from "../../review/review-decision-actions";
+import {AlertDialogFooter} from "../alert-dialog";
+import {Button} from "../button";
+import {DecisionBar} from "../decision-bar";
+import {DialogFooter} from "../dialog";
+import {SheetFooter} from "../sheet";
+import {TooltipProvider} from "../tooltip";
+import "./decision-bar.fixture.css";
+
+const rtl=new URLSearchParams(location.search).has("rtl");
+document.documentElement.dir=rtl?"rtl":"ltr";
+document.documentElement.lang=rtl?"ar":"en";
+
+const Fixture=()=>{
+ const saveLabel=rtl?"حفظ":"Save";
+ const [busy,setBusy]=useState(false);
+ const [extra,setExtra]=useState(false);
+ const [saved,setSaved]=useState(false);
+ return <TooltipProvider><main data-testid="panel" className="flex flex-col gap-5">
+ <form onSubmit={event=>{event.preventDefault();setSaved(true)}}>
+ <DecisionBar destructive={<Button type="button" variant="destructive-ghost">{rtl?"حذف":"Delete"}</Button>}
+ others={[<Button key="cancel" type="button" variant="outline">{rtl?"إلغاء":"Cancel"}</Button>,extra&&<Button key="later" type="button" variant="ghost">Later</Button>]}
+ main={<Button type="submit">{busy?"Saving all changes to this document…":saveLabel}</Button>}/>
+ {saved&&<output>Saved</output>}
+ </form>
+ <DialogFooter>{extra&&<Button variant="outline">Reload</Button>}<Button variant="ghost">{rtl?"إلغاء":"Cancel"}</Button><Button>{saveLabel}</Button>{busy&&<Button>Publish</Button>}</DialogFooter>
+ <AlertDialogFooter><Button variant="outline">{rtl?"إلغاء":"Cancel"}</Button><Button variant="destructive">{rtl?"حذف":"Delete"}</Button></AlertDialogFooter>
+ <SheetFooter><Button variant="outline">{rtl?"رجوع":"Back"}</Button><Button>{rtl?"متابعة":"Continue"}</Button></SheetFooter>
+ <ReviewDecisionActions state="pending" emphasis="primary" acceptLabel={rtl?"قبول":"Accept"} rejectLabel={rtl?"تراجع":"Undo"} onAccept={()=>setSaved(true)} onReject={()=>setSaved(false)}/>
+ <label><input type="checkbox" checked={busy} onChange={()=>setBusy(!busy)}/>Busy</label>
+ <label><input type="checkbox" checked={extra} onChange={()=>setExtra(!extra)}/>Extra</label>
+ </main></TooltipProvider>;
+};
+const root=document.querySelector("#root");
+if(root){createRoot(root).render(<Fixture/>);}

@@ -2376,6 +2376,7 @@ const config = {
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
+    "./.oxlint-plugins/decision-bar-owns-choices.ts",
     "./.oxlint-plugins/no-single-item-menu.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",
     "./.oxlint-plugins/require-panel-query-activation.ts",
@@ -9747,6 +9748,7 @@ const config = {
         "packages/ui/src/components/fixtures/**",
       ],
       rules: {
+        "decision-bar-owns-choices/decision-bar-owns-choices": "error",
         "no-single-item-menu/no-single-item-menu": "error",
       },
     },
