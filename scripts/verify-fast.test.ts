@@ -13,7 +13,7 @@ import { setImmediate } from "node:timers/promises";
 
 import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import designLintBacklog from "./design-lint-baseline.json" with { type: "json" };
-import { GENERATORS } from "./generated-files";
+import { GENERATORS, globWitness } from "./generated-files";
 import {
   collectFastPreflightDiff,
   type FastPreflightRunner,
@@ -22,6 +22,7 @@ import {
   planFastPreflightSteps,
   planShellFormat,
   readCiShfmtVersion,
+  repositoryCheckGap,
   runFastPreflightSteps,
   uncheckedFamilies,
 } from "./verify-fast";
@@ -53,6 +54,8 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed .ts/.tsx fil
     "result-consumption-rest",
     "transfer-read-guard",
     "ui-usage-ledger",
+    "child-output-buffer",
+    "result-boundary",
     "ratchet-changed-files",
   ]);
   expect(steps[0]?.command).toEqual([
@@ -70,15 +73,27 @@ test("planFastPreflightSteps plans dedupe + lint:ws for bun.lock or any package.
     "dedupe-check",
     "lint-ws",
     "tailwind-sources",
+    "patched-dependencies",
+    "resolution-ranges",
+    "mailauth-nodemailer",
   ]);
   expect(ids(planFastPreflightSteps(["package.json"], "origin/main"))).toEqual([
     "dedupe-check",
     "lint-ws",
     "tailwind-sources",
+    "patched-dependencies",
+    "resolution-ranges",
   ]);
   expect(
     ids(planFastPreflightSteps(["apps/web/package.json"], "origin/main")),
-  ).toEqual(["dedupe-check", "lint-ws", "tailwind-sources"]);
+  ).toEqual([
+    "dedupe-check",
+    "lint-ws",
+    "tailwind-sources",
+    "ci-gate-coverage",
+    "patched-dependencies",
+    "resolution-ranges",
+  ]);
 });
 
 test("planFastPreflightSteps plans api memory batches for api test topology or test-peak-rss.json", () => {
@@ -92,6 +107,11 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
     "property-ids",
     "api-memory-batches",
     "projection-totality",
+    "failure-tags",
+    "child-output-buffer",
+    "connection-budget",
+    "ci-gate-coverage",
+    "result-boundary",
     "ratchet-changed-files",
   ]);
   // Plain modification (not add/delete/rename) skips memory batches when context is provided.
@@ -105,6 +125,11 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
     "bun-lint-type-aware",
     "property-ids",
     "projection-totality",
+    "failure-tags",
+    "child-output-buffer",
+    "connection-budget",
+    "ci-gate-coverage",
+    "result-boundary",
     "ratchet-changed-files",
   ]);
   expect(
@@ -118,6 +143,11 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
     "property-ids",
     "api-memory-batches",
     "projection-totality",
+    "failure-tags",
+    "child-output-buffer",
+    "connection-budget",
+    "ci-gate-coverage",
+    "result-boundary",
     "ratchet-changed-files",
   ]);
 });
@@ -177,14 +207,17 @@ test("planFastPreflightSteps plans generated-files-guard for generated-files.ts,
 });
 
 test("planFastPreflightSteps plans ci-checks guards for .github/ci-checks/** and global-rule-inputs.json", () => {
-  for (const file of [
-    ".github/ci-checks/ci-checks-rest.yml",
-    ".github/global-rule-inputs.json",
-  ]) {
-    expect(ids(planFastPreflightSteps([file], "origin/main"))).toEqual([
-      "ci-checks-guards",
-    ]);
-  }
+  const planned = (file: string) =>
+    ids(planFastPreflightSteps([file], "origin/main"));
+  expect(planned(".github/ci-checks/ci-checks-rest.yml")).toEqual([
+    "ci-checks-guards",
+    "ci-gate-coverage",
+    "workflow-cache-policy",
+    "flaky-test-quarantine",
+  ]);
+  expect(planned(".github/global-rule-inputs.json")).toEqual([
+    "ci-checks-guards",
+  ]);
 });
 
 test("planFastPreflightSteps plans the check of each catalog a change can break", () => {
@@ -230,6 +263,8 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
     "bun-lint-type-aware",
     "transfer-read-guard",
     "ui-usage-ledger",
+    "child-output-buffer",
+    "result-boundary",
     "ratchet-changed-files",
   ]);
   const transfer = (files: string[]) =>
@@ -259,6 +294,10 @@ test("planFastPreflightSteps runs the source ledgers for the files they count", 
     "transfer-read-guard",
     "ui-usage-ledger",
     "projection-totality",
+    "failure-tags",
+    "child-output-buffer",
+    "connection-budget",
+    "result-boundary",
     "ratchet-changed-files",
   ]);
   expect(ids(plan("packages/errors/src/index.ts"))).not.toContain(
@@ -515,6 +554,8 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
     "transfer-read-guard",
     "ui-usage-ledger",
     "instruction-references",
+    "child-output-buffer",
+    "result-boundary",
     "ratchet-changed-files",
   ]);
   // Plain modified src file does not trigger instruction-references.
@@ -608,6 +649,87 @@ test.each(guardCases)(
     expect(commands(["apps/web/src/routes/help.tsx"])).toEqual([]);
   },
 );
+
+// The test that fails is rarely the file that changed, so each case names an
+// input the check reads and a neighbour it does not.
+test.each([
+  [
+    "package-launches",
+    "packages/agent-engine/src/process-tree.ts",
+    "apps/api/src/a.ts",
+  ],
+  ["failure-tags", "packages/errors/src/new-error.ts", "apps/api/scripts/a.ts"],
+  ["child-output-buffer", "apps/desktop/tests/clip.mts", "docs/a.md"],
+  [
+    "connection-budget",
+    "apps/api/scripts/run-postgres-tests.ts",
+    "packages/a/src/a.ts",
+  ],
+  [
+    "ci-gate-coverage",
+    "apps/api/scripts/a.postgres.test.ts",
+    "apps/api/scripts/a.ts",
+  ],
+  ["result-boundary", "apps/web/src/app.tsx", "scripts/a.ts"],
+  ["patched-dependencies", "patches/a.patch", "docs/a.md"],
+  ["resolution-ranges", "apps/api/package.json", "docs/a.md"],
+  ["mailauth-nodemailer", "bun.lock", "package.json"],
+  [
+    "workflow-cache-policy",
+    ".github/actions/ci-install/action.yml",
+    ".github/CODEOWNERS",
+  ],
+  [
+    "flaky-test-quarantine",
+    ".github/workflows/nightly.yml",
+    ".github/CODEOWNERS",
+  ],
+  [
+    "migration-identity",
+    "apps/api/drizzle/20990101000000_a/migration.sql",
+    "apps/api/src/a.ts",
+  ],
+])(
+  "%s runs for a file it reads and not for its neighbour",
+  (id, read, other) => {
+    const planned = (file: string) =>
+      ids(planFastPreflightSteps([file], "origin/main")).filter(
+        (step) => step === id,
+      );
+    expect(planned(read)).toEqual([id]);
+    expect(planned(other)).toEqual([]);
+  },
+);
+
+test("the failure tag step is its generated family's check, for each of its inputs", () => {
+  const family = GENERATORS.find(({ id }) => id === "failure-tags");
+  expect(family?.inputs.length).toBeGreaterThan(0);
+  for (const input of family?.inputs ?? []) {
+    const step = planFastPreflightSteps(
+      [globWitness(input)],
+      "origin/main",
+    ).find(({ id }) => id === "failure-tags");
+    expect(step?.command, input).toEqual(family?.check ?? undefined);
+  }
+});
+
+test("a repository check counts as run only when every command of it is planned", () => {
+  const source = Bun.YAML.stringify({
+    checks: [
+      { name: "whole", run: "bun scripts/check-resolution-ranges.ts" },
+      {
+        name: "half",
+        run: "bun test scripts/a.test.ts\nbun scripts/check-patched-dependencies.ts\n",
+      },
+      { name: "other", run: "bun test scripts/b.test.ts" },
+    ],
+  });
+  const steps = planFastPreflightSteps(["bun.lock"], "origin/main");
+  expect(repositoryCheckGap(source, steps)).toBe("2 of 3 repository checks");
+  expect(() => repositoryCheckGap("jobs: {}", steps)).toThrow(
+    "lists no checks",
+  );
+});
 
 test("projection totality reports missing generated inputs once and still runs", async () => {
   const repo = mkdtempSync(path.join(tmpdir(), "verify-projection-"));
@@ -866,7 +988,9 @@ test("runFastPreflightSteps runs with bounded concurrency and reports failures c
 
   expect(status).toBe(1);
   expect(peak).toBeLessThanOrEqual(2);
-  expect(logs.some((line) => line.includes("completed 6 steps in"))).toBe(true);
+  expect(
+    logs.some((line) => line.includes(`completed ${steps.length} steps in`)),
+  ).toBe(true);
   expect(errors.some((line) => line.includes("1 check failed:"))).toBe(true);
   expect(errors.some((line) => line.includes("bun run lint:ws"))).toBe(true);
   expect(stdout).toEqual(["workspace mismatch\n"]);
@@ -1031,6 +1155,9 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "dedupe-check",
       "lint-ws",
       "tailwind-sources",
+      "child-output-buffer",
+      "patched-dependencies",
+      "resolution-ranges",
     ]);
     expect(formatFastPreflightPlan(steps, [])).toEqual([
       "fast: bun lint --type-aware --type-check (1 file) — bun scripts/lint.ts --files --no-error-on-unmatched-pattern new-file.ts",
@@ -1038,6 +1165,9 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",
       "fast: Tailwind sources — bun run check:tailwind-sources",
+      "fast: Child process output limits — bun test --timeout 35000 scripts/child-output-buffer.test.ts",
+      "fast: Patched dependencies apply — bun scripts/check-patched-dependencies.ts",
+      "fast: Resolution range guard — bun scripts/check-resolution-ranges.ts",
       "verify --fast: not seen here, only in CI: unchanged callers of a function that now returns a Result",
     ]);
   } finally {
