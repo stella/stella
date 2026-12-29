@@ -15,6 +15,7 @@ import {
 import type { ProbeFetch } from "@/api/lib/ai-provider-probe";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const API_KEY = "fixture-first-message-key";
 const PROVIDERS = ["openai", "openrouter"] as const;
@@ -66,13 +67,13 @@ const localProvider: ProbeFetch = async (options) => {
   });
 };
 
-const send = async (provider: Provider, timeoutMs = 5000) =>
+const send = async (provider: Provider, timeoutMs = HAPPY_PATH_TIMEOUT_MS) =>
   await sendFirstMessage({
     apiKey: API_KEY,
     fetchBytes: localProvider,
     permit: grantThirdPartyOutboundPermit(),
     provider,
-    timeoutMs,
+    timeoutMs, // timeout: one test times out, the others pass the shared one
   });
 
 const ANSWERED = {
