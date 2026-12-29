@@ -2407,6 +2407,7 @@ export const createSafeTokenHandler = <
         body: rawBody,
       });
       if (Result.isError(verdict)) {
+        applyRetryAfterHeader(request.ctx, verdict.error.retryAfterMs);
         return toSafeStatusResponse(
           verdict.error.status,
           safeErrorBody(verdict.error),

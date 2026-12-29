@@ -144,6 +144,7 @@ describe("GET /current", () => {
       requestCurrent(`Bearer ${presentedCredential}`),
     );
     expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("2");
     expect(await limited.json()).toMatchObject({ retryAfterMs: 1500 });
   });
 });
