@@ -22,8 +22,8 @@ test("outline and phrase matching run without WebAssembly", async () => {
     { cwd: WEB_ROOT, stderr: "pipe", stdout: "pipe", timeout: 30_000 },
   );
   const [stdout, stderr, exitCode] = await Promise.all([
-    child.stdout.text(),
-    child.stderr.text(),
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
     child.exited,
   ]);
 
