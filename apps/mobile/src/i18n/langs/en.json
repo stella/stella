@@ -673,6 +673,7 @@
       "mode": "Editing mode",
       "newerVersion": "A newer version of this document was saved meanwhile, so the edit continues from it. What you typed just now was not kept.",
       "notSaved": "Not saved yet",
+      "notSavedStorageFull": "Not saved: storage is full",
       "notStored": "Your latest changes could not be saved. Stay to try again, or leave without them.",
       "openFailed": "This document cannot be edited right now",
       "read": "Read only",
@@ -683,6 +684,8 @@
       "saving": "Saving…",
       "start": "Edit directly",
       "stay": "Stay",
+      "storageFull": "Your organization has no storage left in stella, so your latest changes are only on this screen. Keep it open and ask an administrator to make room. After that, your next change saves everything. If you leave now, you’ll lose these changes.",
+      "storageFullVersion": "Your changes are saved in stella as a draft, but your organization has no storage left for a new version. Ask an administrator to make room, then finish editing again.",
       "takenOver": "Someone else is now editing this document. If you leave, you’ll lose your unsaved changes.",
       "track": "Track changes"
     },

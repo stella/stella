@@ -673,6 +673,7 @@
       "mode": "Modo de edición",
       "newerVersion": "Mientras tanto se ha guardado una versión más reciente de este documento, así que la edición continúa desde ella. Lo que acabas de escribir no se ha guardado.",
       "notSaved": "Aún sin guardar",
+      "notSavedStorageFull": "No guardado: almacenamiento lleno",
       "notStored": "No se pudieron guardar tus últimos cambios. Quédate para intentarlo de nuevo o sal sin ellos.",
       "openFailed": "Ahora no se puede editar este documento",
       "read": "Solo lectura",
@@ -683,6 +684,8 @@
       "saving": "Guardando…",
       "start": "Editar directamente",
       "stay": "Quedarse",
+      "storageFull": "Tu organización no tiene más espacio de almacenamiento en stella, así que tus últimos cambios solo están en esta pantalla. Mantenla abierta y pide a un administrador que libere espacio. Después, tu próximo cambio lo guardará todo. Si sales ahora, perderás estos cambios.",
+      "storageFullVersion": "Tus cambios están guardados en stella como borrador, pero tu organización no tiene más espacio de almacenamiento para una nueva versión. Pide a un administrador que libere espacio y luego vuelve a finalizar la edición.",
       "takenOver": "Otra persona está editando ahora este documento. Si sale del documento, perderá los cambios sin guardar.",
       "track": "Control de cambios"
     },

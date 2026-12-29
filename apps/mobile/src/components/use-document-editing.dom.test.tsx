@@ -3,6 +3,7 @@ import { act, type Ref, useImperativeHandle } from "react";
 import { panic } from "better-result";
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { STORAGE_FULL_CODE } from "@stll/api-contract/request-delivery";
 import {
   registerDomEnvironment,
   unregisterDomEnvironment,
@@ -109,6 +110,9 @@ const ended = () =>
     { status: 404 },
   );
 
+const storageFull = () =>
+  Response.json({ code: STORAGE_FULL_CODE, message: "Full." }, { status: 413 });
+
 type Editing = ReturnType<typeof useDocumentEditing>;
 
 const Screen = ({ ref }: { ref: Ref<Editing> }) => {
@@ -122,8 +126,11 @@ const Screen = ({ ref }: { ref: Ref<Editing> }) => {
   return null;
 };
 
-/** A document being edited on the phone, until the server ends the edit. */
-const openEditing = async () => {
+/**
+ * A document being edited on the phone, until the server ends the edit.
+ * `answer` replies to a save or a finish.
+ */
+const openEditing = async (answer: (action: string) => Response = ended) => {
   const sent: string[] = [];
   let hasEnded = false;
   let stream: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -158,7 +165,7 @@ const openEditing = async () => {
             sessionId: "session-1",
             sessionToken: "t".repeat(64),
           })
-        : ended();
+        : answer(action);
     },
     { preconnect: () => undefined },
   );
@@ -195,14 +202,14 @@ const openEditing = async () => {
         });
       }
     },
-    /** The viewer hands over what was typed after a pause. */
-    save: async () => {
+    /** The viewer hands over what was typed: after a pause, or for Done. */
+    save: async (final = false) => {
       let isStored = true;
       await act(async () => {
         editing().writeEdit(0, btoa("PK typed"));
         isStored = await editing().editSaved(
           { type: "snapshot", size: 8 },
-          false,
+          final,
           1,
         );
       });
@@ -260,3 +267,82 @@ test.each([
     expect(sent).toEqual(["open", ...uploads]);
   },
 );
+
+const edit = messages.document.edit;
+
+/** Done, or going back: the viewer hands over the rest, and is told. */
+const finishWith = async (
+  { editing, save }: Awaited<ReturnType<typeof openEditing>>,
+  begin: () => void,
+) => {
+  act(begin);
+  expect(editing().phase.status).toBe("finishing");
+  const isStored = await save(true);
+  const { message, buttons } = alerts.at(-1) ?? panic("Nothing was said");
+  return { isStored, message, buttons: buttons.map(({ text }) => text) };
+};
+
+test("text that finds the storage full stays on screen, and the person is told why until it is stored", async () => {
+  let isFull = true;
+  const opened = await openEditing((action) => {
+    if (action !== "checkpoint") {
+      return panic(`Text that is not stored was finished: ${action}`);
+    }
+    return isFull ? storageFull() : Response.json({});
+  });
+  const { editing, save } = opened;
+  const { revision } = editing();
+  act(() => editing().editDirty(1));
+  expect(editing().saveState).toBe("notSaved");
+  // A save after a pause interrupts nobody: the header says it.
+  expect(await save()).toBe(false);
+  expect(alerts).toEqual([]);
+  expect(editing().saveState).toBe("notSavedStorageFull");
+  act(() => editing().editDirty(1));
+  expect(editing().saveState).toBe("notSavedStorageFull");
+
+  expect(await finishWith(opened, () => editing().requestFinish())).toEqual({
+    isStored: false,
+    message: edit.storageFull,
+    buttons: [edit.stay],
+  });
+  const goBack = () =>
+    (leave ?? panic("The screen let go"))({ repeat: () => undefined });
+  expect(await finishWith(opened, goBack)).toEqual({
+    isStored: false,
+    message: edit.storageFull,
+    buttons: [edit.stay, edit.leave],
+  });
+  expect(editing()).toMatchObject({
+    canEdit: true,
+    phase: { status: "editing" },
+    revision,
+    saveState: "notSavedStorageFull",
+  });
+
+  isFull = false;
+  expect(await save()).toBe(true);
+  expect(editing().saveState).toBe("saved");
+});
+
+test("a version that finds the storage full leaves a stored draft that can be edited on", async () => {
+  const opened = await openEditing((action) =>
+    action === "checkpoint" ? Response.json({}) : storageFull(),
+  );
+  const { editing, save, sent } = opened;
+  act(() => editing().editDirty(1));
+  expect(await finishWith(opened, () => editing().requestFinish())).toEqual({
+    isStored: true,
+    message: edit.storageFullVersion,
+    buttons: [edit.stay],
+  });
+  expect(editing()).toMatchObject({
+    canEdit: true,
+    phase: { status: "editing" },
+    saveState: "saved",
+  });
+  // The edit is still open: newer text is stored in it.
+  act(() => editing().editDirty(1));
+  expect(await save()).toBe(true);
+  expect(sent).toEqual(["open", "checkpoint", "finalize", "checkpoint"]);
+});

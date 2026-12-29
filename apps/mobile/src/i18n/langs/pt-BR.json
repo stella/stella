@@ -673,6 +673,7 @@
       "mode": "Modo de edição",
       "newerVersion": "Uma versão mais recente deste documento foi salva nesse meio-tempo, então a edição continua a partir dela. O que você acabou de digitar não foi mantido.",
       "notSaved": "Ainda não salvo",
+      "notSavedStorageFull": "Não salvo: armazenamento cheio",
       "notStored": "Não foi possível salvar suas últimas alterações. Fique para tentar de novo ou saia sem elas.",
       "openFailed": "Este documento não pode ser editado agora",
       "read": "Somente leitura",
@@ -683,6 +684,8 @@
       "saving": "Salvando…",
       "start": "Editar diretamente",
       "stay": "Ficar",
+      "storageFull": "Sua organização não tem mais espaço de armazenamento no stella, então suas últimas alterações estão apenas nesta tela. Mantenha-a aberta e peça a um administrador para liberar espaço. Depois disso, sua próxima alteração salvará tudo. Se você sair agora, perderá essas alterações.",
+      "storageFullVersion": "Suas alterações estão salvas no stella como rascunho, mas sua organização não tem mais espaço de armazenamento para uma nova versão. Peça a um administrador para liberar espaço e depois conclua a edição novamente.",
       "takenOver": "Outra pessoa está editando este documento agora. Se você sair, perderá as alterações não salvas.",
       "track": "Controlar alterações"
     },

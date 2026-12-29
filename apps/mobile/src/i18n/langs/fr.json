@@ -673,6 +673,7 @@
       "mode": "Mode de modification",
       "newerVersion": "Une version plus récente de ce document a été enregistrée entre-temps : la modification reprend à partir d’elle. Ce que vous venez de saisir n’a pas été conservé.",
       "notSaved": "Pas encore enregistré",
+      "notSavedStorageFull": "Non enregistré : stockage plein",
       "notStored": "Vos dernières modifications n’ont pas pu être enregistrées. Restez pour réessayer, ou quittez sans elles.",
       "openFailed": "Ce document ne peut pas être modifié pour le moment",
       "read": "Lecture seule",
@@ -683,6 +684,8 @@
       "saving": "Enregistrement…",
       "start": "Modifier directement",
       "stay": "Rester",
+      "storageFull": "Votre organisation n’a plus d’espace de stockage dans stella : vos dernières modifications ne sont que sur cet écran. Gardez-le ouvert et demandez à un administrateur de libérer de l’espace. Votre prochaine modification enregistrera ensuite tout. Si vous quittez maintenant, vous perdrez ces modifications.",
+      "storageFullVersion": "Vos modifications sont enregistrées dans stella comme brouillon, mais votre organisation n’a plus d’espace de stockage pour une nouvelle version. Demandez à un administrateur de libérer de l’espace, puis terminez à nouveau la modification.",
       "takenOver": "Quelqu’un d’autre modifie maintenant ce document. Si vous quittez le document, vous perdrez vos modifications non enregistrées.",
       "track": "Suivre les modifications"
     },
