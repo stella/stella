@@ -27,6 +27,7 @@ import {
   readEntity,
 } from "../helpers/docx";
 import { readOrganizationSession, test } from "../helpers/member-test";
+import { closeNotice } from "../helpers/notice";
 import { apiError, relay, respond } from "../helpers/route-mock";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
@@ -272,26 +273,77 @@ test.describe("lockless DOCX collaboration", () => {
           workspaceId: testWorkspace.id,
         });
       };
-      const publish = async () => {
+      const clickPublish = async () => {
         const [response] = await Promise.all([
           page.waitForResponse(
             (candidate) =>
               candidate.request().method() === "POST" &&
-              candidate.url().endsWith("/folio-collab-rooms/publish-version"),
+              (candidate
+                .url()
+                .endsWith("/folio-collab-rooms/publish-version") ||
+                (!candidate.ok() &&
+                  candidate.url().endsWith("/folio-collab-rooms/checkpoint"))),
             { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
           ),
           page.locator(`a[href="${matter}"]`).click(),
         ]);
         return response;
       };
+      const publish = async (texts: string[], alreadyRetried: boolean) => {
+        const first = await clickPublish();
+        if (!first.url().endsWith("/folio-collab-rooms/checkpoint")) {
+          return { response: first, retried: false };
+        }
+        expect(alreadyRetried, "A second checkpoint refusal").toBe(false);
+        expect(first.status(), "checkpoint before publication").toBe(409);
+        expect(await first.json()).toMatchObject({
+          code: "folio_collab_checkpoint_changed",
+        });
+        browserErrors.expectCaptured(
+          /Failed to load resource:.*409.*\/folio-collab-rooms\/checkpoint/u,
+        );
+        if (EXPECTS_DEV_RUNTIME) {
+          browserErrors.expectCaptured(
+            /The request conflicts with the current state/u,
+          );
+        }
+        const notice = page.getByText("Could not create version").first();
+        await expect(notice).toBeVisible();
+        // The next failure in the interrupted-reply step must show its own notice.
+        await closeNotice(page, notice, {
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+        });
+        await expect(page).toHaveURL(/\/document\?/u);
+        await expect
+          .poll(
+            async () => {
+              const current = await readDocumentText(page);
+              return {
+                synced: await syncedStatus(page).isVisible(),
+                missing: texts.filter((text) => !current.includes(text)),
+              };
+            },
+            { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
+          )
+          .toEqual({ synced: true, missing: [] });
+        const retry = await clickPublish();
+        expect(
+          retry.url(),
+          "Could not create version on the second attempt",
+        ).toMatch(/\/folio-collab-rooms\/publish-version$/u);
+        return { response: retry, retried: true };
+      };
       const whilePublishingToken = ` OPEN_EDIT`;
       await collaboratorParagraph.click();
       await collaboratorPage.keyboard.press("Control+End");
-      const [publishResponse] = await Promise.all([
-        publish(),
+      const [publication] = await Promise.all([
+        publish(
+          [firstConcurrentToken, secondConcurrentToken, whilePublishingToken],
+          false,
+        ),
         collaboratorPage.keyboard.insertText(whilePublishingToken),
       ]);
-      expect(publishResponse.ok()).toBe(true);
+      expect(publication.response.ok()).toBe(true);
       await returnToDocument(whilePublishingToken);
       await expect(syncedStatus(collaboratorPage)).toBeVisible();
 
@@ -398,6 +450,9 @@ test.describe("lockless DOCX collaboration", () => {
       expect(publishedFileField.id).not.toBe(fileField.id);
       const firstPublication = await publishedText(publishedFileField.id);
       // The concurrent edit may race the snapshot, but must survive rejoin.
+      if (publication.retried) {
+        expect(firstPublication).toContain(whilePublishingToken);
+      }
       expect(firstPublication.replace(whilePublishingToken, "")).toBe(
         beforePublication,
       );
@@ -527,8 +582,11 @@ test.describe("lockless DOCX collaboration", () => {
       if (EXPECTS_DEV_RUNTIME) {
         browserErrors.expectCaptured(/The service is temporarily unavailable/u);
       }
-      const interrupted = await publish();
-      expect(interrupted.status()).toBe(503);
+      const interrupted = await publish(
+        [onlineToken, secondToken],
+        publication.retried,
+      );
+      expect(interrupted.response.status()).toBe(503);
       await expect(
         page.getByText("Could not create version").first(),
       ).toBeVisible();
@@ -541,7 +599,7 @@ test.describe("lockless DOCX collaboration", () => {
         }))
         .toEqual({ synced: true, text: convergedText });
       expect(attempts).toBe(1);
-      const replay = await publish();
+      const replay = await clickPublish();
       expect(replay.ok()).toBe(true);
       const receipt = receipts.at(-1) ?? panic("The retry got no receipt");
       expect(receipt.idempotent).toBe(true);
