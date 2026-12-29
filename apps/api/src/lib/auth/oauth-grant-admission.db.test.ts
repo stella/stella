@@ -160,20 +160,24 @@ describe("a disconnected app's token", () => {
   });
 
   // Disconnecting an app ends that app only; these name none.
-  test.each([
-    { credential: { type: "agent_run", runId: "run-1" } },
-    { credential: { type: "delegated_user" } },
-    {},
-  ] as const)("leaves a session without an app as it is: %j", async (own) => {
-    await revoke({});
-    const session = { userId, organizationId, scopes: ["stella:read"], ...own };
+  test.each([{ credential: { type: "delegated_user" } }, {}] as const)(
+    "leaves a session without an app as it is: %j",
+    async (own) => {
+      await revoke({});
+      const session = {
+        userId,
+        organizationId,
+        scopes: ["stella:read"],
+        ...own,
+      };
 
-    const admitted = await admitMcpSession(session, {
-      db: asTestRaw<AdmissionDatabase>(db),
-    });
+      const admitted = await admitMcpSession(session, {
+        db: asTestRaw<AdmissionDatabase>(db),
+      });
 
-    expect(admitted.isOk() && admitted.value).toEqual(session);
-  });
+      expect(admitted.isOk() && admitted.value).toEqual(session);
+    },
+  );
 
   test("is not admitted while disconnections cannot be read", async () => {
     const admitted = await admitMcpSession(

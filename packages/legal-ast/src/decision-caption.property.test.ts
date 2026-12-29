@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -174,8 +174,8 @@ const buildDocument = ({
 };
 
 describe("the caption recogniser", () => {
-  test("reads exactly the printed caption lines and no prose", () => {
-    assertProperty(
+  test("reads exactly the printed caption lines and no prose", async () => {
+    await assertProperty(
       "reads exactly the printed caption lines and no prose",
       fc.property(documentArb, (generated) => {
         const { blocks, expected } = buildDocument(generated);
@@ -198,8 +198,8 @@ describe("the caption recogniser", () => {
     );
   });
 
-  test("lines cover every printed character and only whitespace between", () => {
-    assertProperty(
+  test("lines cover every printed character and only whitespace between", async () => {
+    await assertProperty(
       "lines cover every printed character and only whitespace between",
       fc.property(documentArb, (generated) => {
         const caption = detectDecisionCaption(

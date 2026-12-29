@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -786,7 +786,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
     );
     await assertProperty(
       "generated-artefact.storage-validation",
-      fc.asyncProperty(envelope, async (value) => {
+      fc.property(envelope, async (value) => {
         const decoded = Result.try(() => readArtefactOrigin(value, "title"));
         const stored = await Result.tryPromise(
           async () =>

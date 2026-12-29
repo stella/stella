@@ -22,6 +22,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { SsoActive } = await import("./sso-active");
 
+const { SsoOverview } = await import("./sso-overview");
 const copy = messages.settings.organization.sso.active;
 const t = createTranslator({ locale: "en", messages });
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -115,14 +116,23 @@ const mount = async (settings = SETTINGS) => {
   const page = router.createRoute({
     getParentRoute: () => root,
     path: "/settings/organization/sso",
-    component: () => (
-      <SsoActive
-        onChanged={async () => {
-          changed.push("refreshed");
-        }}
-        settings={settings}
-      />
-    ),
+    component: () =>
+      settings.providers.length === 0 ? (
+        <SsoOverview
+          domains={settings.domains}
+          domainsTruncated={false}
+          onChanged={async () => {
+            changed.push("refreshed");
+          }}
+        />
+      ) : (
+        <SsoActive
+          onChanged={async () => {
+            changed.push("refreshed");
+          }}
+          settings={settings}
+        />
+      ),
   });
   const appRouter = router.createRouter({
     history: router.createMemoryHistory({
@@ -216,6 +226,35 @@ test("a refused save says so instead of passing silently", async () => {
   }
 });
 
+test("technical details stay searchable and the setup action names SCIM", async () => {
+  await mount();
+  expect(
+    await screen.findByRole("button", {
+      name: copy.scimSetupLabel,
+    }),
+  ).toBeDefined();
+  const provider = SETTINGS.providers.at(0) ?? panic("no provider");
+  const issuer = screen.getByText(provider.issuer);
+  const panel =
+    issuer.closest('[hidden="until-found"]') ??
+    panic("missing searchable technical details");
+  fireEvent(panel, new Event("beforematch", { bubbles: true }));
+  await waitFor(() => expect(issuer.closest("[hidden]") === null).toBe(true));
+});
+
+test("the full sign-in requirement is visible and describes the choice before confirmation", async () => {
+  await mount(SETTINGS);
+  const choice = await screen.findByRole("radio", {
+    name: new RegExp(copy.requiredTitle, "u"),
+  });
+  const warning = screen.getByText(copy.requireConfirmBody);
+  expect(choice.getAttribute("aria-describedby")?.split(" ")).toContain(
+    warning.id,
+  );
+  expect(isDisabledControl(choice)).toBe(false);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
 test("SSO only stays closed, with how many members still have to sign in, until everyone has", async () => {
   await mount({ ...SETTINGS, membersWithoutSsoCount: 2 });
 
@@ -225,7 +264,7 @@ test("SSO only stays closed, with how many members still have to sign in, until 
   expect(isDisabledControl(required)).toBe(true);
   expect(
     screen.getByText(
-      t("settings.organization.sso.active.requiredBlocked", { count: "2" }),
+      t("settings.organization.sso.active.requiredBlocked", { count: 2 }),
     ),
   ).toBeDefined();
   expect(
@@ -234,6 +273,49 @@ test("SSO only stays closed, with how many members still have to sign in, until 
     ),
   ).toBe(false);
 });
+
+for (const verified of [false, true]) {
+  test(`setup reads all four numbers and reports completion only after verification (verified=${verified})`, async () => {
+    const domain = "example.test";
+    await mount({
+      ...SETTINGS,
+      providers: [],
+      domains: [
+        {
+          id: domain,
+          domain,
+          status: verified ? "verified" : "pending",
+          txtHost: "_stella-verification.example.test",
+          txtValue: "stella-sso-verify=x",
+          verifiedAt: verified ? "2026-11-30T10:00:00.000Z" : null,
+          lastCheckedAt: null,
+          createdAt: "2026-11-30T10:00:00.000Z",
+        },
+      ],
+    });
+    const steps = messages.settings.organization.sso.overview;
+    for (const [index, title] of [
+      steps.domainTitle,
+      steps.providerTitle,
+      steps.testTitle,
+      steps.rulesTitle,
+    ].entries()) {
+      const row =
+        (await screen.findByText(title)).parentElement ?? panic("no step");
+      expect(
+        within(row)
+          .getByText(`${index + 1}.`)
+          .closest('[aria-hidden="true"]'),
+      ).toBeNull();
+    }
+    const domainStep = `1. ${steps.domainTitle}`;
+    expect(
+      screen.getByRole("button", {
+        name: verified ? `${domainStep} ${steps.stepDone}` : domainStep,
+      }),
+    ).toBeDefined();
+  });
+}
 
 describe("a settings list with more entries than the page shows", () => {
   const LISTS: OrganizationSsoSettingsResponse = {
@@ -305,6 +387,13 @@ test("removing a provider members still need says to make SSO an option first", 
     await screen.findByRole("button", { name: messages.common.delete }),
   );
   const dialog = await screen.findByRole("alertdialog");
+  expect(dialog.textContent).toContain(
+    t("settings.organization.sso.active.providerRemoval", {
+      provider: provider.providerId,
+    }),
+  );
+  expect(dialog.textContent).toContain("example.test");
+  expect(changed).toEqual([]);
   fireEvent.change(within(dialog).getByRole("textbox"), {
     target: { value: provider.providerId },
   });
@@ -320,7 +409,7 @@ test("removing a provider members still need says to make SSO an option first", 
   expect(changed).toEqual([]);
 });
 
-test("the seat count sits under the seat limit it qualifies", async () => {
+test("the seat count names the row and Save appears only for an edited limit", async () => {
   await mount();
 
   const field = await screen.findByRole("textbox", {
@@ -329,7 +418,14 @@ test("the seat count sits under the seat limit it qualifies", async () => {
   const count = screen.getByText(
     t("settings.organization.sso.active.seatsActive", { count: 3 }),
   );
-  expect(count.closest('[data-slot="field"]')).toBe(
-    field.closest('[data-slot="field"]'),
-  );
+  const row = field.closest('[data-slot="settings-row"]');
+  expect(row).not.toBeNull();
+  expect(count.closest('[data-slot="settings-row"]')).toBe(row);
+  const save = () =>
+    screen.queryByRole("button", { name: messages.common.save });
+  expect(save()).toBeNull();
+  fireEvent.change(field, { target: { value: "5" } });
+  expect(save()).not.toBeNull();
+  fireEvent.change(field, { target: { value: "" } });
+  expect(save()).toBeNull();
 });

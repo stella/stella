@@ -558,10 +558,23 @@ export const DESKTOP_EDIT_SESSION_STATUSES = [
   "open",
   "finalized",
   "cancelled",
-  // Only an involuntary membership removal can leave a recoverable closed draft.
+  // Ended by somebody else; what it had saved is kept for recovery for a while.
   "revoked",
   "expired",
 ] as const;
+
+/** Why an edit was `revoked`. Null for one ended before this was recorded. */
+export const DESKTOP_EDIT_CLOSE_REASONS = [
+  "access_removed",
+  "version_withdrawn",
+  "document_deleted",
+] as const;
+export type DesktopEditCloseReason =
+  (typeof DESKTOP_EDIT_CLOSE_REASONS)[number];
+
+const DESKTOP_EDIT_CLOSE_REASON_SQL_VALUES = sql.raw(
+  DESKTOP_EDIT_CLOSE_REASONS.map((reason) => `'${reason}'`).join(", "),
+);
 
 const DESKTOP_EDIT_FILE_TYPE_SQL_VALUES = sql.raw(
   DESKTOP_EDIT_FILE_TYPES.map((fileType) => `'${fileType}'`).join(", "),
@@ -600,11 +613,14 @@ export const desktopEditSessions = p.pgTable(
     workspaceId: safeWorkspaceId("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    entityId: safeUuid<"entity">("entity_id").notNull(),
+    /** The edited document. Null once a kept draft has outlived it. */
+    entityId: safeUuid<"entity">("entity_id"),
     propertyId: safeUuid<"property">("property_id").notNull(),
-    baseVersionId: safeUuid<"entityVersion">("base_version_id")
-      .notNull()
-      .references(() => entityVersions.id, { onDelete: "cascade" }),
+    /** The version the edit began on. Null together with the document. */
+    baseVersionId: safeUuid<"entityVersion">("base_version_id").references(
+      () => entityVersions.id,
+      { onDelete: "cascade" },
+    ),
     finalizedVersionId: safeUuid<"entityVersion">(
       "finalized_version_id",
     ).references(() => entityVersions.id, { onDelete: "set null" }),
@@ -616,6 +632,7 @@ export const desktopEditSessions = p.pgTable(
       .text("status", { enum: DESKTOP_EDIT_SESSION_STATUSES })
       .notNull()
       .default("open"),
+    closeReason: p.text("close_reason", { enum: DESKTOP_EDIT_CLOSE_REASONS }),
     fileType: p.text("file_type", { enum: DESKTOP_EDIT_FILE_TYPES }).notNull(),
     fileName: p.varchar("file_name", { length: 256 }).notNull(),
     checkpointFileId: safeUuid<"userFile">("checkpoint_file_id").notNull(),
@@ -686,6 +703,15 @@ export const desktopEditSessions = p.pgTable(
     p.check(
       "desktop_edit_sessions_file_type_check",
       sql`${table.fileType} in (${DESKTOP_EDIT_FILE_TYPE_SQL_VALUES})`,
+    ),
+    p.check(
+      "desktop_edit_sessions_close_reason_check",
+      sql`${table.closeReason} IS NULL OR (${table.status} = 'revoked' AND ${table.closeReason} in (${DESKTOP_EDIT_CLOSE_REASON_SQL_VALUES}))`,
+    ),
+    // Only a kept draft may be without its document, and then without both.
+    p.check(
+      "desktop_edit_sessions_document_check",
+      sql`(${table.entityId} IS NOT NULL AND ${table.baseVersionId} IS NOT NULL) OR (${table.entityId} IS NULL AND ${table.baseVersionId} IS NULL AND ${table.status} = 'revoked')`,
     ),
     p
       .foreignKey({

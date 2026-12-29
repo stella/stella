@@ -94,14 +94,14 @@ export const OrganizationListToolbar = ({
       search={
         <InputGroup>
           <InputGroupInput
-            aria-label={t("common.search")}
+            aria-label={t("common.searchMembers")}
             ref={searchField}
             onChange={(e) => {
               const val = e.target.value;
               setLocalQuery(val);
               updateSearch(val);
             }}
-            placeholder={t("common.search")}
+            placeholder={t("common.searchMembers")}
             value={localQuery}
           />
           <InputGroupAddon>

@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -76,8 +76,8 @@ test("citation readers require a document view with explicit edition access", ()
   expect(rawAstRejected).toBe(true);
 });
 
-test("document transformations preserve every edition and transform its blocks", () => {
-  assertProperty(
+test("document transformations preserve every edition and transform its blocks", async () => {
+  await assertProperty(
     "document transformations preserve every edition and transform its blocks",
     fc.property(
       fc.array(textContent, { minLength: 2, maxLength: 5 }),
@@ -332,8 +332,8 @@ describe("plainTextOf (properties)", () => {
    * folded and no edge is trimmed — exactly the guarantee the offset
    * consumers rely on.
    */
-  test("is exactly the tree's character sequence", () => {
-    assertProperty(
+  test("is exactly the tree's character sequence", async () => {
+    await assertProperty(
       "is exactly the tree's character sequence",
       fc.property(inlines, (tree) => {
         expect(plainTextOf(tree)).toBe(rawTextOf(tree));
@@ -343,8 +343,8 @@ describe("plainTextOf (properties)", () => {
   });
 
   /** No node's text depends on what sits beside it. */
-  test("distributes over concatenation", () => {
-    assertProperty(
+  test("distributes over concatenation", async () => {
+    await assertProperty(
       "distributes over concatenation",
       fc.property(inlines, inlines, (left, right) => {
         expect(plainTextOf([...left, ...right])).toBe(
@@ -362,8 +362,8 @@ describe("projectPlainText (properties)", () => {
    * add or reorder a letter: this text is what the corpus index matches
    * and what the reader is shown as the court's own words.
    */
-  test("preserves the letters of the raw text", () => {
-    assertProperty(
+  test("preserves the letters of the raw text", async () => {
+    await assertProperty(
       "preserves the letters of the raw text",
       fc.property(inlines, (tree) => {
         expect(letters(projectPlainText(tree))).toBe(
@@ -378,8 +378,8 @@ describe("projectPlainText (properties)", () => {
    * Whitespace normalization cannot grow the canonical inline text.
    * Index delimiters are already present on that search axis.
    */
-  test("search projection never grows canonical inline text", () => {
-    assertProperty(
+  test("search projection never grows canonical inline text", async () => {
+    await assertProperty(
       "search projection never grows canonical inline text",
       fc.property(inlines, (tree) => {
         expect(projectPlainText(tree).length).toBeLessThanOrEqual(
@@ -510,8 +510,8 @@ describe("wire round trip (properties)", () => {
    * sampled, because the failure is silent: a kind whose text the reader
    * cannot rebuild comes back with an empty string, not an error.
    */
-  test("omitting the derivable text and parsing it back is the identity", () => {
-    assertProperty(
+  test("omitting the derivable text and parsing it back is the identity", async () => {
+    await assertProperty(
       "omitting the derivable text and parsing it back is the identity",
       fc.property(documentAst, (ast) => {
         const wire = omitDerivablePlainText(ast);
@@ -530,7 +530,7 @@ describe("wire round trip (properties)", () => {
   test("preserves every piece's text and the projection digest", async () => {
     await assertProperty(
       "preserves every piece's text and the projection digest",
-      fc.asyncProperty(documentAst, async (ast) => {
+      fc.property(documentAst, async (ast) => {
         const served = parseDocumentAst(
           JSON.stringify(omitDerivablePlainText(ast)),
         );

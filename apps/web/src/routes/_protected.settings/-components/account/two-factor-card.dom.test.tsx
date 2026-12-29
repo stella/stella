@@ -70,7 +70,7 @@ const mount = (emailAvailable: boolean) => {
         },
         user: {
           createdAt: signedAt,
-          email: "member@example.test",
+          email: "session@example.test",
           emailVerified: true,
           id: "user",
           locale: "en",
@@ -83,6 +83,7 @@ const mount = (emailAvailable: boolean) => {
   );
   client.setQueryData(linkedAccountsOptions("user").queryKey, []);
   client.setQueryData(authCapabilitiesOptions.queryKey, {
+    requestFields: [],
     emailOtp: emailAvailable,
     localPassword: false,
     reviewPasswordSignIn: false,
@@ -136,10 +137,11 @@ test.each([403, 404, 500])(
         ),
       );
       const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText("member@example.test")).toBeTruthy();
       await act(async () =>
         fireEvent.click(
           within(dialog).getByRole("button", {
-            name: messages.settings.account.twoFactor.enable,
+            name: messages.settings.account.sendOtpCode,
           }),
         ),
       );

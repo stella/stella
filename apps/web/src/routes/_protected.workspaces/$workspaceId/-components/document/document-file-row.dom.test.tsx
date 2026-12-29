@@ -277,6 +277,10 @@ test("a phone shows a failed save on the page and on the panel that covers it", 
     });
     await waitFor(() => expect(alerts(row)).toEqual([failedSave]));
     expect(alerts(panel)).toEqual([failedSave]);
+    const live = [row, panel]
+      .flatMap((header) => within(header).getAllByRole("alert"))
+      .filter((alert) => alert.getAttribute("aria-live") !== "off");
+    expect(live).toHaveLength(1);
     cleanup();
   }
 });
@@ -292,13 +296,33 @@ test("renaming the file in the panel does not hide a failed save", async () => {
   expect(within(panel).getByRole("textbox")).toBeDefined();
 });
 
+test("the private copy detail opens and closes by its name", async () => {
+  const { row } = await mount({
+    isPhone: false,
+    status: "copyKept",
+    surface: "fullView",
+  });
+  const control = await within(row).findByRole("button", {
+    name: messages.folio.unsavedCopyStatus,
+  });
+  expect(control.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(control);
+  await waitFor(() =>
+    expect(control.getAttribute("aria-expanded")).toBe("true"),
+  );
+  fireEvent.click(control);
+  await waitFor(() =>
+    expect(control.getAttribute("aria-expanded")).toBe("false"),
+  );
+});
+
 test("a finished save is a quiet word on a computer and none on a phone", async () => {
   const computer = await mount({
     isPhone: false,
     status: "saved",
     surface: "fullView",
   });
-  await within(computer.row).findByText(messages.folio.synced);
+  await within(computer.row).findByText(messages.common.saved);
   expect(alerts(computer.row)).toEqual([]);
   cleanup();
 
@@ -308,7 +332,7 @@ test("a finished save is a quiet word on a computer and none on a phone", async 
     surface: "fullView",
   });
   await phone.openMenu();
-  expect(phone.ui.queryByText(messages.folio.synced)).toBeNull();
+  expect(phone.ui.queryByText(messages.common.saved)).toBeNull();
 });
 
 test("a document nobody else is in keeps no room for people", async () => {
@@ -428,9 +452,10 @@ test("a phone counts a reader who is alone and shows one photo once somebody joi
   const { leave, openMenu, row } = await mount({
     awareness,
     isPhone: true,
-    status: "saved",
+    status: "synced",
     surface: "fullView",
   });
+  expect(within(row).queryByText(messages.folio.synced)).toBeNull();
   const menu = await openMenu();
   expect(within(menu).getByText("1 person in the document")).toBeDefined();
   expect(within(row).queryByLabelText(user.name)).toBeNull();
@@ -457,9 +482,11 @@ test("a computer shows everyone in the document", async () => {
   const { row } = await mount({
     awareness,
     isPhone: false,
-    status: "saved",
+    status: "synced",
     surface: "fullView",
   });
+  await within(row).findByText(messages.folio.synced);
+  expect(within(row).queryByText(messages.common.saved)).toBeNull();
   await within(row).findByLabelText("Second person");
   expect(within(row).getByLabelText(user.name)).toBeDefined();
   awareness.destroy();

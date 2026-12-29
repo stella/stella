@@ -17,7 +17,10 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
+import {
+  CHAT_THREAD_EXPECTATION,
+  CHAT_THREAD_PLACEHOLDER_TITLE,
+} from "@stll/api-contract/chat-thread-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -97,6 +100,7 @@ const open = async ({
   recordAuditEvent = recorder(),
 }: OpenOptions = {}) =>
   await loadThread({
+    expectedThread: CHAT_THREAD_EXPECTATION.new,
     initialActiveSkill: { skillName: "review" },
     initialContextMatterIds: undefined,
     initialDataWorkspaceIds: draftMatters,

@@ -28,6 +28,14 @@ const withArgs = (...args: string[]): void => {
 const limit = (): number =>
   flagInteger({ fallback: 5000, name: "limit", usage: "usage" });
 
+test.each(["--limit 1", "--limit=1"])(
+  "refuses a second limit after %s",
+  (first) => {
+    withArgs(...first.split(" "), "--limit", "2");
+    expect(limit).toThrow("--limit");
+  },
+);
+
 describe("flagInteger", () => {
   test("reads the spelling the usage texts document", () => {
     withArgs("--apply", "--limit", "10");

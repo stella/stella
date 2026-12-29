@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { parseNsDecisionHtml as uncheckedParseNsDecisionHtml } from "@stll/case-law-parsers/cz-ns";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -36,8 +36,8 @@ const wrappers = fc.array(fc.constantFrom("div", "section", "blockquote"), {
 
 test(
   "Czech supreme body markers retain their source order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "Czech supreme body markers retain their source order",
       fc.property(
         markerPlan,
@@ -136,8 +136,8 @@ const LETTER_SPACED = /^\p{L}(?: \p{L})+$/u;
 
 test(
   "a run-on caption keeps every character in order",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a run-on caption keeps every character in order",
       fc.property(
         captionPreamble,
@@ -180,8 +180,8 @@ const printedCaption = fc.record({
 
 test(
   "a printed caption's decision type is its title",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a printed caption's decision type is its title",
       fc.property(
         captionPreamble,
@@ -211,8 +211,8 @@ test(
 
 test(
   "a title set directly behind the docket stays whole",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "a title set directly behind the docket stays whole",
       fc.property(
         captionPreamble,
@@ -246,8 +246,8 @@ test(
 
 test(
   "whitespace between inline elements separates words, not spaced letters",
-  () => {
-    assertProperty(
+  async () => {
+    await assertProperty(
       "whitespace between inline elements separates words, not spaced letters",
       fc.property(
         // At most three, so single letters stay words of their own.

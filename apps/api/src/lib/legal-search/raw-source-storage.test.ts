@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -12,8 +12,8 @@ import {
   rawDocumentPayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
 
-test("raw ownership distinguishes packed addresses from mixed object layouts", () => {
-  assertProperty(
+test("raw ownership distinguishes packed addresses from mixed object layouts", async () => {
+  await assertProperty(
     "raw ownership distinguishes packed addresses from mixed object layouts",
     fc.property(
       fc.uuid(),

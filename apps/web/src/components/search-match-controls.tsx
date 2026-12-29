@@ -28,7 +28,7 @@ export const SearchMatchControls = ({
     <div className="flex items-center gap-0.5">
       <span className="text-muted-foreground min-w-12 text-center text-xs tabular-nums">
         {hasMatches
-          ? t("folio.findReplace.matchCounter", {
+          ? t("search.matchPosition", {
               current: format.number(activeIndex + 1),
               total: `${format.number(matchCount)}${truncated ? "+" : ""}`,
             })

@@ -12,6 +12,10 @@ import {
   generateCapabilityRuntime,
 } from "./generate-capability-runtime";
 import { serializeDispatchModule } from "./lib/capability-catalog";
+import {
+  EMPTY_CAPABILITY_BINDINGS,
+  withoutPreviousRuntime,
+} from "./lib/previous-capability-runtime";
 
 test.each(["fixture-feature", undefined])(
   "derived API imports deterministically bundle in-memory contract data without shards and lazy handlers with feature %s",
@@ -197,4 +201,48 @@ await Bun.write(new URL("../runtime.json", import.meta.url), JSON.stringify(BUND
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("generation never reads the outputs it replaces", () => {
+  const generated = "@/api/mcp/generated";
+  const script = `
+    import { hidePreviousRuntime } from "./scripts/lib/previous-capability-runtime";
+    hidePreviousRuntime();
+    const { CAPABILITY_FEATURE_BINDINGS } = await import("${generated}/capability-feature-bindings");
+    const catalog = await import("${generated}/capability-catalog").then(() => "loaded", (error) => String(error));
+    process.stdout.write(JSON.stringify({ bindings: CAPABILITY_FEATURE_BINDINGS.size, catalog }));
+  `;
+  const run = (source: string) =>
+    Bun.spawnSync([process.execPath, "-e", source], {
+      cwd: path.resolve(import.meta.dirname, ".."),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+  const hidden = run(script);
+  expect(hidden.exitCode, hidden.stderr.toString()).toBe(0);
+  expect(JSON.parse(hidden.stdout.toString())).toEqual({
+    bindings: 0,
+    catalog: expect.stringContaining("loaded an old output"),
+  });
+  const open = run(script.replace("hidePreviousRuntime();", ""));
+  expect(open.exitCode, open.stderr.toString()).toBe(0);
+  const current = JSON.parse(open.stdout.toString());
+  expect(current.bindings).toBeGreaterThan(0);
+  expect(current.catalog).toBe("loaded");
+});
+
+test("source checks during generation see no previous output", () => {
+  const generated = "apps/api/src/mcp/generated";
+  const seen = withoutPreviousRuntime(
+    new Map([
+      ["apps/api/src/kept.ts", "kept"],
+      [`${generated}/capability-catalog.ts`, "old"],
+      [`${generated}/capability-feature-bindings.ts`, "old"],
+      [`${generated}/capability-dispatch/old.ts`, "old"],
+    ]),
+  );
+  expect([...seen]).toEqual([
+    ["apps/api/src/kept.ts", "kept"],
+    [`${generated}/capability-feature-bindings.ts`, EMPTY_CAPABILITY_BINDINGS],
+  ]);
 });

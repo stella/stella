@@ -33,6 +33,7 @@ import {
   getInspectorPersistenceReference,
   getInspectorView,
 } from "@/components/inspector/view-registry";
+import { isAgendaOrigin } from "@/features/inbox/agenda-origin";
 import { scheduleIdle } from "@/lib/platform/schedule-idle";
 import "@/components/inspector/inspector-persistence-references";
 import {
@@ -425,6 +426,7 @@ const isInspectorTaskTab = (value: Record<string, unknown>, label: unknown) => {
       value["creationStatus"] === "ready") &&
     typeof value["isNew"] === "boolean" &&
     typeof value["workspaceId"] === "string" &&
+    (value["agenda"] === undefined || isAgendaOrigin(value["agenda"])) &&
     (status === undefined || status === null || isTaskStatus(status))
   );
 };

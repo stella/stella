@@ -31,6 +31,9 @@ use crate::logging::log_json_error;
 
 pub(crate) mod token_broker;
 mod user_file;
+pub(crate) use user_file::{
+  PickedSavePath, PublishGuard, stream_user_picked_atomic, sync_file,
+};
 
 pub use user_file::{pick_save_path, write_user_picked_atomic};
 

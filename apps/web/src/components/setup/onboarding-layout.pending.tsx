@@ -7,7 +7,7 @@ import type {
 } from "react";
 
 import { SetupStage } from "@stll/ui/setup-frame";
-import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { StellaWordmark } from "@stll/ui/stella-wordmark";
 import { cn } from "@stll/ui/utils";
 
 import { ThemeLanguagePickerPending } from "@/components/theme-language-picker.pending";
@@ -120,7 +120,7 @@ export const SetupPageShell = ({
   light,
   picker,
   picture,
-  wordmark: Wordmark = StellaWordmarkLatin,
+  wordmark: Wordmark = StellaWordmark,
 }: SetupPageShellProps) => (
   <SetupMain>
     <OnboardingLayoutShell

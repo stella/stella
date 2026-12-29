@@ -9,7 +9,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { waitFor } from "@stll/test-kit";
@@ -585,7 +585,7 @@ if (!databaseUrl || !runPostgresTests) {
             // ordering allows, whatever came before it.
             await assertProperty(
               "corpus-index-flip.insert-watermark-race",
-              fc.asyncProperty(
+              fc.property(
                 fc.array(fc.constantFrom(...INSERT_ORDERINGS), {
                   minLength: 1,
                   maxLength: PROPERTY_SEQUENCE_MAX,

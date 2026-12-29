@@ -1,10 +1,15 @@
 import { panic } from "better-result";
-import { and, eq, isNotNull, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQLWrapper } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { caseLawRereadItems, caseLawRereadRuns } from "@/api/db/schema";
+import {
+  caseLawDecisions as d,
+  caseLawRereadItems,
+  caseLawRereadRuns,
+  caseLawSources,
+} from "@/api/db/schema";
 import type {
   CaseLawRereadPriorClearReason,
   CaseLawRereadPriorState,
@@ -12,9 +17,13 @@ import type {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
+import { replayDisabledFor } from "@/api/lib/case-law/replay-policy";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { CASE_LAW_REREAD_ITEM_TRANSITIONS } from "@/api/lib/case-law/reread-transitions";
 import {
+  lockCaseLawSourceRows,
   lockExpiredRereadItemsForClearTx,
   lockFreeCaseLawDecisionRows,
   lockRereadItemsForClearTx,
@@ -30,7 +39,6 @@ import {
 import { CORPUS_PACK_PREFIX } from "@/api/lib/legal-search/corpus-pack";
 import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
 
-const INSERT_CHUNK_SIZE = 500;
 const REREAD_CLEAR_BATCH_LIMIT = 1000;
 const REREAD_CLEAR_MAX_ROUNDS = 10;
 
@@ -44,6 +52,58 @@ const REREAD_RETENTION_BATCH_LIMIT = 500;
 const REREAD_RETENTION_MAX_BATCHES = 10;
 const REREAD_RETENTION_BUDGET_MS = 5000;
 const REREAD_OVERDUE_COUNT_LIMIT = 1000;
+
+type SourceId = SafeId<"caseLawSource">;
+
+export const rereadRefusal = sql<"alias" | "erased" | "withdrawn" | null>`case
+  when not ${loadableDecisionSql()} then 'alias'
+  when not ${decisionTextShownSql(d)} then
+    case when ${d.redactedAt} is not null then 'erased' else 'withdrawn' end
+end`;
+
+export async function replayOff(tx: Transaction, sourceId: SourceId) {
+  const [source] = await tx
+    .select({ key: caseLawSources.adapterKey })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
+  return !!source && replayDisabledFor(source.key);
+}
+
+// A stopped run cannot spend its leases, but its unfinished uploads still count.
+// A commit spends its own reservation. Count each open decision just once.
+export async function mirrorCapacity(
+  tx: Transaction,
+  sourceId: SourceId,
+  spending?: { runId: string; seq: number },
+) {
+  const i = caseLawRereadItems;
+  const r = caseLawRereadRuns;
+  const other = spending
+    ? sql`(${i.runId},${i.seq}) <> (${spending.runId}::uuid,${spending.seq}::int)`
+    : sql`true`;
+  const [slots] = await tx
+    .select({
+      used: sql<number>`count(distinct ${i.decisionId})::int`,
+      open: sql<number>`count(distinct ${i.decisionId}) filter (where ${i.state}='done')::int`,
+    })
+    .from(r)
+    .innerJoin(i, eq(i.runId, r.id))
+    .leftJoin(d, eq(d.id, i.decisionId))
+    .where(
+      and(
+        eq(r.sourceId, sourceId),
+        sql`((${i.state}='done' and ${d.corpusMirrorStatus}='pending') or
+       (${r.status}='active' and ${i.leaseUntil}>clock_timestamp() and ${other}))`,
+      ),
+    );
+  if (!slots) {
+    return panic("Missing mirror counts");
+  }
+  if (slots.open >= 3) {
+    return "full";
+  }
+  return slots.used >= 3 ? "leased" : "available";
+}
 
 type CreateSealedRereadRunParams = {
   sourceId: SafeId<"caseLawSource">;
@@ -60,6 +120,16 @@ type CreateSealedRereadRunResult = {
   listedCount: number;
 };
 
+const REREAD_LIMIT = 200;
+export function checkRereadLimit(
+  size: number,
+  stopAfter: number | null = null,
+) {
+  if (size > REREAD_LIMIT || (stopAfter ?? size) > REREAD_LIMIT) {
+    panic(`Reread limit is ${REREAD_LIMIT}`);
+  }
+}
+
 /**
  * Create a fixed-list re-read run, write every listed decision in deterministic
  * `seq` order, and seal the run in the same transaction so membership cannot
@@ -70,11 +140,34 @@ export const createSealedRereadRunTx = async (
   {
     sourceId,
     parserVersion,
-    entries,
+    entries: supplied,
     stopAfter = null,
   }: CreateSealedRereadRunParams,
 ): Promise<CreateSealedRereadRunResult> => {
+  const entries = supplied.map((entry) => ({ ...entry }));
+  checkRereadLimit(entries.length, stopAfter);
   // audit: skip — internal case-law ingestion run bookkeeping; public case-law data
+  await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [sourceId],
+    strength: "update",
+  });
+  if (!(await replayOff(tx, sourceId))) {
+    return panic("Background replay must be off");
+  }
+  const [active] = await tx
+    .select({ id: caseLawRereadRuns.id })
+    .from(caseLawRereadRuns)
+    .where(
+      and(
+        eq(caseLawRereadRuns.sourceId, sourceId),
+        inArray(caseLawRereadRuns.status, ["active", "paused"]),
+      ),
+    )
+    .limit(1);
+  if (active) {
+    return panic("Active run");
+  }
   const runId = createSafeId<"caseLawRereadRun">();
   await tx.insert(caseLawRereadRuns).values({
     id: runId,
@@ -85,12 +178,26 @@ export const createSealedRereadRunTx = async (
     sealedAt: null,
   });
 
-  for (let offset = 0; offset < entries.length; offset += INSERT_CHUNK_SIZE) {
-    const chunk = entries.slice(offset, offset + INSERT_CHUNK_SIZE);
+  if (entries.length > 0) {
+    const owned = await tx
+      .select({ id: d.id })
+      .from(d)
+      .where(
+        and(
+          eq(d.sourceId, sourceId),
+          inArray(
+            d.id,
+            entries.map((e) => e.decisionId),
+          ),
+        ),
+      );
+    if (owned.length !== entries.length) {
+      return tx.rollback();
+    }
     await tx.insert(caseLawRereadItems).values(
-      chunk.map((entry, index) => ({
+      entries.map((entry, index) => ({
         runId,
-        seq: offset + index + 1,
+        seq: index + 1,
         ...entry,
       })),
     );
@@ -176,7 +283,7 @@ export const settleRereadItemTx = async (
     runId,
     seq,
     leaseUntil,
-    outcome,
+    outcome: requested,
   }: {
     readonly runId: SafeId<"caseLawRereadRun">;
     readonly seq: number;
@@ -188,10 +295,30 @@ export const settleRereadItemTx = async (
   const run = await lockRereadRunTx(tx, runId);
   if (
     run?.status !== "active" ||
+    !(await replayOff(tx, run.sourceId)) ||
+    (requested.state === "done" &&
+      (await mirrorCapacity(tx, run.sourceId, { runId, seq })) !==
+        "available") ||
     run.settledCount >= (run.stopAfter ?? run.listedCount)
   ) {
     return false;
   }
+  const [decision] = await tx
+    .select({ reason: rereadRefusal })
+    .from(caseLawRereadItems)
+    .innerJoin(d, eq(d.id, caseLawRereadItems.decisionId))
+    .where(
+      and(eq(caseLawRereadItems.runId, runId), eq(caseLawRereadItems.seq, seq)),
+    );
+  // The snapshot trigger rejects missing or marked rows. Also fence aliases
+  // awaiting their mark, rolling back a write that reached settlement.
+  if (requested.state === "done" && decision?.reason === "alias") {
+    return false;
+  }
+  const outcome =
+    decision?.reason === "alias"
+      ? ({ state: "refused", refusalReason: decision.reason } as const)
+      : requested;
   const settleNo = run.settledCount + 1;
   const baseSet: Record<string, unknown> = {
     leaseUntil: null,

@@ -40,6 +40,7 @@ const mockSignIn = async (page: Page) => {
           reviewPasswordSignIn: false,
           bootstrap: false,
           transactionalEmail: true,
+          requestFields: [],
           social: { google: true, microsoft: true, apple: false },
         }),
       ),

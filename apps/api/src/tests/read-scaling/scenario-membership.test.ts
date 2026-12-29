@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -197,8 +197,8 @@ describe("measured scaling scenario membership", () => {
     ).toEqual([]);
   });
 
-  test("scaling scenario import aliases preserve membership", () => {
-    assertProperty(
+  test("scaling scenario import aliases preserve membership", async () => {
+    await assertProperty(
       "scaling scenario import aliases preserve membership",
       fc.property(fc.integer({ min: 0, max: 100_000 }), (suffix) => {
         const alias = `handler${suffix}`;

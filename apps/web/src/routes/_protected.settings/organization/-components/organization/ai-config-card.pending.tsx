@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { cachedCallerFeatureEnabled } from "@/lib/organization/cached-permissions.logic";
@@ -18,7 +18,6 @@ import {
 } from "./available-setting-card.pending";
 import { OrganizationInstructionsCardPending } from "./organization-instructions-card.pending";
 import { OtherServicesSectionPending } from "./other-services-section.pending";
-import { DesktopAIActionsPending } from "./where-ai-runs-rows.pending";
 
 /*
  * The AI provider settings (`AIConfigForm`), beside its pending phase: the
@@ -34,6 +33,7 @@ import { DesktopAIActionsPending } from "./where-ai-runs-rows.pending";
 type AIConfigFormLayoutProps = {
   /** The providers (or the unreadable configuration's recovery). */
   providers: ReactNode;
+  Rules?: ComponentType<{ children: ReactNode }>;
   services: ReactNode;
   instructions: ReactNode;
   promptCaching: ReactNode;
@@ -43,8 +43,7 @@ type AIConfigFormLayoutProps = {
   /** Shown where the organization has a decision model to verify with. */
   verification?: ReactNode;
   lawSuggestions: ReactNode;
-  /** Where AI runs, unless the page shows it beside the hidden form. */
-  whereAIRuns?: ReactNode;
+
   /** What the form mounts beside its sections (save bar, leave guard). */
   children?: ReactNode;
 };
@@ -67,20 +66,19 @@ export const AIConfigFormLayout = ({
   promptCaching,
   providers,
   services,
+  Rules = HowAIWorksSection,
   verification,
-  whereAIRuns,
 }: AIConfigFormLayoutProps) => (
   <>
     {providers}
     {services}
-    {instructions}
-    <HowAIWorksSection>
-      {promptCaching}
+    <Rules>
+      {instructions}
       {documentProcessing}
-      {memoryExtraction}
       {lawSuggestions}
-      {whereAIRuns}
-    </HowAIWorksSection>
+      {promptCaching}
+      {memoryExtraction}
+    </Rules>
     {verification}
     {children}
   </>
@@ -92,12 +90,15 @@ export const AIConfigFormLayout = ({
  * settings the cache already holds admit them; on a cold load, with nothing
  * cached, they join once read.
  */
-export const AIConfigCardPending = () => {
+export const AIConfigCardPending = ({
+  Rules = HowAIWorksSection,
+}: Pick<AIConfigFormLayoutProps, "Rules">) => {
   const queryClient = usePendingCache();
   const admits = (feature: "aiMemory" | "verification") =>
     queryClient !== null && cachedCallerFeatureEnabled(queryClient, feature);
   return (
     <AIConfigFormLayout
+      Rules={Rules}
       documentProcessing={<AIToggleCardPending {...DOCUMENT_PROCESSING_CARD} />}
       instructions={<OrganizationInstructionsCardPending />}
       lawSuggestions={<AvailableSettingCardPending {...LAW_SUGGESTIONS_COPY} />}
@@ -114,7 +115,6 @@ export const AIConfigCardPending = () => {
           <AvailableSettingCardPending {...VERIFICATION_DECISION_MODEL_COPY} />
         ) : undefined
       }
-      whereAIRuns={<DesktopAIActionsPending />}
     />
   );
 };

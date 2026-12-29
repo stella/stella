@@ -816,6 +816,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-checkbox-in-settings-row.fixture.tsx", [
     "no-checkbox-in-settings-row/no-checkbox-in-settings-row",
   ]),
+  fixtureRuleOverride("no-single-item-menu.fixture.tsx", [
+    "no-single-item-menu/no-single-item-menu",
+  ]),
   fixtureRuleOverride("require-entity-actions-row.fixture.tsx", [
     "require-entity-actions-row/require-entity-actions-row",
   ]),
@@ -2142,7 +2145,6 @@ const config = {
     // Changed lines only until its rollout in scripts/guard-rollouts ends.
     "third-party-notices/third-party-notices": "error",
     "no-unsafe-inner-html/no-unsafe-inner-html": "error",
-    "no-static-devtools-import/no-static-devtools-import": "error",
     "no-static-catalogue-route-import/no-static-catalogue-route-import": [
       "error",
       {
@@ -2374,6 +2376,8 @@ const config = {
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
+    "./.oxlint-plugins/decision-bar-owns-choices.ts",
+    "./.oxlint-plugins/no-single-item-menu.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",
     "./.oxlint-plugins/require-panel-query-activation.ts",
     "./.oxlint-plugins/require-timestamp-tooltip.ts",
@@ -2467,6 +2471,7 @@ const config = {
     "./.oxlint-plugins/tooltip-provider-owner.ts",
     "./.oxlint-plugins/copy-feedback-owner.ts",
     "./.oxlint-plugins/sql-client-owner.ts",
+    "./.oxlint-plugins/skill-access-owner.ts",
     "./.oxlint-plugins/no-direct-unsaved-work-guard.ts",
     "./.oxlint-plugins/require-cn-for-classname-composition.ts",
     "./.oxlint-plugins/no-ref-mirror.ts",
@@ -2667,7 +2672,6 @@ const config = {
     "./.oxlint-plugins/public-site-links.ts",
     "./.oxlint-plugins/no-hover-only-reveal.ts",
     "./.oxlint-plugins/no-imported-class-constant.ts",
-    "./.oxlint-plugins/no-static-devtools-import.ts",
     "./.oxlint-plugins/no-static-catalogue-route-import.ts",
     "./.oxlint-plugins/require-json-import-attribute.ts",
     "./.oxlint-plugins/require-stable-geometry.ts",
@@ -3694,6 +3698,14 @@ const config = {
       rules: { "sql-client-owner/sql-client-owner": "error" },
     },
     {
+      // What somebody may do to a skill is read from its grants by one module.
+      files: [
+        "apps/api/src/**/*.ts",
+        ".oxlint-plugins/__fixtures__/skill-access-owner.fixture.ts",
+      ],
+      rules: { "skill-access-owner/skill-access-owner": "error" },
+    },
+    {
       files: [
         ".oxlint-plugins/__fixtures__/tooltip-provider-owner.fixture.tsx",
       ],
@@ -3847,14 +3859,6 @@ const config = {
             ],
           },
         ],
-      },
-    },
-    {
-      files: [
-        ".oxlint-plugins/__fixtures__/no-static-devtools-import.fixture.tsx",
-      ],
-      rules: {
-        "no-static-devtools-import/no-static-devtools-import": "error",
       },
     },
     {
@@ -9733,6 +9737,28 @@ const config = {
         "require-panel-query-activation/require-panel-query-activation":
           "error",
         "require-timestamp-tooltip/require-timestamp-tooltip": "error",
+      },
+    },
+    {
+      files: [
+        ".oxlint-plugins/__fixtures__/decision-bar-owns-choices.fixture.tsx",
+      ],
+      rules: {
+        "decision-bar-owns-choices/decision-bar-owns-choices": "error",
+      },
+    },
+    {
+      // Fixture pages draw a popup to measure it, not to offer a choice.
+      files: ["apps/**/*.tsx", "packages/**/*.tsx"],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/__tests__/**",
+        "**/__fixtures__/**",
+        "packages/ui/src/components/fixtures/**",
+      ],
+      rules: {
+        "decision-bar-owns-choices/decision-bar-owns-choices": "error",
+        "no-single-item-menu/no-single-item-menu": "error",
       },
     },
     {

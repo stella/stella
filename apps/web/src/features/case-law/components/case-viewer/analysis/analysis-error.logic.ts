@@ -7,8 +7,8 @@ import {
 } from "@stll/api-contract";
 import { pickCaseLawLanguageVersion } from "@stll/api-contract/case-law-reading-languages";
 
-import { ORGANIZATION_PROVIDER_KEYS } from "@/components/ai-config-role-models.logic";
-import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import { ORGANIZATION_PROVIDER_KEYS } from "@/components/ai-providers.logic";
+import type { ProviderValue } from "@/components/ai-providers.logic";
 import type {
   AnalysisError,
   AnalysisFailureKey,

@@ -19,13 +19,12 @@ import type { SettingsFind } from "@/routes/_protected.settings/-components/sett
 
 /** Titles the map leaves out, under the reason why. */
 const NOT_A_SETTING = {
+  "filled with the app's name; the app names are indexed": [
+    "settings.connections.accessTitle",
+  ],
   "a heading over settings that have their own names": [
-    "common.documents",
-    "navigation.chat",
-    "organization.members.aiClients",
-    "settings.account.dangerZone",
+    "chat.nextSteps",
     "settings.account.security.yourData",
-    "settings.account.title",
     "settings.organization.aiPage.behaviour",
     "settings.organization.legalPractice",
   ],
@@ -36,15 +35,13 @@ const NOT_A_SETTING = {
     "settings.account.security.reviewTitle",
     "settings.organization.documentTypes.empty",
     "settings.organization.pendingInvitations",
+    "settings.organization.sso.overview.stepDone",
     "settings.organization.twoFactor.notSetUpTitle",
     "settings.organization.twoFactor.notSetUpTooMany",
-    "settings.organization.usageEmptyTitle",
   ],
   "what its page is for, found by the page's name": [
     "settings.organization.sso.active.connectionsTitle",
     "settings.organization.sso.active.requirementTitle",
-    "settings.organization.sso.overview.providerTitle",
-    "settings.organization.sso.overview.rulesTitle",
     "settings.organization.sso.overview.testTitle",
     "settings.organization.twoFactor.require",
     "settings.organization.usagePacksTitle",
@@ -52,9 +49,6 @@ const NOT_A_SETTING = {
     "sharepoint.admin.accessPolicy.title",
     "sharepoint.admin.fileWrite.title",
     "sharepoint.admin.toggleLabel",
-  ],
-  "shown only once there is one, so nothing to open without it": [
-    "settings.organization.autoConnect.title",
   ],
   "a part of a setting the map has": [
     "billing.numberSeries.issueDate",
@@ -87,6 +81,14 @@ const elementName = ({ name }: JSXOpeningElement): string =>
 const messageKeysIn = (node: Node): string[] => {
   const keys: string[] = [];
   walk(node, (child) => {
+    // The outer walk reads this component's title separately. Its detail
+    // describes the setting, while its children still name it in the row.
+    if (
+      child.type === "JSXOpeningElement" &&
+      elementName(child) === "DottedDetail"
+    ) {
+      return "skip-children";
+    }
     if (
       child.type === "JSXElement" &&
       NAMES_NOTHING.test(elementName(child.openingElement))
@@ -169,6 +171,9 @@ const namesInTheMap = (): ReadonlySet<string> => {
   for (const entry of SETTINGS_MENU.flatMap(({ entries }) => [...entries])) {
     if (entry.type === "page") {
       addPage(entry);
+      if ("detail" in entry) {
+        addPage(entry.detail);
+      }
       continue;
     }
     names.add(entry.labelKey);
@@ -215,4 +220,19 @@ test("a title is read from an attribute, a condition and a tab's text", () => {
       </>);`,
     ),
   ).toEqual(["a.row", "a.one", "a.other", "a.list"]);
+});
+
+test("a dotted setting has a name and a help text, only the name goes in the map", () => {
+  expect(
+    titleKeysIn(
+      "page.tsx",
+      `const Page = () => (
+        <SettingsRow title={
+          <DottedDetail title={t("a.title")} detail={t("a.help")}>
+            {t("a.label")}
+          </DottedDetail>
+        } />
+      );`,
+    ).toSorted(),
+  ).toEqual(["a.label", "a.title"]);
 });

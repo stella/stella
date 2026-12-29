@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -2406,7 +2406,7 @@ describe("every stored provision is accounted for exactly once", () => {
     );
   });
 
-  test("random inside-word spaces never place a link on the wrong occurrence", () => {
+  test("random inside-word spaces never place a link on the wrong occurrence", async () => {
     const insertSpaces = (
       word: string,
       positions: readonly number[],
@@ -2430,7 +2430,7 @@ describe("every stored provision is accounted for exactly once", () => {
       afterCuts: fc.array(fc.integer({ min: 1, max: 9 }), { maxLength: 8 }),
     });
 
-    assertProperty(
+    await assertProperty(
       "random inside-word spaces never place a link on the wrong occurrence",
       fc.property(
         fc.array(sentenceArb, { minLength: 2, maxLength: 5 }),

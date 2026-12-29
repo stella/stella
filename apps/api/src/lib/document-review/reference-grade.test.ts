@@ -95,6 +95,7 @@ const raw = (overrides: Record<string, unknown> = {}) => ({
   direction: "lower-favours-target-side" as const,
   delta: emptyDelta,
   proposedText: null,
+  replacedBlockId: null,
   targetCitations: [{ blockId: "p-1" }],
   ...overrides,
 });
@@ -527,6 +528,32 @@ describe("normalizeReferenceGrading", () => {
     });
 
     expect(grading.fix).toBeNull();
+  });
+
+  test("wording for a clause cited across blocks edits only the cited block it names", () => {
+    const proposedText = "Claims must be notified promptly.";
+    const fixFor = (replacedBlockId: string | null, cited: string[]) =>
+      normalizeReferenceGrading({
+        raw: raw({
+          proposedText,
+          replacedBlockId,
+          targetCitations: cited.map((blockId) => ({ blockId })),
+        }),
+        position: position("language"),
+        targetBlocks: new Map([...targetBlocks, ["p-3", "Notices"]]),
+        targetParagraphHashes,
+        targetLanguage: "EN-GB",
+        perspective: buyer,
+      }).fix;
+
+    expect(fixFor("p-2", ["p-1", "p-2"])).toEqual({
+      kind: "replaceBlock",
+      blockId: "p-2",
+      text: proposedText,
+      blockContentHash: "b".repeat(32),
+    });
+    expect(fixFor(null, ["p-1", "p-2"])).toBeNull();
+    expect(fixFor("p-2", ["p-1", "p-3"])).toBeNull();
   });
 
   // The clause serves a different function in the target: saying so is the

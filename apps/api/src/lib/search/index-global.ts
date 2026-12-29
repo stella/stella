@@ -506,8 +506,38 @@ const toMimeTypeFacetMap = (
   return map;
 };
 
+type TypedTsQuery = { match: SQL; candidate: SQL | null };
+
+/**
+ * The typed text as PostgreSQL parses it, worked out once and handed on as a
+ * value. Written into a search it would be parsed again for every row.
+ */
+const readTypedTsQuery = async (
+  database: SearchReadTransaction,
+  query: string,
+): Promise<TypedTsQuery | null> => {
+  if (query.trim().length === 0) {
+    return null;
+  }
+  const candidate = buildSearchCandidateTsQuery(query);
+  const row = (
+    await database.execute<{ match: string; candidate: string | null }>(
+      sql`SELECT (${buildSearchTsQuery(query)})::text AS match, (${candidate ?? sql`NULL`})::text AS candidate`,
+      "objects",
+    )
+  ).at(0);
+  if (row === undefined) {
+    return panic("The typed text gave no search query");
+  }
+  return {
+    match: sql`${row.match}::tsquery`,
+    candidate: row.candidate === null ? null : sql`${row.candidate}::tsquery`,
+  };
+};
+
 type FilterFragmentInput = {
   query: string;
+  typedTsQuery: TypedTsQuery | null;
   types: readonly GlobalSearchResultType[];
   permittedTypes: readonly GlobalSearchResultType[];
   editedByUserIds: readonly string[];
@@ -525,6 +555,7 @@ type FilterFragmentInput = {
  */
 const buildSearchFilterFragments = ({
   query,
+  typedTsQuery,
   types,
   permittedTypes,
   editedByUserIds,
@@ -537,7 +568,7 @@ const buildSearchFilterFragments = ({
   const hasMimeTypeFilter = mimeTypes.length > 0;
   const hasSearchQuery = query.trim().length > 0;
   const restrictToEntities = hasEditorFilter || hasMimeTypeFilter;
-  const tsQuery = buildSearchTsQuery(query);
+  const tsQuery = typedTsQuery?.match ?? sql`''::tsquery`;
   const normalizedUpdatedFrom =
     updatedFrom === undefined
       ? undefined
@@ -588,7 +619,7 @@ const buildSearchFilterFragments = ({
     hasSearchQuery,
     () => sql`AND csd.tsv @@ ${tsQuery}`,
   );
-  const chatCandidateTsQuery = buildSearchCandidateTsQuery(query);
+  const chatCandidateTsQuery = typedTsQuery?.candidate ?? null;
   const chatTextSearchFilter =
     hasSearchQuery && chatCandidateTsQuery !== null
       ? sql`AND cst.tsv @@ ${chatCandidateTsQuery}`
@@ -877,6 +908,7 @@ const readGlobalSearch = async (
     mode === "aggregations" || (mode === "full" && isFirstPage);
   const pageLimit = Math.min(limit, GLOBAL_SEARCH_RESULT_LIMIT - seen);
   const fetchLimit = pageLimit + 1;
+  const typedTsQuery = await readTypedTsQuery(database, query);
   // Counts and facets are computed only on the first page: later pages reuse
   // the values the client already has.
   const {
@@ -903,6 +935,7 @@ const readGlobalSearch = async (
     entityTypeFacetFilter,
   } = buildSearchFilterFragments({
     query,
+    typedTsQuery,
     types,
     permittedTypes: permittedSearchResultTypes(grantedScopes),
     editedByUserIds,
@@ -937,10 +970,12 @@ const readGlobalSearch = async (
   // and the headline are read for its rows only. The subquery and the lateral
   // `LIMIT`s keep those reads a lookup per row: a plain join lets the planner
   // scan every matter or entity instead.
-  // A selection of matters joins their names while ranking: the joined rows
-  // keep the read on the matters' own documents, where the planner would
-  // otherwise walk the whole office by date until the page is full.
-  const joinsSelectedMatters = selectedWorkspaceIds.length > 0;
+  // Without a text, a selection of matters joins their names while ranking: the
+  // joined rows keep the read on the matters' own documents, where the planner
+  // would otherwise walk the whole office by date until the page is full. A text
+  // is ranked by its matches, so no order by date can tempt the planner there.
+  const joinsSelectedMatters =
+    selectedWorkspaceIds.length > 0 && !hasSearchQuery;
   const rankedDocuments = sql`
     SELECT
       sd.entity_id,
@@ -1398,6 +1433,7 @@ const readGlobalSearch = async (
     database,
     rows: chatRead.rows,
     query,
+    tsQuery: typedTsQuery?.match ?? null,
     cursor: searchCursor,
     limit: fetchLimit,
   });
@@ -1595,6 +1631,7 @@ const readGlobalFacet = async (
     entityTypeFilter,
   } = buildSearchFilterFragments({
     query,
+    typedTsQuery: await readTypedTsQuery(database, query),
     types,
     permittedTypes: permittedSearchResultTypes(grantedScopes),
     editedByUserIds,

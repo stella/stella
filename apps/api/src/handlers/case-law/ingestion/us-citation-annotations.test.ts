@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { CitationWorkBudget } from "@stll/case-law-parsers/us-citation-scanner";
 import {
@@ -197,8 +197,8 @@ const placeless = ({
 }: UsCitationOccurrence) => occurrence;
 
 describe("annotation (properties)", () => {
-  test("styling and page anchors change no offset and no target", () => {
-    assertProperty(
+  test("styling and page anchors change no offset and no target", async () => {
+    await assertProperty(
       "styling and page anchors change no offset and no target",
       fc.property(sample, ({ inlines, text }) => {
         const plain = extract(
@@ -213,8 +213,8 @@ describe("annotation (properties)", () => {
     );
   });
 
-  test("keeps every character, block ID and anchor, and is a fixed point", () => {
-    assertProperty(
+  test("keeps every character, block ID and anchor, and is a fixed point", async () => {
+    await assertProperty(
       "keeps every character, block ID and anchor, and is a fixed point",
       fc.property(sample, ({ inlines }) => {
         const ast = documentOf([paragraph("p", inlines)]);
@@ -231,8 +231,8 @@ describe("annotation (properties)", () => {
     );
   });
 
-  test("every occurrence becomes one wrapper whose cite is its text", () => {
-    assertProperty(
+  test("every occurrence becomes one wrapper whose cite is its text", async () => {
+    await assertProperty(
       "every occurrence becomes one wrapper whose cite is its text",
       fc.property(sample, ({ inlines, text }) => {
         const { documentAst: annotated, occurrences } = extract(
@@ -285,8 +285,8 @@ const pinLikeTail = fc
   .map((pieces) => pieces.join(""));
 
 describe("pins (properties)", () => {
-  test("any pin the scanner reads fits the pin schema", () => {
-    assertProperty(
+  test("any pin the scanner reads fits the pin schema", async () => {
+    await assertProperty(
       "any pin the scanner reads fits the pin schema",
       fc.property(pinLikeTail, pinLikeTail, (afterFull, afterId) => {
         const { documentAst: annotated } = extract(

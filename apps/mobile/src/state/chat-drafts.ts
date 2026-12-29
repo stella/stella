@@ -64,6 +64,9 @@ export const createChatDrafts = (storage: DraftStorage) => {
   // text the scratch has, by the order of the loads. A conversation loaded
   // earlier has not seen that text, so it neither replaces nor clears it.
   const scratchHolders = new Map<string, number>();
+  // The conversations started here whose first message the server took since.
+  // The screen that opened one still calls it new, however often it mounts.
+  const taken = new Map<string, Set<string>>();
   let loads = 0;
   let tail = Promise.resolve();
   const schedule = (operation: () => Promise<void>) => {
@@ -73,6 +76,7 @@ export const createChatDrafts = (storage: DraftStorage) => {
   const forget: BeforeSessionEnd = async (_reason, session) => {
     const owner = ownerOf(session);
     ended.add(owner);
+    taken.delete(owner);
     const slots = active.get(owner);
     active.delete(owner);
     if (slots) {
@@ -224,6 +228,10 @@ export const createChatDrafts = (storage: DraftStorage) => {
     };
 
     const accepted = () => {
+      if (threadId !== undefined && !ended.has(owner)) {
+        const threads = taken.get(owner) ?? new Set<string>();
+        taken.set(owner, threads.add(threadId));
+      }
       const entry = current();
       if (entry) {
         save(entry, "accepted");
@@ -231,6 +239,13 @@ export const createChatDrafts = (storage: DraftStorage) => {
     };
     return { subscribe, snapshot: () => current()?.snapshot };
   };
+  /** Whether a conversation opened as `fresh` still has no accepted message. */
+  const isStartedHere = ({
+    fresh,
+    session,
+    threadId,
+  }: Pick<OpenDraft, "fresh" | "session"> & { threadId: string }): boolean =>
+    fresh === true && taken.get(ownerOf(session))?.has(threadId) !== true;
   const settled = async () => {
     let pending;
     do {
@@ -238,5 +253,5 @@ export const createChatDrafts = (storage: DraftStorage) => {
       await pending;
     } while (pending !== tail);
   };
-  return { open, forget, settled };
+  return { open, forget, isStartedHere, settled };
 };

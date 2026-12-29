@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { emailOTP } from "better-auth/plugins";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -135,8 +135,8 @@ describe("normalizeEmail", () => {
     expect(String(normalizeEmail("I@example.com"))).toBe("i@example.com");
   });
 
-  test("normalization is idempotent and leaves no surrounding whitespace", () => {
-    assertProperty(
+  test("normalization is idempotent and leaves no surrounding whitespace", async () => {
+    await assertProperty(
       "normalization is idempotent and leaves no surrounding whitespace",
       fc.property(
         paddingArbitrary,
@@ -206,7 +206,7 @@ describe("Better Auth parity", () => {
     const outcomes = { accepted: 0, refusedPadded: 0 };
     await assertProperty(
       "Better Auth keys every address it accepts by the normalized address",
-      fc.asyncProperty(
+      fc.property(
         paddingArbitrary,
         fc.oneof(acceptableArbitrary, addressArbitrary),
         paddingArbitrary,
@@ -249,7 +249,7 @@ describe("Better Auth parity", () => {
     const context = await auth.$context;
     await assertProperty(
       "Better Auth stores and finds an account by the normalized address",
-      fc.asyncProperty(
+      fc.property(
         addressArbitrary,
         fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }),
         async (address, flips) => {

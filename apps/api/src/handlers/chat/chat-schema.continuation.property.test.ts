@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -183,7 +183,7 @@ test(
   async () => {
     await assertProperty(
       "a continuation is judged only by the awaited call, not historical snapshot shape",
-      fc.asyncProperty(inputArbitrary, async (canonicalInput) => {
+      fc.property(inputArbitrary, async (canonicalInput) => {
         const echoedInput = nullWidenedRecord(canonicalInput);
         expect(await continuationOutcome({ canonicalInput, echoedInput })).toBe(
           ACCEPTED,
@@ -232,7 +232,7 @@ test(
   async () => {
     await assertProperty(
       "a settled historical call is accepted whatever tools this request registers",
-      fc.asyncProperty(
+      fc.property(
         inputArbitrary,
         unregisteredToolNameArbitrary,
         async (canonicalInput, historicalToolName) => {

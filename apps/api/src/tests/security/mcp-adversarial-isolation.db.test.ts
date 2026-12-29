@@ -2193,7 +2193,7 @@ describe("MCP adversarial runtime isolation", () => {
         toolName: "remember",
         args,
         context: await buildMcpSecurityPrincipal({
-          credential: { type: "agent_run", runId },
+          credential: { type: "agent_run", runId, place: "computer" },
           db: testDb,
           grantedScopes: agentRunScopes("desktop_chat"),
           organizationId: caller.organizationId,
@@ -2775,7 +2775,7 @@ describe("MCP adversarial runtime isolation", () => {
         toolName: "suggest_changes",
         args: ARGS,
         context: await buildMcpSecurityPrincipal({
-          credential: { type: "agent_run", runId },
+          credential: { type: "agent_run", runId, place: "computer" },
           db: testDb,
           grantedScopes: agentRunScopes("desktop_chat"),
           organizationId: caller.organizationId,

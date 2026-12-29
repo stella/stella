@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   inDocumentLinkTargets,
@@ -148,8 +148,8 @@ const run: fc.Arbitrary<Inline[]> = fc.array(
   { maxLength: 6 },
 );
 
-test("a run whose links all stay is kept exactly as the walk built it", () => {
-  assertProperty(
+test("a run whose links all stay is kept exactly as the walk built it", async () => {
+  await assertProperty(
     "a run whose links all stay is kept exactly as the walk built it",
     fc.property(run, (inlines) => {
       const kept = relinkInlines(inlines, () => undefined);
@@ -181,8 +181,8 @@ const wordsOf = (
   return { text, anonymized };
 };
 
-test("unwrapping keeps every word, in order, and every anonymized flag", () => {
-  assertProperty(
+test("unwrapping keeps every word, in order, and every anonymized flag", async () => {
+  await assertProperty(
     "unwrapping keeps every word, in order, and every anonymized flag",
     fc.property(run, (inlines) => {
       const unwrapped = relinkInlines(inlines, () => null);

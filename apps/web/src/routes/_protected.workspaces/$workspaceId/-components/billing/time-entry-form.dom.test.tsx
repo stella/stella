@@ -43,6 +43,23 @@ const SUBMIT_LABEL = "Record time";
 const MATTER_CODES = { scope: "matter", workspaceId: WORKSPACE_ID } as const;
 const NO_RATE = { hourlyRate: null, currency: null, source: null };
 const clients: InstanceType<typeof QueryClient>[] = [];
+const originalFetch = globalThis.fetch;
+
+/** A missing rate is read again, so the server answers it as the cache does. */
+const serveMissingRate = () => {
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname, searchParams } = new URL(request.url);
+      return request.method === "GET" &&
+        pathname.endsWith(`/rates/${WORKSPACE_ID}/resolve`) &&
+        searchParams.get("activityCode") === "A2"
+        ? Response.json(NO_RATE)
+        : await originalFetch(input, init);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+};
 
 afterEach(async () => {
   await act(async () => {
@@ -52,6 +69,7 @@ afterEach(async () => {
     client.clear();
   }
   clients.length = 0;
+  globalThis.fetch = originalFetch;
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -219,6 +237,7 @@ const expectAutomaticRate = async () => {
 
 describe("TimeEntryForm activity pricing", () => {
   test("clears the automatic rate and currency when the next activity has no rate", async () => {
+    serveMissingRate();
     const { submitted } = mount();
     await expectAutomaticRate();
     // The automatic rate names whose table priced it.
@@ -302,6 +321,7 @@ describe("TimeEntryForm activity pricing", () => {
   );
 
   test("preserves an explicit manual rate and currency when the activity changes", async () => {
+    serveMissingRate();
     const { submitted } = mount();
     await expectAutomaticRate();
     await overrideRate();
@@ -362,6 +382,7 @@ test("an owner whose role is still loading cannot save without the price", async
 });
 
 test("an authorized time entry can override an absent automatic rate", async () => {
+  serveMissingRate();
   mount();
   await chooseActivity("A2");
   await screen.findByText(messages.billing.rates.noRateFound);

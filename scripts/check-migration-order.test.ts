@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   copyFileSync,
   mkdirSync,
@@ -77,6 +77,32 @@ describe("migration identity", () => {
         removedNonMigrationFiles: [],
       }),
     ).toBeNull();
+  });
+
+  test.each([
+    "00991231235959", // Date.UTC treats years 0–99 as 1900–1999.
+    "20260001000000",
+    "20261301000000",
+    "20260100000000",
+    "20260229000000",
+    "20240230000000",
+    "20260431000000",
+    "20260101240000",
+    "20260101006000",
+    "20260101000060",
+  ])("rejects a new UTC stamp that rolls over: %s", (stamp) => {
+    const directory = migrationDirectory(`${stamp}_feature`);
+    expect(
+      findMigrationIdentityViolation({
+        addedDirectories: [
+          migrationDirectory("20240229235959_valid"),
+          directory,
+        ],
+        removedDirectories: [],
+        addedNonMigrationFiles: [],
+        removedNonMigrationFiles: [],
+      }),
+    ).toEqual({ type: "invalid-name", directory });
   });
 
   test("rejects a directory without the timestamp prefix", () => {
@@ -401,8 +427,8 @@ describe("new migration stamped ahead of the clock", () => {
   // Only the branch's own stamps are judged, and the bound grows with the
   // clock and the base, so a branch that passes once passes at every later
   // run, whatever lands on the base meanwhile.
-  test("a stamp that passes keeps passing as the clock and the base move on", () => {
-    assertProperty(
+  test("a stamp that passes keeps passing as the clock and the base move on", async () => {
+    await assertProperty(
       "a stamp that passes keeps passing as the clock and the base move on",
       fc.property(
         fc.integer({ min: -48 * 3600, max: 48 * 3600 }),

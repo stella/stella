@@ -58,6 +58,7 @@ const answer = (blockId: string) => ({
     inStandard: false,
   },
   proposedText: null,
+  replacedBlockId: null,
   targetCitations: [{ blockId }],
 });
 

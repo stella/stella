@@ -43,7 +43,12 @@ import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { countInboxItems, readInboxPage } from "@/api/lib/signals/inbox/read";
+import type { InboxItemRef } from "@/api/lib/signals/inbox/marks";
+import {
+  countInboxItems,
+  readInboxItem,
+  readInboxPage,
+} from "@/api/lib/signals/inbox/read";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -421,6 +426,24 @@ export const seedInboxFirm = async (db: GatedTestDb) => {
     );
     return page.unwrap().unwrap().items;
   };
+  /** One item of a person's view, as a request for it alone reads it. */
+  const inboxItem = async ({
+    person,
+    view,
+    asOf,
+    item,
+  }: {
+    person: FirmPerson;
+    view: InboxList;
+    asOf: string;
+    item: InboxItemRef;
+  }) =>
+    (
+      await readerDb(person)(
+        async (tx) =>
+          await readInboxItem(tx, { view, reader: reader(person, asOf), item }),
+      )
+    ).unwrap();
   const counts = async (person: FirmPerson, asOf: string) =>
     (
       await readerDb(person)(
@@ -490,6 +513,7 @@ export const seedInboxFirm = async (db: GatedTestDb) => {
     ) => await readerDb(person)(run),
     request,
     inbox,
+    inboxItem,
     counts,
     leaveMatter,
     reaches,

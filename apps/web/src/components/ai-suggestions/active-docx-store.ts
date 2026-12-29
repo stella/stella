@@ -48,14 +48,33 @@ type ActiveDocxRegistration = {
  */
 export type ActiveDocxRegistrationToken = symbol;
 
+/** The open file of a document known only by its entity; null when none is open,
+ *  or several are and nothing says which is meant. */
+export const findActiveDocxKey = (entityId: string): string | null => {
+  const [first, ...others] = Object.keys(
+    useActiveDocxStore.getState().byKey,
+  ).filter((key) => key.startsWith(activeDocxKey(entityId, "")));
+  return first === undefined || others.length > 0 ? null : first;
+};
+
+/** The editor of one file; undefined once it is closed. */
+export const readActiveDocx = (
+  key: string,
+): ActiveDocxRegistration | undefined =>
+  useActiveDocxStore.getState().byKey[key]?.registration;
+
 type State = {
   byKey: Record<
     string,
     { token: ActiveDocxRegistrationToken; registration: ActiveDocxRegistration }
   >;
+  /** The documents whose person was told that their draft may still contain a
+   *  rejected text, since one was last opened or its draft shown or closed. */
+  toldOfDraft: ReadonlySet<string>;
 };
 
 type Actions = {
+  markToldOfDraft: (entityId: string) => void;
   registerEditor: (
     entityId: string,
     fileFieldId: string,
@@ -74,8 +93,18 @@ type Actions = {
   ) => void;
 };
 
+const without = (entityIds: ReadonlySet<string>, entityId: string) =>
+  new Set([...entityIds].filter((id) => id !== entityId));
+
 export const useActiveDocxStore = create<State & Actions>()((set) => ({
   byKey: {},
+  toldOfDraft: new Set(),
+
+  markToldOfDraft: (entityId) => {
+    set((state) => ({
+      toldOfDraft: new Set([...state.toldOfDraft, entityId]),
+    }));
+  },
 
   registerEditor: (entityId, fileFieldId, registration) => {
     const key = activeDocxKey(entityId, fileFieldId);
@@ -85,6 +114,7 @@ export const useActiveDocxStore = create<State & Actions>()((set) => ({
         ...state.byKey,
         [key]: { token, registration },
       },
+      toldOfDraft: without(state.toldOfDraft, entityId),
     }));
     return token;
   },
@@ -112,6 +142,7 @@ export const useActiveDocxStore = create<State & Actions>()((set) => ({
             registration: { ...current.registration, editable },
           },
         },
+        toldOfDraft: without(state.toldOfDraft, entityId),
       };
     });
   },

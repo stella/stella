@@ -732,6 +732,16 @@ export const correspondenceDropLogs = p.pgTable.withRLS(
     workspaceId: safeWorkspaceId("workspace_id").notNull(),
     senderAddress: p.text("sender_address").notNull(),
     reason: p.text("reason", { enum: CORRESPONDENCE_DROP_REASONS }).notNull(),
+    /**
+     * The attachment that caused the refusal, only for a sender who may file
+     * into the matter; null where none did, or the sender is not known.
+     */
+    attachmentName: p.text("attachment_name"),
+    /**
+     * Idempotency key of the notification that covers this row, so filing the
+     * email later can withdraw it; null where nobody may be told.
+     */
+    noticeKey: p.text("notice_key"),
     receivedAt: timestamptz("received_at").notNull(),
   },
   (table) => [

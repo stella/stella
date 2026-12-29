@@ -13,7 +13,7 @@ const Step = v.object({
   "continue-on-error": v.optional(v.union([v.boolean(), v.string()])),
 });
 const Workflow = v.object({
-  jobs: v.record(v.string(), v.object({ steps: v.optional(v.unknown()) })),
+  jobs: v.record(v.string(), v.looseObject({ steps: v.optional(v.unknown()) })),
 });
 
 const parsed = v.parse(
@@ -102,5 +102,94 @@ test("correctness guards are never classed or softened in any job", () => {
       ),
       name,
     ).toBe(true);
+  }
+});
+
+/** How late a limit ends a connection, and the checkout's wait before the next. */
+const CONNECTION_END_SECONDS = 3;
+const LONGEST_WAIT_SECONDS = 20;
+/** A whole healthy checkout; half of them take 22 seconds or less. */
+const HEALTHY_DOWNLOAD_SECONDS = 30;
+
+test("checkout retries read the same source and fail the job on a second failure", () => {
+  const LIMIT = "first-attempt-timeout-seconds";
+  const SECOND_LIMIT = "second-attempt-timeout-seconds";
+  for (const [job, gate] of Object.entries(CI_GATES)) {
+    if (!gate.steps?.["Checkout"]) {
+      continue;
+    }
+    const definition = v.parse(
+      v.looseObject({ "runs-on": v.string() }),
+      parsed.jobs[job],
+    );
+    const [first, retry, ...rest] = v.parse(
+      v.array(v.looseObject({})),
+      definition["steps"],
+    );
+    // The shared checkout ends slow downloads on Linux only.
+    const limited = definition["runs-on"].startsWith("ubuntu-");
+    const source = Object.fromEntries(
+      Object.entries(v.parse(v.looseObject({}), first?.["with"])).filter(
+        ([name]) => name !== LIMIT && name !== SECOND_LIMIT,
+      ),
+    );
+    expect(source, job).toMatchObject({
+      "persist-credentials": false,
+      // Everything in one download, as the plain checkout does.
+      ...(limited && { filter: "" }),
+    });
+    expect(first, job).toEqual({
+      name: "Checkout",
+      id: "checkout",
+      "timeout-minutes": 3,
+      "continue-on-error": true,
+      uses: expect.stringMatching(
+        limited
+          ? /^stella\/\.github\/actions\/partial-clone-checkout@/u
+          : /^actions\/checkout@/u,
+      ),
+      with: {
+        ...source,
+        ...(limited && { [LIMIT]: "50", [SECOND_LIMIT]: "50" }),
+      },
+    });
+    expect(retry, job).toEqual({
+      name: "Retry checkout",
+      id: "checkout-retry",
+      if: `\${{ !cancelled() && steps.checkout.outcome != 'success' }}`,
+      "timeout-minutes": 3,
+      uses: first?.["uses"],
+      with: { ...source, ...(limited && { [LIMIT]: "100" }) },
+    });
+    if (limited) {
+      // The limit counts for each connection. The last one still has time for a
+      // healthy download when the others were ended and every wait was long.
+      for (const [step, connections] of [
+        [first, 3],
+        [retry, 2],
+      ] as const) {
+        const inputs = v.parse(
+          v.looseObject({ [LIMIT]: v.string() }),
+          step?.["with"],
+        );
+        const ended = Number(inputs[LIMIT]) + CONNECTION_END_SECONDS;
+        expect(
+          (connections - 1) * (ended + LONGEST_WAIT_SECONDS) +
+            HEALTHY_DOWNLOAD_SECONDS,
+          `${job}: ${String(step?.["name"])}`,
+        ).toBeLessThanOrEqual(Number(step?.["timeout-minutes"]) * 60);
+      }
+    }
+    for (const step of rest) {
+      const condition = step["if"];
+      if (
+        typeof condition === "string" &&
+        condition.includes("steps.checkout.outcome")
+      ) {
+        expect(condition, job).toContain(
+          "(steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success')",
+        );
+      }
+    }
   }
 });

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { callerTierOf } from "@/api/tests/helpers/caller-skill-tier";
 
 import { appendCustomSkillEntries } from "./list";
 
@@ -35,6 +36,7 @@ describe("appendCustomSkillEntries", () => {
           license: null,
           name: "Contract review",
           scope: "team",
+          tier: callerTierOf("view"),
           slug: "contract-review-anthropic",
         },
       ],
@@ -73,6 +75,7 @@ describe("appendCustomSkillEntries", () => {
           license: null,
           name: "Review",
           scope: "team",
+          tier: callerTierOf("view"),
           slug: "review",
         },
         {
@@ -91,6 +94,7 @@ describe("appendCustomSkillEntries", () => {
           license: null,
           name: "Review",
           scope: "private",
+          tier: callerTierOf("admin"),
           slug: "review",
         },
       ],
@@ -132,6 +136,7 @@ describe("appendCustomSkillEntries", () => {
           license: null,
           name: "Review",
           scope: "team",
+          tier: callerTierOf("view"),
           slug: "review",
         },
       ],
@@ -165,6 +170,7 @@ describe("appendCustomSkillEntries", () => {
           license: null,
           name: "Review",
           scope: "team",
+          tier: callerTierOf("admin"),
           slug: "review",
         },
       ],
@@ -183,6 +189,7 @@ describe("appendCustomSkillEntries", () => {
       [];
     const skill = {
       description: "Review contracts.",
+      tier: callerTierOf("admin"),
       enabled: true,
       userId,
       invocation: "auto",

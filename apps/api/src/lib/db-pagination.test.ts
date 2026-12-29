@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -16,8 +16,8 @@ const cursorTimestamp = (date: Date, microseconds: number): string =>
   `${date.toISOString().slice(0, 19)}.${microseconds.toString().padStart(6, "0")}Z`;
 
 describe("PostgreSQL timestamp cursor values", () => {
-  test("INVARIANT: valid microsecond values round-trip without precision loss", () => {
-    assertProperty(
+  test("INVARIANT: valid microsecond values round-trip without precision loss", async () => {
+    await assertProperty(
       "INVARIANT: valid microsecond values round-trip without precision loss",
       fc.property(
         fc.date({
@@ -82,8 +82,8 @@ describe("createTimestampIdCursorCodec", () => {
     brandId: brandPersistedInvoiceId,
   });
 
-  test("INVARIANT: decode ∘ encode round-trips any (timestamp, id)", () => {
-    assertProperty(
+  test("INVARIANT: decode ∘ encode round-trips any (timestamp, id)", async () => {
+    await assertProperty(
       "INVARIANT: decode ∘ encode round-trips any (timestamp, id)",
       fc.property(
         fc.date({
@@ -110,8 +110,8 @@ describe("createTimestampIdCursorCodec", () => {
     );
   });
 
-  test("garbage or malformed cursors decode to null (→ first page)", () => {
-    assertProperty(
+  test("garbage or malformed cursors decode to null (→ first page)", async () => {
+    await assertProperty(
       "garbage or malformed cursors decode to null (→ first page)",
       fc.property(fc.string(), (raw) => {
         const decoded = codec.decode(raw);

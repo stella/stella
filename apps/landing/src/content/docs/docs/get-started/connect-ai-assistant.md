@@ -87,10 +87,10 @@ Your user can also install the CLI with `npm i -g @stll/cli` and sign in with
 `stella auth login --server <API address>`, where the API address is the server
 address without `/mcp`. Run it the same way as the sign-in above.
 
-If your user wants personal data masked, use the address ending in
-`/mcp-anonymized` instead; for public case law and legislation only, use
-`/mcp-law`. If you cannot change your own settings or run commands, as in a
-chat app, point your user to the manual steps below.
+If your user wants stella to replace the personal data it finds, use the
+address ending in `/mcp-anonymized` instead; for public case law and legislation
+only, use `/mcp-law`. If you cannot change your own settings or run commands, as
+in a chat app, point your user to the manual steps below.
 
 ## Before you begin
 

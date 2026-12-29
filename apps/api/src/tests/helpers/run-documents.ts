@@ -5,6 +5,7 @@ import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   auditLogs,
@@ -70,6 +71,7 @@ type ServeOptions = {
 
 const serveRunDocuments = ({ claimsOf, reachNow, testDb }: ServeOptions) => {
   const handler = createReadRunDocumentFile({
+    admissionDb: asTestRaw<Pick<typeof rootDb, "select">>(testDb),
     verifyToken: async (token) => await Promise.resolve(claimsOf(token)),
     resolveContext: async (session, { request }) => {
       const organizationId = toSafeId<"organization">(session.organizationId);
@@ -274,6 +276,7 @@ export const startRunDocumentsApi = async () => {
     },
     setAnonymized,
     startRun,
+    testDb,
     finishRun: async ({ runId }: { runId: string }) => {
       await testDb
         .update(desktopRunnerRuns)

@@ -34,7 +34,7 @@ export const LawChangeSummary = ({ evidence }: LawChangeProps) => {
   );
 };
 
-export const OpenAffectedSkill = ({ evidence }: LawChangeProps) => {
+const OpenAffectedSkill = ({ evidence }: LawChangeProps) => {
   const t = useTranslations();
   const { proposalId } = evidence;
   return (

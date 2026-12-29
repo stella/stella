@@ -31,15 +31,12 @@ import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { getUiLocaleDirection, isUiLocale } from "@stll/locales";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { Checkbox } from "@stll/ui/checkbox";
 import { ContextMenu } from "@stll/ui/context-menu";
 import {
   Dialog,
   DIALOG_MOBILE_LAYOUT,
   DialogClose,
-  DialogDescription,
   DialogFooter,
-  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -68,10 +65,8 @@ import {
   FolderInputIcon,
   FolderPlusIcon,
   ImageIcon,
-  KeyboardIcon,
   LinkIcon,
   ListFilterIcon,
-  LockKeyholeIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -96,7 +91,6 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@stll/ui/input-group";
-import { Label } from "@stll/ui/label";
 import {
   Menu,
   MenuCheckboxItem,
@@ -123,15 +117,8 @@ import { typedCharacter } from "@stll/ui/typed-character";
 import { cn } from "@stll/ui/utils";
 
 import { RegistrySearch } from "../registry/RegistrySearch";
-import type { DesktopConnectionStatus } from "../registry/RegistrySearch";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DisconnectStep } from "../shared/disconnect-step";
-import { formatShortcut } from "../shared/shortcut-keys";
-import {
-  DESKTOP_PLATFORM,
-  useClipboardShortcut,
-  useKeyboardLayout,
-} from "../shared/use-clipboard-shortcut";
 import { useDictationAvailability } from "../shared/use-dictation-availability";
 import {
   describeError,
@@ -142,7 +129,6 @@ import {
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
-  CLIPBOARD_CARD_CLASS,
   CLIPBOARD_CARD_GAP,
   CLIPBOARD_CARD_STRIDE,
   CLIPBOARD_CONTROLS_CLASS,
@@ -250,12 +236,13 @@ import type {
   ClipboardSourceAppVisual,
   ClipboardWindowSession,
 } from "./clipboard-types";
+import { ClipboardCardFooter, ClipboardCardFrame } from "./ClipboardCardFrame";
 import { ClipboardCardPreview } from "./ClipboardCardPreview";
 import {
   ClipboardGroupDialogBody,
   useClipboardGroupDialogFrame,
 } from "./ClipboardGroupDialog";
-import { nextClipboardGroupColor } from "./ClipboardGroupFields";
+import { NewGroupRow, nextClipboardGroupColor } from "./ClipboardGroupFields";
 import type { ClipboardImagePreviewStatus } from "./ClipboardImagePreview";
 import { ClipboardPinDialog, type PinAction } from "./ClipboardPinDialog";
 import {
@@ -263,6 +250,7 @@ import {
   clipboardRailDivider,
 } from "./ClipboardRailDivider";
 import { ClipboardSourceIcon } from "./ClipboardSourceIcon";
+import { ClipboardWelcomeDialog } from "./ClipboardWelcomeDialog";
 import { ClipboardRailOutline } from "./ClipboardWindowOutline";
 import { useClipsCopyFailed } from "./clips-copy-routing";
 import { useRailViewport } from "./use-rail-viewport";
@@ -882,11 +870,9 @@ const ClipboardCard = ({
   };
 
   return (
-    <article
+    <ClipboardCardFrame
       aria-current={active ? "true" : undefined}
       className={cn(
-        CLIPBOARD_CARD_CLASS,
-        "clipboard-card group relative flex flex-col overflow-hidden",
         "motion-safe:transition-opacity motion-safe:duration-150",
         active ? "opacity-100" : "opacity-86 hover:opacity-100",
       )}
@@ -988,7 +974,7 @@ const ClipboardCard = ({
         <EllipsisVerticalIcon aria-hidden="true" className="size-3.5" />
       </Button>
 
-      <footer className="clipboard-card-footer flex h-12 shrink-0 items-center gap-3 px-4">
+      <ClipboardCardFooter>
         {/* The glyph alone stands for the source app, group or kind; the
             tooltip names it. It stays while renaming so the name keeps its
             place. */}
@@ -1044,8 +1030,8 @@ const ClipboardCard = ({
           }}
           relativeTime={relativeTime}
         />
-      </footer>
-    </article>
+      </ClipboardCardFooter>
+    </ClipboardCardFrame>
   );
 };
 
@@ -1161,6 +1147,7 @@ const ClipboardGroupDialog = ({
 };
 
 type ClipboardDialogProps = {
+  groups: readonly ClipboardGroup[];
   dialog: ClipboardDialogState;
   onChange: (dialog: ClipboardDialogState) => void;
   onCommand: (
@@ -1171,11 +1158,13 @@ type ClipboardDialogProps = {
   onGroupDialogSubmit: (
     dialog: ClipboardGroupDialogState,
     onSuccess: () => void,
+    onFailure?: () => void,
   ) => void;
   onRetention: (retention: ClipboardRetention, onSuccess: () => void) => void;
 };
 
 const ClipboardDialog = ({
+  groups,
   dialog,
   onChange,
   onCommand,
@@ -1183,7 +1172,14 @@ const ClipboardDialog = ({
   onRetention,
 }: ClipboardDialogProps) => {
   const t = useTranslations("clipboard");
-  const close = () => onChange({ type: "closed" });
+  const [creation, setCreation] = useState<"idle" | "saving" | "failed">(
+    "idle",
+  );
+  const creating = creation === "saving";
+  const close = () => {
+    setCreation("idle");
+    onChange({ type: "closed" });
+  };
 
   switch (dialog.type) {
     case "closed":
@@ -1227,6 +1223,53 @@ const ClipboardDialog = ({
         </DialogShell>
       );
     case "createGroup":
+      return (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !creating) {
+              close();
+            }
+          }}
+        >
+          <DialogPopup
+            mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
+            className="bg-popover/92 max-w-none border-0 shadow-2xl backdrop-blur-3xl has-[[role=alert]:not(:empty)]:mt-4"
+            showCloseButton={false}
+            viewportClassName="grid-rows-[1fr_auto_1fr]"
+          >
+            <DialogTitle className="sr-only">{t("createGroup")}</DialogTitle>
+            {/* The extra alert line grows down from the row. The popup's
+             top margin keeps the row centred while the line is shown. */}
+            <DialogPanel
+              className="p-3 has-[[role=alert]:not(:empty)]:pb-7"
+              scrollFade={false}
+            >
+              <NewGroupRow
+                groups={groups}
+                color={dialog.color}
+                name={dialog.name}
+                onChange={(fields) => {
+                  setCreation("idle");
+                  onChange({ ...dialog, ...fields });
+                }}
+                failed={creation === "failed"}
+                onCancel={close}
+                onCreate={() => {
+                  if (creating) {
+                    return;
+                  }
+                  setCreation("saving");
+                  onGroupDialogSubmit(dialog, close, () =>
+                    setCreation("failed"),
+                  );
+                }}
+                pending={creating}
+              />
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
+      );
     case "deleteGroup":
     case "editGroup":
       return (
@@ -1488,339 +1531,6 @@ function reportShortcutReadFailure(rejection?: unknown) {
     window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
   });
 }
-
-type ClipboardWelcomeDialogProps = {
-  onClose: () => void;
-  connectionStatus: DesktopConnectionStatus;
-  connectionError: string | null;
-  connectControl: ReactNode;
-  onRetryConnection: () => void;
-};
-
-const AUTOSTART_ERROR = {
-  read: "read",
-  update: "update",
-} as const;
-
-type AutostartError = (typeof AUTOSTART_ERROR)[keyof typeof AUTOSTART_ERROR];
-
-type AutostartChoiceState =
-  | { status: "loading" }
-  | {
-      enabled: boolean;
-      error: AutostartError | null;
-      initialEnabled: boolean | null;
-      status: "ready";
-    }
-  | {
-      enabled: boolean;
-      initialEnabled: boolean | null;
-      status: "saving";
-    };
-
-const ClipboardWelcomeDialog = ({
-  onClose,
-  connectionStatus,
-  connectionError,
-  connectControl,
-  onRetryConnection,
-}: ClipboardWelcomeDialogProps) => {
-  const t = useTranslations("clipboard");
-  const settingsT = useTranslations("settings");
-  const [autostartChoice, setAutostartChoice] = useState<AutostartChoiceState>({
-    status: "loading",
-  });
-  const [shortcut] = useClipboardShortcut(reportShortcutReadFailure);
-  const locale = useLocale();
-  const layout = useKeyboardLayout();
-  const shortcutFeatures = shortcut
-    ? [
-        {
-          description: t("welcomeShortcutDescription", {
-            shortcut: formatShortcut({
-              keys: shortcut.keys,
-              layout,
-              locale,
-              platform: DESKTOP_PLATFORM,
-            }),
-          }),
-          icon: KeyboardIcon,
-          title: t("welcomeShortcutTitle"),
-        },
-      ]
-    : [];
-  const features = [
-    {
-      description: t(
-        IMAGE_CLIPBOARD_CAPTURE_SUPPORTED
-          ? "welcomeCaptureDescription"
-          : "welcomeCaptureDescriptionTextOnly",
-      ),
-      icon: ClipboardIcon,
-      title: t("welcomeCaptureTitle"),
-    },
-    ...shortcutFeatures,
-    {
-      description: t("welcomeLocalDescription"),
-      icon: LockKeyholeIcon,
-      title: t("welcomeLocalTitle"),
-    },
-  ];
-
-  useMountEffect(() => {
-    let mounted = true;
-    void invoke<boolean>("is_autostart_enabled")
-      .then((enabled) => {
-        if (!mounted) {
-          return undefined;
-        }
-        setAutostartChoice({
-          enabled,
-          error: null,
-          initialEnabled: enabled,
-          status: "ready",
-        });
-        return undefined;
-      })
-      .catch((error: unknown) => {
-        reportDesktopError({
-          code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
-          detail: describeError(error),
-          operation: DESKTOP_TELEMETRY_OPERATIONS.autostartRead,
-          window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
-        });
-        if (!mounted) {
-          return;
-        }
-        setAutostartChoice({
-          enabled: false,
-          error: AUTOSTART_ERROR.read,
-          initialEnabled: null,
-          status: "ready",
-        });
-      });
-    return () => {
-      mounted = false;
-    };
-  });
-
-  const completeWelcome = () => {
-    if (autostartChoice.status === "loading") {
-      return;
-    }
-    if (autostartChoice.status === "saving") {
-      return;
-    }
-    const { enabled, initialEnabled } = autostartChoice;
-    if (enabled === initialEnabled || (initialEnabled === null && !enabled)) {
-      onClose();
-      return;
-    }
-    setAutostartChoice({ enabled, initialEnabled, status: "saving" });
-    void invoke<boolean>("set_autostart", { enabled })
-      .then((updatedEnabled) => {
-        if (updatedEnabled === enabled) {
-          onClose();
-          return undefined;
-        }
-        reportDesktopError({
-          code: DESKTOP_TELEMETRY_ERROR_CODES.invalidResponse,
-          operation: DESKTOP_TELEMETRY_OPERATIONS.autostartUpdate,
-          window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
-        });
-        setAutostartChoice({
-          enabled,
-          error: AUTOSTART_ERROR.update,
-          initialEnabled,
-          status: "ready",
-        });
-        return undefined;
-      })
-      .catch((error: unknown) => {
-        reportDesktopError({
-          code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
-          detail: describeError(error),
-          operation: DESKTOP_TELEMETRY_OPERATIONS.autostartUpdate,
-          window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
-        });
-        setAutostartChoice({
-          enabled,
-          error: AUTOSTART_ERROR.update,
-          initialEnabled,
-          status: "ready",
-        });
-      });
-  };
-
-  const autostartEnabled =
-    autostartChoice.status === "loading" ? false : autostartChoice.enabled;
-  const autostartError =
-    autostartChoice.status === "ready" ? autostartChoice.error : null;
-  const autostartErrorMessage =
-    autostartError === AUTOSTART_ERROR.read
-      ? settingsT("errorReadState")
-      : settingsT("errorUpdateAutostart");
-
-  return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) {
-          completeWelcome();
-        }
-      }}
-      open
-    >
-      <DialogPopup
-        backdropClassName="bg-background/54 backdrop-blur-xl"
-        mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-        className="bg-popover/94 max-w-xl rounded-[28px] border-0 shadow-2xl backdrop-blur-3xl"
-        showCloseButton={false}
-        viewportClassName="grid-rows-[1fr_auto_1fr] p-4"
-      >
-        <DialogFormState
-          dirty={
-            autostartChoice.status === "ready" &&
-            autostartChoice.enabled !==
-              (autostartChoice.initialEnabled ?? false)
-          }
-          onDiscard={() => {
-            if (autostartChoice.status === "ready") {
-              setAutostartChoice({
-                enabled: autostartChoice.initialEnabled ?? false,
-                error: null,
-                initialEnabled: autostartChoice.initialEnabled,
-                status: "ready",
-              });
-            }
-          }}
-        />
-        <DialogHeader className="flex-row items-start gap-4 px-5 pt-5 pb-2 text-start">
-          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[var(--option-blue-bg)] text-[var(--option-blue-fg)] shadow-sm">
-            <ClipboardIcon aria-hidden="true" className="size-5" />
-          </span>
-          <span className="min-w-0">
-            <DialogTitle className="text-lg leading-tight text-balance">
-              {t("welcomeTitle")}
-            </DialogTitle>
-            <DialogDescription className="mt-1 leading-relaxed text-pretty">
-              {t("welcomeDescription")}
-            </DialogDescription>
-          </span>
-        </DialogHeader>
-        <DialogPanel className="px-5 pt-2 pb-1" scrollFade={false}>
-          {connectionStatus === "disconnected" ||
-          connectionStatus === "expired" ||
-          connectionStatus === "reconnectRequired" ? (
-            <p className="text-muted-foreground mb-3 text-sm leading-relaxed">
-              {settingsT(
-                connectionStatus === "expired" ||
-                  connectionStatus === "reconnectRequired"
-                  ? "connectionExpiredDescription"
-                  : "connectToStellaDescription",
-              )}
-            </p>
-          ) : null}
-          {connectionError ? (
-            <p className="text-destructive mb-3 text-sm" role="alert">
-              {connectionError}
-            </p>
-          ) : null}
-          <div className="bg-muted/48 divide-border/70 divide-y rounded-2xl px-4 shadow-sm">
-            {features.map(({ description, icon: Icon, title }) => (
-              <div
-                className="flex min-h-14 items-center gap-3 py-2"
-                key={title}
-              >
-                <Icon
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-[var(--option-blue)]"
-                />
-                <p className="min-w-0 text-sm leading-snug text-pretty">
-                  <span className="text-foreground font-semibold">{title}</span>{" "}
-                  <span className="text-muted-foreground">{description}</span>
-                </p>
-              </div>
-            ))}
-          </div>
-          <Label
-            className="bg-muted/48 mt-3 min-h-14 w-full cursor-pointer items-start gap-3 rounded-2xl px-4 py-3"
-            htmlFor="clipboard-welcome-autostart"
-          >
-            <Checkbox
-              checked={autostartEnabled}
-              className="mt-0.5"
-              disabled={autostartChoice.status !== "ready"}
-              id="clipboard-welcome-autostart"
-              onCheckedChange={(enabled) => {
-                if (autostartChoice.status !== "ready") {
-                  return;
-                }
-                setAutostartChoice({
-                  enabled,
-                  error: null,
-                  initialEnabled: autostartChoice.initialEnabled,
-                  status: "ready",
-                });
-              }}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">
-                {settingsT("startOnLogin")}
-              </span>
-              <span className="text-muted-foreground mt-1 block text-sm leading-relaxed">
-                {settingsT("startOnLoginDescription")}
-              </span>
-              {autostartError ? (
-                <span
-                  className="text-destructive mt-1 block text-xs leading-relaxed"
-                  role="alert"
-                >
-                  {autostartErrorMessage}
-                </span>
-              ) : null}
-            </span>
-          </Label>
-        </DialogPanel>
-        <DialogFooter className="px-5 pb-5" variant="bare">
-          {connectionStatus === "disconnected" ||
-          connectionStatus === "expired" ||
-          connectionStatus === "reconnectRequired"
-            ? connectControl
-            : null}
-          {connectionStatus === "unavailable" ? (
-            <Button
-              className="min-h-11 rounded-xl"
-              onClick={onRetryConnection}
-              type="button"
-            >
-              {settingsT("tryAgain")}
-            </Button>
-          ) : null}
-          <Button
-            className="min-h-11 rounded-xl"
-            disabled={autostartChoice.status !== "ready"}
-            disabledReason={
-              autostartChoice.status === "saving"
-                ? t("savingAutostart")
-                : t("loadingAutostart")
-            }
-            onClick={completeWelcome}
-            type="button"
-            variant={
-              connectionStatus === "disconnected" ||
-              connectionStatus === "expired" ||
-              connectionStatus === "reconnectRequired"
-                ? "outline"
-                : "default"
-            }
-          >
-            {t("welcomeStart")}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-};
 
 const ClipboardApp = () => {
   const t = useTranslations("clipboard");
@@ -2405,8 +2115,16 @@ const ClipboardApp = () => {
     (
       command: Promise<ClipboardSettingsSnapshot | null>,
       onSuccess?: () => void,
+      onFailure?: () => void,
     ) => {
       setError((current) => (current?.source === "operation" ? null : current));
+      const failed = () => {
+        if (onFailure) {
+          onFailure();
+          return;
+        }
+        setError({ message: t("errorUpdateHistory"), source: "operation" });
+      };
       void command
         .then((settings) => {
           if (settings) {
@@ -2419,10 +2137,7 @@ const ClipboardApp = () => {
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryUpdate,
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
-          setError({
-            message: t("errorUpdateHistory"),
-            source: "operation",
-          });
+          failed();
           return undefined;
         })
         .catch((error: unknown) => {
@@ -2432,10 +2147,7 @@ const ClipboardApp = () => {
             operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardHistoryUpdate,
             window: DESKTOP_TELEMETRY_WINDOWS.clipboard,
           });
-          setError({
-            message: t("errorUpdateHistory"),
-            source: "operation",
-          });
+          failed();
         });
     },
     [t],
@@ -3158,6 +2870,11 @@ const ClipboardApp = () => {
       return;
     }
     if (event.key === "Enter") {
+      // A held Enter can outlive the group dialog that it submitted.
+      if (event.repeat) {
+        event.preventDefault();
+        return;
+      }
       const item = resolveActionItem();
       if (item) {
         event.preventDefault();
@@ -3300,11 +3017,12 @@ const ClipboardApp = () => {
       tabIndex={-1}
     >
       <ClipboardDialog
+        groups={snapshot.groups}
         dialog={dialog}
         onChange={setDialog}
         onCommand={applySnapshotCommand}
         onRetention={setRetention}
-        onGroupDialogSubmit={(submitted, close) => {
+        onGroupDialogSubmit={(submitted, close, onFailure) => {
           applySettingsCommand(
             clipboardSettingsCommands.submitGroupDialog(submitted),
             () => {
@@ -3315,6 +3033,7 @@ const ClipboardApp = () => {
               }
               close();
             },
+            onFailure,
           );
         }}
       />
@@ -3372,23 +3091,13 @@ const ClipboardApp = () => {
         }}
         searchInput={searchInputRef}
       >
-        {({
-          controls,
-          results,
-          feedback: registryFeedback,
-          connectionStatus,
-          connectionError,
-          connectControl,
-          retryConnection,
-        }) => (
+        {({ controls, results, feedback: registryFeedback }) => (
           <>
             {welcomeOpen ? (
               <ClipboardWelcomeDialog
                 onClose={closeWelcome}
-                connectionStatus={connectionStatus}
-                connectionError={connectionError}
-                connectControl={connectControl}
-                onRetryConnection={retryConnection}
+                onReadFailure={reportShortcutReadFailure}
+                images={IMAGE_CLIPBOARD_CAPTURE_SUPPORTED}
               />
             ) : null}
             {searchSource === "clips" ? (

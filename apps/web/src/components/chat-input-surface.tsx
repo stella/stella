@@ -1,5 +1,7 @@
 import { useRef } from "react";
 
+import { type DraftNotice, useDraftNotice } from "@/features/chat/draft-notice";
+
 import "./chat-editor.css";
 import type { ReactNode } from "react";
 
@@ -46,6 +48,7 @@ import type { ComposerSkillChatContext } from "@/lib/prompts/chat-skill-availabi
 import type { ReservedChatCommandContext } from "@/lib/reserved-chat-commands";
 
 type ChatInputSurfaceProps = {
+  draftNotice?: DraftNotice | undefined;
   autoFocus?: boolean;
   className?: string;
   controller: ChatEditorController;
@@ -197,6 +200,7 @@ export const ChatInputSurface = ({
   onQueue,
   sendSteers = false,
   stopping = false,
+  draftNotice,
   anonymized = false,
   dock,
   onNewThread,
@@ -333,6 +337,7 @@ export const ChatInputSurface = ({
     });
   // Default focus border (gray) only when not in anonymized mode: the gray
   // border on top of the blue ring read as a double ring on click.
+  const notice = useDraftNotice(draftNotice, editor);
   let ring: "anonymized" | "focus" | "none" = "none";
   if (anonymized) {
     ring = "anonymized";
@@ -352,6 +357,7 @@ export const ChatInputSurface = ({
       <div className={cn("flex flex-col", className)}>
         <ChatSendGateNotice sendGate={sendGate} />
         <ComposerFrame
+          draftNotice={notice}
           {...guideAnchor(GUIDE_ANCHORS.chatComposer, guideAnchorsEnabled)}
           {...stature}
           attachments={

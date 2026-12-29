@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { defineChart, rect } from "@tanstack/charts";
 import { Chart } from "@tanstack/charts/react";
 import { scaleBand } from "@tanstack/charts/scales/band";
-import { scaleUtc } from "d3-scale";
+import { scaleUtc } from "@tanstack/charts/scales/time";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-expression";

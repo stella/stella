@@ -2461,6 +2461,13 @@ const courtSentencesForModel = ({
         : [],
   );
 
+const includeDecisionCitations = (
+  read: ReadCaseLawDecisionSuccess,
+  includedFields: ReadonlySet<DecisionReadInclude>,
+) =>
+  includedFields.has("citations") &&
+  decisionTextHold(read) !== DECISION_TEXT_HOLD.leftCorpus;
+
 /** The optional fields `include` asked for, each only where it says something. */
 const decisionStaticFields = ({
   url,
@@ -2505,7 +2512,7 @@ const decisionStaticFields = ({
       ? null
       : read.source.name;
   const citationFields: Pick<FoundDecision, "citations" | "citationBasis"> = {};
-  if (includedFields.has("citations")) {
+  if (includeDecisionCitations(read, includedFields)) {
     if (publicCountryUnavailable(read.country, SEARCH_ADMISSION) !== null) {
       citationFields.citations = {
         status: "unavailable",
@@ -3149,7 +3156,7 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
     defaultReadGatedDecisionWithDocument;
   const readDecision = async (decisionId: string): Promise<GatedDecisionRead> =>
     await read({
-      caseLawDb: caseLawPublicReadDb,
+      caseLawDb: caseLawReaderFor(context),
       locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
       ...(includedFields.has("metadata")
         ? { provisionDemand: "mcp-metadata" as const }
@@ -3246,6 +3253,7 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
         return (
           value !== null &&
           isReadCaseLawDecisionSuccess(value) &&
+          includeDecisionCitations(value, includedFields) &&
           publicCountryUnavailable(value.country, SEARCH_ADMISSION) === null
         );
       })
@@ -3260,7 +3268,7 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
           "readCaseLawDecision.citationDigest",
           async () =>
             await readDigest({
-              caseLawDb: caseLawPublicReadDb,
+              caseLawDb: caseLawReaderFor(context),
               decisionId: brandPersistedCaseLawDecisionId(decisionId),
               surface: "search",
             }),

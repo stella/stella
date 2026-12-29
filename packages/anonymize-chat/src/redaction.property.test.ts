@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type {
   NativePipelineEntity,
@@ -278,7 +278,7 @@ describe("chat redaction never leaks a reported entity", () => {
   test("no reported span survives in the redacted text", async () => {
     await assertProperty(
       "no reported span survives in the redacted text",
-      fc.asyncProperty(documentArb, async ({ text, spans }) => {
+      fc.property(documentArb, async ({ text, spans }) => {
         const runtime = buildOffsetRuntime(spans);
         const result = await runChatAnonPipeline({
           runtime,
@@ -331,7 +331,7 @@ describe("chat redaction under adversarial overlapping spans", () => {
   test("stays reversible and structurally consistent", async () => {
     await assertProperty(
       "stays reversible and structurally consistent",
-      fc.asyncProperty(overlappingCaseArb, async ({ text, spans }) => {
+      fc.property(overlappingCaseArb, async ({ text, spans }) => {
         const runtime = buildOffsetRuntime(spans);
         const result = await runChatAnonPipeline({
           runtime,
@@ -399,26 +399,23 @@ describe("chat redaction placeholder stability", () => {
   test("one placeholder per canonical, reversible, distinct across canonicals", async () => {
     await assertProperty(
       "one placeholder per canonical, reversible, distinct across canonicals",
-      fc.asyncProperty(
-        repeatedEntitiesArb,
-        async ({ canonicals, text, spans }) => {
-          const runtime = buildOffsetRuntime(spans);
-          const result = await runChatAnonPipeline({
-            runtime,
-            dictionaries,
-            text,
-            workspaceId: "ws",
-          });
+      fc.property(repeatedEntitiesArb, async ({ canonicals, text, spans }) => {
+        const runtime = buildOffsetRuntime(spans);
+        const result = await runChatAnonPipeline({
+          runtime,
+          dictionaries,
+          text,
+          workspaceId: "ws",
+        });
 
-          // One reversible placeholder per distinct canonical, so repeated
-          // occurrences of the same value share a placeholder and distinct
-          // values never collide onto one.
-          expect(result.redactionMap.size).toBe(canonicals.length);
-          expect(
-            deanonymiseWith(result.redactedText, result.redactionMap),
-          ).toBe(text);
-        },
-      ),
+        // One reversible placeholder per distinct canonical, so repeated
+        // occurrences of the same value share a placeholder and distinct
+        // values never collide onto one.
+        expect(result.redactionMap.size).toBe(canonicals.length);
+        expect(deanonymiseWith(result.redactedText, result.redactionMap)).toBe(
+          text,
+        );
+      }),
       { numRuns: 300 },
     );
   });
@@ -426,7 +423,7 @@ describe("chat redaction placeholder stability", () => {
   test("excluding a canonical removes only that entity and stays reversible", async () => {
     await assertProperty(
       "excluding a canonical removes only that entity and stays reversible",
-      fc.asyncProperty(
+      fc.property(
         repeatedEntitiesArb,
         fc.integer({ min: 0, max: 3 }),
         async ({ canonicals, text, spans }, pickRaw) => {
@@ -471,7 +468,7 @@ describe("listed terms and their labels", () => {
   test("every listed term reaches the engine under a configured label", async () => {
     await assertProperty(
       "every listed term reaches the engine under a configured label",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.oneof(
             fc.constantFrom(...DEFAULT_CHAT_ANON_ENTITY_LABELS),

@@ -155,7 +155,6 @@ export type { LucideIcon } from "lucide-react-native";
 export {
   AccessibilityIcon,
   ActivityIcon,
-  AlarmClockIcon,
   AlertCircleIcon,
   AlertTriangleIcon,
   AlignJustifyIcon,

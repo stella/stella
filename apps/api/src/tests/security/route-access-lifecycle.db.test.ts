@@ -308,6 +308,7 @@ test("every mounted route refuses a page that shows another member than the sess
   const leftPage = { userId, organizationId: left };
   expect(organizationSessionRoutes.map(routeName).toSorted()).toEqual([
     "GET /v1/auth/sso/organization-providers",
+    "GET /v1/me/oauth-connections",
     "GET /v1/me/two-factor-requirement",
     "POST /v1/ai-config/validate-provider",
   ]);

@@ -4,6 +4,8 @@
 
 import { expect } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 const corpusIndexId = (prefix: string, region: string): string => {
   if (!/^[a-z][a-z0-9_]*$/u.test(prefix)) {
     throw new TypeError(`corpus index prefix is not an identifier: ${prefix}`);
@@ -38,6 +40,35 @@ export const vacuousRejection = (): void => {
   // MUST flag: the `.rejects` chain is the same assertion over a promise.
   // oxlint-disable-next-line no-vacuous-throw-assertion/no-vacuous-throw-assertion -- fixture: an unargumented rejects.toThrow pins no error
   expect(loadCorpus("")).rejects.toThrow();
+};
+
+export const baseErrorAssertion = (): void => {
+  // MUST flag: every error is an `Error`, so the class names nothing.
+  // oxlint-disable-next-line no-vacuous-throw-assertion/no-vacuous-throw-assertion -- fixture: the base class pins no error
+  expect(() => corpusIndexId("1_case_law", "svk")).toThrow(Error);
+};
+
+export const vacuousCapturedRejection = async (): Promise<void> => {
+  // MUST flag: any rejection at all satisfies this.
+  // oxlint-disable-next-line no-vacuous-throw-assertion/no-vacuous-throw-assertion -- fixture: presence of a rejection pins no reason
+  expect(await rejectionOf(loadCorpus(""))).toBeInstanceOf(Error);
+
+  // MUST flag: the same check through a constant nothing else reads.
+  const failure = await rejectionOf(loadCorpus(""));
+  // oxlint-disable-next-line no-vacuous-throw-assertion/no-vacuous-throw-assertion -- fixture: a constant does not add a reason
+  expect(failure).toBeDefined();
+};
+
+export const namedCapturedRejection = async (): Promise<void> => {
+  // Allowed: the message is the reason.
+  expect(await rejectionOf(loadCorpus(""))).toMatchObject({
+    message: "corpus index id is empty",
+  });
+
+  // Allowed: a narrowing step beside the check that names the reason.
+  const failure = await rejectionOf(loadCorpus(""));
+  expect(failure).toBeInstanceOf(Error);
+  expect(failure).toHaveProperty("message", "corpus index id is empty");
 };
 
 export const namedAssertions = (): void => {

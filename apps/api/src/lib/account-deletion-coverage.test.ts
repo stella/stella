@@ -67,6 +67,12 @@ type KnownGap = {
  */
 const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
   {
+    table: "organization_tool_credentials",
+    column: "updated_by",
+    onDelete: "set null",
+    note: "The firm retains its key and attribution to the anonymized account. Deleting the user row clears the actor.",
+  },
+  {
     table: "account_audit_logs",
     column: "user_id",
     onDelete: "restrict",
@@ -289,6 +295,8 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["oauth_grant_revocations", "user_id", "cascade"],
       ["organization_groups", "created_by", "set null"],
       ["organization_group_members", "added_by", "set null"],
+      ["clause_versions", "body_updated_by", "set null"],
+      ["clauses", "body_updated_by", "set null"],
       ["organization_data_exports", "requested_by", "set null"],
       [
         "organization_professional_use_acceptances",

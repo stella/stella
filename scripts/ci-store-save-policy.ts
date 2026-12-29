@@ -4,9 +4,15 @@ import path from "node:path";
 
 import {
   completeInstallStoreKey,
+  installStoreArchive,
   parseGlobalStoreMode,
 } from "./ci-install-store";
 import { evaluate } from "./github-expression";
+import {
+  CI_INSTALL_ACTION,
+  CI_STORE_SAVE_ACTION,
+  isBunSetup,
+} from "./workflow-actions";
 import { flattenWorkflowSteps, workflowCiInstallFlags } from "./workflow-steps";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -135,7 +141,7 @@ const assertPinnedStoreRuntime = ({
 }: PinnedStoreRuntimeOptions) => {
   const setups = steps
     .slice(0, steps.indexOf(step))
-    .filter((entry) => String(entry["uses"]).startsWith("oven-sh/setup-bun@"));
+    .filter((entry) => isBunSetup(entry["uses"]));
   // Every setup pins a package.json runtime: the checkout's, or the copy the
   // trusted tooling fetch holds at workflow_sha for steps that run before the
   // checkout. The setup the store caller actually runs under is the
@@ -169,7 +175,10 @@ const isDynamicMatrix = (matrix: unknown) =>
       (axis) => typeof axis === "string" && axis.includes("needs."),
     ));
 
-/** Every declared platform/mode/ordered-flags key has exactly one writer. */
+/**
+ * Every declared platform/mode/ordered-flags key has exactly one writer, or
+ * none when its store is not archived.
+ */
 export const storeSaverCensus = ({
   workflows,
   root,
@@ -183,7 +192,12 @@ export const storeSaverCensus = ({
   const revision = manifest["packageManager"];
   const groups = new Map<
     string,
-    { scope: string; callers: string[]; savers: string[] }
+    {
+      scope: string;
+      archive: ReturnType<typeof installStoreArchive>;
+      callers: string[];
+      savers: string[];
+    }
   >();
   for (const [file, workflow] of Object.entries(workflows)) {
     if (!isRecord(workflow) || !isRecord(workflow["jobs"])) {
@@ -195,21 +209,11 @@ export const storeSaverCensus = ({
       }
       const steps = flattenWorkflowSteps(job["steps"]);
       for (const step of steps) {
-        if (
-          [
-            "$/.github/actions/ci-store-save",
-            "./.github/actions/ci-store-save",
-          ].includes(String(step["uses"]))
-        ) {
+        if (step["uses"] === CI_STORE_SAVE_ACTION) {
           assertMeasurementSave(file, step);
           continue;
         }
-        if (
-          ![
-            "$/.github/actions/ci-install",
-            "./.github/actions/ci-install",
-          ].includes(String(step["uses"]))
-        ) {
+        if (step["uses"] !== CI_INSTALL_ACTION) {
           continue;
         }
         const inputs = isRecord(step["with"]) ? step["with"] : {};
@@ -252,6 +256,7 @@ export const storeSaverCensus = ({
           if (group === undefined) {
             group = {
               scope: `${platform}/${arch}/${globalStoreMode} ${JSON.stringify(flags)}`,
+              archive: installStoreArchive({ flags, platform }),
               callers: [],
               savers: [],
             };

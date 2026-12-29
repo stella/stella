@@ -262,7 +262,9 @@ export const insertPreparedTimeEntry = async ({
   status,
   prepared,
   recordAuditEvent,
-}: InsertPreparedTimeEntryOptions): Promise<{ id: SafeId<"timeEntry"> }> => {
+}: InsertPreparedTimeEntryOptions): Promise<
+  Pick<typeof timeEntries.$inferSelect, "id" | "updatedAt">
+> => {
   const matter = await tx.query.workspaces.findFirst({
     where: {
       id: { eq: workspaceId },
@@ -298,7 +300,7 @@ export const insertPreparedTimeEntry = async ({
       source,
       status,
     })
-    .returning({ id: timeEntries.id });
+    .returning({ id: timeEntries.id, updatedAt: timeEntries.updatedAt });
 
   if (!entry) {
     return panic("time entry insert returned no row");
@@ -327,7 +329,7 @@ export const insertPreparedTimeEntry = async ({
     },
   });
 
-  return { id: entry.id };
+  return entry;
 };
 
 type InternalTimeEntryInput = Pick<
