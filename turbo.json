@@ -527,7 +527,8 @@
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/packages/typescript-config/**",
         "$TURBO_ROOT$/patches/**",
-        "$TURBO_ROOT$/types/**"
+        "$TURBO_ROOT$/types/**",
+        "$TURBO_ROOT$/bun.lock"
       ],
       "outputs": []
     },
