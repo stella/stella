@@ -216,7 +216,49 @@ test("glob references include removed matches and preserve exclusions", () => {
   }
 });
 
-test("every geometry spec opens registered visuals with loader modules", () => {
+test("CI plans exactly the specs the playground runner takes", () => {
+  const specDirectory = "apps/web/e2e/ui-playground";
+  const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
+  const testMatch = /^ {2}testMatch: "([^"]+)",$/mu.exec(
+    read("apps/web/e2e/playwright.ui-playground.config.ts"),
+  )?.[1];
+  const planned =
+    /all_specs=\$\(find apps\/web\/e2e\/ui-playground -maxdepth 1 -name '([^']+)'/u.exec(
+      read(".github/workflows/ci.yml"),
+    )?.[1];
+  if (testMatch === undefined || planned === undefined) {
+    throw new TypeError("the runner or the planner no longer lists its specs");
+  }
+  // Recursive on purpose: the runner also takes a spec from a subfolder, which
+  // the planner does not list.
+  const matching = (pattern: string) =>
+    [...new Bun.Glob(pattern).scanSync(path.join(ROOT, specDirectory))]
+      .map((file) => `${specDirectory}/${file}`)
+      .toSorted();
+  const { specs } = readPlaygroundInventory(ROOT);
+
+  expect(specs).toEqual(matching(testMatch));
+  expect(specs).toEqual(matching(planned));
+  expect(specs).toEqual(matching("**/*.spec.*"));
+  expect(specs).toContain(`${specDirectory}/control-sizes.visual.spec.ts`);
+});
+
+test("a change to a playground module selects its screenshot spec too", () => {
+  const { root, spec, write } = createSelectionFixture();
+  const visual = "apps/web/e2e/ui-playground/fixture.visual.spec.ts";
+  try {
+    write("apps/web/src/routes/dev/fixture.ts", "export {};\n");
+    write(visual, 'const url = "/dev?visual=fixture";\n');
+    expect(
+      selectGeometrySpecs(["apps/web/src/routes/dev/fixture.ts"], root),
+    ).toEqual([spec, visual]);
+    expect(selectGeometrySpecs([visual], root)).toEqual([visual]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("every playground spec opens registered visuals with loader modules", () => {
   const inventory = readPlaygroundInventory(ROOT);
   expect(inventory.specs.length).toBeGreaterThan(0);
   expect(inventory.complete).toBe(true);
