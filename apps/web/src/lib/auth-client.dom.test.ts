@@ -151,21 +151,29 @@ describe("auth session listing", () => {
   });
 });
 
+/** Lets every answer that is already on its way reach the caller. */
+const settleMicrotasks = async () => {
+  for (let turn = 0; turn < 50; turn += 1) {
+    await Promise.resolve();
+  }
+};
+
 describe("a refused signed OAuth request", () => {
   const signIn = async () =>
     await authClient.signIn.social({ provider: "google" });
 
   beforeEach(() => {
-    browserStorage("session")?.clear();
+    jest.useFakeTimers();
     window.location.hash = getOauthHashFragment("client_id=client-1&sig=abc");
   });
 
   afterEach(() => {
+    restoreRealTimers();
+    browserStorage("session")?.clear();
     window.location.hash = "";
   });
 
   test("reaches the caller when the browser keeps the page", async () => {
-    jest.useFakeTimers();
     const replaced = Promise.withResolvers<undefined>();
     const replace = spyOn(window.location, "replace").mockImplementation(() =>
       replaced.resolve(undefined),
@@ -177,14 +185,13 @@ describe("a refused signed OAuth request", () => {
       });
       await replaced.promise;
       jest.advanceTimersByTime(OAUTH_RESTART_SETTLE_MS - 1);
-      await Promise.resolve();
+      await settleMicrotasks();
       expect(settled).toBe(false);
       jest.advanceTimersByTime(1);
       expect((await call).error?.status).toBe(400);
       expect(replace).toHaveBeenCalledTimes(1);
     } finally {
       replace.mockRestore();
-      restoreRealTimers();
     }
   });
 
