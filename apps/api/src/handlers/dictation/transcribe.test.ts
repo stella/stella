@@ -75,6 +75,7 @@ const fixture = (
     MAX_TRANSCRIPTION_AUDIO_SECONDS * 1000,
   ),
   deployment: ReturnType<Dependencies["deployment"]> = OPENROUTER_ONLY,
+  refusals: (number | "model_not_found" | "empty")[] = [],
 ) => {
   const context: DictationContext = {
     ...createTestHandlerContext<
@@ -144,6 +145,16 @@ const fixture = (
             body: typeof init.body === "string" ? JSON.parse(init.body) : null,
             key: new Headers(init.headers).get("authorization"),
           });
+          const code = refusals.shift();
+          if (code === "empty") {
+            return new Response(null, { status: 404 });
+          }
+          if (code !== undefined) {
+            return Response.json(
+              { error: { code, message: TEXT } },
+              { status: code === "model_not_found" ? 404 : code },
+            );
+          }
           return Response.json({
             text: TEXT,
             language: "cs",
@@ -813,6 +824,73 @@ describe("dictation operation request matrix", () => {
     );
     expect(f.settlements.at(0)?.caller.transcriptionEndpoint).toBe("eu");
   });
+
+  test("a missing regional default tries one more local zero-retention model and settles only its result", async () => {
+    const f = fixture(1234, 1234, OPENROUTER_ONLY, ["model_not_found"]);
+    const result = await executeDictation(
+      { ...f.context, body: { file: f.context.body.file } },
+      f.dependencies,
+    );
+    expect(result.isOk()).toBe(true);
+    const next = "mistralai/voxtral-mini-transcribe-3-0";
+    expect(f.requests.map(({ url }) => new URL(url).hostname)).toEqual([
+      "eu.openrouter.ai",
+      "eu.openrouter.ai",
+    ]);
+    expect(f.requests.at(1)?.body).toMatchObject({
+      model: next,
+      provider: { zdr: true, data_collection: "deny" },
+    });
+    expect(f.counts().preflights).toBe(2);
+    expect(f.settlements).toHaveLength(1);
+    expect(f.settlements.at(0)?.result.modelId).toBe(next);
+  });
+
+  test.each([404, "empty"] as const)(
+    "a provider 404 (%s) also tries the next default",
+    async (code) => {
+      const f = fixture(1234, 1234, OPENROUTER_ONLY, [code]);
+      const result = await executeDictation(
+        { ...f.context, body: { file: f.context.body.file } },
+        f.dependencies,
+      );
+      expect(result.isOk()).toBe(true);
+      expect(f.requests).toHaveLength(2);
+      expect(f.settlements).toHaveLength(1);
+    },
+  );
+
+  test("a regional fallback stops at two refusals and never substitutes an explicit choice", async () => {
+    for (const named of [false, true]) {
+      const f = fixture(1234, 1234, OPENROUTER_ONLY, [
+        "model_not_found",
+        "model_not_found",
+      ]);
+      const result = await executeDictation(
+        {
+          ...f.context,
+          body: { ...f.context.body, modelId: named ? MODEL : undefined },
+        },
+        f.dependencies,
+      );
+      expect(result.isErr()).toBe(true);
+      expect(f.requests).toHaveLength(named ? 1 : 2);
+      expect(f.settlements).toHaveLength(0);
+    }
+  });
+
+  test.each([400, 401, 402, 403, 413, 422, 429, 500, 502, 503])(
+    "HTTP %s does not change models",
+    async (status) => {
+      const f = fixture(1234, 1234, OPENROUTER_ONLY, [status]);
+      const result = await executeDictation(
+        { ...f.context, body: { ...f.context.body, modelId: undefined } },
+        f.dependencies,
+      );
+      expect(result.isErr()).toBe(true);
+      expect(f.requests).toHaveLength(1);
+    },
+  );
 
   test("a request naming no model is sent to the region's default and settled under it", async () => {
     const f = fixture();
