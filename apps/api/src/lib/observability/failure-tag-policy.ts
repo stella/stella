@@ -677,6 +677,7 @@ export const TAGGED_FAILURE_REASON = {
   StaleCorrespondenceAttachmentError: "tagged_failure",
   StandalonePublisherProbeDeferred: "tagged_failure",
   StartRuntimeError: "tagged_failure",
+  StarterSkillCapacityBusy: "tagged_failure",
   StatuteSlugPageError: "tagged_failure",
   StellaToolsError: "tagged_failure",
   StoreUnavailableError: "tagged_failure",
