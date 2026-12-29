@@ -925,12 +925,12 @@ if (!databaseUrl || !runPostgres) {
         return row.id;
       };
       await dropNumberIndex();
-      await withRepairSession(async ({ connection }) => {
-        await connection.execute(
-          "DROP INDEX IF EXISTS public.invoices_client_number_uidx",
-        );
-      });
       try {
+        await withRepairSession(async ({ connection }) => {
+          await connection.execute(
+            "DROP INDEX IF EXISTS public.invoices_client_number_uidx",
+          );
+        });
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
           const sessions = [openClient().db, openClient().db] as const;
           const issueAtOnce = async (

@@ -19,37 +19,72 @@ const SETTLES = "lib/billing/invoice-payments.ts";
 /** Declares the lifecycles; it moves no row. */
 const DECLARES = "lib/db/transition-specs.ts";
 
-/** `TRANSITIONS.invoices`, by member or by destructuring, under any name. */
-const namesInvoiceLifecycle = (node: Node): boolean => {
-  if (node.type === "MemberExpression") {
-    const key = node.property;
-    return (
-      node.object.type === "Identifier" &&
-      node.object.name.endsWith("TRANSITIONS") &&
-      ((key.type === "Identifier" && key.name === "invoices") ||
-        (key.type === "Literal" && key.value === "invoices"))
-    );
+const DECLARING_MODULE = /(?:^|\/)transition-specs$/u;
+
+/** `list.timeEntries` names another lifecycle; every other use may be invoices. */
+const namesAnotherLifecycle = (
+  node: Node,
+  parent: Node | undefined,
+): boolean => {
+  if (parent?.type !== "MemberExpression" || parent.object !== node) {
+    return false;
+  }
+  const key = parent.property;
+  if (key.type === "Literal") {
+    return typeof key.value === "string" && key.value !== "invoices";
   }
   return (
-    node.type === "VariableDeclarator" &&
-    node.id.type === "ObjectPattern" &&
-    node.init?.type === "Identifier" &&
-    node.init.name.endsWith("TRANSITIONS") &&
-    node.id.properties.some(
-      (property) =>
-        property.type === "Property" &&
-        property.key.type === "Identifier" &&
-        property.key.name === "invoices",
-    )
+    !parent.computed && key.type === "Identifier" && key.name !== "invoices"
   );
 };
 
+/**
+ * Uses of the list of lifecycles that can move an invoice. The list is followed
+ * by its import, under any name; handing it on whole counts as a use.
+ */
 const countMoves = (file: string, source: string) => {
+  const { program } = parseSource(file, source);
+  const lists = new Set<string>();
   let moves = 0;
-  walk(parseSource(file, source).program, (node) => {
-    if (namesInvoiceLifecycle(node)) {
+  walk(program, (node) => {
+    if (
+      node.type === "ImportDeclaration" &&
+      DECLARING_MODULE.test(node.source.value)
+    ) {
+      for (const specifier of node.specifiers) {
+        if (specifier.type !== "ImportSpecifier") {
+          moves += 1;
+        } else if (
+          specifier.imported.type === "Identifier" &&
+          specifier.imported.name === "TRANSITIONS"
+        ) {
+          lists.add(specifier.local.name);
+        }
+      }
+    }
+    if (
+      (node.type === "ExportNamedDeclaration" ||
+        node.type === "ExportAllDeclaration" ||
+        node.type === "ImportExpression") &&
+      node.source?.type === "Literal" &&
+      typeof node.source.value === "string" &&
+      DECLARING_MODULE.test(node.source.value)
+    ) {
       moves += 1;
     }
+  });
+  walk(program, (node, ancestors) => {
+    if (node.type === "ImportDeclaration" || node.type === "TSTypeQuery") {
+      return "skip-children";
+    }
+    if (
+      node.type === "Identifier" &&
+      lists.has(node.name) &&
+      !namesAnotherLifecycle(node, ancestors.at(-1))
+    ) {
+      moves += 1;
+    }
+    return undefined;
   });
   return moves;
 };
@@ -80,11 +115,7 @@ describe("one place issues an invoice", () => {
         continue;
       }
       const source = await readSource(file);
-      if (
-        source.includes("TRANSITIONS") &&
-        source.includes("invoices") &&
-        countMoves(file, source) > 0
-      ) {
+      if (source.includes("transition-specs") && countMoves(file, source) > 0) {
         movers.push(file);
       }
     }
@@ -104,13 +135,31 @@ describe("one place issues an invoice", () => {
     }
   });
 
+  const FROM = 'from "@/api/lib/db/transition-specs";';
+
   test.each([
-    "const spec = DATABASE_TRANSITIONS.invoices;",
-    'const spec = TRANSITIONS["invoices"];',
-    "const { invoices: spec } = DATABASE_TRANSITIONS;",
+    `import { TRANSITIONS } ${FROM} const spec = TRANSITIONS.invoices;`,
+    `import { TRANSITIONS } ${FROM} const spec = TRANSITIONS["invoices"];`,
+    `import { TRANSITIONS } ${FROM} const spec = TRANSITIONS[table];`,
+    `import { TRANSITIONS } ${FROM} const { invoices: spec } = TRANSITIONS;`,
+    `import { TRANSITIONS } ${FROM} const all = TRANSITIONS; move(all.invoices);`,
+    `import { TRANSITIONS as lifecycle } ${FROM} const spec = lifecycle.invoices;`,
+    `import * as specs ${FROM} const spec = specs.TRANSITIONS.invoices;`,
+    'const specs = await import("@/api/lib/db/transition-specs");',
+    `export { TRANSITIONS } ${FROM}`,
+    `export * ${FROM}`,
   ])("sees a new move written as %s", (source) => {
     expect(
       countMoves("sample.ts", source) || panic("The scan missed a move"),
     ).toBe(1);
+  });
+
+  test("a move of something else is none of an invoice", () => {
+    expect(
+      countMoves(
+        "sample.ts",
+        `import { TRANSITIONS } ${FROM} const spec = TRANSITIONS.timeEntries; type All = typeof TRANSITIONS;`,
+      ),
+    ).toBe(0);
   });
 });
