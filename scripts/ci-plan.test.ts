@@ -2980,6 +2980,8 @@ test("every file the Windows script job runs selects it", () => {
   for (const file of [
     ...files,
     ...files.map((name) => name.replace(".test.ts", ".ts")),
+    "scripts/desktop-starts/assets.py",
+    "scripts/retry.sh",
   ]) {
     expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
       "true",

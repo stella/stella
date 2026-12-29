@@ -7031,6 +7031,15 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/test-windows-scripts.ps1
 
+      # A release reads the public desktop feed on Windows before it uploads.
+      # The same call here, without a credential, shows that it still starts.
+      - name: Read the served desktop version as a release does
+        if: ${{ !cancelled() && github.repository == 'stella/stella' && (steps.checkout.outcome == 'success' || steps.checkout-retry.outcome == 'success') }}
+        timeout-minutes: 5
+        env:
+          CHANNEL: prod
+        run: python3 scripts/desktop-starts/assets.py served
+
       - *merge_group_cancel
 
   scan-engine-wasm-drift:

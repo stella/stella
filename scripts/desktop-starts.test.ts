@@ -359,3 +359,84 @@ test("the release alert names the platform, version and continuation command", (
     "detail=Desktop starts failed on macOS v1.2.4. Continue with bash scripts/desktop-starts/recover.sh continue 42",
   );
 });
+
+const python = (code: string, ...args: string[]) =>
+  Bun.spawnSync(["python3", "-c", code, ...args]);
+
+// Windows resolves a bare program name in System32 before PATH and finds the
+// WSL launcher there, so no script may start bash by its name alone.
+const BARE_BASH = `
+import ast, re, sys
+bare = re.compile(r"(ba)?sh(\\.exe)?(\\s|$)")
+for name in sys.argv[1:]:
+    lines = set()
+    for node in ast.walk(ast.parse(open(name).read())):
+        if isinstance(node, (ast.List, ast.Tuple)):
+            first = node.elts[:1]
+        elif isinstance(node, ast.Call):
+            first = node.args[:1]
+        else:
+            continue
+        for item in first:
+            if isinstance(item, ast.Constant) and isinstance(item.value, str) and bare.match(item.value):
+                if isinstance(node, ast.Call) and not re.search("run|call|check_output|Popen|system", ast.unparse(node.func)):
+                    continue
+                lines.add(item.lineno)
+    for line in sorted(lines):
+        print(f"{name}:{line}")
+`;
+
+test("no desktop start script runs bash by its bare name", () => {
+  const { cwd } = fixture();
+  const bad = path.join(cwd, "bad.py");
+  writeFileSync(
+    bad,
+    [
+      "import shutil, subprocess",
+      'subprocess.run(["bash", "retry.sh"])',
+      'command = ("bash.exe", "retry.sh")',
+      'subprocess.check_output("bash retry.sh", shell=True)',
+      'shutil.which("bash")',
+      'subprocess.run(["bashful"])',
+    ].join("\n"),
+  );
+  expect(python(BARE_BASH, bad).stdout.toString().trim().split("\n")).toEqual([
+    `${bad}:2`,
+    `${bad}:3`,
+    `${bad}:4`,
+  ]);
+  const scripts = [
+    ...new Bun.Glob("*.py").scanSync({
+      cwd: path.join(import.meta.dir, "desktop-starts"),
+      absolute: true,
+    }),
+  ];
+  expect(scripts.length).toBeGreaterThan(1);
+  const checked = python(BARE_BASH, ...scripts);
+  expect(checked.exitCode, checked.stderr.toString()).toBe(0);
+  expect(checked.stdout.toString()).toBe("");
+});
+
+test("the bash Windows brings is passed over, and is no fallback", () => {
+  const { cwd, run } = fixture();
+  const brought = ["System32", "WindowsApps"].map((name) => {
+    const directory = path.join(cwd, name);
+    mkdirSync(directory);
+    writeFileSync(path.join(directory, "bash"), "#!/bin/sh\nexit 1\n", {
+      mode: 0o755,
+    });
+    return directory;
+  });
+  const python3 = Bun.which("python3") ?? "python3";
+  const served = (PATH: string) =>
+    run([python3, "desktop-starts/assets.py", "served"], { PATH });
+  const found = served([...brought, process.env["PATH"]].join(path.delimiter));
+  expect(found.exitCode, found.stderr.toString()).toBe(0);
+  expect(found.stdout.toString().trim()).toBe("1.2.3");
+
+  const missing = served(brought.join(path.delimiter));
+  expect(missing.exitCode).not.toBe(0);
+  expect(missing.stderr.toString()).toContain(
+    "No bash on PATH besides the one Windows brings",
+  );
+});
