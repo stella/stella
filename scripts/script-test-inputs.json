@@ -372,6 +372,7 @@
     "scripts/generate-mobile-ui-theme.test.ts": ["**"],
     "scripts/generate-npm-release-jobs.test.ts": ["**"],
     "scripts/generate-playwright-devices.test.ts": ["**"],
+    "scripts/generate-shield-wordmarks.test.ts": ["**"],
     "scripts/generate-tailwind-classes.test.ts": ["**"],
     "scripts/generated-artifacts.test.ts": ["**"],
     "scripts/generated-conflicts-workflows.test.ts": ["**"],
