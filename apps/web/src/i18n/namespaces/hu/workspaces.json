@@ -124,6 +124,7 @@
     "paymentDueDate": "Fizetési határidő",
     "paymentMeansCode": "Fizetési mód kódja",
     "paymentReference": "Közlemény",
+    "precedingInvoice": "Korábbi számla",
     "prepaidAmount": "Előlegként fizetve",
     "quantity": "Mennyiség és egység",
     "quantityWithUnit": "{quantity} {unit}",

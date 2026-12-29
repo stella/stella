@@ -124,6 +124,7 @@
     "paymentDueDate": "Termin płatności",
     "paymentMeansCode": "Kod formy płatności",
     "paymentReference": "Tytuł płatności",
+    "precedingInvoice": "Poprzednia faktura",
     "prepaidAmount": "Zapłacono zaliczką",
     "quantity": "Ilość i jednostka",
     "quantityWithUnit": "{quantity} {unit}",

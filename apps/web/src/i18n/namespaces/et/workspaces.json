@@ -124,6 +124,7 @@
     "paymentDueDate": "Maksetähtaeg",
     "paymentMeansCode": "Makseviisi kood",
     "paymentReference": "Viitenumber",
+    "precedingInvoice": "Eelnev arve",
     "prepaidAmount": "Ettemakstud",
     "quantity": "Kogus ja ühik",
     "quantityWithUnit": "{quantity} {unit}",
