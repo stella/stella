@@ -21,6 +21,11 @@ const CHANGED_EVENT = "dictation-preview-changed";
 const SNAPSHOT_GLOBAL = "__dictationPreviewSnapshot";
 
 type Snapshot = {
+  floating?: boolean;
+  id?: number;
+  paused?: boolean;
+  icon?: string;
+  noSoundDevice?: string;
   stage: PreviewStage;
   text: string;
   anchor: "top" | "bottom";
@@ -37,6 +42,10 @@ const HIDDEN: Snapshot = { stage: "hidden", text: "", anchor: "top" };
 /** The snapshot as the native side answers it: every field set. */
 const answered = (snapshot: Snapshot) => ({
   finishKey: null,
+  floating: false,
+  paused: false,
+  icon: null,
+  id: null,
   noSoundDevice: null,
   cancel: "hidden",
   skipKey: "notTaken",
@@ -72,6 +81,8 @@ const openPanel = async (
       get_desktop_appearance: () => "system",
       get_desktop_language: () => data.language,
       set_desktop_language: () => null,
+      dictation_preview_control: () => null,
+      dictation_preview_drag: () => null,
       dictation_preview_get_snapshot: () => {
         const next: unknown = Reflect.get(globalThis, data.global);
         return next ?? data.initial;
@@ -364,4 +375,130 @@ test("under a taskbar icon the card sits on the bottom edge", async ({
     "data-overflowing",
     "false",
   );
+});
+
+const floating = {
+  anchor: "bottom",
+  stage: "locked",
+  text: "",
+  floating: true,
+  id: 17,
+} as const satisfies Snapshot;
+
+test("the floating bar keeps its place through speech, silence and private fields", async ({
+  page,
+}) => {
+  await openPanel(page, "light", { ...floating, stage: "listening" });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe(
+    "none",
+  );
+  const rest = await bar.boundingBox();
+  await answer(page, {
+    ...floating,
+    text: `${"The parties agree. ".repeat(30)}By Friday.`,
+  });
+  const words = page.locator(".dictation-preview-text");
+  await expect(words).toBeVisible();
+  expect(await bar.boundingBox()).toEqual(rest);
+  expect(
+    await words.evaluate((box) => {
+      const range = document.createRange();
+      range.selectNodeContents(box);
+      const last = [...range.getClientRects()].at(-1);
+      const rect = box.getBoundingClientRect();
+      return (
+        rect.height === 54 &&
+        last !== undefined &&
+        last.top >= rect.top &&
+        last.bottom <= rect.bottom + 1
+      );
+    }),
+  ).toBe(true);
+  await answer(page, { ...floating, noSoundDevice: "AirPods Max" });
+  await expect(bar).toContainText("AirPods Max");
+  expect((await bar.boundingBox())?.y).toBe(rest?.y);
+  await expect(
+    bar.locator('[data-slot="dictation-wave"] span').first(),
+  ).toHaveCSS("height", "3px");
+  await answer(page, {
+    ...floating,
+    stage: "hidden",
+    text: "private",
+    cancel: "pressAgain",
+  });
+  await expect(page.getByText(/Press Esc again/u)).toBeVisible();
+  await expect(page.getByText("private")).toHaveCount(0);
+});
+
+test("only hands-free hover exposes controls, and a double click sends one discard", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", floating);
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  await expect(page.getByRole("button")).toHaveCount(0);
+  await bar.hover();
+  const button = (action: string) =>
+    page.getByRole("button", {
+      name: messageIn("en", `dictation.preview.${action}`),
+      exact: true,
+    });
+  await button("pause").hover();
+  await expect(page.getByRole("tooltip")).toHaveText(
+    messageIn("en", "dictation.preview.pause"),
+  );
+  await button("pause").click();
+  await answer(page, { ...floating, paused: true });
+  await button("resume").click();
+  await answer(page, floating);
+  await button("discard").dblclick();
+  await answer(page, { ...floating, cancel: "pressAgain" });
+  await expect(page.getByText("Press again to discard")).toBeVisible();
+  await button("finish").click();
+  expect(
+    (await tauriInvocations(page))
+      .filter(
+        ({ command }) =>
+          command.startsWith("dictation_preview_") &&
+          command !== "dictation_preview_get_snapshot",
+      )
+      .map(({ args }) => args),
+  ).toEqual(
+    ["pause", "resume", "discard", "finish"].map((action) => ({
+      id: floating.id,
+      action,
+    })),
+  );
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+});
+
+test("dragging from the waveform reports screen deltas and releases capture in RTL", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", floating, "ar");
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await bar.hover();
+  await expect(bar).toHaveCSS("direction", "rtl");
+  const wave = await bar.locator('[data-slot="dictation-wave"]').boundingBox();
+  if (!wave) {
+    throw new TypeError("Expected the microphone waveform");
+  }
+  await page.mouse.move(wave.x + 3, wave.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(wave.x + 15, wave.y - 8);
+  await page.mouse.up();
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page))
+        .filter(({ command }) => command === "dictation_preview_drag")
+        .map(({ args }) => args),
+    )
+    .toEqual([
+      { id: floating.id, dx: 12, dy: -11, end: false },
+      { id: floating.id, dx: 0, dy: 0, end: true },
+    ]);
 });

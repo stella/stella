@@ -1,0 +1,160 @@
+.dictation-preview-window[data-floating] {
+  --bar-surface: #0c0c0e;
+  --bar-text: #f2f2f3;
+  --bar-finish: #ff6961;
+  --bar-silent: #77777c;
+  display: flex;
+  height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 16px 20px;
+  user-select: none;
+  color: var(--bar-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+[data-slot="dictation-capsule"],
+[data-slot="dictation-speech"] {
+  max-width: 100%;
+  background: var(--bar-surface);
+  box-shadow:
+    0 0 0 0.5px #ffffff2e,
+    0 6px 18px -4px #0007;
+}
+
+[data-slot="dictation-speech"] {
+  width: fit-content;
+  max-width: min(300px, 100%);
+  border-radius: 16px;
+  padding: 9px 14px;
+  font-weight: 450;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+[data-slot="dictation-speech"] .dictation-preview-text {
+  max-height: 54px;
+}
+
+[data-slot="dictation-capsule"] {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: none;
+  height: 44px;
+  padding-inline: 8px 15px;
+  border-radius: 22px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+[data-slot="dictation-capsule"][data-interactive="true"] {
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+[data-slot="dictation-capsule"]:active {
+  cursor: grabbing;
+}
+
+[data-slot="dictation-capsule"] > :first-child {
+  width: 30px;
+  height: 30px;
+}
+
+[data-slot="dictation-wave"] {
+  --amplitude: var(--voice-level, 0);
+  display: flex;
+  flex: none;
+  gap: 2px;
+  width: 44px;
+  align-items: center;
+}
+
+[data-slot="dictation-wave"] span {
+  width: 3px;
+  border-radius: 1.5px;
+  background: currentColor;
+  transition: height 80ms ease-out;
+}
+
+[data-slot="dictation-wave"] span:nth-child(1) {
+  color: #8f7f78;
+}
+[data-slot="dictation-wave"] span:nth-child(2) {
+  color: #b58d78;
+}
+[data-slot="dictation-wave"] span:nth-child(3) {
+  color: #c79a86;
+}
+[data-slot="dictation-wave"] span:nth-child(4) {
+  color: #a9a08f;
+}
+[data-slot="dictation-wave"] span:nth-child(5) {
+  color: #86a594;
+}
+[data-slot="dictation-wave"] span:nth-child(6) {
+  color: #7fa79f;
+}
+[data-slot="dictation-wave"] span:nth-child(7) {
+  color: #8a9cae;
+}
+[data-slot="dictation-wave"] span:nth-child(8) {
+  color: #9c93b0;
+}
+[data-slot="dictation-wave"] span:nth-child(9) {
+  color: #a98ba0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="dictation-wave"] {
+    --amplitude: 1;
+  }
+
+  [data-slot="dictation-wave"] span {
+    transition: none;
+  }
+}
+
+[data-slot="dictation-wave"][data-muted="true"] {
+  --amplitude: 0;
+}
+
+[data-slot="dictation-wave"][data-muted="true"] span {
+  background: var(--bar-silent);
+}
+
+[data-slot="dictation-no-sound"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="dictation-buttons"] {
+  display: none;
+  flex: none;
+  margin-inline: -4px -7px;
+}
+
+[data-slot="dictation-capsule"]:is(:hover, :focus-within)
+  [data-slot="dictation-buttons"] {
+  display: flex;
+}
+
+[data-slot="dictation-buttons"] button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 36px;
+}
+
+[data-slot="dictation-buttons"] button:last-child {
+  color: var(--bar-finish);
+}

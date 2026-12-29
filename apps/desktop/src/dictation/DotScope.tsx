@@ -21,7 +21,14 @@ import {
 } from "./dot-scope.logic";
 import type { DotScopePhase, DotScopeState } from "./dot-scope.logic";
 
+type CapsuleProps = {
+  variant: "capsule";
+  muted: boolean;
+  wave: RefObject<HTMLDivElement | null>;
+};
+
 type DotScopeProps = {
+  variant?: "matrix";
   readonly phase: DotScopePhase;
   /** Mutable ref carrying the latest microphone loudness in dBFS. */
   readonly loudnessRef: RefObject<number>;
@@ -117,7 +124,32 @@ const drawDotScope = (
  * cool sweep while finishing, and settles into a static braided dot field when
  * reduced motion is requested.
  */
-export const DotScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
+export const DotScope = (props: DotScopeProps | CapsuleProps) => {
+  if (props.variant === "capsule") {
+    return <Capsule {...props} />;
+  }
+  return <DotMatrix {...props} />;
+};
+
+const Capsule = ({ muted, wave }: CapsuleProps) => (
+  <div
+    aria-hidden="true"
+    data-slot="dictation-wave"
+    data-muted={muted}
+    ref={wave}
+  >
+    {CAPSULE_HEIGHTS.map((height) => (
+      <span
+        key={height}
+        style={{ height: `calc(3px + ${height - 3}px * var(--amplitude))` }}
+      />
+    ))}
+  </div>
+);
+
+const CAPSULE_HEIGHTS = [5, 11, 17, 9, 21, 14, 18, 8, 4] as const;
+
+const DotMatrix = ({ phase, loudnessRef, className }: DotScopeProps) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<DotScopeState | null>(null);
   const reduceMotion = usePrefersReducedMotion();

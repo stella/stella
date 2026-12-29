@@ -17,8 +17,13 @@ import {
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import { DictationBubble } from "./DictationBubble";
-import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
+import {
+  DEFAULT_DOT_SCOPE_CONFIG,
+  DOT_SCOPE_PHASES,
+  SILENT_DBFS,
+} from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
+import { FloatingDictationBar } from "./FloatingDictationBar";
 import { isShownStage, STAGE_LABELS } from "./preview-stages";
 import type { PreviewStage } from "./preview-stages";
 
@@ -45,7 +50,11 @@ const SKIP_KEYS = {
 
 type SkipKey = keyof typeof SKIP_KEYS;
 
-type PreviewSnapshot = {
+export type PreviewSnapshot = {
+  id: number | null;
+  floating: boolean;
+  paused: boolean;
+  icon: string | null;
   stage: PreviewStage;
   text: string;
   anchor: PreviewAnchor;
@@ -59,6 +68,10 @@ type PreviewSnapshot = {
 };
 
 const HIDDEN: PreviewSnapshot = {
+  id: null,
+  floating: true,
+  paused: false,
+  icon: null,
   stage: "hidden",
   text: "",
   anchor: "top",
@@ -80,6 +93,14 @@ const isSkipKey = (value: unknown): value is SkipKey =>
 const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   typeof value === "object" &&
   value !== null &&
+  "id" in value &&
+  (value.id === null || Number.isSafeInteger(value.id)) &&
+  "floating" in value &&
+  typeof value.floating === "boolean" &&
+  "paused" in value &&
+  typeof value.paused === "boolean" &&
+  "icon" in value &&
+  (value.icon === null || typeof value.icon === "string") &&
   "stage" in value &&
   isPreviewStage(value.stage) &&
   "text" in value &&
@@ -133,16 +154,19 @@ const STAGE_SHOWS_WITHOUT_TEXT = {
 
 const isPreviewVisible = ({
   cancel,
+  floating,
   noSoundDevice,
   stage,
   text,
 }: PreviewSnapshot): boolean =>
   cancel === CANCEL_PROMPTS.pressAgain ||
   noSoundDevice !== null ||
+  (floating && stage !== "hidden") ||
   STAGE_SHOWS_WITHOUT_TEXT[stage] ||
   (stage !== "hidden" && text !== "");
 
 const acceptsPreviewLevel = (snapshot: PreviewSnapshot): boolean =>
+  !snapshot.paused &&
   isPreviewVisible(snapshot) &&
   (snapshot.stage === "listening" || snapshot.stage === "locked");
 
@@ -159,26 +183,41 @@ const reportPreviewFailure = (
   });
 };
 
-/**
- * The running transcript under the status icon while the speaker holds the
- * dictation key, or while a hands-free dictation runs, with how to finish
- * it; then that the text is cleaned up, with how to skip that where Escape is
- * taken for it. It only shows: the native side keeps the window from taking
- * focus or clicks, places it, and hides it once the dictation ends.
- */
+const control = (
+  id: number,
+  action: "pause" | "resume" | "discard" | "finish",
+) => {
+  invoke("dictation_preview_control", { id, action }).catch(
+    (error: unknown) => {
+      reportPreviewFailure("invokeFailed", error);
+    },
+  );
+};
+
+type Drag = { id: number; dx: number; dy: number; end: boolean };
+
+const drag = (movement: Drag) => {
+  invoke("dictation_preview_drag", movement).catch((error: unknown) => {
+    reportPreviewFailure("invokeFailed", error);
+  });
+};
+
 const DictationPreviewApp = () => {
   const t = useTranslations("dictation.preview");
   const tStage = useTranslations();
   const [snapshot, setSnapshot] = useState<PreviewSnapshot>(HIDDEN);
   const loudnessRef = useRef(SILENT_DBFS);
+  const wave = useRef<HTMLDivElement>(null);
 
   useMountEffect(() => {
     let disposed = false;
+    let newest = 0;
     const refresh = async () => {
+      const request = ++newest;
       const result = await Result.tryPromise(async () =>
         invoke<unknown>("dictation_preview_get_snapshot"),
       );
-      if (disposed) {
+      if (disposed || request !== newest) {
         return;
       }
       if (Result.isError(result)) {
@@ -213,6 +252,12 @@ const DictationPreviewApp = () => {
       handler: ({ payload }) => {
         if (isPreviewLevel(payload)) {
           loudnessRef.current = payload.loudness;
+          const floor = DEFAULT_DOT_SCOPE_CONFIG.noiseFloor;
+          const level = Math.min(
+            1,
+            Math.max(0, (payload.loudness - floor) / 40),
+          );
+          wave.current?.style.setProperty("--voice-level", String(level));
         }
       },
       onError: (rejection) => {
@@ -241,6 +286,25 @@ const DictationPreviewApp = () => {
   const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
   // A cancel to confirm shows even beside a password field.
   const visible = isPreviewVisible(snapshot);
+  if (snapshot.floating) {
+    return (
+      <main
+        className="dictation-preview-window"
+        data-floating=""
+        aria-live="polite"
+      >
+        {visible ? (
+          <FloatingDictationBar
+            key={snapshot.id}
+            snapshot={snapshot}
+            wave={wave}
+            control={control}
+            drag={drag}
+          />
+        ) : null}
+      </main>
+    );
+  }
   return (
     <main
       className="dictation-preview-window flex h-dvh justify-center p-2"
@@ -304,7 +368,7 @@ const DictationPreviewApp = () => {
               data-overflowing={overflowing}
               ref={setTextBox}
             >
-              <p>{snapshot.text}</p>
+              <p>{stage === "hidden" ? "" : snapshot.text}</p>
             </div>
           </DictationBubble>
         ) : null}
