@@ -24,6 +24,7 @@ import type {
 import {
   activeSettingsEntry,
   findSettings,
+  MOST_ANSWERS_TO_A_WORD,
   settingsNavGroups,
 } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
 import type { SettingsNavAccess } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
@@ -120,8 +121,6 @@ const search = (
     query,
     translate: translator(messages),
   });
-
-const MOST_ANSWERS_TO_A_WORD = 5;
 
 const LANGS = path.resolve(import.meta.dir, "../../../../i18n/langs");
 
@@ -276,6 +275,41 @@ describe("the settings search", () => {
     ] as const) {
       expect(search(query).filter(({ id }) => id === address)).toHaveLength(1);
     }
+  });
+
+  test("whole title words lead and useful aliases fill the remaining places", () => {
+    const labels = (query: string) => search(query).map(({ label }) => label);
+    const providers = en.organization.aiConfig.providersPanel;
+    expect(labels("Chat").at(0)).toBe(en.settings.account.chatNotifications);
+    expect(labels("Chat")).toContain(en.settings.account.documentsAndChat);
+    expect(labels("Chat").length).toBeLessThanOrEqual(MOST_ANSWERS_TO_A_WORD);
+    expect(labels("vat")).toEqual([
+      en.billing.vatRates.title,
+      en.billing.sellerProfiles.title,
+    ]);
+    expect(labels("ChatGPT")).toContain(providers);
+    expect(labels("ChatG")).toContain(providers);
+
+    const services = en.settings.organization.aiPage.services;
+    const translate = translator(en);
+    const serviceLabels = (query: string) =>
+      findSettings({
+        groups: settingsNavGroups(ALL_OPEN),
+        query,
+        translate: (key) =>
+          key === "workspaces.overview.activity.targets.translation"
+            ? "Translate documents"
+            : translate(key),
+      }).map(({ label }) => label);
+    const documents = serviceLabels("Documents");
+    expect(documents).toHaveLength(MOST_ANSWERS_TO_A_WORD);
+    expect(documents).toContain(services);
+    expect(documents).not.toContain(en.common.letterhead.name);
+    expect(
+      documents.indexOf(en.settings.account.documentsAndChat),
+    ).toBeLessThan(documents.indexOf(services));
+    expect(serviceLabels("Translate documents")).toContain(services);
+    expect(serviceLabels("Translate")).toContain(services);
   });
 
   test("finds a setting by a word of it, inside its page", () => {
@@ -501,6 +535,65 @@ describe("the settings search", () => {
       }
     }
   });
+  test.each([
+    ["الذكاء", "الذكاء الاصطناعي"],
+    ["قانوني", "ملف قانوني"],
+  ])(
+    "literal Arabic title words come before attached forms of %s",
+    async (query, title) => {
+      const messages = await messagesOf("ar");
+      expect(search(query, { messages }).at(0)?.label).toBe(title);
+    },
+  );
+
+  test("Arabic settings words remain searchable without attached particles", async () => {
+    const messages = await messagesOf("ar");
+    const missed: string[] = [];
+    for (const { id, label } of search("", { messages })) {
+      for (const word of label.match(/\p{Script=Arabic}+/gu) ?? []) {
+        const noun = /^[وف]?(?:[بك]?ال|لل)(.{2,})$/u.exec(word)?.[1];
+        if (noun === undefined) {
+          continue;
+        }
+        for (const term of [noun, `ال${noun}`]) {
+          if (!search(term, { messages }).some((answer) => answer.id === id)) {
+            missed.push(`${term} -> ${label}`);
+          }
+        }
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+
+  test("the billing preview accepts a whole Arabic word after a particle", async () => {
+    const messages = await messagesOf("ar");
+    const translate = translator(messages);
+    const id = "/settings/account/profile common.timeBilling";
+    const billing = "الفوترة";
+    expect(search(billing, { messages }).map((answer) => answer.id)).toContain(
+      id,
+    );
+    for (const prefix of ["و", "ف", "ب", "ل", "ك", "ال", "وبال", "فلل"]) {
+      const answers = findSettings({
+        groups: settingsNavGroups(ALL_OPEN),
+        query: "فوترة",
+        translate: (key) =>
+          key === "common.timeBilling"
+            ? `الوقت ${prefix}فوترة`
+            : translate(key),
+      });
+      expect(answers.map((answer) => answer.id)).toContain(id);
+    }
+    for (const [query, catalog] of [
+      ["فوتر", messages],
+      ["faktura", cs],
+    ] as const) {
+      expect(
+        search(query, { messages: catalog }).map((answer) => answer.id),
+      ).not.toContain(id);
+    }
+  });
+
   test("only offered previews appear in Profile search, including compound names", () => {
     const id = "/settings/account/profile common.timeBilling";
     for (const query of ["time billing", "time-billing", "time&billing"]) {
