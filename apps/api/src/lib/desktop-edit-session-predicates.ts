@@ -6,6 +6,25 @@ import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 
+type EditDocument = {
+  entityId: SafeId<"entity"> | null;
+  baseVersionId: SafeId<"entityVersion"> | null;
+};
+
+/**
+ * The edit with its document, or undefined for a draft that outlived it: only
+ * the recovery of drafts may treat such a one as an edit.
+ */
+export const editOnDocument = <TEdit extends EditDocument>(
+  edit: TEdit | undefined,
+) => {
+  if (!edit?.entityId || !edit.baseVersionId) {
+    return undefined;
+  }
+  const { entityId, baseVersionId } = edit;
+  return { ...edit, entityId, baseVersionId };
+};
+
 /** Only opted-in DOCX drafts survive expiry. A renewed session rotates its token. */
 export const recoverableDocxDraft = () =>
   and(

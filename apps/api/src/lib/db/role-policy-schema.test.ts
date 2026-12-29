@@ -63,6 +63,23 @@ describe("schema policies match the migrated policy census", () => {
     expect(declaredPolicyKeys().size).toBe(policyCensus.length);
   });
 
+  test("a restrictive policy cannot become permissive with the same name", () => {
+    const policy = policyCensus.find(
+      (row) => row.policy === "agent_skill_private_membership",
+    );
+    if (!policy) {
+      throw new Error("Missing membership policy");
+    }
+    expect(policy.permissive).toBe("RESTRICTIVE");
+    const widened = { ...policy, permissive: "PERMISSIVE" };
+    expect(
+      policyDrift(new Set([policyKey(policy)]), new Set([policyKey(widened)])),
+    ).toEqual({
+      schemaOnly: [policyKey(policy)],
+      migrationOnly: [policyKey(widened)],
+    });
+  });
+
   test("a policy held by one side only is reported", () => {
     const [first, ...rest] = policyCensus;
     if (first === undefined) {

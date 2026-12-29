@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_SN",
   "key": "pl-sn",
-  "parserVersion": 44,
+  "parserVersion": 47,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Court PDF text follows what the page shows. Stored decisions wait for the enrolment wave."
+    "reason": "Darkline 1.8 lists text a page draws twice in one place once, and page text comes from the drawn glyphs alone. Stored decisions do not index which pages this affects."
   }
 }

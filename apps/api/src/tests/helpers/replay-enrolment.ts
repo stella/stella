@@ -3,7 +3,7 @@ import {
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
-import type { ReplayEnrolment } from "@/api/handlers/case-law/ingestion/replay-enrolment";
+import type { ReplayEnrolment } from "@/api/lib/case-law/replay-policy";
 
 /** Every source starts disabled so a test enables only the sources it owns. */
 export const OFF_REPLAY_ENROLMENT_FIXTURE = {

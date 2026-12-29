@@ -271,7 +271,7 @@ test("a colleague who flags a decided finding does not take the decision over", 
     decidedAt,
     flags: ["follow-up", "important"],
   };
-  expect(await storedFinding()).toMatchObject(kept);
+  expect(await storedFinding()).toEqual(expect.objectContaining(kept));
   expect(flagged).toMatchObject({
     ...kept,
     decidedAt: decidedAt?.toISOString(),
@@ -284,7 +284,7 @@ test("a colleague who flags a decided finding does not take the decision over", 
     flags: ["follow-up", "important"],
   });
   await decide(ids.userA2, { decision: "accepted" });
-  expect(await storedFinding()).toMatchObject(kept);
+  expect(await storedFinding()).toEqual(expect.objectContaining(kept));
   expect(await recorded()).toMatchObject([
     decisionRecorded(ids.userA1, "open", "accepted"),
     {
@@ -333,11 +333,13 @@ test("an edit is applied once, by the one who applied it first", async () => {
     decision: "dismissed",
     applicationStatus: "applied",
   });
-  expect(await storedFinding()).toMatchObject({
-    decision: "dismissed",
-    appliedBy: ids.userA2,
-    appliedAt: stored.appliedAt,
-  });
+  expect(await storedFinding()).toEqual(
+    expect.objectContaining({
+      decision: "dismissed",
+      appliedBy: ids.userA2,
+      appliedAt: stored.appliedAt,
+    }),
+  );
 });
 
 test("a finding accepted and applied at once is recorded as one change", async () => {
@@ -346,13 +348,15 @@ test("a finding accepted and applied at once is recorded as one change", async (
     applicationStatus: "applied",
   });
   const stored = await storedFinding();
-  expect(stored).toMatchObject({
-    decision: "accepted",
-    decidedBy: ids.userA1,
-    applicationStatus: "applied",
-    appliedBy: ids.userA1,
-    appliedAt: stored.decidedAt,
-  });
+  expect(stored).toEqual(
+    expect.objectContaining({
+      decision: "accepted",
+      decidedBy: ids.userA1,
+      applicationStatus: "applied",
+      appliedBy: ids.userA1,
+      appliedAt: stored.decidedAt,
+    }),
+  );
   expect(await recorded()).toMatchObject([
     {
       userId: ids.userA1,

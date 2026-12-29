@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -31,8 +31,8 @@ const anchoredBlock = fc
   );
 
 describe("claim passage context", () => {
-  test("short block passages stay byte-identical for every anchored span", () => {
-    assertProperty(
+  test("short block passages stay byte-identical for every anchored span", async () => {
+    await assertProperty(
       "short block passages stay byte-identical for every anchored span",
       fc.property(
         fc.array(
@@ -62,8 +62,8 @@ describe("claim passage context", () => {
     );
   });
 
-  test("bounded passages contain their anchored claims and preserve short blocks", () => {
-    assertProperty(
+  test("bounded passages contain their anchored claims and preserve short blocks", async () => {
+    await assertProperty(
       "bounded passages contain their anchored claims and preserve short blocks",
       fc.property(anchoredBlock, ({ text, claim, anchor }) => {
         expect(text.slice(anchor.start, anchor.end)).toBe(claim);

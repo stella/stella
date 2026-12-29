@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterEach, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -120,7 +120,7 @@ const orderedPositiveScores = fc
 test("BM25 normalization preserves ordering and pages under positive score scaling", async () => {
   await assertProperty(
     "BM25 normalization preserves ordering and pages under positive score scaling",
-    fc.asyncProperty(
+    fc.property(
       orderedPositiveScores,
       fc.constantFrom(-8, -4, -1, 1, 4, 8),
       fc.integer({ min: 1, max: 6 }),
@@ -174,7 +174,7 @@ test("BM25 normalization preserves ordering and pages under positive score scali
 test("omitting the ranking flag preserves explicit OFF pages and cursors", async () => {
   await assertProperty(
     "omitting the ranking flag preserves explicit OFF pages and cursors",
-    fc.asyncProperty(
+    fc.property(
       orderedPositiveScores,
       fc.integer({ min: 1, max: 6 }),
       async (scores, limit) => {
@@ -530,7 +530,7 @@ test("client BM25 cursors require server eligibility and window zero", async () 
 test("with ranking OFF no client cursor can enter the BM25 path", async () => {
   await assertProperty(
     "with ranking OFF no client cursor can enter the BM25 path",
-    fc.asyncProperty(
+    fc.property(
       fc.option(fc.constantFrom("off", "bm25-ratio"), { nil: undefined }),
       fc.integer({ min: 0, max: 100 }),
       fc.double({ min: 0, max: 1, noNaN: true }),
@@ -589,7 +589,7 @@ test("with ranking OFF no client cursor can enter the BM25 path", async () => {
 test("ties below the cutoff page deterministically despite engine tie order", async () => {
   await assertProperty(
     "ties below the cutoff page deterministically despite engine tie order",
-    fc.asyncProperty(
+    fc.property(
       fc.integer({ min: 2, max: 40 }),
       fc.integer({ min: 1, max: 9 }),
       async (count, limit) => {
@@ -660,7 +660,7 @@ test("ties below the cutoff page deterministically despite engine tie order", as
 test("a tied cutoff falls back once and every position page keeps that mode", async () => {
   await assertProperty(
     "a tied cutoff falls back once and every position page keeps that mode",
-    fc.asyncProperty(
+    fc.property(
       fc.integer({ min: 1, max: 20 }),
       fc.integer({ min: 100, max: 200 }),
       async (extra, limit) => {
@@ -697,8 +697,8 @@ test("a tied cutoff falls back once and every position page keeps that mode", as
   );
 });
 
-test("filter-only and date queries always use position ranking", () => {
-  assertProperty(
+test("filter-only and date queries always use position ranking", async () => {
+  await assertProperty(
     "filter-only and date queries always use position ranking",
     fc.property(
       fc.constantFrom("off", "bm25-ratio"),

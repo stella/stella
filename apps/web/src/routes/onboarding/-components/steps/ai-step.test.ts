@@ -5,9 +5,9 @@ import { isOptionalModelOverrideGroup } from "@stll/ai-catalog";
 import {
   createProviderCredentialDraft,
   isProviderRoleSupported,
-  KEY_ROW_PROVIDER_KEYS,
   ROLE_KEYS,
 } from "@/components/ai-config-role-models.logic";
+import { KEY_ROW_PROVIDER_KEYS } from "@/components/ai-providers.logic";
 import {
   fingerprintProviderDraft,
   isProviderDraftStarted,

@@ -14,12 +14,13 @@ const fingerprint = createSubmitFingerprint(() =>
 
 /**
  * A request without what every try of the same renews by itself: the run it is
- * posted in, with the interrupts that run resolves, and what the browser's
- * extension reports. Anything else a request carries, now or later, tells two
- * commands apart.
+ * posted in, with the interrupts that run resolves, whether the page has seen
+ * the chat stored by then, and what the browser's extension reports. Anything
+ * else a request carries, now or later, tells two commands apart.
  */
 const saidByRequest = ({
   browserExtension: _browserExtension,
+  expectedThread: _expectedThread,
   message: _message,
   parentRunId: _parentRunId,
   resume: _resume,

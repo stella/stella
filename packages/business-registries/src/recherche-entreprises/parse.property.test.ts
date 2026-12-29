@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -86,8 +86,8 @@ const company = fc
   })
   .map((raw) => raw satisfies RechercheEntreprisesRawUniteLegale);
 
-test("legal entities retain nested establishment identities and named directors", () => {
-  assertProperty(
+test("legal entities retain nested establishment identities and named directors", async () => {
+  await assertProperty(
     "legal entities retain nested establishment identities and named directors",
     fc.property(company, registryString, (raw, queriedSiret) => {
       const matchedSiret =
@@ -157,7 +157,44 @@ test("legal entities retain nested establishment identities and named directors"
           : null,
       });
     }),
-    { seed: propertySeed() },
+    {
+      seed: propertySeed(),
+      examples: [
+        [
+          {
+            siren: "9".repeat(1000),
+            nom_complet: "",
+            sigle: null,
+            nature_juridique: null,
+            etat_administratif: "A",
+            date_creation: null,
+            date_fermeture: null,
+            siege: null,
+            matching_etablissements: [
+              {
+                siret: "",
+                etat_administratif: null,
+                est_siege: null,
+                adresse: null,
+                numero_voie: null,
+                type_voie: null,
+                libelle_voie: null,
+                code_postal: null,
+                libelle_commune: null,
+                libelle_commune_etranger: null,
+                libelle_pays_etranger: null,
+                code_pays_etranger: null,
+                activite_principale: null,
+                date_creation: null,
+                date_fermeture: null,
+              },
+            ],
+            dirigeants: [],
+          },
+          "",
+        ],
+      ],
+    },
   );
 });
 
@@ -207,7 +244,7 @@ const expectTypedOutput = (output: RechercheEntreprisesCompany) => {
 test("legal entity response mutations retain typed nested data or registry failures", async () => {
   await assertProperty(
     "legal entity response mutations retain typed nested data or registry failures",
-    fc.asyncProperty(
+    fc.property(
       company,
       fc.nat(),
       registryMutation,

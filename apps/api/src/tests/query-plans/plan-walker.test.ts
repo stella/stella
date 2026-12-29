@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -16,8 +16,8 @@ import {
 } from "@/api/tests/query-plans/plan-walker";
 import workspaceRlsPlan from "@/api/tests/query-plans/workspace-rls-plan.fixture.json" with { type: "json" };
 
-test("equivalent index and bitmap plans preserve indexed access bounds", () => {
-  assertProperty(
+test("equivalent index and bitmap plans preserve indexed access bounds", async () => {
+  await assertProperty(
     "equivalent index and bitmap plans preserve indexed access bounds",
     fc.property(
       fc.string({ minLength: 1, maxLength: 20 }),

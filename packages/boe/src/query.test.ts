@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -303,8 +303,8 @@ describe("BOE search query builder", () => {
     { requiredKeys: [] },
   );
 
-  test("INVARIANT (fuzz): no field lets attacker content escape its quoted phrase", () => {
-    assertProperty(
+  test("INVARIANT (fuzz): no field lets attacker content escape its quoted phrase", async () => {
+    await assertProperty(
       "INVARIANT (fuzz): no field lets attacker content escape its quoted phrase",
       fc.property(boeSearchQueryArb, (query) => {
         const q = extractQueryString(buildSearchQuery(query));

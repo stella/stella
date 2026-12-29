@@ -100,7 +100,8 @@ export const sanitizeFilename = (name: string): SanitizedFileName => {
     const base = trimEndDotsAndSpaces(
       replaceUnsafeText(trimEndDotsAndSpaces(stem) || stem),
     );
-    if (base !== "") {
+    // ".docx" alone is a name without an extension; " . .docx" has one.
+    if (stem !== "") {
       const shortened = trimEndDotsAndSpaces(
         truncateUnicode(base, MAX_FILENAME_LENGTH - extension.length),
       );

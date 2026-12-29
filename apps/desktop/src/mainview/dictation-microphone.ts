@@ -20,6 +20,7 @@ export type MicrophonesSnapshot = {
 type MicrophoneTestStatus = "hearing" | "listening" | "silent" | "zeros";
 
 export type MicrophoneLevel = {
+  testId?: string | null;
   device: string | null;
   finished: boolean;
   levelDb: number;
@@ -68,6 +69,7 @@ const STATUSES: readonly unknown[] = [
 
 export const isMicrophoneLevel = (value: unknown): value is MicrophoneLevel =>
   isRecord(value) &&
+  (value["testId"] === undefined || isNameOrNull(value["testId"])) &&
   isNameOrNull(value["device"]) &&
   typeof value["finished"] === "boolean" &&
   typeof value["levelDb"] === "number" &&

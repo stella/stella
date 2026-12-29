@@ -7,7 +7,7 @@ test("rejects runner bindings through imports, aliases and static member reads",
     await lintSingleRule(
       "no-raw-property-assert",
       [
-        'import fc from "fast-check";',
+        'import * as fc from "fast-check";',
         'import * as checks from "fast-check";',
         'import { assert as run } from "fast-check";',
         "fc.assert(property);",
@@ -29,7 +29,7 @@ test("allows generators, the shared runner and unrelated or shadowed assertions"
     await lintSingleRule(
       "no-raw-property-assert",
       [
-        'import fc from "fast-check";',
+        'import * as fc from "fast-check";',
         'import { assertProperty } from "@stll/property-testing";',
         'import { assert } from "node:console";',
         'assertProperty("values survive", fc.property(fc.string(), () => true));',
@@ -42,7 +42,7 @@ test("allows generators, the shared runner and unrelated or shadowed assertions"
 });
 
 test("keeps raw execution inside the canonical runner only", async () => {
-  const source = 'import fc from "fast-check"; fc.assert(property);';
+  const source = 'import * as fc from "fast-check"; fc.assert(property);';
   const [owner, sibling] = await Promise.all([
     lintSingleRule("no-raw-property-assert", source, {
       sourcePath: "packages/property-testing/src/index.ts",

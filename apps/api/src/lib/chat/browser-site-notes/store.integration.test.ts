@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   BROWSER_SITE_NOTE_REFUSAL_CODE,
@@ -327,7 +327,7 @@ describe("browser site notes (database)", () => {
   test("notes stay with their member and organization", async () => {
     await assertProperty(
       "notes stay with their member and organization",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             who: fc.constantFrom("a1-orgA", "a2-orgA", "a1-orgB"),

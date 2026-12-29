@@ -1,5 +1,5 @@
 name: Release Mobile iOS
-run-name: Release Mobile iOS ${{ inputs.variant }}
+run-name: Release Mobile iOS ${{ inputs.variant == 'preview' && inputs.preview_sha && format('{0} preview', inputs.preview_sha) || inputs.variant }}
 
 defaults:
   run:
@@ -21,6 +21,9 @@ defaults:
 on:
   workflow_dispatch:
     inputs:
+      preview_sha:
+        description: "Preview commit selected by the planner (leave empty for main)"
+        type: string
       variant:
         description: "Which build to upload"
         required: true
@@ -34,7 +37,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-mobile-ios-${{ inputs.variant }}
+  group: ${{ inputs.variant == 'preview' && 'mobile-preview' || 'release-mobile-ios-production' }}
   cancel-in-progress: false
 
 jobs:
@@ -50,12 +53,14 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
     env:
       APP_VARIANT: ${{ inputs.variant }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       # The image carries one or more Xcodes; prefer the newest non-beta install
@@ -86,6 +91,13 @@ jobs:
         with:
           bun-version-file: "package.json"
           no-cache: true
+
+      - name: Check out the compatible preview
+        if: inputs.variant == 'preview'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_SHA: ${{ inputs.preview_sha }}
+        run: bun scripts/mobile-preview.ts checkout "$PREVIEW_SHA"
 
       # Signing secrets reach only the steps below that sign or upload, never
       # the install, so no dependency lifecycle script can read them. A cold
@@ -304,6 +316,16 @@ jobs:
             -archivePath "$archive" \
             OTHER_CODE_SIGN_FLAGS="--keychain $MOBILE_SIGNING_KEYCHAIN"
           echo "MOBILE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+
+      - name: Confirm the preview before upload
+        timeout-minutes: 5
+        if: inputs.variant == 'preview'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_SHA: ${{ inputs.preview_sha }}
+        run: |
+          bash "$RUNNER_TEMP/preview/scripts/retry.sh" git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          bun "$RUNNER_TEMP/preview/scripts/mobile-preview.ts" upload "$PREVIEW_SHA"
 
       - name: Upload to TestFlight
         env:

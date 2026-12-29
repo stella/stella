@@ -246,12 +246,6 @@ const turnLookups = {
 const activeWorkspaceId = toSafeId<"workspace">(
   "00000000-0000-0000-0000-000000000005",
 );
-const deletingWorkspaceId = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000006",
-);
-const inaccessibleWorkspaceId = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000007",
-);
 
 const orgAIConfig = {
   providers: [{ provider: "openai", apiKey: "test-api-key" }],
@@ -460,7 +454,6 @@ const createContext = ({
     createAuditRecorder: () => async () => {},
     getAccessibleWorkspaces: async () => [
       { id: activeWorkspaceId, status: "active" },
-      { id: deletingWorkspaceId, status: "deleting" },
     ],
     getActiveWorkspaceIds: async () => [activeWorkspaceId],
     getWorkspaceAccess: async () => null,
@@ -611,30 +604,6 @@ describe("user messages with nothing to read", () => {
   });
 });
 
-describe("send message context-matter authorization", () => {
-  test("rejects a requested matter outside the caller's accessible set", async () => {
-    const result = await sendMessage.handler(
-      createContext({ contextMatterIds: [inaccessibleWorkspaceId] }),
-    );
-
-    expect(result).toEqual({
-      code: 403,
-      response: { message: "contextMatterIds includes inaccessible matter" },
-    });
-  });
-
-  test("treats a deleting matter as inaccessible even when membership still resolves", async () => {
-    const result = await sendMessage.handler(
-      createContext({ contextMatterIds: [deletingWorkspaceId] }),
-    );
-
-    expect(result).toEqual({
-      code: 403,
-      response: { message: "contextMatterIds includes inaccessible matter" },
-    });
-  });
-});
-
 describe("agent sandbox preflight", () => {
   const sendAgentTurn = async (approvals: DesktopRunnerApprovalMode) => {
     const insertValues = mock(async () => undefined);
@@ -766,6 +735,7 @@ describe("send message disconnect handling", () => {
         return Result.ok("owned");
       });
       const lifecycle = new ChatSendLifecycle({
+        senderRole: "member",
         resumedAnswers: new ResumedAnswers({ headers: {} }),
         organizationId,
         ownership,

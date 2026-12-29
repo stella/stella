@@ -13,6 +13,7 @@ import * as v from "valibot";
 
 import {
   completeInstallStoreKey,
+  installStoreArchive,
   installStorePath,
   installStoreRestorePrefix,
   parseGlobalStoreMode,
@@ -21,6 +22,7 @@ import {
   sealInstallStore,
   verifyInstallStore,
 } from "./ci-install-store";
+import { CI_INSTALL_ACTION, CI_STORE_SAVE_ACTION } from "./workflow-actions";
 import {
   flattenWorkflowSteps,
   workflowCiInstallFlags,
@@ -579,7 +581,7 @@ test("the ci-install composite restores and saves only the exact sealed cache", 
   const save = steps.find(
     (entry) =>
       typeof entry["uses"] === "string" &&
-      entry["uses"] === "$/.github/actions/ci-store-save",
+      entry["uses"] === CI_STORE_SAVE_ACTION,
   );
   if (save === undefined) {
     expect.unreachable("Missing main-only ci-install cache save");
@@ -606,7 +608,7 @@ test("the ci-install composite restores and saves only the exact sealed cache", 
     `\${{ steps.install-time.outputs.milliseconds }}`,
   );
   expect(restore["uses"]).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}/u);
-  expect(save["uses"]).toBe("$/.github/actions/ci-store-save");
+  expect(save["uses"]).toBe(CI_STORE_SAVE_ACTION);
   expect(save["continue-on-error"]).toBe(true);
   expect(restoreInputs).toEqual({
     path: `\${{ steps.identity.outputs.store }}`,
@@ -674,7 +676,7 @@ test("the ci-install composite restores and saves only the exact sealed cache", 
       (entry) =>
         typeof entry["uses"] === "string" &&
         (entry["uses"].startsWith("actions/cache/save@") ||
-          entry["uses"] === "$/.github/actions/ci-store-save"),
+          entry["uses"] === CI_STORE_SAVE_ACTION),
     ),
   ).toHaveLength(1);
   expect(stepsByOrder).toEqual(stepsByOrder.toSorted((a, b) => a - b));
@@ -759,9 +761,7 @@ test("the manual install-cache benchmark is dispatch-only and reports measured p
     if (install === undefined) {
       expect.unreachable("Missing benchmark install step");
     }
-    expect(v.parse(v.string(), install["uses"])).toBe(
-      "$/.github/actions/ci-install",
-    );
+    expect(v.parse(v.string(), install["uses"])).toBe(CI_INSTALL_ACTION);
     expect(install).not.toHaveProperty("timeout-minutes");
     const withInputs = v.parse(
       v.object({ flags: v.string() }),
@@ -802,12 +802,23 @@ test("the manual install-cache benchmark is dispatch-only and reports measured p
       ),
     ),
     "desktop-windows-dry-run",
-  ).find((step) => step["uses"] === "$/.github/actions/ci-install");
+  ).find((step) => step["uses"] === CI_INSTALL_ACTION);
   if (windowsInstall === undefined) {
     expect.unreachable("Missing Windows desktop install");
   }
   measure(windows, workflowCiInstallFlags(windowsInstall));
   measure(linux, ["--frozen-lockfile", "--ignore-scripts"]);
+});
+
+test("only a full Linux install has no archive", () => {
+  const full = ["--frozen-lockfile", "--ignore-scripts"];
+  const archive = (platform: string, scope = full) =>
+    installStoreArchive({ flags: scope, platform });
+  expect(archive("linux")).toBe("none");
+  expect(archive("linux", [...full, "--filter", "@stll/api"])).toBe("cached");
+  expect(archive("linux", [...full, "--filter=@stll/api"])).toBe("cached");
+  expect(archive("darwin")).toBe("cached");
+  expect(archive("win32")).toBe("cached");
 });
 
 // Astro (vite-plugin-utils normalizeFilename) treats an absolute id as
@@ -946,12 +957,7 @@ test("every workflow ci-install caller is wired to the action's required key ide
           }),
           step,
         );
-        if (
-          ![
-            "$/.github/actions/ci-install",
-            "./.github/actions/ci-install",
-          ].includes(candidate.uses ?? "")
-        ) {
+        if (candidate.uses !== CI_INSTALL_ACTION) {
           continue;
         }
         callers += 1;

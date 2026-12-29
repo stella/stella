@@ -1,0 +1,262 @@
+import { act, type Ref, useImperativeHandle } from "react";
+
+import { panic } from "better-result";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+
+import {
+  registerDomEnvironment,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
+
+import {
+  createAccessTokenSource,
+  createSessionStore,
+  type StoredSession,
+} from "@/connection/session";
+import { ExpoFormData } from "@/connection/test-support/expo-form-data";
+import messages from "@/i18n/langs/en.json";
+import { device } from "@/test-support/device-modules";
+
+registerDomEnvironment({ url: "http://localhost:3000/" });
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+type AlertButton = { text: string; onPress?: () => void };
+
+/** What the person was told, with the buttons under it. */
+const alerts: { message: string; buttons: AlertButton[] }[] = [];
+void mock.module("react-native", () => ({
+  Alert: {
+    alert: (message: string, _detail?: string, buttons: AlertButton[] = []) => {
+      alerts.push({ message, buttons });
+    },
+  },
+  AppState: {
+    addEventListener: () => ({ remove: () => undefined }),
+    currentState: "active",
+  },
+  Platform: { OS: "ios" },
+}));
+
+type Leave = (event: { repeat: () => void }) => void;
+/** Going back from the document, while something holds the screen. */
+let leave: Leave | null = null;
+void mock.module("expo-router/react-navigation", () => ({
+  usePreventRemove: (held: boolean, callback: Leave) => {
+    leave = held ? callback : null;
+  },
+}));
+
+// React DOM reads the page once, when it loads: the page comes first.
+const { createRoot } = await import("react-dom/client");
+const { IntlProvider } = await import("use-intl");
+const { useDocumentEditing } =
+  await import("@/components/use-document-editing");
+
+const SESSION: StoredSession = {
+  serverUrl: "https://stella.example.com",
+  issuer: "https://stella.example.com/api/auth",
+  clientId:
+    "https://stella.example.com/v1/mcp/oauth/mobile-client-metadata.json",
+  tokenEndpoint: "https://stella.example.com/api/auth/oauth2/token",
+  resource: "https://stella.example.com/v1",
+  signInId: "sign-in-1",
+  refreshToken: "refresh-1",
+  userId: "user-1",
+};
+const store = createSessionStore({
+  read: async () => SESSION,
+  write: async () => {},
+  prepareClear: async () => {},
+  clear: async () => {},
+});
+const source = createAccessTokenSource({
+  fetch: async () => await Promise.reject(new TypeError("unused")),
+  initialAccess: { token: "access-0", expiresAt: Number.MAX_SAFE_INTEGER },
+  now: () => 0,
+  session: SESSION,
+  generation: store.generation(),
+  store,
+});
+const TARGET = {
+  workspaceId: "matter-1",
+  entityId: "entity-1",
+  propertyId: "property-1",
+};
+
+const originalFetch = globalThis.fetch;
+const originalFormData = globalThis.FormData;
+let unmount: () => Promise<void> = async () => undefined;
+beforeEach(() => {
+  alerts.length = 0;
+  globalThis.FormData = ExpoFormData;
+});
+afterEach(async () => {
+  await unmount();
+  unmount = async () => undefined;
+  globalThis.fetch = originalFetch;
+  globalThis.FormData = originalFormData;
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const ended = () =>
+  Response.json(
+    {
+      code: "desktop_edit_session_ended",
+      message: "Desktop edit session not found.",
+    },
+    { status: 404 },
+  );
+
+type Editing = ReturnType<typeof useDocumentEditing>;
+
+const Screen = ({ ref }: { ref: Ref<Editing> }) => {
+  const editing = useDocumentEditing({
+    source,
+    target: TARGET,
+    viewedVersion: 2,
+    onFinished: () => panic("Nothing was published"),
+  });
+  useImperativeHandle(ref, () => editing);
+  return null;
+};
+
+/** A document being edited on the phone, until the server ends the edit. */
+const openEditing = async () => {
+  const sent: string[] = [];
+  let hasEnded = false;
+  let stream: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const refusedStream = Promise.withResolvers<undefined>();
+  device.openEventStream = async () => {
+    if (hasEnded) {
+      refusedStream.resolve(undefined);
+      return ended();
+    }
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          stream = controller;
+        },
+      }),
+    );
+  };
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(
+        input instanceof Request ? input.url : input.toString(),
+      );
+      const action = pathname.split("/").at(-1) ?? panic("A bare address");
+      sent.push(action);
+      return action === "open"
+        ? Response.json({
+            baseVersionNumber: 2,
+            downloadUrl: "https://storage.example.com/working-copy",
+            fileName: "Smlouva.docx",
+            newerVersionNumber: null,
+            resumedFromCheckpoint: false,
+            sessionId: "session-1",
+            sessionToken: "t".repeat(64),
+          })
+        : ended();
+    },
+    { preconnect: () => undefined },
+  );
+
+  const screen: { current: Editing | null } = { current: null };
+  const root = createRoot(document.createElement("div"));
+  unmount = async () => {
+    await act(async () => {
+      root.unmount();
+    });
+  };
+  await act(async () => {
+    root.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <Screen ref={screen} />
+      </IntlProvider>,
+    );
+  });
+  const editing = () => screen.current ?? panic("The screen did not render");
+  await act(async () => {
+    editing().requestEdit();
+  });
+  expect(editing().canEdit).toBe(true);
+  return {
+    editing,
+    sent,
+    /** Ends the edit; `connection` is what the server does with the stream. */
+    end: async (connection: "closed" | "open") => {
+      hasEnded = true;
+      if (connection === "closed") {
+        await act(async () => {
+          stream?.close();
+          await refusedStream.promise;
+        });
+      }
+    },
+    /** The viewer hands over what was typed after a pause. */
+    save: async () => {
+      let isStored = true;
+      await act(async () => {
+        editing().writeEdit(0, btoa("PK typed"));
+        isStored = await editing().editSaved(
+          { type: "snapshot", size: 8 },
+          false,
+          1,
+        );
+      });
+      return isStored;
+    },
+  };
+};
+
+const { leaseLost, leave: leaveLabel, stay } = messages.document.edit;
+
+test.each([
+  { moment: "before", connection: "closed", uploads: [] },
+  { moment: "with", connection: "open", uploads: ["checkpoint"] },
+] as const)(
+  "text typed in an edit the server ended stays on screen, told of $moment its first save",
+  async ({ connection, uploads }) => {
+    const { editing, end, save, sent } = await openEditing();
+    const { revision } = editing();
+    act(() => editing().editDirty(1));
+    await end(connection);
+    // The viewer keeps text whose save was refused, and hands it over again.
+    expect(await save()).toBe(false);
+
+    expect(alerts.map(({ message }) => message)).toEqual([leaseLost]);
+    expect(editing()).toMatchObject({
+      canEdit: false,
+      phase: { status: "editing", file: null },
+      // A new revision would reload the viewer without the typed text.
+      revision,
+      saveState: "notSaved",
+    });
+
+    const repeat = mock(() => undefined);
+    const goBack = () =>
+      act(() => (leave ?? panic("The screen let go"))({ repeat }));
+    const press = (label: string) =>
+      act(() => {
+        const button = alerts
+          .at(-1)
+          ?.buttons.find(({ text }) => text === label);
+        (button ?? panic(`No ${label} to press`)).onPress?.();
+      });
+    goBack();
+    expect(alerts.at(-1)?.message).toBe(leaseLost);
+    press(stay);
+    expect(repeat).not.toHaveBeenCalled();
+    expect(editing()).toMatchObject({
+      phase: { status: "editing" },
+      revision,
+      saveState: "notSaved",
+    });
+    goBack();
+    press(leaveLabel);
+    expect(repeat).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual(["open", ...uploads]);
+  },
+);

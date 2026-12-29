@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -30,8 +30,8 @@ const label = fc.oneof(
     .map((parts) => parts.join(".")),
 );
 
-test("any label sequence receives unique block ids and matching anchors", () => {
-  assertProperty(
+test("any label sequence receives unique block ids and matching anchors", async () => {
+  await assertProperty(
     "any label sequence receives unique block ids and matching anchors",
     fc.property(fc.array(label, { maxLength: 100 }), (labels) => {
       const blocks = assignBlockIds(labels.map(heading));
@@ -52,8 +52,8 @@ const key = fc.oneof(
   fc.constant({ type: "positional" as const }),
 );
 
-test("mixed structural and positional keys receive unique ids", () => {
-  assertProperty(
+test("mixed structural and positional keys receive unique ids", async () => {
+  await assertProperty(
     "mixed structural and positional keys receive unique ids",
     fc.property(fc.array(key, { maxLength: 100 }), (keys) => {
       const blocks = assignBlockIds(

@@ -357,7 +357,7 @@ const createInvoiceLine = createSafeHandler(
             panic("Invoice line insert returned no row");
           const totals = await recalculateInvoiceTotals(
             tx,
-            scope,
+            { ...scope, changedLineId: lineId },
             recordAuditEvent,
           );
 

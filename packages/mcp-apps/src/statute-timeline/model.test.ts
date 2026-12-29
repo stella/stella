@@ -194,11 +194,13 @@ describe("statute timeline model", () => {
       );
       for (const today of ["2024-01-01", on, "2024-08-01"]) {
         const { rows, domain } = timelineWindows([item], today);
-        expect(rows.at(0)).toMatchObject({
-          current: isLegislationWindowStatus(documentStatus) && today < on,
-          endType: "stated-until",
-          end: new Date(on),
-        });
+        expect(rows.at(0)).toEqual(
+          expect.objectContaining({
+            current: isLegislationWindowStatus(documentStatus) && today < on,
+            endType: "stated-until",
+            end: new Date(on),
+          }),
+        );
         expect(domain[1].getTime()).toBeGreaterThan(new Date(on).getTime());
       }
     }

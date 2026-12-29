@@ -946,6 +946,7 @@ describe("a document whose suggestion draws on another matter", () => {
           safeDb,
           organizationId,
           workspaceId,
+          deletedByUserId: userId,
           recordAuditEvent: async () => {},
           body: { entityIds: [entityId] },
         }),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -13,8 +13,8 @@ const rangeArb = fc
   .map(([minimum, width]) => ({ minimum, maximum: minimum + width }));
 
 describe("bounded counts", () => {
-  test("any number reads into the range", () => {
-    assertProperty(
+  test("any number reads into the range", async () => {
+    await assertProperty(
       "any number reads into the range",
       fc.property(
         rangeArb,
@@ -31,8 +31,8 @@ describe("bounded counts", () => {
     );
   });
 
-  test("an integer in range is unchanged with nothing to report", () => {
-    assertProperty(
+  test("an integer in range is unchanged with nothing to report", async () => {
+    await assertProperty(
       "an integer in range is unchanged with nothing to report",
       fc.property(rangeArb, fc.nat(), (range, offset) => {
         const value =

@@ -767,9 +767,7 @@ const SelectedRangeFields = ({
         </p>
       ) : (
         <p className="text-muted-foreground text-xs tabular-nums">
-          {durationMs < range.endMs - range.startMs
-            ? t("rangeDraftedLeftOut", { duration: durationLabel(durationMs) })
-            : durationLabel(durationMs)}
+          {durationLabel(durationMs)}
         </p>
       )}
     </div>

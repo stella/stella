@@ -60,7 +60,7 @@ test(
       name: "Notifications",
       exact: true,
     });
-    const rows = panel.getByRole("button", { name: /assigned you a task/u });
+    const rows = panel.getByRole("link", { name: /assigned you a task/u });
     /** Does something on the page and waits until its write was accepted. */
     const saved = async (
       { method, path }: { method: string; path: RegExp },
@@ -107,6 +107,11 @@ test(
     await page.goto("/workspaces", { waitUntil: "commit" });
     await bell("3 unread notifications").click(ready);
     await expect(rows).toHaveCount(3, ready);
+    await expect(rows.first()).toHaveAttribute(
+      "href",
+      `/workspaces/${matter.id}?task=${openedTaskId}`,
+      ready,
+    );
     await saved(
       { method: "PATCH", path: /^\/v1\/notifications\/[^/]+\/read$/u },
       async () => await rows.first().click(ready),

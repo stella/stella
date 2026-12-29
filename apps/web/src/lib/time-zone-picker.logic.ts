@@ -8,7 +8,14 @@ export type TimeZoneOption = {
   offset: string;
 };
 
+/** Keep the full IANA name in the list and the city on the closed field. */
+export const timeZoneCity = (zone: string, prague: string): string =>
+  zone === "Europe/Prague"
+    ? prague
+    : zone.slice(zone.lastIndexOf("/") + 1).replace(/_/gu, " ");
+
 export type TimeZoneFollowOption = {
+  trigger?: string | undefined;
   value: string;
   label: string;
   zone: string;

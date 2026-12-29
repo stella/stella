@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -39,8 +39,8 @@ const replacedOneByOne = (
   return replaced;
 };
 
-test("the longest value at a place is replaced, and none inside it", () => {
-  assertProperty(
+test("the longest value at a place is replaced, and none inside it", async () => {
+  await assertProperty(
     "the longest value at a place is replaced, and none inside it",
     fc.property(
       fc.string({ maxLength: 14, unit: piece }),

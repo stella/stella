@@ -182,6 +182,44 @@ test("keeps two added migrations in relative order", () => {
   }
 });
 
+test("a new rollover stops the stamp check and the write before a rename", () => {
+  const root = fixture();
+  try {
+    const name = "20260101005960_feature";
+    migration(root, name);
+    commitFeature(root);
+    advanceBase(root);
+    const options = { baseRef: "base", cwd: root, now: AT_BASE };
+    expect(() => checkMigrationStamps(options)).toThrow(
+      MigrationRestampScopeError,
+    );
+    expect(() => restampMigrations(options)).toThrow(
+      MigrationRestampScopeError,
+    );
+    expect(git(root, "status", "--porcelain")).toBe("");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a historical rollover does not prevent a new leap day stamp", () => {
+  const root = fixture();
+  try {
+    migration(root, "20280229235959_feature");
+    commitFeature(root);
+    advanceBase(root, "20260101006000_historical");
+    const options = {
+      baseRef: "base",
+      cwd: root,
+      now: new Date("2028-03-01T00:00:00Z"),
+    };
+    checkMigrationStamps(options);
+    expect(restampMigrations(options)).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("post-write verification rejects a planned stamp that remains stale", () => {
   const root = fixture();
   try {

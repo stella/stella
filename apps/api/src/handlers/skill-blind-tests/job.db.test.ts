@@ -4,10 +4,11 @@ import { eq } from "drizzle-orm";
 
 import type { SkillBlindTestStatus } from "@stll/api-contract/skill-blind-test";
 
-import { skillBlindTests } from "@/api/db/schema";
+import { agentSkills, skillBlindTests } from "@/api/db/schema";
 import { startBlindTestJob } from "@/api/handlers/skill-blind-tests/job";
 import { createSafeId } from "@/api/lib/branded-types";
 import * as queue from "@/api/lib/skill-blind-tests/run-queue";
+import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
 import { memberSafeDb } from "@/api/tests/helpers/application-role-db";
 import { committedEnqueue } from "@/api/tests/helpers/committed-enqueue";
 import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
@@ -31,11 +32,13 @@ const startWhileQueueFails = async (status: SkillBlindTestStatus) => {
   const { orgA: organizationId, wsA1: workspaceId, userA1: userId } = ids;
   const id = createSafeId<"skillBlindTest">();
   const own = eq(skillBlindTests.id, id);
+  const skillId = await insertTestSkill(testDb, { organizationId, userId });
   await testDb.insert(skillBlindTests).values({
     id,
     organizationId,
     workspaceId,
     userId,
+    skillId,
     skillContentHash: "0".repeat(64),
     status: "queued",
     ...skillBlindTestStateFields("queued"),
@@ -79,6 +82,7 @@ const startWhileQueueFails = async (status: SkillBlindTestStatus) => {
   } finally {
     enqueue.mockRestore();
     await testDb.delete(skillBlindTests).where(own);
+    await testDb.delete(agentSkills).where(eq(agentSkills.id, skillId));
   }
 };
 

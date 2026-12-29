@@ -33,6 +33,8 @@ import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { rereadFixtureEntries } from "@/api/tests/helpers/decision-reread";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
+import { stopReread } from "./reread-ledger";
+
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
@@ -60,7 +62,7 @@ if (!databaseUrl || !runPostgresTests) {
 
       await db.insert(caseLawSources).values({
         id: sourceId,
-        adapterKey: `reread-seam-${sourceId}`,
+        adapterKey: "cz-ns",
         name: "Reread Seam Test Source",
         enabled: false,
       });
@@ -135,6 +137,7 @@ if (!databaseUrl || !runPostgresTests) {
             entries: rereadFixtureEntries([decisionId]),
           }),
       );
+      await scopedDb(async (tx) => await stopReread(tx, run1, "operator"));
       const { runId: run2 } = await scopedDb(
         async (tx) =>
           await createSealedRereadRunTx(tx, {
@@ -288,6 +291,7 @@ if (!databaseUrl || !runPostgresTests) {
         );
 
         // Late write of prior_*_s3_key on a withdrawn decision is refused by the guard.
+        await scopedDb(async (tx) => await stopReread(tx, run2, "operator"));
         const { runId: run3 } = await scopedDb(
           async (tx) =>
             await createSealedRereadRunTx(tx, {

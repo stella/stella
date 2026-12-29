@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
@@ -223,7 +223,7 @@ const expectedOf = (
 test("a queued message runs in its place, at the highest level offered there within what it was accepted at, its chat's and the limit", async () => {
   await assertProperty(
     "a queued message runs in its place, at the highest level offered there within what it was accepted at, its chat's and the limit",
-    fc.asyncProperty(
+    fc.property(
       queuedArb,
       fc.constantFrom("stored", "stored-without-level"),
       settingsArb,
@@ -290,7 +290,7 @@ test("a queued message runs in its place, at the highest level offered there wit
 test("a queued message names nothing for its chat to store", async () => {
   await assertProperty(
     "a queued message names nothing for its chat to store",
-    fc.asyncProperty(targetArb, async (named) => {
+    fc.property(targetArb, async (named) => {
       const body = queuedSendBody(
         {
           sendMode: CHAT_SEND_MODE.rawOverride,
@@ -348,7 +348,7 @@ const showsAnotherAgent = (stored: Queued, edited: Queued): boolean => {
 test("an edited message keeps the place it does not name again, and never runs above the level it was accepted at or any it was edited with", async () => {
   await assertProperty(
     "an edited message keeps the place it does not name again, and never runs above the level it was accepted at or any it was edited with",
-    fc.asyncProperty(
+    fc.property(
       saidArb,
       fc.array(saidArb, { maxLength: 4 }),
       settingsArb,

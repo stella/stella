@@ -3,7 +3,7 @@ import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
 import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
@@ -485,7 +485,7 @@ const splitReadProperty = async (cassette: ProviderWireCassette) => {
   };
   await expectSame({ every: 1 });
   const length = firstBodyOf(multibyte).length;
-  return fc.asyncProperty(
+  return fc.property(
     fc.uniqueArray(fc.integer({ min: 1, max: Math.max(1, length - 1) }), {
       minLength: 1,
       maxLength: 48,

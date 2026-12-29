@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -14,8 +14,8 @@ import {
   registryString,
 } from "./shared/tests/test-helpers.js";
 
-test("required particulars resolve only from supplied tokens and preserve fixed clauses", () => {
-  assertProperty(
+test("required particulars resolve only from supplied tokens and preserve fixed clauses", async () => {
+  await assertProperty(
     "required particulars resolve only from supplied tokens and preserve fixed clauses",
     fc.property(registryString, nullableRegistryString, (token, value) => {
       const fixed = {

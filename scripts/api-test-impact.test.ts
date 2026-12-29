@@ -21,6 +21,7 @@ import {
 } from "./api-test-impact";
 import { withRepository } from "./api-test-impact.test-support";
 import { API_TEST_SHARD_IDS } from "./api-test-shard-plan";
+import { repositoryActionPath } from "./workflow-actions";
 import { workflowJobSteps } from "./workflow-steps";
 
 test("runtime imports select a handler test, a changed test itself and workspace package importers", () => {
@@ -171,10 +172,9 @@ test("every local action used by API-running jobs is an API suite reader", () =>
     .filter(
       (uses): uses is string =>
         typeof uses === "string" &&
-        (uses.startsWith("./.github/actions/") ||
-          uses.startsWith("$/.github/actions/")),
+        repositoryActionPath(uses).startsWith("./.github/actions/"),
     )
-    .map((uses) => uses.replace(/^(?:\$|\.)\//u, ""));
+    .map((uses) => repositoryActionPath(uses).slice(2));
 
   expect(localActions.length).toBeGreaterThan(0);
   expect(

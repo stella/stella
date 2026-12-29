@@ -20,7 +20,10 @@ export const openTestDraft = ({
     /** One change that puts the text of these suggestions in. */
     apply: (...suggestions: AcceptedSuggestion[]) => {
       history.onCanonicalHistory("opened");
-      return history.noteApply(suggestions) ?? panic("The draft is not open");
+      return (
+        history.noteApply(suggestions, "inserted") ??
+        panic("The draft is not open")
+      );
     },
   };
 };

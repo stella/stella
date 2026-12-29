@@ -9,13 +9,13 @@ import {
   EVIDENCE_RETRY_HOLD_REASON,
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
+import { BACKGROUND_REPLAY_LIMITS } from "@/api/lib/case-law/replay-policy";
 
 import {
   failureEvidenceClaimPredicate,
   failureEvidenceDuePredicate,
   failureEvidenceRetryAfterAttempt,
 } from "./failure-evidence-retry-store";
-import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
 
 const sourceId = toSafeId<"caseLawSource">(
   "018f408f-df16-7f10-bc11-2240f999aa77",

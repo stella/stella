@@ -346,7 +346,8 @@ test("generated views follow general availability and explain deployment withhol
       }),
       visualTools: {
         origin: createVisualResourceOrigin(),
-        store: async () => expect.unreachable("Visual storage is not invoked"),
+        createStore: () => async () =>
+          expect.unreachable("Visual storage is not invoked"),
         preview: async () =>
           expect.unreachable("Visual preview is not invoked"),
       },

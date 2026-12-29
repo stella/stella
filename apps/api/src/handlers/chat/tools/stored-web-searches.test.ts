@@ -103,6 +103,7 @@ const storedAnonymized = async (returned: WebSearchOutput) => {
     organizationId: toSafeId<"organization">("organization"),
     scopedDb: createScopedDbMock({}).scopedDb,
     sendMode: CHAT_SEND_MODE.anonymized,
+    placeholderStore: { type: "none" },
     threadRestorations: [],
   });
   if (boundary.type === "raw") {

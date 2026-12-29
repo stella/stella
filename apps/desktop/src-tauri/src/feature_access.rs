@@ -59,8 +59,21 @@ fn contract() -> Contract {
 #[serde(rename_all = "camelCase")]
 struct Response {
   features: HashMap<String, Decision>,
-  /// Absent from an API that does not answer it: unknown.
-  ai_use: Option<Decision>,
+  /// Only an absent field in an otherwise valid answer identifies an older server.
+  #[serde(default = "missing_ai_use", deserialize_with = "read_ai_use")]
+  ai_use: AiUse,
+}
+
+fn missing_ai_use() -> AiUse {
+  AiUse::ServerUpdate
+}
+
+fn read_ai_use<'de, D: serde::Deserializer<'de>>(input: D) -> Result<AiUse, D::Error> {
+  Ok(
+    Option::<Decision>::deserialize(input)?.map_or(AiUse::Unknown, |decision| {
+      AiUse::from_status(&decision.status)
+    }),
+  )
 }
 
 #[derive(Deserialize)]
@@ -87,9 +100,7 @@ fn answer(body: &[u8]) -> Result<Answer, String> {
       .filter(|(_, decision)| decision.status == ENABLED_STATUS)
       .filter_map(|(id, _)| DesktopFeature::from_id(&id))
       .collect(),
-    ai_use: response.ai_use.map_or(AiUse::Unknown, |decision| {
-      AiUse::from_status(&decision.status)
-    }),
+    ai_use: response.ai_use,
   })
 }
 
@@ -441,7 +452,7 @@ pub fn start(
       let Some(gates) = app.try_state::<FeatureGates>() else {
         return;
       };
-      let Some(generation) = gates.generation() else {
+      let Some(version) = gates.read_version() else {
         return;
       };
       let read = current_decision(&app).await;
@@ -458,7 +469,7 @@ pub fn start(
         }
       };
       if let Some(decision) = decision
-        && let Some(changed) = gates.install(generation, decision)
+        && let Some(changed) = gates.install_read(version, decision)
       {
         // Before any toggle is applied, so a decision is kept before the
         // process can end.
@@ -671,9 +682,27 @@ mod tests {
         .collect::<Vec<_>>(),
       [AiUse::Permitted, AiUse::Withheld]
     );
-    for unread in ["", r#","aiUse":null"#, r#","aiUse":{"status":"Permitted"}"#] {
+    assert_eq!(read(""), AiUse::ServerUpdate);
+    for unread in [r#","aiUse":null"#, r#","aiUse":{"status":"Permitted"}"#] {
       assert_eq!(read(unread), AiUse::Unknown, "{unread}");
     }
+  }
+
+  #[test]
+  fn a_failed_read_is_not_an_old_server_answer() {
+    let (result, observation) = outcome(
+      Err(FetchFailure::unanswered("offline")),
+      "account".to_owned(),
+      chrono::Utc::now() + chrono::Duration::minutes(1),
+    );
+    assert!(matches!(
+      result,
+      Outcome::Unknown {
+        unconfirmed: Some(AccountDecision::Unconfirmed { .. }),
+        ..
+      }
+    ));
+    assert!(observation.is_none());
   }
 
   #[tokio::test]

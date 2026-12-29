@@ -1,16 +1,85 @@
 {
-  "ar": { "space": "المسافة" },
-  "cs": { "space": "Mezerník" },
-  "de": { "control": "Strg", "shift": "Umschalt", "space": "Leertaste" },
-  "en": { "space": "Space" },
-  "es": { "shift": "Mayús", "space": "Espacio" },
-  "et": { "space": "Tühik" },
-  "fr": { "shift": "Maj", "space": "Espace" },
-  "hu": { "space": "Szóköz" },
-  "it": { "space": "Spazio" },
-  "lt": { "space": "Tarpas" },
-  "lv": { "space": "Atstarpe" },
-  "pl": { "space": "Spacja" },
-  "pt": { "space": "Espaço" },
-  "sk": { "space": "Medzerník" }
+  "ar": {
+    "space": "المسافة",
+    "spokenMac": {
+      "shift": "تبديل",
+      "control": "التحكم",
+      "alt": "الاختيار",
+      "super": "الأوامر"
+    }
+  },
+  "cs": {
+    "space": "Mezerník"
+  },
+  "de": {
+    "control": "Strg",
+    "shift": "Umschalt",
+    "space": "Leertaste",
+    "spokenMac": {
+      "shift": "Umschalttaste",
+      "control": "Control-Taste",
+      "alt": "Wahltaste",
+      "super": "Befehlstaste"
+    }
+  },
+  "en": {
+    "space": "Space",
+    "spokenMac": {
+      "shift": "Shift",
+      "control": "Control",
+      "alt": "Option",
+      "super": "Command"
+    }
+  },
+  "es": {
+    "shift": "Mayús",
+    "space": "Espacio",
+    "spokenMac": {
+      "shift": "Mayúsculas",
+      "alt": "Opción",
+      "super": "Comando"
+    }
+  },
+  "et": {
+    "space": "Tühik"
+  },
+  "fr": {
+    "shift": "Maj",
+    "space": "Espace",
+    "spokenMac": {
+      "shift": "Majuscule",
+      "control": "Contrôle",
+      "super": "Commande"
+    }
+  },
+  "hu": {
+    "space": "Szóköz"
+  },
+  "it": {
+    "space": "Spazio",
+    "spokenMac": {
+      "shift": "Maiuscole",
+      "control": "Controllo",
+      "alt": "Opzione",
+      "super": "Comando"
+    }
+  },
+  "lt": {
+    "space": "Tarpas",
+    "spokenMac": {
+      "shift": "Lygio keitimas"
+    }
+  },
+  "lv": {
+    "space": "Atstarpe"
+  },
+  "pl": {
+    "space": "Spacja"
+  },
+  "pt": {
+    "space": "Espaço"
+  },
+  "sk": {
+    "space": "Medzerník"
+  }
 }

@@ -162,12 +162,17 @@ const fileOf = (version: Seeded["current"], index: 0 | 1) =>
 type StoreTextOptions = {
   /** Null for text stored before its source was recorded. */
   source: StoredFile | null;
+  charCount?: number;
   extractedAt?: string;
 };
 
 const storeText = async (
   { entityId }: Seeded,
-  { source, extractedAt = "2026-01-03T00:00:00.000Z" }: StoreTextOptions,
+  {
+    source,
+    charCount = 4,
+    extractedAt = "2026-01-03T00:00:00.000Z",
+  }: StoreTextOptions,
 ) =>
   await testDb.insert(extractedContent).values({
     entityId,
@@ -179,7 +184,7 @@ const storeText = async (
     sourceSha256Hex: source?.sha256Hex ?? null,
     ciphertext: Buffer.from("text"),
     iv: Buffer.from("iv"),
-    charCount: 4,
+    charCount,
     citationsOutcome: "indexed",
     extractedAt: new Date(extractedAt),
   });
@@ -208,12 +213,31 @@ test("of two files, the one the text was read from is its source", async () => {
   const { fieldId } = fileOf(document.current, 1);
   await storeText(document, { source: fileOf(document.current, 1) });
 
+  expect((await read(document)).fileText).toEqual({ fieldId, status: "ready" });
   expect(await sources(document)).toEqual({ shown: fieldId, next: fieldId });
 });
+
+test.each(["empty", "wrong file", "wrong hash"] as const)(
+  "file text is unavailable for an extraction with %s",
+  async (reason) => {
+    const document = await seedDocument({ files: 1 });
+    const file = fileOf(document.current, 0);
+    await storeText(document, {
+      source: {
+        ...file,
+        fileId: reason === "wrong file" ? Bun.randomUUIDv7() : file.fileId,
+        sha256Hex: reason === "wrong hash" ? "a".repeat(64) : file.sha256Hex,
+      },
+      charCount: reason === "empty" ? 0 : 4,
+    });
+    expect((await read(document)).fileText).toBeNull();
+  },
+);
 
 test("text read from the version before is not shown as the current file's", async () => {
   const document = await seedDocument({ files: 1 });
   await storeText(document, { source: fileOf(document.earlier, 0) });
+  expect((await read(document)).fileText).toBeNull();
 
   expect(await sources(document)).toEqual({
     shown: null,
@@ -238,6 +262,7 @@ test.each([
     const document = await seedDocument({ files: 1, emptiedCell: true });
     const { fieldId } = fileOf(document.current, 0);
     await storeText(document, { source: null, extractedAt: at });
+    expect((await read(document)).fileText).toBeNull();
 
     expect(await sources(document)).toEqual({
       shown: isShown ? fieldId : null,
@@ -320,9 +345,64 @@ test.each(["queued", "running", "failed"] as const)(
       }),
     ]);
 
+    // OCR on the first file started later. The extraction source below
+    // deliberately continues to describe the native run on the second.
+    expect((await read(document)).fileText).toEqual({
+      fieldId: first.fieldId,
+      status: "pending",
+    });
     expect((await sources(document)).shown).toBe(second.fieldId);
   },
 );
+
+test.each(["queued", "running", "failed"] as const)(
+  "a native read marked %s reports only unfinished work",
+  async (status) => {
+    const document = await seedDocument({ files: 1 });
+    const file = fileOf(document.current, 0);
+    await testDb
+      .insert(documentProcessingRuns)
+      .values(run(document, file, { status }));
+    expect((await read(document)).fileText).toEqual(
+      status === "failed" ? null : { fieldId: file.fieldId, status: "pending" },
+    );
+  },
+);
+
+test.each(["replacement", "ocr", "scheduled retry"] as const)(
+  "a pending read of the current file is reported for %s",
+  async (kind) => {
+    const document = await seedDocument({ files: 1 });
+    const file = fileOf(document.current, 0);
+    if (kind === "replacement") {
+      await storeText(document, { source: fileOf(document.earlier, 0) });
+    }
+    await testDb.insert(documentProcessingRuns).values(
+      run(document, file, {
+        kind: kind === "ocr" ? "ocr" : "native-extraction",
+        ...(kind === "scheduled retry"
+          ? {
+              status: "failed" as const,
+              nextAttemptAt: new Date("2026-01-05T00:00:00.000Z"),
+            }
+          : {}),
+      }),
+    );
+    expect((await read(document)).fileText).toEqual({
+      fieldId: file.fieldId,
+      status: "pending",
+    });
+  },
+);
+
+test("another file’s pending read does not stand for this file", async () => {
+  const document = await seedDocument({ files: 1 });
+  const file = fileOf(document.current, 0);
+  await testDb
+    .insert(documentProcessingRuns)
+    .values(run(document, file, { sourceSha256Hex: "b".repeat(64) }));
+  expect((await read(document)).fileText).toBeNull();
+});
 
 test("of two readings asked for at the same moment, the later id decides", async () => {
   const document = await seedDocument({ files: 2 });
@@ -335,7 +415,7 @@ test("of two readings asked for at the same moment, the later id decides", async
 });
 
 test("a refused e-mail filing is reported on the file it was about, while that file is there", async () => {
-  const document = await seedDocument({ files: 2 });
+  const document = await seedDocument({ files: 2, emptiedCell: true });
   const refused = fileOf(document.current, 1);
   const refuse = async (sourceFileId: string) =>
     await testDb

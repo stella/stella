@@ -54,6 +54,8 @@ const PUBLISHER_GATE_BINDINGS = [
  * request, so they need not register the gate.
  */
 const UNPACED_PUBLISHER_ENTRYPOINTS = {
+  "apps/api/scripts/reread.ts":
+    "Replays stored inputs and installs a gate that refuses every publisher request.",
   "apps/api/src/scripts/eu-completion-control.ts":
     "Changes completion control rows. It reaches the publisher page module only through the completion store, the reconciliation store and the ordered document hold, which imports the page's error classes.",
   "apps/api/src/scripts/load-bulk-case-law-part.ts":

@@ -469,7 +469,11 @@ const serve = ({
         } satisfies WebApiRoutes["skills"]["get"]["response"][200]);
       }
       if (pathname.endsWith("/chat/skill-availability")) {
-        return Response.json({ unavailable: [] });
+        return Response.json({
+          unavailable: [],
+          unavailableHere: [],
+          catalogIds: [],
+        });
       }
       if (pathname.endsWith("/chat/model-options")) {
         return Response.json({
@@ -773,7 +777,12 @@ test("a new chat runs on the member's computer when they choose it, and its firs
   // The choice is stored on the draft's row and reads back on the dock.
   await testing.waitFor(() =>
     expect(server.patches).toEqual([
-      { model: null, reasoningEffort: null, runTarget: CODEX },
+      {
+        expectedThread: "new",
+        model: null,
+        reasoningEffort: null,
+        runTarget: CODEX,
+      },
     ]),
   );
   expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();

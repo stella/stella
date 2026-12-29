@@ -216,6 +216,7 @@ const OnboardingFlow = ({ onRetry }: { onRetry: () => void }) => {
         <WindowDragRegion />
         {opened && shown !== null ? (
           <BrandOpening
+            locale={language}
             claim={BRAND_CLAIM[language]}
             leaving={!isOpening(shown)}
             onOpened={() => {

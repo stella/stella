@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -33,8 +33,8 @@ const source = fc.record({
   ),
 });
 
-test("matter vocabulary preserves source spelling within unique bounded kinds", () => {
-  assertProperty(
+test("matter vocabulary preserves source spelling within unique bounded kinds", async () => {
+  await assertProperty(
     "matter vocabulary preserves source spelling within unique bounded kinds",
     fc.property(fc.array(source, { maxLength: 400 }), (sources) => {
       const candidates = collectVocabulary(sources);

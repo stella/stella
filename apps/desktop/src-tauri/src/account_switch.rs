@@ -228,6 +228,18 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn cancelling_reconnect_keeps_the_old_link_even_for_the_same_owner() {
+    let a = account("user_a");
+    let linked = LinkedHere::new(&a);
+    let mut host = FakeHost::new(&linked, a.clone());
+    host.answer = Ok(false);
+    let gate = tokio::sync::Mutex::new(());
+    assert!(switch_account(&host, &gate, &offer(&a)).await.is_err());
+    assert_eq!(host.steps(), [Step::Confirm, Step::RevokeNew]);
+    assert_eq!(linked.get(), Some(a));
+  }
+
+  #[tokio::test]
   async fn a_cancelled_switch_keeps_the_current_link_and_revokes_the_new_credential() {
     let a = account("user_a");
     let linked = LinkedHere::new(&a);

@@ -497,7 +497,7 @@ const observeConversation = (
   };
 };
 
-test("skill evidence requires one access for the edited skill after the turn and a matching reopen", async () => {
+test("skill evidence requires one access for the edited skill after the turn, a matching reopen and its grants after each change", async () => {
   const { workflow, send, reload, failures } = observeConversation(
     CORE_WORKFLOW.teamSkill,
   );
@@ -515,12 +515,13 @@ test("skill evidence requires one access for the edited skill after the turn and
   };
   const path = `audit-logs?${new URLSearchParams(access)}`;
   const page = { items: [access], nextCursor: null };
-  const write = (method: "PATCH" | "POST", route: string) =>
+  const write = (method: "PATCH" | "POST", route: string, body?: unknown) =>
     workflow.response({
       ok,
       request: () => ({
         method: () => method,
         url: () => `http://localhost/v1/skills/${route}`,
+        postDataJSON: () => body,
       }),
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
@@ -544,8 +545,32 @@ test("skill evidence requires one access for the edited skill after the turn and
   await read("skills/one", { ...saved, id: "other" });
   await read("skills/one", { ...saved, enabled: false });
   await read("skills/one", { ...saved, scope: "personal" });
-  expect(failures()).toHaveLength(1);
   await read("skills/one", saved);
+  const grants = "skills/access/list?skillId=";
+  const share = (
+    skillId: string,
+    tier: "view" | "edit" | null,
+    granteeUserId = "colleague",
+  ) =>
+    write("POST", `${skillId}/share`, {
+      changes: [{ granteeType: "user", granteeUserId, tier }],
+    });
+  share("one", "view");
+  share("other", "edit");
+  await read(`${grants}one`, {});
+  share("one", null, "another-colleague");
+  await read(`${grants}one`, {});
+  expect(failures()).toHaveLength(1);
+  share("one", "edit");
+  await read(`${grants}one`, {});
+  // Every skill at once is not this skill.
+  write("POST", "access/remove", { skillId: null });
+  await read(`${grants}one`, {});
+  share("one", null);
+  await read(`${grants}other`, {});
+  await read(`${grants}one&cursor=more`, {});
+  expect(failures()).toHaveLength(1);
+  await read(`${grants}one`, {});
   expect(failures()).toEqual([]);
 });
 
@@ -723,6 +748,48 @@ test("checkpoint and finish evidence must belong to one editing session", async 
     "finalize",
     "navigation",
     "versions",
+  ]);
+});
+
+test("a document stored from a kept draft counts only once that draft was fetched", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.savedDraft], annotations }) ??
+    panic("Missing observer");
+  const respond = (method: string, path: string, reply: unknown = {}) =>
+    workflow.response({
+      ok: () => true,
+      request: () => ({
+        method: () => method,
+        url: () => `http://localhost/v1/${path}`,
+      }),
+      json: async () => reply,
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const store = (matter: string, entityId: string) =>
+    respond("POST", `uploads/${matter}/upload/finalize`, {
+      finalizedResult: { type: "entity_create", entityId },
+    });
+  try {
+    openDocument(workflow, "edit", "deleted");
+    respond("POST", "desktop-edit-sessions/edit/checkpoint");
+    store("m", "too-early");
+    respond("GET", "entities/m/recovery-drafts");
+    store("m", "after-the-list");
+    respond("GET", "entities/m/recovery-drafts/another-edit");
+    respond("GET", "entities/other/recovery-drafts/edit");
+    store("m", "after-another-draft");
+    respond("GET", "entities/m/recovery-drafts/edit");
+    store("other", "elsewhere");
+    store("m", "recovered");
+    store("m", "another");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "checkpoint",
+    "recover-draft",
+    "upload",
   ]);
 });
 
@@ -968,7 +1035,7 @@ test("a refused or unrelated time entry cannot count as submitted or approved", 
   expect(seen()).toEqual([...REQUIRED_EVIDENCE[tag]]);
 });
 
-test("another invoice cannot stand for the created one", async () => {
+const issueAndDelete = async (deleted: string) => {
   const tag = CORE_WORKFLOW.invoiceIssue;
   const annotations: TestInfo["annotations"] = [];
   const workflow =
@@ -976,7 +1043,7 @@ test("another invoice cannot stand for the created one", async () => {
   const ok = () => true;
   const read = async (path: string) =>
     await observeRead("GET", async () => ({
-      response: { ok, url: () => `http://localhost/v1/invoices/${path}` },
+      response: { ok, url: () => `http://localhost/v1/${path}` },
       value: undefined,
     }));
   try {
@@ -990,18 +1057,34 @@ test("another invoice cannot stand for the created one", async () => {
       serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
     for (const other of ["m/two", "other/one"]) {
-      await read(other);
+      await read(`invoices/${other}`);
     }
-    await read("m/one");
+    await read("invoices/m/one");
     workflow.navigation({ ok, url: () => "http://localhost/invoices/one" });
-    await read("m/two");
-    await read("m/one");
+    await read("invoices/m/two");
+    await read("invoices/m/one");
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "DELETE",
+        url: () => `http://localhost/v1/invoices/${deleted}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    await read("time-entries/m/time");
+    workflow.navigation({ ok, url: () => "http://localhost/invoices/two" });
   } finally {
     await workflow.stop();
   }
-  expect(annotations.map(({ description }) => description)).toEqual([
-    ...REQUIRED_EVIDENCE[tag],
-  ]);
+  return annotations.map(({ description }) => description);
+};
+
+test("another invoice cannot stand for the created one", async () => {
+  const required = [...REQUIRED_EVIDENCE[CORE_WORKFLOW.invoiceIssue]];
+  expect(await issueAndDelete("m/one")).toEqual(required);
+  expect(await issueAndDelete("m/two")).toEqual(
+    required.filter((kind) => kind !== "delete-invoice"),
+  );
 });
 
 test("another invoice cannot stand for the paid one", async () => {

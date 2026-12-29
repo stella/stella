@@ -64,6 +64,7 @@
     "line": {
       "announcement": "Ouvrez stella pour la lire.",
       "chatShared": "Ouvrez stella pour lire la conversation.",
+      "draftKept": "Ouvrez stella pour télécharger votre brouillon avant sa suppression.",
       "inboxItem": "Ouvrez stella pour voir les détails.",
       "localRunLimitReset": "Ouvrez stella pour poursuivre la conversation.",
       "mention": "Ouvrez stella pour lire le commentaire.",
@@ -95,6 +96,8 @@
     "chatComment": "Il y a un nouveau commentaire dans une conversation",
     "chatShared": "Une conversation a été partagée avec vous",
     "comment": "Il y a un nouveau commentaire sur une tâche",
+    "draftKept": "Votre brouillon enregistré est conservé après une suppression",
+    "inboundEmailRefused": "Un e-mail envoyé à un dossier n’a pas été classé",
     "inboxItemPassedOn": "Un élément vous a été transmis",
     "localRunLimitReset": "L’agent de code de votre ordinateur peut reprendre votre discussion",
     "mention": "Vous avez été mentionné dans un commentaire",

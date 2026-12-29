@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   existsSync,
   mkdirSync,
@@ -511,7 +511,7 @@ const exceptionInventory = (contents: string) =>
     releaseAgeSources: { "docker-compose.yml": contents },
   }).filter(({ kind }) => kind === "release-age-exception");
 
-test("all waiver kinds retain their keys when unrelated lines shift their locators", () => {
+test("all waiver kinds retain their keys when unrelated lines shift their locators", async () => {
   const idOnly: Readonly<Record<string, string>> = {
     "scripts/guard-rollouts/fixture-guard.json": '{"id":"fixture-guard"}',
     "apps/web/e2e/core/exceptions/fixture-gaps.json": '{"id":"fixture-gaps"}',
@@ -550,7 +550,7 @@ test("all waiver kinds retain their keys when unrelated lines shift their locato
   expect(Object.keys(RECHECK_INSTRUCTIONS).toSorted()).toEqual(
     original.map(({ kind }) => kind).toSorted(),
   );
-  assertProperty(
+  await assertProperty(
     "all waiver kinds retain their keys when unrelated lines shift their locators",
     fc.property(fc.integer({ min: 1, max: 30 }), (lines) => {
       const shifted = entriesAt("\n".repeat(lines));

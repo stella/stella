@@ -24,6 +24,12 @@ public class DevicePrivacyModule: Module {
       }
     }
 
+    Function("setShieldLanguage") { (language: String) in
+      Task { @MainActor in
+        DevicePrivacyShield.shared.language = language
+      }
+    }
+
     Function("setPrivacyBlurEnabled") { (enabled: Bool) in
       Task { @MainActor in
         DevicePrivacyShield.shared.setBlurEnabled(enabled)

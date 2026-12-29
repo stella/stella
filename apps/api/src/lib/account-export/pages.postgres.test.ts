@@ -18,6 +18,7 @@ import {
   legalListClaims,
   legalListVerificationRuns,
   legalReaderAnnotations,
+  organizationToolCredentials,
   searchHistoryEntries,
   searchHistoryOwners,
   workspaceMembers,
@@ -44,6 +45,7 @@ import {
   EXPORTED_ACCOUNT_TABLE_NAMES,
 } from "@/api/lib/account-export/registry";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { toolCredentialCipher } from "@/api/lib/content-encryption";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -667,7 +669,48 @@ describe.skipIf(!enabled)("account export personal data", () => {
           }
           return await ZipArchive.read(bytes);
         };
+        const key = `fixture-${Bun.randomUUIDv7()}`;
+        const { ciphertext, iv } = await toolCredentialCipher(
+          organizationA,
+          "exa",
+          "eu",
+        ).encrypt(key);
+        // The owner also observes forced RLS. Allow only the fixture insert
+        // inside this transaction and export under the original policies.
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`CREATE POLICY account_export_seed ON organization_tool_credentials
+            FOR INSERT TO CURRENT_USER WITH CHECK (supplier = 'exa' AND region = 'eu')`);
+          await tx.insert(organizationToolCredentials).values({
+            organizationId: organizationA,
+            supplier: "exa",
+            region: "eu",
+            updatedBy: userId,
+            ciphertext,
+            iv,
+          });
+          await tx.execute(
+            sql`DROP POLICY account_export_seed ON organization_tool_credentials`,
+          );
+        });
         const archive = await archiveFor(userId);
+        expect(
+          archive.entry("organization_tool_credentials.json"),
+        ).toBeUndefined();
+        const contents = await Promise.all(
+          archive
+            .paths()
+            .map(async (path) => await archive.entry(path)?.text()),
+        );
+        const documents = contents.join("\n");
+        for (const value of [
+          key,
+          '"exa"',
+          ciphertext.toString("base64"),
+          ciphertext.toString("hex"),
+          JSON.stringify([...ciphertext]),
+        ]) {
+          expect(documents.includes(value)).toBe(false);
+        }
         const historyText = await archive
           .entry("search_history_entries.json")
           ?.text();

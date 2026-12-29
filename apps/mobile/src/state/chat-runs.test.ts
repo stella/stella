@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import {
@@ -201,9 +201,9 @@ describe("the chats list as an inbox", () => {
     expect(shape(sections)).toEqual([["working", [["found", "working"]]]]);
   });
 
-  test("shows every loaded thread exactly once, open runs first, then pinned ones", () => {
+  test("shows every loaded thread exactly once, open runs first, then pinned ones", async () => {
     const ids = ["a", "b", "c", "d", "e", "f"] as const;
-    assertProperty(
+    await assertProperty(
       "shows every loaded thread exactly once, open runs first, then pinned ones",
       fc.property(
         fc.uniqueArray(

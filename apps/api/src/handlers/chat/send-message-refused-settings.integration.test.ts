@@ -9,10 +9,18 @@ import {
   CHAT_ANSWER_AGAIN_ERROR_CODE,
   CHAT_THREAD_NOT_FOUND_ERROR_CODE,
 } from "@stll/api-contract";
+import {
+  CHAT_COMMAND_ERROR_CODE,
+  CHAT_COMMAND_ID_HEADER,
+} from "@stll/api-contract/chat-command";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { chatCloudRunTarget } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
+import {
+  CHAT_THREAD_EXPECTATION,
+  CHAT_THREAD_PLACEHOLDER_TITLE,
+} from "@stll/api-contract/chat-thread-state";
+import type { ChatThreadExpectation } from "@stll/api-contract/chat-thread-state";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { createTestState } from "@stll/test-state";
@@ -275,7 +283,10 @@ const databasesOf = (
 type SendOptions = {
   /** The matters the sender can open; by default all of theirs. */
   accessible?: SafeId<"workspace">[];
+  /** Names the send, so trying it again is the same one. */
+  commandId?: string;
   dependencies?: Partial<SendMessageDependencies>;
+  expectedThread?: ChatThreadExpectation;
   matters?: SafeId<"workspace">[];
   message: ChatSendRequest["message"];
   runTarget?: ChatRunTarget;
@@ -288,7 +299,9 @@ type SendOptions = {
 /** Sends through the real handler. An accepted turn keeps running. */
 const send = async ({
   accessible,
+  commandId,
   dependencies = {},
+  expectedThread,
   matters,
   message,
   runTarget,
@@ -304,6 +317,7 @@ const send = async ({
     runId: `run-${Bun.randomUUIDv7()}`,
     sendMode,
     threadId,
+    ...(expectedThread === undefined ? {} : { expectedThread }),
     ...(matters === undefined ? {} : { contextMatterIds: matters }),
     ...(runTarget === undefined ? {} : { runTarget }),
     ...(turnIntent === undefined ? {} : { turnIntent }),
@@ -337,7 +351,8 @@ const send = async ({
       recordAuditEvent: audit.record,
       request: new Request("http://localhost/v1/chat"),
       route: "/v1/chat" satisfies ApiRoutePath,
-      headers: {},
+      headers:
+        commandId === undefined ? {} : { [CHAT_COMMAND_ID_HEADER]: commandId },
       safeDb,
       scopedDb,
       set: { headers: {}, status: 200 },
@@ -1482,5 +1497,118 @@ describe("an answer to the assistant's question", () => {
     } finally {
       await harness.close();
     }
+  });
+});
+
+const isStored = async (threadId: SafeId<"chatThread">) =>
+  (await testDb.query.chatThreads.findFirst({
+    where: { id: { eq: threadId } },
+    columns: { id: true },
+  })) !== undefined;
+
+describe("a message goes only to the chat its sender sees", () => {
+  const { new: startsChat, stored: seenStored } = CHAT_THREAD_EXPECTATION;
+  const NOT_FOUND = refused(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE);
+
+  test("one to a stored chat does not store it again once it was deleted", async () => {
+    const { threadId } = await settledChat();
+    await streamChatMock.settleRuns();
+    await deleteChat(threadId);
+    const { audited, result } = await send({
+      expectedThread: seenStored,
+      message: withFile(userMessage("A co výpověď?")),
+      threadId,
+    });
+
+    expect(result).toEqual(NOT_FOUND);
+    expect(await isStored(threadId)).toBe(false);
+    expect(await fileCountOf(threadId)).toBe(0);
+    expect(audited).toEqual([]);
+  });
+
+  test("the refusal is the same for a chat that never was and for another member's", async () => {
+    const never = await send({
+      expectedThread: seenStored,
+      message: userMessage("A co výpověď?"),
+      threadId: newThreadId(),
+    });
+    const { threadId } = await settledChat();
+    await streamChatMock.settleRuns();
+    const before = await messageIdsOf(threadId);
+    const foreign = await send({
+      expectedThread: seenStored,
+      message: userMessage("A co výpověď?"),
+      threadId,
+      userId: ids.userA2,
+    });
+    const claimed = await send({
+      expectedThread: startsChat,
+      message: userMessage("A co výpověď?"),
+      threadId,
+      userId: ids.userA2,
+    });
+
+    expect(never.result).toEqual(NOT_FOUND);
+    expect(foreign.result).toEqual(NOT_FOUND);
+    expect(claimed.result).toEqual(NOT_FOUND);
+    expect(await messageIdsOf(threadId)).toEqual(before);
+  });
+
+  test.each([startsChat, seenStored])(
+    "a chat deleted while its '%s' message is on its way stays deleted",
+    async (expectedThread) => {
+      const { threadId } = await settledChat();
+      await streamChatMock.settleRuns();
+      const { result } = await send({
+        dependencies: {
+          startAdmission: async (options) => {
+            await deleteChat(threadId);
+            return await startExecutionAdmission(options);
+          },
+        },
+        expectedThread,
+        message: userMessage("A co výpověď?"),
+        threadId,
+      });
+
+      expect(result).toEqual(NOT_FOUND);
+      expect(await isStored(threadId)).toBe(false);
+    },
+  );
+
+  test("a chat's first message stores it, and another try finds it", async () => {
+    const threadId = newThreadId();
+    const question = userMessage("Shrň nájemní smlouvu");
+    const commandId = Bun.randomUUIDv7();
+    const first = await send({
+      commandId,
+      expectedThread: startsChat,
+      message: question,
+      threadId,
+    });
+    expect(first.result).toBeInstanceOf(Response);
+    // The first answer was lost: the same send, still called new, is
+    // answered with the turn it started, and stores nothing twice.
+    const retry = await send({
+      commandId,
+      expectedThread: startsChat,
+      message: question,
+      threadId,
+    });
+    expect(retry.result).toEqual(
+      refused(409, CHAT_COMMAND_ERROR_CODE.replayed),
+    );
+    expect(
+      (await messageIdsOf(threadId)).filter((id) => id === question.id),
+    ).toHaveLength(1);
+
+    await testDb.delete(chatTurns).where(eq(chatTurns.threadId, threadId));
+    await streamChatMock.settleRuns();
+    const next = await send({
+      expectedThread: seenStored,
+      message: userMessage("A co výpověď?"),
+      threadId,
+    });
+    expect(next.result).toBeInstanceOf(Response);
   });
 });

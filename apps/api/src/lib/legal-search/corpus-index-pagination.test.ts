@@ -8,7 +8,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import {
   SEARCH_PAGE_END,
@@ -1145,7 +1145,7 @@ describe("residual filters preserve progress past empty scan windows", () => {
   test("no page is empty and complete while its cursor leads to more", async () => {
     await assertProperty(
       "no page is empty and complete while its cursor leads to more",
-      fc.asyncProperty(
+      fc.property(
         // What each scan window holds: the passages of matches, by position,
         // among passages whose rows Postgres refuses. A match may recur in
         // the same window or a later one.
@@ -2659,7 +2659,7 @@ describe("a page addressed by offset", () => {
     // would reorder what earlier pages showed; the chain does not.
     await assertProperty(
       "any page by offset is that page of the cursor chain, whatever the ranking found deeper",
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 1, max: 8 }), {
           minLength: 150,
           maxLength: 260,
@@ -3132,7 +3132,7 @@ describe("copies Postgres does not record as applied never surface", () => {
   test("the cursor chain is exactly the applied copies' order, however many other copies the engine holds", async () => {
     await assertProperty(
       "the cursor chain is exactly the applied copies' order, however many other copies the engine holds",
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             // Whether Postgres records any applied copy (none: never applied,

@@ -26,6 +26,7 @@ export const writeDocumentCopy = async (
 type WatchedEditor = Pick<SnapshotEditor, "hasPendingChanges">;
 
 export type DocumentRecord = {
+  revision: () => number;
   /** The ref callback of the editor that shows the document. */
   attachEditor: (editor: WatchedEditor | null) => (() => void) | undefined;
   markUnsaved: () => void;
@@ -45,12 +46,15 @@ export const createDocumentRecord = (
 ): DocumentRecord => {
   let attached: WatchedEditor | null = null;
   let isOpen = false;
+  let revision = 0;
   let isUnsaved = false;
   const mark = (next: boolean) => {
+    revision += 1;
     isUnsaved = next;
     onChange(next);
   };
   return {
+    revision: () => revision,
     attachEditor: (editor) => {
       attached = editor;
       if (editor === null) {
@@ -97,7 +101,7 @@ export type UnwrittenText =
    * The server keeps it as a copy beside the document. `end` leaves a session
    * the server had already given up, which has nothing left to finish.
    */
-  | { type: "kept"; end: (() => void) | null }
+  | { type: "kept"; end: (() => void) | null | { ask: () => void } }
   /** Only this window has it. */
   | { type: "onScreen"; error: Error }
   /** Only this window has it, and the server will not take it from here. */
@@ -132,7 +136,7 @@ type StoreEditorDocumentOptions<TContent> = {
   /** Reads what the server is told of the document beside its bytes. */
   captureContent: () => TContent;
   /** Keeps the text another way when the document cannot be written. */
-  keepUnwritten: () => Promise<UnwrittenText | null>;
+  keepUnwritten: (buffer?: ArrayBuffer) => Promise<UnwrittenText | null>;
   /** Null once the session the document belongs to is no longer open. */
   upload: (
     buffer: ArrayBuffer,
@@ -188,6 +192,23 @@ export const storeEditorDocument = async <TContent>({
     record.markUnsaved();
   } else if (checkpoint.type === "saved") {
     record.markStored();
+  }
+  if (
+    !isNewer &&
+    (checkpoint.type === "recover" ||
+      (checkpoint.type === "refused" && checkpoint.error.status !== 401))
+  ) {
+    // The file is complete. Keep those exact bytes rather than rebuilding
+    // them from an editor that may already show the next change.
+    const text = await keepUnwritten(buffer);
+    if (text === null) {
+      return { type: "outdated" };
+    }
+    if (wasChanged() || holdsUnwrittenChanges(editor)) {
+      record.markUnsaved();
+      return { type: "superseded" };
+    }
+    return { type: "unwritten", text };
   }
   const isUnsaved = isNewer || record.holdsUnsavedWork();
   if (checkpoint.type === "saved" && isUnsaved) {

@@ -41,7 +41,15 @@ const apiModule = (file: string, specifier: string): string => {
   return resolved.replace(/\.[cm]?[jt]sx?$/u, "");
 };
 
+// Every client is built through one of these names or modules, and few files
+// hold one: parsing the rest is most of this census's time.
+const NAMES_A_CLIENT =
+  /\bSQL\b|\bcreateSqlClient\b|["'](?:pg|postgres)["']|\bdrizzle\b(?!-orm)/u;
+
 const collectConstructors = (file: string, contents: string) => {
+  if (!NAMES_A_CLIENT.test(contents)) {
+    return [];
+  }
   const source = parseSource(file, contents);
   const text = (node: Node) => contents.slice(node.start, node.end);
   const constructors = new Set<string>();

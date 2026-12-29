@@ -93,7 +93,7 @@ describe("file upload limits", () => {
     expect(files).toBeGreaterThan(0);
   });
 
-  test("file caps remain visible through nested validation pipes", () => {
+  test("file caps remain visible through nested validation pipes", async () => {
     const wrap = (schema: v.GenericSchema, depth: number) => {
       let wrapped = schema;
       for (let index = 0; index < depth; index++) {
@@ -104,7 +104,7 @@ describe("file upload limits", () => {
       }
       return v.object({ file: wrapped });
     };
-    assertProperty(
+    await assertProperty(
       "file caps remain visible through nested validation pipes",
       fc.property(
         fc.integer({ min: 0, max: 32 }),

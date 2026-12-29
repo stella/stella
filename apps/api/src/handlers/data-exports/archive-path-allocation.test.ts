@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -48,7 +48,7 @@ const referenceAllocator = () => {
   };
 };
 
-test("mixed archive allocations match a fresh suffix search", () => {
+test("mixed archive allocations match a fresh suffix search", async () => {
   const deep = `dir${`/${"x".repeat(240)}`.repeat(17)}`;
   const names = [
     "Ž.pdf",
@@ -57,7 +57,7 @@ test("mixed archive allocations match a fresh suffix search", () => {
     "Ž (2).pdf",
     `${"Ž".repeat(220)}.pdf`,
   ];
-  assertProperty(
+  await assertProperty(
     "mixed archive allocations match a fresh suffix search",
     fc.property(
       fc.array(

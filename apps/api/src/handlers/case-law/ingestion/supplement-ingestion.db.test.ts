@@ -538,7 +538,14 @@ const recoverMirror = async (scenario: (typeof recoveryCases)[number]) => {
   const reader = db;
   let boundaries = 0;
   for (let cut = 0; cut <= boundaries; cut++) {
-    const fixture = await newSource();
+    const sealing =
+      scenario === "sealed" || scenario === "seal during transfer";
+    if (sealing) {
+      await freePlCourtsAdapter();
+    }
+    const fixture = await newSource(
+      sealing ? ADAPTER_KEYS.PL_COURTS : undefined,
+    );
     await ingestDecision(fixture, decisionOf(RULING));
     const { id } = await decisionBy(fixture.sourceId, "339002");
     const merged = { disposition: { type: "merged", judgmentId: id } };
@@ -645,7 +652,7 @@ const recoverMirror = async (scenario: (typeof recoveryCases)[number]) => {
             ],
           }),
       );
-    if (scenario === "sealed" || scenario === "seal during transfer") {
+    if (sealing) {
       if (scenario === "sealed") {
         await seal();
       } else {

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { alias, PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { PROVISION_LINK_CAPABILITIES } from "@stll/api-contract/provision-link-capability";
@@ -672,8 +672,8 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
-test("per-year missing counts sum to the source missing count", () => {
-  assertProperty(
+test("per-year missing counts sum to the source missing count", async () => {
+  await assertProperty(
     "per-year missing counts sum to the source missing count",
     fc.property(
       fc.array(

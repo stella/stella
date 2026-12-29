@@ -1,6 +1,6 @@
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -21,8 +21,8 @@ const configs = fc.record({
 });
 const sample = fc.double({ min: 0, max: 1, noNaN: true });
 
-test("lock retry plans preserve queue bounds and stop permanently", () => {
-  assertProperty(
+test("lock retry plans preserve queue bounds and stop permanently", async () => {
+  await assertProperty(
     "lock retry plans preserve queue bounds and stop permanently",
     fc.property(
       configs,
@@ -68,7 +68,7 @@ const lockLoss = () =>
 test("lock retry execution spends only its planned queue budget", async () => {
   await assertProperty(
     "lock retry execution spends only its planned queue budget",
-    fc.asyncProperty(configs, sample, async (config, random) => {
+    fc.property(configs, sample, async (config, random) => {
       let clock = 0;
       const timeouts: number[] = [];
       const pauses: number[] = [];
@@ -118,7 +118,7 @@ test("full jitter includes both ends of each exponentially capped pause", () => 
 test("non-lock failures propagate unchanged on the initial attempt", async () => {
   await assertProperty(
     "non-lock failures propagate unchanged on the initial attempt",
-    fc.asyncProperty(
+    fc.property(
       fc.constantFrom("40P01", "57014", "23505", "42501", "08006"),
       sample,
       async (errno, random) => {

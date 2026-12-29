@@ -152,7 +152,6 @@ export type { LucideIcon } from "lucide-react";
 export {
   AccessibilityIcon,
   ActivityIcon,
-  AlarmClockIcon,
   AlertCircleIcon,
   AlertTriangleIcon,
   AlignJustifyIcon,

@@ -56,6 +56,7 @@ const historyOf = async (messages: ChatMessage[], continuedMessageId: string) =>
         ),
         scopedDb: createScopedDbMock({}).scopedDb,
         sendMode: CHAT_SEND_MODE.rawOverride,
+        placeholderStore: { type: "none" },
         threadRestorations: [],
       }),
       continuedMessageId,

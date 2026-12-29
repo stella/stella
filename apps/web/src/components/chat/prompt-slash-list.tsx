@@ -20,9 +20,6 @@ import {
 import { slashItemIcon } from "@/components/chat/slash-item-icon";
 
 const getItemKey = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return `prompt:${item.prompt.id}`;
-  }
   if (item.kind === "skill") {
     return `skill:${item.skill.id}`;
   }
@@ -30,9 +27,6 @@ const getItemKey = (item: SlashItem): string => {
 };
 
 const getItemName = (item: SlashItem): string => {
-  if (item.kind === "prompt") {
-    return item.prompt.name;
-  }
   if (item.kind === "skill") {
     return item.skill.name;
   }
@@ -65,9 +59,6 @@ export const PromptSlashList = ({
 }: PromptSlashListProps) => {
   const t = useTranslations();
   const getItemSecondary = (item: SlashItem): string => {
-    if (item.kind === "prompt") {
-      return item.prompt.body;
-    }
     if (item.kind === "skill") {
       return item.skill.description;
     }
