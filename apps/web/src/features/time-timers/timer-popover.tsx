@@ -20,6 +20,7 @@ import { TimerElapsed } from "@/features/time-timers/timer-elapsed";
 import { TimerError } from "@/features/time-timers/timer-error";
 import { TimerForm } from "@/features/time-timers/timer-form";
 import type { TimeTimer } from "@/features/time-timers/timer.logic";
+import { useTimerStart } from "@/features/time-timers/use-timer-start";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -121,7 +122,7 @@ const TimerPanel = ({
   );
   const mutation = useTimerMutation();
   const commandPending = useTimerCommandPending();
-  const canCreate = usePermissions({ timeEntry: ["create"] });
+  const start = useTimerStart();
   const canUpdate = usePermissions({ timeEntry: ["update"] });
   const canDelete = usePermissions({ timeEntry: ["delete"] });
   const timerItems = timers.data?.pages.flatMap((page) => page.items);
@@ -209,7 +210,7 @@ const TimerPanel = ({
                         )}
                       </Button>
                     )}
-                    {canCreate && canUpdate && (
+                    {start.type === "offered" && canUpdate && (
                       <Button
                         className="min-h-11"
                         disabled={commandPending || matters.isPending}
@@ -263,10 +264,10 @@ const TimerPanel = ({
             </Button>
           )}
           <TimerError error={mutation.error} />
-          {canCreate && (
+          {start.type === "offered" && (
             <Button
-              disabled={commandPending}
-              disabledReason={t("common.saving")}
+              disabled={commandPending || start.refusal !== null}
+              disabledReason={start.refusal ?? t("common.saving")}
               onClick={() => setPanel({ type: "start" })}
             >
               {t("billing.startTimer")}

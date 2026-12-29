@@ -15,7 +15,6 @@ import {
 import { PopoverTrigger } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
-import { useTimeEntryDates } from "@/components/billing/use-time-entry-dates";
 import { useSidebar, useSidebarLayout } from "@/components/sidebar";
 import {
   useTimerCommandPending,
@@ -29,6 +28,7 @@ import {
   timerErrorKey,
   type TimeTimer,
 } from "@/features/time-timers/timer.logic";
+import { useTimerStart } from "@/features/time-timers/use-timer-start";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -102,7 +102,7 @@ export const TimerNavControls = () => {
   const layout = useSidebarLayout();
   const line = useRef<HTMLDivElement>(null);
   const { timers, unread } = useMyTimers();
-  const canCreate = usePermissions({ timeEntry: ["create"] });
+  const start = useTimerStart();
   const canUpdate = usePermissions({ timeEntry: ["update"] });
   if (timers === undefined && !unread) {
     return null;
@@ -112,12 +112,14 @@ export const TimerNavControls = () => {
 
   // Reading the timers failed: the panel says so and offers a retry.
   const isIdle = timer === undefined && !unread;
+  const refusal = isIdle && start.type === "offered" ? start.refusal : null;
   const label = t(isIdle ? "billing.startTimer" : "billing.globalTimer.title");
 
   // One button in every state: an open panel follows its trigger, and would
   // replay its opening if starting a timer swapped the button under it.
   const trigger = (
     <PopoverTrigger
+      disabled={refusal !== null}
       render={
         <Button
           aria-label={label}
@@ -130,6 +132,8 @@ export const TimerNavControls = () => {
           )}
           // The row's name gives way to an action at its end.
           data-sidebar={isIdle ? "menu-action" : undefined}
+          disabled={refusal !== null}
+          disabledReason={refusal}
           size={timer === undefined ? "icon-xs" : "xs"}
           tooltip={label}
           // The rail is narrower than a padded button around the time.
@@ -174,7 +178,8 @@ export const TimerNavControls = () => {
         >
           {/* The rail offers no start, but a panel already open there keeps
               the control it returns to. */}
-          {(!isIdle || (canCreate && (!isRail || open))) && trigger}
+          {(!isIdle || (start.type === "offered" && (!isRail || open))) &&
+            trigger}
           {timer !== undefined && !isRail && canUpdate && (
             <TimerToggle timer={timer} />
           )}
@@ -250,23 +255,14 @@ export const TimerHeaderChip = ({ mode }: TimerHeaderChipProps) => {
   );
 };
 
-/**
- * Starts a timer from the timesheet. Like logging time by hand, it is not
- * offered without the right to create time, and is closed with the reason on
- * a day that takes none: a timer's entry lands on the day it starts.
- */
+/** Starts a timer from the timesheet, beside logging time by hand. */
 export const StartTimerButton = () => {
   const t = useTranslations("billing");
-  const { timezoneId } = useAuthenticatedUser();
-  const canCreate = usePermissions({ timeEntry: ["create"] });
-  const { day, refusalOf } = useTimeEntryDates({
-    timezoneId,
-    recordedDay: null,
-  });
-  const refusal = refusalOf(day.today);
-  if (!canCreate) {
+  const start = useTimerStart();
+  if (start.type === "unavailable") {
     return null;
   }
+  const { refusal } = start;
   return (
     <TimerPopover opensAt="start">
       {() => (

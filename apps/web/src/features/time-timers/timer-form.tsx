@@ -44,6 +44,7 @@ import {
   formatTimerSeconds,
   type TimeTimer,
 } from "@/features/time-timers/timer.logic";
+import { useTimerStart } from "@/features/time-timers/use-timer-start";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -57,6 +58,7 @@ type TimerFormProps = {
 };
 
 type TimerSubmitDisabledReasonOptions = {
+  startRefusal: string | null;
   isPending: boolean;
   policyFailed: boolean;
   rateStatus: TimeEntryRateStatus;
@@ -71,6 +73,7 @@ type TimerSubmitDisabledReasonOptions = {
 };
 
 const timerSubmitDisabledReason = ({
+  startRefusal,
   isPending,
   policyFailed,
   rateStatus,
@@ -79,6 +82,9 @@ const timerSubmitDisabledReason = ({
 }: TimerSubmitDisabledReasonOptions) => {
   if (isPending) {
     return t("common.saving");
+  }
+  if (startRefusal !== null) {
+    return startRefusal;
   }
   switch (rateStatus) {
     case "missing":
@@ -113,6 +119,19 @@ const timerWorkDate = (timer: TimeTimer | null, timezoneId: string) =>
         .toZonedDateTimeISO(timezoneId)
         .toPlainDate()
         .toString();
+
+/** Why this form cannot start a timer. Confirming one is the API's to judge. */
+const useStartRefusal = (timer: TimeTimer | null) => {
+  const start = useTimerStart();
+  return timer === null && start.type === "offered" ? start.refusal : null;
+};
+
+const StartRefusal = ({ refusal }: { refusal: string | null }) =>
+  refusal !== null && (
+    <p className="text-destructive text-sm" role="alert">
+      {refusal}
+    </p>
+  );
 
 export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   const t = useTranslations();
@@ -207,8 +226,10 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
     }),
   );
 
+  const startRefusal = useStartRefusal(timer);
   const submitBlocked =
     mutation.isPending ||
+    startRefusal !== null ||
     (timer !== null && (!policy.data || rate.status !== "ready"));
 
   const submission = useBlockingSubmission({
@@ -217,6 +238,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
     onSubmit: async () => await form.handleSubmit(),
   });
   const submitDisabledReason = timerSubmitDisabledReason({
+    startRefusal,
     isPending: mutation.isPending,
     policyFailed: policy.isError,
     rateStatus: rate.status,
@@ -320,6 +342,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
             onRetryRate={rate.retry}
           />
         )}
+        <StartRefusal refusal={startRefusal} />
         {failure?.type === "error" && <TimerError error={failure.error} />}
         {timer !== null && policy.error !== null && (
           <div className="flex items-center gap-2">

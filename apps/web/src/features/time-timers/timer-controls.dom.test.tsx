@@ -61,7 +61,7 @@ afterAll(async () => {
 
 const serveNoTimers = (
   start?: Promise<Response>,
-  timeLockedThroughMonth: string | null = null,
+  timeLockedThroughMonth: string | Promise<string> | null = null,
 ) => {
   const paths: string[] = [];
   globalThis.fetch = Object.assign(
@@ -84,7 +84,7 @@ const serveNoTimers = (
         return Response.json({
           timeNarrativeRequired: false,
           timeEditWindowDays: null,
-          timeLockedThroughMonth,
+          timeLockedThroughMonth: await timeLockedThroughMonth,
         });
       }
       if (start && url.pathname === "/v1/time-timers/start") {
@@ -589,8 +589,12 @@ const timerAt = (
 });
 
 /** Serves timers that pause and resume, and records each command. */
-const serveTimers = (initial: TimeTimer[], refusal?: { message: string }) => {
-  serveNoTimers();
+const serveTimers = (
+  initial: TimeTimer[],
+  refusal?: { message: string },
+  timeLockedThroughMonth: string | null = null,
+) => {
+  serveNoTimers(undefined, timeLockedThroughMonth);
   const fallback = globalThis.fetch;
   const commands: string[] = [];
   let timers = initial;
@@ -763,4 +767,56 @@ test("a locked day closes the start button and says why", async () => {
   );
   fireEvent.click(button());
   expect(view.queryByRole("dialog")).toBeNull();
+});
+
+const LOCKED_THROUGH = "2099-12-31";
+const LOCKED_REASON = /^Time is locked through/u;
+
+test("a locked day closes the sidebar's play button and says why", async () => {
+  serveNoTimers(undefined, LOCKED_THROUGH);
+  const { view } = mountTimer(() => undefined);
+  await view.findByText(LOCKED_REASON);
+  const button = view.getByRole("button", { name: startTimer });
+  expect(isDisabledControl(button)).toBe(true);
+  fireEvent.click(button);
+  expect(view.queryByRole("dialog")).toBeNull();
+});
+
+test("a lock read while the start form is open closes it with the reason", async () => {
+  const lock = Promise.withResolvers<string>();
+  const paths = serveNoTimers(undefined, lock.promise);
+  const { view } = mountTimer(() => undefined);
+  const play = await view.findByRole("button", { name: startTimer });
+  expect(isDisabledControl(play)).toBe(false);
+  fireEvent.click(play);
+  const panel = within(await view.findByRole("dialog"));
+  lock.resolve(LOCKED_THROUGH);
+  expect((await panel.findByRole("alert")).textContent).toMatch(LOCKED_REASON);
+  const submit = panel.getByRole("button", { name: startTimer });
+  expect(isDisabledControl(submit)).toBe(true);
+  fireEvent.click(submit);
+  expect(paths).not.toContain("/v1/time-timers/start");
+  // The controls and the form share one read of the settings.
+  expect(
+    paths.filter((path) => path === "/v1/organization-settings"),
+  ).toHaveLength(1);
+});
+
+test("a locked day closes starting in the panel, and leaves resuming to the API", async () => {
+  const commands = serveTimers(
+    [timerAt("one", "paused", "2026-09-29T12:00:00Z")],
+    undefined,
+    LOCKED_THROUGH,
+  );
+  const { view } = mountTimer(() => undefined);
+  fireEvent.click(await view.findByRole("button", { name: title }));
+  const panel = within(await view.findByRole("dialog"));
+  await panel.findByText(LOCKED_REASON);
+  expect(
+    isDisabledControl(panel.getByRole("button", { name: startTimer })),
+  ).toBe(true);
+  const resumeInPanel = await panel.findByRole("button", { name: resume });
+  expect(isDisabledControl(resumeInPanel)).toBe(false);
+  fireEvent.click(resumeInPanel);
+  await waitFor(() => expect(commands).toEqual(["resume one"]));
 });
