@@ -466,7 +466,7 @@ const SentWith = ({
     <ListItemDescription>
       {t.rich("correspondence.forwardedBy", {
         // Each name on its own, so the list keeps the page's direction.
-        address: (chunks) => chunks,
+        address: (chunks) => <span>{chunks}</span>,
         sender: format.list(
           uniqueCorrespondenceAddresses(coverings.map(({ from }) => from)).map(
             ({ address, name }) => isolateText(name || address),

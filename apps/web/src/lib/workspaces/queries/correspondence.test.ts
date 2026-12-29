@@ -69,15 +69,13 @@ requestTest(
     );
     const queryClient = new QueryClient();
 
-    const list = await queryClient.fetchInfiniteQuery(
+    const list = await queryClient.infiniteQuery(
       correspondenceInfiniteOptions("matter-a", 50),
     );
     const [silentMessage, statedMessage] = await Promise.all(
       ["silent", "stated"].map(
         async (id) =>
-          await queryClient.fetchQuery(
-            correspondenceByIdOptions("matter-a", id),
-          ),
+          await queryClient.query(correspondenceByIdOptions("matter-a", id)),
       ),
     );
 
