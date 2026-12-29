@@ -194,40 +194,60 @@ test("a session the server ended closes without a request", async () => {
   expect(saveCheckpoint).not.toHaveBeenCalled();
 });
 
-test("leaving while the storage is full stays, and says why the text is not saved", async () => {
-  const addToast = jest.spyOn(stellaToast, "add");
-  const finalize = mock(async () => true);
-  const refusal = new APIError({
-    status: 413,
-    code: STORAGE_FULL_CODE,
-    message: "Full.",
-  });
-  const { onClose, result, setAutosaveStatus } = renderDesktopSession(
-    {
-      finalize,
-      isDirty: true,
-      saveCheckpoint: async () => ({ type: "refused", error: refusal }),
-    },
-    {
-      current: {
-        hasPendingChanges: () => false,
-        save: async () => new ArrayBuffer(4),
+test.each<{ name: string; text: UnwrittenText; leaves: boolean }>([
+  {
+    name: "stays while the text is only in this window",
+    text: { type: "onScreen", error: new TypeError("offline") },
+    leaves: false,
+  },
+  {
+    name: "stays while the person keeps the text here",
+    text: { type: "recover", recover: async () => false },
+    leaves: false,
+  },
+  {
+    name: "ends once the person has downloaded the text",
+    text: { type: "recover", recover: async () => true },
+    leaves: true,
+  },
+])(
+  "leaving while the storage is full says so and $name",
+  async ({ text, leaves }) => {
+    const addToast = jest.spyOn(stellaToast, "add");
+    const finalize = mock(async () => true);
+    const refusal = new APIError({
+      status: 413,
+      code: STORAGE_FULL_CODE,
+      message: "Full.",
+    });
+    const { onClose, result, setAutosaveStatus } = renderDesktopSession(
+      {
+        finalize,
+        isDirty: true,
+        saveCheckpoint: async () => ({ type: "refused", error: refusal }),
       },
-    },
-  );
-  await act(async () => {
-    expect(await result.current.handleFinalize()).toBe(false);
-  });
-  expect(onClose).not.toHaveBeenCalled();
-  expect(finalize).not.toHaveBeenCalled();
-  expect(setAutosaveStatus).toHaveBeenLastCalledWith("storageFull");
-  expect(addToast.mock.calls.at(-1)?.[0]).toMatchObject({
-    title: messages.folio.notSavedStorageFull,
-    description: messages.folio.storageFullDescription,
-    type: "error",
-  });
-  addToast.mockRestore();
-});
+      {
+        current: {
+          hasPendingChanges: () => false,
+          save: async () => new ArrayBuffer(4),
+        },
+      },
+      async () => text,
+    );
+    await act(async () => {
+      expect(await result.current.handleFinalize()).toBe(leaves);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(finalize).not.toHaveBeenCalled();
+    expect(setAutosaveStatus).toHaveBeenLastCalledWith("storageFull");
+    expect(addToast.mock.calls.at(-1)?.[0]).toMatchObject({
+      title: messages.folio.notSavedStorageFull,
+      description: messages.folio.storageFullDescription,
+      type: "error",
+    });
+    addToast.mockRestore();
+  },
+);
 
 test("a failed release is reported once, as the failure the server answered", async () => {
   const releaseFailure = new APIError({

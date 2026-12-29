@@ -105,8 +105,10 @@ export const resolveCheckpointFailure = (
 };
 
 /** Whether the save was refused only because the plan has no room for it. */
-export const isStorageFull = (outcome: CheckpointOutcome): boolean =>
-  outcome.type === "refused" && outcome.error.code === STORAGE_FULL_CODE;
+export const isStorageFull = (
+  outcome: CheckpointOutcome | null,
+): outcome is Extract<CheckpointOutcome, { type: "refused" }> =>
+  outcome?.type === "refused" && outcome.error.code === STORAGE_FULL_CODE;
 
 /** What leaving the editor does once its final checkpoint has settled. */
 export type CheckpointLeaveAction =

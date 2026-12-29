@@ -218,7 +218,6 @@ const delayedUpload = (
 };
 
 test("signing back in while the editor is absent allows its next save", async () => {
-  const { APIError } = await import("@/lib/errors/api");
   const {
     result,
     response,
@@ -530,6 +529,8 @@ test("a replacement session cannot inherit a pending reconnect or late failure",
 
 test("full storage is named as the reason, and only a new change is saved again", async () => {
   jest.useFakeTimers();
+  // The copy beside the document needs room as well.
+  let copy: UnwrittenText = { type: "recover", recover: async () => false };
   let isFull = true;
   const setAutosaveStatus = mock(() => {});
   const saveCheckpoint = mock(async (): Promise<CheckpointOutcome> =>
@@ -552,7 +553,7 @@ test("full storage is named as the reason, and only a new change is saved again"
       hasSessionChangesRef: { current: false },
       isCollaborativeEditing: false,
       isUnlocked: true,
-      keepUnwritten: neverUnwritten,
+      keepUnwritten: async () => copy,
       draft: DRAFT,
       record: UNWATCHED,
       saveCheckpoint,
@@ -570,10 +571,16 @@ test("full storage is named as the reason, and only a new change is saved again"
   });
   expect(saveCheckpoint).toHaveBeenCalledTimes(1);
 
+  // A copy that found room is what the person needs to know of.
+  copy = { type: "kept", end: null };
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("kept");
+
   isFull = false;
   act(() => result.current.handleChange());
   await act(async () => await result.current.flushPendingChanges());
-  expect(saveCheckpoint).toHaveBeenCalledTimes(2);
+  expect(saveCheckpoint).toHaveBeenCalledTimes(3);
   expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
 });
 

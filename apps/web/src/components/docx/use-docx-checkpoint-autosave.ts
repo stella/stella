@@ -114,16 +114,22 @@ type SessionLeaveOptions = FinishOwnedOptions & {
   decisions: Parameters<FinishAfterCheckpoints>[1];
 };
 
-const answeredSaveStatus = ({
-  buffer,
-  checkpoint,
-}: Extract<SnapshotResult, { type: "answered" }>): AutosaveStatus =>
-  isStorageFull(checkpoint)
-    ? "storageFull"
-    : resolveCheckpointAutosaveStatus({
-        buffer,
-        checkpointSaved: checkpoint.type === "saved",
-      });
+const saveStatus = (
+  result: Extract<SnapshotResult, { type: "answered" | "unwritten" }>,
+): AutosaveStatus => {
+  if (result.type === "unwritten" && result.text.type === "kept") {
+    return "kept";
+  }
+  if (isStorageFull(result.checkpoint)) {
+    return "storageFull";
+  }
+  return result.type === "answered"
+    ? resolveCheckpointAutosaveStatus({
+        buffer: result.buffer,
+        checkpointSaved: result.checkpoint.type === "saved",
+      })
+    : "failed";
+};
 
 /** Whether another session has taken the place of the one `owner` belongs to.
  *  A session has no connection while its document loads or is finalized, so
@@ -261,13 +267,7 @@ const useCheckpointQueue = ({
     ) {
       return;
     }
-    if (result.type === "unwritten" && result.text.type === "kept") {
-      setAutosaveStatus("kept");
-      return;
-    }
-    setAutosaveStatus(
-      result.type === "answered" ? answeredSaveStatus(result) : "failed",
-    );
+    setAutosaveStatus(saveStatus(result));
   });
 
   const reportCheckpointSaveError = useLatestCallback((error: unknown) => {
