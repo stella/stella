@@ -238,12 +238,14 @@ const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
       ...(redirectMode === "automatic"
         ? { onRequest: withOauthQueryFromHash }
         : {}),
-      onError: (context) => {
-        if (
-          notifyStepUp(context.error) ||
-          restartRefusedOauthRequest(context.error)
-        ) {
+      onError: async (context) => {
+        if (notifyStepUp(context.error)) {
           return;
+        }
+        if (restartRefusedOauthRequest(context.error)) {
+          // The page is being replaced, so the call stays pending: its caller
+          // has no outcome to show or report.
+          await Promise.withResolvers<never>().promise;
         }
         if (context.response.status === HTTP_TOO_MANY_REQUESTS) {
           const t = getCoreTranslator();

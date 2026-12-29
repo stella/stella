@@ -1,11 +1,20 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/settings" });
 
-const { listAuthSessions } = await import("@/lib/auth-client");
+const { authClient, listAuthSessions } = await import("@/lib/auth-client");
+const { getOauthHashFragment } = await import("@/lib/oauth-provider");
 
 const originalFetch = globalThis.fetch;
 let originConsentId: string | null | undefined;
@@ -42,6 +51,9 @@ globalThis.fetch = Object.assign(
         throw new TypeError("Network unavailable");
       }
       return handoffResponse;
+    }
+    if (url.pathname.endsWith("/sign-in/social")) {
+      return Response.json({ error: "invalid_signature" }, { status: 400 });
     }
     return Response.json({ message: "Unexpected request" }, { status: 404 });
   },
@@ -132,5 +144,41 @@ describe("auth session listing", () => {
     expect(result.error).toBeNull();
     expect(result.data?.[0]?.originClientName).toBe("Connected app");
     expect(handoffRequests).toBe(1);
+  });
+});
+
+describe("a refused signed OAuth request", () => {
+  const signIn = async () =>
+    await authClient.signIn.social({ provider: "google" });
+
+  beforeEach(() => {
+    window.location.hash = getOauthHashFragment("client_id=client-1&sig=abc");
+  });
+
+  afterEach(() => {
+    window.location.hash = "";
+  });
+
+  test("restarts once and leaves the call pending", async () => {
+    const replaced = Promise.withResolvers<string>();
+    const replace = spyOn(window.location, "replace").mockImplementation(
+      (href) => replaced.resolve(String(href)),
+    );
+    try {
+      let settled = false;
+      const first = signIn().finally(() => {
+        settled = true;
+      });
+      const outcome = await Promise.race([replaced.promise, first]);
+      expect(outcome).toContain("/oauth2/authorize?client_id=client-1");
+
+      // A refusal right after the restart is the caller's to show.
+      const second = await signIn();
+      expect(second.error?.status).toBe(400);
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(settled).toBe(false);
+    } finally {
+      replace.mockRestore();
+    }
   });
 });
