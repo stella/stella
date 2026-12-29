@@ -47,6 +47,7 @@ const ONLY_SHARD = { index: 1, count: 1 };
 const EARLIER_SOURCE = { runId: "100", job: "measure-1" };
 /** The report of a run that measured every file it owned, passing. */
 const NOTHING_KEPT = {
+  changedSinceMeasured: [],
   keptFiles: [],
   raisedFiles: [],
   failedFiles: [],
@@ -162,6 +163,27 @@ test("plan with the last three peaks of this content, counting a run only once",
     expect(take(4, 130)).toBe(50);
     expect(take(6, 1500)).toBe(50);
     expect(take(3, 100, "edited")).toBe(50);
+  } finally {
+    f.clean();
+  }
+});
+
+test("a new file edited after measurement waits for the next run without hiding missing files", () => {
+  const f = fixture();
+  try {
+    const sample = { ...measurement(FIRST), hash: sha256Hex("").slice(0, 12) };
+    f.receipt(
+      "a.json",
+      artifact({ measurements: [sample], plannedFiles: [FIRST, SECOND] }),
+    );
+    writeFileSync(path.join(f.apiRoot, FIRST), "edited");
+    const { changes, table } = f.refresh();
+    expect(table.files).toEqual({});
+    expect(changes).toMatchObject({
+      missingFiles: [SECOND],
+      changedSinceMeasured: [FIRST],
+      unmeasuredFiles: [FIRST, SECOND],
+    });
   } finally {
     f.clean();
   }
@@ -438,6 +460,7 @@ test("a failed test keeps its previous peak while every passing file takes its n
     expect(refreshed.changes).toEqual({
       newFiles: [],
       keptFiles: [FIRST],
+      changedSinceMeasured: [],
       raisedFiles: [raised],
       unmeasuredFiles: [added],
       // The run set out to measure it, and it still has no row.

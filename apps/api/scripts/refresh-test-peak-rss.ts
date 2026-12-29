@@ -198,6 +198,7 @@ const appendSample = (
 };
 
 type RowPlanOptions = {
+  changedSinceMeasured: ReadonlySet<string>;
   files: readonly string[];
   measured: ReadonlyMap<string, TestRssFile>;
   failed: ReadonlyMap<string, TestRssFile>;
@@ -215,6 +216,7 @@ type RowPlanOptions = {
  * the run set out to replace it.
  */
 const planRows = ({
+  changedSinceMeasured,
   files,
   measured,
   failed,
@@ -287,8 +289,11 @@ const planRows = ({
       keptFiles,
       raisedFiles,
       unmeasuredFiles,
-      // A file added after the run started may wait for the next one.
-      missingFiles: unmeasuredFiles.filter(wasPlanned),
+      // New or edited files wait for the next run. A missing receipt still counts.
+      changedSinceMeasured: [...changedSinceMeasured].toSorted(),
+      missingFiles: unmeasuredFiles.filter(
+        (file) => wasPlanned(file) && !changedSinceMeasured.has(file),
+      ),
       carriedFiles,
       biggestRelativeChange,
     },
@@ -330,9 +335,11 @@ const discardStale = (
     previous,
     measuredAt,
     runId,
+    changedSinceMeasured,
   }: {
     apiRoot: string;
     previous: RefreshTestPeakRssOptions["previous"];
+    changedSinceMeasured: Set<string>;
     measuredAt: string;
     runId: string;
   },
@@ -340,9 +347,11 @@ const discardStale = (
   for (const [file, row] of observations) {
     const old = previous?.files[file];
     const last = old && previous.runs[old.source.runId];
-    if (
+    if (row.window && row.window !== testRssHash(apiRoot, file)) {
+      changedSinceMeasured.add(file);
+      observations.delete(file);
+    } else if (
       (old?.window && !row.window) ||
-      (row.window && row.window !== testRssHash(apiRoot, file)) ||
       (last && (last.measuredAt >= measuredAt || old.source.runId === runId))
     ) {
       observations.delete(file);
@@ -467,10 +476,18 @@ export const refreshTestPeakRss = ({
     return reject("No passing measurement: the table keeps its rows");
   }
   const failedFiles = [...failed.keys()].toSorted();
-  const context = { apiRoot, previous, measuredAt, runId };
+  const changedSinceMeasured = new Set<string>();
+  const context = {
+    apiRoot,
+    previous,
+    measuredAt,
+    runId,
+    changedSinceMeasured,
+  };
   discardStale(measured, context);
   discardStale(failed, context);
   const { rows, changes } = planRows({
+    changedSinceMeasured,
     files,
     measured,
     failed,
