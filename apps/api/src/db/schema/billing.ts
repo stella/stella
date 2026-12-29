@@ -916,6 +916,14 @@ export const numberSeriesAllocations = p.pgTable(
       })
       .onDelete("cascade"),
     p.index("number_series_allocations_series_idx").on(table.seriesId),
+    // A series gives a number once. Its document type never changes after it is
+    // created, so the type is no part of this key.
+    p
+      .uniqueIndex("number_series_allocations_series_number_uidx")
+      .on(table.seriesId, table.number),
+    p
+      .index("number_series_allocations_org_number_idx")
+      .on(table.organizationId, table.documentType, table.number),
     p
       .foreignKey({
         columns: [table.invoiceId],

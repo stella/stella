@@ -2683,6 +2683,25 @@
     ]
   },
   {
+    "id": "indexes-number-series-allocations-number",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "number_series_allocations_series_number_uidx",
+        "tableName": "number_series_allocations",
+        "isUnique": true,
+        "definitionBody": "ON public.number_series_allocations USING btree (series_id, number)"
+      },
+      {
+        "name": "number_series_allocations_org_number_idx",
+        "tableName": "number_series_allocations",
+        "isUnique": false,
+        "definitionBody": "ON public.number_series_allocations USING btree (organization_id, document_type, number)"
+      }
+    ]
+  },
+  {
     "id": "indexes-organization-file-objects-active-reconcile-idx",
     "lifecycle": "pending",
     "type": "indexes",
