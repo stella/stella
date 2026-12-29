@@ -1343,7 +1343,7 @@
     "betaRequiresFeatures": "Vispirms ieslēdziet: {features}",
     "deleteAccount": "Dzēst kontu",
     "deleteAccountHint": "Atver jūsu kontu tīmeklī, kur varat to dzēst kopā ar visu, kas ir jūsu.",
-    "dictationAudioStorage": "stella audio neglabā.",
+    "dictationAudioStorage": "stella serveri audio neglabā. Ieraksts, ko neizdevās pārrakstīt, paliek šajā tālrunī, līdz tas tiek pārrakstīts, jūs to atmetat vai izrakstāties.",
     "dictationAutomaticHint": "Modelis, kas jūsu diktēto pārvērš tekstā. Automātiski · {model}",
     "dictationBuiltInMicrophone": "Vienmēr izmantot iPhone mikrofonu",
     "dictationBuiltInMicrophoneHint": "Ieraksta ar iPhone mikrofonu arī tad, ja ir pievienotas AirPods austiņas vai automašīna, lai tās turpinātu skanēt pilnā kvalitātē, nevis pārslēgtos uz zvana režīmu.",

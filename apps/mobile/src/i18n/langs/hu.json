@@ -1343,7 +1343,7 @@
     "betaRequiresFeatures": "Előbb kapcsolja be ezt: {features}",
     "deleteAccount": "Fiók törlése",
     "deleteAccountHint": "Megnyitja a fiókját a weben, ahol mindazzal együtt törölheti, ami az öné.",
-    "dictationAudioStorage": "A stella nem tárolja a hangot.",
+    "dictationAudioStorage": "A stella szerverei nem tárolják a hangot. A felvétel, amelyet nem sikerült leírni, ezen a telefonon marad, amíg le nem írjuk, Ön el nem veti vagy ki nem jelentkezik.",
     "dictationAutomaticHint": "A modell, amely a diktálásodból szöveget készít. Automatikus · {model}",
     "dictationBuiltInMicrophone": "Mindig az iPhone mikrofonjának használata",
     "dictationBuiltInMicrophoneHint": "Az iPhone mikrofonjával rögzít akkor is, ha AirPods vagy autó csatlakozik, így azok teljes hangminőségben szólnak tovább, és nem váltanak hívás módba.",

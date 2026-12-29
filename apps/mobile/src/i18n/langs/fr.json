@@ -1343,7 +1343,7 @@
     "betaRequiresFeatures": "Activez d’abord {features}",
     "deleteAccount": "Supprimer le compte",
     "deleteAccountHint": "Ouvre votre compte sur le web, où vous pouvez le supprimer avec tout ce qui vous appartient.",
-    "dictationAudioStorage": "stella ne conserve pas l’audio.",
+    "dictationAudioStorage": "Les serveurs de stella ne conservent pas l’audio. Un enregistrement qui n’a pas pu être transcrit reste sur ce téléphone jusqu’à ce qu’il soit transcrit, que vous le supprimiez ou que vous vous déconnectiez.",
     "dictationAutomaticHint": "Le modèle qui transforme votre dictée en texte. Automatique · {model}",
     "dictationBuiltInMicrophone": "Toujours utiliser le micro de l’iPhone",
     "dictationBuiltInMicrophoneHint": "Enregistre avec le micro de l’iPhone même si des AirPods ou une voiture sont connectés, qui gardent ainsi leur pleine qualité sonore au lieu de passer en mode appel.",

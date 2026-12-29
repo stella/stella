@@ -1343,7 +1343,7 @@
     "betaRequiresFeatures": "Pirmiausia įjunkite: {features}",
     "deleteAccount": "Ištrinti paskyrą",
     "deleteAccountHint": "Atveria jūsų paskyrą žiniatinklyje, kur galite ją ištrinti kartu su viskuo, kas jūsų.",
-    "dictationAudioStorage": "stella garso nesaugo.",
+    "dictationAudioStorage": "stella serveriai garso nesaugo. Įrašas, kurio nepavyko perrašyti, lieka šiame telefone, kol bus perrašytas, jį atmesite arba atsijungsite.",
     "dictationAutomaticHint": "Modelis, kuris jūsų diktavimą paverčia tekstu. Automatiškai · {model}",
     "dictationBuiltInMicrophone": "Visada naudoti iPhone mikrofoną",
     "dictationBuiltInMicrophoneHint": "Įrašo iPhone mikrofonu, net kai prijungtos AirPods ausinės ar automobilis, todėl jie toliau groja visa kokybe ir neperjungia į skambučio režimą.",

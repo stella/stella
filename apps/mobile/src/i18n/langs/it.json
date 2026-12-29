@@ -1343,7 +1343,7 @@
     "betaRequiresFeatures": "Attiva prima {features}",
     "deleteAccount": "Elimina account",
     "deleteAccountHint": "Apre il tuo account sul web, dove puoi eliminarlo insieme a tutto ciò che contiene di tuo.",
-    "dictationAudioStorage": "stella non conserva l’audio.",
+    "dictationAudioStorage": "I server di stella non conservano l’audio. Una registrazione che non è stato possibile trascrivere resta su questo telefono finché non viene trascritta, non la scarti o non esci dall’account.",
     "dictationAutomaticHint": "Il modello che trasforma ciò che detti in testo. Automatica · {model}",
     "dictationBuiltInMicrophone": "Usa sempre il microfono dell’iPhone",
     "dictationBuiltInMicrophoneHint": "Registra con il microfono dell’iPhone anche quando sono collegati AirPods o un’auto, così continuano a riprodurre l’audio in piena qualità invece di passare all’audio delle chiamate.",

@@ -1343,7 +1343,7 @@
     "betaRequiresFeatures": "Nejprve zapněte {features}",
     "deleteAccount": "Smazat účet",
     "deleteAccountHint": "Otevře váš účet na webu, kde ho můžete smazat i se vším, co je vaše.",
-    "dictationAudioStorage": "stella zvuk neukládá.",
+    "dictationAudioStorage": "Servery stella zvuk neukládají. Nahrávka, kterou se nepodařilo přepsat, zůstává v tomto telefonu, dokud se nepřepíše, nezahodíte ji nebo se neodhlásíte.",
     "dictationAutomaticHint": "Model, který z diktátu udělá text. Automaticky · {model}",
     "dictationBuiltInMicrophone": "Vždy používat mikrofon iPhonu",
     "dictationBuiltInMicrophoneHint": "Nahrává mikrofonem iPhonu, i když jsou připojená sluchátka AirPods nebo auto, takže hrají dál v plné kvalitě a nepřepnou se do režimu hovoru.",

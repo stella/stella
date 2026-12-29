@@ -1343,7 +1343,7 @@
     "betaRequiresFeatures": "شغّل {features} أولًا",
     "deleteAccount": "حذف الحساب",
     "deleteAccountHint": "يفتح حسابك على الويب، حيث يمكنك حذفه مع كل ما يخصك.",
-    "dictationAudioStorage": "لا تخزّن stella الصوت.",
+    "dictationAudioStorage": "لا تخزّن خوادم stella الصوت. يبقى التسجيل الذي تعذّر تفريغه على هذا الهاتف إلى أن يُفرَّغ أو تتجاهله أو تسجّل الخروج.",
     "dictationAutomaticHint": "النموذج الذي يحوّل ما تمليه إلى نص. تلقائي · {model}",
     "dictationBuiltInMicrophone": "استخدام ميكروفون iPhone دائمًا",
     "dictationBuiltInMicrophoneHint": "يسجّل بميكروفون iPhone حتى عند توصيل AirPods أو سيارة، فتستمر في التشغيل بجودة كاملة بدلًا من التحول إلى صوت المكالمة.",

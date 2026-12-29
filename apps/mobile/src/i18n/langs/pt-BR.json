@@ -1343,7 +1343,7 @@
     "betaRequiresFeatures": "Ative primeiro {features}",
     "deleteAccount": "Excluir conta",
     "deleteAccountHint": "Abre sua conta na web, onde você pode excluí-la com tudo o que é seu.",
-    "dictationAudioStorage": "A stella não armazena o áudio.",
+    "dictationAudioStorage": "Os servidores da stella não armazenam o áudio. Uma gravação que não pôde ser transcrita fica neste telefone até ser transcrita, você a descartar ou sair da conta.",
     "dictationAutomaticHint": "O modelo que transforma o que você dita em texto. Automático · {model}",
     "dictationBuiltInMicrophone": "Usar sempre o microfone do iPhone",
     "dictationBuiltInMicrophoneHint": "Grava com o microfone do iPhone mesmo com AirPods ou um carro conectados, para que continuem tocando com qualidade total em vez de mudar para o modo de chamada.",

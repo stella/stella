@@ -1144,7 +1144,7 @@
   "settings.betaRequiresFeatures": "Turn on {features} first",
   "settings.deleteAccount": "Delete account",
   "settings.deleteAccountHint": "Opens your account on the web, where you can delete it and everything in it that is yours.",
-  "settings.dictationAudioStorage": "stella does not store the audio.",
+  "settings.dictationAudioStorage": "stella’s servers do not store the audio. A recording that could not be transcribed stays on this phone until it is transcribed, you discard it, or you sign out.",
   "settings.dictationAutomaticHint": "The model that turns what you dictate into text. Automatic · {model}",
   "settings.dictationBuiltInMicrophone": "Always use iPhone microphone",
   "settings.dictationBuiltInMicrophoneHint": "Records with the iPhone’s own microphone even when AirPods or a car are connected, so they keep playing in full quality instead of switching to call audio.",
