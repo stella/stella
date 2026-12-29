@@ -1175,6 +1175,9 @@
       "openSettingsPc": "Otevřít Nastavení",
       "openSoundMac": "Otevřít nastavení Zvuku",
       "openSoundPc": "Otevřít nastavení zvuku",
+      "pasteReplacedBody": "Během vkládání se změnil obsah schránky. Než začnete znovu diktovat, zkontrolujte, co se vložilo.",
+      "pasteTitle": "Zkontrolujte nadiktovaný text",
+      "pasteUnreadBody": "Text je ve schránce. Pokud se neobjevil, vložte ho stisknutím {shortcut}.",
       "silentBody": "Vyberte jiný mikrofon a zkuste to znovu.",
       "title": "stella neslyší váš mikrofon"
     },

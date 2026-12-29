@@ -2,8 +2,9 @@
 //! computer: audio never leaves it and is never stored. The finished text is
 //! kept only in stella's own clipboard history on this computer, labelled as
 //! a dictation, while that history is on (and, while it holds the last one,
-//! in memory to type it again: `dictation_retype`); the system clipboard is
-//! never written. With AI cleanup on (the default), the transcribed text,
+//! in memory to insert it again: `dictation_retype`). Insertion
+//! normally borrows the clipboard until the text is read. An unread paste
+//! stays available for manual paste. With AI cleanup on, the transcribed text,
 //! never the audio, goes through stella to the organization's AI provider
 //! before it is typed, with the kind of app it goes to and, when the user
 //! shares them, the window title and the text before the cursor; stella
@@ -203,6 +204,19 @@ pub enum Failure {
   /// Shortcut keys were still held down when the text was ready; typing
   /// would have combined them with the text, so nothing was typed.
   ShortcutHeld,
+  /// No clipboard read yet. The user can still paste the text.
+  PasteUnread,
+  /// The app uses Shift+Insert to paste.
+  #[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(
+      dead_code,
+      reason = "Only Windows sends Shift+Insert. Both targets test the shared failure and notice mapping."
+    )
+  )]
+  PasteUnreadInsert,
+  /// Another copy interrupted the paste. Pasting would insert that copy.
+  PasteReplaced,
   /// stella AI could not transcribe, and this computer has no speech model to
   /// fall back to.
   CloudTranscription,
@@ -659,6 +673,12 @@ impl DictationState {
     let inner = self.0.lock().unwrap_or_else(|error| error.into_inner());
     let cloud_available = cloud_access == DictationAccess::Available;
     let speaker = dictation_language::speaker_languages(&inner.language, &inferred);
+    // Paste advice belongs only to the immediate notice. The clipboard
+    // may already hold something else by the time Settings opens.
+    let failure = inner.failure.as_ref().filter(|report| {
+      !crate::dictation_notice::NoticeKind::of(report.failed.failure)
+        .is_some_and(crate::dictation_notice::NoticeKind::is_paste)
+    });
     DictationSnapshot {
       access,
       enabled: inner.enabled,
@@ -699,14 +719,9 @@ impl DictationState {
       model_bytes: MODEL_BYTES,
       speech_backend: crate::dictation_gpu::shown_backend(),
       phase: inner.phase,
-      failure: inner.failure.as_ref().map(|report| report.failed.failure),
-      failure_input_device: inner
-        .failure
-        .as_ref()
-        .and_then(|report| report.input_device.clone()),
-      failure_kept_in_history: inner
-        .failure
-        .as_ref()
+      failure: failure.map(|report| report.failed.failure),
+      failure_input_device: failure.and_then(|report| report.input_device.clone()),
+      failure_kept_in_history: failure
         .is_some_and(|report| report.failed.kept_in_history),
       keys: ShortcutKeys::of(&shortcut()),
       shortcut_taken: inner.shortcut_taken,
@@ -3449,6 +3464,24 @@ mod tests {
       snapshot(&state)["failureInputDevice"],
       serde_json::Value::Null
     );
+    for failure in [
+      Failure::PasteUnread,
+      Failure::PasteUnreadInsert,
+      Failure::PasteReplaced,
+    ] {
+      state.update(|inner| {
+        inner.failure = Some(ReportedFailure {
+          failed: Failed {
+            failure,
+            kept_in_history: true,
+          },
+          input_device: None,
+        });
+      });
+      let later = snapshot(&state);
+      assert!(later["failure"].is_null());
+      assert_eq!(later["failureKeptInHistory"], false);
+    }
   }
 
   #[test]

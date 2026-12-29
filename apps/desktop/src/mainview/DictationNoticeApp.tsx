@@ -99,7 +99,9 @@ const DictationNoticeApp = () => {
             : t(copy.title, { missing: snapshot.missing ?? "" })}
         </p>
         <p className="text-muted-foreground text-xs leading-snug">
-          {t(copy.body, { device: usingDevice })}
+          {copy.body === "pasteUnreadBody"
+            ? t(copy.body, { shortcut: copy.shortcut })
+            : t(copy.body, { device: usingDevice })}
         </p>
         {snapshot.inputDevice === null ||
         copy.body === "missingBody" ||
@@ -123,10 +125,8 @@ const DictationNoticeApp = () => {
               {t(copy.action)}
             </Button>
           )}
-          {copy.action === "chooseMicrophone" ||
-          snapshot.kind === "modelWithdrawn" ||
-          snapshot.kind === "lengthLimit" ||
-          snapshot.kind === "instructionNotApplied" ? null : (
+          {snapshot.kind === "microphone" ||
+          snapshot.kind === "nothingHeard" ? (
             <Button
               onClick={() => {
                 respond("chooseMicrophone");
@@ -136,7 +136,7 @@ const DictationNoticeApp = () => {
             >
               {t("chooseMicrophone")}
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
       <Button

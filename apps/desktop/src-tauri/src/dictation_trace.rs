@@ -87,11 +87,54 @@ pub enum CloudEnd {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
   Typed,
+  Pasted,
   /// No speech, or a transcript with no words: nothing to type.
   Empty,
   /// A tap, a shortcut on the hold key, or dictation turned off meanwhile.
   Cancelled,
   Failed(Failed),
+}
+
+/// Only the delivery mechanism and timings belong in the local log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypingReason {
+  Remote,
+  SnapshotUnavailable,
+  Preparation,
+  HistoryBusy,
+  #[cfg(any(target_os = "windows", test))]
+  UnknownShortcut,
+  #[cfg(target_os = "windows")]
+  ClipboardBusy,
+  #[cfg(target_os = "windows")]
+  ShortcutBlocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardEnd {
+  Restored,
+  Left,
+  Replaced,
+  RestoreFailed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Method {
+  #[default]
+  Refused,
+  Typed(TypingReason),
+  Pasted {
+    /// Slowest observed post-shortcut read across the runs.
+    read: Option<Duration>,
+    early_read: bool,
+    clipboard: ClipboardEnd,
+  },
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InsertionTrace {
+  pub focus_read: Option<Duration>,
+  pub method: Method,
 }
 
 /// One line of the local log.
@@ -131,7 +174,7 @@ pub enum Line {
     duration: Duration,
     /// The focus read right before typing; about a second means the main
     /// thread did not answer in time.
-    focus_read: Option<Duration>,
+    trace: InsertionTrace,
     kept_in_history: bool,
   },
   /// Press until the end, and how it ended.
@@ -286,12 +329,29 @@ impl fmt::Display for Line {
         sides.as_ref().map_or(Ok(()), |sides| write_sides(f, sides))
       }
       Self::Insert {
-        focus_read,
+        trace,
         kept_in_history,
         ..
       } => {
-        if let Some(read) = focus_read {
-          write!(f, " focus_read_ms={}", millis(*read))?;
+        if let Some(read) = trace.focus_read {
+          write!(f, " focus_read_ms={}", millis(read))?;
+        }
+        match trace.method {
+          Method::Refused => write!(f, " method=refused")?,
+          Method::Typed(reason) => write!(f, " method=typed reason={reason:?}")?,
+          Method::Pasted {
+            read,
+            early_read,
+            clipboard,
+          } => {
+            write!(
+              f,
+              " method=pasted clipboard={clipboard:?} early_read={early_read}"
+            )?;
+            if let Some(read) = read {
+              write!(f, " read_ms={}", millis(read))?;
+            }
+          }
         }
         write!(f, " kept_in_history={kept_in_history}")
       }
@@ -555,13 +615,20 @@ mod tests {
     );
     let insert = Line::Insert {
       duration: ms(1_020),
-      focus_read: Some(ms(1_001)),
+      trace: InsertionTrace {
+        focus_read: Some(ms(1_001)),
+        method: Method::Pasted {
+          read: Some(ms(7)),
+          early_read: false,
+          clipboard: ClipboardEnd::Restored,
+        },
+      },
       kept_in_history: true,
     };
     assert!(
       insert
         .to_string()
-        .ends_with("duration_ms=1020 focus_read_ms=1001 kept_in_history=true")
+        .ends_with("duration_ms=1020 focus_read_ms=1001 method=pasted clipboard=Restored early_read=false read_ms=7 kept_in_history=true")
     );
   }
 

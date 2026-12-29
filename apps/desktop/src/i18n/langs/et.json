@@ -1175,6 +1175,9 @@
       "openSettingsPc": "Ava sätted",
       "openSoundMac": "Ava heliseaded",
       "openSoundPc": "Ava heliseaded",
+      "pasteReplacedBody": "Lõikelaua sisu muutus kleepimise ajal. Enne uuesti dikteerimist kontrollige, mis kleebiti.",
+      "pasteTitle": "Kontrollige dikteeritud teksti",
+      "pasteUnreadBody": "Tekst on lõikelaual. Kui seda pole ilmunud, vajutage kleepimiseks {shortcut}.",
       "silentBody": "Vali teine mikrofon ja proovi uuesti.",
       "title": "stella ei kuule teie mikrofoni"
     },

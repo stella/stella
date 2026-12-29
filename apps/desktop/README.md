@@ -2,6 +2,21 @@
 
 Tauri 2 companion app that opens Office documents from stella in your local apps and saves edits back, keeps a clipboard history that stays on your device, and provides system-wide dictation and recording transcription (dictation design inspired by [Hex](https://github.com/anomalyco/hex)).
 
+### Dictation and the clipboard
+
+Dictation and retype usually paste each run of text into the focused app.
+stella keeps the previous clipboard in memory and restores it after a read,
+unless another copy has taken its place. If no read arrives within three
+seconds, the text stays available for manual paste. A notice gives the
+shortcut. A late read can still restore the earlier copy. Quitting while a
+paste is pending leaves the dictated text available and discards the backup.
+
+Remote desktops, virtual machines and Windows terminals without a known
+paste shortcut receive keystrokes instead. stella also types when it cannot
+safely save the clipboard, including copies larger than 32 MiB. Clipboard
+history is separate. Its usual settings determine whether the finished
+dictation is saved and available for retype.
+
 ### Local development
 
 ```bash

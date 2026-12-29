@@ -96,6 +96,8 @@ mod dictation_model_download;
 mod dictation_models;
 mod dictation_notice;
 mod dictation_pacing;
+#[cfg(any(dictation, test))]
+mod dictation_paste;
 mod dictation_pauses;
 mod dictation_preview;
 mod dictation_retype;
@@ -729,6 +731,8 @@ pub fn run() {
         }
       }
       tauri::RunEvent::Exit => {
+        #[cfg(dictation)]
+        dictation_paste::delivery::quit();
         app_exit::exiting(app);
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.

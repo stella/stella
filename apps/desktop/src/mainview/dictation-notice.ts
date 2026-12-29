@@ -1,6 +1,6 @@
 /**
- * What the dictation notice panel says when a dictation heard nothing, and
- * the one action it offers. Mirrors `dictation_notice.rs`.
+ * What the dictation notice panel says and the action it offers.
+ * Mirrors `dictation_notice.rs`.
  */
 
 import type { DesktopPlatform } from "../shared/shortcut-keys";
@@ -14,14 +14,19 @@ import type { DesktopPlatform } from "../shared/shortcut-keys";
  * limit and was transcribed up to there; `instructionNotApplied`: a spoken
  * instruction for AI cleanup was left out of the typed text.
  */
-type DictationNoticeKind =
-  | "instructionNotApplied"
-  | "lengthLimit"
-  | "microphone"
-  | "microphoneMissing"
-  | "microphoneSilent"
-  | "modelWithdrawn"
-  | "nothingHeard";
+const KINDS = [
+  "instructionNotApplied",
+  "lengthLimit",
+  "microphone",
+  "microphoneMissing",
+  "microphoneSilent",
+  "modelWithdrawn",
+  "nothingHeard",
+  "pasteReplaced",
+  "pasteUnread",
+  "pasteUnreadInsert",
+] as const;
+type DictationNoticeKind = (typeof KINDS)[number];
 
 /**
  * `request` asks the OS for the microphone, `openSettings` opens its privacy
@@ -41,15 +46,6 @@ export type DictationNoticeSnapshot = {
 
 export type DictationNoticeAction = "chooseMicrophone" | "dismiss" | "fix";
 
-const KINDS: readonly unknown[] = [
-  "instructionNotApplied",
-  "lengthLimit",
-  "microphone",
-  "microphoneMissing",
-  "microphoneSilent",
-  "modelWithdrawn",
-  "nothingHeard",
-];
 const FIXES: readonly unknown[] = [
   null,
   "chooseMicrophone",
@@ -74,49 +70,70 @@ export const isDictationNoticeSnapshot = (
   }
   return (
     FIXES.includes(value.fix) &&
-    KINDS.includes(value.kind) &&
+    KINDS.some((kind) => kind === value.kind) &&
     (value.inputDevice === null || typeof value.inputDevice === "string") &&
     (value.missing === null || typeof value.missing === "string")
   );
 };
 
 /** Message keys under `dictation.notice`. */
-type DictationNoticeCopy = {
-  title:
-    | "instructionTitle"
-    | "limitTitle"
-    | "missingTitle"
-    | "modelTitle"
-    | "noSound"
-    | "nothingTitle"
-    | "title";
-  body:
-    | "allowBody"
-    | "checkBodyMac"
-    | "checkBodyPc"
-    | "instructionBody"
-    | "limitBody"
-    | "missingBody"
-    | "modelBody"
-    | "nothingBody"
-    | "silentBody";
-  /** The action button's key, or null where there is nothing to open. */
-  action:
-    | "allow"
-    | "chooseMicrophone"
-    | "chooseModel"
-    | "openSettingsMac"
-    | "openSettingsPc"
-    | "openSoundMac"
-    | "openSoundPc"
-    | null;
-};
+type DictationNoticeCopy =
+  | {
+      action: null;
+      body: "pasteUnreadBody";
+      shortcut: string;
+      title: "pasteTitle";
+    }
+  | {
+      title:
+        | "instructionTitle"
+        | "limitTitle"
+        | "missingTitle"
+        | "modelTitle"
+        | "noSound"
+        | "nothingTitle"
+        | "pasteTitle"
+        | "title";
+      body:
+        | "allowBody"
+        | "checkBodyMac"
+        | "checkBodyPc"
+        | "instructionBody"
+        | "limitBody"
+        | "missingBody"
+        | "modelBody"
+        | "nothingBody"
+        | "pasteReplacedBody"
+        | "silentBody";
+      /** The action button's key, or null where there is nothing to open. */
+      action:
+        | "allow"
+        | "chooseMicrophone"
+        | "chooseModel"
+        | "openSettingsMac"
+        | "openSettingsPc"
+        | "openSoundMac"
+        | "openSoundPc"
+        | null;
+    };
 
 export const dictationNoticeCopy = (
   { fix, kind }: Pick<DictationNoticeSnapshot, "fix" | "kind">,
   platform: DesktopPlatform,
 ): DictationNoticeCopy => {
   const mac = platform === "mac";
+  if (kind === "pasteUnread" || kind === "pasteUnreadInsert") {
+    const paste = mac ? "Command+V" : "Ctrl+V";
+    return {
+      action: null,
+      body: "pasteUnreadBody",
+      shortcut: kind === "pasteUnreadInsert" ? "Shift+Insert" : paste,
+      title: "pasteTitle",
+    };
+  }
+  if (kind === "pasteReplaced") {
+    return { action: null, body: "pasteReplacedBody", title: "pasteTitle" };
+  }
   if (kind === "lengthLimit") {
     return { action: null, body: "limitBody", title: "limitTitle" };
   }

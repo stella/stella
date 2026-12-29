@@ -1175,6 +1175,9 @@
       "openSettingsPc": "Atvērt iestatījumus",
       "openSoundMac": "Atvērt skaņas iestatījumus",
       "openSoundPc": "Atvērt skaņas iestatījumus",
+      "pasteReplacedBody": "Ielīmēšanas laikā mainījās starpliktuves saturs. Pirms turpināt diktēt, pārbaudiet, kas tika ielīmēts.",
+      "pasteTitle": "Pārbaudiet diktēto tekstu",
+      "pasteUnreadBody": "Teksts ir starpliktuvē. Ja tas nav parādījies, nospiediet {shortcut}, lai to ielīmētu.",
       "silentBody": "Izvēlieties citu mikrofonu un mēģiniet vēlreiz.",
       "title": "stella nedzird jūsu mikrofonu"
     },

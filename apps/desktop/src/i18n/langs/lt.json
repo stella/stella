@@ -1175,6 +1175,9 @@
       "openSettingsPc": "Atidaryti nustatymus",
       "openSoundMac": "Atidaryti garso nustatymus",
       "openSoundPc": "Atidaryti garso nustatymus",
+      "pasteReplacedBody": "Įklijuojant pasikeitė iškarpinės turinys. Prieš vėl diktuodami patikrinkite, kas buvo įklijuota.",
+      "pasteTitle": "Patikrinkite padiktuotą tekstą",
+      "pasteUnreadBody": "Tekstas yra iškarpinėje. Jei jis nepasirodė, paspauskite „{shortcut}“, kad jį įklijuotumėte.",
       "silentBody": "Pasirinkite kitą mikrofoną ir bandykite dar kartą.",
       "title": "„stella“ negirdi mikrofono"
     },
