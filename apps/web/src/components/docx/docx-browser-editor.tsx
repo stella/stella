@@ -250,7 +250,6 @@ const useDocxEditingSource = (
     canUnlock,
     collaboration,
     isEditing = true,
-    onClose,
     onCompatibilityChange,
   } = props;
   const pendingEditRequestRef = useRef(false);
@@ -286,6 +285,8 @@ const useDocxEditingSource = (
   const { activeCollaboration, collaborationSession, collaborationState } =
     collaborationRuntime;
 
+  const [autosaveStatus, setAutosaveStatus] =
+    useState<AutosaveStatus>("synced");
   const editSession = useDocxEditSession({
     entityId,
     fieldId,
@@ -331,6 +332,8 @@ const useDocxEditingSource = (
     activeCollaboration,
     collaborationSession,
     collaborationState,
+    autosaveStatus,
+    setAutosaveStatus,
     editSession,
     state,
   };
@@ -359,8 +362,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
   const lastEditingBufferRef = useRef<ArrayBuffer | null>(null);
   const preservedLoadedBufferRef = useRef<PreservedLoadedBuffer | null>(null);
-  const [autosaveStatus, setAutosaveStatus] =
-    useState<AutosaveStatus>("synced");
   const { composedContainerRef, find, targetZoom, zoomMode } =
     useDocxEditorViewport({
       containerRef,
@@ -380,6 +381,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     activeCollaboration,
     collaborationSession,
     collaborationState,
+    autosaveStatus,
+    setAutosaveStatus,
     editSession,
     state,
   } = useDocxEditingSource(
