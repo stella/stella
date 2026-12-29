@@ -308,36 +308,35 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
           await read(tx),
       );
       const source = createSafeId<"caseLawSource">();
-      // This file owns a fresh worker clone. Analyze committed rows before switching roles.
-      // Keep the 500-id lookup selective and both smaller tables above the scan threshold.
-      await planDb.insert(caseLawSources).values({
-        id: source,
-        adapterKey: `plan-${source}`,
-        name: "Fixture",
-        enabled: false,
-      });
-      await planDb.execute(sql`
-        INSERT INTO case_law_decisions
-          (id, source_id, case_number, court, country, language, fulltext, text_withdrawn_at)
-        SELECT gen_random_uuid(), ${source}, n::text, 'Fixture', 'POL', 'pl',
-          repeat('Judgment. ', 120), CASE WHEN n % 6 = 0 THEN now() END
-        FROM generate_series(1, 3000) n`);
-      await planDb.execute(sql`
-        INSERT INTO case_law_removed_decisions (decision_id)
-        SELECT gen_random_uuid() FROM generate_series(1, 750)`);
-      await planDb.execute(sql`
-        INSERT INTO case_law_decision_aliases
-          (retired_decision_id, canonical_decision_id, pair_kind)
-        SELECT id, canonical, ${CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin}
-        FROM (
-          SELECT id, case_number, lead(id) OVER (ORDER BY case_number::int) AS canonical
-          FROM case_law_decisions WHERE source_id = ${source}
-        ) pairs WHERE case_number::int % 6 = 5`);
-      await client.unsafe(
-        "ANALYZE case_law_decisions, case_law_removed_decisions, case_law_decision_aliases",
-      );
-      await client.unsafe("BEGIN READ ONLY");
+      await client.unsafe("BEGIN");
       try {
+        await planDb.insert(caseLawSources).values({
+          id: source,
+          adapterKey: `plan-${source}`,
+          name: "Fixture",
+          enabled: false,
+        });
+        await planDb.execute(sql`
+          -- Keep 500-id lookups selective and all three tables above the sequential scan threshold.
+          INSERT INTO case_law_decisions
+            (id, source_id, case_number, court, country, language, fulltext, text_withdrawn_at)
+          SELECT gen_random_uuid(), ${source}, n::text, 'Fixture', 'POL', 'pl',
+            repeat('Judgment. ', 120), CASE WHEN n % 6 = 0 THEN now() END
+          FROM generate_series(1, 6000) n`);
+        await planDb.execute(sql`
+          INSERT INTO case_law_removed_decisions (decision_id)
+          SELECT gen_random_uuid() FROM generate_series(1, 1500)`);
+        await planDb.execute(sql`
+          INSERT INTO case_law_decision_aliases
+            (retired_decision_id, canonical_decision_id, pair_kind)
+          SELECT id, canonical, ${CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin}
+          FROM (
+            SELECT id, case_number, lead(id) OVER (ORDER BY case_number::int) AS canonical
+            FROM case_law_decisions WHERE source_id = ${source}
+          ) pairs WHERE case_number::int % 6 = 5`);
+        await client.unsafe(
+          "ANALYZE case_law_decisions, case_law_removed_decisions, case_law_decision_aliases",
+        );
         const rows = await planDb
           .select({ id: caseLawDecisions.id })
           .from(caseLawDecisions)
