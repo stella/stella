@@ -257,6 +257,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "USAGE_ENFORCEMENT_ENABLED",
   "USE_MOCK_AI",
   "VISUAL_PREVIEW_FUNCTION_NAME",
+  "WEB_EXA_ENABLED",
 ]);
 
 const EXAMPLE_VALUES: Record<string, string> = {
