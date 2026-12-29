@@ -263,16 +263,99 @@ test("a document resumes saving when the other tab switches back", async ({
 });
 
 memberTest(
+  "a 503 keeps the text visible and retries without another edit, publishing it once",
+  async ({ browserErrors, page, request }) => {
+    const { line, workspaceId, entityId } = await openDocument(page, request);
+    const history = async () =>
+      (
+        await readDocumentHistory(
+          request,
+          `/entities/${workspaceId}/entity/${entityId}`,
+        )
+      ).versions;
+    expect(await history()).toHaveLength(1);
+    let unavailable = true;
+    browserErrors.expectCaptured(/Failed to load resource:.*503.*checkpoint/u);
+    await page.route(/\/checkpoint$/u, async (route) => {
+      if (unavailable) {
+        await respond(
+          route,
+          apiError(503, { message: "Saving is unavailable" }),
+        );
+        return;
+      }
+      await route.fallback();
+    });
+    await line.click();
+    await page.keyboard.type(typed);
+    await expect(
+      page.getByRole("alert").filter({ hasText: messages.common.notSaved }),
+    ).toBeVisible(ready);
+    await expect(line).toContainText(typed);
+    const recovered = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/checkpoint") &&
+        response.status() === 200,
+      ready,
+    );
+    unavailable = false;
+    // Closing takes another snapshot. Check the automatic retry itself
+    // before a final save could hide stale bytes.
+    const retry = (await recovered).request();
+    const body = retry.postDataBuffer() ?? panic("Missing checkpoint bytes");
+    const contentType =
+      retry.headers()["content-type"] ??
+      panic("Missing checkpoint content type");
+    const form = await new globalThis.Response(new Uint8Array(body), {
+      headers: { "content-type": contentType },
+    }).formData();
+    const uploaded = form.get("file");
+    if (!uploaded || typeof uploaded === "string") {
+      panic("Missing checkpoint document");
+    }
+    const checkpoint = Buffer.from(await uploaded.arrayBuffer());
+    expect(
+      plainDocumentText(await readDocumentXml(checkpoint)).split(typed),
+    ).toHaveLength(2);
+    await expect(
+      page
+        .locator('[data-slot="inspector-dock-pane"]')
+        .getByRole("status")
+        .filter({ hasText: messages.common.saved }),
+    ).toBeVisible(ready);
+    await expect(line).toContainText(typed);
+    await page
+      .locator('[data-slot="inspector-panel-header"]')
+      .getByRole("button", { exact: true, name: "Close" })
+      .click(ready);
+    await expect(line).toBeHidden(ready);
+    await expect.poll(history, ready).toHaveLength(2);
+    const published = await history();
+    expect(published).toHaveLength(2);
+    const file = published.at(0)?.file ?? panic("Missing saved document");
+    const bytes = await apiDownloadFileField(
+      request,
+      workspaceId,
+      file.fieldId,
+    );
+    expect(
+      plainDocumentText(await readDocumentXml(bytes)).split(typed),
+    ).toHaveLength(2);
+  },
+);
+
+memberTest(
   "the author can download a confirmed private copy after signing in again",
   async ({ browser, browserErrors, ownOrganization, page, request }) => {
     const { line, url } = await openDocument(page, request);
-    browserErrors.expectCaptured(/Failed to load resource:.*503.*checkpoint/u);
+    browserErrors.expectCaptured(/Failed to load resource:.*413.*checkpoint/u);
     await page.route(
       /\/checkpoint$/u,
       async (route) =>
         await respond(
           route,
-          apiError(503, { message: "Saving is unavailable" }),
+          apiError(413, { message: "Checkpoint too large" }),
         ),
     );
     await line.click();

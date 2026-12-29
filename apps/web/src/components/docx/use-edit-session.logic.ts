@@ -6,8 +6,10 @@
 
 import { panic } from "better-result";
 
+import type { PageMember } from "@stll/api-contract/page-member";
 import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
 
+import { isSameMember } from "@/lib/account/page-member";
 import {
   type APIError,
   HTTP_TOO_MANY_REQUESTS,
@@ -16,6 +18,49 @@ import {
 
 import type { DocxDraft } from "./docx-draft-suggestions";
 import type { UnsavedPart } from "./editor-snapshot";
+
+type DocumentMembership = {
+  owner: PageMember;
+  active: PageMember;
+  known: PageMember;
+  page: PageMember | null;
+  ending: boolean;
+  held: boolean;
+};
+
+export const documentSaveAccess = ({
+  owner,
+  active,
+  known,
+  page,
+  ending,
+  held,
+}: DocumentMembership) => {
+  if (
+    ending ||
+    owner.userId !== active.userId ||
+    known.userId !== owner.userId ||
+    (page && page.userId !== owner.userId)
+  ) {
+    return "ended";
+  }
+  return !held &&
+    active.organizationId === owner.organizationId &&
+    isSameMember(owner, known) &&
+    (!page || isSameMember(owner, page))
+    ? "allowed"
+    : "held";
+};
+
+/** A session refresh can belong to a different person or organization. */
+export const notifyReturningOwner = (
+  membership: DocumentMembership,
+  listener: (() => void) | null,
+) => {
+  if (documentSaveAccess(membership) === "allowed") {
+    listener?.();
+  }
+};
 
 /** Only the final locked snapshot may ask to discard the local copy. */
 type RecoverLocalDraft = { type: "recover"; recover: () => Promise<boolean> };

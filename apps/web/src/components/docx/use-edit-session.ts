@@ -32,7 +32,6 @@ import {
   memberOfSession,
   readPageMember,
 } from "@/lib/account/page-document";
-import { isSameMember } from "@/lib/account/page-member";
 import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -71,6 +70,8 @@ import type { CopiedEditor } from "./unsaved-copy-file";
 import { createUnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import type { HeldUnsavedCopy, UnsavedCopyKeeper } from "./unsaved-copy-keeper";
 import {
+  documentSaveAccess,
+  notifyReturningOwner,
   resolveCheckpointFailure,
   resolveEditSessionFailure,
   resolveTakenOverSession,
@@ -219,31 +220,25 @@ const useDocumentOwner = () => {
     const current = client.getQueryData(sessionOptions.queryKey);
     return current ? memberOfSession(current) : lastKnown.current;
   };
+  const membership = useLatestCallback((owner: PageMember) => ({
+    owner,
+    active: { userId: id, organizationId: activeOrganizationId },
+    known: readMember(),
+    page: readPageMember(),
+    ending: isDocumentEnding(),
+    held: isPageHeld(),
+  }));
   const stillOwns = useLatestCallback(
     ({ member: owner }: Pick<OpenSession, "member">, explain?: boolean) => {
-      const page = readPageMember();
-      const known = readMember();
-      if (
-        isDocumentEnding() ||
-        owner.userId !== id ||
-        known.userId !== owner.userId ||
-        (page && page.userId !== owner.userId)
-      ) {
-        return false;
-      }
-      const canSave =
-        !isPageHeld() &&
-        activeOrganizationId === owner.organizationId &&
-        isSameMember(owner, known) &&
-        (!page || isSameMember(owner, page));
-      if (!canSave && explain === true) {
+      const access = documentSaveAccess(membership(owner));
+      if (access === "held" && explain === true) {
         stellaToast.add({
           type: "warning",
           title: t("folio.ownerChangedTitle"),
           description: t("folio.ownerChangedDescription"),
         });
       }
-      return canSave;
+      return access === "allowed";
     },
   );
   const listener = useRef<(() => void) | null>(null);
@@ -262,9 +257,7 @@ const useDocumentOwner = () => {
           return;
         }
         lastKnown.current = memberOfSession(current);
-        if (stillOwns({ member })) {
-          listener.current?.();
-        }
+        notifyReturningOwner(membership(member), listener.current);
       }
     });
   });

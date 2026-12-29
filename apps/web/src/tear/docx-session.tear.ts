@@ -5,6 +5,7 @@ import {
   checkpointBeforeLeave,
   type CheckpointConnection,
   prepareSnapshot,
+  resumeCheckpoint,
 } from "@/components/docx/checkpoint-protocol";
 import { shouldFinalizeEditSession } from "@/components/docx/docx-browser-editor.logic";
 import {
@@ -18,6 +19,7 @@ import {
   type CheckpointLeaveAction,
   checkpointLeaveAction,
   type CheckpointOutcome,
+  notifyReturningOwner,
 } from "@/components/docx/use-edit-session.logic";
 import { keysOf } from "@/lib/arrays";
 import { APIError } from "@/lib/errors/api";
@@ -34,10 +36,17 @@ const ANSWERS = {
     isStored: true,
   },
   "no session": { outcome: { type: "noSession" }, isStored: false },
+  "signed out": {
+    outcome: {
+      type: "refused",
+      error: new APIError({ status: 401, message: "Sign in again" }),
+    },
+    isStored: false,
+  },
   refused: {
     outcome: {
       type: "refused",
-      error: new APIError({ status: 500, message: "Refused" }),
+      error: new APIError({ status: 413, message: "Refused" }),
     },
     isStored: false,
   },
@@ -71,6 +80,8 @@ type Action =
   | { op: "write"; canWrite: boolean }
   | { op: "answer"; answer: Answer }
   | { op: "switchSession" }
+  | { op: "online" }
+  | { op: "signIn"; person: "owner" | "other" }
   /** The editor leaves the page, for good or until it is shown again. */
   | { op: "detach" }
   | { op: "attach" }
@@ -105,6 +116,10 @@ type Snapshot = {
   left: Left | null;
   uploadsOfRun: number;
   hasRetry: boolean;
+  signedOut: boolean;
+  waitingForSignIn: boolean;
+  resumed: boolean;
+  previousUploads: number;
   isRested: boolean;
 };
 
@@ -162,30 +177,101 @@ const answerToLeaving = (
 const connect = (): CheckpointConnection => ({
   generation: 0,
   retryAfter: null,
+  waitingForSignIn: false,
   failures: 0,
   askedWaitMs: null,
 });
 
-const open = () => {
+const reconnect = (
+  action: Extract<Action, { op: "online" | "signIn" }>,
+  connection: CheckpointConnection,
+  save: () => void,
+) => {
+  const member = { userId: "owner", organizationId: "firm" };
+  const ownerReturned = action.op === "signIn" && action.person === "owner";
+  const retry = (source: "member" | "online") => {
+    if (resumeCheckpoint(connection, source, () => panic("No server pause"))) {
+      save();
+    }
+  };
+  if (action.op === "online") {
+    retry("online");
+  } else {
+    notifyReturningOwner(
+      {
+        owner: member,
+        active: member,
+        page: member,
+        known: { ...member, userId: action.person },
+        ending: false,
+        held: false,
+      },
+      () => retry("member"),
+    );
+  }
+  return ownerReturned;
+};
+
+/** One operation at a time, with its serialization and server gates. */
+const controlSaves = () => {
   const writing = createGate<boolean>();
   const answering = createGate<Answer>();
-  const typing = createTypingEditor({ writing: writing.pass });
+  let running: Promise<void> | null = null;
+  let uploads = 0;
+  const run = (start: () => Promise<void>) => {
+    uploads = 0;
+    running = start().finally(() => {
+      running = null;
+    });
+  };
+  const isRunning = () => running !== null;
+  const finishRunning = async () => {
+    while (isRunning()) {
+      writing.open(true);
+      answering.open("saved");
+      await settle();
+    }
+  };
+
+  const waitsFor = (): Snapshot["waitsFor"] => {
+    if (writing.isWaiting()) {
+      return "writing";
+    }
+    return answering.isWaiting() ? "answer" : "nothing";
+  };
+  return {
+    writing,
+    answering,
+    run,
+    finishRunning,
+    waitsFor,
+    noteUpload: () => {
+      uploads++;
+    },
+    uploadCount: () => uploads,
+  };
+};
+
+const open = () => {
+  const gates = controlSaves();
+  const typing = createTypingEditor({ writing: gates.writing.pass });
   const { editor, text, type } = typing;
   const editorRef: EditorSlot = { current: null };
   const connection: { current: CheckpointConnection } = { current: connect() };
   const changeRevision = { current: 0 };
+  let signedOut = false;
+  let previousUploads = 0;
+  let resumed = false;
   let isDirty = false;
   let hasSessionChanges = false;
   let reported = 0;
   let stored = 0;
-  let uploadsOfRun = 0;
   let saidSaved: number | null = null;
   let finalizes: number | null = null;
   let left: Left | null = null;
   let lastAnswer: Answer | null = null;
   let copied = 0;
   let isRested = false;
-  let running: Promise<void> | null = null;
 
   const record = createDocumentRecord((isUnsaved) => {
     isDirty = isUnsaved;
@@ -212,9 +298,12 @@ const open = () => {
         dropUnsent: () => undefined,
       }),
       saveCheckpoint: async (buffer) => {
-        uploadsOfRun++;
+        gates.noteUpload();
         copied = buffer.byteLength;
-        lastAnswer = await answering.pass();
+        lastAnswer = await gates.answering.pass();
+        if (lastAnswer === "signed out" && owner === connection.current) {
+          signedOut = true;
+        }
         const { outcome, isStored } = ANSWERS[lastAnswer];
         if (isStored) {
           stored = buffer.byteLength;
@@ -282,26 +371,13 @@ const open = () => {
     hasSessionChanges = false;
   };
 
-  const run = (start: () => Promise<void>) => {
-    uploadsOfRun = 0;
-    running = start().finally(() => {
-      running = null;
-    });
-  };
-  const isRunning = () => running !== null;
-  const finishRunning = async () => {
-    while (isRunning()) {
-      writing.open(true);
-      answering.open("saved");
-      await settle();
-    }
-  };
-
   const act = async (action: Action) => {
     saidSaved = null;
     finalizes = null;
     left = null;
     isRested = false;
+    previousUploads = gates.uploadCount();
+    resumed = false;
     switch (action.op) {
       case "type":
         type("x");
@@ -310,16 +386,21 @@ const open = () => {
         report();
         break;
       case "save":
-        run(save);
+        gates.run(save);
         break;
       case "leave":
-        run(leave);
+        gates.run(leave);
         break;
       case "write":
-        writing.open(action.canWrite);
+        gates.writing.open(action.canWrite);
         break;
       case "answer":
-        answering.open(action.answer);
+        gates.answering.open(action.answer);
+        break;
+      case "online":
+      case "signIn":
+        resumed = reconnect(action, connection.current, () => gates.run(save));
+        signedOut = !resumed;
         break;
       case "switchSession":
         connection.current = connect();
@@ -334,10 +415,10 @@ const open = () => {
         detach = attach();
         break;
       case "rest":
-        await finishRunning();
+        await gates.finishRunning();
         report();
-        run(save);
-        await finishRunning();
+        gates.run(save);
+        await gates.finishRunning();
         isRested = true;
         break;
       default:
@@ -347,12 +428,6 @@ const open = () => {
     await settle();
   };
 
-  const waitsFor = (): Snapshot["waitsFor"] => {
-    if (writing.isWaiting()) {
-      return "writing";
-    }
-    return answering.isWaiting() ? "answer" : "nothing";
-  };
   return {
     act,
     observe: (): Snapshot => ({
@@ -360,14 +435,18 @@ const open = () => {
       typed: text().length,
       reported,
       stored,
-      waitsFor: waitsFor(),
+      waitsFor: gates.waitsFor(),
       asks: record.holdsUnsavedWork(),
-      seals: !record.holdsUnsavedWork() && !answering.isWaiting(),
+      seals: !record.holdsUnsavedWork() && !gates.answering.isWaiting(),
       saidSaved,
       finalizes,
       left,
-      uploadsOfRun,
+      uploadsOfRun: gates.uploadCount(),
       hasRetry: connection.current.retryAfter !== null,
+      signedOut,
+      waitingForSignIn: connection.current.waitingForSignIn,
+      resumed,
+      previousUploads,
       isRested,
     }),
   };
@@ -394,6 +473,15 @@ export default test<Action, Record<string, never>, { editor: typeof editor }>({
   state: () => ({}),
   choices({ snapshots }): Choice<Action>[] {
     const { isAttached, typed, reported, waitsFor } = snapshots.editor;
+    if (snapshots.editor.signedOut) {
+      return [
+        choice<Action>({ op: "type" }, 2),
+        choice<Action>({ op: "report" }, 1),
+        choice<Action>({ op: "online" }, 1),
+        choice<Action>({ op: "signIn", person: "other" }, 2),
+        choice<Action>({ op: "signIn", person: "owner" }, 4),
+      ];
+    }
     const actions = isAttached
       ? [
           choice<Action>({ op: "type" }, 3),
@@ -441,6 +529,22 @@ export default test<Action, Record<string, never>, { editor: typeof editor }>({
   check({ snapshots }) {
     const actual = snapshots.editor;
     const lacksText = actual.stored < actual.typed;
+    expect(actual.waitingForSignIn, "only-the-owner-resumes-a-401").toEqual(
+      actual.signedOut,
+    );
+    if (actual.signedOut) {
+      expect(actual.waitsFor, "no-upload-while-signed-out").toEqual("nothing");
+      expect(actual.uploadsOfRun, "no-send-for-another-person").toEqual(
+        actual.previousUploads,
+      );
+      expect(actual.hasRetry, "keep-the-retry-for-the-owner").toEqual(true);
+      expect(actual.finalizes, "never-finalize-while-signed-out").toEqual(null);
+    }
+    if (actual.resumed) {
+      expect(actual.waitsFor, "owner-return-starts-a-fresh-snapshot").toEqual(
+        "writing",
+      );
+    }
     if (lacksText) {
       expect(actual.asks, "closing-the-tab-asks-for-unstored-text").toEqual(
         true,

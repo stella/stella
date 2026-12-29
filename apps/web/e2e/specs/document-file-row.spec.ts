@@ -50,9 +50,9 @@ test("a failed save stands whole beside a file name that can be read", async ({
         name: "Lease agreement for the northern warehouse.docx",
       },
     );
-    browserErrors.expectCaptured(/Failed to load resource:.*503.*checkpoint/u);
+    browserErrors.expectCaptured(/Failed to load resource:.*413.*checkpoint/u);
     await page.route(/\/checkpoint$/u, async (route) => {
-      await respond(route, apiError(503, { message: "Saving is unavailable" }));
+      await respond(route, apiError(413, { message: "Checkpoint too large" }));
     });
     // A refused checkpoint can still leave the changes in a private copy.
     // Keep both destinations unavailable while measuring the warning.

@@ -43,6 +43,30 @@ export type CheckpointConnection = {
   askedWaitMs: number | null;
 };
 
+/** Whether a reconnect can send the waiting save straight away. */
+export const resumeCheckpoint = (
+  owner: CheckpointConnection | null,
+  source: "member" | "online",
+  schedule: () => void,
+): boolean => {
+  if (!owner || (owner.waitingForSignIn && source === "online")) {
+    return false;
+  }
+  const signedBackIn = owner.waitingForSignIn;
+  // The member is back even if the editor is still mounting.
+  owner.waitingForSignIn = false;
+  if (owner.askedWaitMs !== null) {
+    // A refused copy can leave both a sign-in and a server pause pending.
+    // Resume the suspended timer once without shortening the pause.
+    if (signedBackIn) {
+      schedule();
+    }
+    return false;
+  }
+  owner.generation += 1;
+  return owner.retryAfter !== null;
+};
+
 type CheckpointWriterOptions = {
   owner: CheckpointConnection;
   mode: "autosave" | "final";
