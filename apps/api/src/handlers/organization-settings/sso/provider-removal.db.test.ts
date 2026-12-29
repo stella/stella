@@ -16,6 +16,7 @@ import {
 } from "@stll/api-contract/professional-use";
 import { organizationSsoSettingsResponseSchema } from "@stll/api-contract/sso";
 import {
+  ORGANIZATION_SIGN_IN_REQUIRED_CODE,
   SSO_SIGN_IN_METHOD_REQUIRED_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
 } from "@stll/api-contract/sso-entry";
@@ -262,8 +263,18 @@ describe("removing one of two identity providers while SSO is required", () => {
       body: { requirement: "optional" },
     });
     expect(optional.status, optional.text).toBe(200);
+    const byEmail = await signInHuman(firm.owner.email);
+    expect(byEmail.userId).toBe(browser.userId);
+    await byEmail.setActiveOrganization(firm.organizationId);
+    expect(await readProviderIds(byEmail)).toEqual(
+      idsOf(firm.used, firm.spare),
+    );
+
     await expectRemoved(firm, firm.used);
-    expect(await readProviderIds(browser)).toEqual(idsOf(firm.spare));
+    const ended = await send(browser, { method: "GET", path: "" });
+    expect(ended.status, ended.text).toBe(403);
+    expect(refusalCode(ended.text)).toBe(ORGANIZATION_SIGN_IN_REQUIRED_CODE);
+    expect(await readProviderIds(byEmail)).toEqual(idsOf(firm.spare));
   });
 
   test("is refused while a colleague signs in only through it, until they leave", async () => {
