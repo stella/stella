@@ -5794,12 +5794,12 @@ jobs:
       )
       )
     runs-on: ubuntu-24.04
-    # Longest leg: network-baseline, 68m of phase deadlines (incl. the 21m
+    # Longest leg: network-baseline, 74m of phase deadlines (incl. the 21m
     # production stack, whose service, browser and artifact pulls retry within
     # their budget, and 10m to fetch the comparison budget) + 2m cancellation
     # and post hooks. Playwright uses measured p95/max plus the task registry
     # margin.
-    timeout-minutes: 73
+    timeout-minutes: 76
     permissions:
       contents: read
       packages: read
@@ -5834,8 +5834,10 @@ jobs:
 
       - *checkout_workflow_actions
 
+      # A stalled cache download is tried up to 4 times, 30 s each; after that
+      # setup-bun downloads Bun from its releases. 4 minutes let that finish.
       - name: Setup Bun
-        timeout-minutes: 1
+        timeout-minutes: 4
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
