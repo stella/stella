@@ -157,7 +157,7 @@ export const SsoOrganizationLine = ({
     return <SsoOrganizationLinePending />;
   }
   return (
-    <p className={cn("text-muted-foreground text-sm", className)}>
+    <p className={cn("text-muted-foreground text-sm wrap-anywhere", className)}>
       {t.rich("settings.organization.sso.organizationLine", {
         organization: organizationName,
         b: (chunks) => (
