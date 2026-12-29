@@ -20,6 +20,7 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -263,7 +264,7 @@ const openBrowserEditor = async (
 ) => {
   const uploads: File[] = [];
   const sessionsOpened: string[] = [];
-  let answersPosted = 0;
+  const posted: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -281,7 +282,7 @@ const openBrowserEditor = async (
         return Response.json(threadAskingToReply(replyAskedFor));
       }
       if (request.method === "POST" && pathname.endsWith("/v1/chat")) {
-        answersPosted += 1;
+        posted.push(await request.clone().text());
         return approvals === "taken"
           ? finishedTurn(await request.json())
           : Response.json({ message: "Refused" }, { status: 409 });
@@ -441,7 +442,8 @@ const openBrowserEditor = async (
     setMode,
     registration,
     sessionsOpened,
-    answersPosted: () => answersPosted,
+    answersPosted: () => posted.length,
+    posted,
     showOtherDocument: async () => {
       const before = editor().getEditor();
       act(() => useShownField.setState({ fieldId: OTHER_FIELD_ID }));
@@ -1020,7 +1022,7 @@ describe("a change asked for while the document is locked", () => {
     );
   });
 
-  test("an approval stays open when the stored draft cannot be read", async () => {
+  test("an unreadable draft holds approval and leaves denial available", async () => {
     const source = await commentedDocument();
     const first = source.ids.at(0) ?? panic("No first comment");
     const opened = await openBrowserEditor(source.bytes, "locked", {
@@ -1034,13 +1036,8 @@ describe("a change asked for while the document is locked", () => {
       name: englishMessages.chat.approval.allowOnce,
     });
     expect(allow.getAttribute("aria-disabled")).toBe("true");
-    const deny = screen.getByRole("button", {
-      name: englishMessages.chat.approval.deny,
-    });
-    expect(deny.getAttribute("aria-disabled")).toBe("true");
     await act(async () => {
       allow.click();
-      deny.click();
     });
     expect(opened.answersPosted()).toBe(0);
     expect(opened.uploads).toHaveLength(0);
@@ -1058,6 +1055,22 @@ describe("a change asked for while the document is locked", () => {
     ).toBe("true");
     expect(opened.uploads).toHaveLength(0);
     expect(opened.answersPosted()).toBe(0);
+    const deny = screen.getByRole("button", {
+      name: englishMessages.chat.approval.deny,
+    });
+    expect(isDisabledControl(deny)).toBeFalse();
+    await act(async () => {
+      deny.click();
+    });
+    await waitFor(() => expect(opened.answersPosted()).toBe(1));
+    expect(opened.posted[0]).toContain('"approved":false');
+    await waitFor(() => expect(offersApproval()).toBeFalse());
+    expect(opened.uploads).toHaveLength(0);
+    expect(hasUnsavedWork()).toBeFalse();
+    expect(screen.getByRole("textbox").getAttribute("contenteditable")).toBe(
+      "true",
+    );
+    expect(opened.answersPosted()).toBe(1);
   });
 
   test("a reply approved again and again is made once", async () => {

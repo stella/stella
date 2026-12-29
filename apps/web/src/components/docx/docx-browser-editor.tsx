@@ -151,6 +151,7 @@ type DocxBrowserEditorProps = DocxBrowserEditorBaseProps;
 
 type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
   retryingRead: boolean;
+  onReadSuccess: () => void;
   evidenceReferencesDialogState: EvidenceReferencesDialogState;
   onEvidenceReferencesDialogStateChange: (
     state: EvidenceReferencesDialogState,
@@ -201,6 +202,7 @@ export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
         <DocxBrowserEditorContent
           {...props}
           retryingRead={retryingRead}
+          onReadSuccess={() => setRetryingRead(false)}
           evidenceReferencesDialogState={evidenceReferencesDialogState}
           onEvidenceReferencesDialogStateChange={
             setEvidenceReferencesDialogState
@@ -334,6 +336,7 @@ const useDocxEditingSource = (props: DocxBrowserEditorContentProps) => {
     noteEditorError,
   } = useShownDocument({
     retryingRead: props.retryingRead,
+    onReadSuccess: props.onReadSuccess,
     collaborationSession,
     editorBuffer,
     previewFile,

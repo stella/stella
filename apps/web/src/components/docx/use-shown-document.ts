@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import {
+  useIsMounted,
   useKeyedState,
   useLatestCallback,
   useLayoutSyncEffect,
@@ -13,6 +14,7 @@ import type {
 
 type UseShownDocumentOptions = {
   retryingRead?: boolean;
+  onReadSuccess?: () => void;
   /** The room the document is shared in, if it is. */
   collaborationSession: { roomId: string } | null;
   /** The document the editor is given. */
@@ -27,6 +29,7 @@ type UseShownDocumentOptions = {
  */
 export const useShownDocument = ({
   retryingRead = false,
+  onReadSuccess,
   collaborationSession,
   editorBuffer,
   previewFile,
@@ -35,6 +38,8 @@ export const useShownDocument = ({
   // A retry can fetch a replacement buffer. Its number belongs to this
   // viewer, while the result below belongs to the exact bytes being parsed.
   const [attempt, retryLoad] = useState(0);
+  const [retryingParse, setRetryingParse] = useState(false);
+  const isMounted = useIsMounted();
   const editorKey = attempt === 0 ? sourceKey : `${sourceKey}-retry-${attempt}`;
   const [load, setDocumentLoad] = useKeyedState<{
     state: DocxDocumentLoad;
@@ -45,19 +50,28 @@ export const useShownDocument = ({
   // The committed setter changes with the load. A callback held by a
   // previous editor cannot finish the replacement, even on A → B → A.
   const loaded = useLatestCallback((owner: typeof setDocumentLoad) => {
-    if (owner !== setDocumentLoad) {
+    if (!isMounted() || owner !== setDocumentLoad) {
       return false;
     }
     owner((current) =>
       current.state === "shown" ? current : { state: "shown" },
     );
+    if (retryingParse) {
+      setRetryingParse(false);
+    }
+    if (retryingRead) {
+      onReadSuccess?.();
+    }
     return true;
   });
   return {
     reviewUnavailable:
       load.state === "unreadable" ||
-      ((attempt > 0 || retryingRead) && load.state === "loading"),
-    retryDocument: () => retryLoad((n) => n + 1),
+      ((retryingParse || retryingRead) && load.state === "loading"),
+    retryDocument: () => {
+      setRetryingParse(true);
+      retryLoad((n) => n + 1);
+    },
     documentLoad: load.state,
     loadError: load.error,
     editorKey,

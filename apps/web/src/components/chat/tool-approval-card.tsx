@@ -1295,8 +1295,6 @@ const ApprovalAnswers = ({
         </Button>
       )}
       <Button
-        disabled={waiting}
-        disabledReason={t("docxReview.blockedOpening")}
         className="ms-auto"
         onClick={() => {
           handleDeny(approvalId);

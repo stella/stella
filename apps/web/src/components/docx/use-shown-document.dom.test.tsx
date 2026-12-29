@@ -158,6 +158,51 @@ test("a retry after a failed read holds review and approvals through fetch and p
   expect(result.current.reviewUnavailable).toBeFalse();
 });
 
+test.each([true, false])(
+  "a successful retry releases Review for the next document buffer (read retry: %s)",
+  (retryRead) => {
+    const { result, rerender } = renderHook(
+      (bytes: ArrayBuffer) => {
+        const [retryingRead, setRetryingRead] = useState(false);
+        const viewer = useShownDocument({
+          ...shownIn(bytes),
+          retryingRead,
+          onReadSuccess: () => setRetryingRead(false),
+        });
+        return {
+          ...viewer,
+          retry: () =>
+            retryRead ? setRetryingRead(true) : viewer.retryDocument(),
+        };
+      },
+      { initialProps: PREVIEW },
+    );
+    const failed = result.current;
+    act(() => failed.noteEditorError(new Error("Cannot read document")));
+    act(() => result.current.retry());
+    const second = PREVIEW.slice(0);
+    rerender(second);
+    expect(result.current.reviewUnavailable).toBeTrue();
+    act(() => result.current.noteEditorError(new Error("Still unreadable")));
+    expect(result.current.reviewUnavailable).toBeTrue();
+    act(() => result.current.retry());
+    rerender(PREVIEW);
+    act(() => {
+      failed.noteDocumentLoaded();
+    });
+    expect(result.current.reviewUnavailable).toBeTrue();
+    const key = result.current.editorKey;
+    act(() => {
+      result.current.noteDocumentLoaded();
+    });
+    expect(result.current.editorKey).toBe(key);
+    expect(result.current.documentLoad).toBe("shown");
+    rerender(DRAFT);
+    expect(result.current.documentLoad).toBe("loading");
+    expect(result.current.reviewUnavailable).toBeFalse();
+  },
+);
+
 test("a load that ends as the next one starts does not stand for it", () => {
   const { result, rerender } = renderHook(
     (given: ArrayBuffer) => {
