@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Törli ezt a számlatervezetet?",
       "dueDate": "Fizetési határidő",
+      "dueLater": "Később esedékes",
       "editInvoice": "Számla szerkesztése",
       "emptyDescription": "Készítsen számlát az ebben az ügyben rögzített időből.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Véglegesítés előtt mentse vagy állítsa vissza a nem mentett tételmódosításokat.",
       "void": "Érvénytelenítés",
       "voidInvoice": "Számla érvénytelenítése",
-      "voidTitle": "Érvényteleníti ezt a számlát?"
+      "voidTitle": "Érvényteleníti ezt a számlát?",
+      "withoutDueDate": "Fizetési határidő nélkül"
     },
     "loading": "Betöltés…",
     "markBillableSelected": "Számlázhatónak jelöl",

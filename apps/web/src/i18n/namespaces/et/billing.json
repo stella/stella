@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Kas kustutada see arvemustand?",
       "dueDate": "Tähtaeg",
+      "dueLater": "Hilisema maksetähtajaga",
       "editInvoice": "Muuda arvet",
       "emptyDescription": "Tehke selles toimikus kirja pandud ajast arve.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Salvestage või lähtestage enne lõplikku vormistamist salvestamata rea muudatused.",
       "void": "Tühista",
       "voidInvoice": "Tühista arve",
-      "voidTitle": "Kas tühistada see arve?"
+      "voidTitle": "Kas tühistada see arve?",
+      "withoutDueDate": "Maksetähtaeg puudub"
     },
     "loading": "Laadimine…",
     "markBillableSelected": "Märgi arveldatavaks",

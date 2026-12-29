@@ -300,6 +300,7 @@
       },
       "deleteDraftTitle": "Diesen Rechnungsentwurf löschen?",
       "dueDate": "Fälligkeitsdatum",
+      "dueLater": "Später fällig",
       "editInvoice": "Rechnung bearbeiten",
       "emptyDescription": "Machen Sie aus der in dieser Akte erfassten Zeit eine Rechnung.",
       "export": {
@@ -466,7 +467,8 @@
       "unsavedLineEdits": "Speichern oder verwerfen Sie ungespeicherte Positionsänderungen vor dem Finalisieren.",
       "void": "Stornieren",
       "voidInvoice": "Rechnung stornieren",
-      "voidTitle": "Diese Rechnung stornieren?"
+      "voidTitle": "Diese Rechnung stornieren?",
+      "withoutDueDate": "Ohne Fälligkeitsdatum"
     },
     "loading": "Laden…",
     "markBillableSelected": "Als abrechenbar markieren",
