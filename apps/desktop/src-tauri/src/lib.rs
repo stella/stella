@@ -63,6 +63,7 @@ mod device_preference;
 mod device_proof;
 mod diagnostics;
 mod dictation;
+mod dictation_ai;
 mod dictation_app_settings;
 mod dictation_audio;
 mod dictation_cancel_confirm;
