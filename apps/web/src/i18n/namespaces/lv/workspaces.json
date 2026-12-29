@@ -93,6 +93,7 @@
     "uploadedFile": "Augšupielādēts e-pasta fails"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Jau atskaitīts ar PVN",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Pievienotās datnes",
     "bankCode": "Bankas kods",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Atbrīvojuma iemesls",
     "formatVersion": "{format}, versija {version}",
+    "grossDifference": "Starpība ar PVN",
     "grossTotal": "Kopā ar PVN",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Izrakstīšanas datums",

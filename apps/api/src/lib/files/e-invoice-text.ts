@@ -185,6 +185,11 @@ const invoiceText = (invoice: EInvoice): string[] => {
         ["net", amount(invoice.totals.netAmount)],
         ["VAT", amount(invoice.totals.taxAmount)],
         ["gross", amount(invoice.totals.grossAmount)],
+        [
+          "already claimed with VAT",
+          amount(invoice.totals.alreadyClaimedGross ?? null),
+        ],
+        ["difference with VAT", amount(invoice.totals.grossDifference ?? null)],
         ["prepaid", amount(invoice.totals.prepaidAmount)],
         ["payable", amount(invoice.totals.payableAmount)],
       ).join("; ") || null,

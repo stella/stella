@@ -93,6 +93,7 @@
     "uploadedFile": "Przesłany plik wiadomości e-mail"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Już rozliczono z VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Załączone pliki",
     "bankCode": "Kod banku",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Podstawa zwolnienia",
     "formatVersion": "{format}, wersja {version}",
+    "grossDifference": "Różnica z VAT",
     "grossTotal": "Razem brutto",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Data wystawienia",

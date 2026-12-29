@@ -93,6 +93,7 @@
     "uploadedFile": "Archivo de correo subido"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Importe ya deducido con IVA",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Archivos adjuntos",
     "bankCode": "Código bancario",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Motivo de exención",
     "formatVersion": "{format}, versión {version}",
+    "grossDifference": "Diferencia con IVA",
     "grossTotal": "Total con IVA",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Fecha de emisión",

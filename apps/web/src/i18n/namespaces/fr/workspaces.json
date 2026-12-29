@@ -93,6 +93,7 @@
     "uploadedFile": "Fichier e-mail importé"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Montant déjà déduit TTC",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Fichiers joints",
     "bankCode": "Code banque",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Motif d’exonération",
     "formatVersion": "{format} (version {version})",
+    "grossDifference": "Différence TTC",
     "grossTotal": "Total TTC",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Date d’émission",

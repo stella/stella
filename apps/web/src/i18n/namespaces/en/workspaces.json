@@ -93,6 +93,7 @@
     "uploadedFile": "Uploaded email file"
   },
   "eInvoice": {
+    "alreadyClaimedGross": "Already claimed with VAT",
     "amountWithCurrency": "{amount} {currency}",
     "attachments": "Attached files",
     "bankCode": "Bank code",
@@ -107,6 +108,7 @@
     },
     "exemptionReason": "Exemption reason",
     "formatVersion": "{format}, version {version}",
+    "grossDifference": "Difference with VAT",
     "grossTotal": "Total with VAT",
     "identifierWithScheme": "{kind} ({scheme})",
     "issueDate": "Date of issue",
