@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Kontekstas",
       "editMode": "Redagavimo režimas",
+      "mattersLoadFailed": "Nepavyko įkelti bylų",
       "mcpServers": "MCP serveriai",
       "models": "Modeliai",
       "noFiles": "Šioje byloje nėra failų",

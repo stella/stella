@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Kontextus",
       "editMode": "Szerkesztési mód",
+      "mattersLoadFailed": "Nem sikerült betölteni az ügyeket",
       "mcpServers": "MCP-kiszolgálók",
       "models": "Modellek",
       "noFiles": "Nincs fájl ebben az ügyben",

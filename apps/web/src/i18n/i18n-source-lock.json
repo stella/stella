@@ -1928,6 +1928,7 @@
   "chat.composer.waitForChat": "Wait until the chat is ready to send.",
   "chat.composerMenu.context": "Context",
   "chat.composerMenu.editMode": "Edit mode",
+  "chat.composerMenu.mattersLoadFailed": "Matters could not be loaded",
   "chat.composerMenu.mcpServers": "MCP servers",
   "chat.composerMenu.models": "Models",
   "chat.composerMenu.noFiles": "No files in this matter",

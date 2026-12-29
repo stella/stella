@@ -290,6 +290,7 @@
     "composerMenu": {
       "context": "Kontekst",
       "editMode": "Muutmisrežiim",
+      "mattersLoadFailed": "Toimikuid ei saanud laadida",
       "mcpServers": "MCP-serverid",
       "models": "Mudelid",
       "noFiles": "Selles toimikus pole faile",
