@@ -146,6 +146,11 @@ const ReviewSection = ({ targetSessionId }: { targetSessionId: string }) => {
       setOutcome({ type: "signedOut", deviceName: device.name });
     }
   });
+  const state = reviewCardState({ targetSessionId, devices, outcome });
+  // A decided sign-in has no card, so nothing takes the scroll or the focus.
+  if (state.type === "none") {
+    return null;
+  }
   return (
     <div
       aria-label={t("settings.account.security.reviewTitle")}
@@ -164,7 +169,7 @@ const ReviewSection = ({ targetSessionId }: { targetSessionId: string }) => {
         }
         onSignOut={(device) => signOut.mutate(device.id)}
         signOutPending={signOut.isPending}
-        state={reviewCardState({ targetSessionId, devices, outcome })}
+        state={state}
       />
     </div>
   );
