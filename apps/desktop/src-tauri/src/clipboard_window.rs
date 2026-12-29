@@ -175,8 +175,10 @@ enum WindowStage {
   Prepared,
   /// Asked for; its page is loading and shows it once done.
   Opening(AskedBy),
-  /// Shown at least once.
+  /// Shown, but no open has reached its first paint yet.
   Opened,
+  /// The first paint claimed the editor prewarm, even if it is still delayed.
+  Painted,
 }
 
 /// What asking for the window takes.
@@ -216,7 +218,9 @@ impl WindowStage {
         Self::Prepared,
         OpenStep::Present(ClipboardOpenKind::Prepared),
       ),
-      Self::Opened => (Self::Opened, OpenStep::Present(ClipboardOpenKind::Reopen)),
+      Self::Opened | Self::Painted => {
+        (*self, OpenStep::Present(ClipboardOpenKind::Reopen))
+      }
     };
     *self = next;
     step
@@ -240,7 +244,9 @@ impl WindowStage {
         LoadedStep::KeepReady
       }
       Self::Opening(AskedBy::Launch | AskedBy::Person) => LoadedStep::Present,
-      Self::NotCreated | Self::Prepared | Self::Opened => return LoadedStep::Leave,
+      Self::NotCreated | Self::Prepared | Self::Opened | Self::Painted => {
+        return LoadedStep::Leave;
+      }
     };
     *self = Self::Prepared;
     step
@@ -251,6 +257,14 @@ impl WindowStage {
     if *self == Self::Prepared {
       *self = Self::Opened;
     }
+  }
+
+  fn claim_editor_prewarm(&mut self) -> bool {
+    if *self != Self::Opened {
+      return false;
+    }
+    *self = Self::Painted;
+    true
   }
 
   /// There is no window, as it could not be created or was destroyed: the
@@ -389,6 +403,9 @@ pub fn clips_painted(app: &AppHandle) {
       request.at.elapsed(),
       request.kind,
     );
+    if change_stage(app, WindowStage::claim_editor_prewarm) {
+      prewarm_editor(app);
+    }
   }
 }
 
@@ -845,9 +862,6 @@ fn present_existing(app: &AppHandle, request: OpenRequest) {
     request.at.elapsed(),
     request.kind,
   );
-  if first_open {
-    prewarm_editor(app);
-  }
 }
 
 /// The day the clipboard window was last opened on this computer.
@@ -991,7 +1005,6 @@ fn create_window(
           request.kind,
         );
       }
-      prewarm_editor(app);
     });
 
   // Menu is the most translucent appearance-adaptive material: the desktop and
@@ -1376,9 +1389,8 @@ fn announce_session(app: &AppHandle, event: &EditorSessionEvent) {
   }
 }
 
-/// Loads the editor hidden after the panel is ready, so the first edit skips
-/// creating a WebView. Deferred so it does not compete with the panel's own
-/// first paint.
+/// Loads the editor hidden a short delay after the panel first paints its
+/// clips for an open, so the first edit can skip creating a WebView.
 fn prewarm_editor(app: &AppHandle) {
   let app = app.clone();
   tauri::async_runtime::spawn(async move {
@@ -1592,6 +1604,56 @@ mod tests {
     assert_eq!(stage.open(AskedBy::Person), OpenStep::TakeOver);
     assert!(stage.gone());
     assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
+  }
+
+  #[test]
+  fn only_the_first_painted_open_per_window_prewarms_the_editor() {
+    let mut stage = WindowStage::default();
+    for _ in 0..2 {
+      assert_eq!(stage.open(AskedBy::Person), OpenStep::Create);
+      assert_eq!(stage.page_loaded(SetupWindow::Closed), LoadedStep::Present);
+      stage.presented();
+      assert!(stage.claim_editor_prewarm());
+      // Reopening during the delay cannot schedule another build.
+      assert_eq!(
+        stage.open(AskedBy::Person),
+        OpenStep::Present(ClipboardOpenKind::Reopen)
+      );
+      stage.presented();
+      assert!(!stage.claim_editor_prewarm());
+      assert!(!stage.gone());
+    }
+  }
+
+  #[test]
+  fn hiding_before_paint_leaves_the_prewarm_for_the_next_open() {
+    let mut stage = WindowStage::default();
+    let mut presence = WindowPresence::default();
+    assert!(stage.prepare());
+    assert_eq!(
+      stage.page_loaded(SetupWindow::Closed),
+      LoadedStep::KeepReady
+    );
+    assert_eq!(presence.painted(), None);
+    assert!(!stage.claim_editor_prewarm());
+
+    assert_eq!(
+      stage.open(AskedBy::Person),
+      OpenStep::Present(ClipboardOpenKind::Prepared)
+    );
+    stage.presented();
+    presence.open(Some("first"));
+    presence.hide(HideReason::Requested);
+    assert_eq!(presence.painted(), None);
+
+    assert_eq!(
+      stage.open(AskedBy::Person),
+      OpenStep::Present(ClipboardOpenKind::Reopen)
+    );
+    stage.presented();
+    presence.open(Some("later"));
+    assert_eq!(presence.painted(), Some("later"));
+    assert!(stage.claim_editor_prewarm());
   }
 
   #[test]
