@@ -5,98 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  plain-crawl:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - name: Start the proxy
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/faulty-proxy.py?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/faulty-proxy.py"
-          nohup python3 "$RUNNER_TEMP/faulty-proxy.py" 8099 crawl 1 > "$RUNNER_TEMP/proxy.log" 2>&1 < /dev/null &
-          git config --global http.https://github.com/.proxy http://127.0.0.1:8099
-          cat > "$RUNNER_TEMP/watch.sh" <<'SH'
-          while sleep 5; do
-            now=$(date +%T)
-            ps -eo pid=,ppid=,etimes=,args= | grep -E 'git-remote-https|git-core/git |/usr/bin/git .*(fetch|checkout)|index-pack|limit-attempt' | grep -v grep | cut -c1-110 | sed "s/^/$now /"
-            find "$1/.git" -name '*.lock' 2>/dev/null | sed "s/^/$now lock /"
-            find "$1/.git/objects/pack" -name 'tmp_*' -printf "$now %f %s\n" 2>/dev/null
-          done
-          SH
-          nohup bash "$RUNNER_TEMP/watch.sh" "$PWD" > "$RUNNER_TEMP/watch.log" 2>&1 < /dev/null &
-      - name: Checkout
-        id: checkout
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Between the steps
-        if: always()
-        run: echo "between $(date +%T) ${{ steps.checkout.outcome }}"
-      - name: Retry checkout
-        id: checkout-retry
-        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Verdict
-        if: always()
-        run: |
-          echo "end $(date +%T) ${{ steps.checkout.outcome }} ${{ steps.checkout-retry.outcome }}"
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && -z "$(git status --porcelain)" ]]
-          git fsck --connectivity-only
-          sleep 12
-          cat "$RUNNER_TEMP/proxy.log" "$RUNNER_TEMP/watch.log"
-  plain-silent-tls:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - name: Start the proxy
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/faulty-proxy.py?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/faulty-proxy.py"
-          nohup python3 "$RUNNER_TEMP/faulty-proxy.py" 8099 silent-tls 1 > "$RUNNER_TEMP/proxy.log" 2>&1 < /dev/null &
-          git config --global http.https://github.com/.proxy http://127.0.0.1:8099
-          cat > "$RUNNER_TEMP/watch.sh" <<'SH'
-          while sleep 5; do
-            now=$(date +%T)
-            ps -eo pid=,ppid=,etimes=,args= | grep -E 'git-remote-https|git-core/git |/usr/bin/git .*(fetch|checkout)|index-pack|limit-attempt' | grep -v grep | cut -c1-110 | sed "s/^/$now /"
-            find "$1/.git" -name '*.lock' 2>/dev/null | sed "s/^/$now lock /"
-            find "$1/.git/objects/pack" -name 'tmp_*' -printf "$now %f %s\n" 2>/dev/null
-          done
-          SH
-          nohup bash "$RUNNER_TEMP/watch.sh" "$PWD" > "$RUNNER_TEMP/watch.log" 2>&1 < /dev/null &
-      - name: Checkout
-        id: checkout
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Between the steps
-        if: always()
-        run: echo "between $(date +%T) ${{ steps.checkout.outcome }}"
-      - name: Retry checkout
-        id: checkout-retry
-        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Verdict
-        if: always()
-        run: |
-          echo "end $(date +%T) ${{ steps.checkout.outcome }} ${{ steps.checkout-retry.outcome }}"
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && -z "$(git status --porcelain)" ]]
-          git fsck --connectivity-only
-          sleep 12
-          cat "$RUNNER_TEMP/proxy.log" "$RUNNER_TEMP/watch.log"
   limited-crawl:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -121,7 +29,7 @@ jobs:
         id: checkout
         timeout-minutes: 3
         continue-on-error: true
-        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/partial-clone-checkout@c98e9a616c4813053726486ea87cf1ffce4fcdc5
         with:
           persist-credentials: false
           filter: ""
@@ -134,7 +42,7 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
         timeout-minutes: 3
         continue-on-error: true
-        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/partial-clone-checkout@c98e9a616c4813053726486ea87cf1ffce4fcdc5
         with:
           persist-credentials: false
           filter: ""
@@ -171,7 +79,7 @@ jobs:
         id: checkout
         timeout-minutes: 3
         continue-on-error: true
-        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/partial-clone-checkout@c98e9a616c4813053726486ea87cf1ffce4fcdc5
         with:
           persist-credentials: false
           filter: ""
@@ -184,7 +92,107 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
         timeout-minutes: 3
         continue-on-error: true
-        uses: stella/.github/actions/partial-clone-checkout@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/partial-clone-checkout@c98e9a616c4813053726486ea87cf1ffce4fcdc5
+        with:
+          persist-credentials: false
+          filter: ""
+          first-attempt-timeout-seconds: "100"
+      - name: Verdict
+        if: always()
+        run: |
+          echo "end $(date +%T) ${{ steps.checkout.outcome }} ${{ steps.checkout-retry.outcome }}"
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && -z "$(git status --porcelain)" ]]
+          git fsck --connectivity-only
+          sleep 12
+          cat "$RUNNER_TEMP/proxy.log" "$RUNNER_TEMP/watch.log"
+  limited-no-connect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Start the proxy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/faulty-proxy.py?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/faulty-proxy.py"
+          nohup python3 "$RUNNER_TEMP/faulty-proxy.py" 8099 no-connect 99 > "$RUNNER_TEMP/proxy.log" 2>&1 < /dev/null &
+          git config --global http.https://github.com/.proxy http://127.0.0.1:8099
+          cat > "$RUNNER_TEMP/watch.sh" <<'SH'
+          while sleep 5; do
+            now=$(date +%T)
+            ps -eo pid=,ppid=,etimes=,args= | grep -E 'git-remote-https|git-core/git |/usr/bin/git .*(fetch|checkout)|index-pack|limit-attempt' | grep -v grep | cut -c1-110 | sed "s/^/$now /"
+            find "$1/.git" -name '*.lock' 2>/dev/null | sed "s/^/$now lock /"
+            find "$1/.git/objects/pack" -name 'tmp_*' -printf "$now %f %s\n" 2>/dev/null
+          done
+          SH
+          nohup bash "$RUNNER_TEMP/watch.sh" "$PWD" > "$RUNNER_TEMP/watch.log" 2>&1 < /dev/null &
+      - name: Checkout
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: stella/.github/actions/partial-clone-checkout@c98e9a616c4813053726486ea87cf1ffce4fcdc5
+        with:
+          persist-credentials: false
+          filter: ""
+          first-attempt-timeout-seconds: "60"
+      - name: Between the steps
+        if: always()
+        run: echo "between $(date +%T) ${{ steps.checkout.outcome }}"
+      - name: Retry checkout
+        id: checkout-retry
+        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: stella/.github/actions/partial-clone-checkout@c98e9a616c4813053726486ea87cf1ffce4fcdc5
+        with:
+          persist-credentials: false
+          filter: ""
+          first-attempt-timeout-seconds: "100"
+      - name: Verdict
+        if: always()
+        run: |
+          echo "end $(date +%T) ${{ steps.checkout.outcome }} ${{ steps.checkout-retry.outcome }}"
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" && -z "$(git status --porcelain)" ]]
+          git fsck --connectivity-only
+          sleep 12
+          cat "$RUNNER_TEMP/proxy.log" "$RUNNER_TEMP/watch.log"
+  limited-refused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Start the proxy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/faulty-proxy.py?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/faulty-proxy.py"
+          nohup python3 "$RUNNER_TEMP/faulty-proxy.py" 8099 refused 1 > "$RUNNER_TEMP/proxy.log" 2>&1 < /dev/null &
+          git config --global http.https://github.com/.proxy http://127.0.0.1:8099
+          cat > "$RUNNER_TEMP/watch.sh" <<'SH'
+          while sleep 5; do
+            now=$(date +%T)
+            ps -eo pid=,ppid=,etimes=,args= | grep -E 'git-remote-https|git-core/git |/usr/bin/git .*(fetch|checkout)|index-pack|limit-attempt' | grep -v grep | cut -c1-110 | sed "s/^/$now /"
+            find "$1/.git" -name '*.lock' 2>/dev/null | sed "s/^/$now lock /"
+            find "$1/.git/objects/pack" -name 'tmp_*' -printf "$now %f %s\n" 2>/dev/null
+          done
+          SH
+          nohup bash "$RUNNER_TEMP/watch.sh" "$PWD" > "$RUNNER_TEMP/watch.log" 2>&1 < /dev/null &
+      - name: Checkout
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: stella/.github/actions/partial-clone-checkout@c98e9a616c4813053726486ea87cf1ffce4fcdc5
+        with:
+          persist-credentials: false
+          filter: ""
+          first-attempt-timeout-seconds: "60"
+      - name: Between the steps
+        if: always()
+        run: echo "between $(date +%T) ${{ steps.checkout.outcome }}"
+      - name: Retry checkout
+        id: checkout-retry
+        if: ${{ !cancelled() && steps.checkout.outcome != 'success' }}
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: stella/.github/actions/partial-clone-checkout@c98e9a616c4813053726486ea87cf1ffce4fcdc5
         with:
           persist-credentials: false
           filter: ""
