@@ -2,7 +2,7 @@
   position: relative;
   display: inline-grid;
   grid-template-columns: minmax(0, max-content);
-  min-inline-size: min(10ch, 100%);
+  min-inline-size: min(var(--rename-floor, 10ch), 100%);
   max-inline-size: 100%;
   vertical-align: baseline;
 }
@@ -10,7 +10,7 @@
 [data-slot="inline-rename-mirror"],
 [data-slot="inline-rename-input"] {
   grid-area: 1 / 1;
-  min-inline-size: min(10ch, 100%);
+  min-inline-size: min(var(--rename-floor, 10ch), 100%);
   max-inline-size: 100%;
   margin: 0;
   padding: 0;
@@ -25,7 +25,7 @@
    wider than it measured, so the overflow came out of the siblings (a
    breadcrumb's matter name shrank to nothing beside its number). */
 [data-slot="inline-rename-mirror"] {
-  min-inline-size: 10ch;
+  min-inline-size: var(--rename-floor, 10ch);
   visibility: hidden;
   white-space: pre;
   overflow: hidden;
@@ -76,9 +76,15 @@
     inline-size: auto;
     /* The mirror reserves the floor; the input hugs its text so opening a
        short title does not widen or move it. */
-    min-inline-size: 0;
+    min-inline-size: var(--rename-floor, 0);
     justify-self: start;
   }
+}
+
+/* Keep an adjacent action at the text edge. Leave enough room for a
+   caret when the draft is empty, including in the mirror fallback. */
+[data-slot="inline-rename"]:not([data-fill]):has(+ [data-slot="button"]) {
+  --rename-floor: 1ch;
 }
 
 /* A fill field spans its row, so its width never follows the text. */
