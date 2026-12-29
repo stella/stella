@@ -177,8 +177,9 @@ const useTimerDraft = (
     const {
       matter = initialMatter,
       billable = TIME_ENTRY_BILLABLE_DEFAULT,
-      description = timer?.description ?? "",
+      description: savedDescription,
     } = draft.read() ?? {};
+    const description = savedDescription ?? timer?.description ?? "";
     return {
       matter,
       billable,
