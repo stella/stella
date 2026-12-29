@@ -43,7 +43,7 @@ type Condition = {
   positive: boolean;
   literal?: { value: unknown };
 };
-type Choice = { when: Condition[] };
+type Choice = { when: Condition[]; element: AstNode };
 
 const incompatible = (a: Condition, b: Condition): boolean => {
   if (a.key !== b.key) {
@@ -92,26 +92,79 @@ const condition = (
   return { key: text(node), positive };
 };
 
-const outsideDecision = (opening: AstNode) => {
-  if (!Array.isArray(opening.attributes)) {
+const attribute = (element: AstNode, key: string) => {
+  const opening = element.openingElement;
+  if (!isAstNode(opening) || !Array.isArray(opening.attributes)) {
+    return null;
+  }
+  for (const attr of opening.attributes) {
+    if (
+      isAstNode(attr) &&
+      isAstNode(attr.name) &&
+      attr.name.name === key &&
+      isAstNode(attr.value)
+    ) {
+      return staticStringValue(
+        attr.value.type === "JSXExpressionContainer"
+          ? attr.value.expression
+          : attr.value,
+      );
+    }
+  }
+  return null;
+};
+
+const outsideDecision = (element: AstNode) => {
+  const role = attribute(element, "role");
+  return (
+    role === "menu" ||
+    role === "toolbar" ||
+    role === "navigation" ||
+    attribute(element, "data-slot") === "date-picker-popup"
+  );
+};
+
+// A popover can contain a field stepper or a column of menu commands.
+// Keep ordinary action groups and nested confirmation footers in scope.
+const popoverControls = (row: AstNode, choices: Choice[]) => {
+  if (
+    !choices.every(({ element }) => attribute(element, "variant") === "ghost")
+  ) {
     return false;
   }
-  return opening.attributes.some((attr: unknown) => {
-    if (
-      !isAstNode(attr) ||
-      !isAstNode(attr.name) ||
-      attr.name.name !== "role" ||
-      !isAstNode(attr.value)
-    ) {
-      return false;
-    }
-    const role = staticStringValue(
-      attr.value.type === "JSXExpressionContainer"
-        ? attr.value.expression
-        : attr.value,
-    );
-    return role === "menu" || role === "toolbar" || role === "navigation";
-  });
+  const hasClass = (element: AstNode, token: string) =>
+    attribute(element, "className")?.split(/\s+/u).includes(token);
+  if (
+    hasClass(row, "flex-col") &&
+    choices.every(
+      ({ element }) =>
+        hasClass(element, "w-full") && hasClass(element, "justify-start"),
+    )
+  ) {
+    return true;
+  }
+  const icons = choices.filter(({ element }) =>
+    attribute(element, "size")?.startsWith("icon"),
+  );
+  if (
+    icons.length !== 2 ||
+    choices.length > 3 ||
+    !Array.isArray(row.children)
+  ) {
+    return false;
+  }
+  const [first, last] = icons;
+  return (
+    first !== undefined &&
+    last !== undefined &&
+    row.children.some(
+      (child: unknown) =>
+        isAstNode(child) &&
+        elementName(child) === "span" &&
+        child.range[0] >= first.element.range[1] &&
+        child.range[1] <= last.element.range[0],
+    )
+  );
 };
 
 export default {
@@ -134,7 +187,7 @@ export default {
         };
         const text = (node: AstNode) =>
           context.sourceCode.text.slice(node.range[0], node.range[1]);
-        const inSurface = (element: AstNode) => {
+        const surfaceOf = (element: AstNode) => {
           let current: unknown = element;
           while (isAstNode(current)) {
             if (current.type === "JSXElement") {
@@ -142,14 +195,11 @@ export default {
               if (excluded.test(tag) || actions.has(tag)) {
                 return false;
               }
-              if (
-                isAstNode(current.openingElement) &&
-                outsideDecision(current.openingElement)
-              ) {
+              if (outsideDecision(current)) {
                 return false;
               }
               if (surfaces.has(tag)) {
-                return true;
+                return tag;
               }
             }
             if (
@@ -208,7 +258,7 @@ export default {
               }
             }
           } else if (actions.has(name(node))) {
-            out.push({ when });
+            out.push({ when, element: node });
           }
         };
         return {
@@ -242,9 +292,12 @@ export default {
             const tag = name(node);
             if (
               (!rows.has(tag) && !surfaces.has(tag)) ||
-              !inSurface(node) ||
               !Array.isArray(node.children)
             ) {
+              return;
+            }
+            const surface = surfaceOf(node);
+            if (!surface) {
               return;
             }
             const choices: Choice[] = [];
@@ -262,6 +315,12 @@ export default {
                       ),
                   ),
               )
+            ) {
+              return;
+            }
+            if (
+              (surface === "PopoverPopup" || surface === "PopoverContent") &&
+              popoverControls(node, choices)
             ) {
               return;
             }

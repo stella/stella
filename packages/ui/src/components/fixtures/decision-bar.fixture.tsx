@@ -21,6 +21,11 @@ const Fixture=()=>{
  const [extra,setExtra]=useState(false);
  const [saved,setSaved]=useState(false);
  return <TooltipProvider><main data-testid="panel" className="flex flex-col gap-5">
+ {new URLSearchParams(location.search).has("back")&&<section data-testid="choices">
+ <DialogFooter><Button>Done</Button></DialogFooter>
+ <DialogFooter><DecisionBar footer start={<Button>Undo</Button>} cancel={<Button>Cancel</Button>} others={[<Button key="all">Apply all</Button>]} main={<Button>Apply</Button>}/></DialogFooter>
+ <DialogFooter><DecisionBar footer cancel={<Button>Back</Button>} others={[<Button key="alt">Download</Button>]} main={<Button>Save</Button>}/></DialogFooter>
+ </section>}
  {new URLSearchParams(location.search).has("popup")&&<DialogFooter>
  <DecisionBar footer start={<Button variant="outline">Reset</Button>} main={<Button>Apply</Button>} others={[<Popover key="preview"><PopoverTrigger render={<Button variant="outline"/>}>Preview</PopoverTrigger><PopoverPopup><Button variant="ghost">Inside</Button></PopoverPopup></Popover>]}/>
  </DialogFooter>}

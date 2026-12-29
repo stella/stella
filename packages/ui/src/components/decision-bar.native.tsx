@@ -19,6 +19,7 @@ export const DecisionBar = (props: DecisionBarProps) => {
   const current =
     measurement.fontScale === fontScale &&
     measurement.props.main === props.main &&
+    measurement.props.cancel === props.cancel &&
     measurement.props.others === props.others &&
     measurement.props.destructive === props.destructive &&
     measurement.props.start === props.start;

@@ -5,6 +5,8 @@ type OptionalAction = ReactElement | null | undefined | false;
 /** Position is independent of colour. In a delete confirmation Delete is main. */
 export type DecisionBarProps = {
   main: ReactElement;
+  /** The way back follows alternatives in a stack. */
+  cancel?: OptionalAction;
   others?: readonly OptionalAction[];
   /** Stack on phones in a dialog or sheet. Inline bars use available space. */
   footer?: boolean;
@@ -14,10 +16,11 @@ export type DecisionBarProps = {
 );
 
 export const decisionActions = (
-  { main, others = [], destructive, start }: DecisionBarProps,
+  { main, cancel, others = [], destructive, start }: DecisionBarProps,
   stacked: boolean,
 ) => {
   const primary = { id: "main", control: main };
+  const back = cancel ? [{ id: "cancel", control: cancel }] : [];
   const secondary = others.flatMap((control, index) =>
     control !== false && control !== null && control !== undefined
       ? [{ id: `other:${control.key ?? index}`, control }]
@@ -28,9 +31,17 @@ export const decisionActions = (
     leading !== false && leading !== null && leading !== undefined
       ? [{ id: leading === start ? "start" : "destructive", control: leading }]
       : [];
-  return stacked
-    ? [primary, ...secondary, ...separate]
-    : [...separate, ...secondary, primary];
+  if (!stacked) {
+    return start
+      ? [...separate, ...secondary, ...back, primary]
+      : [...separate, ...back, ...secondary, primary];
+  }
+  // With a fourth choice the start action pairs with the alternative.
+  // A destructive action always remains separate below the way back.
+  if (start && cancel && secondary.length > 0) {
+    return [primary, ...secondary, ...separate, ...back];
+  }
+  return [primary, ...secondary, ...back, ...separate];
 };
 
 export const stackDecisions = (
@@ -38,4 +49,4 @@ export const stackDecisions = (
   required: number,
   count: number,
   phoneFooter: boolean,
-) => count > 1 && (phoneFooter || (available > 0 && required > available));
+) => phoneFooter || (count > 1 && available > 0 && required > available);

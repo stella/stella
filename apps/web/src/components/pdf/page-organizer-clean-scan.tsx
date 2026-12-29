@@ -386,13 +386,15 @@ export const PageOrganizerCleanScan = ({
             >
               {tScan("applyAll")}
             </Button>,
+          ]}
+          cancel={
             <DialogClose
               key="cancel"
               render={<Button size="sm" variant="outline" />}
             >
               {tCommon("cancel")}
-            </DialogClose>,
-          ]}
+            </DialogClose>
+          }
           main={
             <Button
               disabled={appliedCount === 0}

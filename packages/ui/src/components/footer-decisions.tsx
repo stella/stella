@@ -100,12 +100,16 @@ export const FooterDecisions = ({
   const destructive = others.find((item) =>
     item?.props.variant?.startsWith("destructive"),
   );
+  // A close that already follows the alternatives stays there in both layouts.
+  const first = others.find((item) => item !== null && item !== destructive);
+  const cancel = first?.type === close ? first : null;
   return (
     <DecisionBar
       footer
       main={keyedControl(main, last, close)}
+      cancel={cancel && keyedControl(cancel, others.indexOf(cancel), close)}
       others={others.map((item, index) =>
-        item === destructive || item === null
+        item === cancel || item === destructive || item === null
           ? null
           : keyedControl(item, index, close),
       )}

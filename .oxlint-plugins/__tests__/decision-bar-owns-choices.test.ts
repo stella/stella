@@ -49,3 +49,24 @@ test("independent controls and mutually exclusive states are not decisions", asy
     ]),
   ).toEqual([]);
 });
+
+test("popover field controls and command lists leave decisions in scope", async () => {
+  const step = '<Button size="icon-sm" variant="ghost"/>';
+  const command = '<Button className="w-full justify-start" variant="ghost"/>';
+  const actions = "<Button/><Button/>";
+  expect(
+    await lint([
+      `<PopoverPopup><div>${step}<span>{year}</span>${step}</div></PopoverPopup>`,
+      `<PopoverPopup><div role="group">${step}<Button variant="ghost">{size}</Button><span aria-live="polite"/>${step}</div></PopoverPopup>`,
+      `<PopoverPopup><div data-slot="date-picker-popup"><div>${actions}</div></div></PopoverPopup>`,
+      `<PopoverPopup><div className="flex flex-col">${command}{group && ${command}}${command}</div></PopoverPopup>`,
+      `<PopoverPopup><div>${actions}</div></PopoverPopup>`,
+      `<PopoverPopup><div className="flex flex-col">${command}${command}</div></PopoverPopup>`,
+      `<PopoverPopup><div>${step}<span>{count}</span><Button/></div></PopoverPopup>`,
+      `<div>${step}<span>{year}</span>${step}</div>`,
+      '{error.kind==="unavailable" ? href && <Button/> : retry && <Button/>}',
+      `<PopoverPopup><div className="flex flex-col">${command}<Separator/>${command}</div></PopoverPopup>`,
+      `<PopoverPopup><div className="flex flex-col">${command}<Button/></div></PopoverPopup>`,
+    ]),
+  ).toEqual([8, 10, 11, 14]);
+});

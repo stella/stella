@@ -207,3 +207,41 @@ test("a separate Delete keeps its own row after an odd number of secondary actio
     await remove.evaluate((button) => button.getBoundingClientRect().width),
   ).toBe(await bar.evaluate((element) => element.clientWidth));
 });
+
+test("phone alternatives precede the way back and a sole action fills the footer", async ({
+  page,
+}) => {
+  await page.goto(`${path}?back`);
+  const bars = page.getByTestId("choices").locator("[data-slot=decision-bar]");
+  const undo = bars.nth(1).getByRole("button", { name: "Undo" });
+  await expect(bars.nth(1).getByRole("button")).toHaveText([
+    "Undo",
+    "Apply all",
+    "Cancel",
+    "Apply",
+  ]);
+  await undo.focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(bars.nth(1).getByRole("button")).toHaveText([
+    "Apply",
+    "Apply all",
+    "Undo",
+    "Cancel",
+  ]);
+  await expect(undo).toBeFocused();
+  await expect(bars.nth(2).getByRole("button")).toHaveText([
+    "Save",
+    "Download",
+    "Back",
+  ]);
+  await expect(bars.first()).toHaveAttribute("data-layout", "stack");
+  expect(
+    await bars
+      .first()
+      .evaluate(
+        (bar) =>
+          bar.querySelector("button")?.getBoundingClientRect().width ===
+          bar.clientWidth,
+      ),
+  ).toBe(true);
+});
