@@ -1224,8 +1224,11 @@
     "unreadLabel": "{count, plural, one {# ungelesene Benachrichtigung} other {# ungelesene Benachrichtigungen}}"
   },
   "palette": {
+    "chatSearchAlias": "Neue Unterhaltung",
+    "goTo": "Gehe zu",
     "noResults": "Nichts passt zu „{query}“",
-    "placeholder": "Akten und Chats suchen oder einen Befehl ausführen"
+    "placeholder": "Akten und Chats suchen oder einen Befehl ausführen",
+    "recentChats": "Letzte Chats"
   },
   "pane": {
     "hideList": "Liste ausblenden",

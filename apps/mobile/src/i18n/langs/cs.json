@@ -1224,8 +1224,11 @@
     "unreadLabel": "{count, plural, one {# nepřečtené oznámení} few {# nepřečtená oznámení} other {# nepřečtených oznámení} many {# nepřečteného oznámení}}"
   },
   "palette": {
+    "chatSearchAlias": "Nová konverzace",
+    "goTo": "Přejít na",
     "noResults": "Nic neodpovídá „{query}“",
-    "placeholder": "Hledejte spisy a chaty, nebo spusťte příkaz"
+    "placeholder": "Hledejte spisy a chaty, nebo spusťte příkaz",
+    "recentChats": "Nedávné chaty"
   },
   "pane": {
     "hideList": "Skrýt seznam",

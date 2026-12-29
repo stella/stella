@@ -1224,8 +1224,11 @@
     "unreadLabel": "{count, plural, one {# notificação não lida} other {# notificações não lidas} many {# notificações não lidas}}"
   },
   "palette": {
+    "chatSearchAlias": "Nova conversa",
+    "goTo": "Ir para",
     "noResults": "Nada corresponde a “{query}”",
-    "placeholder": "Pesquise casos e chats ou execute um comando"
+    "placeholder": "Pesquise casos e chats ou execute um comando",
+    "recentChats": "Chats recentes"
   },
   "pane": {
     "hideList": "Ocultar a lista",

@@ -1224,8 +1224,11 @@
     "unreadLabel": "{count, plural, zero {# neizlasītu paziņojumu} one {# neizlasīts paziņojums} other {# neizlasīti paziņojumi}}"
   },
   "palette": {
+    "chatSearchAlias": "Jauna saruna",
+    "goTo": "Doties uz",
     "noResults": "Nekas neatbilst “{query}”",
-    "placeholder": "Meklējiet lietas un tērzēšanas vai izpildiet komandu"
+    "placeholder": "Meklējiet lietas un tērzēšanas vai izpildiet komandu",
+    "recentChats": "Nesenās tērzēšanas"
   },
   "pane": {
     "hideList": "Paslēpt sarakstu",

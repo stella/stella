@@ -1224,8 +1224,11 @@
     "unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}"
   },
   "palette": {
+    "chatSearchAlias": "New conversation",
+    "goTo": "Go to",
     "noResults": "Nothing matches “{query}”",
-    "placeholder": "Search matters and chats, or run a command"
+    "placeholder": "Search matters and chats, or run a command",
+    "recentChats": "Recent chats"
   },
   "pane": {
     "hideList": "Hide the list",

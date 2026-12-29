@@ -1224,8 +1224,11 @@
     "unreadLabel": "{count, plural, one {# nieprzeczytane powiadomienie} few {# nieprzeczytane powiadomienia} many {# nieprzeczytanych powiadomień} other {# nieprzeczytanego powiadomienia}}"
   },
   "palette": {
+    "chatSearchAlias": "Nowa rozmowa",
+    "goTo": "Przejdź do",
     "noResults": "Nic nie pasuje do „{query}”",
-    "placeholder": "Szukaj spraw i czatów lub uruchom polecenie"
+    "placeholder": "Szukaj spraw i czatów lub uruchom polecenie",
+    "recentChats": "Ostatnie czaty"
   },
   "pane": {
     "hideList": "Ukryj listę",
