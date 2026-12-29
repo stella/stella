@@ -40,7 +40,6 @@ macro_rules! with_stella_commands {
       commands::install_update => "install_update",
       commands::reveal_support_root => "reveal_support_root",
       commands::open_edit_root => "open_edit_root",
-      commands::is_autostart_enabled => "is_autostart_enabled",
       commands::is_activity_enabled => "is_activity_enabled",
       commands::set_autostart => "set_autostart",
       dictation::dictation_get_snapshot => "dictation_get_snapshot",

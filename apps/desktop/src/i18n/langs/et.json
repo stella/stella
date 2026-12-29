@@ -723,7 +723,7 @@
     "searchOptionsReset": "Lähtesta otsingu valikud",
     "searchPlaceholder": "Otsi lõikelaua ajaloost",
     "selectionCount": "{count, plural, one {# lõige valitud} other {# lõiget valitud}}",
-    "shorterRetentionConfirmation": "Uuest ajavahemikust vanemad kirjed kustutatakse kohe. Nimega, rühmas olevad ja kustutatud rühmast alles jäetud kirjed jäävad alles. Seda ei saa tagasi võtta.",
+    "shorterRetentionConfirmation": "Uuest ajavahemikust vanemad kirjed kustutatakse kohe. Alles jäävad lõiked, millele annad nime, mille lisad rühma või mille jätad rühma kustutamisel alles. Seda ei saa tagasi võtta.",
     "showInRecordings": "Kuva salvestistes",
     "strikethrough": "Läbikriipsutus",
     "timeline": "Lõikelaua ajajoon",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Liiguta üles",
     "recordingsDescription": "Luba ekraanipiltidel, salvestistel ja ekraani jagamisel lõikelauda näidata.",
     "reorderGroup": "Muuda rühma {name} asukohta",
-    "retentionDescription": "Vanemad lõiked kustutatakse. Rühmades olevad lõiked säilivad."
+    "retentionDescription": "Vanemad lõiked kustutatakse. Alles jäävad lõiked, millele annad nime, mille lisad rühma või mille jätad rühma kustutamisel alles."
   },
   "dialog": {
     "accountEmail": "Konto",

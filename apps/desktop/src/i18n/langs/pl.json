@@ -723,7 +723,7 @@
     "searchOptionsReset": "Przywróć domyślne opcje wyszukiwania",
     "searchPlaceholder": "Przeszukaj historię schowka",
     "selectionCount": "{count, plural, one {# wybrany wycinek} few {# wybrane wycinki} many {# wybranych wycinków} other {# wybranego wycinka}}",
-    "shorterRetentionConfirmation": "Elementy starsze niż nowy okres zostaną teraz usunięte. Elementy z nazwą, w grupie lub zachowane z usuniętej grupy pozostaną. Tej operacji nie można cofnąć.",
+    "shorterRetentionConfirmation": "Elementy starsze niż nowy okres zostaną teraz usunięte. Pozostają wycinki, którym nadasz nazwę, które dodasz do grupy lub zachowasz przy usuwaniu grupy. Tej operacji nie można cofnąć.",
     "showInRecordings": "Pokazuj w nagraniach",
     "strikethrough": "Przekreślenie",
     "timeline": "Oś czasu schowka",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Przesuń w górę",
     "recordingsDescription": "Zezwala na pokazywanie schowka na zrzutach ekranu, w nagraniach i podczas udostępniania ekranu.",
     "reorderGroup": "Przenieś grupę {name}",
-    "retentionDescription": "Starsze wycinki są usuwane. Wycinki w grupie są zachowywane."
+    "retentionDescription": "Starsze wycinki są usuwane. Pozostają wycinki, którym nadasz nazwę, które dodasz do grupy lub zachowasz przy usuwaniu grupy."
   },
   "dialog": {
     "accountEmail": "Konto",

@@ -723,7 +723,7 @@
     "searchOptionsReset": "Reset search options",
     "searchPlaceholder": "Search clipboard history",
     "selectionCount": "{count, plural, one {# clip selected} other {# clips selected}}",
-    "shorterRetentionConfirmation": "Clips older than the new period are deleted now. Clips with a name, in a group or kept from a deleted group stay. This cannot be undone.",
+    "shorterRetentionConfirmation": "Clips older than the new period are deleted now. Clips you name, put in a group or keep when deleting a group stay. This cannot be undone.",
     "showInRecordings": "Show in recordings",
     "strikethrough": "Strikethrough",
     "timeline": "Clipboard timeline",
@@ -757,7 +757,7 @@
     "moveGroupUp": "Move up",
     "recordingsDescription": "Let screenshots, recordings and screen sharing show the clipboard.",
     "reorderGroup": "Reorder {name}",
-    "retentionDescription": "Older clips are deleted. Clips in a group are kept."
+    "retentionDescription": "Older clips are deleted. Clips you name, put in a group or keep when deleting a group stay."
   },
   "dialog": {
     "accountEmail": "Account",

@@ -148,6 +148,7 @@ export const shortensClipboardRetention = (
  * this; the settings commands answer every window with it.
  */
 export type ClipboardSettingsSnapshot = {
+  encryptedHistory?: boolean;
   revision: number;
   captureStatus: ClipboardCaptureStatus;
   groupLimit: number;
@@ -409,6 +410,8 @@ export const isClipboardSettingsSnapshot = (
   return (
     isClipboardRevision(value["revision"]) &&
     (captureStatus === "active" || captureStatus === "paused") &&
+    (value["encryptedHistory"] === undefined ||
+      typeof value["encryptedHistory"] === "boolean") &&
     isGroupLimit(value["groupLimit"]) &&
     Array.isArray(value["groups"]) &&
     value["groups"].every(isClipboardGroup) &&
