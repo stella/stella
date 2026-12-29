@@ -460,8 +460,9 @@ describe("stella CLI client document", () => {
             ),
           )
       ).at(0);
-    const approval = await readApproval();
-    expect(approval?.approved).toBeInstanceOf(Date);
+    const approval =
+      (await readApproval()) ?? panic("The first computer needs an approval");
+    expect(approval.approved).toBeInstanceOf(Date);
     const second = await signInHuman(first.email);
     await second.setActiveOrganization(first.organizationId);
     const current = await getAuth().api.getSession({
@@ -492,10 +493,10 @@ describe("stella CLI client document", () => {
         })
       ).isOk(),
     ).toBe(true);
-    expect(await readApproval()).toMatchObject({
-      id: approval?.id,
-      approved: approval?.approved,
-    });
+    const retained =
+      (await readApproval()) ?? panic("The approval must remain after refresh");
+    expect(retained.id).toBe(approval.id);
+    expect(retained.approved).toEqual(approval.approved);
   });
 
   for (const history of ["never", "company", "narrower"] as const) {
