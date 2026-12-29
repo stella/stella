@@ -72,7 +72,8 @@ const watchSwitch = (
   page: Page,
   other: Page,
   workspaceId: string,
-  organizationId: string,
+  firstId: string,
+  secondId: string,
 ) => {
   // readJustifications selects stored rows and readEntitiesWindow queries a page. Both use POST.
   const postReads = new Set([
@@ -82,18 +83,27 @@ const watchSwitch = (
   const activate = `${E2E_API_ORIGIN}/api/auth/organization/set-active`;
   let started = 0;
   let switches = 0;
-  let leaving = false;
-  const held = watchPageRefusals(page, () => started > 0 && switches < 2);
-  const switching = watchPageRefusals(other, () => leaving);
+  let navigated = 0;
+  const held = watchPageRefusals(
+    page,
+    [firstId],
+    () => started,
+    () => (switches === 2 ? 1 : 0),
+  );
+  const switching = watchPageRefusals(
+    other,
+    [firstId, secondId],
+    () => started,
+    () => navigated,
+  );
   other.on("request", (request) => {
     if (request.method() === "POST" && request.url() === activate) {
       started += 1;
-      leaving = started === 1;
     }
   });
   other.on("framenavigated", (frame) => {
     if (frame === other.mainFrame()) {
-      leaving = false;
+      navigated = started;
     }
   });
   other.on("response", (response) => {
@@ -133,8 +143,8 @@ const watchSwitch = (
     checkReads: async () => {
       expect(started).toBe(2);
       expect(switches).toBe(2);
-      await held.checkRefusals(organizationId, postReads);
-      await switching.checkRefusals(organizationId, postReads);
+      await held.checkRefusals(postReads);
+      await switching.checkRefusals(postReads);
     },
     checkWrites: (checkpoint: string) => {
       expect(held.unexpected).toEqual([]);
@@ -164,7 +174,7 @@ test("a document resumes saving when the other tab switches back", async ({
   const detach = otherErrors.trackPage(other);
   await other.goto("/chat", { waitUntil: "commit" });
   browserErrors.assertEmpty("before switching organizations");
-  const watch = watchSwitch(page, other, workspaceId, first.id);
+  const watch = watchSwitch(page, other, workspaceId, first.id, second.id);
   await switchOrganization(other, { email, name: second.name });
   const notice = otherOrganizationNotice(page, {
     shown: first.name,

@@ -98,17 +98,25 @@ const MAX_OVERLAPPING_READS = 3;
 const PAGE_ERROR =
   /^Failed to load resource: the server responded with a status of 412 \(Precondition Failed\)$/u;
 
-// The two tabs can receive their answers in either order. Remember the
-// request at send time, then read the body before navigation can discard it.
-export const watchPageRefusals = (page: Page, duringSwitch: () => boolean) => {
+// A read overlaps a switch if sent before it ended and still unanswered
+// when it began. Pin each request to the page that sent it, even if its
+// response arrives after another navigation.
+export const watchPageRefusals = (
+  page: Page,
+  organizations: readonly string[],
+  started: () => number,
+  ended: () => number,
+) => {
   const consoleErrors: ConsoleMessage[] = [];
-  const refused: { response: Response; body: Promise<unknown> }[] = [];
+  const refused: {
+    response: Response;
+    body: Promise<unknown>;
+    organizationId: string;
+  }[] = [];
   const unexpected: string[] = [];
-  const overlapping = new WeakSet<Request>();
+  const pageAtSend = new WeakMap<Request, number>();
   page.on("request", (request) => {
-    if (duringSwitch()) {
-      overlapping.add(request);
-    }
+    pageAtSend.set(request, ended());
   });
   page.on("console", (message) => {
     if (
@@ -123,20 +131,24 @@ export const watchPageRefusals = (page: Page, duringSwitch: () => boolean) => {
     if (response.status() !== 412) {
       return;
     }
-    if (!overlapping.has(response.request())) {
+    // Requests already in flight when observation began belong to the first page.
+    const index = pageAtSend.get(response.request()) ?? 0;
+    const organizationId = organizations[index];
+    if (organizationId === undefined || started() <= index) {
       unexpected.push(requestOf(response));
       return;
     }
-    refused.push({ response, body: response.json().catch(() => null) });
+    refused.push({
+      response,
+      organizationId,
+      body: response.json().catch(() => null),
+    });
   });
   return {
     unexpected,
-    checkRefusals: async (
-      organizationId: string,
-      postReads: ReadonlySet<string>,
-    ) => {
+    checkRefusals: async (postReads: ReadonlySet<string>) => {
       const counts = new Map<string, number>();
-      for (const { response, body } of refused) {
+      for (const { response, body, organizationId } of refused) {
         const request = response.request();
         const { origin, pathname } = new URL(response.url());
         expect(origin).toBe(E2E_API_ORIGIN);
@@ -153,9 +165,10 @@ export const watchPageRefusals = (page: Page, duringSwitch: () => boolean) => {
         expect(await body, pathname).toMatchObject({
           code: PAGE_MEMBER_CHANGED_CODE,
         });
-        const count = (counts.get(pathname) ?? 0) + 1;
+        const key = `${organizationId}:${pathname}`;
+        const count = (counts.get(key) ?? 0) + 1;
         expect(count, pathname).toBeLessThanOrEqual(MAX_OVERLAPPING_READS);
-        counts.set(pathname, count);
+        counts.set(key, count);
         const logged = consoleErrors.find(
           (message) =>
             message.location().url === response.url() &&
