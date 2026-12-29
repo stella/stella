@@ -574,11 +574,38 @@ test("dragging from the waveform reports screen deltas and releases capture in R
     throw new TypeError("Expected the microphone waveform");
   }
   await page.mouse.move(wave.x + 3, wave.y + 3);
+  const pressed = page.evaluate(
+    async () =>
+      await new Promise<{ id: number; x: number; y: number }>((resolve) => {
+        document.addEventListener(
+          "pointerdown",
+          ({ pointerId, screenX, screenY }) => {
+            resolve({ id: pointerId, x: screenX, y: screenY });
+          },
+          { capture: true, once: true },
+        );
+      }),
+  );
   await page.mouse.down();
   await expect
     .poll(async () => await latestRegions(page))
     .toMatchObject({ dragging: true });
-  await page.mouse.move(wave.x + 15, wave.y - 8);
+  // WebKit's test driver reports no usable screen position for its moves, so
+  // the captured pointer is moved with one of its own.
+  await bar.evaluate(
+    (element, start) => {
+      element.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: start.id,
+          screenX: start.x + 12,
+          screenY: start.y - 11,
+        }),
+      );
+    },
+    await pressed,
+  );
   await page.mouse.up();
   await expect
     .poll(async () => await latestRegions(page))
